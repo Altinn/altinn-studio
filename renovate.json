@@ -61,6 +61,15 @@
       "matchStrings": [
         "// renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+\\w+\\s*=\\s*\"(?<currentValue>[^\"]+)\""
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Container images that Storage's tests start through Testcontainers",
+      "managerFilePatterns": ["/^src/platform/storage/test/UnitTest/Fixture/TestContainers\\.cs$/"],
+      "matchStrings": [
+        "\"(?<depName>[^\"\\s:@]+):(?<currentValue>[^\"\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "separateMultipleMajor": true,
@@ -72,6 +81,12 @@
     {
       "description": "Work around renovatebot/renovate#45236: digest updates carry no branch-stage release timestamp, so the stability check would stay pending forever. The lookup-stage minimumReleaseAge check still holds too-new digests back.",
       "matchUpdateTypes": ["digest", "pinDigest", "lockFileMaintenance"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "description": "ghcr.io publishes no release timestamps, so the minimumReleaseAge check would keep version updates of these images pending forever and leave them out of every branch",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/digdir/agentctl-base", "ghcr.io/digdir/agentctl", "ghcr.io/astral-sh/uv"],
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
@@ -175,7 +190,7 @@
     {
       "description": "Move uv in the Studio Assistant CI and image, the Agent images, and .python-version, in one PR. uv installs the Python in .python-version, so uv must know that Python release",
       "matchFileNames": [
-        ".github/workflows/altinity-build-test.yaml",
+        ".github/workflows/assistant-build-test.yaml",
         ".github/workflows/assistant-evals.yaml",
         ".github/workflows/assistant-prompts.yaml",
         "agents/Dockerfile",
@@ -233,7 +248,7 @@
       "automerge": true
     },
     {
-      "description": "Keep the v8 app template on .NET 10: it targets net10.0, so its SDK and both Dockerfile images stay on 10.x. The src/App/** rule further down excludes the v8 template, since it would hold them at 8",
+      "description": "Keep the v8 app template on .NET 10: it targets net10.0, so its SDK and both Dockerfile images stay on 10.x. The src/App/** rule further down excludes the v8 template, since it allows 11",
       "matchFileNames": ["src/App/template/v8/global.json", "src/App/template/v8/src/Dockerfile"],
       "matchPackageNames": [
         "dotnet-sdk",
@@ -247,6 +262,39 @@
       "matchManagers": ["dockerfile"],
       "matchFileNames": ["src/App/template/*/src/Dockerfile"],
       "pinDigests": false
+    },
+    {
+      "description": "The forms app base images wrap Microsoft's images by digest, with one pull request when they move (src/App/base-images). A person approves each one, so it does not wait for a release age",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["src/App/base-images/[0-9]*/*/Dockerfile"],
+      "pinDigests": true,
+      "automerge": false,
+      "groupName": "forms app base images",
+      "groupSlug": "forms-app-base-images",
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "A new .NET version for the forms app base images is a new tag folder beside the current one, which keeps getting patches while apps move. Renovate lists it on the Dependency Dashboard rather than opening a pull request. A new Ubuntu release has another tag suffix, which Renovate does not propose",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["src/App/base-images/[0-9]*/*/Dockerfile"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Apps and the base images' own tests name the forms app base images by the tag that moves with every publish, on purpose",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "ghcr.io/altinn/altinn-studio/forms-app-dotnet",
+        "ghcr.io/altinn/altinn-studio/forms-app-dotnet-build"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The Agent images build on the agentctl base image of an agentctl release, such as ubuntu-26.04-v0.1.0-preview.14. Docker versioning would read the preview as a compatibility suffix and never update it, so the preview number is the build. A new release is not automerged: its release notes can ask for changes to the manifests in agents/",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["agents/Dockerfile"],
+      "matchPackageNames": ["ghcr.io/digdir/agentctl-base"],
+      "versioning": "regex:^ubuntu-26\\.04-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-preview\\.(?<build>\\d+)$"
     },
     {
       "description": "Automerge agentctl base image updates into the Agent images: the base carries the harness versions agentctl is tested with and is tested where it is built, and the image build, agent-image-check and smoke test gate the update",
@@ -277,14 +325,15 @@
       "commitMessageSuffix": ""
     },
     {
-      "matchFileNames": ["src/App/**", "!src/App/template/v8/**"],
+      "description": "Keep .NET in src/App on 11, the version the app libraries and the v9 template target. The next version changes their target frameworks too, so it is a change by hand",
+      "matchFileNames": ["src/App/**", "!src/App/template/v8/**", "!src/App/base-images/**"],
       "matchPackageNames": [
         "/dotnet(-|\\/)sdk/",
         "/^Microsoft\\.AspNetCore/",
         "/^Microsoft\\.Extensions/",
         "!Microsoft.Extensions.Caching.Hybrid"
       ],
-      "allowedVersions": "<=8"
+      "allowedVersions": "<12"
     },
     {
       "matchFileNames": ["src/App/**"],
@@ -396,6 +445,18 @@
       "matchPackageNames": ["github.com/golangci/golangci-lint/v2"],
       "groupName": "golangci-lint",
       "groupSlug": "golangci-lint"
+    },
+    {
+      "description": "PDFsharp 6.5.0 switched from MIT to AGPL-3.0/commercial and throws at runtime without a licence call. Hold at 6.2.x until a licensing decision is made",
+      "matchDatasources": ["nuget"],
+      "matchFileNames": ["src/platform/storage/**"],
+      "matchPackageNames": ["PDFsharp"],
+      "allowedVersions": "<6.5.0"
+    },
+    {
+      "description": "altinn-storage still builds, tests and updates Storage. An update made here would run none of Storage's tests and would conflict with the next sync from altinn-storage. Remove this rule when Storage's workflows move here",
+      "matchFileNames": ["src/platform/storage/**"],
+      "enabled": false
     }
   ],
   "schedule": ["* 7-15 * * 1-5"],

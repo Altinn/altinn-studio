@@ -1,0 +1,87 @@
+name: App chart - Test
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
+    paths:
+      - 'charts/app/**'
+      - 'src/App/azure-pipelines/deploy-app.yaml'
+      - 'src/App/azure-pipelines/deploy-app.test.mjs'
+      - 'src/Runtime/devenv/**'
+      - 'src/common/go/**'
+      - 'infra/runtime/syncroot/**'
+      - 'infra/runtime/apps-config/**'
+      - 'src/common/app-contract/**'
+      - 'src/Runtime/operator/cmd/apprelease/**'
+      - 'src/Runtime/operator/internal/apprelease/**'
+      - 'src/Runtime/operator/go.mod'
+      - '.github/workflows/app-chart-test.yaml'
+      - '!**/README.md'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  HELM_VERSION: v3.22.1
+
+jobs:
+  test:
+    if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
+    name: Lint, render and install
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: charts/app
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go-cached
+        with:
+          module: charts/app/test
+
+      - name: Setup Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Install Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Check formatting
+        working-directory: charts/app/test
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go vet -tags e2e ./...
+
+      - name: Lint
+        run: make lint
+
+      # Renders the fixtures through deploy-app.yaml and compares them with the snapshots.
+      - name: Test
+        run: make test
+
+      - name: Start devenv's cluster
+        id: fixture
+        run: make start
+
+      - name: Collect cluster diagnostics
+        if: ${{ failure() && steps.fixture.outcome == 'failure' }}
+        continue-on-error: true
+        run: make -C ../../src/Runtime/devenv diagnostics
+
+      # Installs and upgrades apps with the chart through Flux in the cluster.
+      - name: Test e2e
+        run: make test-e2e

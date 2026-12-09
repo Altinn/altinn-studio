@@ -1,6 +1,6 @@
-import { renderWithTranslations } from '@app/form-component/test/renderWithTranslations';
 import { screen } from '@testing-library/react';
 
+import { renderWithTranslations } from '../../../test/renderWithTranslations';
 import { RequiredIndicator } from './RequiredIndicator';
 
 describe('RequiredIndicator', () => {
@@ -20,6 +20,12 @@ describe('RequiredIndicator', () => {
 
   it('renders nothing when not required', () => {
     const { container } = renderWithTranslations(<RequiredIndicator required={false} />);
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('renders nothing when read-only', () => {
+    const { container } = renderWithTranslations(<RequiredIndicator required readOnly />);
 
     expect(container).toBeEmptyDOMElement();
   });

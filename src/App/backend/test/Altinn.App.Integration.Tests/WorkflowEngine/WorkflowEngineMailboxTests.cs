@@ -2,30 +2,27 @@ using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Altinn.App.Api.Models;
 using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.Platform.Storage.Interface.Models;
-using Json.Patch;
-using Json.Pointer;
 using Xunit.Abstractions;
 
 namespace Altinn.App.Integration.Tests.WorkflowEngine;
 
 /// <summary>
-/// The first end-to-end pass through a mailbox exchange: a service task whose stage opens a mailbox,
-/// two messages forwarded into it from outside, and the task concluding on the second one — through a
+/// The first end-to-end pass through an external stage: a service task that sends with a reply address,
+/// two messages forwarded to it from outside, and the stage done with its replies on the second one — through a
 /// real engine, a real mint, real receive workflows and the real integrity envelope.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The unit tests own the pieces (mint outcomes, the relay's verdicts, the receipt-block guards); the
-/// composition they cannot span is this: the mint really is its own engine step sitting immediately
-/// before its declaring stage, the transition-into-the-task workflow really ends on that stage instead of
-/// on a concluding step, the continuation it hands over to really enqueues the first receiver, and a
-/// multi-message exchange really walks <c>AwaitNextReply</c> → successor receiver → conclusion →
-/// process continuation.
+/// The unit tests own the pieces (mint outcomes, the relay's decisions, the receipt guards); the
+/// composition they cannot span is this: every pipeline step really runs as its own workflow's last step,
+/// the mint really is its own engine step sitting immediately before the send in the send's workflow, each
+/// item's completion really enqueues the next item's workflow, the send really enqueues the first receiver, and
+/// a multi-message stage really walks <c>AwaitNextReply</c> → successor receiver → <c>Completed</c> → the close →
+/// the next item → process continuation.
 /// </para>
 /// <para>
 /// Deliberately assertion-based rather than snapshot-based: this suite auto-accepts new and changed
@@ -42,7 +39,7 @@ public class WorkflowEngineMailboxTests(ITestOutputHelper output, AppFixtureClas
     private const string RecordStageLabel = "RecordDispatch";
     private const string PrimaryOperationIdPrefix = "Process next:";
     private const string MailboxReceiveOperationIdPrefix = "Mailbox receive:";
-    private const string MailboxContinueOperationIdPrefix = "Mailbox continue:";
+    private const string ServiceTaskStageOperationIdPrefix = "Service task stage:";
 
     private const string AckPayload = """{"kind":"ack","reference":"ark-1"}""";
     private const string ReceiptPayload = """{"kind":"receipt","reference":"ark-1"}""";
@@ -52,7 +49,7 @@ public class WorkflowEngineMailboxTests(ITestOutputHelper output, AppFixtureClas
     private static readonly TimeSpan _exchangeTimeout = TimeSpan.FromSeconds(90);
 
     [Fact]
-    public async Task MailboxExchange_TwoMessages_MintsItsOwnStepAndConcludesOnTheSecondMessage()
+    public async Task ExternalStage_TwoMessages_MintsItsOwnStepAndCarriesOnAfterTheSecondMessage()
     {
         await using var fixtureScope = await classFixture.Get(
             output,
@@ -74,7 +71,7 @@ public class WorkflowEngineMailboxTests(ITestOutputHelper output, AppFixtureClas
 
         await PatchValidFormData(fixture, token, instance);
 
-        // The task does not conclude here: its stages run, the first receiver is enqueued, and the
+        // The task does not end here: its first stages run, the first receiver is enqueued, and the
         // instance stays committed on Task_Service until a message answers, so the call is accepted.
         using var processNextResponse = await fixture.Instances.ProcessNext(token, instance);
         using var processState = await processNextResponse.Read<AppProcessState>();
@@ -85,52 +82,44 @@ public class WorkflowEngineMailboxTests(ITestOutputHelper output, AppFixtureClas
         string ns = Uri.EscapeDataString(instance.Data.Model.AppId);
         string collectionKey = instance.Data.Model.Id.Split('/')[1];
 
-        // ---- The mint is its own step, and it hugs the stage that sends ----
+        // ---- Every item is its own workflow's last step ----
+        // The primary workflow carries the first item only, PrepareDocuments, and ends on it: its completion
+        // enqueues the send's workflow from inside the still-unsettled step, so the frontier is never empty.
+        // Exact-match DoesNotContain on purpose: this is the collection overload, and a prefix predicate would
+        // invert the assertion into one that can never hold.
         EngineWorkflow primary = await WaitForCompletedPrimaryWorkflow(engineClient, ns, collectionKey, "Task_Service");
         List<string> primaryOperationIds = primary.Steps.Select(s => s.OperationId).ToList();
+        Assert.Equal("ExecuteServiceTask: 0", primaryOperationIds[^1]);
+        Assert.DoesNotContain("MintMailbox: 1", primaryOperationIds);
+        Assert.DoesNotContain("ExecuteServiceTask: 1", primaryOperationIds);
 
-        int mintIndex = primaryOperationIds.IndexOf("MintMailbox: 1");
-        Assert.True(
-            mintIndex >= 0,
-            $"No mint step in the transition's step list: [{string.Join(", ", primaryOperationIds)}]"
-        );
-        Assert.Equal("Completed", primary.Steps[mintIndex].Status);
-
-        // The mint hugs its declaring stage on both sides, which is why the scenario surrounds that stage
-        // with plain ones. Behind: the deadline clock starts at the mint, so hoisting it to the front of
-        // the stage list would let pre-send work erode the exchange's budget. Ahead: the stage must never
-        // send without an address, so the mint cannot be deferred past it.
-        Assert.Equal("ExecuteServiceTask: 0", primaryOperationIds[mintIndex - 1]);
-        Assert.Equal("ExecuteServiceTask: 1", primaryOperationIds[mintIndex + 1]);
-        Assert.Single(primaryOperationIds, id => id.StartsWith("MintMailbox", StringComparison.Ordinal));
-
-        // A mailbox-opening task expands to no concluding primary-workflow step - the reply handler runs on the receive
-        // workflows - and the primary workflow ends on the stage that opened the mailbox, whose completion enqueues
-        // what follows from inside the still-unsettled step, so the frontier is never empty from the moment the mailbox
-        // exists.
-        //
-        // The stage composed after the send is this pipeline's item 2 and its conclusion item 3, and every
-        // step names the item it runs, so both are step ids that really do get emitted - on the continuation
-        // and the receive workflows respectively, asserted below. Exact-match, not a StartsWith predicate:
-        // this is the collection overload of DoesNotContain, and a prefix predicate would invert the
-        // assertion into one that can never hold.
-        Assert.DoesNotContain("ExecuteServiceTask: 2", primaryOperationIds);
-        Assert.DoesNotContain("ExecuteServiceTask: 3", primaryOperationIds);
-        Assert.Equal("ExecuteServiceTask: 1", primaryOperationIds[^1]);
-
-        // The stage the send hands over to rides one continuation, and that stage is what enqueues the exchange's first
-        // receiver: keyed on the primary workflow's last step, so a replay of that step continues onto the same
-        // workflow instead of forking the pipeline.
-        EngineWorkflow continuation = await WaitForWorkflow(
+        // The mint hugs the send on both sides. Behind: the deadline clock starts at the mint, so it runs only
+        // once the stage before the send has completed. Ahead: the send must never go without an address. Keyed
+        // on the primary workflow's last step, so a replay of that step continues onto the same workflow instead
+        // of forking the pipeline.
+        EngineWorkflow sendWorkflow = await WaitForWorkflow(
             engineClient,
             ns,
             collectionKey,
-            $"{MailboxContinueOperationIdPrefix} Task_Service · after 1"
+            $"{ServiceTaskStageOperationIdPrefix} Task_Service · 1"
         );
-        Assert.Equal(["ExecuteServiceTask: 2"], continuation.Steps.Select(s => s.OperationId).ToList());
-        Assert.Equal(primary.Steps[^1].DatabaseId.ToString(), continuation.IdempotencyKey);
+        Assert.Equal(
+            ["MintMailbox: 1", "ExecuteServiceTask: 1"],
+            sendWorkflow.Steps.Select(s => s.OperationId).ToList()
+        );
+        Assert.Equal(primary.Steps[^1].DatabaseId.ToString(), sendWorkflow.IdempotencyKey);
 
-        // ---- The address reached the declaring stage, once ----
+        // The send is what enqueues the stage's first receiver, keyed on the send's own step.
+        EngineWorkflow firstReceiver = await WaitForWorkflow(
+            engineClient,
+            ns,
+            collectionKey,
+            $"{MailboxReceiveOperationIdPrefix} Task_Service · 1"
+        );
+        Assert.Equal(["ExecuteServiceTask: 1"], firstReceiver.Steps.Select(s => s.OperationId).ToList());
+        Assert.Equal(sendWorkflow.Steps[^1].DatabaseId.ToString(), firstReceiver.IdempotencyKey);
+
+        // ---- The address reached the send, once ----
         ExchangeState afterSend = await WaitForExchangeState(fixture, state => state.MailboxId is not null);
         Guid mailboxId = afterSend.MailboxId!.Value;
         Assert.NotEqual(Guid.Empty, mailboxId);
@@ -141,7 +130,7 @@ public class WorkflowEngineMailboxTests(ITestOutputHelper output, AppFixtureClas
         );
         Assert.Empty(afterSend.Messages);
 
-        // ---- Message 1: handled, exchange stays open ----
+        // ---- Message 1: handled, the stage waits for the next ----
         await ForwardReply(fixture, mailboxId, idempotencyKey: "archive-ack-1", payload: AckPayload);
         ExchangeState afterAck = await WaitForExchangeState(fixture, state => state.Messages.Count >= 1);
         RecordedMessage ack = afterAck.Messages[0];
@@ -149,7 +138,7 @@ public class WorkflowEngineMailboxTests(ITestOutputHelper output, AppFixtureClas
         Assert.Equal("archive-ack-1", ack.IdempotencyKey);
         Assert.Equal(0, ack.Position);
 
-        // ---- Message 2: concludes the task and advances the process ----
+        // ---- Message 2: the stage is done, the stage after it runs, and the task ends ----
         await ForwardReply(fixture, mailboxId, idempotencyKey: "archive-receipt-1", payload: ReceiptPayload);
         await WaitForProcessEnd(fixture, token, instance);
 
@@ -160,25 +149,25 @@ public class WorkflowEngineMailboxTests(ITestOutputHelper output, AppFixtureClas
         Assert.Equal("archive-receipt-1", receipt.IdempotencyKey);
         Assert.Equal(1, receipt.Position);
 
-        // The closure handler is the scenario's tripwire: reaching it would mean the engine dispatched
-        // to the wrong half of the exchange, and it concludes permanently failed on purpose.
-        Assert.Null(finalState.ClosedReason);
+        // The timeout handler is the scenario's tripwire: reaching it would mean the engine handed the stage
+        // the closed signal instead of a reply, and it fails permanently on purpose.
+        Assert.False(finalState.TimedOut);
 
-        // Neither stage ever ran twice - the conclusion lives on the receive workflows, not on a
-        // re-entry into the pipeline.
+        // No stage ever ran twice - the replies live on the receive workflows, not on a re-entry into the
+        // pipeline.
         Assert.Equal(1, Assert.Contains(PrepareStageLabel, finalState.Runs));
         Assert.Equal(1, Assert.Contains(SendStageLabel, finalState.Runs));
         Assert.Equal(1, Assert.Contains(RecordStageLabel, finalState.Runs));
 
-        // ---- Invariant 2, from the engine's own books: the conclusion closed the mailbox ----
-        // Neither ClosedReason nor the end event can see this: Conclude closes the mailbox and *then*
-        // enqueues the after-workflow, so a conclusion that skipped the close would still advance the process and
-        // still leave this app's onClosed unrun. Read after WaitForProcessEnd, so ordered after the close
-        // rather than racing it; the engine's retention period is 90 days, so the row is still there.
+        // ---- From the engine's own books: the reply handler's completion closed the mailbox ----
+        // Neither TimedOut nor the end event can see this: the relay closes the mailbox and *then* enqueues the
+        // next item, so a completion that skipped the close would still advance the process and still leave this
+        // app's onTimeout unrun. Read after WaitForProcessEnd, so ordered after the close rather than racing it;
+        // the engine's retention period is 90 days, so the row is still there.
         EngineMailbox mailbox = await GetMailbox(engineClient, ns, mailboxId);
         Assert.Equal("Disposed", mailbox.Status);
-        // "Request" and not "Deadline": the closure came from this task concluding, not from the engine's
-        // deadline sweep - the other half of the tripwire, in the engine's words rather than the app's.
+        // "Request" and not "Deadline": the closure came from this task, not from the engine's deadline sweep -
+        // the other half of the tripwire, in the engine's words rather than the app's.
         Assert.Equal("Request", mailbox.DisposedReason);
 
         // Two deliveries accepted, two receivers enqueued, nothing left unread - the two-messages/
@@ -188,7 +177,7 @@ public class WorkflowEngineMailboxTests(ITestOutputHelper output, AppFixtureClas
         Assert.Equal(2, mailbox.NextSeq);
         Assert.Equal(0, mailbox.UnpairedDeliveries);
 
-        // The declaration's Timeout reached the mint, and the mint keyed the mailbox on the executing
+        // The stage's timeout reached the mint, and the mint keyed the mailbox on the executing
         // step id under the instance's collection key - so a replayed attempt of that step is handed this
         // same mailbox instead of minting an orphan.
         Assert.Equal(TimeSpan.FromMinutes(20), mailbox.Timeout);
@@ -200,10 +189,14 @@ public class WorkflowEngineMailboxTests(ITestOutputHelper output, AppFixtureClas
         // AppCallbackPayload.StepId ("the engine's identity for the step being executed"). Should it go
         // red, suspect that bridge before suspecting the mint: an engine reporting a different id here is
         // breaking the callback contract, which is worth knowing either way.
-        Assert.Equal(primary.Steps[mintIndex].DatabaseId.ToString(), mailbox.IdempotencyKey);
+        Assert.Equal(sendWorkflow.Steps[0].DatabaseId.ToString(), mailbox.IdempotencyKey);
 
         // ---- One receive workflow per message: the first one's AwaitNextReply enqueued the second ----
         List<EngineWorkflow> workflows = await ListWorkflows(engineClient, ns, collectionKey);
+        Assert.All(
+            workflows.Where(w => w.OperationId.StartsWith(ServiceTaskStageOperationIdPrefix, StringComparison.Ordinal)),
+            continuation => Assert.Equal("Completed", continuation.OverallStatus)
+        );
         List<EngineWorkflow> receivers = workflows
             .Where(w => w.OperationId.StartsWith(MailboxReceiveOperationIdPrefix, StringComparison.Ordinal))
             .ToList();
@@ -214,10 +207,23 @@ public class WorkflowEngineMailboxTests(ITestOutputHelper output, AppFixtureClas
             {
                 Assert.Equal("Completed", receiver.OverallStatus);
                 EngineStep step = Assert.Single(receiver.Steps);
-                // The step names the handler it runs — this pipeline's conclusion, item 3.
-                Assert.Equal("ExecuteServiceTask: 3", step.OperationId);
+                // A receive step carries its stage's own index, the same as the send's: item 1.
+                Assert.Equal("ExecuteServiceTask: 1", step.OperationId);
             }
         );
+
+        // The stage after the external stage rides a workflow of its own, enqueued by the receive step that
+        // completed the stage, after the close.
+        EngineWorkflow secondReceiver = Assert.Single(
+            receivers,
+            receiver => receiver.OperationId == $"{MailboxReceiveOperationIdPrefix} Task_Service · after message 0"
+        );
+        EngineWorkflow recordWorkflow = Assert.Single(
+            workflows,
+            w => w.OperationId == $"{ServiceTaskStageOperationIdPrefix} Task_Service · 2"
+        );
+        Assert.Equal(["ExecuteServiceTask: 2"], recordWorkflow.Steps.Select(s => s.OperationId).ToList());
+        Assert.Equal(secondReceiver.Steps[^1].DatabaseId.ToString(), recordWorkflow.IdempotencyKey);
 
         // ---- And the journey the log tells ----
         string logs = await fixture.GetSnapshotAppLogs();
@@ -225,16 +231,16 @@ public class WorkflowEngineMailboxTests(ITestOutputHelper output, AppFixtureClas
             logs,
             "Mailbox.PrepareDocuments.Run1.Completed",
             "Mailbox.SendToArchive.Run1.Published",
-            "Mailbox.RecordDispatch.Run1.Completed",
             "Mailbox.Forward.archive-ack-1.Accepted",
-            "Mailbox.OnMessage.Position0.Ack.AwaitNextReply",
+            "Mailbox.OnReply.Position0.Ack.AwaitNextReply",
             "Mailbox.Forward.archive-receipt-1.Accepted",
-            "Mailbox.OnMessage.Position1.Receipt.Success"
+            "Mailbox.OnReply.Position1.Receipt.Completed",
+            "Mailbox.RecordDispatch.Run1.Completed"
         );
-        Assert.DoesNotContain("Mailbox.OnClosed.", logs);
+        Assert.DoesNotContain("Mailbox.OnTimeout.", logs);
         Assert.DoesNotContain("Tripwire", logs);
         Assert.DoesNotContain("Mailbox.SendToArchive.Run2", logs);
-        Assert.DoesNotContain("Mailbox.OnMessage.Position2", logs);
+        Assert.DoesNotContain("Mailbox.OnReply.Position2", logs);
     }
 
     private static async Task ResetScenario(AppFixture fixture)
@@ -402,7 +408,7 @@ public class WorkflowEngineMailboxTests(ITestOutputHelper output, AppFixtureClas
         }
 
         Assert.Fail(
-            $"The exchange did not conclude: the process never reached EndEvent_1 within "
+            $"The task did not end: the process never reached EndEvent_1 within "
                 + $"{_exchangeTimeout.TotalSeconds:0}s (last seen task: {lastSeenTask}).\n"
                 + $"----- APP LOGS -----\n{await fixture.GetAppLogs()}"
         );
@@ -424,9 +430,13 @@ public class WorkflowEngineMailboxTests(ITestOutputHelper output, AppFixtureClas
                 [
                     new(
                         dataElementId,
-                        new JsonPatch(
-                            PatchOperation.Replace(JsonPointer.Create("property1"), JsonNode.Parse("\"2\"")),
-                            PatchOperation.Replace(JsonPointer.Create("property2"), JsonNode.Parse("\"2\""))
+                        JsonPatchOperation.ParseList(
+                            """
+                            [
+                                { "op": "replace", "path": "/property1", "value": "2" },
+                                { "op": "replace", "path": "/property2", "value": "2" }
+                            ]
+                            """
                         )
                     ),
                 ],
@@ -454,7 +464,7 @@ public class WorkflowEngineMailboxTests(ITestOutputHelper output, AppFixtureClas
         Guid? MailboxId,
         DateTimeOffset? Deadline,
         List<RecordedMessage> Messages,
-        string? ClosedReason,
+        bool TimedOut,
         Dictionary<string, int> Runs
     );
 

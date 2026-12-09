@@ -4,12 +4,14 @@ import {
   IDataModelReference,
   IQueryParameters,
   ISummaryOverridesCommon,
+  ITableColumnWidth,
   LabeledComponentProps,
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompListExternal extends ComponentBase, FormComponentProps, LabeledComponentProps {
   type: 'List';
@@ -21,6 +23,7 @@ export interface CompListExternal extends ComponentBase, FormComponentProps, Lab
   dataModelBindings?: IDataModelBindingsForList;
   deletionStrategy?: 'soft' | 'hard';
   tableHeaders: { [key: string]: string };
+  tableColumns?: { [key: string]: ITableColumnWidth };
   sortableColumns?: string[];
   pagination?: IPagination;
   dataListId: string;
@@ -77,4 +80,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: ListSummaryOverridesWithRef;
 };
 
-// Source hash: 5bf25d846ccc4dc9dce5c441c5885ee094e130879af554e450868db41539a49d
+// Source hash: 0ecc32e4c7055bd928cc0e07ac4e78fddb10acaeea80a753f9a4b8a993c8e9ac

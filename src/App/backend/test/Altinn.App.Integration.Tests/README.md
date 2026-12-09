@@ -9,6 +9,22 @@ This project contains scenario-based integration tests for Altinn apps. The test
 
 The harness starts localtest with `studioctl env up --detach` if no environment is running. It always sets `STUDIOCTL_INTERNAL_DEV=true` on its `studioctl` subprocesses so localtest uses images built from the current monorepo checkout when available. If localtest was already running, the harness reuses it and does not stop it during cleanup.
 
+## Running the tests like CI
+
+CI runs the tests against a studioctl built from the checkout, kept apart from any studioctl you have installed
+(`.github/actions/setup-studioctl`). To do the same, from the repository root:
+
+```sh
+make -C src/cli dev-install
+export STUDIOCTL_HOME="$PWD/src/cli/build/dev-home" STUDIOCTL_INTERNAL_DEV=true
+export PATH="$STUDIOCTL_HOME/bin:$PATH"
+sudo --preserve-env=STUDIOCTL_HOME,STUDIOCTL_INTERNAL_DEV "$(command -v studioctl)" env hosts add
+make -C src/App/backend ti
+```
+
+If the run started localtest, clean up afterwards with the same `STUDIOCTL_HOME`: `studioctl stop --all`,
+`studioctl env down` and `studioctl server down`. Leave an environment you started yourself running.
+
 ## Architecture
 
 - `AppFixture` coordinates localtest, generated app folders, app startup, and snapshot scrubbers.
@@ -101,7 +117,12 @@ _testapps/basic/_scenarios/
 │   │   └── applicationmetadata.json
 │   └── services/
 │       └── CustomService.cs
+└── user-profile-prefill/
+    └── models/
+        └── model.prefill.json
 ```
+
+A scenario's `config` and `models` files replace the app's own, and its `services` are compiled into the app.
 
 ### Creating a Scenario
 
@@ -181,6 +202,7 @@ _testapps/{appname}/
 └── _scenarios/
     └── {scenario}/
         ├── config/
+        ├── models/
         └── services/
 ```
 
@@ -209,10 +231,8 @@ port and its log path), or run `BasicAppTests` on an unmodified `main` checkout 
 - **More than one `studioctl-server` process** (`ps aux | grep '[s]tudioctl-server'`) corrupts the
   host bridge localtest uses to reach the app: connection refused, 502s, or `NotFound` from
   `AppCommand`. Run `studioctl env down`, stop every server process, and start again.
-- **A stale source build of `studioctl`** can use Docker build contexts or host-service behavior that no longer
-  match the checkout. Rebuild it and `studioctl-server` from the current sources with `make user-install` in
-  `src/cli`, as [studioctl's README](../../../../cli/README.md#development) describes. `v0.1.0-preview.0` is the
-  expected version for a source build and does not tell you whether it is current.
+- **A locally built `studioctl`** (`studioctl version` prints `v0.1.0-preview.0`) turns failures into
+  15-minute timeouts. `studioctl self update` restores a released one.
 - **A full Docker disk** shows as a failed `localtest-workflow-engine` or `-db` health check; the
   database container's log says `No space left on device`. Check with
   `docker run --rm alpine df -h /`.
@@ -220,6 +240,10 @@ port and its log path), or run `BasicAppTests` on an unmodified `main` checkout 
   `Command 'yarn install' failed`, because the fixture installs the test apps' frontends.
 - **A compile error in scenario `services`** shows only as the app failing to start. The test project
   excludes `_testapps/**` from its own build, so `dotnet build` does not catch it.
+- **A deeply nested checkout,** such as a worktree, can push the `studioctl-server` socket under
+  `STUDIOCTL_HOME` past the socket path limit (107 bytes on Linux): `env up` fails with
+  `studioctl-server start timed out after 10s ... dial unix <path>`. Point `STUDIOCTL_HOME` at a short
+  symlink to the dev home, or set `STUDIOCTL_SOCKET_DIR` to a short directory.
 
 ## Available Test Apps
 

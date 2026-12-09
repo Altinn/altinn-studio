@@ -83,11 +83,11 @@ internal sealed class AuthenticationContext : IAuthenticationContext
                 }
 
                 // Workflow-engine callbacks authenticate via their own scheme. Their principal carries no Altinn
-                // user/org claims, so it maps to a dedicated Authenticated.App rather than being run through the
-                // user/org token classification (which the legacy localtest parser would even throw on). The app
-                // identity comes from the running app's metadata; the targeted instance (when the callback is
-                // instance-scoped) is taken from the route, whose instance guid the callback auth handler has
-                // already validated against the token.
+                // user/org claims, only the actor the callback acts for, so it maps to a dedicated Authenticated.App
+                // rather than being run through the user/org token classification (which the legacy localtest
+                // parser would even throw on). The app identity comes from the running app's metadata; the targeted
+                // instance (when the callback is instance-scoped) is taken from the route, whose instance guid the
+                // callback auth handler has already validated against the token.
                 var isWorkflowCallback = string.Equals(
                     httpContext.User?.Identity?.AuthenticationType,
                     WorkflowCallbackAuthentication.Scheme,
@@ -101,11 +101,14 @@ internal sealed class AuthenticationContext : IAuthenticationContext
                         ?? throw new AuthenticationContextException(
                             "Workflow-engine callback request is missing the org/app route values required to identify the app."
                         );
+                    var actor = WorkflowCallbackActorClaim.Read(httpContext.User);
                     authInfo = Authenticated.FromApp(
                         tokenStr: token,
                         parsedToken,
                         appId,
                         ResolveInstanceFromRoute(httpContext),
+                        actor,
+                        (int userId) => _profileClient.GetUserProfile(userId),
                         _appMetadata.ApplicationMetadata
                     );
                 }

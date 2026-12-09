@@ -2,6 +2,7 @@
 using System.Net.Http;
 using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Studio.AppDist;
+using Altinn.Studio.Common;
 using Altinn.Studio.DataModeling.Converter.Csharp;
 using Altinn.Studio.DataModeling.Converter.Interfaces;
 using Altinn.Studio.DataModeling.Converter.Json;
@@ -12,6 +13,7 @@ using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Configuration.Extensions;
 using Altinn.Studio.Designer.Evaluators;
 using Altinn.Studio.Designer.Factories;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Repository;
 using Altinn.Studio.Designer.Repository.Implementation;
 using Altinn.Studio.Designer.Repository.ORMImplementation;
@@ -64,6 +66,8 @@ public static class ServiceRegistration
         services.AddTransient<RepositoryCleanupCandidateProcessor>();
         services.AddTransient<RepositoryFileTimestampScanner>();
         services.AddTransient<IRepositoryDirectoryCleaner, RepositoryDirectoryCleaner>();
+        services.AddTransient<IRepositoryRepackService, RepositoryRepackService>();
+        services.AddSingleton<GitCommandLine>();
 
         services.AddTransient<ISourceControl, SourceControlService>();
 
@@ -113,6 +117,9 @@ public static class ServiceRegistration
         services.AddScoped<ICanUseFeatureEvaluator, CanUseAiAssistantEvaluator>();
         services.AddScoped<ICanUseAiAssistantEvaluator, CanUseAiAssistantEvaluator>();
         services.AddTransient<IReleaseService, ReleaseService>();
+        // Designer embeds the contract files it was built with, through src/common/app-contract/app-contract.props.
+        services.AddSingleton(_ => AppContractResources.Read(typeof(ReleaseAcceptor).Assembly));
+        services.AddTransient<IReleaseAcceptor, ReleaseAcceptor>();
         services.AddTransient<IDeploymentService, DeploymentService>();
         services.AddTransient<AppRuntime>();
         services.AddTransient<IAppScopesService, AppScopesService>();
@@ -123,6 +130,7 @@ public static class ServiceRegistration
         services.AddTransient<IAppResourcesService, AppResourcesService>();
         services.AddTransient<INotificationService, NotificationService>();
         services.AddSingleton<NotificationMetrics>();
+        services.AddSingleton<AppDeployMetrics>();
         services.AddTransient<IAlertsService, AlertsService>();
         services.AddTransient<IBranchService, BranchService>();
         services.AddTransient<IMetricsService, MetricsService>();
@@ -139,6 +147,7 @@ public static class ServiceRegistration
         services.AddTransient<IOrgCodeListService, OrgCodeListService>();
         services.AddTransient<IOrgContentService, OrgContentService>();
         services.AddTransient<IEnvironmentsService, EnvironmentsService>();
+        services.AddTransient<IResourceEnvironmentsService, ResourceEnvironmentsService>();
         services.AddSingleton<IStudioctlInstallScriptService, StudioctlInstallScriptService>();
         services.AddScoped<StudioctlAuthService>();
         services.AddHttpClient<IOrgService, OrgService>();
@@ -154,8 +163,8 @@ public static class ServiceRegistration
         services.AddTransient<IOrgTextsService, OrgTextsService>();
         services.AddTransient<CanUseFeatureEvaluatorRegistry>();
         services.AddSingleton<IAssistantWebSocketService, AssistantWebSocketService>();
-        services.AddSingleton<AssistantAttachmentBuffer>();
         services.AddHttpClient<IAssistantServiceClient, AssistantServiceClient>();
+        services.AddTransient<IAssistantWorkflowService, AssistantWorkflowService>();
         services.RegisterDatamodeling(configuration);
         services.AddTransient<IGiteaContentLibraryService, GiteaContentLibraryService>();
         services.AddTransient<IGitOpsConfigurationManager, GitRepoGitOpsConfigurationManager>();

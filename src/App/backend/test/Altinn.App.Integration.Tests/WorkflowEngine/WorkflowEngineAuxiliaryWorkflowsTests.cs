@@ -1,12 +1,9 @@
 using System.Net;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Altinn.App.Api.Models;
 using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.Platform.Storage.Interface.Models;
-using Json.Patch;
-using Json.Pointer;
 using Xunit.Abstractions;
 
 namespace Altinn.App.Integration.Tests.WorkflowEngine;
@@ -103,7 +100,7 @@ public class WorkflowEngineAuxiliaryWorkflowsTests(ITestOutputHelper output, App
             Assert.Equal("Completed", acquireWorkflow.OverallStatus);
             Assert.Equal("AcquireProcessingStatus", Assert.Single(acquireWorkflow.Steps).OperationId);
             Assert.DoesNotContain(serviceTaskPrimary.Steps, s => s.OperationId == "AcquireProcessingStatus");
-            // A simple IServiceTask's pipeline is its conclusion and nothing else, so its one step names item 0.
+            // A simple IServiceTask's pipeline is one stage, so its one step names item 0.
             EngineStep executeServiceTaskStep = Assert.Single(
                 serviceTaskPrimary.Steps,
                 s => s.OperationId == "ExecuteServiceTask: 0"
@@ -269,9 +266,13 @@ public class WorkflowEngineAuxiliaryWorkflowsTests(ITestOutputHelper output, App
                 [
                     new(
                         dataElementId,
-                        new JsonPatch(
-                            PatchOperation.Replace(JsonPointer.Create("property1"), JsonNode.Parse("\"2\"")),
-                            PatchOperation.Replace(JsonPointer.Create("property2"), JsonNode.Parse("\"2\""))
+                        JsonPatchOperation.ParseList(
+                            """
+                            [
+                                { "op": "replace", "path": "/property1", "value": "2" },
+                                { "op": "replace", "path": "/property2", "value": "2" }
+                            ]
+                            """
                         )
                     ),
                 ],

@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	sharedserviceowner "altinn.studio/common/domain/serviceowner"
 	"altinn.studio/pdf3/internal/appurl"
 	"altinn.studio/pdf3/internal/assert"
 	"altinn.studio/pdf3/internal/auth"
@@ -87,11 +88,15 @@ func main() {
 	})
 
 	pdfHandler := generatePdf(logger, httpClient, workerHTTPAddr, cfg.AppHostname, cfg.ServiceOwner)
+	// Behind the API key like /pdf, so a relay's check also covers its key.
+	healthHandler := workerHealth(logger, workerHTTPAddr, host.IsShuttingDown)
 	if apiKeys != nil {
 		go apiKeys.Watch(host.ServerContext(), auth.ReloadInterval)
 		pdfHandler = auth.RequireAPIKey(logger, apiKeys, pdfHandler)
+		healthHandler = auth.RequireAPIKey(logger, apiKeys, healthHandler)
 	}
 	http.Handle("/pdf", telemetry.WrapHandler("POST /pdf", pdfHandler))
+	http.HandleFunc("/pdf/health", healthHandler)
 
 	// Only register test output endpoint in test internals mode
 	if iruntime.IsTestInternalsMode {
@@ -149,7 +154,7 @@ func loadAPIKeys(logger *slog.Logger, cfg *config.Config) *auth.KeyFile {
 		// Without PDF3_SERVICEOWNER, a proxy in an environment is shared by all service owners and
 		// reachable from the internet, so it must not start without API keys. Tenant clusters set
 		// PDF3_SERVICEOWNER, and local clusters and localtest have no app hostname.
-		if cfg.AppHostname != "" && cfg.ServiceOwner == "" {
+		if cfg.AppHostname != "" && cfg.ServiceOwner.IsZero() {
 			logger.Error(
 				"PDF3_API_KEYS_FILE must be set where PDF3_SERVICEOWNER is not, in a cluster shared by all service owners",
 				attr.ConfigEnvVar,
@@ -181,14 +186,15 @@ func generatePdf(
 	client *http.Client,
 	workerAddr string,
 	appHostname string,
-	configuredServiceOwner string,
+	configuredServiceOwner sharedserviceowner.Code,
 ) func(http.ResponseWriter, *http.Request) {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		// The worker resolves it the same way, so the proxy's and the worker's spans agree.
 		serviceOwner := serviceowner.Resolve(configuredServiceOwner, r.Header.Get(serviceowner.Header))
-		if serviceOwner != "" {
-			trace.SpanFromContext(r.Context()).SetAttributes(attribute.String(attr.ServiceOwner, serviceOwner))
+		if !serviceOwner.IsZero() {
+			trace.SpanFromContext(r.Context()).
+				SetAttributes(attribute.String(attr.ServiceOwner, serviceOwner.String()))
 		}
 		if r.Method != http.MethodPost {
 			ihttp.WriteProblemDetails(logger, w, r, http.StatusMethodNotAllowed, ihttp.ProblemDetails{
@@ -327,7 +333,7 @@ func callWorker(
 	attempt int,
 	maxRetries int,
 	reqBody []byte,
-	serviceOwner string,
+	serviceOwner sharedserviceowner.Code,
 ) bool {
 	// Call worker via HTTP
 	//nolint:gosec // workerEndpoint comes from trusted runtime configuration, not an external client input.
@@ -346,8 +352,8 @@ func callWorker(
 	// Done manually because we don't use otelhttp.NewTransport (it would mark each
 	// retried 429 response as a span error, creating false error noise).
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(httpReq.Header))
-	if serviceOwner != "" {
-		httpReq.Header.Set(serviceowner.Header, serviceOwner)
+	if !serviceOwner.IsZero() {
+		httpReq.Header.Set(serviceowner.Header, serviceOwner.String())
 	}
 	if iruntime.IsTestInternalsMode && testing.HasTestHeader(r.Header) {
 		testing.CopyTestInput(httpReq.Header, r.Header)

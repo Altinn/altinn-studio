@@ -4,9 +4,11 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using WorkflowEngine.Core.Metadata;
 using WorkflowEngine.Core.Utils;
+using WorkflowEngine.Data;
 using WorkflowEngine.Data.Constants;
 using WorkflowEngine.Data.Repository;
 using WorkflowEngine.Data.Services;
@@ -283,6 +285,35 @@ internal static class EngineEndpoints
                 path and stays cheap. For per-collection health use the collection list endpoint's
                 workflowCounts rollup; to enumerate a collection's failures use the workflow list
                 endpoint with collectionKey, status and role filters.
+                """
+            );
+
+        collectionGroup
+            .MapGet("/{key}/events", EngineRequestHandlers.StreamCollectionEvents)
+            .WithName("StreamCollectionEvents")
+            .WithSummary("Stream collection events")
+            .WithDescription(
+                """
+                Streams a workflow collection as Server-Sent Events. Each event's data is the body Get collection
+                returns: a full snapshot, never a delta. The first event follows as soon as the engine has read the
+                collection after the request arrived. A later one follows when a workflow in the collection leaves
+                Processing (it settles, parks, is requeued or is canceled) or is resumed, failed, abandoned or
+                released by a mailbox. Changes close together can share one event, so the stream shows the latest
+                state, not every change. The engine also rereads the collection at an interval and sends the result,
+                which keeps the stream alive. Step progress within a running workflow shows only with the next of
+                those events. An event shows the collection's heads; a client that needs more lists the collection's
+                workflows when an event arrives.
+
+                A snapshot can repeat the previous one, and the stream carries no event ids: a client that
+                reconnects, to this replica or another, starts from a fresh snapshot.
+
+                With until=Settled the engine ends the stream after the first settled snapshot, as the until parameter
+                says. A collection that is settled already gives one event. Without until, the stream ends only when
+                the client closes it, the collection is deleted or the engine shuts down.
+
+                400 Bad Request for any other until value, and 404 Not Found when the namespace has no collection
+                with that key, both before any event. 429 Too Many Requests when the replica already serves its
+                maximum number of streams.
                 """
             );
 
@@ -773,13 +804,21 @@ internal static class EngineRequestHandlers
     {
         try
         {
-            return WorkflowNamespace.Normalize(@namespace);
+            return WorkflowNamespace.Normalize(DecodeSlashes(@namespace));
         }
         catch (ArgumentException ex)
         {
             throw new BadHttpRequestException(ex.Message);
         }
     }
+
+    /// <summary>
+    /// Decodes the slashes in a string route value, such as the one in the Altinn apps' <c>{org}/{app}</c>
+    /// namespace. ASP.NET Core decodes every other escape in a route value, <c>%25</c> included, but leaves
+    /// <c>%2F</c> encoded, so <c>Uri.UnescapeDataString</c> would decode a <c>%2541</c> twice.
+    /// </summary>
+    private static string DecodeSlashes(string routeValue) =>
+        routeValue.Replace("%2F", "/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Parses repeated <c>?label=key:value</c> query params into a dictionary.
@@ -1004,13 +1043,87 @@ internal static class EngineRequestHandlers
 
         ns = NormalizeNamespace(ns);
 
-        var collection = await repository.GetCollection(key, ns, cancellationToken);
+        var collection = await repository.GetCollection(DecodeSlashes(key), ns, cancellationToken);
 
         if (collection is null)
             return TypedResults.NotFound();
 
         return TypedResults.Ok(collection);
     }
+
+    public static async Task<
+        Results<ServerSentEventsResult<WorkflowCollectionDetailResponse>, NotFound, ProblemHttpResult>
+    > StreamCollectionEvents(
+        [FromRoute(Name = "namespace")] string ns,
+        [FromRoute] string key,
+        [FromQuery] string? until,
+        [FromServices] CollectionEventHub collectionEvents,
+        [FromServices] IHostApplicationLifetime lifetime,
+        HttpContext httpContext
+    )
+    {
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "collection_events"));
+
+        CollectionEventsUntil? streamUntil = null;
+        if (until is not null)
+        {
+            if (!EnumNames.TryParse(until, out CollectionEventsUntil parsedUntil))
+                return TypedResults.Problem(
+                    detail: $"'{until}' is not a valid until value. Valid values (case-insensitive): {string.Join(", ", EnumNames.Of<CollectionEventsUntil>())}.",
+                    statusCode: StatusCodes.Status400BadRequest
+                );
+
+            streamUntil = parsedUntil;
+        }
+
+        ns = NormalizeNamespace(ns);
+
+        var subscription = collectionEvents.TrySubscribe(new CollectionId(ns, DecodeSlashes(key)));
+        if (subscription is null)
+            return TypedResults.Problem(
+                detail: "This engine replica serves its maximum number of collection event streams. Retry later.",
+                statusCode: StatusCodes.Status429TooManyRequests
+            );
+        httpContext.Response.RegisterForDispose(subscription);
+
+        // ServerSentEventsResult does not pass the request's abort on to the enumerator, which would see a closed
+        // client only at its next write, by an exception. Disposing the subscription ends the stream at once and
+        // quietly, and on shutdown too rather than holding it up. The host's token outlives the request, so the
+        // response releases the registrations as well.
+        httpContext.Response.RegisterForDispose(httpContext.RequestAborted.Register(subscription.Dispose));
+        httpContext.Response.RegisterForDispose(lifetime.ApplicationStopping.Register(subscription.Dispose));
+
+        var first = await subscription.Next();
+        if (first is null && lifetime.ApplicationStopping.IsCancellationRequested)
+            return TypedResults.Problem(
+                detail: "The engine replica is shutting down.",
+                statusCode: StatusCodes.Status503ServiceUnavailable
+            );
+
+        if (first is null)
+            return TypedResults.NotFound();
+
+        return TypedResults.ServerSentEvents(StreamSnapshots(subscription, first, streamUntil));
+    }
+
+    private static async IAsyncEnumerable<WorkflowCollectionDetailResponse> StreamSnapshots(
+        CollectionEventSubscription subscription,
+        WorkflowCollectionDetailResponse first,
+        CollectionEventsUntil? until
+    )
+    {
+        for (var snapshot = first; snapshot is not null; snapshot = await subscription.Next())
+        {
+            yield return snapshot;
+
+            if (until == CollectionEventsUntil.Settled && IsSettled(snapshot))
+                yield break;
+        }
+    }
+
+    private static bool IsSettled(WorkflowCollectionDetailResponse collection) =>
+        collection.Heads.Count > 0
+        && !collection.Heads.Any(head => PersistentItemStatusMap.Incomplete.Contains(head.Status));
 
     public static async Task<Results<Ok<IReadOnlyList<NamespaceThrottleResponse>>, NoContent>> ListThrottles(
         [FromServices] IEngineRepository repository,
