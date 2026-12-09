@@ -252,6 +252,29 @@ public sealed class WebHostBuilderExtensionsTests
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(5), $"Import waited {stopwatch.Elapsed}.");
     }
 
+    /// <summary>
+    /// A process studioctl started writes after the import has given up. The import has closed its end of the pipe,
+    /// so the write fails, where it would succeed while the import still read the pipe.
+    /// </summary>
+    [UnixOnlyFact]
+    public void Import_GivesUp_ClosesTheOutputItWasReading()
+    {
+        using var tempDirectory = new TempDirectory(_outputHelper);
+        string pipeClosed = Path.Join(tempDirectory.Path, "pipe-closed");
+
+        StudioctlImport import = StudioctlLocalConfiguration.Import(
+            Shell(unix: $"trap '' PIPE; (sleep 1; /bin/echo more || touch '{pipeClosed}') & echo '{{}}'", windows: ""),
+            TimeSpan.FromMilliseconds(500)
+        );
+
+        Assert.NotNull(import.Failure);
+        Assert.StartsWith("'studioctl app env' did not finish within", import.Failure, StringComparison.Ordinal);
+        Assert.True(
+            SpinWait.SpinUntil(() => File.Exists(pipeClosed), TimeSpan.FromSeconds(10)),
+            "The process studioctl started could still write to the output the import gave up on."
+        );
+    }
+
     [Fact]
     public void Import_StudioctlPrintsSomethingElse_SaysSo()
     {

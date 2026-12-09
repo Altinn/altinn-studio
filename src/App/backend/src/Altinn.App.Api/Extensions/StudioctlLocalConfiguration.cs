@@ -192,12 +192,14 @@ internal static class StudioctlLocalConfiguration
         }
 
         // Read both streams while waiting, so that output larger than the pipe buffer cannot hold the process up.
-        Task<string> standardOutput = process.StandardOutput.ReadToEndAsync();
-        Task<string> standardError = process.StandardError.ReadToEndAsync();
+        using CancellationTokenSource reading = new();
+        Task<string> standardOutput = process.StandardOutput.ReadToEndAsync(reading.Token);
+        Task<string> standardError = process.StandardError.ReadToEndAsync(reading.Token);
 
         if (!process.WaitForExit(timeout))
         {
             TryKill(process);
+            StopReading(process, reading, standardOutput, standardError);
             failure = TimedOut(timeout);
             return false;
         }
@@ -207,6 +209,7 @@ internal static class StudioctlLocalConfiguration
         TimeSpan remaining = timeout - Stopwatch.GetElapsedTime(started);
         if (!Task.WaitAll([standardOutput, standardError], remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero))
         {
+            StopReading(process, reading, standardOutput, standardError);
             failure = TimedOut(timeout);
             return false;
         }
@@ -224,6 +227,32 @@ internal static class StudioctlLocalConfiguration
             ? $"'studioctl app env' exited with code {process.ExitCode}."
             : $"'studioctl app env' exited with code {process.ExitCode}: {errorOutput}";
         return false;
+    }
+
+    /// <summary>
+    /// Stops reading the output of a studioctl the import gave up on. Process leaves the streams it handed out open,
+    /// so without this the reads and their pipes would last as long as any process studioctl started holds them.
+    /// </summary>
+    private static void StopReading(Process process, CancellationTokenSource reading, params Task[] reads)
+    {
+        reading.Cancel();
+        foreach (Task read in reads)
+        {
+            // Observe how each read ends, so that a cancelled or failed read is not reported as unobserved.
+            _ = read.ContinueWith(static task => task.Exception, TaskScheduler.Default);
+        }
+
+        foreach (StreamReader reader in new[] { process.StandardOutput, process.StandardError })
+        {
+            try
+            {
+                reader.Dispose();
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+            {
+                // The import has failed either way.
+            }
+        }
     }
 
     private static string TimedOut(TimeSpan timeout) =>
