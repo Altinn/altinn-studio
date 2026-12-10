@@ -1865,6 +1865,26 @@ public class InstancesController : ControllerBase
             );
         }
 
+        if (exception.CreationAbort is InstanceCreationAbortOutcome.ReleasedButNotDeleted)
+        {
+            // The instance is idle and half-created, and its workflow cannot go on, so there is nothing to resume.
+            return WorkflowInitializationProblem.Create(
+                _logger,
+                exception,
+                message,
+                state: timedOut
+                    ? WorkflowInitializationState.WorkflowTimedOut
+                    : WorkflowInitializationState.WorkflowFailed,
+                instance: exception.Instance,
+                recommendedAction: WorkflowRecommendedAction.InspectInstance,
+                instanceDeleted: false,
+                workflowFailure: exception.WorkflowFailure,
+                workflowAccepted: true,
+                processStateChanged: exception.ProcessStateChanged,
+                statusCode: statusCode
+            );
+        }
+
         // The workflow goes on when the request only stopped waiting for it, or could not stop it.
         if (timedOut && exception.CreationAbort is not InstanceCreationAbortOutcome.NotDeleted)
         {

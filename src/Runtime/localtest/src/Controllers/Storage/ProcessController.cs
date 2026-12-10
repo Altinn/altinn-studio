@@ -136,11 +136,6 @@ public class ProcessController : ControllerBase
         {
             return Conflict(exception.Message);
         }
-        catch (RepositoryException exception)
-            when (exception.StatusCodeSuggestion == System.Net.HttpStatusCode.NotFound)
-        {
-            return NotFound(exception.Message);
-        }
 
         if (processState?.CurrentTask?.AltinnTaskType == "signing")
         {

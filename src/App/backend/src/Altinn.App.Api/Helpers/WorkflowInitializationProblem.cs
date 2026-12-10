@@ -120,6 +120,16 @@ internal static class WorkflowInitializationProblem
                 _
             ) =>
                 "The workflow engine accepted the initial workflow, but the instance was not created in time. Runtime canceled the workflow and deleted the instance, so the client can retry instance creation.",
+            (
+                WorkflowInitializationState.WorkflowTimedOut
+                    or WorkflowInitializationState.WorkflowFailed,
+                WorkflowRecommendedAction.InspectInstance,
+                false,
+                _,
+                _,
+                _
+            ) =>
+                "The workflow engine accepted the initial workflow, but the instance was not created. Runtime canceled the workflow and released the instance, but did not delete it. The instance is incomplete and cannot be resumed; delete it before retrying instance creation.",
             (WorkflowInitializationState.WorkflowTimedOut, _, _, _, _, _) =>
                 "The workflow engine accepted the initial workflow, but the instance was not created in time. Runtime canceled the workflow, but did not delete the instance. Do not create a duplicate instance; call the resume endpoint to finish creating the instance, or delete it.",
             (WorkflowInitializationState.WorkflowFailed, _, false, true, false, _) =>

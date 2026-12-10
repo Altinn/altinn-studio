@@ -324,20 +324,6 @@ namespace LocalTest.Services.Storage.Implementation
                         throw new ProcessStatusConflictException(currentProcessStatus);
                     }
 
-                    // No workflow may claim a hard-deleted instance, since the mutation endpoint
-                    // refuses every later write to one that is not idle, the release included.
-                    if (
-                        current?.Status?.IsHardDeleted == true
-                        && bumpsProcessStateVersion
-                        && (instance.Process?.Status ?? ProcessStatus.Idle) != ProcessStatus.Idle
-                    )
-                    {
-                        throw new RepositoryException(
-                            $"Instance {instanceGuid} is deleted and cannot be modified.",
-                            System.Net.HttpStatusCode.NotFound
-                        );
-                    }
-
                     // Data values may have changed without invalidating the caller's versions.
                     if (!updateProperties.Contains(nameof(instance.DataValues)))
                     {
@@ -385,17 +371,6 @@ namespace LocalTest.Services.Storage.Implementation
 
             using var instanceLock = await Lock(path);
             (Instance instance, _) = await GetOneWithoutLock(instanceGuid, false, cancellationToken);
-
-            // An instance that was hard-deleted while a workflow held it takes no more writes. Storage checks this
-            // under the row lock, before the versions, so a delete that commits after the controller's read is seen.
-            if (
-                instance.Status?.IsHardDeleted == true
-                && (instance.Process?.Status ?? ProcessStatus.Idle) != ProcessStatus.Idle
-            )
-            {
-                throw new RepositoryException("Instance was not found.", System.Net.HttpStatusCode.NotFound);
-            }
-
             InstanceVersionResult versions = await InstanceVersionMetadataStore.Mutate(
                 _localPlatformSettings,
                 instanceGuid,

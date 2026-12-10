@@ -1,5 +1,4 @@
 using System.Net;
-using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Platform.Storage.Repository;
 using Xunit;
@@ -432,106 +431,6 @@ public sealed class InstanceMutationRepositoryTests
         Assert.Equal(newBlobVersion, updatedElement.BlobVersionId);
         Assert.Equal(mutationLastChanged, updatedElement.LastChanged);
         Assert.Equal("patching-party", updatedElement.LastChangedBy);
-    }
-
-    [Theory]
-    [InlineData(ProcessStatus.Processing, false, false)]
-    [InlineData(ProcessStatus.Idle, false, true)]
-    [InlineData(ProcessStatus.Idle, true, false)]
-    public async Task Apply_WhenTheInstanceIsHardDeleted_TakesWritesOnlyWhenItsProcessIsAndStaysIdle(
-        ProcessStatus processStatus,
-        bool claims,
-        bool applies
-    )
-    {
-        await using var storage = new LocalStorageFixture();
-        Instance seed = CreateInstance(
-            lastChanged: new DateTime(2026, 1, 1, 3, 4, 5, DateTimeKind.Utc),
-            lastChangedBy: "seed-actor"
-        );
-        seed.Status = new InstanceStatus
-        {
-            IsHardDeleted = true,
-            HardDeleted = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
-        };
-        seed.Process = new ProcessState { Status = processStatus };
-        Instance instance = await storage.InstanceRepository.Create(seed, CancellationToken.None);
-        Guid instanceGuid = GetInstanceGuid(instance);
-        InstanceVersionResult versions = await storage.InstanceRepository.ReadVersions(
-            instanceGuid
-        );
-        Instance instanceUpdates = CreateMutationInstance(instance, null, null);
-        instanceUpdates.PresentationTexts = new Dictionary<string, string> { ["key"] = "value" };
-        var mutation = new InstanceMutationCommit(
-            CreateDataElements: [],
-            UpdateDataElements: [],
-            DeleteDataElements: [],
-            InstanceUpdates: instanceUpdates,
-            InstanceUpdateProperties: claims
-                ? [nameof(Instance.PresentationTexts), nameof(Instance.Process)]
-                : [nameof(Instance.PresentationTexts)],
-            ExpectedInstanceVersion: versions.InstanceVersion,
-            ExpectedProcessStateVersion: versions.ProcessStateVersion
-        );
-        if (claims)
-        {
-            instanceUpdates.Process = new ProcessState { Status = ProcessStatus.Processing };
-        }
-
-        Task<InstanceMutationApplyResult> Apply() =>
-            storage.MutationRepository.Apply(instanceGuid, 0, mutation, CancellationToken.None);
-
-        if (applies)
-        {
-            InstanceMutationApplyResult result = await Apply();
-            Assert.Equal("value", result.Instance.PresentationTexts["key"]);
-        }
-        else
-        {
-            RepositoryException exception = await Assert.ThrowsAsync<RepositoryException>(Apply);
-            Assert.Equal(HttpStatusCode.NotFound, exception.StatusCodeSuggestion);
-        }
-    }
-
-    [Theory]
-    [InlineData(ProcessStatus.Processing, false)]
-    [InlineData(ProcessStatus.Idle, true)]
-    public async Task UpdateDataValues_WhenTheInstanceIsHardDeleted_WritesOnlyWhenItsProcessIsIdle(
-        ProcessStatus processStatus,
-        bool writes
-    )
-    {
-        await using var storage = new LocalStorageFixture();
-        Instance seed = CreateInstance(
-            lastChanged: new DateTime(2026, 1, 1, 3, 4, 5, DateTimeKind.Utc),
-            lastChangedBy: "seed-actor"
-        );
-        seed.Status = new InstanceStatus
-        {
-            IsHardDeleted = true,
-            HardDeleted = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
-        };
-        seed.Process = new ProcessState { Status = processStatus };
-        Instance instance = await storage.InstanceRepository.Create(seed, CancellationToken.None);
-        Guid instanceGuid = GetInstanceGuid(instance);
-
-        Task<(Instance Instance, InstanceVersionResult Versions)> Update() =>
-            storage.InstanceRepository.UpdateDataValues(
-                instanceGuid,
-                new Dictionary<string, string> { ["key"] = "value" },
-                CancellationToken.None
-            );
-
-        if (writes)
-        {
-            (Instance updated, _) = await Update();
-            Assert.Equal("value", updated.DataValues["key"]);
-        }
-        else
-        {
-            RepositoryException exception = await Assert.ThrowsAsync<RepositoryException>(Update);
-            Assert.Equal(HttpStatusCode.NotFound, exception.StatusCodeSuggestion);
-        }
     }
 
     private static Instance CreateInstance(

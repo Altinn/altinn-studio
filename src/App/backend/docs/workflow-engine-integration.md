@@ -290,10 +290,22 @@ the instance again. v8 created the instance within the request and deleted it wh
   again.
 - To abort, the request cancels the workflow if it is still active and gives the cancellation five seconds to land.
   It then hard-deletes the instance, and abandons the workflow so that it no longer counts as a failure.
+- Storage deletes only an instance that is `idle`. The request therefore releases an instance the workflow holds, as
+  the service owner and with the save the workflow's own release step sends, and then deletes it as its caller. An
+  instance the workflow never claimed is still `idle`, and the request deletes it as its caller right away, as v8
+  did.
+- The caller needs the `delete` right. The default policy gives it to end users, but not to the service owner or
+  to system users. The request asks for the right before it releases the instance. When the caller lacks it, the
+  instance is kept as it is, `processing` with its failed workflow.
 - The request does not wait longer for the workflow to stop, since a queued workflow is canceled only when the engine
-  reaches it. The engine guarantees a cancellation it has accepted, and the delete states the instance and process
+  reaches it. The engine guarantees a cancellation it has accepted, and the release states the instance and process
   state versions the request read. Storage refuses it when the workflow has written or released the instance since.
-  After the delete Storage takes no more writes to the instance, so the workflow cannot go on writing to it.
+  The release raises both versions, so the workflow cannot go on writing to the instance, and the delete states the
+  versions the release gave, so it deletes nothing that someone else has written to since.
+- The release and the delete are two writes. When the delete does not follow the release, because Storage refuses
+  it, someone else wrote to the instance in between or the app stopped, the instance is left `idle` and
+  half-created, and its workflow cannot go on. The request then answers that the instance must be deleted, and
+  abandons the workflow. An app that stops between the two writes answers nothing, see [known gaps](#known-gaps).
 - The request deletes only an instance it can show is the creation's to delete. An instance that is `idle` at the
   versions its workflow was enqueued with has not been claimed. An instance that is `processing` is the workflow's
   when the workflow's acquire step has completed. Anything else is kept: someone else has written to the instance or
@@ -320,9 +332,8 @@ the instance again. v8 created the instance within the request and deleted it wh
 - A read of the workflow that the engine does not answer while the cancellation lands is tried again.
 - A delete that Storage does not answer may have been applied. The request reads the instance again and reports it
   as deleted when it is gone.
-- The request deletes an instance the workflow holds as the service owner. Storage takes a delete of a `processing`
-  instance from nobody else, and does not ask the app's policy for it. It refuses the delete once the process has
-  ended. An instance the workflow never claimed is still `idle`, and the request deletes it as its caller, as v8 did.
+- A release that Storage does not answer is sent again under the same idempotency key, which Storage answers with
+  the first one's result. When it never answers, the request reads the instance to see whether it is released.
 
 | What happened                                    | Status     | `initializationState`                  | `recommendedAction`     | `instanceDeleted` |
 | ------------------------------------------------ | ---------- | -------------------------------------- | ----------------------- | ----------------- |
@@ -331,6 +342,7 @@ the instance again. v8 created the instance within the request and deleted it wh
 | The workflow created the instance after all      | 201        |                                        |                         |                   |
 | It did, but has stopped and does not go on       | 500        | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
 | The request did not delete the instance          | 500 or 504 | `workflowFailed` or `workflowTimedOut` | `resumeCurrentTask`     | `false`           |
+| It released the instance, but did not delete it  | 500 or 504 | `workflowFailed` or `workflowTimedOut` | `inspectInstance`       | `false`           |
 | The engine did not answer, after a timeout       | 504        | `workflowStillRunning`                 | `inspectInstance`       | `false`           |
 | The engine did not answer, after a failed step   | 500        | `workflowFailed`                       | `resumeCurrentTask`     | `false`           |
 | The first task is a service task that failed     | 500        | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
@@ -442,6 +454,8 @@ app does not guard against it. Names would not help either, since a redeploy can
   fails before it commits the first task, the failure shows only in the failure alert.
 - A workflow whose cancellation had not landed when the request deleted the instance cannot be abandoned yet. It
   counts as a failed workflow until an operator abandons it.
+- Giving up a creation releases the instance and deletes it in two writes. An app that stops between them leaves
+  the instance `idle` and half-created, with a canceled workflow that cannot go on, and nothing reports it.
 - The recovery from a 409 on a retried enqueue does not cover the receive and continuation workflows of a mailbox
   exchange.
 - If a service task's type is missing from dependency injection, its mint and service task steps fail as retryable

@@ -146,47 +146,6 @@ public class ProcessStatusGuardTests
         Assert.Equal(ProcessStatus.Processing, exception.CurrentProcessStatus);
     }
 
-    [Theory]
-    [InlineData(ProcessStatus.Processing, false)]
-    [InlineData(ProcessStatus.Idle, true)]
-    public async Task Update_OfTheProcessOfAHardDeletedInstance_AppliesOnlyWhenItStaysIdle(
-        ProcessStatus nextProcessStatus,
-        bool applies
-    )
-    {
-        await using var storage = new LocalStorageFixture();
-        Instance instance = await storage.CreateInstance();
-        instance.Status ??= new InstanceStatus();
-        instance.Status.IsHardDeleted = true;
-        instance = await storage.InstanceRepository.Update(
-            instance,
-            [nameof(Instance.Status)],
-            CancellationToken.None
-        );
-        instance.Process = new ProcessState
-        {
-            Status = nextProcessStatus,
-            CurrentTask = new ProcessElementInfo { ElementId = "Task_2" },
-        };
-
-        Task<Instance> Update() =>
-            storage.InstanceRepository.Update(
-                instance,
-                [nameof(Instance.Process)],
-                CancellationToken.None
-            );
-
-        if (applies)
-        {
-            Assert.Equal("Task_2", (await Update()).Process.CurrentTask.ElementId);
-        }
-        else
-        {
-            RepositoryException exception = await Assert.ThrowsAsync<RepositoryException>(Update);
-            Assert.Equal(System.Net.HttpStatusCode.NotFound, exception.StatusCodeSuggestion);
-        }
-    }
-
     [Fact]
     public async Task Update_WhenVersionMismatchAndProcessing_ReportsTheVersionMismatch()
     {

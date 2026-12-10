@@ -1111,14 +1111,7 @@ public class InstancesController : ControllerBase
             cancellationToken
         );
 
-        // An instance that was hard-deleted while a workflow held it takes no more writes.
-        if (
-            instance is null
-            || (
-                instance.Status?.IsHardDeleted == true
-                && (instance.Process?.Status ?? ProcessStatus.Idle) != ProcessStatus.Idle
-            )
-        )
+        if (instance is null)
         {
             return NotFound($"Unable to find instance {instanceOwnerPartyId}/{instanceGuid}.");
         }

@@ -1,6 +1,8 @@
 using System.Net;
+using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
+using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Storage;
@@ -10,6 +12,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine;
@@ -25,10 +28,16 @@ internal enum InstanceCreationAbortOutcome
     Deleted,
 
     /// <summary>
-    /// The workflow is stopped or told to stop, but the instance is kept: Storage did not take the delete, or the
-    /// instance could not be shown to be this workflow's to delete.
+    /// The workflow is stopped or told to stop, but the instance is kept as it was: Storage did not take the
+    /// delete, the instance could not be shown to be this workflow's to delete, or the caller may not delete it.
     /// </summary>
     NotDeleted,
+
+    /// <summary>
+    /// The workflow is stopped or told to stop and no longer holds the instance, but the instance is not deleted.
+    /// It is left <c>idle</c> and half-created, and its workflow cannot go on.
+    /// </summary>
+    ReleasedButNotDeleted,
 
     /// <summary>
     /// The engine could not be told to stop the workflow, so the instance was left alone.
@@ -59,7 +68,8 @@ internal sealed record InstanceCreationAbortResult(
 
 /// <summary>
 /// Gives up an instance whose creation did not finish: stops the workflow that creates it, deletes the instance and
-/// writes the workflow off, so that the caller can create the instance again.
+/// writes the workflow off, so that the caller can create the instance again. The instance is deleted as the caller,
+/// who therefore needs the <c>delete</c> right.
 /// </summary>
 internal sealed class InstanceCreationAborter
 {
@@ -77,6 +87,8 @@ internal sealed class InstanceCreationAborter
     private readonly IWorkflowEngineClient _workflowEngineClient;
     private readonly IInstanceClientWithStorageMetadata _instanceClient;
     private readonly IInstanceMutationClient _mutationClient;
+    private readonly IAuthorizationService _authorizationService;
+    private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly AppIdentifier _appIdentifier;
     private readonly ILogger<InstanceCreationAborter> _logger;
     private readonly TimeProvider _timeProvider;
@@ -85,6 +97,8 @@ internal sealed class InstanceCreationAborter
         IWorkflowEngineClient workflowEngineClient,
         IInstanceClientWithStorageMetadata instanceClient,
         IInstanceMutationClient mutationClient,
+        IAuthorizationService authorizationService,
+        IHttpContextAccessor httpContextAccessor,
         AppIdentifier appIdentifier,
         ILogger<InstanceCreationAborter> logger,
         TimeProvider? timeProvider = null
@@ -93,6 +107,8 @@ internal sealed class InstanceCreationAborter
         _workflowEngineClient = workflowEngineClient;
         _instanceClient = instanceClient;
         _mutationClient = mutationClient;
+        _authorizationService = authorizationService;
+        _httpContextAccessor = httpContextAccessor;
         _appIdentifier = appIdentifier;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -144,7 +160,9 @@ internal sealed class InstanceCreationAborter
             workflow,
             cancellationToken
         );
-        if (result.Outcome == InstanceCreationAbortOutcome.Deleted)
+        if (
+            result.Outcome is InstanceCreationAbortOutcome.Deleted or InstanceCreationAbortOutcome.ReleasedButNotDeleted
+        )
         {
             await TryAbandonWorkflow(instance, workflowId, cancellationToken);
         }
@@ -236,13 +254,19 @@ internal sealed class InstanceCreationAborter
     /// someone else has written to or holds is kept, and so is one the workflow has released, also when the engine
     /// never got the answer to the release.
     /// <para>
-    /// The delete is fenced on the versions Storage holds now. The engine has accepted the cancellation by now, but
-    /// a queued workflow is canceled only when the engine reaches it, and a callback in flight may still write. The
-    /// fence covers both: Storage refuses the delete when the workflow has written to the instance or released it
-    /// since the read, and the delete is then tried again from a fresh read. An instance the workflow holds is
-    /// deleted as the service owner, which Storage requires. One that is unclaimed is deleted as the caller. A delete
-    /// that Storage did not answer may still have been applied, so it is also tried again from a fresh read, which
-    /// shows whether the instance is gone.
+    /// Storage deletes only an instance that is <c>idle</c>, and as someone who may delete it. An instance the
+    /// workflow holds is therefore first released, as the service owner, and then deleted as the caller. The two are
+    /// separate writes: when the delete does not follow the release, the instance is left <c>idle</c> and
+    /// half-created. The release is for that reason sent only when the caller may delete the instance.
+    /// </para>
+    /// <para>
+    /// Both writes are fenced. The engine has accepted the cancellation by now, but a queued workflow is canceled
+    /// only when the engine reaches it, and a callback in flight may still write. Storage refuses the release when
+    /// the workflow has written to the instance since the read, and it is then tried again from a fresh read. The
+    /// release raises the versions, so the workflow cannot write after it. The delete states the versions the
+    /// release gave, so it deletes nothing that someone else has written to since. A delete that Storage did not
+    /// answer may still have been applied, so it is tried again from a fresh read, which shows whether the instance
+    /// is gone.
     /// </para>
     /// </summary>
     private async Task<InstanceCreationAbortResult> DeleteInstance(
@@ -253,6 +277,14 @@ internal sealed class InstanceCreationAborter
     )
     {
         InstanceIdentifier instanceIdentifier = new(instance);
+        StorageVersionMetadata? releasedAt = null;
+        InstanceCreationAbortResult Kept() =>
+            new(
+                releasedAt is null
+                    ? InstanceCreationAbortOutcome.NotDeleted
+                    : InstanceCreationAbortOutcome.ReleasedButNotDeleted
+            );
+
         for (int attempt = 1; ; attempt++)
         {
             try
@@ -263,6 +295,21 @@ internal sealed class InstanceCreationAborter
                 );
                 if (current.Instance.Status?.IsHardDeleted == true)
                 {
+                    return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
+                }
+
+                if (releasedAt is not null)
+                {
+                    if (!IsAt(current.Metadata, releasedAt))
+                    {
+                        _logger.LogError(
+                            "Instance {InstanceId} has changed since its creation was given up and it was released. It is left as it is, half-created.",
+                            instance.Id
+                        );
+                        return Kept();
+                    }
+
+                    await Delete(instanceIdentifier, releasedAt, cancellationToken);
                     return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
                 }
 
@@ -332,24 +379,33 @@ internal sealed class InstanceCreationAborter
                     return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.NotDeleted);
                 }
 
-                var mutation = new StorageInstanceMutationRequest
+                StorageVersionMetadata deleteAt = current.Metadata;
+                if (processStatus == ProcessStatus.Processing)
                 {
-                    ExpectedProcessStatus = processStatus,
-                    DeleteInstance = new StorageInstanceMutationDeleteInstance { Hard = true },
-                };
-                await _mutationClient.CommitInstanceMutationWithStorageMetadata(
-                    instanceIdentifier.InstanceOwnerPartyId,
-                    instanceIdentifier.InstanceGuid,
-                    mutation,
-                    _noContentParts,
-                    processStatus == ProcessStatus.Processing ? StorageAuthenticationMethod.ServiceOwner() : null,
-                    new StorageWritePreconditions(
-                        ProcessStateVersion: current.Metadata.ProcessStateVersion,
-                        InstanceVersion: current.Metadata.InstanceVersion,
-                        IdempotencyKey: Guid.NewGuid().ToString()
-                    ),
-                    cancellationToken
-                );
+                    if (!await CallerMayDelete(current.Instance, cancellationToken))
+                    {
+                        _logger.LogError(
+                            "The caller may not delete instance {InstanceId}, which workflow {WorkflowId} holds. The instance is kept.",
+                            instance.Id,
+                            workflow.DatabaseId
+                        );
+                        return Kept();
+                    }
+
+                    releasedAt = await Release(instanceIdentifier, current, cancellationToken);
+                    if (releasedAt is null)
+                    {
+                        return new InstanceCreationAbortResult(
+                            await IsHeld(instance, cancellationToken)
+                                ? InstanceCreationAbortOutcome.NotDeleted
+                                : InstanceCreationAbortOutcome.ReleasedButNotDeleted
+                        );
+                    }
+
+                    deleteAt = releasedAt;
+                }
+
+                await Delete(instanceIdentifier, deleteAt, cancellationToken);
                 return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
             }
             catch (PlatformHttpException exception) when (exception.StatusCode == HttpStatusCode.NotFound)
@@ -384,8 +440,127 @@ internal sealed class InstanceCreationAborter
                     "Could not delete instance {InstanceId} after its creation was aborted. Manual cleanup might be required.",
                     instance.Id
                 );
-                return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.NotDeleted);
+                return Kept();
             }
+        }
+    }
+
+    /// <summary>
+    /// Whether the caller has the <c>delete</c> right that Storage asks for.
+    /// </summary>
+    private async Task<bool> CallerMayDelete(Instance instance, CancellationToken cancellationToken)
+    {
+        if (_httpContextAccessor.HttpContext?.User is not { } caller)
+        {
+            return false;
+        }
+
+        return await _authorizationService.AuthorizeAction(
+            _appIdentifier,
+            new InstanceIdentifier(instance),
+            caller,
+            "delete",
+            instance.Process?.CurrentTask?.ElementId,
+            cancellationToken
+        );
+    }
+
+    /// <summary>
+    /// Releases an instance that its workflow holds, as the workflow's own release step does, and returns the
+    /// versions Storage then holds. A release that Storage does not answer is sent again under the same idempotency
+    /// key, which Storage answers with the first one's result. Returns <see langword="null"/> when Storage never
+    /// answered, which leaves open whether the instance is released.
+    /// </summary>
+    private async Task<StorageVersionMetadata?> Release(
+        InstanceIdentifier instanceIdentifier,
+        InstanceWithStorageMetadata held,
+        CancellationToken cancellationToken
+    )
+    {
+        ProcessState state = held.Instance.Process.Copy();
+        state.Status = ProcessStatus.Idle;
+        var release = new StorageInstanceMutationRequest
+        {
+            ExpectedProcessStatus = ProcessStatus.Processing,
+            ProcessState = new StorageInstanceMutationProcessStateUpdate { State = state, Events = [] },
+        };
+        var preconditions = new StorageWritePreconditions(
+            ProcessStateVersion: held.Metadata.ProcessStateVersion,
+            InstanceVersion: held.Metadata.InstanceVersion,
+            IdempotencyKey: Guid.NewGuid().ToString()
+        );
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                InstanceMutationWithStorageMetadata released =
+                    await _mutationClient.CommitInstanceMutationWithStorageMetadata(
+                        instanceIdentifier.InstanceOwnerPartyId,
+                        instanceIdentifier.InstanceGuid,
+                        release,
+                        _noContentParts,
+                        StorageAuthenticationMethod.ServiceOwner(),
+                        preconditions,
+                        cancellationToken
+                    );
+                return released.Metadata;
+            }
+            catch (Exception exception) when (IsUnanswered(exception) && !cancellationToken.IsCancellationRequested)
+            {
+                if (attempt == MaxDeleteAttempts)
+                {
+                    _logger.LogError(
+                        exception,
+                        "Storage did not answer the release of instance {InstanceId}, whose creation was given up.",
+                        held.Instance.Id
+                    );
+                    return null;
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(DeleteRetryDelayMs), _timeProvider, cancellationToken);
+            }
+        }
+    }
+
+    private async Task Delete(
+        InstanceIdentifier instanceIdentifier,
+        StorageVersionMetadata versions,
+        CancellationToken cancellationToken
+    )
+    {
+        var mutation = new StorageInstanceMutationRequest
+        {
+            ExpectedProcessStatus = ProcessStatus.Idle,
+            DeleteInstance = new StorageInstanceMutationDeleteInstance { Hard = true },
+        };
+        await _mutationClient.CommitInstanceMutationWithStorageMetadata(
+            instanceIdentifier.InstanceOwnerPartyId,
+            instanceIdentifier.InstanceGuid,
+            mutation,
+            _noContentParts,
+            authenticationMethod: null,
+            new StorageWritePreconditions(
+                ProcessStateVersion: versions.ProcessStateVersion,
+                InstanceVersion: versions.InstanceVersion,
+                IdempotencyKey: Guid.NewGuid().ToString()
+            ),
+            cancellationToken
+        );
+    }
+
+    private async Task<bool> IsHeld(Instance instance, CancellationToken cancellationToken)
+    {
+        try
+        {
+            InstanceWithStorageMetadata current = await _instanceClient.GetInstanceWithStorageMetadata(
+                instance,
+                cancellationToken: cancellationToken
+            );
+            return current.Instance.Process?.Status == ProcessStatus.Processing;
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return true;
         }
     }
 

@@ -335,105 +335,6 @@ public sealed class InstanceMutationsControllerProcessAuthorizationTests
         Assert.Null(stored.Process.CurrentTask);
     }
 
-    [Theory]
-    [InlineData("ttd", true, StatusCodes.Status200OK)]
-    [InlineData("ttd", false, StatusCodes.Status400BadRequest)]
-    [InlineData("other", true, StatusCodes.Status403Forbidden)]
-    [InlineData(null, true, StatusCodes.Status403Forbidden)]
-    [InlineData("ttd", true, StatusCodes.Status409Conflict, true)]
-    public async Task CommitMutation_DeleteOfAnInstanceAWorkflowHolds_TakesTheServiceOwnerAndVersionFences(
-        string? callerOrg,
-        bool fenced,
-        int expectedStatus,
-        bool archived = false
-    )
-    {
-        await using LocalStorageFixture storage = new();
-        Instance created = await storage.CreateInstance();
-        if (archived)
-        {
-            created.Status = new InstanceStatus { IsArchived = true };
-            created = await storage.InstanceRepository.Update(
-                created,
-                [nameof(Instance.Status)],
-                CancellationToken.None
-            );
-        }
-
-        Instance instance = await CreateInstanceInTask(
-            storage,
-            CurrentTaskId,
-            existing: created,
-            status: ProcessStatus.Processing
-        );
-        InstanceVersionResult versions = await storage.InstanceRepository.ReadVersions(
-            InstanceGuid(instance),
-            CancellationToken.None
-        );
-        Dictionary<string, string> headers = fenced
-            ? new()
-            {
-                [StorageHeaders.IdempotencyKey] = Guid.NewGuid().ToString(),
-                [StorageHeaders.IfInstanceVersionMatch] = versions.InstanceVersion.ToString(
-                    CultureInfo.InvariantCulture
-                ),
-                [StorageHeaders.IfProcessStateVersionMatch] =
-                    versions.ProcessStateVersion.ToString(CultureInfo.InvariantCulture),
-            }
-            : [];
-        var instanceEventService = new Mock<IInstanceEventService>();
-        instanceEventService
-            .Setup(service =>
-                service.BuildInstanceEvent(InstanceEventType.Deleted, It.IsAny<Instance>())
-            )
-            .Returns(
-                new InstanceEvent
-                {
-                    EventType = InstanceEventType.Deleted.ToString(),
-                    InstanceId = instance.Id,
-                    InstanceOwnerPartyId = instance.InstanceOwner.PartyId,
-                }
-            );
-        InstanceMutationsController controller = CreateController(
-            storage,
-            new Mock<IAuthorization>().Object,
-            new InstanceMutationRequest
-            {
-                ExpectedProcessStatus = ProcessStatus.Processing,
-                DeleteInstance = new InstanceMutationDeleteInstance { Hard = true },
-            },
-            headers,
-            org: callerOrg,
-            authorizationService: new Mock<IAuthorizationService>(MockBehavior.Strict).Object,
-            instanceEventService: instanceEventService.Object
-        );
-
-        ActionResult<InstanceMutationResponse> result = await controller.CommitMutation(
-            501337,
-            InstanceGuid(instance),
-            CancellationToken.None
-        );
-
-        int? status = result.Result switch
-        {
-            ForbidResult => StatusCodes.Status403Forbidden,
-            ObjectResult objectResult => objectResult.StatusCode,
-            _ => null,
-        };
-        Assert.Equal(expectedStatus, status);
-        Instance stored = await GetStoredInstance(storage, instance);
-        bool deleted = expectedStatus == StatusCodes.Status200OK;
-        Assert.Equal(deleted, stored.Status?.IsHardDeleted == true);
-        InstanceVersionResult versionsAfter = await storage.InstanceRepository.ReadVersions(
-            InstanceGuid(instance),
-            CancellationToken.None
-        );
-        Assert.Equal(
-            versions.ProcessStateVersion + (deleted ? 1 : 0),
-            versionsAfter.ProcessStateVersion
-        );
-    }
-
     private static InstanceMutationRequest CreateMoveToNextTaskRequest(
         string flowType = "CompleteCurrentMoveToNext"
     ) =>
@@ -504,9 +405,7 @@ public sealed class InstanceMutationsControllerProcessAuthorizationTests
         InstanceMutationRequest request,
         Dictionary<string, string>? headers = null,
         IInstanceMutationRepository? mutationRepository = null,
-        string? org = null,
-        IAuthorizationService? authorizationService = null,
-        IInstanceEventService? instanceEventService = null
+        string? org = null
     )
     {
         var applicationRepository = new Mock<IApplicationRepository>();
@@ -553,10 +452,10 @@ public sealed class InstanceMutationsControllerProcessAuthorizationTests
             mutationRepository ?? storage.MutationRepository,
             applicationRepository.Object,
             Mock.Of<IDataService>(),
-            instanceEventService ?? Mock.Of<IInstanceEventService>(),
+            Mock.Of<IInstanceEventService>(),
             settings,
             authorization,
-            authorizationService ?? Mock.Of<IAuthorizationService>(),
+            Mock.Of<IAuthorizationService>(),
             new ProcessAuthorizer(
                 authorization,
                 Mock.Of<IClaimsPrincipalProvider>(provider =>

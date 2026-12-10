@@ -132,12 +132,6 @@ public sealed class InstanceMutationRepository(
                 }
             }
 
-            await EnsureAHardDeletedInstanceTakesTheWrite(
-                instanceGuid,
-                mutation,
-                cancellationToken
-            );
-
             InstanceVersionResult producedVersions;
             if (HasStoredInstanceUpdate(mutation))
             {
@@ -246,73 +240,6 @@ public sealed class InstanceMutationRepository(
         }
     }
 
-    /// <summary>
-    /// A hard-deleted instance whose process is idle still takes writes that leave it idle, so that
-    /// an app that hard-deletes on process end can record what follows. One that is not idle was
-    /// given up while a workflow held it, and that workflow must not go on writing to it. No
-    /// workflow may claim a hard-deleted instance either, since none of its later writes could
-    /// follow, its release included.
-    /// </summary>
-    private async Task EnsureAHardDeletedInstanceTakesTheWrite(
-        Guid instanceGuid,
-        InstanceMutationCommit mutation,
-        CancellationToken cancellationToken
-    )
-    {
-        (Instance current, _) = await _instanceRepository.GetOne(
-            instanceGuid,
-            false,
-            cancellationToken
-        );
-
-        bool claims =
-            HasProcessUpdate(mutation)
-            && (mutation.InstanceUpdates?.Process?.Status ?? ProcessStatus.Idle)
-                != ProcessStatus.Idle;
-        if (
-            current?.Status?.IsHardDeleted == true
-            && ((current.Process?.Status ?? ProcessStatus.Idle) != ProcessStatus.Idle || claims)
-        )
-        {
-            throw new RepositoryException(
-                $"Instance {instanceGuid} is deleted and cannot be modified.",
-                HttpStatusCode.NotFound
-            );
-        }
-    }
-
-    /// <summary>
-    /// A hard delete of an instance that a workflow holds raises the process state version too,
-    /// so that a write the workflow fenced on the version it last saw is refused.
-    /// </summary>
-    private async Task<bool> HardDeletesAnInstanceAWorkflowHolds(
-        Guid instanceGuid,
-        InstanceMutationCommit mutation,
-        bool instanceLockHeld,
-        CancellationToken cancellationToken
-    )
-    {
-        if (
-            mutation.InstanceUpdateProperties?.Contains(nameof(InstanceStatus.IsHardDeleted))
-                != true
-            || mutation.InstanceUpdates?.Status?.IsHardDeleted != true
-        )
-        {
-            return false;
-        }
-
-        (Instance current, _) = instanceLockHeld
-            ? await _localInstanceRepository.GetOneWithoutLock(
-                instanceGuid,
-                false,
-                cancellationToken
-            )
-            : await _instanceRepository.GetOne(instanceGuid, false, cancellationToken);
-
-        return (current?.Process?.Status ?? ProcessStatus.Idle) != ProcessStatus.Idle
-            && current?.Status?.IsHardDeleted != true;
-    }
-
     private async Task<InstanceVersionResult> ApplyVersionedMutation(
         Guid instanceGuid,
         long instanceInternalId,
@@ -329,13 +256,7 @@ public sealed class InstanceMutationRepository(
             mutation.ExpectedInstanceVersion,
             mutation.ExpectedProcessStateVersion,
             bumpInstanceVersion: true,
-            bumpProcessStateVersion: HasProcessUpdate(mutation)
-                || await HardDeletesAnInstanceAWorkflowHolds(
-                    instanceGuid,
-                    mutation,
-                    instanceLockHeld,
-                    cancellationToken
-                ),
+            bumpProcessStateVersion: HasProcessUpdate(mutation),
             async () =>
             {
                 await ApplyMutationUnderVersionLock(
