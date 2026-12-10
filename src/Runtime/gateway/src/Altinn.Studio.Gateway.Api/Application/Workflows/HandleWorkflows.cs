@@ -475,23 +475,18 @@ internal static class HandleWorkflows
 
         if (audit.FailureGroup is { } group)
         {
+            // The labels, the error type and the message that select the group stay out of the
+            // line: they come from the app and its errors, which can hold personal data.
             loggerFactory
                 .CreateLogger(AuditLoggerCategory)
                 .LogInformation(
-                    "Workflow mutation: {Verb} of at most {Limit} workflows that failed before {FailedBefore} on step {StepOperationId} (labels: {StepLabels}, HTTP status: {HttpStatusCode}, error type: {ErrorType}, message contains: {MessageContains}, message variant: {NormalizedMessage}) in namespace {Namespace} by Maskinporten client {ClientId} (consumer: {Consumer}), outcome: {Outcome}",
+                    "Workflow mutation: {Verb} of at most {Limit} workflows that failed before {FailedBefore} in failure group {FailureGroupId} on step {StepOperationId} (HTTP status: {HttpStatusCode}) in namespace {Namespace} by Maskinporten client {ClientId} (consumer: {Consumer}), outcome: {Outcome}",
                     audit.Verb,
                     group.Limit,
                     group.FailedBefore,
+                    FailureGroupId.Of(group),
                     OnOneLine(group.StepOperationId),
-                    OnOneLine(
-                        group.StepLabels is null
-                            ? null
-                            : string.Join(", ", group.StepLabels.Select(label => $"{label.Key}={label.Value}"))
-                    ),
                     group.HttpStatusCode,
-                    OnOneLine(group.ErrorType),
-                    OnOneLine(group.MessageContains),
-                    OnOneLine(group.NormalizedMessage),
                     engineNamespace,
                     clientId,
                     consumer,

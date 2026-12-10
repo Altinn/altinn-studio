@@ -494,7 +494,11 @@ public class WorkflowsControllerTests
         foreach (string auditMessage in new[] { attempt, outcome })
         {
             Assert.Contains("bulk resume", auditMessage);
-            Assert.Contains("ExecuteServiceTask: 2", auditMessage);
+            // The gateway's WorkflowPassthroughTests expects the same identifier for the same group.
+            Assert.Contains("failure group 9C8238111E757C4B on step ExecuteServiceTask: 2", auditMessage);
+            Assert.DoesNotContain("Archive answered", auditMessage);
+            Assert.DoesNotContain("SendToArchive", auditMessage);
+            Assert.DoesNotContain("NullReferenceException", auditMessage);
             Assert.Contains($"{Org}/{App} ({Env})", auditMessage);
             Assert.Contains("testUser", auditMessage);
         }

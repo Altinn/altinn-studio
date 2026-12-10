@@ -333,12 +333,51 @@ public sealed class WorkflowPassthroughTests
         var audit = Assert.Single(AuditEntries());
         Assert.Contains("bulk resume", audit.Message, StringComparison.Ordinal);
         Assert.Contains("ExecuteServiceTask: 2", audit.Message, StringComparison.Ordinal);
-        Assert.Contains("stepName=SendToArchive", audit.Message, StringComparison.Ordinal);
-        Assert.Contains("System.NullReferenceException", audit.Message, StringComparison.Ordinal);
-        Assert.Contains("Archive answered 503 for instance */*", audit.Message, StringComparison.Ordinal);
+        Assert.Contains($"failure group {ArchiveGroupId} ", audit.Message, StringComparison.Ordinal);
         Assert.Contains("ttd/my-app", audit.Message, StringComparison.Ordinal);
         Assert.Contains("studio-designer-client", audit.Message, StringComparison.Ordinal);
         Assert.Contains("202", audit.Message, StringComparison.Ordinal);
+    }
+
+    // Designer's WorkflowsControllerTests expects the same identifier for the same group.
+    private const string ArchiveGroupId = "9C8238111E757C4B";
+
+    [Fact]
+    public async Task ResumeFailedWorkflows_KeepsTheTextThatSelectsTheGroupOutOfTheLogs()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var client = CreateAuthorizedClient(GenerateAuditableToken());
+
+        using var content = new StringContent(
+            """
+            {
+              "stepOperationId": "Send",
+              "stepLabels": { "recipient": "Kari Nordmann" },
+              "errorType": "Rejected for kari@example.test",
+              "messageContains": "alice@example.test",
+              "normalizedMessage": "Unknown alice@example.test",
+              "failedBefore": "2026-11-30T10:00:00Z",
+              "limit": 1
+            }
+            """,
+            System.Text.Encoding.UTF8,
+            "application/json"
+        );
+        var response = await client.PostAsync(
+            new Uri($"{GatewayPrefix}/workflows/resume", UriKind.Relative),
+            content,
+            ct
+        );
+
+        response.EnsureSuccessStatusCode();
+        Assert.Single(_factory.EngineHandler.Requests);
+        Assert.Single(AuditEntries());
+        Assert.DoesNotContain(
+            _factory.Logs.Entries,
+            entry =>
+                entry.Message.Contains("example.test", StringComparison.Ordinal)
+                || entry.Message.Contains("Kari Nordmann", StringComparison.Ordinal)
+        );
     }
 
     [Fact]

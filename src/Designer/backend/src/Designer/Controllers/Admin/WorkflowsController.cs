@@ -714,11 +714,12 @@ public class WorkflowsController : ControllerBase
     }
 
     /// <summary>
-    /// What a mutation of many workflows acted on, for an audit line. The failure group is written as
-    /// JSON, which escapes any line break in the caller's text.
+    /// What a mutation of many workflows acted on, for an audit line: the failed step and an
+    /// identifier of the failure group. The text from the app's errors that selects the group stays
+    /// out of the line, since it can hold personal data. The admin audit log has the whole request.
     /// </summary>
     private static string FailureGroupText(FailureGroupAudit audit) =>
-        $"failure group {JsonSerializer.Serialize(audit.Request, s_auditDetailsOptions)}";
+        $"failure group {FailureGroupId.Of(audit.Request)} on step {(audit.Request.StepOperationId ?? "unknown").WithoutLineBreaks()}";
 
     // The gateway only sees Designer's shared Maskinporten client, so the audit lines here are the
     // ones that attribute the mutation to a human operator.
