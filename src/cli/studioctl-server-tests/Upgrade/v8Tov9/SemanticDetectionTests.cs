@@ -69,6 +69,8 @@ public sealed class SemanticDetectionTests : IDisposable
 
             namespace Altinn.App.Core.Internal.App
             {
+                public interface IAppEvents { }
+
                 public interface IAppResources
                 {
                     object GetApplication();
@@ -100,6 +102,11 @@ public sealed class SemanticDetectionTests : IDisposable
                     System.Threading.Tasks.Task<string> GetApplicationXACMLPolicy();
                     System.Threading.Tasks.Task<string> GetApplicationBPMNProcess();
                 }
+            }
+
+            namespace Altinn.App.Core.Implementation
+            {
+                public class DefaultAppEvents : Altinn.App.Core.Internal.App.IAppEvents { }
             }
 
             namespace Altinn.App.Core.Internal.Data
@@ -564,6 +571,42 @@ public sealed class SemanticDetectionTests : IDisposable
             ],
             semantic.Warnings.Where(static w => w.Contains("Wrapper.cs:")).Select(static w => w.Replace('\\', '/'))
         );
+    }
+
+    // --- RemovedAppEventsInterfaceDetector ---------------------------------------------------------
+
+    [Fact]
+    public void AppEvents_AppsOwnTypesOfTheSameNames_OnlySyntaxFlagsThem()
+    {
+        _app.Write(
+            "logic/Events.cs",
+            """
+            namespace MyApp.Events
+            {
+                public interface IAppEvents { }
+                public class DefaultAppEvents : IAppEvents { }
+                public class Own : DefaultAppEvents { }
+            }
+
+            public class Altinns : Altinn.App.Core.Implementation.DefaultAppEvents { }
+
+            public class Registered
+            {
+                public Registered(Altinn.App.Core.Internal.App.IAppEvents events) { }
+            }
+            """
+        );
+
+        var syntax = new RemovedAppEventsInterfaceDetector(SyntaxScanner()).Detect();
+        var semantic = new RemovedAppEventsInterfaceDetector(SemanticScanner()).Detect();
+
+        Assert.Contains(syntax.Warnings, static w => w.Contains("Events.cs:4: DefaultAppEvents : IAppEvents"));
+        Assert.Contains(syntax.Warnings, static w => w.Contains("Events.cs:5: Own : DefaultAppEvents"));
+        Assert.Equal(
+            ["logic/Events.cs:8: DefaultAppEvents", "logic/Events.cs:12: IAppEvents"],
+            semantic.Warnings.Where(static w => w.Contains("Events.cs:")).Select(static w => w.Replace('\\', '/'))
+        );
+        Assert.NotEmpty(semantic.Todos);
     }
 
     // --- Scanner.Update keeps semantic models current --------------------------------------------

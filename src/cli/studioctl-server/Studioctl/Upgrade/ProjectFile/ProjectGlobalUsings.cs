@@ -1,3 +1,4 @@
+using System.Xml;
 using System.Xml.Linq;
 
 namespace Altinn.Studio.Cli.Upgrade.ProjectFile;
@@ -71,6 +72,27 @@ internal static class ProjectGlobalUsings
         }
 
         return namespaces;
+    }
+
+    /// <summary>
+    /// The <c>Using</c> items that name one of <paramref name="fullNames"/>, each with the line it is on.
+    /// An aliased or static item reaches a type in every source file without any of them spelling its name.
+    /// </summary>
+    public static IReadOnlyList<(string Name, int Line)> ItemsNaming(string projectFile, IReadOnlySet<string> fullNames)
+    {
+        var root = XDocument.Load(projectFile, LoadOptions.SetLineInfo).Root;
+        if (root is null)
+            return [];
+
+        return
+        [
+            .. root.Elements("ItemGroup")
+                .Elements("Using")
+                .SelectMany(static item =>
+                    Names(item.Attribute("Include")).Select(name => (name, ((IXmlLineInfo)item).LineNumber))
+                )
+                .Where(item => fullNames.Contains(item.name)),
+        ];
     }
 
     /// <summary>

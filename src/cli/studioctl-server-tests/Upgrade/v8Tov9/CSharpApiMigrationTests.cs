@@ -185,6 +185,8 @@ public sealed class CSharpApiMigrationTests : IDisposable
             s =>
                 s.Contains("IOnTaskEndingHandler")
                 && s.Contains("IOnTaskAbandoningHandler")
+                && s.Contains("ITaskValidator")
+                && s.Contains("until the workflow is resumed")
                 && s.Contains("repeat the gateway's condition only if")
                 && s.Contains("only the branch to the end event")
         );
@@ -211,6 +213,35 @@ public sealed class CSharpApiMigrationTests : IDisposable
         Assert.Contains(
             Locations(result),
             w => w.Contains("MyAppEvents.cs") && w.Contains("MyAppEvents : DefaultAppEvents")
+        );
+    }
+
+    [Fact]
+    public void AppEventsDetector_FlagsAUsingItemInTheProjectFile()
+    {
+        // The alias reaches every source file, so none of them spells the removed name.
+        _app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <ItemGroup>
+                <Using Include="Altinn.App.Core.Internal.App.IAppEvents" Alias="AppEvents" />
+                <Using Include="MyApp.Events.IAppEvents" Alias="OwnEvents" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        _app.Write("logic/MyAppEvents.cs", "public class MyAppEvents : AppEvents { }");
+        var projectFile = Path.Combine(_app.Root, "App", "App.csproj");
+
+        var withoutProjectFile = new RemovedAppEventsInterfaceDetector(Scanner()).Detect();
+        var withProjectFile = new RemovedAppEventsInterfaceDetector(Scanner(), projectFile).Detect();
+
+        Assert.Empty(withoutProjectFile.Todos);
+        Assert.NotEmpty(withProjectFile.Todos);
+        Assert.Equal(
+            ["App.csproj:3: Altinn.App.Core.Internal.App.IAppEvents"],
+            withProjectFile.Warnings.Where(static w => w.Contains("App.csproj:", StringComparison.Ordinal))
         );
     }
 
