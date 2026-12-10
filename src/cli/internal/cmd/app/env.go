@@ -117,6 +117,12 @@ func (e appEnv) addRunDefaults(
 	localtestStartPage := topology.LocaltestURL() + "/"
 	e.setDefault("PlatformFrontendSettings__ArbeidsflateInboxUrl", localtestStartPage)
 	e.setDefault("PlatformFrontendSettings__LogoutUrl", localtestStartPage)
+	// The page the app sends a user to when they must log in, with {goTo} for where to return. localtest serves
+	// it at the same path as the platform.
+	e.setDefault(
+		"PlatformFrontendSettings__LoginUrl",
+		endpoints.platform+"/authentication/api/v1/authentication?goto={goTo}",
+	)
 }
 
 // addOTLPDefaults points the app at the environment's collector while one runs, and leaves the telemetry variables

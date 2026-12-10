@@ -6,6 +6,7 @@
   "Kestrel__EndPoints__Http__Url": "http://127.0.0.1:5005",
   "OTEL_EXPORTER_OTLP_ENDPOINT": "",
   "PlatformFrontendSettings__ArbeidsflateInboxUrl": "http://local.altinn.cloud:8000/",
+  "PlatformFrontendSettings__LoginUrl": "http://local.altinn.cloud:8000/authentication/api/v1/authentication?goto={goTo}",
   "PlatformFrontendSettings__LogoutUrl": "http://local.altinn.cloud:8000/",
   "PlatformSettings__ApiAccessManagementEndpoint": "http://local.altinn.cloud:8000/accessmanagement/api/v1/",
   "PlatformSettings__ApiAuthenticationEndpoint": "http://local.altinn.cloud:8000/authentication/api/v1/",

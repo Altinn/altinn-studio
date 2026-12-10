@@ -5,6 +5,7 @@
   "GeneralSettings__HostName": "local.altinn.cloud",
   "Kestrel__EndPoints__Http__Url": "http://127.0.0.1:5005",
   "PlatformFrontendSettings__ArbeidsflateInboxUrl": "http://local.altinn.cloud/",
+  "PlatformFrontendSettings__LoginUrl": "http://local.altinn.cloud:80/authentication/api/v1/authentication?goto={goTo}",
   "PlatformFrontendSettings__LogoutUrl": "http://local.altinn.cloud/",
   "PlatformSettings__ApiAccessManagementEndpoint": "http://local.altinn.cloud:80/accessmanagement/api/v1/",
   "PlatformSettings__ApiAuthenticationEndpoint": "http://local.altinn.cloud:80/authentication/api/v1/",
