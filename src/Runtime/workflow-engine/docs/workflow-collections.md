@@ -370,7 +370,9 @@ last error of the step it failed on.
 The step is identified as in a [failure group](technical-guide.md#list-failure-groups), so a reader can
 tell which group a collection belongs to. `httpStatusCode`, `errorType` and `message` are left out when
 the error recorded none, and a long message is cut off. A `Canceled` or `DependencyFailed` workflow
-counts in `failed` but has no failed step of its own, so it gives no `latestFailure`.
+counts in `failed` but has no failed step of its own, so it gives no `latestFailure`. A workflow the
+engine failed because its worker stopped responding has one: the step it was on, with the error type
+`WorkflowEngine.WorkerLost`.
 
 Three mutually exclusive modes:
 
