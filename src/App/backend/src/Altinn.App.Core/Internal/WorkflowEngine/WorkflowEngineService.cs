@@ -856,7 +856,9 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     /// <summary>
     /// Whether the workflow that creates an instance has created it. The instance exists once the workflow has
     /// released it, which leaves only the step that enqueues the auxiliary workflows. When a service task is the
-    /// first task, the instance exists once that task has started, so the task's steps are not part of creating it.
+    /// first task, the instance exists once that task has started. What is left then is the enqueue of the auxiliary
+    /// workflows and the task's own steps. The enqueue counts as left also when it has failed or was cut off, since
+    /// the engine may have taken the auxiliary workflows without the step getting the answer.
     /// </summary>
     internal static bool HasCreatedInstance(WorkflowStatusResponse creationWorkflow)
     {
@@ -870,7 +872,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             return true;
         }
 
-        return FirstUnfinishedStep(creationWorkflow) is { } reachedStep && IsServiceTaskStep(reachedStep);
+        return FirstUnfinishedStep(creationWorkflow) is { } reachedStep
+            && (reachedStep.OperationId == EnqueueAuxiliaryWorkflows.Key || IsServiceTaskStep(reachedStep));
     }
 
     private static bool IsTransientReadFailure(Exception exception, CancellationToken cancellationToken) =>

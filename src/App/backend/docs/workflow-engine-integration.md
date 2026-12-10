@@ -272,10 +272,13 @@ The request that creates an instance answers with the instance, or aborts the cr
 the instance again. v8 created the instance within the request and deleted it when that failed, and callers rely on it.
 
 - The instance is created when its first task has started and the workflow has released it. When the first task is a
-  service task, the instance is created when the workflow reaches that task's first step, and the task goes on as
-  after any other transition.
-- The workflow enqueues the [auxiliary workflows](#auxiliary-workflows) after the release, as its last step. A
-  failure there leaves the instance created with a failed workflow, like a service task that failed.
+  service task, the instance is created when that task has started, and the task goes on as after any other
+  transition.
+- The workflow enqueues the [auxiliary workflows](#auxiliary-workflows) once the instance is created: after the
+  release, as its last step, or before the first step of a service task that is the first task. A failure there leaves
+  the instance created with a failed workflow, like a service task that failed. The instance counts as created also
+  when the enqueue failed or was cut off, since the engine may have taken the auxiliary workflows without the step
+  getting the answer.
 - The engine retries each step of the creation for 45 seconds, not for its default of a day. A step that keeps failing
   then fails the workflow while the request waits, and the answer names the step and its last error. A step that
   declares a shorter retry budget keeps it.
@@ -291,9 +294,22 @@ the instance again. v8 created the instance within the request and deleted it wh
   reaches it. The engine guarantees a cancellation it has accepted, and the delete states the instance and process
   state versions the request read. Storage refuses it when the workflow has written or released the instance since.
   After the delete Storage takes no more writes to the instance, so the workflow cannot go on writing to it.
+- The request deletes only an instance it can show is the creation's to delete. An instance that is `idle` at the
+  versions its workflow was enqueued with has not been claimed. An instance that is `processing` is the workflow's
+  when the workflow's acquire step has completed. Anything else is kept: someone else has written to the instance or
+  holds it, or the engine never got the answer to the acquire.
 - The request reads the workflow again before each delete. A workflow that someone resumed after it failed is
-  canceled again, and one that has released the instance makes the instance created after all. If the cancel stopped
-  that workflow before its last step, the request resumes it.
+  canceled again, and one that has created the instance makes the instance created after all. That includes a
+  release that is in Storage though the engine never got the answer to it: the instance is then `idle` at newer
+  versions, and its workflow had claimed it.
+- A workflow that was stopped after it created the instance must go on, to enqueue the auxiliary workflows or run
+  the service task. The request waits for a cancellation that has not landed, again for five seconds, and resumes the
+  workflow. When the workflow has not stopped by then, cannot be resumed or has failed, the request answers with the
+  failure and the resume endpoint.
+- When a service task is the first task, the workflow enqueues the auxiliary workflows while it holds the instance,
+  and the enqueue writes nothing to the instance. The versions on the delete cannot show it, so the request keeps an
+  instance whose workflow has not stopped within the five seconds.
+- A read of the workflow that the engine does not answer while the cancellation lands is tried again.
 - A delete that Storage does not answer may have been applied. The request reads the instance again and reports it
   as deleted when it is gone.
 - The request deletes an instance the workflow holds as the service owner. Storage takes a delete of a `processing`
@@ -304,9 +320,11 @@ the instance again. v8 created the instance within the request and deleted it wh
 | ------------------------------------------------ | ---------- | -------------------------------------- | ----------------------- | ----------------- |
 | A step failed for good                           | 500        | `workflowFailed`                       | `retryInstanceCreation` | `true`            |
 | The instance was not created within the minute   | 504        | `workflowTimedOut`                     | `retryInstanceCreation` | `true`            |
-| The workflow released before the cancel landed   | 201        |                                        |                         |                   |
-| The request could not delete the instance        | 500 or 504 | `workflowFailed` or `workflowTimedOut` | `resumeCurrentTask`     | `false`           |
-| The engine did not take the cancellation         | 504        | `workflowStillRunning`                 | `inspectInstance`       | `false`           |
+| The workflow created the instance after all      | 201        |                                        |                         |                   |
+| It did, but has stopped and does not go on       | 500        | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
+| The request did not delete the instance          | 500 or 504 | `workflowFailed` or `workflowTimedOut` | `resumeCurrentTask`     | `false`           |
+| The engine did not answer, after a timeout       | 504        | `workflowStillRunning`                 | `inspectInstance`       | `false`           |
+| The engine did not answer, after a failed step   | 500        | `workflowFailed`                       | `resumeCurrentTask`     | `false`           |
 | The first task is a service task that failed     | 500        | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
 | The first task is a service task that still runs | 504        | `workflowStillRunning`                 | `inspectInstance`       | absent            |
 | The enqueue of the auxiliary workflows failed    | 500        | `workflowFailed`                       | `resumeCurrentTask`     | absent            |

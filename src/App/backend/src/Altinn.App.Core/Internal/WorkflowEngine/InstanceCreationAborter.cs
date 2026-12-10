@@ -4,6 +4,7 @@ using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Storage;
+using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Internal.WorkflowEngine.Http;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 using Altinn.App.Core.Models;
@@ -24,7 +25,8 @@ internal enum InstanceCreationAbortOutcome
     Deleted,
 
     /// <summary>
-    /// The workflow is stopped or told to stop, but the instance could not be deleted.
+    /// The workflow is stopped or told to stop, but the instance is kept: Storage did not take the delete, or the
+    /// instance could not be shown to be this workflow's to delete.
     /// </summary>
     NotDeleted,
 
@@ -34,13 +36,22 @@ internal enum InstanceCreationAbortOutcome
     NotStopped,
 
     /// <summary>
-    /// The workflow released the instance before it could be stopped, so the instance is created after all.
+    /// The workflow created the instance before it could be stopped, so the instance is created after all, and the
+    /// workflow has completed or goes on.
     /// </summary>
     Created,
+
+    /// <summary>
+    /// The workflow created the instance, but has stopped before its last steps and could not be started again.
+    /// </summary>
+    CreatedButStopped,
 }
 
 /// <param name="Outcome">What became of the instance.</param>
-/// <param name="CreatedInstance">The instance, when the outcome is <see cref="InstanceCreationAbortOutcome.Created"/>.</param>
+/// <param name="CreatedInstance">
+/// The instance, when the outcome is <see cref="InstanceCreationAbortOutcome.Created"/> or
+/// <see cref="InstanceCreationAbortOutcome.CreatedButStopped"/>.
+/// </param>
 internal sealed record InstanceCreationAbortResult(
     InstanceCreationAbortOutcome Outcome,
     Instance? CreatedInstance = null
@@ -88,10 +99,15 @@ internal sealed class InstanceCreationAborter
     }
 
     /// <param name="instance">The instance that was being created.</param>
+    /// <param name="versionsAtEnqueue">
+    /// The versions Storage held for the instance when its workflow was enqueued. An instance that is still at them
+    /// has not been claimed.
+    /// </param>
     /// <param name="workflowId">The workflow that creates it.</param>
     /// <param name="cancellationToken">Cancels the abort.</param>
     public async Task<InstanceCreationAbortResult> Abort(
         Instance instance,
+        StorageVersionMetadata versionsAtEnqueue,
         Guid workflowId,
         CancellationToken cancellationToken
     )
@@ -122,7 +138,12 @@ internal sealed class InstanceCreationAborter
             return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.NotStopped);
         }
 
-        InstanceCreationAbortResult result = await DeleteInstance(instance, workflow, cancellationToken);
+        InstanceCreationAbortResult result = await DeleteInstance(
+            instance,
+            versionsAtEnqueue,
+            workflow,
+            cancellationToken
+        );
         if (result.Outcome == InstanceCreationAbortOutcome.Deleted)
         {
             await TryAbandonWorkflow(instance, workflowId, cancellationToken);
@@ -154,13 +175,39 @@ internal sealed class InstanceCreationAborter
             // The workflow became terminal between the read and the cancel. The next read says how.
         }
 
+        return await WaitUntilStopped(workflow, cancellationToken);
+    }
+
+    /// <summary>
+    /// Waits for a workflow that is told to stop, for at most <see cref="WorkflowStopTimeoutMs"/>, and returns it as
+    /// the engine last reported it. The engine has the cancellation by now, so a read that it does not answer is
+    /// tried again instead of ending the abort.
+    /// </summary>
+    private async Task<WorkflowStatusResponse> WaitUntilStopped(
+        WorkflowStatusResponse workflow,
+        CancellationToken cancellationToken
+    )
+    {
         long startedAt = _timeProvider.GetTimestamp();
         while (true)
         {
-            workflow = await _workflowEngineClient.GetWorkflow(ns, workflowId, cancellationToken);
+            try
+            {
+                workflow =
+                    await _workflowEngineClient.GetWorkflow(GetNamespace(), workflow.DatabaseId, cancellationToken)
+                    ?? workflow;
+            }
+            catch (Exception exception) when (IsUnanswered(exception) && !cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Could not read workflow {WorkflowId} while waiting for it to stop.",
+                    workflow.DatabaseId
+                );
+            }
+
             if (
-                workflow is null
-                || !IsActive(workflow)
+                !IsActive(workflow)
                 || _timeProvider.GetElapsedTime(startedAt) >= TimeSpan.FromMilliseconds(WorkflowStopTimeoutMs)
             )
             {
@@ -172,16 +219,23 @@ internal sealed class InstanceCreationAborter
     }
 
     /// <summary>
-    /// Hard-deletes the instance, fenced on the versions Storage holds now. The engine has accepted the cancellation
-    /// by now, but a queued workflow is canceled only when the engine reaches it, and a callback in flight may still
-    /// write. The fence covers both: Storage refuses the delete when the workflow has written to the instance or
-    /// released it since the read, and the delete is then tried again from a fresh read. An instance the workflow
-    /// holds is deleted as the service owner, which Storage requires. One it never claimed is deleted as the caller.
-    /// A delete that Storage did not answer may still have been applied, so it is also tried again from a fresh read,
-    /// which shows whether the instance is gone.
+    /// Hard-deletes the instance when it is this workflow's to delete: either nothing has claimed it, which the
+    /// versions it was enqueued with show, or this workflow has claimed it and still holds it. An instance that
+    /// someone else has written to or holds is kept, and so is one the workflow has released, also when the engine
+    /// never got the answer to the release.
+    /// <para>
+    /// The delete is fenced on the versions Storage holds now. The engine has accepted the cancellation by now, but
+    /// a queued workflow is canceled only when the engine reaches it, and a callback in flight may still write. The
+    /// fence covers both: Storage refuses the delete when the workflow has written to the instance or released it
+    /// since the read, and the delete is then tried again from a fresh read. An instance the workflow holds is
+    /// deleted as the service owner, which Storage requires. One that is unclaimed is deleted as the caller. A delete
+    /// that Storage did not answer may still have been applied, so it is also tried again from a fresh read, which
+    /// shows whether the instance is gone.
+    /// </para>
     /// </summary>
     private async Task<InstanceCreationAbortResult> DeleteInstance(
         Instance instance,
+        StorageVersionMetadata versionsAtEnqueue,
         WorkflowStatusResponse workflow,
         CancellationToken cancellationToken
     )
@@ -207,12 +261,7 @@ internal sealed class InstanceCreationAborter
                     ?? workflow;
                 if (WorkflowEngineService.HasCreatedInstance(latest))
                 {
-                    await TryResumeStoppedWorkflow(instance, latest, cancellationToken);
-                    InstanceWithStorageMetadata created = await _instanceClient.GetInstanceWithStorageMetadata(
-                        instance,
-                        cancellationToken: cancellationToken
-                    );
-                    return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Created, created.Instance);
+                    return await KeepCreatedInstance(instance, latest, cancellationToken);
                 }
 
                 if (IsActive(latest) && !IsActive(workflow))
@@ -231,6 +280,44 @@ internal sealed class InstanceCreationAborter
                 }
 
                 ProcessStatus processStatus = current.Instance.Process?.Status ?? ProcessStatus.Idle;
+                bool claimed = HasClaimedInstance(workflow);
+                if (processStatus != ProcessStatus.Processing && !IsAt(current.Metadata, versionsAtEnqueue))
+                {
+                    if (claimed)
+                    {
+                        // The release is in Storage, though the engine has no completed release step: the answer
+                        // to the step was lost, or the cancellation cut it off.
+                        return await KeepCreatedInstance(instance, workflow, cancellationToken);
+                    }
+
+                    _logger.LogError(
+                        "Instance {InstanceId} has changed since workflow {WorkflowId} was enqueued to create it, and the workflow never claimed it. The instance is kept.",
+                        instance.Id,
+                        workflow.DatabaseId
+                    );
+                    return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.NotDeleted);
+                }
+
+                if (processStatus == ProcessStatus.Processing && !claimed)
+                {
+                    _logger.LogError(
+                        "Instance {InstanceId} is held, but workflow {WorkflowId} that creates it has no completed step that claims it. The instance is kept.",
+                        instance.Id,
+                        workflow.DatabaseId
+                    );
+                    return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.NotDeleted);
+                }
+
+                if (processStatus == ProcessStatus.Processing && IsActive(workflow) && AnnouncesBeforeRelease(workflow))
+                {
+                    _logger.LogError(
+                        "Workflow {WorkflowId} that creates instance {InstanceId} has not stopped, and can still enqueue its auxiliary workflows without writing to the instance. The instance is kept.",
+                        workflow.DatabaseId,
+                        instance.Id
+                    );
+                    return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.NotDeleted);
+                }
+
                 var mutation = new StorageInstanceMutationRequest
                 {
                     ExpectedProcessStatus = processStatus,
@@ -329,31 +416,54 @@ internal sealed class InstanceCreationAborter
                 or OperationCanceledException;
 
     /// <summary>
-    /// Resumes a workflow that was stopped after it had created the instance, so that it runs what it has left:
-    /// the step that enqueues the auxiliary workflows, or the service task that is the first task.
+    /// Keeps an instance that its workflow has created, and sees to it that the workflow goes on with what it has
+    /// left: the step that enqueues the auxiliary workflows, or the service task that is the first task. A
+    /// cancellation that has not landed yet would stop the workflow short of that, and the engine resumes only a
+    /// workflow that has stopped, so a pending cancellation is waited for first.
     /// </summary>
-    private async Task TryResumeStoppedWorkflow(
+    private async Task<InstanceCreationAbortResult> KeepCreatedInstance(
         Instance instance,
         WorkflowStatusResponse workflow,
         CancellationToken cancellationToken
     )
     {
-        if (workflow.OverallStatus == PersistentItemStatus.Completed)
+        if (IsActive(workflow) && workflow.CancellationRequestedAt is not null)
         {
-            return;
+            workflow = await WaitUntilStopped(workflow, cancellationToken);
         }
 
-        if (workflow.OverallStatus != PersistentItemStatus.Canceled)
+        bool goesOn = workflow.OverallStatus switch
         {
-            _logger.LogWarning(
-                "Workflow {WorkflowId} had created instance {InstanceId} when its creation was aborted, and is {Status}. If it was told to stop, it must be resumed to run its last steps.",
+            PersistentItemStatus.Completed => true,
+            PersistentItemStatus.Canceled => await TryResumeWorkflow(instance, workflow, cancellationToken),
+            _ => IsActive(workflow) && workflow.CancellationRequestedAt is null,
+        };
+        if (!goesOn)
+        {
+            _logger.LogError(
+                "Workflow {WorkflowId} created instance {InstanceId}, but is {Status} and does not go on. It must be resumed to run its last steps.",
                 workflow.DatabaseId,
                 instance.Id,
                 workflow.OverallStatus
             );
-            return;
         }
 
+        InstanceWithStorageMetadata created = await _instanceClient.GetInstanceWithStorageMetadata(
+            instance,
+            cancellationToken: cancellationToken
+        );
+        return new InstanceCreationAbortResult(
+            goesOn ? InstanceCreationAbortOutcome.Created : InstanceCreationAbortOutcome.CreatedButStopped,
+            created.Instance
+        );
+    }
+
+    private async Task<bool> TryResumeWorkflow(
+        Instance instance,
+        WorkflowStatusResponse workflow,
+        CancellationToken cancellationToken
+    )
+    {
         try
         {
             await _workflowEngineClient.ResumeWorkflow(
@@ -361,15 +471,17 @@ internal sealed class InstanceCreationAborter
                 workflow.DatabaseId,
                 cancellationToken: cancellationToken
             );
+            return true;
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(
                 exception,
-                "Could not resume workflow {WorkflowId}, which was stopped after it had created instance {InstanceId}. It must be resumed to run its last steps.",
+                "Could not resume workflow {WorkflowId}, which was stopped after it had created instance {InstanceId}.",
                 workflow.DatabaseId,
                 instance.Id
             );
+            return false;
         }
     }
 
@@ -391,6 +503,26 @@ internal sealed class InstanceCreationAborter
     }
 
     private string GetNamespace() => $"{_appIdentifier.Org}/{_appIdentifier.App}";
+
+    private static bool IsAt(StorageVersionMetadata current, StorageVersionMetadata expected) =>
+        current.InstanceVersion is { } instanceVersion
+        && current.ProcessStateVersion is { } processStateVersion
+        && instanceVersion == expected.InstanceVersion
+        && processStateVersion == expected.ProcessStateVersion;
+
+    private static bool HasClaimedInstance(WorkflowStatusResponse workflow) =>
+        workflow.Steps.Any(step =>
+            step.OperationId == ProcessingStatusAcquirer.Key && step.Status == PersistentItemStatus.Completed
+        );
+
+    /// <summary>
+    /// Whether the workflow enqueues its auxiliary workflows while it still holds the instance, as it does when a
+    /// service task is the first task. The enqueue writes nothing to the instance, so the versions a delete is
+    /// fenced on do not show it.
+    /// </summary>
+    private static bool AnnouncesBeforeRelease(WorkflowStatusResponse workflow) =>
+        workflow.Steps.Any(step => step.OperationId == EnqueueAuxiliaryWorkflows.Key)
+        && !workflow.Steps.Any(step => step.OperationId == ReleaseProcessingStatus.Key);
 
     private static bool IsActive(WorkflowStatusResponse workflow) =>
         workflow.OverallStatus

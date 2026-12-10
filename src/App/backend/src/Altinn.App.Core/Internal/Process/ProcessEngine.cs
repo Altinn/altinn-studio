@@ -215,15 +215,26 @@ internal class ProcessEngine : IProcessEngine
         {
             InstanceCreationAbortResult abort = await _instanceCreationAborter.Abort(
                 result.Instance,
+                versions,
                 creationWorkflowId,
                 cancellationToken
             );
-            if (abort.CreatedInstance is { } createdInstance)
+            if (abort is { Outcome: InstanceCreationAbortOutcome.Created, CreatedInstance: { } createdInstance })
             {
                 return createdInstance;
             }
 
             creationAbort = abort.Outcome;
+            if (abort is { Outcome: InstanceCreationAbortOutcome.CreatedButStopped, CreatedInstance: { } stopped })
+            {
+                throw new WorkflowExecutionFailedException(
+                    stopped,
+                    failure.WorkflowFailure,
+                    processStateChanged: true,
+                    CreateWorkflowFailureMessage(failure.WorkflowFailure),
+                    creationAbort
+                );
+            }
         }
 
         throw new WorkflowExecutionFailedException(

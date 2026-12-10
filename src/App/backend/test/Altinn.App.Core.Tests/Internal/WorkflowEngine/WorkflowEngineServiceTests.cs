@@ -2198,6 +2198,25 @@ public partial class WorkflowEngineServiceTests
     }
 
     [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_AuxiliaryEnqueueFailsBeforeAFirstServiceTask_TheInstanceIsCreated()
+    {
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Failed,
+            [
+                CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+                CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+                CreateStep(CommonTaskInitialization.Key, PersistentItemStatus.Completed),
+                CreateStep(EnqueueAuxiliaryWorkflows.Key, PersistentItemStatus.Failed),
+                CreateStep($"{ExecuteServiceTask.Key}: 0", PersistentItemStatus.Enqueued),
+            ],
+            out _
+        );
+
+        Assert.Equal(EnqueueAuxiliaryWorkflows.Key, result.Failure?.WorkflowFailure.StepOperationId);
+        Assert.Null(result.UnfinishedCreationWorkflowId);
+    }
+
+    [Fact]
     public async Task EnqueueAndWaitForInitialProcessState_CreationNotFinishedInTime_TimesOutWithTheStepItReached()
     {
         ProcessNextWorkflowResult result = await WaitForInstanceCreation(

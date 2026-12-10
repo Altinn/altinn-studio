@@ -6,6 +6,7 @@ using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
+using Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskStart;
 using Altinn.App.Core.Internal.WorkflowEngine.Http;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 using Altinn.App.Core.Models;
@@ -29,7 +30,12 @@ public class InstanceCreationAborterTests
     private readonly Mock<IWorkflowEngineClient> _engine = new(MockBehavior.Strict);
     private readonly Mock<IInstanceClientWithStorageMetadata> _instanceClient = new(MockBehavior.Strict);
     private readonly Mock<IInstanceMutationClient> _mutationClient = new(MockBehavior.Strict);
-    private IReadOnlyList<StepStatusResponse> _workflowSteps = [];
+    private static readonly StorageVersionMetadata _versionsAtEnqueue = new(InstanceVersion: 2, ProcessStateVersion: 1);
+
+    private IReadOnlyList<StepStatusResponse> _workflowSteps =
+    [
+        CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+    ];
     private readonly List<(
         StorageInstanceMutationRequest Mutation,
         StorageWritePreconditions? Preconditions,
@@ -48,7 +54,8 @@ public class InstanceCreationAborterTests
             .Callback(() => calls.Add("abandon"))
             .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
         Assert.Equal(["delete", "abandon"], calls);
@@ -90,7 +97,8 @@ public class InstanceCreationAborterTests
             .Callback(() => calls.Add("abandon"))
             .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
         Assert.Equal(["cancel", "delete", "abandon"], calls);
@@ -105,7 +113,8 @@ public class InstanceCreationAborterTests
             .ThrowsAsync(new HttpRequestException("already terminal", null, HttpStatusCode.Conflict));
         Instance stored = SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 4));
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.Created, result.Outcome);
         Assert.Same(stored, result.CreatedInstance);
@@ -125,7 +134,8 @@ public class InstanceCreationAborterTests
             .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("still active", null, HttpStatusCode.Conflict));
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
         Assert.Equal(7, Assert.Single(_deletes).Preconditions?.InstanceVersion);
@@ -147,7 +157,12 @@ public class InstanceCreationAborterTests
         InstanceCreationAborter aborter = CreateAborter();
         aborter.WorkflowStopTimeoutMs = 200;
 
-        InstanceCreationAbortResult result = await aborter.Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await aborter.Abort(
+            CreateInstance(),
+            _versionsAtEnqueue,
+            _workflowId,
+            default
+        );
 
         Assert.Equal(InstanceCreationAbortOutcome.Created, result.Outcome);
         Assert.Same(stored, result.CreatedInstance);
@@ -174,7 +189,8 @@ public class InstanceCreationAborterTests
             ProcessStatus.Idle
         );
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.Created, result.Outcome);
         Assert.Same(stored, result.CreatedInstance);
@@ -183,7 +199,7 @@ public class InstanceCreationAborterTests
     }
 
     [Fact]
-    public async Task Abort_WorkflowFailedAfterItReleasedTheInstance_KeepsTheInstance()
+    public async Task Abort_WorkflowFailedAfterItReleasedTheInstance_KeepsTheInstanceAndReportsTheWorkflowAsStopped()
     {
         _workflowSteps =
         [
@@ -196,11 +212,209 @@ public class InstanceCreationAborterTests
             ProcessStatus.Idle
         );
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.CreatedButStopped, result.Outcome);
+        Assert.Same(stored, result.CreatedInstance);
+        Assert.Empty(_deletes);
+    }
+
+    [Fact]
+    public async Task Abort_ReleaseIsInStorageButTheEngineNeverGotTheAnswer_KeepsTheInstanceAndResumesTheWorkflow()
+    {
+        _workflowSteps =
+        [
+            CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+            CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+            CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Canceled),
+            CreateStep(EnqueueAuxiliaryWorkflows.Key, PersistentItemStatus.Enqueued),
+        ];
+        SetupWorkflowStatuses(PersistentItemStatus.Canceled);
+        _engine
+            .Setup(c => c.ResumeWorkflow(Namespace, _workflowId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ResumeWorkflowResponse(_workflowId, DateTimeOffset.UtcNow, []));
+        Instance stored = SetupStoredInstance(
+            new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 4),
+            ProcessStatus.Idle
+        );
+        SetupDelete();
+
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.Created, result.Outcome);
         Assert.Same(stored, result.CreatedInstance);
         Assert.Empty(_deletes);
+        _engine.Verify(c => c.ResumeWorkflow(Namespace, _workflowId, false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Abort_InstanceIsHeldButThisWorkflowNeverClaimedIt_KeepsTheInstance()
+    {
+        _workflowSteps =
+        [
+            CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Enqueued),
+            CreateStep(CommitProcessState.Key, PersistentItemStatus.Enqueued),
+            CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Enqueued),
+        ];
+        SetupWorkflowStatuses(PersistentItemStatus.DependencyFailed);
+        SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 4));
+        SetupDelete();
+
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.NotDeleted, result.Outcome);
+        Assert.Empty(_deletes);
+    }
+
+    [Fact]
+    public async Task Abort_UnclaimedInstanceHasChangedSinceTheWorkflowWasEnqueued_KeepsTheInstance()
+    {
+        _workflowSteps = [CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Failed)];
+        SetupWorkflowStatuses(PersistentItemStatus.Failed);
+        SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 3, ProcessStateVersion: 1), ProcessStatus.Idle);
+        SetupDelete();
+
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.NotDeleted, result.Outcome);
+        Assert.Empty(_deletes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Abort_CancelIsPendingAfterTheWorkflowReleasedTheInstance_ResumesTheWorkflowOnlyWhenItHasStopped(
+        bool cancelLands
+    )
+    {
+        StepStatusResponse[] released =
+        [
+            CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Completed),
+            CreateStep(EnqueueAuxiliaryWorkflows.Key, PersistentItemStatus.Enqueued),
+        ];
+        WorkflowStatusResponse stopping = CreateWorkflow(
+            PersistentItemStatus.Processing,
+            released,
+            cancellationRequested: true
+        );
+        SetupWorkflowReads(
+            CreateWorkflow(
+                PersistentItemStatus.Processing,
+                [CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Processing)]
+            ),
+            stopping,
+            stopping,
+            stopping,
+            cancelLands
+                ? CreateWorkflow(
+                    PersistentItemStatus.Canceled,
+                    [released[0], CreateStep(EnqueueAuxiliaryWorkflows.Key, PersistentItemStatus.Canceled)],
+                    cancellationRequested: true
+                )
+                : stopping
+        );
+        _engine
+            .Setup(c => c.CancelWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CancelWorkflowResponse(_workflowId, DateTimeOffset.UtcNow, false));
+        _engine
+            .Setup(c => c.ResumeWorkflow(Namespace, _workflowId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ResumeWorkflowResponse(_workflowId, DateTimeOffset.UtcNow, []));
+        Instance stored = SetupStoredInstance(
+            new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 4),
+            ProcessStatus.Idle
+        );
+        InstanceCreationAborter aborter = CreateAborter();
+        aborter.WorkflowStopTimeoutMs = 200;
+
+        InstanceCreationAbortResult result = await aborter.Abort(
+            CreateInstance(),
+            _versionsAtEnqueue,
+            _workflowId,
+            default
+        );
+
+        Assert.Equal(
+            cancelLands ? InstanceCreationAbortOutcome.Created : InstanceCreationAbortOutcome.CreatedButStopped,
+            result.Outcome
+        );
+        Assert.Same(stored, result.CreatedInstance);
+        Assert.Empty(_deletes);
+        _engine.Verify(
+            c => c.ResumeWorkflow(Namespace, _workflowId, false, It.IsAny<CancellationToken>()),
+            cancelLands ? Times.Once : Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task Abort_EngineDoesNotAnswerAReadAfterTheCancel_ReadsAgainAndDeletesTheInstance()
+    {
+        int reads = 0;
+        _engine
+            .Setup(c => c.GetWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+                ++reads switch
+                {
+                    1 => CreateWorkflow(PersistentItemStatus.Processing, _workflowSteps),
+                    2 => throw new HttpRequestException("bad gateway", null, HttpStatusCode.BadGateway),
+                    _ => CreateWorkflow(PersistentItemStatus.Canceled, _workflowSteps, cancellationRequested: true),
+                }
+            );
+        _engine
+            .Setup(c => c.CancelWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CancelWorkflowResponse(_workflowId, DateTimeOffset.UtcNow, false));
+        SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        SetupDelete();
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
+
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
+        Assert.Single(_deletes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Abort_WorkflowAnnouncesBeforeItReleases_DeletesTheInstanceOnlyWhenTheWorkflowHasStopped(
+        bool workflowStops
+    )
+    {
+        PersistentItemStatus workflowStatus = workflowStops
+            ? PersistentItemStatus.Canceled
+            : PersistentItemStatus.Processing;
+        InstanceCreationAbortOutcome expected = workflowStops
+            ? InstanceCreationAbortOutcome.Deleted
+            : InstanceCreationAbortOutcome.NotDeleted;
+        _workflowSteps =
+        [
+            CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+            CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+            CreateStep($"{StartTask.Key}: 0", workflowStatus),
+            CreateStep(EnqueueAuxiliaryWorkflows.Key, PersistentItemStatus.Enqueued),
+            CreateStep($"{ExecuteServiceTask.Key}: 0", PersistentItemStatus.Enqueued),
+        ];
+        SetupWorkflowStatuses(PersistentItemStatus.Processing, workflowStatus);
+        _engine
+            .Setup(c => c.CancelWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CancelWorkflowResponse(_workflowId, DateTimeOffset.UtcNow, false));
+        SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        SetupDelete();
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
+
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
+
+        Assert.Equal(expected, result.Outcome);
+        Assert.Equal(workflowStops ? 1 : 0, _deletes.Count);
     }
 
     [Fact]
@@ -210,7 +424,8 @@ public class InstanceCreationAborterTests
             .Setup(c => c.GetWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((WorkflowStatusResponse?)null);
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.NotStopped, result.Outcome);
         Assert.Empty(_deletes);
@@ -223,7 +438,8 @@ public class InstanceCreationAborterTests
             .Setup(c => c.GetWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("engine is down"));
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.NotStopped, result.Outcome);
         Assert.Empty(_deletes);
@@ -248,7 +464,8 @@ public class InstanceCreationAborterTests
             .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
         Assert.Equal([7, 8], _deletes.Select(delete => delete.Preconditions?.InstanceVersion));
@@ -261,7 +478,8 @@ public class InstanceCreationAborterTests
         SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
         SetupDelete(failFirstWith: new PlatformHttpException(HttpStatusCode.Forbidden, "forbidden"));
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.NotDeleted, result.Outcome);
         _engine.Verify(
@@ -273,6 +491,7 @@ public class InstanceCreationAborterTests
     [Fact]
     public async Task Abort_InstanceWasNeverClaimed_DeletesItAsIdleAndAsTheCaller()
     {
+        _workflowSteps = [CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Failed)];
         SetupWorkflowStatuses(PersistentItemStatus.Failed);
         SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 2, ProcessStateVersion: 1), ProcessStatus.Idle);
         SetupDelete();
@@ -280,7 +499,8 @@ public class InstanceCreationAborterTests
             .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
         var delete = Assert.Single(_deletes);
@@ -298,7 +518,8 @@ public class InstanceCreationAborterTests
             .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("engine is down"));
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
     }
@@ -324,7 +545,8 @@ public class InstanceCreationAborterTests
             .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
         Assert.Single(_deletes);
@@ -341,7 +563,8 @@ public class InstanceCreationAborterTests
             .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
         Assert.Equal(2, _deletes.Count);
@@ -373,7 +596,8 @@ public class InstanceCreationAborterTests
             .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(
             lastDeleteWasApplied ? InstanceCreationAbortOutcome.Deleted : InstanceCreationAbortOutcome.NotDeleted,
@@ -403,7 +627,8 @@ public class InstanceCreationAborterTests
             .Callback(() => calls.Add("abandon"))
             .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
 
-        InstanceCreationAbortResult result = await CreateAborter().Abort(CreateInstance(), _workflowId, default);
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
         Assert.Equal(["cancel", "delete", "abandon"], calls);
@@ -430,20 +655,37 @@ public class InstanceCreationAborterTests
         int reads = 0;
         _engine
             .Setup(c => c.GetWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() =>
-                new WorkflowStatusResponse
-                {
-                    DatabaseId = _workflowId,
-                    OperationId = "Process next: StartEvent_1 -> Task_1",
-                    IdempotencyKey = "creation",
-                    Namespace = Namespace,
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    OverallStatus = statuses[Math.Min(reads++, statuses.Length - 1)],
-                    Role = WorkflowRole.Primary,
-                    Steps = _workflowSteps,
-                }
-            );
+            .ReturnsAsync(() => CreateWorkflow(statuses[Math.Min(reads++, statuses.Length - 1)], _workflowSteps));
     }
+
+    /// <summary>
+    /// The engine reports the workflow as each of <paramref name="reads"/> in turn, and stays on the last.
+    /// </summary>
+    private void SetupWorkflowReads(params WorkflowStatusResponse[] reads)
+    {
+        int read = 0;
+        _engine
+            .Setup(c => c.GetWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => reads[Math.Min(read++, reads.Length - 1)]);
+    }
+
+    private WorkflowStatusResponse CreateWorkflow(
+        PersistentItemStatus status,
+        IReadOnlyList<StepStatusResponse> steps,
+        bool cancellationRequested = false
+    ) =>
+        new()
+        {
+            DatabaseId = _workflowId,
+            OperationId = "Process next: StartEvent_1 -> Task_1",
+            IdempotencyKey = "creation",
+            Namespace = Namespace,
+            CreatedAt = DateTimeOffset.UtcNow,
+            CancellationRequestedAt = cancellationRequested ? DateTimeOffset.UtcNow : null,
+            OverallStatus = status,
+            Role = WorkflowRole.Primary,
+            Steps = steps,
+        };
 
     private static StepStatusResponse CreateStep(string operationId, PersistentItemStatus status) =>
         new()

@@ -1182,7 +1182,7 @@ public class InstancesController : ControllerBase
         }
         catch (WorkflowExecutionFailedException exception)
         {
-            // Workflow was accepted but execution failed; the instance is intentionally retained for resume.
+            // The workflow was accepted but failed. The instance is deleted unless it was already created.
             return HandleInitialWorkflowExecutionFailure(
                 exception,
                 $"Initial process workflow execution failed for appId {org}/{app} for party {targetInstance.InstanceOwner?.PartyId}",
@@ -1835,11 +1835,15 @@ public class InstancesController : ControllerBase
         string app
     )
     {
-        bool timedOut = exception.WorkflowFailure.Kind == WorkflowFailureKind.Timeout;
+        // A created instance whose workflow has stopped is answered as a workflow that failed after the instance was
+        // created, whatever the wait for it ended on.
+        bool createdButStopped = exception.CreationAbort is InstanceCreationAbortOutcome.CreatedButStopped;
+        bool timedOut = !createdButStopped && exception.WorkflowFailure.Kind == WorkflowFailureKind.Timeout;
         int statusCode = timedOut ? StatusCodes.Status504GatewayTimeout : StatusCodes.Status500InternalServerError;
-        bool? instanceDeleted = exception.CreationAbort is { } abort
-            ? abort == InstanceCreationAbortOutcome.Deleted
-            : null;
+        bool? instanceDeleted =
+            exception.CreationAbort is { } abort && !createdButStopped
+                ? abort == InstanceCreationAbortOutcome.Deleted
+                : null;
 
         if (instanceDeleted is true)
         {
