@@ -4,6 +4,7 @@
   "ALTINN_KEYS_DIRECTORY": "$STUDIOCTL_HOME/apps/ttd/test-app/keys",
   "ALTINN_RUNTIME_DIRECTORY": "$STUDIOCTL_HOME/apps/ttd/test-app/runtime",
   "ASPNETCORE_ENVIRONMENT": "Development",
+  "ASPNETCORE_HTTP_PORTS": "",
   "Kestrel__EndPoints__Http__Url": "http://127.0.0.1:5005",
   "OTEL_EXPORTER_OTLP_PROTOCOL": "grpc",
   "OTEL_METRIC_EXPORT_INTERVAL": "15000",

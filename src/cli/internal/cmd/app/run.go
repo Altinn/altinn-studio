@@ -221,10 +221,11 @@ func (s *Service) runEnv(
 	if err = writeRuntimeDirectory(paths.runtimeDir, versionSetup, values); err != nil {
 		return nil, fmt.Errorf("write the runtime directory: %w", err)
 	}
-	env, err := newRuntimeVersionRunEnv(current, versionSetup, appID, kestrelURL, localChoices{
+	env, err := newRuntimeVersionRunEnv(current, versionSetup, appID, localChoices{
 		runtimeDir:   paths.appRuntimeDir,
 		keysDir:      keysDir,
 		otlpEndpoint: paths.otlpEndpoint,
+		kestrelURL:   kestrelURL,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build the environment of %s: %w", setup, err)

@@ -61,6 +61,9 @@ type localChoices struct {
 	runtimeDir   string
 	keysDir      string
 	otlpEndpoint string
+	// kestrelURL is where the app listens: on the loopback address in a native run, and on every interface in a
+	// container, on the port studioctl leads to it.
+	kestrelURL string
 }
 
 // The startup values the contract leaves to studioctl in a local run.
@@ -78,6 +81,8 @@ func (c localChoices) value(name string) (string, bool, error) {
 		return c.keysDir, c.keysDir != "", nil
 	case envOTLPEndpointName:
 		return c.otlpEndpoint, c.otlpEndpoint != "", nil
+	case envKestrelURL:
+		return c.kestrelURL, c.kestrelURL != "", nil
 	default:
 		return "", false, fmt.Errorf("%w: %s", errUnknownStartupValue, name)
 	}
@@ -91,12 +96,10 @@ func newRuntimeVersionRunEnv(
 	current []string,
 	setup app.RuntimeVersionSetup,
 	appID string,
-	kestrelURL string,
 	choices localChoices,
 ) ([]string, error) {
 	env := newAppEnv(current)
 	env.values[envAppRun] = "1"
-	env.setDefault(envKestrelURL, kestrelURL)
 	if shell := env.values[envOTLPEndpoint]; shell != "" {
 		choices.otlpEndpoint = shell
 	}

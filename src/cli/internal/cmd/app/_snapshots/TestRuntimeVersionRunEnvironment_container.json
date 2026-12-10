@@ -4,6 +4,7 @@
   "ALTINN_KEYS_DIRECTORY": "/mnt/keys",
   "ALTINN_RUNTIME_DIRECTORY": "/mnt/altinn-runtime",
   "ASPNETCORE_ENVIRONMENT": "Development",
+  "ASPNETCORE_HTTP_PORTS": "",
   "Kestrel__EndPoints__Http__Url": "http://*:5005",
   "OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel.local.altinn.cloud:4317",
   "OTEL_EXPORTER_OTLP_PROTOCOL": "grpc",

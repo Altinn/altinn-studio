@@ -138,7 +138,8 @@ func (e appEnv) addPlatformDefaults(topology envtopology.Local, appFrontendAsset
 	e.setDefault("PlatformFrontendSettings__ArbeidsflateInboxUrl", localtestStartPage)
 	e.setDefault("PlatformFrontendSettings__LogoutUrl", localtestStartPage)
 	// The values that are the same in every environment, as runtime version 9's common runtime configuration has
-	// them (infra/runtime/apps-config/base/app-runtime-9-config.yaml). A v8 app has the same in its appsettings.json.
+	// them (infra/runtime/apps-config/base/runtime-version-9-runtime-configuration.yaml). A v8 app has the same in its
+	// appsettings.json.
 	e.setDefault("PlatformSettings__Altinn3LibraryApiEndpoint", altinn3LibraryEndpoint)
 	e.setDefault("AppSettings__RuntimeCookieName", "AltinnStudioRuntime")
 	e.setDefault("GeneralSettings__AltinnPartyCookieName", "AltinnPartyId")
