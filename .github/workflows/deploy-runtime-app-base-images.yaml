@@ -18,18 +18,11 @@ on:
 permissions:
   contents: read
 
-# A newer push must not cancel a run between its build and publish jobs.
-concurrency:
-  group: deploy-runtime-app-base-images
-  cancel-in-progress: false
-
 jobs:
   # Each architecture builds and runs its images on a native runner. The publish job joins them.
   build:
     name: Build and smoke-test (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    # A person approves each publish, from main only. The publish job runs only after this one.
-    environment: prod
     timeout-minutes: 30
     permissions:
       contents: read
@@ -90,9 +83,12 @@ jobs:
 
   # Tags each multi-platform image only once both architectures have built and passed the smoke test.
   publish:
-    name: Publish
+    # The deployer tool (src/tools/deployer) finds the environment from the name.
+    name: Publish (prod)
     needs: build
     runs-on: ubuntu-latest
+    # A person approves each publish, from main only, once both architectures have passed the smoke test.
+    environment: prod
     timeout-minutes: 15
     permissions:
       contents: read
