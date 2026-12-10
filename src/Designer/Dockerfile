@@ -117,7 +117,7 @@ RUN chisel_url=https://github.com/canonical/chisel/releases/download/${CHISEL_VE
   && tar -xzf "chisel_${CHISEL_VERSION}_linux_${TARGETARCH}.tar.gz" -C /usr/bin/ chisel \
   && curl -fSL --output /usr/bin/chisel-wrapper "https://raw.githubusercontent.com/canonical/rocks-toolbox/${CHISEL_WRAPPER_VERSION}/chisel-wrapper" \
   && chmod 755 /usr/bin/chisel-wrapper
-COPY --from=mcr.microsoft.com/dotnet/aspnet:10.0-resolute-chiseled-extra@sha256:728d90568c65ec25adf8bacd9da65356a7f5bbeb37eaca1193e6ed082900a1bc / /base/
+COPY --from=mcr.microsoft.com/dotnet/aspnet:10.0-resolute-chiseled-extra@sha256:88c80a373b34893952cf9c01f5fe8e4271695842b8d5cc8f7eb85294f59b21ed / /base/
 RUN cp -a /base /rootfs \
   && chisel-wrapper --generate-dpkg-status /rootfs/var/lib/dpkg/status -- \
     --release ubuntu-26.04 --root /rootfs/ \
@@ -126,7 +126,7 @@ RUN cp -a /base /rootfs \
 
 # Building the final image. The chiseled image has no shell or package manager, so this stage only copies files.
 # Its -extra variant adds ICU and time zones, which Designer needs.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-resolute-chiseled-extra@sha256:728d90568c65ec25adf8bacd9da65356a7f5bbeb37eaca1193e6ed082900a1bc AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-resolute-chiseled-extra@sha256:88c80a373b34893952cf9c01f5fe8e4271695842b8d5cc8f7eb85294f59b21ed AS final
 COPY --from=chiseled-git /git /
 WORKDIR /app
 # Designer's database connections never use Kerberos. Without this, Npgsql looks for the Kerberos library, which the
