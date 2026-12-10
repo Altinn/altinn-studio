@@ -5,6 +5,11 @@ FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra@sha256:7155f29
 # configuration replaces the upstream image's port.
 ENV ASPNETCORE_HTTP_PORTS=
 
-# This image's immutable tag. Every app image built on it inherits the label.
+# This image's immutable tag, the tag apps name and when its source was committed. Every app image built on it
+# inherits the labels. The names are in src/common/app-contract.
 ARG BASE_IMAGE
-LABEL studio.altinn.forms-app.base-image=${BASE_IMAGE}
+ARG BASE_IMAGE_LINE
+ARG BASE_IMAGE_REVISION
+LABEL studio.altinn.forms-app.base-image=${BASE_IMAGE} \
+      studio.altinn.forms-app.base-image.line=${BASE_IMAGE_LINE} \
+      studio.altinn.forms-app.base-image.revision=${BASE_IMAGE_REVISION}

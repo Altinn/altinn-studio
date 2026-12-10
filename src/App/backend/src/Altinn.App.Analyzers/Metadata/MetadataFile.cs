@@ -1,5 +1,5 @@
 using Altinn.App.Analyzers.Utils;
-using NanoJsonReader;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.App.Analyzers.Metadata;
 
@@ -19,8 +19,7 @@ internal static class MetadataFile
 
     /// <summary>
     /// The file's content, or null when it cannot be read, is not valid JSON or has no <c>dataTypes</c> array. The
-    /// app does not start then. The FormDataWrapperAnalyzer (ALTINNAPP0002) reports most of these cases, but not
-    /// content after the root value, which nothing reports at build time.
+    /// app does not start then. The FormDataWrapperAnalyzer (ALTINNAPP0002) reports most of these cases.
     /// </summary>
     internal static MetadataContent? TryRead(AdditionalText file, CancellationToken token)
     {
@@ -30,64 +29,42 @@ internal static class MetadataFile
             return null;
         }
 
-        try
-        {
-            var metadata = JsonValue.Parse(content);
-            if (metadata.Type != JsonType.Object)
-            {
-                return null;
-            }
-
-            // The reader is lazy and reports a syntax error only where it reads, so read the whole document first,
-            // and like System.Text.Json accept nothing but whitespace after it.
-            if (!string.IsNullOrWhiteSpace(content.Substring(metadata.End)))
-            {
-                return null;
-            }
-
-            var dataTypes = metadata.GetPropertyIgnoreCase("dataTypes");
-            if (dataTypes?.Type != JsonType.Array)
-            {
-                return null;
-            }
-
-            var all = new List<MetadataDataType>();
-            foreach (var dataType in dataTypes.GetArrayValues())
-            {
-                if (
-                    dataType.Type == JsonType.Object
-                    && dataType.GetPropertyIgnoreCase("id") is { Type: JsonType.String } id
-                )
-                {
-                    all.Add(ReadDataType(id.GetString(), dataType));
-                }
-            }
-
-            // Like HomeController.IsStatelessApp, every onEntry.show but the instance-backed ones names a folder.
-            // AppMetadata defaults a missing show to "new-instance".
-            var onEntry = metadata.GetPropertyIgnoreCase("onEntry");
-            var show =
-                onEntry?.Type == JsonType.Object
-                && onEntry.GetPropertyIgnoreCase("show") is { Type: JsonType.String } value
-                    ? value.GetString()
-                    : null;
-            var statelessFolder = show is null or "new-instance" or "select-instance" ? null : show;
-
-            return new MetadataContent(new MetadataDataTypes(all), statelessFolder);
-        }
-        catch (NanoJsonException)
+        using var reader = AppFileJson.CreateReader();
+        if (!reader.TryRead(content, out var metadata, out _))
         {
             return null;
         }
+
+        var dataTypes = metadata.GetPropertyIgnoreCase("dataTypes");
+        if (dataTypes.Type != NanoJsonType.Array)
+        {
+            return null;
+        }
+
+        var all = new List<MetadataDataType>();
+        foreach (var dataType in dataTypes.EnumerateArray())
+        {
+            if (dataType.GetPropertyIgnoreCase("id").TryGetString(out var id))
+            {
+                all.Add(ReadDataType(id, dataType));
+            }
+        }
+
+        // Like HomeController.IsStatelessApp, every onEntry.show but the instance-backed ones names a folder.
+        // AppMetadata defaults a missing show to "new-instance".
+        var show = metadata.GetPropertyIgnoreCase("onEntry").GetPropertyIgnoreCase("show").TryGetString(out var value)
+            ? value
+            : null;
+        var statelessFolder = show is null or "new-instance" or "select-instance" ? null : show;
+
+        return new MetadataContent(new MetadataDataTypes(all), statelessFolder);
     }
 
-    private static MetadataDataType ReadDataType(string id, JsonValue dataType)
+    private static MetadataDataType ReadDataType(string id, NanoJsonValue dataType)
     {
         // InstanceDataUnitOfWork.AddBinaryDataElement rejects any classRef that is not null, an empty one included.
-        var appLogic = dataType.GetPropertyIgnoreCase("appLogic");
         var hasClassRef =
-            appLogic?.Type == JsonType.Object
-            && appLogic.GetPropertyIgnoreCase("classRef") is { Type: JsonType.String };
+            dataType.GetPropertyIgnoreCase("appLogic").GetPropertyIgnoreCase("classRef").Type == NanoJsonType.String;
 
         // Like AllowedContributorsHelper: the obsolete spelling wins when it lists anything.
         var allowedContributors = ReadStringList(dataType.GetPropertyIgnoreCase("allowedContributers"));
@@ -96,7 +73,7 @@ internal static class MetadataFile
             allowedContributors = ReadStringList(dataType.GetPropertyIgnoreCase("allowedContributors"));
         }
 
-        var taskId = dataType.GetPropertyIgnoreCase("taskId") is { Type: JsonType.String } value
+        var taskId = dataType.GetPropertyIgnoreCase("taskId") is { Type: NanoJsonType.String } value
             ? new MetadataTaskId(value.GetString(), value.Start, value.End)
             : null;
         return new MetadataDataType(
@@ -113,21 +90,21 @@ internal static class MetadataFile
     /// The string and null entries of a <c>taskIds</c> array, or null when it is not an array. The app cannot read
     /// applicationmetadata.json with any other entry in <c>taskIds</c>, so those are left out.
     /// </summary>
-    private static List<MetadataTaskId>? ReadTaskIds(JsonValue? value)
+    private static List<MetadataTaskId>? ReadTaskIds(NanoJsonValue value)
     {
-        if (value?.Type != JsonType.Array)
+        if (value.Type != NanoJsonType.Array)
         {
             return null;
         }
 
         var list = new List<MetadataTaskId>();
-        foreach (var item in value.GetArrayValues())
+        foreach (var item in value.EnumerateArray())
         {
-            if (item.Type == JsonType.String)
+            if (item.Type == NanoJsonType.String)
             {
                 list.Add(new MetadataTaskId(item.GetString(), item.Start, item.End));
             }
-            else if (item.Type == JsonType.Null)
+            else if (item.Type == NanoJsonType.Null)
             {
                 list.Add(new MetadataTaskId(null, item.Start, item.End));
             }
@@ -139,17 +116,17 @@ internal static class MetadataFile
     /// <summary>
     /// A JSON array as the runtime's <c>List&lt;string&gt;</c> holds it, with null for entries that are not strings.
     /// </summary>
-    private static List<string?>? ReadStringList(JsonValue? value)
+    private static List<string?>? ReadStringList(NanoJsonValue value)
     {
-        if (value?.Type != JsonType.Array)
+        if (value.Type != NanoJsonType.Array)
         {
             return null;
         }
 
         var list = new List<string?>();
-        foreach (var item in value.GetArrayValues())
+        foreach (var item in value.EnumerateArray())
         {
-            list.Add(item.Type == JsonType.String ? item.GetString() : null);
+            list.Add(item.TryGetString(out var text) ? text : null);
         }
 
         return list;

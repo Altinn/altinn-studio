@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Enums;
@@ -190,15 +191,12 @@ public class RepositoryController : ControllerBase
         {
             return (false, BadRequest($"{targetOrg} is not a valid name for an organization."));
         }
-        try
-        {
-            Guard.AssertValidAppRepoName(targetRepository);
-        }
-        catch (ArgumentException)
+        if (!AppName.TryParse(targetRepository, out _))
         {
             return (false, BadRequest($"{targetRepository} is an invalid repository name."));
         }
 
+        // The source is an app that exists, so it may have a name a new app may not have.
         try
         {
             Guard.AssertValidAppRepoName(sourceRepository);
@@ -243,11 +241,7 @@ public class RepositoryController : ControllerBase
     [Route("create-app")]
     public async Task<ActionResult<RepositoryModel>> CreateApp([FromBody] CreateAppRequest request)
     {
-        try
-        {
-            Guard.AssertValidAppRepoName(request.Repository);
-        }
-        catch (ArgumentException)
+        if (!AppName.TryParse(request.Repository, out _))
         {
             return BadRequest($"{request.Repository} is an invalid repository name.");
         }

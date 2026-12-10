@@ -641,6 +641,13 @@ steps:
           altinn.studio/source-environment: "${STUDIO_ENVIRONMENT}"
         # Releases without a runtime version get the setup v8 apps have always had, whatever the app's values say.
         runtimeVersion: 0
+        # The app as a release with a runtime version names it, so that the chart can read it from every release.
+        app:
+          org: "${APP_OWNER}"
+          name: "${APP_REPO}"
+          version: "${TAGNAME}"
+          environment: "${APP_ENVIRONMENT}"
+          commit: "${APP_COMMIT_ID}"
         EOF
 
         # Add service and ingressRoute
@@ -774,6 +781,7 @@ steps:
           --studio-environment "${STUDIO_ENVIRONMENT}" \
           --image-repository "${APP_OWNER}altinnregistry01.azurecr.io/${RELEASE_NAME}" \
           --image-tag "${TAGNAME}" \
+          --commit "${APP_COMMIT_ID}" \
           --deployment-id "${DEPLOYMENT_ID}" \
           --build-id "${BUILD_BUILDID}" \
           --traceparent "${TRACEPARENT:-}" \
@@ -827,6 +835,38 @@ steps:
         cat "${MASKINPORTEN_CR_FILE}"
       failOnStderr: false
 
+  - task: Bash@3
+    displayName: 'Install Flux CLI'
+    condition: and(succeeded(), or(ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), eq(variables['PUSH_SYNCROOT_GITOPS_IMAGE'], 'true')))
+    inputs:
+      targetType: inline
+      script: |
+        set -euo pipefail
+
+        # The upstream installer queries GitHub's API even for a pinned version. Download the
+        # release directly to avoid exhausting the shared API quota on the custom agent pool.
+        FLUX_VERSION="2.6.4"
+        case "$(uname -s)/$(uname -m)" in
+          Linux/x86_64)
+            ARCH="amd64"
+            SHA256="9d3e21ad53baa0d5a062e1bd6f1a22d18b95906c682845bca9ffa272cff8a590"
+            ;;
+          Linux/aarch64)
+            ARCH="arm64"
+            SHA256="674e605f527841bb9b50a692b3ce497752cfc81438f85b4d1523d86aca637353"
+            ;;
+          *) echo "##[error]Flux requires a Linux amd64 or arm64 deploy agent"; exit 1 ;;
+        esac
+
+        TOOL_DIR=$(mktemp -d "${AGENT_TEMPDIRECTORY}/flux.XXXXXX")
+        curl --fail --silent --show-error --location --retry 3 \
+          "https://github.com/fluxcd/flux2/releases/download/v${FLUX_VERSION}/flux_${FLUX_VERSION}_linux_${ARCH}.tar.gz" \
+          --output "${TOOL_DIR}/flux.tar.gz"
+        echo "${SHA256}  ${TOOL_DIR}/flux.tar.gz" | sha256sum --check --status
+        tar -xzf "${TOOL_DIR}/flux.tar.gz" -C "${TOOL_DIR}" flux
+        rm "${TOOL_DIR}/flux.tar.gz"
+        echo "##vso[task.prependpath]${TOOL_DIR}"
+
   - task: AzureCLI@2
     displayName: 'Push OCI artifact to ACR'
     condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'))
@@ -836,10 +876,6 @@ steps:
       scriptLocation: inlineScript
       inlineScript: |
         ACR_NAME="${APP_OWNER}altinnregistry01"
-
-        # install flux cli
-        export FLUX_VERSION=2.6.4
-        curl -s https://fluxcd.io/install.sh | sudo -E bash
 
         # Use Flux to push and tag the artifact
         flux push artifact oci://$ACR_NAME.azurecr.io/configs/$APP_REPO:$APP_ENVIRONMENT-$TAGNAME \
@@ -872,12 +908,6 @@ steps:
 
         # Get current commit ID
         COMMIT_ID="$(cd "$GITOPS_REPO_CLONE_DIR" && git rev-parse HEAD)"
-
-        # Ensure flux cli is installed (reuse from previous task or install if needed)
-        if ! command -v flux &> /dev/null; then
-            export FLUX_VERSION=2.6.4
-            curl -s https://fluxcd.io/install.sh | sudo -E bash
-        fi
 
         # Push the sync-root artifact with commit ID as tag
         flux push artifact oci://$ACR_NAME.azurecr.io/configs/sync-root/$STUDIO_ENVIRONMENT:$COMMIT_ID \

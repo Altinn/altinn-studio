@@ -5,7 +5,12 @@ using Microsoft.AspNetCore.Http;
 
 namespace Altinn.Studio.Common;
 
-public static class Ports
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+static class Ports
 {
     private static int? _publicPort;
     private static int? _internalPort;
@@ -85,7 +90,12 @@ public static class Ports
 /// <summary>
 /// Port scope for OpenAPI document filtering.
 /// </summary>
-public enum PortScope
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+enum PortScope
 {
     Public,
     Internal,
@@ -94,4 +104,9 @@ public enum PortScope
 /// <summary>
 /// Marker metadata for OpenAPI document filtering.
 /// </summary>
-public sealed record PortScopeMetadata(PortScope Scope);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record PortScopeMetadata(PortScope Scope);
