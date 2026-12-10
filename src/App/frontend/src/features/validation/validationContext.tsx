@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 
 import deepEqual from 'fast-deep-equal';
 import type { Draft } from 'immer';
 
 import { useAttachmentActivity } from 'src/core/queries/attachments';
-import { useGetCachedInitialValidations, useRefetchInitialValidations } from 'src/core/queries/backendValidation';
-import { useInstanceDataQuery, useSelectFromInstanceData } from 'src/core/queries/instance';
+import { useGetCachedInitialValidations } from 'src/core/queries/backendValidation';
+import { useSelectFromInstanceData } from 'src/core/queries/instance';
 import { FormStore } from 'src/features/form/FormContext';
 import {
   type BackendComponentValidation,
@@ -319,34 +319,6 @@ function UpdateShowAllErrors() {
       state.validation.setShowAllUnboundValidations,
     ],
   );
-
-  const isFirstRender = useRef(true);
-
-  /**
-   * Call /validate manually whenever a data element changes to get updated non-incremental validations.
-   * This should happen whenever any data element changes, so we should check the lastChanged on each data element,
-   * or if new data elements are added. Single-patch does not return updated instance data so for now we need to
-   * also check useLastSaveValidationIssues which will change on each patch.
-   */
-  const instanceDataChanges = useInstanceDataQuery({
-    select: (instance) => instance.data.map(({ id, lastChanged }) => ({ id, lastChanged })),
-  }).data;
-
-  // Since process/next returns non-incremental validations, we need to also check these to see when they are removed
-  const refetchInitialValidations = useRefetchInitialValidations(false);
-  useEffect(() => {
-    // No need to invalidate initial validations right away
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
-
-    // Adding or deleting an attachment can lead to changes in both the data model and an update
-    // in the attachments data elements, which can lead to two updates right after each other,
-    // so debouncing a little so that we don't call validate too much as it can be heavy.
-    const timer = setTimeout(() => refetchInitialValidations(), 1000);
-    return () => clearTimeout(timer);
-  }, [refetchInitialValidations, instanceDataChanges]);
 
   /**
    * Hide unbound errors as soon as possible.

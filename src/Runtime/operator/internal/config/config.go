@@ -140,10 +140,11 @@ func configEqual(a, b *Config) bool {
 }
 
 type Config struct {
-	MaskinportenApi        MaskinportenApiConfig
-	OrgRegistry            OrgRegistryConfig
-	MaskinportenController MaskinportenControllerConfig
-	KeyVaultSyncController KeyVaultSyncControllerConfig
+	MaskinportenApi         MaskinportenApiConfig
+	OrgRegistry             OrgRegistryConfig
+	MaskinportenController  MaskinportenControllerConfig
+	KeyVaultSyncController  KeyVaultSyncControllerConfig
+	AppSecretSyncController AppSecretSyncControllerConfig
 }
 
 type MaskinportenApiConfig struct {
@@ -161,6 +162,11 @@ type MaskinportenControllerConfig struct {
 }
 
 type KeyVaultSyncControllerConfig struct {
+	PollInterval time.Duration
+}
+
+// AppSecretSyncControllerConfig sets how often the operator lists the service owner's vault for the apps' secrets.
+type AppSecretSyncControllerConfig struct {
 	PollInterval time.Duration
 }
 
@@ -227,6 +233,11 @@ func validateConfig(c *Config) error {
 	} else {
 		duration("KeyVaultSyncController.PollInterval", kv.PollInterval, time.Minute, 24*time.Hour)
 	}
+	if as := c.AppSecretSyncController; as == (AppSecretSyncControllerConfig{}) {
+		fail("AppSecretSyncController", "required")
+	} else {
+		duration("AppSecretSyncController.PollInterval", as.PollInterval, 10*time.Second, time.Hour)
+	}
 
 	if len(errs) > 0 {
 		return errs
@@ -281,10 +292,11 @@ func ValidateMaskinportenControllerConfig(c *MaskinportenControllerConfig, isLoc
 // with sensitive fields redacted.
 func (c *Config) SafeLogValue() map[string]any {
 	return map[string]any{
-		"maskinporten_api":         c.MaskinportenApi.SafeLogValue(),
-		"maskinporten_controller":  c.MaskinportenController,
-		"keyvault_sync_controller": c.KeyVaultSyncController,
-		"org_registry":             c.OrgRegistry,
+		"maskinporten_api":           c.MaskinportenApi.SafeLogValue(),
+		"maskinporten_controller":    c.MaskinportenController,
+		"keyvault_sync_controller":   c.KeyVaultSyncController,
+		"app_secret_sync_controller": c.AppSecretSyncController,
+		"org_registry":               c.OrgRegistry,
 	}
 }
 

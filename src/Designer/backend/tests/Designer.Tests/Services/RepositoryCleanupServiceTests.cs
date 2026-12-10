@@ -51,6 +51,24 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteInactiveRepositoriesAsync_DoesNotCountNewPacksAsActivity()
+    {
+        var timeProvider = new FakeTimeProvider(_now);
+        SchedulingSettings settings = CreateSettings();
+        string repositoryPath = CreateRepository("repacked-app", _now.AddDays(-31));
+        string packFile = Path.Combine(repositoryPath, ".git", "objects", "pack", "pack-1.pack");
+        Directory.CreateDirectory(Path.GetDirectoryName(packFile)!);
+        File.WriteAllText(packFile, "");
+        File.SetLastWriteTimeUtc(packFile, _now.UtcDateTime);
+        RepositoryCleanupService service = CreateCleanupService(settings, timeProvider, CreateDirectoryCleaner());
+
+        RepositoryCleanupResult result = await service.DeleteInactiveRepositoriesAsync();
+
+        Assert.False(Directory.Exists(repositoryPath));
+        Assert.Equal(new RepositoryCleanupResult(1, 1, 0, 0, 0, 0), result);
+    }
+
+    [Fact]
     public async Task DeleteInactiveRepositoriesAsync_DoesNotUseParentDirectoryTimestamps()
     {
         var timeProvider = new FakeTimeProvider(_now);

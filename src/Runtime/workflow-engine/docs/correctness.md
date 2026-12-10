@@ -25,7 +25,8 @@ the workflow changes nothing.
 | Once the lease on a row changes, no write from the earlier holder lands.   | `LeaseTokenTests`, `EngineLeaseTokenTests`                           |
 | A worker stops a command at the first heartbeat that finds its lease gone. | `EngineLeaseTokenTests`, `InFlightTrackerTests`                      |
 
-The second promise does not depend on clocks. It holds even when a worker is paused for an hour.
+The second promise does not depend on clocks. It holds even when a worker is paused for an hour, also between its
+claim and the load that follows: the worker runs only the rows that still hold the token its own claim stamped.
 
 What a lease does **not** promise is that only one worker runs a step. A worker starts a step's command without waiting
 for the write that marks the step started, and learns that it lost its lease from the next write that matches nothing: a

@@ -95,10 +95,12 @@ internal sealed partial class EngineRepository
                 lease_token  = gen_random_uuid()
             FROM ready r
             WHERE w.id = r.id
-            RETURNING w.id
+            RETURNING w.id, w.lease_token
         )
-        SELECT id AS "Value" FROM updated
+        SELECT id AS "Id", lease_token AS "LeaseToken" FROM updated
         """;
+
+    private sealed record ClaimedLease(Guid Id, Guid LeaseToken);
 
     // Engine configuration is restart-only, so the gate is read once.
     private readonly bool _throttleGate = settings.Value.Throttling.Enabled;
@@ -1394,8 +1396,8 @@ internal sealed partial class EngineRepository
         // The dependency gate is deliberately NOT bypassed: wrapping the NOT EXISTS in an OR turns
         // the planner's per-row anti-join into a hashed subplan over every dependency edge per fetch
         // cycle. A cancelled dependent therefore still waits for its dependency to settle.
-        var ids = await context
-            .Database.SqlQueryRaw<Guid>(
+        var claims = await context
+            .Database.SqlQueryRaw<ClaimedLease>(
                 FetchAndLockSql,
                 new NpgsqlParameter<DateTimeOffset>("now", now),
                 new NpgsqlParameter<int>("count", count),
@@ -1403,18 +1405,32 @@ internal sealed partial class EngineRepository
             )
             .ToListAsync(cancellationToken);
 
-        if (ids.Count == 0)
+        if (claims.Count == 0)
         {
             return [];
         }
 
-        var entities = await context
+        var leaseTokens = claims.ToDictionary(c => c.Id, c => c.LeaseToken);
+        var ids = leaseTokens.Keys.ToList();
+        var loaded = await context
             .Workflows.AsNoTracking()
             .AsSplitQuery()
             .Include(w => w.Steps.OrderBy(s => s.ProcessingOrder))
             .Include(w => w.Dependencies)
             .Where(w => ids.Contains(w.Id))
             .ToListAsync(cancellationToken);
+
+        // A stall past StaleWorkflowThreshold between the claim and the load lets the sweep reclaim a row in between.
+        // Only rows that still hold this claim's token are ours: another claim's token would pass every later lease
+        // check, and a cleared one would break the heartbeat and write-back.
+        var entities = loaded.Where(w => w.LeaseToken == leaseTokens[w.Id]).ToList();
+        if (entities.Count < claims.Count)
+        {
+            int lost = claims.Count - entities.Count;
+            activity?.SetTag(TelemetryAttributes.WorkflowLeaseLostCount, lost);
+            logger.ClaimLeaseLostBeforeLoad(lost, claims.Count);
+            Metrics.WorkflowsLeaseLost.Add(lost);
+        }
 
         await RecordWakeToClaimLatency(context, entities, now, cancellationToken);
 

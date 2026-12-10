@@ -349,6 +349,11 @@ func SanitizeMetadata(meta map[string]any) {
 	meta["creationTimestamp"] = sanitizedTimestamp
 	delete(meta, "managedFields")
 
+	// The chart's label has its version, and from an OCIRepository the start of the chart's digest.
+	if labels, ok := meta["labels"].(map[string]any); ok && labels["chart"] != nil {
+		labels["chart"] = sanitizedChart
+	}
+
 	// Sanitize ownerReferences UIDs
 	if refs, ok := meta["ownerReferences"].([]any); ok {
 		for _, ref := range refs {
@@ -360,6 +365,7 @@ func SanitizeMetadata(meta map[string]any) {
 }
 
 const sanitizedClientId = "<sanitized-client-id>"
+const sanitizedChart = "<sanitized-chart>"
 const sanitizedTraceId = "<sanitized-trace-id>"
 const sanitizedRotationFingerprint = "<sanitized-rotation-fingerprint>"
 

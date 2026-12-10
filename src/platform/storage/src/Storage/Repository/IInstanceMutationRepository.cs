@@ -13,14 +13,22 @@ namespace Altinn.Platform.Storage.Repository;
 public interface IInstanceMutationRepository
 {
     /// <summary>
-    /// Admits a replay when an idempotent aggregate mutation has already been committed.
-    /// Returns the replayed result with an instance snapshot, or throws when replay cannot be admitted.
+    /// Finds the mutation that Storage committed with this idempotency key, and returns its stored result.
     /// </summary>
-    Task<InstanceMutationApplyResult> TryReplayAdmission(
-        Guid instanceGuid,
+    /// <param name="snapshot">The instance that the caller read. If the snapshot is older than the mutation,
+    /// the method reads the instance again.</param>
+    /// <param name="expectedInstanceVersion">The instance version from
+    /// <c>If-Instance-Version-Match</c>.</param>
+    /// <param name="idempotencyKey">The idempotency key.</param>
+    /// <param name="cancellationToken">CancellationToken</param>
+    /// <returns>The stored result, or null if no mutation is committed with this key.</returns>
+    /// <exception cref="IdempotencyKeyInstanceMismatchException">The key is for a different instance.</exception>
+    /// <exception cref="InstanceNotFoundException">The instance is not found.</exception>
+    /// <exception cref="InstanceVersionMismatchException">The mutation did not start at the expected version,
+    /// or the instance version is not the version that the mutation produced.</exception>
+    Task<InstanceMutationApplyResult> FindCommittedMutation(
+        InstanceInternal snapshot,
         int expectedInstanceVersion,
-        int currentInstanceVersion,
-        int currentProcessStateVersion,
         Guid idempotencyKey,
         CancellationToken cancellationToken = default
     );
