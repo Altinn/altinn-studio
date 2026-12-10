@@ -73,6 +73,14 @@ internal static class MetadataFile
             allowedContributors = ReadStringList(dataType.GetPropertyIgnoreCase("allowedContributors"));
         }
 
+        // CommonTaskFinalization removes shadow fields only when they have a prefix.
+        var hasShadowFields =
+            dataType
+                .GetPropertyIgnoreCase("appLogic")
+                .GetPropertyIgnoreCase("shadowFields")
+                .GetPropertyIgnoreCase("prefix")
+                .Type == NanoJsonType.String;
+
         var taskId = dataType.GetPropertyIgnoreCase("taskId") is { Type: NanoJsonType.String } value
             ? new MetadataTaskId(value.GetString(), value.Start, value.End)
             : null;
@@ -86,7 +94,8 @@ internal static class MetadataFile
             ReadMinCount(dataType.GetPropertyIgnoreCase("minCount")),
             ReadAction(dataType.GetPropertyIgnoreCase("actionRequiredToRead")),
             ReadAction(dataType.GetPropertyIgnoreCase("actionRequiredToWrite")),
-            dataType.GetPropertyIgnoreCase("appLogic").Type == NanoJsonType.Object
+            dataType.GetPropertyIgnoreCase("appLogic").Type == NanoJsonType.Object,
+            hasShadowFields
         );
     }
 
@@ -209,6 +218,7 @@ internal sealed record MetadataDataTypes(List<MetadataDataType> All)
 /// <c>actionRequiredToWrite</c>, or null when it is absent, blank or not a string.
 /// </param>
 /// <param name="HasAppLogic">Whether <c>appLogic</c> is an object, with or without a <c>classRef</c>.</param>
+/// <param name="HasShadowFields">Whether <c>appLogic.shadowFields.prefix</c> is set.</param>
 internal sealed record MetadataDataType(
     string Id,
     bool HasClassRef,
@@ -219,7 +229,8 @@ internal sealed record MetadataDataType(
     int? MinCount,
     string? ActionRequiredToRead,
     string? ActionRequiredToWrite,
-    bool HasAppLogic
+    bool HasAppLogic,
+    bool HasShadowFields
 );
 
 /// <summary>
