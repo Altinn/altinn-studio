@@ -19,6 +19,10 @@ describe('canBeRequired', () => {
     ${{ type: 'FileUpload', minNumberOfAttachments: ['dataModel', 'minimum'] }} | ${true}
     ${{ type: 'RepeatingGroup' }}                                               | ${false}
     ${{ type: 'RepeatingGroup', minCount: 1 }}                                  | ${true}
+    ${{ type: 'BrokerFileTransfer' }}                                           | ${false}
+    ${{ type: 'BrokerFileTransfer', checksumField: 'optional' }}                | ${false}
+    ${{ type: 'BrokerFileTransfer', checksumField: 'required' }}                | ${true}
+    ${{ type: 'SigningActions' }}                                               | ${true}
   `('is $expected for $config', ({ config, expected }) => {
     expect(canBeRequired(config)).toBe(expected);
   });

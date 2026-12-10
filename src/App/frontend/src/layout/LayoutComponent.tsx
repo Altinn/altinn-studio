@@ -128,8 +128,8 @@ export abstract class AnyComponent<Type extends CompTypes> {
   }
 
   /**
-   * Whether `useIsRequired` can return true for this config, without evaluating expressions. Override it together
-   * with `useIsRequired`.
+   * Whether the component can show a required indicator for this config, without evaluating expressions. That
+   * includes `useIsRequired` and any other field the component marks as required.
    */
   canBeRequired(config: CompExternal<Type>): boolean {
     return 'required' in config && config.required !== false;
