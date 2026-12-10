@@ -1,6 +1,6 @@
 using Altinn.App.Analyzers.Process;
 using Altinn.App.Analyzers.Utils;
-using NanoJsonReader;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.App.Analyzers.Authorization;
 
@@ -185,46 +185,35 @@ internal static class ServiceOwnerPolicyUtils
             return (null, null, false, false);
         }
 
-        try
+        using var reader = AppFileJson.CreateReader();
+        if (!reader.TryRead(content, out var metadata, out _) || metadata.Type != NanoJsonType.Object)
         {
-            var metadata = JsonValue.Parse(content);
-            if (metadata.Type != JsonType.Object)
-            {
-                // Structural errors are reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
-                return (null, null, false, false);
-            }
-
-            var orgProperty = metadata.GetProperty("org");
-            var org = orgProperty?.Type == JsonType.String ? orgProperty.GetString() : null;
-
-            // "id" is "org/app", and also the fallback when the dedicated org field is missing.
-            string? app = null;
-            var idProperty = metadata.GetProperty("id");
-            if (idProperty?.Type == JsonType.String && idProperty.GetString() is { } id)
-            {
-                var separator = id.IndexOf('/');
-                if (separator > 0 && separator < id.Length - 1)
-                {
-                    org ??= id.Substring(0, separator);
-                    app = id.Substring(separator + 1);
-                }
-            }
-
-            var autoDelete = metadata.GetPropertyIgnoreCase("autoDeleteOnProcessEnd");
-            var onProcessEnd = metadata.GetPropertyIgnoreCase("onProcessEnd");
-            var confirm = onProcessEnd?.Type == JsonType.Object ? onProcessEnd.GetPropertyIgnoreCase("confirm") : null;
-            return (
-                string.IsNullOrWhiteSpace(org) ? null : org,
-                string.IsNullOrWhiteSpace(app) ? null : app,
-                autoDelete?.Type == JsonType.Boolean && autoDelete.GetBool(),
-                confirm?.Type == JsonType.Boolean && confirm.GetBool()
-            );
-        }
-        catch (NanoJsonException)
-        {
-            // Malformed JSON is reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
+            // Malformed JSON and structural errors are reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
             return (null, null, false, false);
         }
+
+        var org = metadata.GetProperty("org").TryGetString(out var orgText) ? orgText : null;
+
+        // "id" is "org/app", and also the fallback when the dedicated org field is missing.
+        string? app = null;
+        if (metadata.GetProperty("id").TryGetString(out var id))
+        {
+            var separator = id.IndexOf('/');
+            if (separator > 0 && separator < id.Length - 1)
+            {
+                org ??= id.Substring(0, separator);
+                app = id.Substring(separator + 1);
+            }
+        }
+
+        var autoDelete = metadata.GetPropertyIgnoreCase("autoDeleteOnProcessEnd");
+        var confirm = metadata.GetPropertyIgnoreCase("onProcessEnd").GetPropertyIgnoreCase("confirm");
+        return (
+            string.IsNullOrWhiteSpace(org) ? null : org,
+            string.IsNullOrWhiteSpace(app) ? null : app,
+            autoDelete.TryGetBool(out var deletes) && deletes,
+            confirm.TryGetBool(out var confirms) && confirms
+        );
     }
 
     /// <summary>

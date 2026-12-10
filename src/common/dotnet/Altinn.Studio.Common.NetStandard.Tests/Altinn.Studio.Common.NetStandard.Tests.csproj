@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the tests of Altinn.Studio.Common.Tests on the domain model as built for netstandard2.0. -->
+  <Import Project="../Altinn.Studio.Common.Tests.props" />
+
+  <ItemGroup>
+    <ProjectReference Include="../Altinn.Studio.Common.NetStandard/Altinn.Studio.Common.NetStandard.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Altinn.Studio.Common.Tests/Domain/**/*.cs" LinkBase="Domain" />
+    <Compile Include="../Altinn.Studio.Common.Tests/Serialization/**/*.cs" LinkBase="Serialization" />
+    <!-- Reads the embedded contract files for the tests, as a host of the domain model does. -->
+    <Compile Include="../Altinn.Studio.Common/src/AppContractResources.cs" Link="AppContractResources.cs" />
+  </ItemGroup>
+</Project>

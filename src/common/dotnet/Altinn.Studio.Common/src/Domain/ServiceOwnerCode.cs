@@ -16,7 +16,12 @@ namespace Altinn.Studio.Common.Domain;
 /// an organization. Designer's rule for a repository owner is wider.
 /// It is a struct, so <c>default</c> is an instance that no parsing produced. Reading its value throws.
 /// </remarks>
-public readonly record struct ServiceOwnerCode
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+readonly record struct ServiceOwnerCode
 {
     private const int MaxLength = 40;
 
