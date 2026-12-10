@@ -174,6 +174,10 @@ export const OUT_OF_SCOPE = [
     reason: 'Designer test data',
   },
   {
+    glob: 'src/platform/storage/test/**',
+    reason: 'Storage test data',
+  },
+  {
     glob: '**/news.schema.json',
     reason: 'the JSON Schema for the news feed, not the news',
   },

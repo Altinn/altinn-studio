@@ -71,7 +71,12 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
     // True for the unit of work of a workflow callback. A binary element is then read by the blob version this unit of
     // work lists for it, which Storage serves to the service owner also after it has deleted or replaced the element.
+    // A data model read from Storage is then held as the app serializes it; see NormalizeFormDataBytes.
     private readonly bool _readsCapturedBlobVersions;
+
+    // The model each normalized data model's bytes were serialized from, for the first read of the data model. Reading
+    // it from the bytes again could give another model, since not every model survives a round trip unchanged.
+    private readonly ConcurrentDictionary<DataElementIdentifier, object> _normalizedFormModels = new();
 
     // Data elements to delete (eg RemoveDataElement(dataElementId)), but not yet deleted from instance or storage
     private readonly ConcurrentBag<DataElementChange> _changesForDeletion = [];
@@ -191,12 +196,12 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                 }
                 var binaryData = await GetBinaryData(dataElementIdentifier);
                 var dataElement = GetDataElement(dataElementIdentifier);
-
-                return FormDataWrapperFactory.Create(
-                    _modelSerializationService.DeserializeFromStorage(binaryData.Span, dataType, dataElement),
-                    dataType,
-                    dataElement
-                );
+                object model =
+                    !_changesForBinaryUpdate.ContainsKey(dataElementIdentifier)
+                    && _normalizedFormModels.TryRemove(dataElementIdentifier, out object? normalizedModel)
+                        ? normalizedModel
+                        : _modelSerializationService.DeserializeFromStorage(binaryData.Span, dataType, dataElement);
+                return FormDataWrapperFactory.Create(model, dataType, dataElement);
             }
         );
     }
@@ -595,12 +600,15 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     internal bool StagedCompleteConfirmation => _stagedCompleteConfirmation;
 
     /// <summary>
-    /// Captures all form data from the cache for state transport.
+    /// Captures form data from the cache for state transport.
     /// Iterates Instance.Data, finds form data elements (via DataTypes where AppLogic.ClassRef is set),
     /// ensures each is loaded, and serializes to JSON.
     /// </summary>
+    /// <param name="modelSerializationService">Serializes each data model to JSON.</param>
+    /// <param name="include">Which form data elements to capture. All of them when <c>null</c>.</param>
     internal async Task<List<(string Id, string DataType, System.Text.Json.JsonElement Data)>> CaptureFormData(
-        ModelSerializationService modelSerializationService
+        ModelSerializationService modelSerializationService,
+        Func<DataElement, bool>? include = null
     )
     {
         var result = new List<(string Id, string DataType, System.Text.Json.JsonElement Data)>();
@@ -609,6 +617,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         {
             var dataType = DataTypes.FirstOrDefault(dt => dt.Id == dataElement.DataType);
             if (dataType?.AppLogic?.ClassRef is null)
+                continue;
+            if (include is not null && !include(dataElement))
                 continue;
 
             DataElementIdentifier identifier = dataElement;
@@ -1205,6 +1215,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     {
         _formDataCache.Clear();
         _binaryCache.Clear();
+        _normalizedFormModels.Clear();
         ClearCommittedAggregateState();
     }
 
@@ -1268,9 +1279,14 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
         foreach (var formDataChange in changes.FormDataChanges)
         {
+            // A deleted data model that was never read has only an empty stand-in model, which would clear every
+            // field it feeds.
             if (
-                formDataChange.DataElement is not null
-                && processedFormDataElements.Contains(formDataChange.DataElementIdentifier)
+                formDataChange.Type == ChangeType.Deleted
+                || (
+                    formDataChange.DataElement is not null
+                    && processedFormDataElements.Contains(formDataChange.DataElementIdentifier)
+                )
             )
             {
                 continue;
@@ -1418,6 +1434,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             {
                 _formDataCache.Remove(dataElementIdentifier);
                 _binaryCache.Remove(dataElementIdentifier);
+                _normalizedFormModels.TryRemove(dataElementIdentifier, out _);
             }
         }
 
@@ -1426,6 +1443,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             var dataElementIdentifier = new DataElementIdentifier(dataElementId);
             _formDataCache.Remove(dataElementIdentifier);
             _binaryCache.Remove(dataElementIdentifier);
+            _normalizedFormModels.TryRemove(dataElementIdentifier, out _);
         }
 
         _storageVersions = result.Metadata;
@@ -1588,8 +1606,32 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
         return await _binaryCache.GetOrCreate(
             dataElementIdentifier,
-            async () => await GetDataBytes(dataElementIdentifier)
+            async () => NormalizeFormDataBytes(dataElementIdentifier, await GetDataBytes(dataElementIdentifier))
         );
+    }
+
+    /// <summary>
+    /// In a workflow callback, a data model read from Storage is held as the app serializes it, as one restored from
+    /// the callback state is. Reading it then does not count as an edit, and its bytes are the same whether the
+    /// callback reads them before or after the data model.
+    /// </summary>
+    private ReadOnlyMemory<byte> NormalizeFormDataBytes(DataElementIdentifier dataElementIdentifier, byte[] bytes)
+    {
+        DataType dataType = this.GetDataType(dataElementIdentifier);
+        if (!_readsCapturedBlobVersions || dataType.AppLogic?.ClassRef is null)
+        {
+            return bytes;
+        }
+
+        DataElement dataElement = GetDataElement(dataElementIdentifier);
+        object model = _modelSerializationService.DeserializeFromStorage(bytes, dataType, dataElement);
+        (ReadOnlyMemory<byte> normalized, _) = _modelSerializationService.SerializeToStorage(
+            model,
+            dataType,
+            dataElement
+        );
+        _normalizedFormModels[dataElementIdentifier] = model;
+        return normalized;
     }
 
     internal async Task<ReadOnlyMemory<byte>> GetPreviousBinaryData(DataElementIdentifier dataElementIdentifier)
@@ -1620,13 +1662,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         if (
             _readsCapturedBlobVersions
             && expectedBlobVersionId is not null
-            && await _dataClient.GetBlobVersionBytes(
-                _instanceOwnerPartyId,
-                _instanceGuid,
-                dataElementIdentifier.Guid,
-                expectedBlobVersionId,
-                authenticationMethod
-            )
+            && await TryGetBlobVersionBytes(dataElementIdentifier, expectedBlobVersionId, authenticationMethod)
                 is { } capturedBytes
         )
         {
@@ -1649,6 +1685,33 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             )
         {
             throw new DataElementContentConflictException(Instance.Id, dataElementIdentifier.Guid, exception);
+        }
+    }
+
+    /// <summary>
+    /// The captured version is a way to read the element as the state lists it, not the only one. When Storage refuses
+    /// to serve it, the element is read as it is now, which works for an element that has not changed and fails as
+    /// before for one that has.
+    /// </summary>
+    private async Task<byte[]?> TryGetBlobVersionBytes(
+        DataElementIdentifier dataElementIdentifier,
+        string blobVersionId,
+        StorageAuthenticationMethod authenticationMethod
+    )
+    {
+        try
+        {
+            return await _dataClient.GetBlobVersionBytes(
+                _instanceOwnerPartyId,
+                _instanceGuid,
+                dataElementIdentifier.Guid,
+                blobVersionId,
+                authenticationMethod
+            );
+        }
+        catch (PlatformHttpException)
+        {
+            return null;
         }
     }
 

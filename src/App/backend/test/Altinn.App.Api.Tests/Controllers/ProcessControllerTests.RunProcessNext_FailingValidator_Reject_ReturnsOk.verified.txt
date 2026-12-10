@@ -281,6 +281,11 @@
       HasParent: true
     },
     {
+      Name: ProcessReader.GetAltinnTaskExtension,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
       Name: ProcessReader.GetEndEventIds,
       IdFormat: W3C,
       HasParent: true
@@ -307,6 +312,11 @@
     },
     {
       Name: ProcessReader.GetExclusiveGateways,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: ProcessReader.GetFlowElement,
       IdFormat: W3C,
       HasParent: true
     },
@@ -363,146 +373,6 @@
     {
       Name: ProcessReader.IsProcessTask,
       IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: SerializationService.DeserializeJson,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.DeserializeJson,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.DeserializeJson,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.DeserializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeJson,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeJson,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeJson,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeJson,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models.Skjema
-        }
-      ],
       HasParent: true
     }
   ],

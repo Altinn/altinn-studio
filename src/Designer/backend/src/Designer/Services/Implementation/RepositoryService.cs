@@ -1187,9 +1187,9 @@ public class RepositoryService : IRepository
 
                 directory.Delete(true);
             }
-            catch
+            catch (Exception exception)
             {
-                _logger.LogWarning("Failed to delete repository {Repo} for org {Org}.", repo, org);
+                _logger.LogWarning(exception, "Failed to delete repository {Repo} for org {Org}.", repo, org);
             }
         });
     }

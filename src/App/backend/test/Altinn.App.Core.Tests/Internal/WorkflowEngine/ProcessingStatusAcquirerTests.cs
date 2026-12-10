@@ -23,6 +23,7 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -402,7 +403,9 @@ public class ProcessingStatusAcquirerTests
                 new ModelSerializationService(null!),
                 appMetadata.Object,
                 Mock.Of<IAppModel>(),
-                _signer
+                _signer,
+                Options.Create(new AppSettings()),
+                Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
             );
             WorkflowEngineService
                 .Setup(service =>
@@ -604,12 +607,12 @@ public class ProcessingStatusAcquirerTests
                 {
                     CommandKey = ProcessingStatusAcquirer.Key,
                     Payload = payload,
-                    Actor = new Actor { UserId = PartyId, Language = "nb" },
                     WorkflowId = WorkflowId,
                     StepId = stepId,
                     ExecutionReferenceTime = _executionReferenceTime,
                     State = state,
                 },
+                new Actor { UserId = PartyId, Language = "nb" },
                 state,
                 payload is null ? null : "process-chain",
                 CancellationToken.None

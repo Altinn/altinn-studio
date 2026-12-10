@@ -1,4 +1,4 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   GridRows,
@@ -6,7 +6,8 @@ import {
   LabeledComponentProps,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompGridExternal extends ComponentBase, LabeledComponentProps {
   type: 'Grid';
@@ -53,4 +54,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: GridSummaryOverridesWithRef;
 };
 
-// Source hash: 75ce2e7bc8d0773c8d6a54f7d90097bda82a3a7aa4f8bf4728d949350f3eaa7f
+// Source hash: 8a606b5575f0a3e382e9f5d03dc9b6574e631ca6f182be0b9d8e7c7427322da4

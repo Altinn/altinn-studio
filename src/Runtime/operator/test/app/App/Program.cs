@@ -106,9 +106,14 @@ app.MapGet("/ttd/localtestapp/token", async (
 
         // Call the Maskinporten token endpoint
         var httpClient = httpClientFactory.CreateClient();
-        var tokenUrl = $"http://fakes.runtime-operator.svc.cluster.local:8050/token?grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion={Uri.EscapeDataString(assertion)}";
+        var tokenUrl = "http://fakes.runtime-operator.svc.cluster.local:8050/token";
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            ["assertion"] = assertion,
+        });
 
-        var response = await httpClient.PostAsync(tokenUrl, null);
+        var response = await httpClient.PostAsync(tokenUrl, form);
         var responseContent = await response.Content.ReadAsStringAsync();
 
         if (!response.IsSuccessStatusCode)

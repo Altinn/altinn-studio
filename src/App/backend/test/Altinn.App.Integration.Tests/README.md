@@ -117,7 +117,12 @@ _testapps/basic/_scenarios/
 │   │   └── applicationmetadata.json
 │   └── services/
 │       └── CustomService.cs
+└── user-profile-prefill/
+    └── models/
+        └── model.prefill.json
 ```
+
+A scenario's `config` and `models` files replace the app's own, and its `services` are compiled into the app.
 
 ### Creating a Scenario
 
@@ -197,6 +202,7 @@ _testapps/{appname}/
 └── _scenarios/
     └── {scenario}/
         ├── config/
+        ├── models/
         └── services/
 ```
 

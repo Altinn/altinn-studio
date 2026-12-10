@@ -115,43 +115,6 @@ public class WorkflowEngineCallbackControllerAuthTests : ApiTestBase
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Callback_WithActorOtherThanTheTokens_IsRejectedBeforeAnyCommandRuns(bool actorMatches)
-    {
-        var instanceGuid = Guid.NewGuid();
-        var mintedFor = new Actor { UserId = 1337, Language = "nb" };
-        var claimed = actorMatches ? mintedFor with { Language = "en" } : mintedFor with { UserId = 1338 };
-
-        using var client = GetRootedClient(Org, App);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
-            "Bearer",
-            Services.GenerateCallbackToken(instanceGuid, mintedFor, CommitProcessState.Key)
-        );
-        var payload = new AppCallbackPayload
-        {
-            CommandKey = CommitProcessState.Key,
-            Actor = claimed,
-            WorkflowId = Guid.NewGuid(),
-            StepId = Guid.NewGuid(),
-            ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
-            State = "not-a-signed-envelope",
-        };
-        using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-
-        using var response = await client.PostAsync(
-            $"{Org}/{App}/instances/{InstanceOwnerPartyId}/{instanceGuid}/workflow-engine-callbacks/{CommitProcessState.Key}",
-            content
-        );
-
-        // Either way the request is a non-retryable 422; the title says which check stopped it. A matching actor
-        // (language aside) gets past the actor check and is stopped by the unsigned state instead.
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
-        Assert.Equal(actorMatches ? "Invalid State" : "Actor Mismatch", problem?.Title);
-    }
-
     [Fact]
     public async Task Callback_WithStateForDifferentInstance_IsRejected()
     {
@@ -179,7 +142,6 @@ public class WorkflowEngineCallbackControllerAuthTests : ApiTestBase
         var payload = new AppCallbackPayload
         {
             CommandKey = CommitProcessState.Key,
-            Actor = new Actor { Language = "nb" },
             WorkflowId = Guid.NewGuid(),
             StepId = Guid.NewGuid(),
             ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
@@ -228,7 +190,6 @@ public class WorkflowEngineCallbackControllerAuthTests : ApiTestBase
         var payload = new AppCallbackPayload
         {
             CommandKey = CommitProcessState.Key,
-            Actor = new Actor { Language = "nb" },
             WorkflowId = Guid.NewGuid(),
             StepId = Guid.NewGuid(),
             ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
@@ -296,7 +257,6 @@ public class WorkflowEngineCallbackControllerAuthTests : ApiTestBase
         var payload = new AppCallbackPayload
         {
             CommandKey = CommitProcessState.Key,
-            Actor = new Actor { Language = "nb" },
             WorkflowId = Guid.NewGuid(),
             StepId = Guid.NewGuid(),
             ExecutionReferenceTime = DateTimeOffset.UnixEpoch,

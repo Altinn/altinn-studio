@@ -1,25 +1,33 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
 /// Reads an <see cref="AppDescription"/> from an app's project files, the <c>Directory.Build.props</c> and
-/// <c>Directory.Packages.props</c> beside them, its index page and the settings files of its UI folders.
+/// <c>Directory.Packages.props</c> beside them, its index page, the settings files of its UI folders and
+/// <c>deployment/app.yaml</c>.
 /// </summary>
 /// <remarks>
-/// Files arrive before the kind of app and its contract are known, so it reads what any case may need, and
+/// Files arrive before the kind of app and its generation are known, so it reads what any case may need, and
 /// <see cref="Build"/> picks the case. It guesses nothing, and says unknown where only MSBuild, NuGet or a browser
 /// could say more.
 /// A project gets the properties and package references of the nearest <c>Directory.Build.props</c> and the
 /// central package versions of the nearest <c>Directory.Packages.props</c>, as MSBuild imports them. The app's
-/// Altinn.App package is the first of <see cref="AltinnAppPackage.PackageNames"/> that
-/// <see cref="AppDescription.AppProject"/> references, or else the first that a project it references does, since
-/// the app's project may get it through a library project of its own. A project that the app's project does not
-/// reference, such as its tests, says that the app is a form app but not which contract it is on.
-/// Designer takes every app it cannot prove to be on v9 for one on v8, which is a decision for a caller to make.
+/// library is the first of <see cref="FormsAppLibrary.PackageNames"/> that
+/// <see cref="AppDescription.AppProject"/> references, or else the first that the nearest projects it references do,
+/// since the app's project may get it through a library project of its own. When those projects reference different
+/// versions, which one the app gets is NuGet's to say. A version that comes from a property or a central version is
+/// not known when a file it is read from imports another. A project that the app's project does not reference, such
+/// as its tests, says that the app is a forms app but not which generation it is written for.
 /// </remarks>
-public sealed class AppDescriptionReader : IAppSourceReader
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class AppDescriptionReader : IAppSourceReader
 {
     private const string AppFolder = "App";
     private const string AppProjectPath = "App/App.csproj";
@@ -39,7 +47,10 @@ public sealed class AppDescriptionReader : IAppSourceReader
     private readonly Dictionary<string, ProjectFile?> _buildProps = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ProjectFile?> _packagesProps = new(StringComparer.Ordinal);
     private readonly V9DescriptionReader _v9 = new();
+    private readonly SortedDictionary<string, (AppFilePath Path, List<ExportAttributeKind> Found)> _exportAttributes =
+        new(StringComparer.Ordinal);
     private AppFrontendVersion? _frontendVersion;
+    private AppSpecFile _specFile = new AppSpecFile.Absent();
 
     private enum FileKind
     {
@@ -50,17 +61,29 @@ public sealed class AppDescriptionReader : IAppSourceReader
     }
 
     /// <inheritdoc />
-    public bool Accepts(AppFilePath path) =>
-        Kind(path) != FileKind.Other || path.Is(AppFrontendVersionReader.IndexPath) || _v9.Accepts(path);
+    public bool Needs(AppFilePath path) =>
+        IsSpecFile(path)
+        || IsAttributesFile(path)
+        || Kind(path) != FileKind.Other
+        || path.Is(AppFrontendVersionReader.IndexPath)
+        || _v9.Needs(path);
 
     /// <inheritdoc />
     public void Read(AppFilePath path, ReadOnlyMemory<byte> content)
     {
-        if (path.Is(AppFrontendVersionReader.IndexPath))
+        if (IsAttributesFile(path))
+        {
+            Read(path, System.Text.Encoding.UTF8.GetString(content.ToArray()));
+        }
+        else if (IsSpecFile(path))
+        {
+            _specFile = AppSpecParser.Read(content);
+        }
+        else if (path.Is(AppFrontendVersionReader.IndexPath))
         {
             _frontendVersion = AppFrontendVersionReader.Read(content);
         }
-        else if (_v9.Accepts(path))
+        else if (_v9.Needs(path))
         {
             _v9.Read(path, content);
         }
@@ -73,11 +96,19 @@ public sealed class AppDescriptionReader : IAppSourceReader
     /// <inheritdoc />
     public void Read(AppFilePath path, string content)
     {
-        if (path.Is(AppFrontendVersionReader.IndexPath))
+        if (IsAttributesFile(path))
+        {
+            _exportAttributes[path.Value] = (path, ExportAttributeUse.Read(content));
+        }
+        else if (IsSpecFile(path))
+        {
+            _specFile = AppSpecParser.Read(content);
+        }
+        else if (path.Is(AppFrontendVersionReader.IndexPath))
         {
             _frontendVersion = AppFrontendVersionReader.Read(content);
         }
-        else if (_v9.Accepts(path))
+        else if (_v9.Needs(path))
         {
             _v9.Read(path, content);
         }
@@ -88,7 +119,18 @@ public sealed class AppDescriptionReader : IAppSourceReader
     }
 
     /// <summary>Describes the app from the files read so far.</summary>
-    public AppDescription Build()
+    public AppDescription Build() =>
+        Describe() with
+        {
+            ExportAttributes =
+            [
+                .. _exportAttributes.Values.SelectMany(file =>
+                    file.Found.Select(attribute => new ExportAttributeUse(file.Path, attribute))
+                ),
+            ],
+        };
+
+    private AppDescription Describe()
     {
         var paths = new List<AppFilePath>(_projects.Keys);
         paths.AddRange(_malformedProjects);
@@ -124,52 +166,73 @@ public sealed class AppDescriptionReader : IAppSourceReader
 
         ProjectDescription? appProject = appProjectPath is null ? null : described[appProjectPath];
         ValueList<ProjectDescription> all = [.. projects];
-        PackageReference? reference = FindAltinnAppReference(appProject, described);
-        AltinnAppPackage? package = null;
-        _ = reference is not null && AltinnAppPackage.TryParse(reference, out package);
+        (PackageReference? reference, bool disagree) = FindLibraryReference(appProject, described);
+        FormsAppLibrary? package = null;
+        _ = reference is not null && !disagree && FormsAppLibrary.TryParse(reference, out package);
         AppFrontendVersion? frontend = _frontendVersion;
-        bool frontendOfV8 = frontend is { Major: <= AppDescription.FormApp.LastV8FrontendMajor };
+        bool frontendOfV8 = frontend is { Major: <= AppDescription.FormsApp.LastV8FrontendMajor };
 
-        // The package says which contract the app is on. A page that loads an app frontend of v8 contradicts a
-        // package of v9, and is the proof of v8 when the repository has no reference to Altinn.App at all.
+        // The package says which generation the app is written for. A page that loads an app frontend of v8
+        // contradicts a package of v9, and is the proof of v8 when the repository has no reference to Altinn.App at
+        // all.
+        AppSpecFile spec = _specFile;
         if (reference is not null && package is { Major: > LastV8Major })
         {
             return frontend is not null && frontendOfV8
-                ? new AppDescription.FormApp.Inconsistent(appProject, all, reference, frontend, package)
-                : new AppDescription.FormApp.V9OrLater(appProject, all, reference, frontend, package, _v9.Build());
+                ? new AppDescription.FormsApp.Inconsistent(appProject, all, reference, frontend, spec, package)
+                : new AppDescription.FormsApp.LibraryV9OrLater(
+                    appProject,
+                    all,
+                    reference,
+                    frontend,
+                    spec,
+                    package,
+                    _v9.Build()
+                );
         }
 
         if (package is not null)
         {
-            return new AppDescription.FormApp.V8OrEarlier(appProject, all, reference, frontend, package);
+            return new AppDescription.FormsApp.LibraryV8OrEarlier(appProject, all, reference, frontend, spec, package);
         }
 
         if (reference is not null)
         {
             return Unknown(
-                reference.Version is null
-                    ? UnknownContractReason.VersionNotResolved
-                    : UnknownContractReason.NoMajorVersion
+                disagree ? UnknownGenerationReason.ProjectsDisagree
+                : reference.Version is null ? UnknownGenerationReason.VersionNotResolved
+                : UnknownGenerationReason.VersionNotReadable
             );
         }
 
-        if (AnyReferencesAltinnApp(projects))
+        if (AnyReferencesTheLibrary(projects))
         {
-            return Unknown(UnknownContractReason.NotReferencedByAppProject);
+            return Unknown(UnknownGenerationReason.NotReferencedByAppProject);
         }
 
         if (frontendOfV8)
         {
-            return new AppDescription.FormApp.V8OrEarlier(appProject, all, null, frontend, null);
+            return new AppDescription.FormsApp.LibraryV8OrEarlier(appProject, all, null, frontend, spec, null);
         }
 
-        return frontend is not null
-            ? Unknown(UnknownContractReason.FrontendNotOfV8)
+        if (frontend is not null)
+        {
+            return Unknown(UnknownGenerationReason.FrontendNotOfV8);
+        }
+
+        return spec is AppSpecFile.Present present
+            ? new AppDescription.CustomApp(appProject, all, present)
             : new AppDescription.Unrecognized(appProject, all);
 
-        AppDescription.FormApp.UnknownContract Unknown(UnknownContractReason reason) =>
-            new(appProject, all, reference, frontend, reason);
+        AppDescription.FormsApp.UnknownGeneration Unknown(UnknownGenerationReason reason) =>
+            new(appProject, all, reference, frontend, spec, reason);
     }
+
+    private static bool IsAttributesFile(AppFilePath path) =>
+        string.Equals(path.FileName, ExportAttributeUse.FileName, StringComparison.Ordinal);
+
+    private static bool IsSpecFile(AppFilePath path) =>
+        string.Equals(path.Value, AppSpec.FilePath, StringComparison.Ordinal);
 
     private static FileKind Kind(AppFilePath path)
     {
@@ -178,12 +241,13 @@ public sealed class AppDescriptionReader : IAppSourceReader
             return FileKind.Project;
         }
 
-        if (string.Equals(path.FileName, BuildPropsName, StringComparison.OrdinalIgnoreCase))
+        // MSBuild looks for these names exactly, and the build runs on Linux, where the case of a name matters.
+        if (string.Equals(path.FileName, BuildPropsName, StringComparison.Ordinal))
         {
             return FileKind.BuildProps;
         }
 
-        return string.Equals(path.FileName, PackagesPropsName, StringComparison.OrdinalIgnoreCase)
+        return string.Equals(path.FileName, PackagesPropsName, StringComparison.Ordinal)
             ? FileKind.PackagesProps
             : FileKind.Other;
     }
@@ -256,6 +320,9 @@ public sealed class AppDescriptionReader : IAppSourceReader
         bool central =
             properties.TryGetValue("ManagePackageVersionsCentrally", out string? manage)
             && string.Equals(manage?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+
+        // An imported file can set the properties and central versions that a version is read from.
+        bool imports = Array.Exists(files, file => file?.ImportsFiles == true);
         var references = new List<PackageReference>(packageReferences.Included.Count);
         foreach (PackageItems.Entry reference in packageReferences.Included)
         {
@@ -265,8 +332,17 @@ public sealed class AppDescriptionReader : IAppSourceReader
                 declared = NullIfEmpty(reference.Version);
                 if (central)
                 {
-                    declared =
-                        NullIfEmpty(reference.VersionOverride) ?? declared ?? packageVersions.Version(reference.Name);
+                    string? direct = NullIfEmpty(reference.VersionOverride) ?? declared;
+                    declared = direct ?? packageVersions.Version(reference.Name);
+                    if (imports && direct is null)
+                    {
+                        declared = null;
+                    }
+                }
+
+                if (imports && declared is not null && declared.AsSpan().IndexOf("$(".AsSpan()) >= 0)
+                {
+                    declared = null;
                 }
             }
 
@@ -514,51 +590,68 @@ public sealed class AppDescriptionReader : IAppSourceReader
         return inAppFolder == 0 && projects.Count == 1 ? projects[0] : null;
     }
 
-    // The Altinn.App reference of the app's project, or else of the nearest project it references, also through
-    // other projects.
-    private static PackageReference? FindAltinnAppReference(
+    // The Altinn.App reference of the app's project, or else of the nearest projects it references, also through
+    // other projects. Nearest projects whose versions give different versions disagree: NuGet takes the highest of them,
+    // and which one that is depends on which versions exist.
+    private static (PackageReference? Reference, bool Disagree) FindLibraryReference(
         ProjectDescription? appProject,
         Dictionary<AppFilePath, ProjectDescription> projects
     )
     {
         if (appProject is null)
         {
-            return null;
+            return (null, false);
         }
 
         var seen = new HashSet<AppFilePath> { appProject.Path };
-        var queue = new Queue<ProjectDescription>();
-        queue.Enqueue(appProject);
-        while (queue.Count > 0)
+        List<ProjectDescription> level = [appProject];
+        while (level.Count > 0)
         {
-            ProjectDescription project = queue.Dequeue();
-            if (FindAltinnAppReference(project) is { } reference)
+            var found = new List<PackageReference>();
+            var next = new List<ProjectDescription>();
+            foreach (ProjectDescription project in level)
             {
-                return reference;
-            }
-
-            if (project is not ProjectDescription.WellFormed wellFormed)
-            {
-                continue;
-            }
-
-            foreach (AppFilePath path in wellFormed.ProjectReferences)
-            {
-                if (seen.Add(path) && projects.TryGetValue(path, out ProjectDescription? referenced))
+                if (FindLibraryReference(project) is { } reference)
                 {
-                    queue.Enqueue(referenced);
+                    found.Add(reference);
+                }
+
+                if (project is not ProjectDescription.WellFormed wellFormed)
+                {
+                    continue;
+                }
+
+                foreach (AppFilePath path in wellFormed.ProjectReferences)
+                {
+                    if (seen.Add(path) && projects.TryGetValue(path, out ProjectDescription? referenced))
+                    {
+                        next.Add(referenced);
+                    }
                 }
             }
+
+            if (found.Count > 0)
+            {
+                string? version = found[0].Version;
+                return (found[0], found.Exists(r => !SameVersions(r.Version, version)));
+            }
+
+            level = next;
         }
 
-        return null;
+        return (null, false);
     }
 
-    private static bool AnyReferencesAltinnApp(ProjectDescription[] projects)
+    // Whether two versions give the same versions, however they are written, as 9.0 and [9.0.0] do.
+    private static bool SameVersions(string? left, string? right) =>
+        string.Equals(left, right, StringComparison.Ordinal)
+        || (PackageVersionRange.Read(left) is { } l && PackageVersionRange.Read(right) is { } r && l.IsSameAs(r));
+
+    private static bool AnyReferencesTheLibrary(ProjectDescription[] projects)
     {
         foreach (ProjectDescription project in projects)
         {
-            if (FindAltinnAppReference(project) is not null)
+            if (FindLibraryReference(project) is not null)
             {
                 return true;
             }
@@ -567,14 +660,14 @@ public sealed class AppDescriptionReader : IAppSourceReader
         return false;
     }
 
-    private static PackageReference? FindAltinnAppReference(ProjectDescription project)
+    private static PackageReference? FindLibraryReference(ProjectDescription project)
     {
         if (project is not ProjectDescription.WellFormed wellFormed)
         {
             return null;
         }
 
-        foreach (string name in AltinnAppPackage.PackageNames)
+        foreach (string name in FormsAppLibrary.PackageNames)
         {
             foreach (PackageReference reference in wellFormed.PackageReferences)
             {
@@ -588,27 +681,10 @@ public sealed class AppDescriptionReader : IAppSourceReader
         return null;
     }
 
-    // An exact pin such as [8.0.0] is the version it pins. Other ranges stay as written.
     private static string? NormalizeVersion(string? version)
     {
         string? trimmed = version?.Trim();
-        if (trimmed is null || trimmed.Length == 0)
-        {
-            return null;
-        }
-
-        if (
-            trimmed.Length > 2
-            && trimmed[0] == '['
-            && trimmed[trimmed.Length - 1] == ']'
-            && trimmed.AsSpan().IndexOf(',') < 0
-        )
-        {
-            string pinned = trimmed.Substring(1, trimmed.Length - 2).Trim();
-            return pinned.Length == 0 ? null : pinned;
-        }
-
-        return trimmed;
+        return trimmed is null || trimmed.Length == 0 ? null : trimmed;
     }
 
     // The file of the nearest directory that has one, which is null when that file is malformed.

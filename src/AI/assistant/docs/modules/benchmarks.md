@@ -12,30 +12,29 @@ Code: `src/AI/assistant/benchmarks/manifest.py`, `src/AI/assistant/benchmarks/re
 
 `manifest.py` declares what the agent must do, as components and behaviors. A behavior is **pinned** when a dataset and an evaluator score it. A behavior that nothing scores is a **gap**, and the report shows it. Each skill of the assistant is a component with one behavior for each app template, so the report shows the v8 and v9 scores of a skill together. `registry.py` lists each eval and its kind.
 
-## Five kinds of eval
+## Four kinds of eval
 
-Code: `src/AI/assistant/benchmarks/decisions.py`, `src/AI/assistant/benchmarks/gates.py`, `src/AI/assistant/benchmarks/planner.py`, `src/AI/assistant/benchmarks/generation.py`, `src/AI/assistant/benchmarks/agent_task.py`
+Code: `src/AI/assistant/benchmarks/decisions.py`, `src/AI/assistant/benchmarks/planner.py`, `src/AI/assistant/benchmarks/generation.py`, `src/AI/assistant/benchmarks/agent_task.py`
 
-The kinds differ in how much of the agent they run. A decision eval sends a request to the request gate of production `RUNS` times, because the decision model does not always give the same probability. A prompt eval is one model call with no tools. A generation eval replays one decision point: the conversation, the recorded system prompt and the tool list go to the model, but the tools do not run. Only the e2e eval runs tools, pushes a branch and renders pages.
+The kinds differ in how much of the agent they run. A decision eval sends a request to the request gate of production `RUNS` times, because the decision model does not always give the same probability. A planner eval sends a document from `benchmarks/assets` to spec extraction, one call to the planner model, and scores the form spec it returns. A generation eval replays one decision point: the conversation, the recorded system prompt and the tool list go to the model, but the tools do not run. Only the e2e eval runs tools, pushes a branch and builds the app.
 
 ```mermaid
 flowchart LR
-  D["decision: the request gate, three runs"] --> P["prompt: one intake call"]
-  P --> L["planner: one planner call with a file"]
+  D["decision: the request gate, three runs"] --> L["planner: one planner call with a file"]
   L --> G["generation: one actor turn, tools do not run"]
-  G --> E["e2e: full run, tools run, pages render"]
+  G --> E["e2e: full run, tools run, the app builds"]
 ```
 
-_From the fastest kind to the most complete kind. An e2e item takes minutes. A decision or prompt item takes seconds._
+_From the fastest kind to the most complete kind. An e2e item takes minutes. A decision item takes seconds._
 
-There is one e2e eval for each app template in `src/App/template`. Each run makes a new app from the template, as Designer does (`bench_app.py`), and the assistant builds on it. `app_checks.py` then gives the committed app one score for each skill, from a rubric that finds fields by title, so two correct runs can use different IDs. The checks read the files and do not run the app. The browser render check and the render-fix loop are off by default (`BENCH_PREVIEW_CHECK`, `BENCH_RENDER_FIX`).
+There is one e2e eval for each app template in `src/App/template`. Each run makes a new app from the template, as Designer does (`bench_app.py`), and the assistant builds on it. `app_checks.py` then gives the committed app one score for each skill, from a rubric that finds fields by title, so two correct runs can use different IDs. The checks read the files and do not run the app. `build_check.py` builds the app in the .NET SDK image of its Dockerfile, and the analyzers of the app library check its configuration in the build.
 
 ```mermaid
 flowchart TD
   T["Copy the template, do Designer's steps, push"] --> A["The assistant builds and pushes a session branch"]
   A --> B["Clone the branch and load the app"]
   B --> C["Structural scores and one score for each skill"]
-  C --> D["Optional: render each page in Chromium"]
+  C --> D["Build the app with dotnet build"]
 ```
 
 _How `AgentTask` scores one built app. The committed repository is the ground truth, not the trace._
@@ -78,7 +77,7 @@ _The main verdicts. Two more exist: NOT ADOPTABLE (a pinned behavior got no scor
 
 Code: `src/AI/assistant/benchmarks/datasets/`, `src/AI/assistant/benchmarks/dataset_sync.py`, `src/AI/assistant/benchmarks/harvest.py`
 
-The items are JSONL files in the repository, so a reviewer can read each case in a diff. Each item must have a note that tells why the case exists. `dataset_sync` copies the files to the Langfuse datasets. An experiment runs the Langfuse copy, and the runner warns when the two have a different number of items. Nobody writes `loop_traces.jsonl` by hand. `harvest.py` makes it from production traces.
+The items are JSONL files in the repository, so a reviewer can read each case in a diff. Each item must have a note that tells why the case exists. `dataset_sync` copies the files to the Langfuse datasets. An experiment runs the Langfuse copy, and the runner warns when the two have a different number of items. `harvest.py` makes `loop_traces.jsonl` from production traces.
 
 ```mermaid
 flowchart LR
@@ -88,7 +87,7 @@ flowchart LR
   S --> F["Langfuse datasets"]
 ```
 
-_Where the items come from. `harvest.py` makes the loop items and the intake items from real runs._
+_Where the items come from. `harvest.py` makes the loop items from real runs._
 
 ## CI impact gate
 

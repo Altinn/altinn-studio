@@ -12,7 +12,10 @@
     <DevelopmentDependency>true</DevelopmentDependency>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <AltinnStudioCommonNanoJson>true</AltinnStudioCommonNanoJson>
   </PropertyGroup>
+
+  <Import Project="../../../../common/dotnet/Altinn.Studio.Common.Sources.props" />
 
   <ItemGroup>
     <Using Include="System.Collections.Immutable" />

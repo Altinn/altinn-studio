@@ -41,9 +41,16 @@ variables:
   GITOPS_REPO_SUFFIX: '-gitops'
   GITOPS_REPO_CLONE_DIR: 'gitops'
 
+  # The renderer of a release with a runtime version, which deploy-runtime-app-chart.yaml tags with the last ring in
+  # .github/scripts/construct-environments.mjs.
+  APPRELEASE_IMAGE: 'ghcr.io/altinn/altinn-studio/runtime-apprelease:prod_ring2'
+
 
 trigger: none
 pr: none
+
+pool:
+  name: altinn-app-deploy-agents
 
 steps:
   - checkout: none
@@ -157,8 +164,42 @@ steps:
             git reset --hard FETCH_HEAD
         fi
 
+  - task: Bash@3
+    displayName: 'Install registry client'
+    condition: and(succeeded(), or(ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), eq(variables['PUSH_SYNCROOT_GITOPS_IMAGE'], 'true')))
+    inputs:
+      targetType: inline
+      script: |
+        set -euo pipefail
+
+        # A standalone registry client: no Docker socket, privileged container or system installation.
+        CRANE_VERSION="0.22.1"
+        case "$(uname -s)/$(uname -m)" in
+          Linux/x86_64)
+            ARCHIVE="go-containerregistry_Linux_x86_64.tar.gz"
+            SHA256="0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0"
+            PLATFORM="linux/amd64"
+            ;;
+          Linux/aarch64)
+            ARCHIVE="go-containerregistry_Linux_arm64.tar.gz"
+            SHA256="898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110"
+            PLATFORM="linux/arm64"
+            ;;
+          *) echo "##[error]App deployment requires a Linux amd64 or arm64 agent"; exit 1 ;;
+        esac
+
+        TOOL_DIR=$(mktemp -d "${AGENT_TEMPDIRECTORY}/crane.XXXXXX")
+        curl --fail --silent --show-error --location --retry 3 \
+          "https://github.com/google/go-containerregistry/releases/download/v${CRANE_VERSION}/${ARCHIVE}" \
+          --output "${TOOL_DIR}/crane.tar.gz"
+        echo "${SHA256}  ${TOOL_DIR}/crane.tar.gz" | sha256sum --check --status
+        tar -xzf "${TOOL_DIR}/crane.tar.gz" -C "${TOOL_DIR}" crane
+        rm "${TOOL_DIR}/crane.tar.gz"
+        echo "##vso[task.prependpath]${TOOL_DIR}"
+        echo "##vso[task.setvariable variable=DEPLOY_AGENT_PLATFORM;]${PLATFORM}"
+
   - task: AzureCLI@2
-    displayName: 'Extract app scopes from docker image'
+    displayName: 'Read app image labels from registry'
     condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'))
     inputs:
       azureSubscription: 'altinn-studio-apps-deploy'
@@ -175,13 +216,22 @@ steps:
 
         echo "Extracting Maskinporten scopes from image: ${IMAGE_REF}"
 
-        az acr login --name "${ACR_NAME}"
+        # ACR's exposed token works with registry clients without starting Docker. Isolate credentials
+        # from other jobs on a reused agent and remove them even if the lookup fails.
+        export DOCKER_CONFIG
+        DOCKER_CONFIG=$(mktemp -d "${AGENT_TEMPDIRECTORY}/registry-auth.XXXXXX")
+        trap 'rm -rf -- "${DOCKER_CONFIG}"' EXIT
+        az acr login --name "${ACR_NAME}" --expose-token --query accessToken --output tsv --only-show-errors |
+          crane auth login "${ACR_NAME}.azurecr.io" \
+            --username 00000000-0000-0000-0000-000000000000 --password-stdin
 
-        docker pull "${IMAGE_REF}"
-
-        # Read all labels as JSON, so a missing label is not confused with an empty one.
-        # Docker prints null when the image has no labels at all.
-        LABELS_JSON=$(docker image inspect --format '{{json .Config.Labels}}' "${IMAGE_REF}")
+        # Read only the manifest and config, never the app's filesystem layers. Runtime clusters run amd64.
+        # Older images can omit Labels; preserve that as an empty label map.
+        LABELS_JSON=$(crane config --platform linux/amd64 "${IMAGE_REF}" | jq -ce '
+          if type != "object" then error("invalid image config")
+          elif .config.Labels == null then {}
+          elif (.config.Labels | type == "object" and all(.[]; type == "string")) then .config.Labels
+          else error("invalid image labels") end')
         SCOPES_LABEL_VALUE=$(echo "${LABELS_JSON}" | jq -r --arg label "${SCOPES_LABEL}" '(. // {})[$label] // ""')
 
         # Images built before scopes were recorded have no label, or an empty one if the
@@ -199,6 +249,14 @@ steps:
         echo "##vso[task.setvariable variable=APP_MASKINPORTEN_SCOPES_JSON;]${SCOPES_JSON}"
 
         echo "Extracted Maskinporten scopes: ${SCOPES_JSON}"
+
+        # The runtime version decides the setup the app gets. An image without it gets the setup v8 apps have.
+        # The label's name is imageLabels.runtimeVersion in src/common/app-contract/app-contract.json.
+        echo "${LABELS_JSON}" > image-labels.json
+        RUNTIME_VERSION_LABEL="studio.altinn.app-runtime.version"
+        RUNTIME_VERSION=$(echo "${LABELS_JSON}" | jq -r --arg label "${RUNTIME_VERSION_LABEL}" '(. // {})[$label] // ""')
+        echo "Runtime version: ${RUNTIME_VERSION:-none}"
+        echo "##vso[task.setvariable variable=RUNTIME_VERSION;]${RUNTIME_VERSION}"
       failOnStderr: false
 
   - task: CmdLine@2
@@ -214,7 +272,7 @@ steps:
 
   - task: Bash@3
     displayName: 'Process custom IngressRoute for staf org'
-    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), eq(variables['APP_OWNER'], 'staf'))
+    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), eq(variables['APP_OWNER'], 'staf'), eq(variables['RUNTIME_VERSION'], ''))
     inputs:
       targetType: inline
       script: |
@@ -281,7 +339,8 @@ steps:
 
   - task: Bash@3
     displayName: 'Fail if unsupported templates directory exists'
-    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), ne(variables['APP_OWNER'], 'staf'))
+    # staf's releases without a runtime version deploy their IngressRoute template. Every other release refuses them.
+    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), or(ne(variables['APP_OWNER'], 'staf'), ne(variables['RUNTIME_VERSION'], '')))
     inputs:
       targetType: inline
       script: |
@@ -492,7 +551,7 @@ steps:
 
   - task: Bash@3
     displayName: 'Generate helmrelease template file without values'
-    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'))
+    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), eq(variables['RUNTIME_VERSION'], ''))
     inputs:
       workingDirectory: '$(FLUX_ARTIFACT_DIR)'
       targetType: inline
@@ -522,14 +581,11 @@ steps:
           upgrade:
             remediation:
               retries: 1
-          chart:
-            spec:
-              version: 3.13.0
-              chart: deployment
-              sourceRef:
-                kind: HelmRepository
-                name: altinn-charts
-                namespace: default
+          # The app chart (charts/app) at the cluster's release ring. The ring's chart reaches the app without a deploy.
+          chartRef:
+            kind: OCIRepository
+            name: app-chart
+            namespace: default
           values: {}
         EOF
 
@@ -544,7 +600,7 @@ steps:
 
   - task: Bash@3
     displayName: Generate overrides file.
-    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'))
+    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), eq(variables['RUNTIME_VERSION'], ''))
     inputs:
       workingDirectory: '$(FLUX_ARTIFACT_DIR)'
       targetType: inline
@@ -586,6 +642,19 @@ steps:
           altinn.studio/deployment-id: "${DEPLOYMENT_ID}"
           altinn.studio/build-id: "${BUILD_BUILDID}"
           altinn.studio/source-environment: "${STUDIO_ENVIRONMENT}"
+        # Releases without a runtime version get the setup v8 apps have always had, whatever the app's values say.
+        runtimeVersion: 0
+        # The app as a release with a runtime version names it, so that the chart can read it from every release.
+        app:
+          org: "${APP_OWNER}"
+          name: "${APP_REPO}"
+          version: "${TAGNAME}"
+          environment: "${APP_ENVIRONMENT}"
+          commit: "${APP_COMMIT_ID}"
+        # The chart writes the key into a Secret in the platform proxy's namespace, which the proxy adds to the app's
+        # requests to Altinn Platform.
+        platformProxy:
+          subscriptionKey: "${SUBSCRIPTION_KEY}"
         EOF
 
         # Add service and ingressRoute
@@ -608,7 +677,7 @@ steps:
 
   - task: Bash@3
     displayName: 'Generate final helmrelease with merged values from values and overrides file'
-    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'))
+    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), eq(variables['RUNTIME_VERSION'], ''))
     inputs:
       workingDirectory: '$(FLUX_ARTIFACT_DIR)'
       targetType: inline
@@ -677,13 +746,66 @@ steps:
         rm -f "${OVERRIDES_FILE}" "${NORMALIZED_VALUES}" "${NORMALIZED_ENVIRONMENT_VALUES}" "${MERGED_VALUES}"
 
   - task: Bash@3
+    displayName: 'Render the HelmRelease of a release with a runtime version'
+    condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), ne(variables['RUNTIME_VERSION'], ''))
+    env:
+      SUBSCRIPTION_KEY: $(SUBSCRIPTION_KEY)
+    inputs:
+      targetType: inline
+      script: |
+        set -euo pipefail
+
+        # Use the same ring-promoted renderer and embedded contract as the container-based deploy.
+        # Resolve once so a ring promotion cannot change the binary between lookup and download.
+        RENDERER_DIR=$(mktemp -d "${AGENT_TEMPDIRECTORY}/apprelease.XXXXXX")
+        trap 'rm -rf -- "${RENDERER_DIR}"' EXIT
+        export DOCKER_CONFIG="${RENDERER_DIR}/auth"
+        mkdir "${DOCKER_CONFIG}"
+        if ! RENDERER_REF=$(crane digest --full-ref --platform "${DEPLOY_AGENT_PLATFORM}" "${APPRELEASE_IMAGE}"); then
+          echo "##[error]The renderer ${APPRELEASE_IMAGE} is not available. A release with a runtime version deploys once deploy-runtime-app-chart.yaml has tagged the last ring."
+          exit 1
+        fi
+        echo "Renderer: ${RENDERER_REF}"
+        # A single-platform image can resolve even on another architecture. Refuse it before execution.
+        crane config "${RENDERER_REF}" | jq -e --arg platform "${DEPLOY_AGENT_PLATFORM}" \
+          '(.os + "/" + .architecture) == $platform' > /dev/null
+        crane export "${RENDERER_REF}" - | tar -xOf - apprelease > "${RENDERER_DIR}/apprelease"
+        chmod 700 "${RENDERER_DIR}/apprelease"
+
+        # The published renderer is a static Go binary. Run only that binary, never the app image or app code.
+        # Give it only the subscription key in its environment, without the registry or Azure credentials.
+        python3 -I -c '
+        import os
+        import sys
+
+        os.execve(sys.argv[1], sys.argv[1:], {"SUBSCRIPTION_KEY": os.environ["SUBSCRIPTION_KEY"]})
+        ' "${RENDERER_DIR}/apprelease" render \
+          --image-labels image-labels.json \
+          --out "${FLUX_ARTIFACT_DIR}" \
+          --org "${APP_OWNER}" \
+          --app "${APP_REPO}" \
+          --environment "${APP_ENVIRONMENT}" \
+          --studio-environment "${STUDIO_ENVIRONMENT}" \
+          --image-repository "${APP_OWNER}altinnregistry01.azurecr.io/${RELEASE_NAME}" \
+          --image-tag "${TAGNAME}" \
+          --commit "${APP_COMMIT_ID}" \
+          --deployment-id "${DEPLOYMENT_ID}" \
+          --build-id "${BUILD_BUILDID}" \
+          --traceparent "${TRACEPARENT:-}" \
+          --tracestate "${TRACESTATE:-}"
+
+        echo "Rendered HelmRelease:"
+        yq eval 'del(.spec.values.platformProxy)' "${FLUX_ARTIFACT_DIR}/${HELMRELEASE_FILE}"
+      failOnStderr: false
+
+  - task: Bash@3
     displayName: 'Generate MaskinportenClient CR'
     condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'))
     inputs:
       workingDirectory: '$(FLUX_ARTIFACT_DIR)'
       targetType: inline
       script: |
-        # Any error here must fail the deploy, see 'Extract app scopes from docker image'
+        # Any error here must fail the deploy, see 'Read app image labels from registry'
         set -euo pipefail
 
         : "${APP_MASKINPORTEN_SCOPES_JSON:?Maskinporten scopes were not extracted}"
@@ -720,6 +842,38 @@ steps:
         cat "${MASKINPORTEN_CR_FILE}"
       failOnStderr: false
 
+  - task: Bash@3
+    displayName: 'Install Flux CLI'
+    condition: and(succeeded(), or(ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'), eq(variables['PUSH_SYNCROOT_GITOPS_IMAGE'], 'true')))
+    inputs:
+      targetType: inline
+      script: |
+        set -euo pipefail
+
+        # The upstream installer queries GitHub's API even for a pinned version. Download the
+        # release directly to avoid exhausting the shared API quota on the custom agent pool.
+        FLUX_VERSION="2.6.4"
+        case "$(uname -s)/$(uname -m)" in
+          Linux/x86_64)
+            ARCH="amd64"
+            SHA256="9d3e21ad53baa0d5a062e1bd6f1a22d18b95906c682845bca9ffa272cff8a590"
+            ;;
+          Linux/aarch64)
+            ARCH="arm64"
+            SHA256="674e605f527841bb9b50a692b3ce497752cfc81438f85b4d1523d86aca637353"
+            ;;
+          *) echo "##[error]Flux requires a Linux amd64 or arm64 deploy agent"; exit 1 ;;
+        esac
+
+        TOOL_DIR=$(mktemp -d "${AGENT_TEMPDIRECTORY}/flux.XXXXXX")
+        curl --fail --silent --show-error --location --retry 3 \
+          "https://github.com/fluxcd/flux2/releases/download/v${FLUX_VERSION}/flux_${FLUX_VERSION}_linux_${ARCH}.tar.gz" \
+          --output "${TOOL_DIR}/flux.tar.gz"
+        echo "${SHA256}  ${TOOL_DIR}/flux.tar.gz" | sha256sum --check --status
+        tar -xzf "${TOOL_DIR}/flux.tar.gz" -C "${TOOL_DIR}" flux
+        rm "${TOOL_DIR}/flux.tar.gz"
+        echo "##vso[task.prependpath]${TOOL_DIR}"
+
   - task: AzureCLI@2
     displayName: 'Push OCI artifact to ACR'
     condition: and(succeeded(), ne(variables['PUSH_APPS_OCI_IMAGE'], 'false'))
@@ -728,23 +882,25 @@ steps:
       scriptType: bash
       scriptLocation: inlineScript
       inlineScript: |
+        set -euo pipefail
         ACR_NAME="${APP_OWNER}altinnregistry01"
-
-        # install flux cli
-        export FLUX_VERSION=2.6.4
-        curl -s https://fluxcd.io/install.sh | sudo -E bash
+        # Use the pipeline service connection for Flux, including on agents with a managed identity.
+        export DOCKER_CONFIG
+        DOCKER_CONFIG=$(mktemp -d "${AGENT_TEMPDIRECTORY}/registry-auth.XXXXXX")
+        trap 'rm -rf -- "${DOCKER_CONFIG}"' EXIT
+        az acr login --name "${ACR_NAME}" --expose-token --query accessToken --output tsv --only-show-errors |
+          crane auth login "${ACR_NAME}.azurecr.io" \
+            --username 00000000-0000-0000-0000-000000000000 --password-stdin
 
         # Use Flux to push and tag the artifact
         flux push artifact oci://$ACR_NAME.azurecr.io/configs/$APP_REPO:$APP_ENVIRONMENT-$TAGNAME \
           --path="./$FLUX_ARTIFACT_DIR" \
           --source="https://$GITEA_ENVIRONMENT/$APP_OWNER/$APP_REPO/commit/$APP_COMMIT_ID" \
-          --revision="$APP_COMMIT_ID" \
-          --provider azure
+          --revision="$APP_COMMIT_ID"
 
         # Tag as environment
         flux tag artifact oci://$ACR_NAME.azurecr.io/configs/$APP_REPO:$APP_ENVIRONMENT-$TAGNAME  \
-          --tag $APP_ENVIRONMENT \
-          --provider azure
+          --tag $APP_ENVIRONMENT
 
   - task: AzureCLI@2
     displayName: 'Push sync-root OCI artifact to ACR'
@@ -754,10 +910,19 @@ steps:
       scriptType: bash
       scriptLocation: inlineScript
       inlineScript: |
+        set -euo pipefail
         ACR_NAME="${APP_OWNER}altinnregistry01"
+        # Use the pipeline service connection for Flux, including on agents with a managed identity.
+        PUBLISH_DIR=$(mktemp -d "${AGENT_TEMPDIRECTORY}/sync-root-publish.XXXXXX")
+        trap 'rm -rf -- "${PUBLISH_DIR}"' EXIT
+        export DOCKER_CONFIG="${PUBLISH_DIR}/auth"
+        mkdir "${DOCKER_CONFIG}"
+        az acr login --name "${ACR_NAME}" --expose-token --query accessToken --output tsv --only-show-errors |
+          crane auth login "${ACR_NAME}.azurecr.io" \
+            --username 00000000-0000-0000-0000-000000000000 --password-stdin
 
         # Create temporary directory for sync-root content (only YAML files)
-        SYNC_ROOT_DIR="$(pwd)/sync-root-temp"
+        SYNC_ROOT_DIR="${PUBLISH_DIR}/artifact"
         mkdir -p "$SYNC_ROOT_DIR"
 
         # Copy only YAML files while preserving directory structure
@@ -766,23 +931,12 @@ steps:
         # Get current commit ID
         COMMIT_ID="$(cd "$GITOPS_REPO_CLONE_DIR" && git rev-parse HEAD)"
 
-        # Ensure flux cli is installed (reuse from previous task or install if needed)
-        if ! command -v flux &> /dev/null; then
-            export FLUX_VERSION=2.6.4
-            curl -s https://fluxcd.io/install.sh | sudo -E bash
-        fi
-
         # Push the sync-root artifact with commit ID as tag
         flux push artifact oci://$ACR_NAME.azurecr.io/configs/sync-root/$STUDIO_ENVIRONMENT:$COMMIT_ID \
-          --path="./sync-root-temp" \
+          --path="$SYNC_ROOT_DIR" \
           --source="https://$GITEA_ENVIRONMENT/$GITOPS_ORGANIZATION/$APP_OWNER$GITOPS_REPO_SUFFIX/commit/$COMMIT_ID" \
-          --revision="$COMMIT_ID" \
-          --provider azure
+          --revision="$COMMIT_ID"
 
         # Tag the artifact with environment name as well
         flux tag artifact oci://$ACR_NAME.azurecr.io/configs/sync-root/$STUDIO_ENVIRONMENT:$COMMIT_ID \
-          --tag "$APP_ENVIRONMENT" \
-          --provider azure
-
-        # Cleanup temporary directory
-        rm -rf "$SYNC_ROOT_DIR"
+          --tag "$APP_ENVIRONMENT"

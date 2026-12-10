@@ -9,12 +9,18 @@ namespace Altinn.Studio.Common.Domain.App;
 /// From v9 the backend serves the frontend itself, unless the app has kept the page.
 /// </summary>
 /// <remarks>
-/// A <c>meta</c> tag with <c>data-altinn-app-frontend-version</c> wins. Otherwise the version is the path segment of
-/// the first <c>altinn-app-frontend.js</c> script whose source is on altinncdn.no. Either must be an
+/// The version is the path segment of the first <c>altinn-app-frontend.js</c> script whose source is on altinncdn.no,
+/// since that script is what the page loads. Otherwise it is the version a <c>meta</c> tag with
+/// <c>data-altinn-app-frontend-version</c> declares. Either must be an
 /// <see cref="AppFrontendVersion"/>, or the page names none. Old pages hold malformed markup and Razor, so it scans
 /// tags leniently, skipping HTML and Razor comments and the content of elements that hold text, such as scripts.
 /// </remarks>
-public static class AppFrontendVersionReader
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+static class AppFrontendVersionReader
 {
     /// <summary>The page that loads the app frontend, relative to the app's root.</summary>
     public const string IndexPath = "App/views/Home/Index.cshtml";
@@ -43,23 +49,23 @@ public static class AppFrontendVersionReader
         string? metaVersion = null;
         string? scriptSegment = null;
         var tags = new TagScanner(WithoutRazorComments(content));
-        while (metaVersion is null && tags.Next())
+        while (scriptSegment is null && tags.Next())
         {
             if (tags.NameIs("meta"))
             {
                 string? value = tags.Attribute(MetaAttribute);
-                if (value is not null && value.Trim().Length > 0)
+                if (metaVersion is null && value is not null && value.Trim().Length > 0)
                 {
                     metaVersion = value.Trim();
                 }
             }
             else if (tags.NameIs("script"))
             {
-                scriptSegment ??= SegmentOfScriptSource(tags.Attribute("src")?.Trim());
+                scriptSegment = SegmentOfScriptSource(tags.Attribute("src")?.Trim());
             }
         }
 
-        return AppFrontendVersion.TryParse(metaVersion ?? scriptSegment, out var version) ? version : null;
+        return AppFrontendVersion.TryParse(scriptSegment ?? metaVersion, out var version) ? version : null;
     }
 
     // The segment between the CDN address and the file name of the script, which is the version when the page

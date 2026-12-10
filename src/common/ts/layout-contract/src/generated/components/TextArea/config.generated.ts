@@ -9,8 +9,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompTextAreaExternal
   extends ComponentBase, FormComponentProps, LabeledComponentProps {
@@ -63,4 +64,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: TextAreaSummaryOverridesWithRef;
 };
 
-// Source hash: 49325d3f6d55bfb40fac0652f81f537d012f62f3e3172b60dbc1a45154401c56
+// Source hash: de129cb66b8b7b3587642197eeaa47dd2d3d514a047e6d355f0aabf64821a795

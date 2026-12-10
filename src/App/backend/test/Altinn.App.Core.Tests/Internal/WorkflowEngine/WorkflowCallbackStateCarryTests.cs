@@ -14,6 +14,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -74,7 +75,9 @@ public class WorkflowCallbackStateCarryTests
             null!,
             appMetadata,
             Mock.Of<IAppModel>(),
-            signer ?? CreateSigner()
+            signer ?? CreateSigner(),
+            Options.Create(new AppSettings()),
+            Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
     }
 

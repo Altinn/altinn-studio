@@ -186,9 +186,11 @@ export type AttachmentValidation<Severity extends ValidationSeverity = Validatio
  */
 export type SubformValidation<Severity extends ValidationSeverity = ValidationSeverity> = BaseValidation<Severity> & {
   subformDataElementIds: string[];
+  // Whether all errors inside the subforms come from validators that do not run on save
+  checkedOnlyOnSubmit: boolean;
 };
 
-export function isSubformValidation(validation: NodeRefValidation): validation is NodeRefValidation<SubformValidation> {
+export function isSubformValidation<V extends BaseValidation>(validation: V): validation is V & SubformValidation {
   return 'subformDataElementIds' in validation;
 }
 
@@ -222,7 +224,7 @@ export interface BackendValidationIssue {
   code?: string;
   description?: string;
   field?: string;
-  dataElementId: string;
+  dataElementId?: string;
   componentId?: string; // Base component id the issue should be shown beside
   rowIndexes?: number[]; // Repeating group row indexes for componentId
   severity: BackendValidationSeverity;

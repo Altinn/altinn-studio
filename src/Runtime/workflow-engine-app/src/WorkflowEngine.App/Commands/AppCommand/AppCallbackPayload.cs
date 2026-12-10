@@ -13,7 +13,7 @@ internal sealed record AppCallbackPayload
     public required string CommandKey { get; init; }
 
     [JsonPropertyName("actor")]
-    public required Actor Actor { get; init; }
+    public Actor? Actor { get; init; }
 
     [JsonPropertyName("payload")]
     public string? Payload { get; init; }

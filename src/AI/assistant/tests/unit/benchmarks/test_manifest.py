@@ -88,19 +88,19 @@ def test_no_em_dashes_anywhere_in_the_manifest():
 
 
 def test_agent_prompt_requires_evidence():
-    behavior = manifest.by_id("intake.classifies-the-request")
+    behavior = manifest.by_id("actor.picks-allowed-tool")
     with pytest.raises(AssertionError):
         behavior.agent_prompt(())
 
 
 def test_agent_prompt_carries_the_evidence_it_is_given():
-    behavior = manifest.by_id("intake.classifies-the-request")
-    prompt = behavior.agent_prompt(("intake-create_form fell from 1.0 to 0.5",))
-    assert "intake-create_form fell from 1.0 to 0.5" in prompt
+    behavior = manifest.by_id("actor.picks-allowed-tool")
+    prompt = behavior.agent_prompt(("build-verifies-before-committing fell from 1.0 to 0.0",))
+    assert "build-verifies-before-committing fell from 1.0 to 0.0" in prompt
     assert behavior.fix.acceptance in prompt
     assert behavior.blind in prompt
-    assert manifest.component("intake").where in prompt
-    assert "intake.plan-is-runnable" in prompt
+    assert manifest.component("actor").where in prompt
+    assert "build.pages-render-v9" in prompt
 
 
 def test_agent_prompt_forbids_gaming_the_check():
@@ -119,7 +119,7 @@ def test_behavior_ids_are_kebab_case_under_their_component():
         assert re.fullmatch(r"[a-z]+\.[a-z0-9]+(-[a-z0-9]+)*", behavior.id), behavior.id
 
 
-EMITTING_MODULES = ("gates", "planner", "generation", "preview_check", "evaluators", "app_checks", "agent_task")
+EMITTING_MODULES = ("decisions", "planner", "generation", "build_check", "evaluators", "app_checks", "agent_task")
 
 
 def _emittable_score_names() -> set[str]:
@@ -144,7 +144,7 @@ def test_declared_score_names_match_what_each_module_actually_emits():
     """SCORE_NAMES is a declaration, so it is checked against the source it describes."""
     import re
 
-    for module in ("gates", "planner", "generation", "evaluators"):
+    for module in ("decisions", "planner", "generation", "evaluators"):
         source = (ASSISTANT_ROOT / "benchmarks" / f"{module}.py").read_text(encoding="utf-8")
         found = set(re.findall(r'name="([a-z_]+)"', source))
         declared = set(__import__(f"benchmarks.{module}", fromlist=["SCORE_NAMES"]).SCORE_NAMES)
@@ -155,7 +155,7 @@ def test_every_score_the_harness_can_post_is_declared_by_some_module():
     """A score with no SCORE_NAMES entry cannot be pinned, however useful it is."""
     from benchmarks import runner
 
-    configured = set(runner.SCORE_CONFIG_SPECS) | set(runner.PREVIEW_SCORE_CONFIG_SPECS)
+    configured = set(runner.SCORE_CONFIG_SPECS)
     undeclared = configured - _emittable_score_names()
 
     assert undeclared == set(), (

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -9,6 +10,7 @@ using Altinn.App.Api.Models;
 using Altinn.App.Api.Tests.Data;
 using Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models;
 using Altinn.App.Api.Tests.Mocks;
+using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
@@ -81,14 +83,17 @@ public class ProcessControllerTests : ApiTestBase
     }
 
     [Theory]
-    [InlineData("Per Olsen", "nb", "EndEvent_1")]
-    [InlineData("Per Olsen", "en", "EndEvent_1")]
-    [InlineData("Per Olsen", "nn", "EndEvent_1")]
-    [InlineData("A different name", "en", "EndEvent_Other")]
+    [InlineData("Per Olsen", "nb", "EndEvent_1", true)]
+    [InlineData("Per Olsen", "nb", "EndEvent_1", false)]
+    [InlineData("Per Olsen", "en", "EndEvent_1", true)]
+    [InlineData("Per Olsen", "nn", "EndEvent_1", true)]
+    [InlineData("A different name", "en", "EndEvent_Other", true)]
+    [InlineData("A different name", "en", "EndEvent_Other", false)]
     public async Task NextElement_ExpressionGateway_TakesTheBranchTheDataSelects(
         string expectedName,
         string language,
-        string expectedEnd
+        string expectedEnd,
+        bool cacheFormData
     )
     {
         string bpmn = await File.ReadAllTextAsync(
@@ -127,6 +132,8 @@ public class ProcessControllerTests : ApiTestBase
         bool authenticationReadAfterCallbackStarted = false;
         bool formReadAfterCallbackStarted = false;
         int formReads = 0;
+        var callbackVersionReads = new List<(string BlobVersionId, StorageAuthenticationMethod? Auth)>();
+        var requestReadVersions = new HashSet<string?>();
         using var client = GetRootedUserClient(
             Org,
             App,
@@ -149,6 +156,7 @@ public class ProcessControllerTests : ApiTestBase
                 services.AddSingleton(authenticationContext.Object);
                 services.AddSingleton(processClient.Object);
                 services.AddSingleton(SetupPdfGeneratorMock().Object);
+                services.Configure<AppSettings>(settings => settings.CacheFormDataInWorkflowState = cacheFormData);
                 services.AddTransient<IInstanceMutationClient>(sp => new CallbackPrincipalAcquireMutationClient(
                     (IInstanceMutationClient)sp.GetRequiredService<IDataClient>(),
                     () =>
@@ -163,6 +171,41 @@ public class ProcessControllerTests : ApiTestBase
                 {
                     var underlying = (IDataClientWithStorageMetadata)sp.GetRequiredService<IDataClient>();
                     var guard = new Mock<IDataClientWithStorageMetadata>(MockBehavior.Strict);
+                    guard
+                        .Setup(d =>
+                            d.GetBlobVersionBytes(
+                                It.IsAny<int>(),
+                                It.IsAny<Guid>(),
+                                It.IsAny<Guid>(),
+                                It.IsAny<string>(),
+                                It.IsAny<StorageAuthenticationMethod?>(),
+                                It.IsAny<CancellationToken>()
+                            )
+                        )
+                        .Returns(
+                            (
+                                int partyId,
+                                Guid instanceId,
+                                Guid dataId,
+                                string version,
+                                StorageAuthenticationMethod? auth,
+                                CancellationToken cancellationToken
+                            ) =>
+                            {
+                                if (callbackStarted)
+                                {
+                                    callbackVersionReads.Add((version, auth));
+                                }
+                                return underlying.GetBlobVersionBytes(
+                                    partyId,
+                                    instanceId,
+                                    dataId,
+                                    version,
+                                    auth,
+                                    cancellationToken
+                                );
+                            }
+                        );
                     guard
                         .Setup(d =>
                             d.GetDataBytesWithExpectedBlobVersionId(
@@ -186,6 +229,10 @@ public class ProcessControllerTests : ApiTestBase
                             {
                                 formReadAfterCallbackStarted |= callbackStarted;
                                 formReads++;
+                                if (!callbackStarted)
+                                {
+                                    requestReadVersions.Add(version);
+                                }
                                 return underlying.GetDataBytesWithExpectedBlobVersionId(
                                     partyId,
                                     instanceId,
@@ -207,10 +254,26 @@ public class ProcessControllerTests : ApiTestBase
             authenticationReadAfterCallbackStarted,
             "The continuation must build the transition from the captured actor, not the callback request's authentication context."
         );
-        Assert.False(
-            formReadAfterCallbackStarted,
-            "Callback form data must come from the restored unit of work, with no Storage read under the callback principal."
-        );
+        if (cacheFormData)
+        {
+            Assert.False(
+                formReadAfterCallbackStarted,
+                "Callback form data must come from the restored unit of work, with no Storage read under the callback principal."
+            );
+        }
+        else
+        {
+            Assert.NotEmpty(callbackVersionReads);
+            string capturedBlobVersionId = Assert.Single(requestReadVersions)!;
+            Assert.All(
+                callbackVersionReads,
+                read =>
+                {
+                    Assert.Equal(capturedBlobVersionId, read.BlobVersionId);
+                    Assert.Equal(StorageAuthenticationMethod.ServiceOwner(), read.Auth);
+                }
+            );
+        }
         Assert.True(formReads > 0);
         var instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
         Assert.Equal(expectedEnd, instance.Process.EndEvent);
@@ -1085,6 +1148,22 @@ public class ProcessControllerTests : ApiTestBase
     }
 
     [Fact]
+    public async Task NextElement_ForAnOrganizationThatIsNotAServiceOwner_ReturnsForbidden()
+    {
+        using var client = GetRootedClient(Org, App);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            AuthorizationSchemes.Bearer,
+            TestAuthentication.GetOrgToken()
+        );
+
+        using var response = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", null);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using JsonDocument problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Contains("Use a system user", problem.RootElement.GetProperty("detail").GetString());
+    }
+
+    [Fact]
     public async Task RunNextWithAction_WhenActionIsNotAuthorized_ReturnsUnauthorized()
     {
         var pdfMock = SetupPdfGeneratorMock();
@@ -1203,12 +1282,14 @@ public class ProcessControllerTests : ApiTestBase
                     new ProcessNextWorkflowResult(
                         instance,
                         versions,
-                        new Altinn.App.Core.Models.Process.WorkflowFailure
-                        {
-                            Kind = Altinn.App.Core.Models.Process.WorkflowFailureKind.DependencyFailed,
-                            WorkflowId = Guid.NewGuid(),
-                        },
-                        ProcessStateCommitted: false
+                        new ProcessNextWorkflowFailure(
+                            new Altinn.App.Core.Models.Process.WorkflowFailure
+                            {
+                                Kind = Altinn.App.Core.Models.Process.WorkflowFailureKind.DependencyFailed,
+                                WorkflowId = Guid.NewGuid(),
+                            },
+                            ProcessStateCommitted: false
+                        )
                     )
             );
         OverrideServicesForThisTest = services =>
@@ -1256,13 +1337,7 @@ public class ProcessControllerTests : ApiTestBase
                     ProcessStateChange _,
                     string? _,
                     CancellationToken _
-                ) =>
-                    new ProcessNextWorkflowResult(
-                        instance,
-                        versions,
-                        WorkflowFailure: null,
-                        ProcessStateCommitted: false
-                    )
+                ) => new ProcessNextWorkflowResult(instance, versions, Failure: null)
             );
         OverrideServicesForThisTest = services =>
         {

@@ -180,9 +180,10 @@ internal interface IEngineRepository
     );
 
     /// <summary>
-    /// Atomically fetches and locks available workflows for processing using FOR UPDATE SKIP LOCKED.
+    /// Claims available workflows for processing using FOR UPDATE SKIP LOCKED, then loads them.
     /// Stale workflow reclaim and poisoned finalization run as separate sweeps in
     /// <c>DbMaintenanceService</c>; reclaimed rows re-enter this fetch as <c>Enqueued</c>.
+    /// A claimed row whose lease token changed before the load is left out, so this can return fewer rows than it claimed.
     /// </summary>
     Task<List<Workflow>> FetchAndLockWorkflows(int count, CancellationToken cancellationToken);
 
@@ -345,6 +346,15 @@ internal interface IEngineRepository
     Task<WorkflowCollectionDetailResponse?> GetCollection(
         string key,
         string ns,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Gets what <see cref="GetCollection"/> returns for each of <paramref name="collections"/>, in one round of
+    /// queries on one database slot and from one database snapshot. A collection that does not exist has no entry.
+    /// </summary>
+    Task<IReadOnlyDictionary<CollectionId, WorkflowCollectionDetailResponse>> GetCollectionDetails(
+        IReadOnlyCollection<CollectionId> collections,
         CancellationToken cancellationToken = default
     );
 

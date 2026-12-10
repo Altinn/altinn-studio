@@ -57,7 +57,7 @@ and returns the re-signed state.
 | 401                     | The callback token is missing, invalid or expired, or does not cover the instance or command. |
 | 404                     | No command has the key. The problem details carry the `nonRetryable` marker.                  |
 | 409                     | A binary element changed and its captured version is gone. See [known gaps](#known-gaps).     |
-| 422                     | A permanent failure, such as invalid state, an actor mismatch or a stale save.                |
+| 422                     | A permanent failure, such as invalid state or a stale save.                                   |
 | 500                     | A retryable failure, including an exception that a command throws.                            |
 
 - The 404 and 422 answers set `nonRetryable: true` in their problem details. The engine fails the step on a 4xx other
@@ -105,9 +105,16 @@ step that runs again after its save was committed gets the state its first attem
 elements as they were before the save, so an element the step deleted or replaced is no longer in Storage as the state
 lists it. The step still reads what its first attempt read, and its save reaches the replay.
 
+The state carries the instance's data models unless `AppSettings.CacheFormDataInWorkflowState` is off. When not set, it
+is on only in development, where the engine's dashboard can then show what each step did to the data models. Staging
+environments such as TT02 leave them out, as production does. Without them, a callback reads each data model it needs the same way,
+by the blob version the state lists, which keeps the data models out of the engine's database. A data model without a
+blob version stays in the state, since a step that runs again after its save was committed would otherwise read what
+that save wrote.
+
 Every callback reads this way, not only a step that runs again. If something else replaced the element, the callback's
-save is refused as stale, so it cannot overwrite that change. When Storage does not have the version, the callback
-reads the element as it is now and fails if its content has changed.
+save is refused as stale, so it cannot overwrite that change. When Storage does not have the version or refuses to
+serve it, the callback reads the element as it is now and fails if its content has changed.
 
 Storage keeps a deleted or replaced version for seven days, and the record it replays a committed save from for 48
 hours by default. The engine retries a step for a day by default, which is inside both limits.
@@ -179,10 +186,15 @@ The engine stores the callback state and passes it to each callback, so a callba
 Storage. The app signs the state with an HMAC.
 
 A callback token, signed with the newest `WorkflowEngineCallback` app code from the
-[operator](../../../Runtime/operator/README.md), names the instance, a hash of the actor and the commands of the
-workflows in the enqueue. The state has its own signature, so a leaked token cannot be combined with forged state. The
-token for auxiliary workflows lists the commands in a step payload that the engine stores unsigned, so an engine that
-changed the payload could widen that list. The token stays bound to the verified actor and instance.
+[operator](../../../Runtime/operator/README.md), names the instance, the actor and the commands of the workflows in
+the enqueue. The engine stores the token without reading it and replays it on every callback, so the actor reaches the
+callback as the app minted it. A callback runs as `Authenticated.App`, whose `OnBehalfOf` is the client the actor
+names, and the profile lookups for a user go through the service owner. An organization authenticated without being a
+service owner cannot start a transition: the app refuses it with a 403 when it builds the actor.
+
+The state has its own signature, so a leaked token cannot be combined with forged state. The token for auxiliary
+workflows lists the commands in a step payload that the engine stores unsigned, so an engine that changed the payload
+could widen that list. The token stays bound to its actor and instance.
 
 Neither the token nor the state of a waiting workflow is refreshed, and both expire with the app code that signed
 them. A workflow still waiting then fails with a permanent 401, and so does a resume. Nothing checks this per
@@ -210,14 +222,41 @@ and the [ADR](../../../../docs/adr/2026-07-10-workflow-engine-noncritical-side-e
 
 ## Waiting and failures
 
-A request that enqueues a transition polls the collection until its chain settles, and then reads the instance from
-Storage. The chain is the workflow it enqueued and every later primary workflow.
+A request that enqueues a transition waits until its chain settles, and then reads the instance from Storage. The
+chain is the workflow it enqueued and every later primary workflow. The wait follows the collection's
+[event stream](../../../Runtime/workflow-engine/docs/technical-guide.md#collection-events) until the collection has
+settled, and never polls. When every head in a snapshot has completed, the transition has succeeded, and the wait
+reads only the instance. That holds because every workflow that carries a transition on is enqueued from inside a
+step of the one before it, before that step settles, so a chain never shows every head completed while work
+remains. An enqueue from outside a step would break it. When every head is terminal but one did not complete, the
+wait lists the chain to report the failure. A chain that the list shows active again, after a resume for example,
+keeps the wait going.
 
 - The wait answers 504 after a fixed time.
 - When every active workflow in the chain is parked, on a deferring service task or as a receive workflow, the wait
-  returns on the first poll that sees it. The transition has committed by then, and the task goes on without the
+  returns on the first snapshot that shows it. The transition has committed by then, and the task goes on without the
   request: process/next and process/resume answer 202 with the process state, and instantiation answers 201 as usual.
+  The heads alone cannot show this, since a receive workflow heads the chain from its enqueue while the segment
+  before it still runs, so the wait lists the chain when a head is parked.
 - The server logs the detail of a failure. Clients get a generic message and the kind of failure.
+
+When the stream is refused, cannot be opened, breaks, ends before the wait is decided or stays silent for longer
+than a few missed sweeps, the wait opens it again, all within the same time limit. When the stream falls silent a
+second time, the wait answers 504 at once: a new stream gets past a hung replica or connection, but when the database
+fails every replica goes silent, and the old stream would have resumed as well.
+[`CollectionEventFollower`](../src/Altinn.App.Core/Internal/WorkflowEngine/Http/CollectionEventFollower.cs) holds the
+silence limit and the delays.
+
+- Every failure is retried, including a 404, since during a rolling engine deploy the next attempt can reach a
+  replica that serves the stream. A refused attempt costs the engine no database work.
+- The delay before the next attempt doubles up to a cap, and a random part of up to half is taken off, so that waits
+  refused together do not come back together. It starts over when a stream breaks or goes silent after a snapshot,
+  as when its engine replica is lost. A stream the engine ended keeps the delays growing: the engine ends a settled
+  stream again at once for as long as the list shows the chain active, and the wait cannot tell that end from a
+  replica that stops in an orderly way.
+- A wait with failed attempts logs one line with their number and the last failure: as information when the wait was
+  still decided, and as a warning when it ran out of time. A stream the engine ended is not a failed attempt. Each
+  failed attempt is logged at debug.
 
 Reads report the current task's transition: idle, processing or failed, the target task, and for a failure its kind
 and the workflow ID as a support reference. A deferred step also reports the task's reason for waiting. A read fails
@@ -285,9 +324,9 @@ delivers messages.
 
 ## In-flight workflows
 
-A workflow runs its later steps on whatever app version is running then, with the callback state, command keys,
-payloads and step lists that the enqueueing version wrote. A change to any of them decides whether those workflows
-keep working or fail with a permanent error that names the problem.
+A workflow runs its later steps on whatever app version is running then, with the callback token, callback state,
+command keys, payloads and step lists that the enqueueing version wrote. A change to any of them decides whether those
+workflows keep working or fail with a permanent error that names the problem.
 
 A step names its pipeline item by position, so reshaping a pipeline in flight is the same problem. The
 [authoring guide](service-task-pipelines.md#redeploys-and-in-flight-workflows) leaves it to the app developer, and the
@@ -311,7 +350,8 @@ app does not guard against it. Names would not help either, since a redeploy can
 ## Known gaps
 
 - A retried step that reads a binary data element again, after the lost attempt deleted or replaced it, depends on
-  Storage still having the version the state lists. See [saving to Storage](#saving-to-storage). Once Storage has
+  Storage still having the version the state lists. So does one that reads a data model the lost attempt changed or
+  deleted, when the state does not carry the data models. See [saving to Storage](#saving-to-storage). Once Storage has
   cleaned the version up, the read fails: a 409 for replaced content, and a 500 that the engine retries for a deleted
   element. A workflow resumed more than seven days after the lost attempt meets this. One resumed more than 48 hours
   after it reads the version, but Storage no longer replays the committed save and refuses the new one as stale, which
