@@ -150,6 +150,8 @@ const SERVICES = [
   service('deploy-dis-core-observability.yaml', [['dis-core', DIS_CORE_ENVS]]),
   ...ADMIN_WORKFLOWS.map((workflow) => service(workflow, [['admin', ADMIN_ENVS]])),
   ...STUDIO_PROD_WORKFLOWS.map((workflow) => service(workflow, [['studio', STUDIO_ENVS.slice(2)]])),
+  // Publishes the forms app base images. Its jobs wait on the GitHub environment prod.
+  service('deploy-runtime-app-base-images.yaml', [['studio', STUDIO_ENVS.slice(2)]]),
   service('deploy-studio-syncroot.yaml', [['studio', STUDIO_ENVS]]),
   ...STUDIO_WORKFLOWS.map((workflow) => service(workflow, [['studio', STUDIO_ENVS]])),
 ];
@@ -210,7 +212,9 @@ function hasUnsyncedAttempt(run) {
   const stored = stmts.getRunAttempt.get(run.id);
   const attempt = run.run_attempt ?? 1;
   // Runs stored before attempts were tracked count as attempt 1.
-  return attempt > (stored?.run_attempt ?? 1) || (attempt === stored?.run_attempt && !!stored.needs_jobs);
+  return (
+    attempt > (stored?.run_attempt ?? 1) || (attempt === stored?.run_attempt && !!stored.needs_jobs)
+  );
 }
 
 function storeRunJobs(run, jobs, workflowOverride = null) {
