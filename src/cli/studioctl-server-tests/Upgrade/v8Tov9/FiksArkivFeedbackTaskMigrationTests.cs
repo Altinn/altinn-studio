@@ -327,6 +327,49 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task RemovesItWhenTheSectionTheCodeNamesRejects()
+    {
+        WriteProcess(TemplateProcess());
+        _app.Write(
+            "appsettings.json",
+            """
+            {
+              "FiksArkivSettings": { "ErrorHandling": { "Action": "archive_failed" } },
+              "app-FiksArkivSettings": { "ErrorHandling": { "Action": "reject" } }
+            }
+            """
+        );
+        _app.Write("Program.cs", """services.AddFiksArkiv().WithFiksArkivConfig("app-FiksArkivSettings");""");
+
+        var result = await Migrate();
+
+        Assert.Empty(result.Todos);
+        Assert.Single(result.Warnings);
+    }
+
+    [Fact]
+    public async Task ReadsTheErrorActionOfTheSectionTheCodeNames()
+    {
+        var process = TemplateProcess();
+        WriteProcess(process);
+        _app.Write(
+            "appsettings.json",
+            """
+            {
+              "FiksArkivSettings": { "ErrorHandling": { "Action": "reject" } },
+              "App": { "Fiks": { "ErrorHandling": { "Action": "archive_failed" } } }
+            }
+            """
+        );
+        _app.Write("Program.cs", """services.AddFiksArkiv().WithFiksArkivConfig("App:Fiks");""");
+
+        var result = await Migrate();
+
+        AssertProcess(process);
+        Assert.Contains("is 'archive_failed'", Assert.Single(result.Todos), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ADataFileInBinDoesNotCount()
     {
         WriteProcess(TemplateProcess());

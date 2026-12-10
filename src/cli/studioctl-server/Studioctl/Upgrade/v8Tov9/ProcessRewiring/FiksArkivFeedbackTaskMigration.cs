@@ -35,8 +35,8 @@ internal static partial class FiksArkivFeedbackTaskMigration
 
         var removed = new List<string>();
         var removedTasks = new List<string>();
-        var errorAction = OtherErrorAction(process.AppFolder);
-        var configuredInCode = FileThatConfiguresFiksArkiv(process.AppFolder);
+        var (section, configuredInCode) = FiksArkivConfiguration(process.AppFolder);
+        var errorAction = OtherErrorAction(process.AppFolder, section);
         var fiksTaskIds = process
             .ServiceTasks()
             .Where(t => ProcessXml.TaskType(t) == "fiksArkiv")
@@ -290,7 +290,7 @@ internal static partial class FiksArkivFeedbackTaskMigration
     /// The errorHandling.action an appsettings file sets, when it is not <c>reject</c>. The Fiks Arkiv task ends with
     /// it when the archiving fails.
     /// </summary>
-    private static (string File, string Value)? OtherErrorAction(string appFolder)
+    private static (string File, string Value)? OtherErrorAction(string appFolder, string section)
     {
         var options = new JsonDocumentOptions
         {
@@ -311,7 +311,7 @@ internal static partial class FiksArkivFeedbackTaskMigration
 
             using (document)
             {
-                if (FiksArkivErrorAction(document.RootElement) is { } action && action != "reject")
+                if (FiksArkivErrorAction(document.RootElement, section) is { } action && action != "reject")
                     return (Path.GetFileName(file), action);
             }
         }
@@ -320,35 +320,64 @@ internal static partial class FiksArkivFeedbackTaskMigration
     }
 
     /// <summary>
-    /// A C# file that sets the Fiks Arkiv configuration, where the error action the Fiks Arkiv task ends with may differ
-    /// from appsettings: one that calls <c>WithFiksArkivConfig</c> or configures <c>FiksArkivSettings</c> options.
+    /// The configuration section the Fiks Arkiv task reads: <c>FiksArkivSettings</c>, or the one the app names with
+    /// <c>WithFiksArkivConfig("...")</c>. And a C# file that sets the configuration in code, where the error action the
+    /// task ends with may differ from appsettings: one that passes <c>WithFiksArkivConfig</c> anything but a section
+    /// name, configures <c>FiksArkivSettings</c> options, or names more than one section.
     /// </summary>
-    private static string? FileThatConfiguresFiksArkiv(string appFolder) =>
-        Directory
-            .EnumerateFiles(appFolder, "*.cs", SearchOption.AllDirectories)
-            .Select(file => Path.GetRelativePath(appFolder, file))
-            .Where(file => !file.Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj"))
-            .Order(StringComparer.Ordinal)
-            .FirstOrDefault(file => ConfiguresFiksArkiv().IsMatch(File.ReadAllText(Path.Combine(appFolder, file))))
-            ?.Replace(Path.DirectorySeparatorChar, '/');
+    private static (string Section, string? ConfiguredInCode) FiksArkivConfiguration(string appFolder)
+    {
+        var sections = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string? configuredInCode = null;
+        foreach (
+            var file in Directory
+                .EnumerateFiles(appFolder, "*.cs", SearchOption.AllDirectories)
+                .Select(file => Path.GetRelativePath(appFolder, file))
+                .Where(file => !file.Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj"))
+                .Order(StringComparer.Ordinal)
+        )
+        {
+            var text = File.ReadAllText(Path.Combine(appFolder, file));
+            foreach (Match match in FiksArkivSection().Matches(text))
+                sections.Add(match.Groups["section"].Value);
+            if (configuredInCode is null && ConfiguresFiksArkiv().IsMatch(text))
+                configuredInCode = file.Replace(Path.DirectorySeparatorChar, '/');
+        }
+
+        return sections.Count switch
+        {
+            0 => ("FiksArkivSettings", configuredInCode),
+            1 => (sections.Single(), configuredInCode),
+            _ => ("FiksArkivSettings", configuredInCode ?? "The app's code"),
+        };
+    }
 
     [GeneratedRegex(
-        @"\bWithFiksArkivConfig\b|\b(?:Configure|PostConfigure|ConfigureAll|PostConfigureAll|AddOptions)\s*<\s*(?:[\w.]+\.)?FiksArkivSettings\s*>",
+        @"\bWithFiksArkivConfig\s*\(\s*""(?<section>[^""\\]+)""\s*\)",
+        RegexOptions.None,
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex FiksArkivSection();
+
+    [GeneratedRegex(
+        @"\bWithFiksArkivConfig\b(?!\s*\(\s*""[^""\\]+""\s*\))|\b(?:Configure|PostConfigure|ConfigureAll|PostConfigureAll|AddOptions)\s*<\s*(?:[\w.]+\.)?FiksArkivSettings\s*>",
         RegexOptions.None,
         matchTimeoutMilliseconds: 1000
     )]
     private static partial Regex ConfiguresFiksArkiv();
 
     /// <summary>
-    /// The errorHandling.action in FiksArkivSettings, the section the Fiks Arkiv task reads. Without one there, any
-    /// other errorHandling.action than <c>reject</c>, as the app may read Fiks Arkiv's settings from another section.
+    /// The errorHandling.action in the section the Fiks Arkiv task reads. Without one there, any other
+    /// errorHandling.action than <c>reject</c>, as the app may read Fiks Arkiv's settings from another section.
     /// </summary>
-    private static string? FiksArkivErrorAction(JsonElement root)
+    private static string? FiksArkivErrorAction(JsonElement root, string section)
     {
+        var path = section.Split(':');
         var actions = ErrorActions(root, []).ToList();
         if (
             actions.FirstOrDefault(a =>
-                a.Path.FirstOrDefault()?.Equals("FiksArkivSettings", StringComparison.OrdinalIgnoreCase) == true
+                a.Path.Count > path.Length
+                && a.Path.Take(path.Length).SequenceEqual(path, StringComparer.OrdinalIgnoreCase)
             ) is
             { Value: { } bound }
         )
