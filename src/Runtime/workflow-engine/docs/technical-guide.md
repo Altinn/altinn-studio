@@ -212,6 +212,10 @@ A worker updates `HeartbeatAt` on its in-flight workflows at every `HeartbeatInt
 `StaleWorkflowThreshold`, the processor reclaims the workflow: it resets it to `Enqueued` and runs it again. After
 `MaxReclaimCount` reclaims the workflow fails. If one engine instance crashes, another reclaims its work.
 
+A workflow that fails this way fails on the step it was on. The engine marks that step `Failed` and gives it an error
+of type `WorkflowEngine.WorkerLost`, so the workflow has a failed step like any other failed workflow and falls in a
+[failure group](#resuming-a-failure-group) of its own.
+
 The engine recovers a workflow whose write-back the database refused in the same way. Its worker lets go of it
 without changing its status, so the row stays `Processing` until the reclaim takes it.
 
@@ -263,20 +267,37 @@ runtime names a pipeline step by its position, such as `ExecuteServiceTask: 2`, 
 runs in a label. Two tasks then share operation ids, and only the labels tell their failures apart.
 
 Only `Failed` counts. `Canceled` and `Abandoned` were a caller's decision, and a `DependencyFailed` workflow has no
-failed step of its own. It follows the workflow it depends on through the cascade.
+failed step of its own. It follows the workflow it depends on through the cascade. A workflow the engine failed
+itself, because its worker [stopped responding](#heartbeat--stale-recovery), counts: its group has the step the
+workflow was on and the error type `WorkflowEngine.WorkerLost`.
 
 Three rules keep a bulk resume from doing harm:
 
 - **It needs a cutoff.** `failedBefore` is required and cannot be in the future. A workflow that the resume revives
   and that fails again fails after the cutoff, so repeating the request never resumes it twice. Failures with another
-  cause that arrive later are left alone for the same reason. The group list returns `evaluatedAt` for this.
+  cause that arrive later are left alone for the same reason. The group list returns `evaluatedAt` for this: the
+  instant its counts go up to, which is the engine's clock, or the list's own `failedBefore` when that is earlier.
 - **It takes a limit.** A caller resumes a few workflows first and watches how they end. If the fix is not in place,
   a few workflows fail again instead of all of them.
 - **It queues behind new work.** The processor takes workflows without a `backoff_until` first, oldest first. A
   single resume clears `backoff_until`, so the resumed workflow runs ahead of everything enqueued after it. A bulk
   resume sets it instead, to now or later, so thousands of old workflows do not delay the work users are waiting for.
   With `perMinute`, each workflow gets its own instant, a fixed interval after the one before it, and the processor
-  releases them at that rate.
+  releases them at that rate. The dependents it revives get the time of the resume. They still wait for the workflow
+  they depend on, and then run behind new work too.
+
+A paced resume sets no release more than 24 hours ahead. A request whose pace reaches that far resumes the workflows
+that fit, leaves the rest `Failed` and returns `continueAt`: the earliest time at which the next request, with the
+same pace and the response's `lastReleaseAt` as its `releaseAfter`, resumes more. A `lastReleaseAt` the engine
+returned is therefore always a `releaseAfter` it accepts.
+
+Like a single resume, a bulk resume clears `throttled_until`, so the workflows it revives make their next attempt
+whatever the [namespace circuit breaker](#failure-storm-throttling) says. `perMinute` keeps a large group from
+reaching a service that has just recovered all at once.
+
+A request that fails may still have resumed its workflows. When the database's answer to the commit is lost, the
+engine does not try again, since a second attempt would resume the next workflows on top of the first and go past the
+limit. The caller gets an error and reads the group list to see what is left.
 
 Two causes can share a step, a status and an error type: an error type is often an exception type, and two bugs can
 throw the same one. The group list therefore splits each group into **message variants**. A variant holds the failures
@@ -877,6 +898,7 @@ reader with no use for them, such as Studio's admin panel, passes `false`.
 
 `GET /api/v1/{namespace}/workflows/failures` returns the [failure groups](#resuming-a-failure-group) of the
 namespace, largest first. `failedFrom` and `failedBefore` limit the count to the workflows that failed in that window.
+`evaluatedAt` is the instant the counts go up to: the engine's clock, or `failedBefore` when that is earlier.
 A group with a null `httpStatusCode` or `errorType` holds the failures that recorded none, and one with empty
 `stepLabels` the steps without labels. `sampleMessage`, `sampleWorkflowId` and `sampleCollectionKey` come from the
 newest failure in the group. `204 No Content` means no workflow is `Failed`.
@@ -884,7 +906,8 @@ newest failure in the group. `204 No Content` means no workflow is `Failed`.
 `messageVariantCount` is the number of [message variants](#resuming-a-failure-group) in the group, and
 `messageVariants` holds the 20 largest, largest first, each with its `normalizedMessage`, its count and the newest
 failure as a sample. With 20 or fewer, their counts add up to the group's. The engine reads the first 2000 characters
-of a message and keeps 500 of the result. A step that recorded no message is the variant with an empty
+of a message and keeps 500 of the result, counted as Unicode characters, so a value with an emoji can be longer than
+500 in a language that counts UTF-16 units. A step that recorded no message is the variant with an empty
 `normalizedMessage`.
 
 ### Resume failed workflows
@@ -898,7 +921,11 @@ one the group list returned, unchanged.
 `202 Accepted` means the call resumed at least one workflow, and `200 OK` that it resumed none. `remaining` counts the
 failed workflows that still match, so a caller repeats the request until it is zero. To keep one pace across requests,
 pass a response's `lastReleaseAt` as the next request's `releaseAfter`. A workflow that another request holds at that
-moment is skipped and stays in `remaining`.
+moment is skipped and stays in `remaining`. `continueAt` is set when the pace reached 24 hours ahead before the limit
+was reached, and is the earliest time the next request resumes more. `cascadeResumed` lists the dependents that were
+resumed along with the selected workflows. They do not count towards `limit`.
+
+Every instant in the body may carry any UTC offset.
 
 ```http
 POST /api/v1/ttd%2Fmy-app/workflows/resume

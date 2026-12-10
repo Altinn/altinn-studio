@@ -4,8 +4,9 @@ namespace WorkflowEngine.Models;
 /// The namespace's failed workflows, grouped by how they failed.
 /// </summary>
 /// <param name="EvaluatedAt">
-/// The engine's clock when it read the groups. Pass it as <see cref="ResumeFailedWorkflowsRequest.FailedBefore"/> to
-/// resume exactly the workflows a group counted, and none that failed afterwards.
+/// The instant the groups count up to: the engine's clock when it read them, or the <c>failedBefore</c> of the
+/// request when that is earlier. Pass it as <see cref="ResumeFailedWorkflowsRequest.FailedBefore"/> to resume exactly
+/// the workflows a group counted, and none that failed afterwards.
 /// </param>
 /// <param name="Groups">The groups, largest first.</param>
 public sealed record WorkflowFailureGroupListResponse(

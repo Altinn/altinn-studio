@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using WorkflowEngine.Data.Repository;
 using WorkflowEngine.Models;
+using WorkflowEngine.Models.Exceptions;
 using WorkflowEngine.Resilience.Models;
 
 // S3871: Exceptions should be public.
@@ -66,6 +67,14 @@ public sealed class RetryErrorHandlerTests
     public void ArgumentException_ReturnsAbort()
     {
         var exception = new ArgumentException("bad arg");
+        var decision = EngineRepository.RetryErrorHandler(exception);
+        Assert.Equal(RetryDecision.Abort, decision);
+    }
+
+    [Fact]
+    public void CommitWhoseOutcomeIsUnknown_ReturnsAbort_AlthoughItsCauseIsOneThatIsRetried()
+    {
+        var exception = new CommitOutcomeUnknownException(new TimeoutException("connection timeout"));
         var decision = EngineRepository.RetryErrorHandler(exception);
         Assert.Equal(RetryDecision.Abort, decision);
     }

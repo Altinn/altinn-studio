@@ -1973,7 +1973,9 @@ internal sealed partial class EngineRepository
                     }
 
                     if (cascade)
-                        resumedIds.AddRange(await ResumeDependents(conn, tx, [workflowId], resumedAt, ct));
+                        resumedIds.AddRange(
+                            await ResumeDependents(conn, tx, [workflowId], resumedAt, runnableFrom: null, ct)
+                        );
 
                     await ResetUnfinishedSteps(conn, tx, [.. resumedIds], resumedAt, ct);
 

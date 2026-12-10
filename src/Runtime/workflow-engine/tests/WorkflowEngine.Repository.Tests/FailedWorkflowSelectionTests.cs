@@ -1,11 +1,14 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Npgsql;
 using WorkflowEngine.Data;
 using WorkflowEngine.Data.Constants;
 using WorkflowEngine.Data.Context;
 using WorkflowEngine.Data.Repository;
 using WorkflowEngine.Models;
 using WorkflowEngine.Repository.Tests.Fixtures;
+using WorkflowEngine.Resilience;
 
 namespace WorkflowEngine.Repository.Tests;
 
@@ -554,9 +557,128 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
         Assert.Equal([dependent.DatabaseId], result.CascadeResumed);
         var reloaded = await fixture.GetWorkflow(dependent.DatabaseId);
         Assert.Equal(PersistentItemStatus.Enqueued, reloaded?.Status);
-        Assert.Null(reloaded?.BackoffUntil);
+        Assert.Equal(_resumedAt, reloaded?.BackoffUntil);
         Assert.Equal(_resumedAt, await ResumedAt(context, dependent));
         Assert.Equal(PersistentItemStatus.DependencyFailed, (await fixture.GetWorkflow(unrelated.DatabaseId))?.Status);
+    }
+
+    [Fact]
+    public async Task ResumeFailedWorkflows_Dependent_QueuesBehindNewWorkWhenWhatItDependsOnHasFinished()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var failed = await Fail(repo, context, _t0);
+        var dependent = await WorkflowTestHelper.InsertAndSetStatus(
+            repo,
+            context,
+            PersistentItemStatus.DependencyFailed,
+            ns: Ns,
+            dependencies: [failed.DatabaseId]
+        );
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.workflows SET created_at = {_t0} WHERE id = {dependent.DatabaseId}",
+            ct
+        );
+
+        var result = await Resume(repo, Selection());
+        var fresh = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Enqueued, ns: Ns);
+        await SetWorkflowStatus(context, failed, PersistentItemStatus.Completed);
+
+        Assert.Equal([dependent.DatabaseId], result.CascadeResumed);
+        var fetchedFirst = Assert.Single(await repo.FetchAndLockWorkflows(1, ct));
+        var fetchedNext = Assert.Single(await repo.FetchAndLockWorkflows(1, ct));
+        Assert.Equal(fresh.DatabaseId, fetchedFirst.DatabaseId);
+        Assert.Equal(dependent.DatabaseId, fetchedNext.DatabaseId);
+    }
+
+    [Fact]
+    public async Task ResumeFailedWorkflows_InstantsGivenWithAnOffset_AreTheSameInstants()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var failed = await Fail(repo, context, _t0);
+        var oslo = TimeSpan.FromHours(1);
+        var releaseFrom = _resumedAt.AddMinutes(5);
+
+        var result = await repo.ResumeFailedWorkflows(
+            Ns,
+            Selection(failedFrom: _t0.AddMinutes(-1).ToOffset(oslo), failedBefore: _t0.AddHours(1).ToOffset(oslo)),
+            limit: 10,
+            _resumedAt.ToOffset(oslo),
+            releaseFrom.ToOffset(oslo),
+            releaseInterval: TimeSpan.FromSeconds(20),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal([failed.DatabaseId], result.Resumed);
+        Assert.Equal(releaseFrom, result.LastReleaseAt);
+        Assert.Equal(_resumedAt, await ResumedAt(context, failed));
+    }
+
+    [Fact]
+    public async Task ResumeFailedWorkflows_NotificationThatCannotBeSent_ResumesNothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        // A full notification queue stays full, so this runs against a database of its own.
+        await using var database = new PostgresFixture();
+        await database.InitializeAsync();
+        await using var context = database.CreateDbContext();
+        var repo = database.CreateRepository(
+            Options.Create(
+                database.Settings with
+                {
+                    DatabaseRetryStrategy = RetryStrategy.Constant(TimeSpan.FromMilliseconds(10), maxRetries: 2),
+                }
+            )
+        );
+        await Fail(repo, context, _t0);
+        await Fail(repo, context, _t0.AddMinutes(1));
+
+        // A listener inside a transaction does not read its notifications, so the queue fills up behind it and
+        // the database refuses the next one.
+        await using var listener = new NpgsqlConnection(database.ConnectionString);
+        await listener.OpenAsync(ct);
+        await using (var listen = new NpgsqlCommand("LISTEN status_changed", listener))
+            await listen.ExecuteNonQueryAsync(ct);
+        await using var held = await listener.BeginTransactionAsync(ct);
+        await using (var read = new NpgsqlCommand("SELECT 1", listener, held))
+            await read.ExecuteNonQueryAsync(ct);
+        await FillNotificationQueue(database.ConnectionString, ct);
+
+        var refusal = await Assert.ThrowsAsync<PostgresException>(() => Resume(repo, Selection(), limit: 1));
+
+        Assert.Equal(PostgresErrorCodes.ProgramLimitExceeded, refusal.SqlState);
+        Assert.Equal(0, await context.Workflows.CountAsync(w => w.ResumedAt != null, ct));
+        Assert.Equal(2, await context.Workflows.CountAsync(w => w.Status == PersistentItemStatus.Failed, ct));
+    }
+
+    private static async Task FillNotificationQueue(string connectionString, CancellationToken cancellationToken)
+    {
+        await using var writer = new NpgsqlConnection(connectionString);
+        await writer.OpenAsync(cancellationToken);
+
+        // Large notifications fill the queue's pages, and small ones the room left in the last page.
+        await using var large = new NpgsqlCommand("SELECT pg_notify('status_changed', repeat('x', 7900))", writer);
+        await using var small = new NpgsqlCommand("NOTIFY status_changed", writer);
+        foreach (var notify in new[] { large, small })
+        {
+            var isFull = false;
+            for (var sent = 0; sent < 4096 && !isFull; sent++)
+            {
+                try
+                {
+                    await notify.ExecuteNonQueryAsync(cancellationToken);
+                }
+                catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ProgramLimitExceeded)
+                {
+                    isFull = true;
+                }
+            }
+
+            Assert.True(isFull, "The notification queue should be full.");
+        }
     }
 
     private static WorkflowFailureSelection Selection(

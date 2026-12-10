@@ -237,6 +237,145 @@ public sealed class EngineBulkResumeTests : IAsyncLifetime
         Assert.All(held, workflow => Assert.Equal(PersistentItemStatus.Enqueued, workflow.Status));
     }
 
+    [Fact]
+    public async Task Resume_InstantsGivenWithAnOffset_AreReadAsTheSameInstants()
+    {
+        FailPaths(Broken);
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+        Guid[] broken = [await EnqueueWorkflow(client, Broken), await EnqueueWorkflow(client, Broken)];
+        foreach (var workflowId in broken)
+            await WaitForStatus(workflowId, PersistentItemStatus.Failed);
+
+        FailPaths();
+        var oslo = TimeSpan.FromHours(1);
+        var request = new ResumeFailedWorkflowsRequest
+        {
+            StepOperationId = Broken,
+            HttpStatusCode = 500,
+            FailedFrom = DateTimeOffset.UtcNow.AddHours(-1).ToOffset(oslo),
+            FailedBefore = DateTimeOffset.UtcNow.ToOffset(oslo),
+            Limit = 1,
+            PerMinute = 2,
+        };
+
+        var first = await Resume(client, request, HttpStatusCode.Accepted);
+        var second = await Resume(
+            client,
+            request with
+            {
+                ReleaseAfter = first.LastReleaseAt?.ToOffset(oslo),
+            },
+            HttpStatusCode.Accepted
+        );
+
+        Assert.Single(first.Resumed);
+        Assert.Single(second.Resumed);
+        Assert.Equal(first.ResumedAt.AddSeconds(30), second.LastReleaseAt);
+        Assert.Equal(0, second.Remaining);
+    }
+
+    [Fact]
+    public async Task Failures_BoundGivenWithAnOffset_CountsUpToThatInstant()
+    {
+        FailPaths(Broken);
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+        await WaitForStatus(await EnqueueWorkflow(client, Broken), PersistentItemStatus.Failed);
+        var before = DateTimeOffset.UtcNow.AddHours(-1).ToOffset(TimeSpan.FromHours(1));
+
+        using var earlier = await client.GetAsync(
+            $"{WorkflowsPath}/failures?failedBefore={Uri.EscapeDataString(before.ToString("O"))}",
+            TestContext.Current.CancellationToken
+        );
+        var now = await client.GetFromJsonAsync<WorkflowFailureGroupListResponse>(
+            $"{WorkflowsPath}/failures?failedBefore={Uri.EscapeDataString(DateTimeOffset.UtcNow.AddHours(1).ToString("O"))}",
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(HttpStatusCode.NoContent, earlier.StatusCode);
+        Assert.NotNull(now);
+        Assert.Equal(1, Assert.Single(now.Groups).Count);
+        Assert.InRange(now.EvaluatedAt, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow);
+    }
+
+    [Fact]
+    public async Task Resume_PaceThatReachesTheHorizon_ResumesWhatFitsAndAcceptsItsOwnContinuation()
+    {
+        FailPaths(Broken);
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+        Guid[] broken =
+        [
+            await EnqueueWorkflow(client, Broken),
+            await EnqueueWorkflow(client, Broken),
+            await EnqueueWorkflow(client, Broken),
+        ];
+        foreach (var workflowId in broken)
+            await WaitForStatus(workflowId, PersistentItemStatus.Failed);
+
+        var horizon = ResumeFailedWorkflowsRequest.MaxReleaseDelay;
+        var request = new ResumeFailedWorkflowsRequest
+        {
+            StepOperationId = Broken,
+            HttpStatusCode = 500,
+            FailedBefore = DateTimeOffset.UtcNow,
+            Limit = 3,
+            PerMinute = 1,
+            ReleaseAfter = DateTimeOffset.UtcNow + horizon - TimeSpan.FromSeconds(90),
+        };
+
+        var first = await Resume(client, request, HttpStatusCode.Accepted);
+        var second = await Resume(client, request with { ReleaseAfter = first.LastReleaseAt }, HttpStatusCode.OK);
+
+        Assert.Single(first.Resumed);
+        Assert.Equal(2, first.Remaining);
+        Assert.NotNull(first.LastReleaseAt);
+        Assert.True(first.LastReleaseAt <= first.ResumedAt + horizon);
+        Assert.Equal(first.LastReleaseAt.Value.AddMinutes(1) - horizon, first.ContinueAt);
+        Assert.Empty(second.Resumed);
+        Assert.Equal(2, second.Remaining);
+        Assert.Equal(first.ContinueAt, second.ContinueAt);
+    }
+
+    [Fact]
+    public async Task Resume_MessageVariantWithACharacterOutsideTheBasicPlane_IsSelectedAsTheListReturnedIt()
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+        FailPath(Broken, () => "📦" + new string('x', 600));
+        var failed = await EnqueueWorkflow(client, Broken);
+        await WaitForStatus(failed, PersistentItemStatus.Failed);
+
+        var failures = await client.GetFromJsonAsync<WorkflowFailureGroupListResponse>(
+            $"{WorkflowsPath}/failures",
+            TestContext.Current.CancellationToken
+        );
+        Assert.NotNull(failures);
+        var group = Assert.Single(failures.Groups);
+        var variant = Assert.Single(group.MessageVariants);
+        Assert.Contains("📦", variant.NormalizedMessage, StringComparison.Ordinal);
+        Assert.Equal(ResumeFailedWorkflowsRequest.MaxNormalizedMessageLength + 1, variant.NormalizedMessage.Length);
+
+        FailPaths();
+        var resumed = await Resume(
+            client,
+            new ResumeFailedWorkflowsRequest
+            {
+                StepOperationId = group.StepOperationId,
+                StepLabels = new Dictionary<string, string>(group.StepLabels),
+                HttpStatusCode = group.HttpStatusCode,
+                ErrorType = group.ErrorType,
+                NormalizedMessage = variant.NormalizedMessage,
+                FailedBefore = failures.EvaluatedAt,
+                Limit = 10,
+            },
+            HttpStatusCode.Accepted
+        );
+
+        Assert.Equal([failed], resumed.Resumed);
+    }
+
     [Theory]
     [InlineData("""{"httpStatusCode":500,"failedBefore":"2020-01-01T00:00:00Z","limit":1}""", "stepOperationId")]
     [InlineData("""{"stepOperationId":"/broken","limit":1}""", "failedBefore is required")]

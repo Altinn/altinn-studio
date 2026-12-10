@@ -11,10 +11,17 @@ namespace WorkflowEngine.Models;
 /// <see cref="ResumeFailedWorkflowsRequest.ReleaseAfter"/> to keep the same pace across requests.
 /// </param>
 /// <param name="Remaining">How many failed workflows still match the selection.</param>
+/// <param name="ContinueAt">
+/// Set when a paced request resumed fewer workflows than its limit because the next release would be more than
+/// <see cref="ResumeFailedWorkflowsRequest.MaxReleaseDelay"/> ahead: the earliest time a request with the same pace
+/// and the same <see cref="ResumeFailedWorkflowsRequest.ReleaseAfter"/> chain resumes the next one. <c>null</c>
+/// otherwise.
+/// </param>
 public sealed record ResumeFailedWorkflowsResponse(
     DateTimeOffset ResumedAt,
     IReadOnlyList<Guid> Resumed,
     IReadOnlyList<Guid> CascadeResumed,
     DateTimeOffset? LastReleaseAt,
-    int Remaining
+    int Remaining,
+    DateTimeOffset? ContinueAt
 );
