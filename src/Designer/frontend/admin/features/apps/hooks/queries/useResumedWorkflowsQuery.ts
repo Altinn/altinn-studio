@@ -25,13 +25,18 @@ export type ResumedWorkflows = {
   workflows: ResumedWorkflowRead[];
 };
 
-type WorkflowQueryState = { data?: WorkflowStatus | null; errorUpdatedAt: number };
+type WorkflowQueryState = {
+  data?: WorkflowStatus | null;
+  status: string;
+  errorUpdatedAt: number;
+};
 
-// The query's status goes back to pending each time a failed read is tried again, so the time of
-// the last error is what says that a read has failed.
-const toRead = ({ data, errorUpdatedAt }: WorkflowQueryState): ResumedWorkflowRead => ({
+// A query that has data keeps the status of its last read until the next one answers. One that
+// has none goes back to pending each time the read is tried again, so there the time of the last
+// error is what says that a read has failed.
+const toRead = ({ data, status, errorUpdatedAt }: WorkflowQueryState): ResumedWorkflowRead => ({
   workflow: data,
-  readFailed: errorUpdatedAt > 0,
+  readFailed: status === 'error' || (data === undefined && errorUpdatedAt > 0),
 });
 
 /**

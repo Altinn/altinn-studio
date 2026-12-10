@@ -477,8 +477,9 @@ describe('resumedWorkflowState', () => {
     expect(resumedWorkflowState({ workflow: null, readFailed: false })).toBe('unknown');
   });
 
-  it('goes by the last read that answered when a later one failed', () => {
-    expect(resumedWorkflowState({ ...read('Requeued'), readFailed: true })).toBe('active');
+  it('says nothing is known of a workflow whose latest read failed, whatever an earlier one said', () => {
+    expect(resumedWorkflowState({ ...read('Requeued'), readFailed: true })).toBe('unknown');
+    expect(resumedWorkflowState({ ...read('Completed'), readFailed: true })).toBe('unknown');
   });
 });
 

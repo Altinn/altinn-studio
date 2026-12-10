@@ -286,16 +286,29 @@ const ResumedWorkflowList = ({
   );
 };
 
-/** Where the workflow stands, or that it is not known. One that cannot be read is not shown as underway. */
+/**
+ * Where the workflow stands, or that it is not known. One whose latest read failed is not shown as
+ * underway: what an earlier read said follows as what was last known.
+ */
 const ResumedWorkflowStatus = ({ read }: { read: ResumedWorkflowRead }): ReactElement => {
   const { t } = useTranslation();
-  if (read.workflow) {
-    return <WorkflowStatusTag status={read.workflow.overallStatus} />;
+  if (resumedWorkflowState(read) !== 'unknown') {
+    return read.workflow ? (
+      <WorkflowStatusTag status={read.workflow.overallStatus} />
+    ) : (
+      <StudioSpinner aria-label={t('general.loading')} data-size='xs' />
+    );
   }
-  return resumedWorkflowState(read) === 'unknown' ? (
-    <span>{t('admin.workflows.failure_groups.result.list.unknown')}</span>
-  ) : (
-    <StudioSpinner aria-label={t('general.loading')} data-size='xs' />
+  return (
+    <div className={classes.cause}>
+      <span>{t('admin.workflows.failure_groups.result.list.unknown')}</span>
+      {read.workflow && (
+        <span className={classes.lastKnown}>
+          {t('admin.workflows.failure_groups.result.list.last_known')}
+          <WorkflowStatusTag status={read.workflow.overallStatus} />
+        </span>
+      )}
+    </div>
   );
 };
 

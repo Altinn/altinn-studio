@@ -280,11 +280,11 @@ function isRefusal(error: unknown): boolean {
   return status !== undefined && status >= HTTP_CLIENT_ERROR && status < HTTP_SERVER_ERROR;
 }
 
-/** One resumed workflow as it was last read. */
+/** What is known of one resumed workflow. */
 export type ResumedWorkflowRead = {
-  /** Undefined until a read has answered. */
+  /** What the last read that answered said. Undefined until one has. */
   workflow: WorkflowStatus | null | undefined;
-  /** A read has failed. It says something only while no read has answered. */
+  /** The latest read failed, so `workflow` is at most what was last known. */
   readFailed: boolean;
 };
 
@@ -301,15 +301,19 @@ export type ResumedWorkflowsOutcome = {
 };
 
 /**
- * Where a resumed workflow stands. Only a read says that it is active: one that has not been read,
- * or could not be, is neither active nor ended. One that ended without completing has failed again.
+ * Where a resumed workflow stands. Only the latest read says that it is active: one that has not
+ * been read is neither active nor ended, and neither is one whose latest read failed, whatever an
+ * earlier read said. One that ended without completing has failed again.
  */
 export function resumedWorkflowState({
   workflow,
   readFailed,
 }: ResumedWorkflowRead): keyof ResumedWorkflowsOutcome {
+  if (readFailed || workflow === null) {
+    return 'unknown';
+  }
   if (!workflow) {
-    return readFailed || workflow === null ? 'unknown' : 'unread';
+    return 'unread';
   }
   if (ACTIVE_WORKFLOW_STATUSES.includes(workflow.overallStatus)) {
     return 'active';

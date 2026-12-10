@@ -119,6 +119,7 @@
   "admin.workflows.failure_groups.result.list.dependent": "Ventet på en annen arbeidsflyt",
   "admin.workflows.failure_groups.result.list.instance": "Instans",
   "admin.workflows.failure_groups.result.list.label": "Arbeidsflytene som ble prøvd på nytt",
+  "admin.workflows.failure_groups.result.list.last_known": "Sist lest som",
   "admin.workflows.failure_groups.result.list.status": "Status",
   "admin.workflows.failure_groups.result.list.unknown": "Ukjent",
   "admin.workflows.failure_groups.result.none": "Ingen arbeidsflyter fra «{{step}}» ble lagt i kø på nytt. De kan allerede være prøvd på nytt.",

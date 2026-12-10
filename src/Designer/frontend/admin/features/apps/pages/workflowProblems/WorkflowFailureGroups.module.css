@@ -45,6 +45,14 @@
   border-radius: var(--ds-border-radius-md);
 }
 
+/* What a workflow was last read as, beside the words that say it is no longer known. */
+.lastKnown {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-size-2);
+  color: var(--ds-color-neutral-text-subtle);
+}
+
 /* A message of the group in the row above it. */
 .variantMessage {
   padding-left: var(--ds-size-8);

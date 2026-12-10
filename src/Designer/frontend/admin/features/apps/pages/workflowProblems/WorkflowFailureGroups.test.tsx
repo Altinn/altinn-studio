@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -719,6 +719,97 @@ describe('WorkflowFailureGroups', () => {
 
     expect(await screen.findByText(outcome(1, 0), { exact: false })).toBeInTheDocument();
     expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads a workflow anew when it is resumed again after the operator left the view and came back', async () => {
+    const user = userEvent.setup();
+    const client = createQueryClientMock();
+    let status: PersistentItemStatus = 'Failed';
+    respondWithGroups([{ ...smallGroup, count: 1 }], () => status);
+    const answer = { resumed: ['w1'], cascadeResumed: [], remaining: 0 };
+    vi.mocked(post)
+      .mockResolvedValueOnce({ ...answer, resumedAt: '2026-11-30T10:00:05Z' })
+      .mockImplementationOnce(async () => {
+        status = 'Completed';
+        return { ...answer, resumedAt: '2026-11-30T10:00:25Z' };
+      });
+    const outcome = (completed: number, failed: number) =>
+      textMock('admin.workflows.failure_groups.result.outcome', { completed, failed, active: 0 });
+
+    const { unmount } = renderFailureGroups(client);
+    await screen.findByRole('cell', { name: 'EndTask: 0' });
+    await openResumeDialog(user);
+    await user.click(confirmButton());
+    await screen.findByText(outcome(0, 1), { exact: false });
+    unmount();
+
+    renderFailureGroups(client);
+    await screen.findByRole('cell', { name: 'EndTask: 0' });
+    await openResumeDialog(user);
+    await user.click(confirmButton());
+
+    expect(await screen.findByText(outcome(1, 0), { exact: false })).toBeInTheDocument();
+  });
+
+  it('says the status is unknown, with what it was last read as, when a later read fails', async () => {
+    const user = userEvent.setup();
+    const client = createQueryClientMock();
+    respondWithGroups([{ ...smallGroup, count: 1 }], () => 'Processing');
+    const read = vi.mocked(get).getMockImplementation()!;
+    let isLost = false;
+    vi.mocked(get).mockImplementation((url, options) =>
+      isLost && url.endsWith('/w1') ? Promise.reject(createHttpErrorMock(502)) : read(url, options),
+    );
+    vi.mocked(post).mockResolvedValue({
+      resumedAt: '2026-11-30T10:00:05Z',
+      resumed: ['w1'],
+      cascadeResumed: [],
+      remaining: 0,
+    });
+    const outcome = (active: number) =>
+      textMock('admin.workflows.failure_groups.result.outcome', {
+        completed: 0,
+        failed: 0,
+        active,
+      });
+    renderFailureGroups(client);
+    await screen.findByRole('cell', { name: 'EndTask: 0' });
+    await openResumeDialog(user);
+    await user.click(confirmButton());
+    await screen.findByText(outcome(1), { exact: false });
+
+    isLost = true;
+    await act(() =>
+      client.invalidateQueries({ predicate: ({ queryKey }) => queryKey.includes('w1') }),
+    );
+
+    expect(
+      await screen.findByText(
+        textMock('admin.workflows.failure_groups.result.unknown', { count: 1 }),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(outcome(0), { exact: false })).toBeInTheDocument();
+    const row = within(
+      within(
+        screen.getByRole('region', {
+          name: textMock('admin.workflows.failure_groups.result.list.label'),
+        }),
+      ).getAllByRole('row')[1],
+    );
+    expect(
+      row.getByText(textMock('admin.workflows.failure_groups.result.list.unknown')),
+    ).toBeInTheDocument();
+    expect(
+      row.getByText(textMock('admin.workflows.failure_groups.result.list.last_known')),
+    ).toBeInTheDocument();
+    expect(row.getByText(textMock('admin.workflows.status.processing'))).toBeInTheDocument();
+
+    isLost = false;
+    await act(() =>
+      client.invalidateQueries({ predicate: ({ queryKey }) => queryKey.includes('w1') }),
+    );
+    expect(await screen.findByText(outcome(1), { exact: false })).toBeInTheDocument();
   });
 
   it('says the status is unknown, and not that the workflow is underway, when it cannot be read', async () => {

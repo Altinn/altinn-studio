@@ -56,6 +56,12 @@ const COLUMN_COUNT = 6;
 /** How many of a group's messages are listed before the operator asks for all of them. */
 const LISTED_VARIANTS = 5;
 
+/**
+ * Counts the runs of the whole page, not of one mounted view. What is read of a run is cached under
+ * its id, and the cache outlives the view when the operator leaves the tab and comes back.
+ */
+let runCount = 0;
+
 export type WorkflowFailureGroupsProps = {
   org: string;
   environment: string;
@@ -82,7 +88,6 @@ export const WorkflowFailureGroups = ({
   const { t } = useTranslation();
   const [watchUntil, setWatchUntil] = useState<number>();
   const [lastRun, setLastRun] = useState<ResumeRun>();
-  const runCount = useRef(0);
   const [fullyListedGroups, setFullyListedGroups] = useState<string[]>([]);
   const { data } = useWorkflowFailureGroupsQuery(org, environment, app, watchUntil);
   const taskNameOf = useTaskNames(org, environment, app);
@@ -108,9 +113,9 @@ export const WorkflowFailureGroups = ({
         onSuccess: (result) => {
           const now = Date.now();
           const lastRelease = result.lastReleaseAt ? new Date(result.lastReleaseAt).getTime() : 0;
-          runCount.current += 1;
+          runCount += 1;
           setLastRun({
-            id: runCount.current,
+            id: runCount,
             stepName,
             partial: limit !== undefined,
             result,
