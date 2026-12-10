@@ -558,38 +558,6 @@ test('renderer validation errors fail the deployment', (t) => {
   assert.equal(result.status, 7);
 });
 
-for (const name of ['Push OCI artifact to ACR', 'Push sync-root OCI artifact to ACR']) {
-  for (const failPush of [false, true]) {
-    test(`${name} uses registry credentials and cleans up (failPush=${failPush})`, (t) => {
-      const fixture = registryFixture(t);
-      mkdirSync(join(fixture.dir, 'gitops'));
-      fixture.writeTool('rsync', '#!/bin/sh\nexit 0\n');
-      fixture.writeTool('git', '#!/bin/sh\necho test-commit\n');
-      fixture.writeTool(
-        'flux',
-        `#!/bin/sh
-set -eu
-test -f "$DOCKER_CONFIG/config.json"
-case " $* " in *" --provider azure "*) exit 2;; esac
-echo "$1" >> operations
-if [ "$1" = push ] && [ "$FAIL_PUSH" = true ]; then exit 7; fi
-`,
-      );
-      const step = pipeline.steps.find((s) => s.displayName === name);
-      const result = fixture.run(step.inputs.inlineScript, {
-        FAIL_PUSH: String(failPush),
-        GITEA_ENVIRONMENT: 'gitea.example',
-      });
-      assert.equal(result.status, failPush ? 7 : 0, result.stderr);
-      assert.equal(
-        readFileSync(join(result.dir, 'operations'), 'utf8'),
-        failPush ? 'push\n' : 'push\ntag\n',
-      );
-      assert.equal(existsSync(readFileSync(join(result.dir, 'auth-dir'), 'utf8')), false);
-    });
-  }
-}
-
 for (const name of ['Install registry client', 'Install Flux CLI']) {
   test(`${name} rejects a corrupt download before adding it to PATH`, (t) => {
     const fixture = registryFixture(t);

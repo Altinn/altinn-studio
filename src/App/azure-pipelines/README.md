@@ -21,10 +21,9 @@ It runs with the agent's permissions and network access, so use a dedicated agen
 a binary for the agent's architecture. The renderer publishing workflow currently builds linux/amd64, so use amd64
 agents for these releases.
 
-Syncroot-only deployments skip app image inspection and rendering. All deploy jobs use the
-[pool configured in the deploy pipeline](deploy-app.yaml#L52-L53). Before either artifact push, the job downloads
-the pinned Flux CLI release directly and verifies its checksum. This avoids GitHub release metadata lookups
-from agents sharing an outbound IP. Each publish task signs in to ACR through the Azure CLI service connection and gives Flux a temporary registry credential file.
+Syncroot-only deployments skip the registry client and renderer steps. The Azure DevOps pipeline configuration selects
+the agent pool. Before either artifact push, the job downloads the pinned Flux CLI release directly and verifies
+its checksum. This avoids GitHub release metadata lookups from agents sharing an outbound IP.
 
 ## Tests
 
