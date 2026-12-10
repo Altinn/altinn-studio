@@ -8,25 +8,23 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// the app starts the way Studio's default Dockerfile starts it. The Dockerfile and the VS Code launch configuration
 /// name the assembly's file, and C# code can look the assembly up by name, so they follow.
 /// </summary>
-internal static class AssemblyNameMigration
+internal static partial class AssemblyNameMigration
 {
     internal const string OldName = "Altinn.App";
     internal const string NewName = "Altinn.Application";
 
-    private static readonly Regex _oldFile = new(
-        @"(?<=[""/\\])Altinn\.App\.dll(?="")",
-        RegexOptions.None,
-        TimeSpan.FromSeconds(1)
-    );
+    [GeneratedRegex(@"(?<=[""/\\])Altinn\.App\.dll(?="")", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex OldFile();
 
     // The two forms in C# that always name the assembly, and never the namespace, which keeps its name: the end of an
     // assembly-qualified type name, such as "Altinn.App.Models.Model,Altinn.App" or ",Altinn.App" added to one, and
     // Assembly.Load("Altinn.App").
-    private static readonly Regex _oldAssemblyInCode = new(
+    [GeneratedRegex(
         @"(?<=,[ \t]*|Assembly\.Load\(\s*"")Altinn\.App(?="")",
         RegexOptions.None,
-        TimeSpan.FromSeconds(1)
-    );
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex OldAssemblyInCode();
 
     // The files outside the project file that name the assembly's file, relative to the app's root.
     private static readonly string[] _files =
@@ -62,7 +60,7 @@ internal static class AssemblyNameMigration
                 UpgradeConsole.Warning($"{file} is not UTF-8. Replace {OldName}.dll in it with {NewName}.dll by hand");
                 continue;
             }
-            var renamed = _oldFile.Replace(text, NewName + ".dll");
+            var renamed = OldFile().Replace(text, NewName + ".dll");
             if (renamed == text)
                 continue;
             await Utf8TextFile.Write(path, renamed, hadBom);
@@ -92,14 +90,14 @@ internal static class AssemblyNameMigration
             }
             catch (DecoderFallbackException)
             {
-                if (_oldAssemblyInCode.IsMatch(Encoding.Latin1.GetString(await File.ReadAllBytesAsync(path))))
+                if (OldAssemblyInCode().IsMatch(Encoding.Latin1.GetString(await File.ReadAllBytesAsync(path))))
                     UpgradeConsole.Warning($"{file} is not UTF-8. Replace the assembly name {OldName} in it by hand");
                 continue;
             }
-            var matches = _oldAssemblyInCode.Matches(text);
+            var matches = OldAssemblyInCode().Matches(text);
             if (matches.Count == 0)
                 continue;
-            await Utf8TextFile.Write(path, _oldAssemblyInCode.Replace(text, NewName), hadBom);
+            await Utf8TextFile.Write(path, OldAssemblyInCode().Replace(text, NewName), hadBom);
             foreach (Match match in matches)
             {
                 var line = text.AsSpan(0, match.Index).Count('\n') + 1;
