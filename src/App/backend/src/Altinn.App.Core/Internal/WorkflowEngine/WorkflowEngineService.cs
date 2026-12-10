@@ -22,6 +22,13 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     // Mutable so tests can shrink the windows; production always runs the defaults.
     internal int WorkflowWaitTimeoutMs = 100_000;
 
+    /// <summary>
+    /// How long the workflow that creates an instance may take, from when it is built. It ends well inside
+    /// <see cref="WorkflowWaitTimeoutMs"/>, so the engine has failed or completed the workflow by the time the request
+    /// stops waiting, and the request answers with the outcome.
+    /// </summary>
+    internal static readonly TimeSpan InstantiationDeadline = TimeSpan.FromSeconds(60);
+
     private readonly ProcessNextRequestFactory _processNextRequestFactory;
     private readonly IWorkflowEngineClient _workflowEngineClient;
     private readonly IInstanceClientWithStorageMetadata _instanceClient;
@@ -423,7 +430,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             isInstantiation: isInstantiation,
             prefill: prefill,
             notification: notification,
-            language: language
+            language: language,
+            deadline: isInstantiation ? _timeProvider.GetUtcNow().Add(InstantiationDeadline) : null
         );
 
     private async Task<(Guid WorkflowId, string? CollectionKey)> EnqueueWorkflowEnvelope(

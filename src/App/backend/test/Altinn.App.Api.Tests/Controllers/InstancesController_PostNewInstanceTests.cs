@@ -707,7 +707,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
     }
 
     [Fact]
-    public async Task PostNewInstance_Simplified_WhenTheWaitTimesOut_AnswersThatTheWorkflowIsStillRunning()
+    public async Task PostNewInstance_Simplified_WhenTheWaitTimesOut_AnswersWithAnError()
     {
         string org = "tdd";
         string app = "permissive-app";
@@ -775,12 +775,12 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         string createResponseContent = await createResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(createResponseContent);
 
-        createResponse.StatusCode.Should().Be(HttpStatusCode.GatewayTimeout);
+        createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
         using JsonDocument document = JsonDocument.Parse(createResponseContent);
         JsonElement root = document.RootElement;
-        root.GetProperty("status").GetInt32().Should().Be(StatusCodes.Status504GatewayTimeout);
-        root.GetProperty("detail").GetString().Should().Contain("it may still complete");
-        root.GetProperty("initializationState").GetString().Should().Be("workflowStillRunning");
+        root.GetProperty("status").GetInt32().Should().Be(StatusCodes.Status500InternalServerError);
+        root.GetProperty("detail").GetString().Should().Contain("runs none of it after its deadline");
+        root.GetProperty("initializationState").GetString().Should().Be("workflowNotFinished");
         root.GetProperty("workflowAccepted").GetBoolean().Should().BeTrue();
         root.GetProperty("recommendedAction").GetString().Should().Be("inspectInstance");
         root.GetProperty("workflowFailure").GetProperty("kind").GetString().Should().Be("timeout");

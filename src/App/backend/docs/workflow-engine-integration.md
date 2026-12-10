@@ -71,7 +71,8 @@ and returns the re-signed state.
 - `CommonTaskInitialization` runs the app's `IInstantiationProcessor.DataCreation`, which has no result to say whether
   a retry would help. In the workflow that creates an instance, an exception from it fails the step permanently. The
   request then gets its answer at once, as it did in v8, instead of after a minute of retries that app code rarely gets
-  past by itself. Everything else the step runs, such as prefill, is retried for [that minute](#waiting-and-failures).
+  past by itself. Everything else the step runs, such as prefill, is retried until the workflow's
+  [deadline](#waiting-and-failures).
   `DataCreation` at any later task start is retried as any other step, also one that follows a service task in the
   same chain, since a deploy of fixed code then lets the instance go on by itself.
 - Commands and app hooks stage changes on the instance data unit of work and never write to Storage. While the
@@ -231,15 +232,16 @@ remains. An enqueue from outside a step would break it. When every head is termi
 wait lists the chain to report the failure. A chain that the list shows active again, after a resume for example,
 keeps the wait going.
 
-- The wait answers 504 after a fixed time. The workflow goes on, so the answer to an instantiation says that it is
-  still running and tells the caller to read the instance instead of creating another. The read shows a failure only
-  after the first task has started. See [known gaps](#known-gaps).
-- The engine retries each step of the workflow that creates an instance for a minute, not for its default of a day. A
-  step that keeps failing then fails the workflow while the request still waits, and the request answers with the
-  failure. A step that declares a shorter retry budget keeps it. The steps of a service task keep their own retries,
-  since the instance exists once its first task has started. An instantiation still gets the 504 when the engine does
-  not reach the workflow in time, when single attempts take most of the wait, or when two steps each retry for most of
-  their minute, since a step's minute starts when the step before it completes.
+- The wait answers 504 after a fixed time, except for an instantiation.
+- The workflow that creates an instance has a
+  [deadline](../../../Runtime/workflow-engine/docs/technical-guide.md#workflow-deadline) a minute after it is built,
+  well inside the wait. At the deadline the engine fails the step the workflow is on, cuts a running attempt short and
+  runs no more of the workflow, so a step that keeps failing fails the workflow while the request still waits, and the
+  request answers with the failure. The deadline covers the whole workflow, also the first item of a service task that
+  the instance starts in. That service task's later items run in workflows of their own, without a deadline.
+- When an instantiation's wait ends without an outcome, when the engine is behind or the event stream fails, the
+  answer is a 500 with `initializationState: workflowNotFinished`, since the engine runs none of the workflow after its
+  deadline. The read shows a failure only after the first task has started. See [known gaps](#known-gaps).
 - When every active workflow in the chain is parked, on a deferring service task or as a receive workflow, the wait
   returns on the first snapshot that shows it. The transition has committed by then, and the task goes on without the
   request: process/next and process/resume answer 202 with the process state, and instantiation answers 201 as usual.

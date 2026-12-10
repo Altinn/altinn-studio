@@ -326,7 +326,6 @@ public class InstancesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(WorkflowInitializationProblemDetails), StatusCodes.Status500InternalServerError)]
-    [ProducesResponseType(typeof(WorkflowInitializationProblemDetails), StatusCodes.Status504GatewayTimeout)]
     [RequestSizeLimit(RequestSizeLimit)]
     public async Task<ActionResult<InstanceResponse>> Post(
         [FromRoute] string org,
@@ -641,7 +640,6 @@ public class InstancesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(WorkflowInitializationProblemDetails), StatusCodes.Status500InternalServerError)]
-    [ProducesResponseType(typeof(WorkflowInitializationProblemDetails), StatusCodes.Status504GatewayTimeout)]
     [RequestSizeLimit(RequestSizeLimit)]
     public async Task<ActionResult<InstanceResponse>> PostSimplified(
         [FromRoute] string org,
@@ -997,7 +995,6 @@ public class InstancesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(WorkflowInitializationProblemDetails), StatusCodes.Status500InternalServerError)]
-    [ProducesResponseType(typeof(WorkflowInitializationProblemDetails), StatusCodes.Status504GatewayTimeout)]
     public async Task<ActionResult> CopyInstance(
         [FromRoute] string org,
         [FromRoute] string app,
@@ -1841,13 +1838,12 @@ public class InstancesController : ControllerBase
                 _logger,
                 exception,
                 message,
-                state: WorkflowInitializationState.WorkflowStillRunning,
+                state: WorkflowInitializationState.WorkflowNotFinished,
                 instance: exception.Instance,
                 recommendedAction: WorkflowRecommendedAction.InspectInstance,
                 workflowFailure: exception.WorkflowFailure,
                 workflowAccepted: true,
-                processStateChanged: exception.ProcessStateChanged,
-                statusCode: StatusCodes.Status504GatewayTimeout
+                processStateChanged: exception.ProcessStateChanged
             );
         }
 
