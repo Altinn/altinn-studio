@@ -39,21 +39,12 @@
   </ItemGroup>
 
   <!--
-    RuntimeContractGenerator reads the contract files with the domain model from src/common, as
-    Altinn.Studio.Common.NetStandard builds it. The compiler loads an analyzer's dependencies only from the analyzer list,
-    so the model's assembly goes out with this project's own to every project that references it as an analyzer.
+    RuntimeContractGenerator reads the contract files with the domain model from src/common, compiled into this
+    assembly, so the analyzer needs no assembly of its own beside it.
   -->
-  <ItemGroup>
-    <ProjectReference Include="../../../../common/dotnet/Altinn.Studio.Common.NetStandard/Altinn.Studio.Common.NetStandard.csproj" PrivateAssets="all" />
-  </ItemGroup>
-
   <PropertyGroup>
-    <GetTargetPathDependsOn>$(GetTargetPathDependsOn);AddDomainModelToAnalyzer</GetTargetPathDependsOn>
+    <AltinnStudioCommonDomain>true</AltinnStudioCommonDomain>
   </PropertyGroup>
 
-  <Target Name="AddDomainModelToAnalyzer" DependsOnTargets="ResolveProjectReferences">
-    <ItemGroup>
-      <TargetPathWithTargetPlatformMoniker Include="@(_ResolvedProjectReferencePaths)" Condition="'%(Filename)' == 'Altinn.Studio.Common.NetStandard'" IncludeRuntimeDependency="false" />
-    </ItemGroup>
-  </Target>
+  <Import Project="../../../../common/dotnet/Altinn.Studio.Common.Sources.props" />
 </Project>
