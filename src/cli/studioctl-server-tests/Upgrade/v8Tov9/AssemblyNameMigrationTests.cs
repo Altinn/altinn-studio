@@ -94,6 +94,7 @@ public sealed class AssemblyNameMigrationTests : IDisposable
             "Dockerfile",
             "FROM mcr.microsoft.com/dotnet/aspnet:8.0-alpine AS final\nCOPY Altinn.App.Core.dll .\nENTRYPOINT [\"dotnet\", \"Altinn.App.dll\"]\n"
         );
+        Write("App/Dockerfile", "CMD dotnet Altinn.App.dll\n");
         Write(".vscode/launch.json", """{ "program": "${workspaceFolder}/App/bin/Debug/net8.0/Altinn.App.dll" }""");
 
         var (_, output) = await Migrate();
@@ -102,6 +103,7 @@ public sealed class AssemblyNameMigrationTests : IDisposable
             "FROM mcr.microsoft.com/dotnet/aspnet:8.0-alpine AS final\nCOPY Altinn.App.Core.dll .\nENTRYPOINT [\"dotnet\", \"Altinn.Application.dll\"]\n",
             Read("Dockerfile")
         );
+        Assert.Equal("CMD dotnet Altinn.Application.dll\n", Read("App/Dockerfile"));
         Assert.Equal(
             """{ "program": "${workspaceFolder}/App/bin/Debug/net8.0/Altinn.Application.dll" }""",
             Read(".vscode/launch.json")
@@ -124,6 +126,7 @@ public sealed class AssemblyNameMigrationTests : IDisposable
             public static class XsdValidatorConfig
             {
                 private static readonly Assembly _xsdAssembly = Assembly.Load("Altinn.App");
+                private static readonly Assembly _verbatim = Assembly.Load(@"Altinn.App");
             }
             """
         );
@@ -148,6 +151,7 @@ public sealed class AssemblyNameMigrationTests : IDisposable
             public static class XsdValidatorConfig
             {
                 private static readonly Assembly _xsdAssembly = Assembly.Load("Altinn.Application");
+                private static readonly Assembly _verbatim = Assembly.Load(@"Altinn.Application");
             }
             """,
             Read("App/Configuration/XsdValidatorConfig.cs")

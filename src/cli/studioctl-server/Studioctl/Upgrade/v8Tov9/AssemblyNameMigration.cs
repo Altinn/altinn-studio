@@ -18,14 +18,15 @@ internal static partial class AssemblyNameMigration
     internal const string OldName = "Altinn.App";
     internal const string NewName = "Altinn.Application";
 
-    [GeneratedRegex(@"(?<=[""/\\])Altinn\.App\.dll(?="")", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    // The assembly's file in an exec-form or shell-form instruction, or in a path.
+    [GeneratedRegex(@"(?<=[""/\\\s])Altinn\.App\.dll(?=[""\s]|$)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex OldFile();
 
     // The two forms in C# that always name the assembly, and never the namespace, which keeps its name: the end of an
     // assembly-qualified type name, such as "Altinn.App.Models.Model,Altinn.App" or ",Altinn.App" added to one, and
-    // Assembly.Load("Altinn.App").
+    // Assembly.Load("Altinn.App"), with a regular or verbatim string.
     [GeneratedRegex(
-        @"(?<=,[ \t]*|Assembly\.Load\(\s*"")Altinn\.App(?="")",
+        @"(?<=,[ \t]*|Assembly\.Load\(\s*@?"")Altinn\.App(?="")",
         RegexOptions.None,
         matchTimeoutMilliseconds: 1000
     )]
