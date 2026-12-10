@@ -1,7 +1,7 @@
 using Altinn.App.Analyzers.Metadata;
 using Altinn.App.Analyzers.Process;
 using Altinn.App.Analyzers.Utils;
-using NanoJsonReader;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.App.Analyzers.Authorization;
 
@@ -64,9 +64,9 @@ internal static class PdfContentAccessUtils
         );
         var globalHideAppName =
             globalSettingsFile is not null
-            && UiFolder.TryParse(globalSettingsFile, token) is { Type: JsonType.Object } globalSettings
+            && UiFolder.TryParse(globalSettingsFile, token) is { Type: NanoJsonType.Object } globalSettings
                 ? globalSettings.GetPropertyIgnoreCase("hideAppNameInPdf")
-                : null;
+                : default;
 
         var texts = TextResources.Load(additionalFiles, appRoot, token);
         var metadataFile = MetadataFile.FindSingle(additionalFiles);
@@ -91,7 +91,9 @@ internal static class PdfContentAccessUtils
                             continue;
                         }
 
-                        var anchor = shown.Component.GetProperty("id") ?? shown.Component;
+                        var anchor = shown.Component.GetProperty("id") is { Type: not NanoJsonType.Undefined } id
+                            ? id
+                            : shown.Component;
                         if (!reportedRestricted.Add((shown.Page.File.Path, anchor.Start, dataTypeId)))
                         {
                             continue;
@@ -147,7 +149,10 @@ internal static class PdfContentAccessUtils
 
             foreach (var folder in content.SettingsFolders)
             {
-                if (folder.SettingsFile is { } settingsFile && folder.HideAppNameInPdf is { } hideAppName)
+                if (
+                    folder.SettingsFile is { } settingsFile
+                    && folder.HideAppNameInPdf is { Type: not NanoJsonType.Undefined } hideAppName
+                )
                 {
                     ReportAuthContext(
                         diagnostics,
@@ -164,8 +169,8 @@ internal static class PdfContentAccessUtils
             // A folder without its own hideAppNameInPdf uses the one in ui/Settings.json.
             if (
                 globalSettingsFile is not null
-                && globalHideAppName is not null
-                && content.SettingsFolders.TrueForAll(folder => folder.HideAppNameInPdf is null)
+                && globalHideAppName.Type != NanoJsonType.Undefined
+                && content.SettingsFolders.TrueForAll(folder => folder.HideAppNameInPdf.Type == NanoJsonType.Undefined)
             )
             {
                 ReportAuthContext(
@@ -188,7 +193,7 @@ internal static class PdfContentAccessUtils
         AdditionalText file,
         string relativePath,
         string subject,
-        JsonValue value
+        NanoJsonValue value
     )
     {
         foreach (var expression in FindExpressions(value, "authContext"))
@@ -198,7 +203,7 @@ internal static class PdfContentAccessUtils
                 continue;
             }
 
-            var key = expression.GetArrayValues().Skip(1).FirstOrDefault() is { Type: JsonType.String } argument
+            var key = expression.EnumerateArray().Skip(1).FirstOrDefault() is { Type: NanoJsonType.String } argument
                 ? argument.GetString()
                 : "";
             diagnostics.Add(
@@ -303,17 +308,17 @@ internal static class PdfContentAccessUtils
         var result = new HashSet<string>(StringComparer.Ordinal);
         var defaultDataType = shown.Page.Folder.DefaultDataType;
 
-        if (shown.Component.GetProperty("dataModelBindings") is { Type: JsonType.Object } bindings)
+        if (shown.Component.GetProperty("dataModelBindings") is { Type: NanoJsonType.Object } bindings)
         {
-            foreach (var binding in bindings.GetObjectValues())
+            foreach (var binding in bindings.EnumerateObject())
             {
-                if (binding.Value.Type == JsonType.String && defaultDataType is not null)
+                if (binding.Value.Type == NanoJsonType.String && defaultDataType is not null)
                 {
                     result.Add(defaultDataType);
                 }
-                else if (binding.Value.Type == JsonType.Object)
+                else if (binding.Value.Type == NanoJsonType.Object)
                 {
-                    if (binding.Value.GetProperty("dataType") is { Type: JsonType.String } dataType)
+                    if (binding.Value.GetProperty("dataType") is { Type: NanoJsonType.String } dataType)
                     {
                         result.Add(dataType.GetString());
                     }
@@ -327,12 +332,12 @@ internal static class PdfContentAccessUtils
 
         var rendered = shown
             .RenderedProperties()
-            .Where(property => shown.Type != "Summary2" || property.Key != "overrides")
+            .Where(property => shown.Type != "Summary2" || property.Name != "overrides")
             .ToList();
         foreach (var property in rendered)
         {
             var reads =
-                shown.Type == "Subform" && _subformEntryProperties.Contains(property.Key)
+                shown.Type == "Subform" && _subformEntryProperties.Contains(property.Name)
                     ? shown.EntryDataType
                     : defaultDataType;
             AddDataModelExpressionDataTypes(property.Value, reads, result);
@@ -359,13 +364,13 @@ internal static class PdfContentAccessUtils
         if (
             shown.EntryDataType is not null
             && (shown.Views & SubformViews.Table) != 0
-            && shown.Component.GetProperty("tableColumns") is { Type: JsonType.Array } columns
+            && shown.Component.GetProperty("tableColumns") is { Type: NanoJsonType.Array } columns
             && columns
-                .GetArrayValues()
+                .EnumerateArray()
                 .Any(column =>
-                    column.Type == JsonType.Object
-                    && column.GetProperty("cellContent") is { Type: JsonType.Object } cell
-                    && cell.GetProperty("query") is { Type: JsonType.String }
+                    column.Type == NanoJsonType.Object
+                    && column.GetProperty("cellContent") is { Type: NanoJsonType.Object } cell
+                    && cell.GetProperty("query") is { Type: NanoJsonType.String }
                 )
         )
         {
@@ -394,15 +399,15 @@ internal static class PdfContentAccessUtils
     /// type reads <paramref name="defaultDataType"/>.
     /// </summary>
     private static void AddDataModelExpressionDataTypes(
-        JsonValue value,
+        NanoJsonValue value,
         string? defaultDataType,
         HashSet<string> result
     )
     {
         foreach (var expression in FindExpressions(value, "dataModel"))
         {
-            var arguments = expression.GetArrayValues().ToList();
-            if (arguments.Count < 3 || arguments[2].Type == JsonType.Null)
+            var arguments = expression.EnumerateArray().ToList();
+            if (arguments.Count < 3 || arguments[2].Type == NanoJsonType.Null)
             {
                 if (defaultDataType is not null)
                 {
@@ -422,15 +427,15 @@ internal static class PdfContentAccessUtils
     /// and <c>from-task</c> those whose <c>taskIds</c> include the task the PDF is created in.
     /// </summary>
     private static IEnumerable<string> AttachmentListDataTypes(
-        JsonValue component,
+        NanoJsonValue component,
         MetadataDataTypes dataTypes,
         string pdfTaskId
     )
     {
-        var selectors = component.GetProperty("dataTypeIds") is { Type: JsonType.Array } dataTypeIds
+        var selectors = component.GetProperty("dataTypeIds") is { Type: NanoJsonType.Array } dataTypeIds
             ? dataTypeIds
-                .GetArrayValues()
-                .Where(value => value.Type == JsonType.String)
+                .EnumerateArray()
+                .Where(value => value.Type == NanoJsonType.String)
                 .Select(value => value.GetString())
                 .ToList()
             : [];
@@ -460,12 +465,12 @@ internal static class PdfContentAccessUtils
     }
 
     /// <summary>The expressions in <paramref name="value"/> that call <paramref name="function"/>.</summary>
-    private static IEnumerable<JsonValue> FindExpressions(JsonValue value, string function)
+    private static IEnumerable<NanoJsonValue> FindExpressions(NanoJsonValue value, string function)
     {
-        if (value.Type == JsonType.Array)
+        if (value.Type == NanoJsonType.Array)
         {
-            var items = value.GetArrayValues().ToList();
-            if (items.Count > 0 && items[0].Type == JsonType.String && items[0].GetString() == function)
+            var items = value.EnumerateArray().ToList();
+            if (items.Count > 0 && items[0].Type == NanoJsonType.String && items[0].GetString() == function)
             {
                 yield return value;
             }
@@ -478,9 +483,9 @@ internal static class PdfContentAccessUtils
                 }
             }
         }
-        else if (value.Type == JsonType.Object)
+        else if (value.Type == NanoJsonType.Object)
         {
-            foreach (var property in value.GetObjectValues())
+            foreach (var property in value.EnumerateObject())
             {
                 foreach (var found in FindExpressions(property.Value, function))
                 {
@@ -494,20 +499,20 @@ internal static class PdfContentAccessUtils
     /// The string an expression argument always evaluates to: a string, or a <c>concat</c> of such. <c>null</c> when
     /// it depends on data or on something else the build cannot know.
     /// </summary>
-    private static string? ConstantString(JsonValue value)
+    private static string? ConstantString(NanoJsonValue value)
     {
-        if (value.Type == JsonType.String)
+        if (value.Type == NanoJsonType.String)
         {
             return value.GetString();
         }
 
-        if (value.Type != JsonType.Array)
+        if (value.Type != NanoJsonType.Array)
         {
             return null;
         }
 
-        var items = value.GetArrayValues().ToList();
-        if (items.Count == 0 || items[0].Type != JsonType.String || items[0].GetString() != "concat")
+        var items = value.EnumerateArray().ToList();
+        if (items.Count == 0 || items[0].Type != NanoJsonType.String || items[0].GetString() != "concat")
         {
             return null;
         }
@@ -566,32 +571,32 @@ internal static class PdfContentAccessUtils
                 if (
                     !path.StartsWith(textsRoot, StringComparison.Ordinal)
                     || !path.EndsWith(".json", StringComparison.Ordinal)
-                    || UiFolder.TryParse(file, token) is not { Type: JsonType.Object } texts
-                    || texts.GetProperty("resources") is not { Type: JsonType.Array } resources
+                    || UiFolder.TryParse(file, token) is not { Type: NanoJsonType.Object } texts
+                    || texts.GetProperty("resources") is not { Type: NanoJsonType.Array } resources
                 )
                 {
                     continue;
                 }
 
                 var language = new Dictionary<string, TextResource>(StringComparer.Ordinal);
-                foreach (var resource in resources.GetArrayValues())
+                foreach (var resource in resources.EnumerateArray())
                 {
                     if (
-                        resource.Type != JsonType.Object
-                        || resource.GetProperty("id") is not { Type: JsonType.String } id
+                        resource.Type != NanoJsonType.Object
+                        || resource.GetProperty("id") is not { Type: NanoJsonType.String } id
                     )
                     {
                         continue;
                     }
 
                     var dataTypes = new HashSet<string?>();
-                    if (resource.GetProperty("variables") is { Type: JsonType.Array } variables)
+                    if (resource.GetProperty("variables") is { Type: NanoJsonType.Array } variables)
                     {
-                        foreach (var variable in variables.GetArrayValues())
+                        foreach (var variable in variables.EnumerateArray())
                         {
                             if (
-                                variable.Type == JsonType.Object
-                                && variable.GetProperty("dataSource") is { Type: JsonType.String } source
+                                variable.Type == NanoJsonType.Object
+                                && variable.GetProperty("dataSource") is { Type: NanoJsonType.String } source
                                 && source.GetString().StartsWith(DataModelSource, StringComparison.Ordinal)
                             )
                             {
@@ -602,7 +607,7 @@ internal static class PdfContentAccessUtils
                     }
 
                     result._hasVariables |= dataTypes.Count > 0;
-                    var value = resource.GetProperty("value") is { Type: JsonType.String } text
+                    var value = resource.GetProperty("value") is { Type: NanoJsonType.String } text
                         ? text.GetString()
                         : null;
                     language[id.GetString()] = new TextResource(value, dataTypes);
@@ -623,7 +628,7 @@ internal static class PdfContentAccessUtils
         /// frontend evaluates those against each entry.
         /// </summary>
         internal IEnumerable<string> DataTypesReadBy(
-            IEnumerable<JsonValue.JsonProperty> properties,
+            IEnumerable<NanoJsonProperty> properties,
             bool subform,
             string? pageDataType,
             string? entryDataType
@@ -639,20 +644,20 @@ internal static class PdfContentAccessUtils
             var entryKeys = new HashSet<string>(StringComparer.Ordinal);
             foreach (var property in properties)
             {
-                if (subform && property.Key == "entryDisplayName")
+                if (subform && property.Name == "entryDisplayName")
                 {
                     CollectTextKeys(property.Value, entryKeys, inText: false);
                 }
-                else if (subform && property.Key == "tableColumns" && property.Value.Type == JsonType.Array)
+                else if (subform && property.Name == "tableColumns" && property.Value.Type == NanoJsonType.Array)
                 {
-                    foreach (var column in property.Value.GetArrayValues())
+                    foreach (var column in property.Value.EnumerateArray())
                     {
                         CollectColumnTextKeys(column, pageKeys, entryKeys);
                     }
                 }
                 else
                 {
-                    CollectTextKeys(property.Value, pageKeys, _textProperties.Contains(property.Key));
+                    CollectTextKeys(property.Value, pageKeys, _textProperties.Contains(property.Name));
                 }
             }
 
@@ -661,30 +666,34 @@ internal static class PdfContentAccessUtils
             return result;
         }
 
-        private static void CollectColumnTextKeys(JsonValue column, HashSet<string> pageKeys, HashSet<string> entryKeys)
+        private static void CollectColumnTextKeys(
+            NanoJsonValue column,
+            HashSet<string> pageKeys,
+            HashSet<string> entryKeys
+        )
         {
-            if (column.Type != JsonType.Object)
+            if (column.Type != NanoJsonType.Object)
             {
                 return;
             }
 
-            foreach (var property in column.GetObjectValues())
+            foreach (var property in column.EnumerateObject())
             {
-                if (property.Key != "cellContent" || property.Value.Type != JsonType.Object)
+                if (property.Name != "cellContent" || property.Value.Type != NanoJsonType.Object)
                 {
-                    CollectTextKeys(property.Value, pageKeys, _textProperties.Contains(property.Key));
+                    CollectTextKeys(property.Value, pageKeys, _textProperties.Contains(property.Name));
                     continue;
                 }
 
-                foreach (var cell in property.Value.GetObjectValues())
+                foreach (var cell in property.Value.EnumerateObject())
                 {
-                    switch (cell.Key)
+                    switch (cell.Name)
                     {
                         case "value":
                             CollectTextKeys(cell.Value, entryKeys, inText: false);
                             break;
                         // A column shows its default text when its cell has no value.
-                        case "default" when cell.Value.Type == JsonType.String:
+                        case "default" when cell.Value.Type == NanoJsonType.String:
                             pageKeys.Add(cell.Value.GetString());
                             break;
                         default:
@@ -719,15 +728,15 @@ internal static class PdfContentAccessUtils
             }
         }
 
-        private static void CollectTextKeys(JsonValue value, HashSet<string> keys, bool inText)
+        private static void CollectTextKeys(NanoJsonValue value, HashSet<string> keys, bool inText)
         {
             switch (value.Type)
             {
-                case JsonType.String when inText:
+                case NanoJsonType.String when inText:
                     keys.Add(value.GetString());
                     break;
-                case JsonType.Array:
-                    var items = value.GetArrayValues().ToList();
+                case NanoJsonType.Array:
+                    var items = value.EnumerateArray().ToList();
                     if (inText && ConstantString(value) is { } computed)
                     {
                         keys.Add(computed);
@@ -735,7 +744,7 @@ internal static class PdfContentAccessUtils
 
                     if (
                         items.Count >= 2
-                        && items[0].Type == JsonType.String
+                        && items[0].Type == NanoJsonType.String
                         && items[0].GetString() == "text"
                         && ConstantString(items[1]) is { } key
                     )
@@ -748,10 +757,10 @@ internal static class PdfContentAccessUtils
                         CollectTextKeys(item, keys, inText);
                     }
                     break;
-                case JsonType.Object:
-                    foreach (var property in value.GetObjectValues())
+                case NanoJsonType.Object:
+                    foreach (var property in value.EnumerateObject())
                     {
-                        CollectTextKeys(property.Value, keys, inText || _textProperties.Contains(property.Key));
+                        CollectTextKeys(property.Value, keys, inText || _textProperties.Contains(property.Name));
                     }
                     break;
             }
@@ -905,7 +914,7 @@ internal static class PdfContentAccessUtils
         {
             var subformFolder =
                 component.Type == "Subform"
-                && component.Json.GetProperty("layoutSet") is { Type: JsonType.String } layoutSet
+                && component.Json.GetProperty("layoutSet") is { Type: NanoJsonType.String } layoutSet
                 && folders.TryGetValue(layoutSet.GetString(), out var found)
                     ? found
                     : null;
@@ -939,7 +948,7 @@ internal static class PdfContentAccessUtils
                     );
                     break;
                 case "Summary":
-                    if (component.Json.GetProperty("componentRef") is { Type: JsonType.String } componentRef)
+                    if (component.Json.GetProperty("componentRef") is { Type: NanoJsonType.String } componentRef)
                     {
                         AddComponentById(
                             page.Folder,
@@ -963,16 +972,16 @@ internal static class PdfContentAccessUtils
             }
         }
 
-        private void AddSummary2Target(UiPage page, JsonValue? target, SummaryOverrides? overrides)
+        private void AddSummary2Target(UiPage page, NanoJsonValue target, SummaryOverrides? overrides)
         {
             // Like the frontend: no target summarizes the whole folder, and a target with an id but no type a
             // component.
             var folder = page.Folder;
             string? type = null;
             string? id = null;
-            if (target?.Type == JsonType.Object)
+            if (target.Type == NanoJsonType.Object)
             {
-                if (target.GetProperty("taskId") is { Type: JsonType.String } taskId)
+                if (target.GetProperty("taskId") is { Type: NanoJsonType.String } taskId)
                 {
                     if (!folders.TryGetValue(taskId.GetString(), out folder))
                     {
@@ -980,8 +989,8 @@ internal static class PdfContentAccessUtils
                     }
                 }
 
-                type = target.GetProperty("type") is { Type: JsonType.String } t ? t.GetString() : null;
-                id = target.GetProperty("id") is { Type: JsonType.String } i ? i.GetString() : null;
+                type = target.GetProperty("type") is { Type: NanoJsonType.String } t ? t.GetString() : null;
+                id = target.GetProperty("id") is { Type: NanoJsonType.String } i ? i.GetString() : null;
             }
 
             type ??= id is null ? "layoutSet" : "component";
@@ -1038,37 +1047,37 @@ internal static class PdfContentAccessUtils
     /// </summary>
     private sealed class SummaryOverrides
     {
-        private readonly Dictionary<string, JsonValue> _components = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, JsonValue> _types = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, JsonValue> _pages = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, NanoJsonValue> _components = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, NanoJsonValue> _types = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, NanoJsonValue> _pages = new(StringComparer.Ordinal);
         private readonly ShownComponent _summary;
 
         private SummaryOverrides(ShownComponent summary) => _summary = summary;
 
-        internal static SummaryOverrides? Read(JsonValue? overrides, ShownComponent summary)
+        internal static SummaryOverrides? Read(NanoJsonValue overrides, ShownComponent summary)
         {
-            if (overrides?.Type != JsonType.Array)
+            if (overrides.Type != NanoJsonType.Array)
             {
                 return null;
             }
 
             var result = new SummaryOverrides(summary);
-            foreach (var entry in overrides.GetArrayValues())
+            foreach (var entry in overrides.EnumerateArray())
             {
-                if (entry.Type != JsonType.Object)
+                if (entry.Type != NanoJsonType.Object)
                 {
                     continue;
                 }
 
-                if (entry.GetProperty("componentId") is { Type: JsonType.String } componentId)
+                if (entry.GetProperty("componentId") is { Type: NanoJsonType.String } componentId)
                 {
                     AddFirst(result._components, componentId.GetString(), entry);
                 }
-                else if (entry.GetProperty("componentType") is { Type: JsonType.String } componentType)
+                else if (entry.GetProperty("componentType") is { Type: NanoJsonType.String } componentType)
                 {
                     AddFirst(result._types, componentType.GetString(), entry);
                 }
-                else if (entry.GetProperty("pageId") is { Type: JsonType.String } pageId)
+                else if (entry.GetProperty("pageId") is { Type: NanoJsonType.String } pageId)
                 {
                     AddFirst(result._pages, pageId.GetString(), entry);
                 }
@@ -1085,14 +1094,14 @@ internal static class PdfContentAccessUtils
         /// </summary>
         internal void Apply(UiComponent component, string? dataType)
         {
-            var own = _components.TryGetValue(component.Id, out var entry) ? entry : null;
-            var type = _types.TryGetValue(component.Type, out var typeEntry) ? typeEntry : null;
+            var own = _components.TryGetValue(component.Id, out var entry) ? entry : default;
+            var type = _types.TryGetValue(component.Type, out var typeEntry) ? typeEntry : default;
             var keys = new HashSet<string>(StringComparer.Ordinal) { "componentId", "componentType" };
             foreach (var source in new[] { own, type })
             {
-                foreach (var property in source?.GetObjectValues() ?? [])
+                foreach (var property in source.EnumerateObject())
                 {
-                    if (keys.Add(property.Key))
+                    if (keys.Add(property.Name))
                     {
                         _summary.AppliedOverrides.Add((property, dataType));
                     }
@@ -1101,21 +1110,22 @@ internal static class PdfContentAccessUtils
         }
 
         internal string? Display(UiComponent component) =>
-            Effective(component, "display") is { Type: JsonType.String } display ? display.GetString() : null;
+            Effective(component, "display") is { Type: NanoJsonType.String } display ? display.GetString() : null;
 
         internal bool HidesPage(string page) =>
             _pages.TryGetValue(page, out var entry) && IsTrue(entry.GetProperty("hidden"));
 
-        private JsonValue? Effective(UiComponent component, string property)
+        private NanoJsonValue Effective(UiComponent component, string property)
         {
-            var own = _components.TryGetValue(component.Id, out var entry) ? entry.GetProperty(property) : null;
-            return own
-                ?? (_types.TryGetValue(component.Type, out var typeEntry) ? typeEntry.GetProperty(property) : null);
+            var own = _components.TryGetValue(component.Id, out var entry) ? entry.GetProperty(property) : default;
+            return own.Type != NanoJsonType.Undefined ? own
+                : _types.TryGetValue(component.Type, out var typeEntry) ? typeEntry.GetProperty(property)
+                : default;
         }
 
-        private static bool IsTrue(JsonValue? value) => value?.Type == JsonType.Boolean && value.GetBool();
+        private static bool IsTrue(NanoJsonValue value) => value.Type == NanoJsonType.Boolean && value.GetBool();
 
-        private static void AddFirst(Dictionary<string, JsonValue> entries, string key, JsonValue entry)
+        private static void AddFirst(Dictionary<string, NanoJsonValue> entries, string key, NanoJsonValue entry)
         {
             if (!entries.ContainsKey(key))
             {
@@ -1131,7 +1141,7 @@ internal static class PdfContentAccessUtils
         UiPage Page,
         string Id,
         string Type,
-        JsonValue Component,
+        NanoJsonValue Component,
         string? EntryDataType
     )
     {
@@ -1139,7 +1149,7 @@ internal static class PdfContentAccessUtils
         /// For a <c>Summary2</c>, the override properties that apply to the components it shows, with the data type
         /// each component renders them in.
         /// </summary>
-        internal List<(JsonValue.JsonProperty Property, string? DataType)> AppliedOverrides { get; } = [];
+        internal List<(NanoJsonProperty Property, string? DataType)> AppliedOverrides { get; } = [];
 
         /// <summary>For a subform, whether the PDF shows its entries, its table, or both.</summary>
         internal SubformViews Views { get; set; }
@@ -1148,12 +1158,12 @@ internal static class PdfContentAccessUtils
         /// The component's properties the PDF renders: a subform's <c>entryDisplayName</c> only with its entries, and
         /// its <c>tableColumns</c> only with its table.
         /// </summary>
-        internal IEnumerable<JsonValue.JsonProperty> RenderedProperties() =>
+        internal IEnumerable<NanoJsonProperty> RenderedProperties() =>
             Component
-                .GetObjectValues()
+                .EnumerateObject()
                 .Where(property =>
                     Type != "Subform"
-                    || property.Key switch
+                    || property.Name switch
                     {
                         "entryDisplayName" => (Views & SubformViews.Entries) != 0,
                         "tableColumns" => (Views & SubformViews.Table) != 0,
@@ -1175,7 +1185,7 @@ internal static class PdfContentAccessUtils
         Table = 2,
     }
 
-    private sealed record UiComponent(string Id, string Type, JsonValue Json);
+    private sealed record UiComponent(string Id, string Type, NanoJsonValue Json);
 
     /// <summary>A layout in a UI folder.</summary>
     private sealed class UiPage
@@ -1201,7 +1211,7 @@ internal static class PdfContentAccessUtils
             "Summary2",
         };
 
-        internal UiPage(UiFolder folder, string name, AdditionalText file, JsonValue data)
+        internal UiPage(UiFolder folder, string name, AdditionalText file, NanoJsonValue data)
         {
             Folder = folder;
             Name = name;
@@ -1209,26 +1219,26 @@ internal static class PdfContentAccessUtils
             RelativePath = $"ui/{folder.Name}/layouts/{name}.json";
 
             var components = new List<UiComponent>();
-            var pageProperties = new List<JsonValue>();
-            foreach (var property in data.GetObjectValues())
+            var pageProperties = new List<NanoJsonValue>();
+            foreach (var property in data.EnumerateObject())
             {
-                if (property.Key != "layout")
+                if (property.Name != "layout")
                 {
                     pageProperties.Add(property.Value);
                     continue;
                 }
 
-                if (property.Value.Type != JsonType.Array)
+                if (property.Value.Type != NanoJsonType.Array)
                 {
                     continue;
                 }
 
-                foreach (var item in property.Value.GetArrayValues())
+                foreach (var item in property.Value.EnumerateArray())
                 {
                     if (
-                        item.Type == JsonType.Object
-                        && item.GetProperty("id") is { Type: JsonType.String } id
-                        && item.GetProperty("type") is { Type: JsonType.String } type
+                        item.Type == NanoJsonType.Object
+                        && item.GetProperty("id") is { Type: NanoJsonType.String } id
+                        && item.GetProperty("type") is { Type: NanoJsonType.String } type
                     )
                     {
                         components.Add(new UiComponent(id.GetString(), type.GetString(), item));
@@ -1238,7 +1248,7 @@ internal static class PdfContentAccessUtils
 
             Components = components;
             PageProperties = pageProperties;
-            Hidden = data.GetProperty("hidden") is { Type: JsonType.Boolean } hidden && hidden.GetBool();
+            Hidden = data.GetProperty("hidden") is { Type: NanoJsonType.Boolean } hidden && hidden.GetBool();
             ComponentsById = new Dictionary<string, UiComponent>(StringComparer.Ordinal);
             foreach (var component in components)
             {
@@ -1265,7 +1275,7 @@ internal static class PdfContentAccessUtils
         internal List<UiComponent> TopLevelComponents { get; }
 
         /// <summary>The page's own settings, such as <c>hidden</c>, which hold expressions too.</summary>
-        internal List<JsonValue> PageProperties { get; }
+        internal List<NanoJsonValue> PageProperties { get; }
 
         /// <summary>
         /// Whether the page is hidden with a plain <c>true</c>. The frontend then hides its components wherever they
@@ -1293,7 +1303,7 @@ internal static class PdfContentAccessUtils
                 var isTopLevel = topLevel.Contains(component.Id);
                 if (
                     Hidden
-                    || hidden?.Type == JsonType.Boolean && hidden.GetBool()
+                    || hidden.Type == NanoJsonType.Boolean && hidden.GetBool()
                     || overrides?.HidesComponent(component) == true
                     || Folder.ExcludedComponents.Contains(component.Id)
                     || mode == RenderMode.Summary && _notInSummary.Contains(component.Type)
@@ -1317,13 +1327,13 @@ internal static class PdfContentAccessUtils
 
             if (component.Type == "Summary2")
             {
-                return component.Json.GetProperty("target") is { Type: JsonType.Object } target
-                    && target.GetProperty("taskId") is { Type: JsonType.String };
+                return component.Json.GetProperty("target") is { Type: NanoJsonType.Object } target
+                    && target.GetProperty("taskId") is { Type: NanoJsonType.String };
             }
 
             var renderAsSummary = component.Json.GetProperty("renderAsSummary");
             return !_notInSummary.Contains(component.Type)
-                && !(renderAsSummary?.Type == JsonType.Boolean && renderAsSummary.GetBool());
+                && !(renderAsSummary.Type == NanoJsonType.Boolean && renderAsSummary.GetBool());
         }
 
         private void Suppress(HashSet<string> suppressed, UiComponent component)
@@ -1356,17 +1366,17 @@ internal static class PdfContentAccessUtils
             return result;
         }
 
-        private static IEnumerable<string> ChildIds(JsonValue value, bool inChildList)
+        private static IEnumerable<string> ChildIds(NanoJsonValue value, bool inChildList)
         {
             switch (value.Type)
             {
-                case JsonType.String when inChildList:
+                case NanoJsonType.String when inChildList:
                     var id = value.GetString();
                     var colon = id.IndexOf(':');
                     yield return colon >= 0 ? id.Substring(colon + 1) : id;
                     break;
-                case JsonType.Array:
-                    foreach (var item in value.GetArrayValues())
+                case NanoJsonType.Array:
+                    foreach (var item in value.EnumerateArray())
                     {
                         foreach (var childId in ChildIds(item, inChildList))
                         {
@@ -1374,10 +1384,10 @@ internal static class PdfContentAccessUtils
                         }
                     }
                     break;
-                case JsonType.Object:
-                    foreach (var property in value.GetObjectValues())
+                case NanoJsonType.Object:
+                    foreach (var property in value.EnumerateObject())
                     {
-                        var isChildList = Array.IndexOf(_childProperties, property.Key) >= 0;
+                        var isChildList = Array.IndexOf(_childProperties, property.Name) >= 0;
                         foreach (var childId in ChildIds(property.Value, isChildList))
                         {
                             yield return childId;
@@ -1394,32 +1404,35 @@ internal static class PdfContentAccessUtils
         private const string LayoutsFolder = "/layouts/";
         private const string JsonSuffix = ".json";
 
-        private UiFolder(string name, AdditionalText? settingsFile, JsonValue? settings)
+        private UiFolder(string name, AdditionalText? settingsFile, NanoJsonValue settings)
         {
             Name = name;
             SettingsFile = settingsFile;
-            var pages = settings?.Type == JsonType.Object ? settings.GetPropertyIgnoreCase("pages") : null;
-            var components = settings?.Type == JsonType.Object ? settings.GetPropertyIgnoreCase("components") : null;
+            var pages = settings.Type == NanoJsonType.Object ? settings.GetPropertyIgnoreCase("pages") : default;
+            var components =
+                settings.Type == NanoJsonType.Object ? settings.GetPropertyIgnoreCase("components") : default;
 
             DefaultDataType = NonBlank(
-                settings?.Type == JsonType.Object ? settings.GetPropertyIgnoreCase("defaultDataType") : null
+                settings.Type == NanoJsonType.Object ? settings.GetPropertyIgnoreCase("defaultDataType") : default
             );
             PdfLayoutName = NonBlank(
-                pages?.Type == JsonType.Object ? pages.GetPropertyIgnoreCase("pdfLayoutName") : null
+                pages.Type == NanoJsonType.Object ? pages.GetPropertyIgnoreCase("pdfLayoutName") : default
             );
             HideAppNameInPdf =
-                pages?.Type == JsonType.Object
-                && pages.GetPropertyIgnoreCase("hideAppNameInPdf") is { Type: not JsonType.Null } hideAppName
+                pages.Type == NanoJsonType.Object
+                && pages.GetPropertyIgnoreCase("hideAppNameInPdf") is { Type: not NanoJsonType.Null } hideAppName
                     ? hideAppName
-                    : null;
+                    : default;
             Order = ReadOrder(pages);
             ExcludedPages = new HashSet<string>(
-                StringList(pages?.Type == JsonType.Object ? pages.GetPropertyIgnoreCase("excludeFromPdf") : null),
+                StringList(pages.Type == NanoJsonType.Object ? pages.GetPropertyIgnoreCase("excludeFromPdf") : default),
                 StringComparer.Ordinal
             );
             ExcludedComponents = new HashSet<string>(
                 StringList(
-                    components?.Type == JsonType.Object ? components.GetPropertyIgnoreCase("excludeFromPdf") : null
+                    components.Type == NanoJsonType.Object
+                        ? components.GetPropertyIgnoreCase("excludeFromPdf")
+                        : default
                 ),
                 StringComparer.Ordinal
             );
@@ -1427,7 +1440,7 @@ internal static class PdfContentAccessUtils
 
         internal string Name { get; }
         internal AdditionalText? SettingsFile { get; }
-        internal JsonValue? HideAppNameInPdf { get; }
+        internal NanoJsonValue HideAppNameInPdf { get; }
         internal string? DefaultDataType { get; }
         internal string? PdfLayoutName { get; }
         internal List<string> Order { get; }
@@ -1477,8 +1490,8 @@ internal static class PdfContentAccessUtils
                     folderName.IndexOf('/') >= 0
                     || pageName.IndexOf('/') >= 0
                     || !folders.TryGetValue(folderName, out var folder)
-                    || TryParse(file, token) is not { Type: JsonType.Object } layout
-                    || layout.GetProperty("data") is not { Type: JsonType.Object } data
+                    || TryParse(file, token) is not { Type: NanoJsonType.Object } layout
+                    || layout.GetProperty("data") is not { Type: NanoJsonType.Object } data
                 )
                 {
                     continue;
@@ -1498,55 +1511,48 @@ internal static class PdfContentAccessUtils
             return folders;
         }
 
-        internal static JsonValue? TryParse(AdditionalText file, CancellationToken token)
+        internal static NanoJsonValue TryParse(AdditionalText file, CancellationToken token)
         {
             var content = file.GetText(token)?.ToString();
             if (content is null)
             {
-                return null;
+                return default;
             }
 
-            // The reader parses lazily and reports a syntax error only where it reads, so walk the whole document.
-            try
-            {
-                var value = JsonValue.Parse(content);
-                _ = value.End;
-                return value;
-            }
-            catch (NanoJsonException)
-            {
-                return null;
-            }
+            // Not disposed: the values a reader gives stay valid only as long as the reader does.
+            return AppFileJson.CreateReader().TryRead(content, out var value, out _) ? value : default;
         }
 
         /// <summary><c>pages.order</c>, or else the orders of <c>pages.groups</c> one after the other.</summary>
-        private static List<string> ReadOrder(JsonValue? pages)
+        private static List<string> ReadOrder(NanoJsonValue pages)
         {
-            if (pages?.Type != JsonType.Object)
+            if (pages.Type != NanoJsonType.Object)
             {
                 return [];
             }
 
-            if (pages.GetPropertyIgnoreCase("order") is { Type: JsonType.Array } order)
+            if (pages.GetPropertyIgnoreCase("order") is { Type: NanoJsonType.Array } order)
             {
                 return StringList(order);
             }
 
-            return pages.GetPropertyIgnoreCase("groups") is { Type: JsonType.Array } groups
+            return pages.GetPropertyIgnoreCase("groups") is { Type: NanoJsonType.Array } groups
                 ? groups
-                    .GetArrayValues()
-                    .Where(group => group.Type == JsonType.Object)
+                    .EnumerateArray()
+                    .Where(group => group.Type == NanoJsonType.Object)
                     .SelectMany(group => StringList(group.GetPropertyIgnoreCase("order")))
                     .ToList()
                 : [];
         }
 
-        private static string? NonBlank(JsonValue? value) =>
-            value?.Type == JsonType.String && !string.IsNullOrWhiteSpace(value.GetString()) ? value.GetString() : null;
+        private static string? NonBlank(NanoJsonValue value) =>
+            value.Type == NanoJsonType.String && !string.IsNullOrWhiteSpace(value.GetString())
+                ? value.GetString()
+                : null;
 
-        internal static List<string> StringList(JsonValue? value) =>
-            value?.Type == JsonType.Array
-                ? value.GetArrayValues().Where(v => v.Type == JsonType.String).Select(v => v.GetString()).ToList()
+        internal static List<string> StringList(NanoJsonValue value) =>
+            value.Type == NanoJsonType.Array
+                ? value.EnumerateArray().Where(v => v.Type == NanoJsonType.String).Select(v => v.GetString()).ToList()
                 : [];
     }
 }

@@ -83,11 +83,11 @@ internal static class MetadataFile
             allowedContributors,
             taskId,
             ReadTaskIds(dataType.GetPropertyIgnoreCase("taskIds")),
-            dataType.GetPropertyIgnoreCase("actionRequiredToRead") is { Type: JsonType.String } action
+            dataType.GetPropertyIgnoreCase("actionRequiredToRead") is { Type: NanoJsonType.String } action
             && !string.IsNullOrWhiteSpace(action.GetString())
                 ? action.GetString()
                 : null,
-            appLogic?.Type == JsonType.Object
+            dataType.GetPropertyIgnoreCase("appLogic").Type == NanoJsonType.Object
         );
     }
 
