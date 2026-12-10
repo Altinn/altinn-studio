@@ -175,6 +175,29 @@ internal sealed partial class ProjectFileRewriter
             element.SetValue(_targetFramework);
     }
 
+    /// <summary>Whether the project names its assembly <paramref name="name"/>.</summary>
+    public bool NamesAssembly(string name) => AssemblyNames(name).Count > 0;
+
+    /// <summary>
+    /// Renames the assembly from <paramref name="from"/> to <paramref name="to"/>. The root namespace stays: without one
+    /// in the project, the SDK takes it from the project file's name, not the assembly's.
+    /// </summary>
+    /// <returns>Whether the project named the assembly <paramref name="from"/>.</returns>
+    public async Task<bool> RenameAssembly(string from, string to)
+    {
+        var renamed = AssemblyNames(from);
+        if (renamed.Count == 0)
+            return false;
+
+        foreach (var name in renamed)
+            name.SetValue(to);
+        await Save();
+        return true;
+    }
+
+    private List<XElement> AssemblyNames(string name) =>
+        _doc.Root?.Elements("PropertyGroup").Elements("AssemblyName").Where(e => e.Value.Trim() == name).ToList() ?? [];
+
     /// <summary>
     /// Turns on the SDK's implicit global usings (<c>ImplicitUsings=enable</c>) and adds a global
     /// <c>Using</c> item for each of <paramref name="namespaces"/>. Anything already in place is kept

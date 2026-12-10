@@ -38,6 +38,9 @@ internal sealed class RepositoryCleanupService : IRepositoryCleanupService
         CancellationToken cancellationToken = default
     )
     {
+        using Activity? activity = ServiceTelemetry.Source.StartActivity(
+            $"{nameof(RepositoryCleanupService)}.DeleteInactiveRepositories"
+        );
         DateTimeOffset now = _timeProvider.GetUtcNow();
         DateTimeOffset cutoff = now - _settings.RetentionPeriod;
         int candidates = 0;

@@ -22,7 +22,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// not known when a file it is read from imports another. A project that the app's project does not reference, such
 /// as its tests, says that the app is a forms app but not which generation it is written for.
 /// </remarks>
-public sealed class AppDescriptionReader : IAppSourceReader
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class AppDescriptionReader : IAppSourceReader
 {
     private const string AppFolder = "App";
     private const string AppProjectPath = "App/App.csproj";

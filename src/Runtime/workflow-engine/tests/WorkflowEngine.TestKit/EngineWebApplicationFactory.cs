@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using WorkflowEngine.Models;
 
@@ -32,30 +31,15 @@ public sealed class EngineWebApplicationFactory<TProgram> : WebApplicationFactor
     {
         builder.UseEnvironment("Development");
 
-        builder.ConfigureAppConfiguration(
-            (_, config) =>
-                config.AddJsonStream(
-                    """
-                    {
-                      "EngineSettings": {
-                        "Concurrency": {
-                          "MaxWorkers": 10
-                        },
-                        "DefaultStepRetryStrategy": {
-                          "BackoffType": "Constant",
-                          "BaseInterval": "00:00:00.100",
-                          "MaxRetries": 3
-                        },
-                        "DatabaseRetryStrategy": {
-                          "BackoffType": "Constant",
-                          "BaseInterval": "00:00:00.100",
-                          "MaxRetries": 1
-                        }
-                      }
-                    }
-                    """.ToJsonStream()
-                )
-        );
+        // Defaults go in through UseSetting so that a test's own UseSetting, applied after them, wins. An app
+        // configuration layer would outrank every UseSetting call.
+        builder.UseSetting("EngineSettings:Concurrency:MaxWorkers", "10");
+        builder.UseSetting("EngineSettings:DefaultStepRetryStrategy:BackoffType", "Constant");
+        builder.UseSetting("EngineSettings:DefaultStepRetryStrategy:BaseInterval", "00:00:00.100");
+        builder.UseSetting("EngineSettings:DefaultStepRetryStrategy:MaxRetries", "3");
+        builder.UseSetting("EngineSettings:DatabaseRetryStrategy:BackoffType", "Constant");
+        builder.UseSetting("EngineSettings:DatabaseRetryStrategy:BaseInterval", "00:00:00.100");
+        builder.UseSetting("EngineSettings:DatabaseRetryStrategy:MaxRetries", "1");
 
         // Override the connection string registered by Program.cs (from appsettings.json)
         // with the test container's connection string.

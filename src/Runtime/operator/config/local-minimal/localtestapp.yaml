@@ -1,15 +1,4 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: HelmRepository
-metadata:
-  name: altinn-deployment-chart
-  namespace: default
-spec:
-  type: oci
-  interval: 5m
-  url: oci://kind-registry:5000
-  insecure: true
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -19,13 +8,11 @@ spec:
   releaseName: ttd-localtestapp
   targetNamespace: default
   interval: 5m
-  chart:
-    spec:
-      chart: deployment
-      sourceRef:
-        kind: HelmRepository
-        name: altinn-deployment-chart
-        namespace: default
+  # The app chart in the cluster's registry, as the ring's OCIRepository gives it in a runtime cluster.
+  chartRef:
+    kind: OCIRepository
+    name: app-chart
+    namespace: default
   values:
     replicaCount: 1
     autoscaling:

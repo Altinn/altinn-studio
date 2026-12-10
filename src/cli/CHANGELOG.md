@@ -9,12 +9,18 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Added
+
+- Localtest keeps the result a workflow step saves with its changes and returns it when the step repeats its save before the instance changes again, as Altinn Storage does. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
+- `studioctl app upgrade v9` renames an app's assembly from `Altinn.App` to `Altinn.Application`, the name the template has, together with the Dockerfile and VS Code launch configuration that start it, and C# code that loads it by name. Namespaces stay `Altinn.App`. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786))
+
 ### Fixed
 
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
 - `studioctl app upgrade v9` moves `Altinn.App.Clients.Fiks` to the same v9 version as `Altinn.App.Api`. Before, Fiks Arkiv apps were left on the v8 package. Run the upgrade again on apps you have already upgraded. ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
 - `studioctl app upgrade v9` upgrades apps on pull request builds of the app libraries, such as `Altinn.App.Api.Experimental`, and moves them to the released packages, saying that a release has a pull request's changes only once it is merged. Before, it stopped with "Version(s) in project file ... are not supported". ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
 - `studioctl app upgrade v9` ports v8 service tasks: it adds a `DefineExecute` that runs `Execute` as one stage, has `Execute` take a `StageContext`, and changes `FailedAbortProcessNext()` to `FailedPermanent(...)`. Before, the app did not build after the upgrade. ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
+- Localtest no longer half applies a save, or blocks its idempotency key, when the request is aborted during the save. A step that retries its save is no longer applied twice or refused. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
 
 ## [0.1.0-preview.36] - 2026-12-08
 
