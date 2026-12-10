@@ -1,6 +1,11 @@
+using System.Data.Common;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Testcontainers.PostgreSql;
@@ -11,6 +16,7 @@ using WireMock.Server;
 using WorkflowEngine.Commands.Webhook;
 using WorkflowEngine.Core;
 using WorkflowEngine.Data.Context;
+using WorkflowEngine.Data.Entities;
 using WorkflowEngine.Data.Services;
 using WorkflowEngine.Models;
 using WorkflowEngine.TestKit;
@@ -18,9 +24,9 @@ using WorkflowEngine.TestKit;
 namespace WorkflowEngine.Integration.Tests;
 
 /// <summary>
-/// Simulates a worker that fires a webhook (external side effect) and then discovers
-/// its lease has been revoked. The write-back must be rejected; the worker must exit
-/// cleanly without overwriting the new owner's state.
+/// Hosts that lose a workflow's lease to another host: one that fires a webhook (external side effect) and then
+/// discovers its lease has been revoked, whose write-back must be rejected without overwriting the new owner's state,
+/// and one that stalls between claiming a workflow and loading it, which must not run it at all.
 /// </summary>
 public sealed class EngineLeaseTokenTests : IAsyncLifetime
 {
@@ -99,6 +105,53 @@ public sealed class EngineLeaseTokenTests : IAsyncLifetime
         await AssertZombieWritebackRejected(workflowId, swappedInToken);
     }
 
+    [Fact]
+    public async Task WorkflowReclaimedBetweenClaimAndLoad_RunsOnlyOnTheHostThatClaimsItNext()
+    {
+        const string path = "/stalled-claim";
+        int stepRuns = 0;
+        var stepEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stepEnteredAgain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishStep = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _wireMock.Reset();
+        _wireMock
+            .Given(Request.Create().WithPath(path).UsingAnyMethod())
+            .RespondWith(
+                Response
+                    .Create()
+                    .WithCallback(async _ =>
+                    {
+                        var entered = Interlocked.Increment(ref stepRuns) == 1 ? stepEntered : stepEnteredAgain;
+                        entered.TrySetResult();
+                        await finishStep.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                        return new ResponseMessage { StatusCode = 200 };
+                    })
+            );
+
+        var gate = new LoadAfterClaimGate();
+        await using var stalledHost = CreateFastReclaimHost(gate);
+        var workflowId = await EnqueueWorkflow(stalledHost, CreateWebhookStep(path));
+        await gate.Reached.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        // The stalled host sends no heartbeat for a workflow it has not loaded, so the sweep reclaims it.
+        await WaitUntil(async () =>
+            await ReadRow(workflowId) is { Status: PersistentItemStatus.Enqueued, ReclaimCount: 1 }
+        );
+        await using var otherHost = CreateFastReclaimHost();
+        otherHost.StartServer();
+        await stepEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        // The stalled host loads the row while the other host is inside the step. With its one worker it is done with
+        // the workflow once it either fetches again or enters the step itself; only then may the other host finish.
+        gate.Release.SetResult();
+        await Task.WhenAny(gate.FetchedAgain.Task, stepEnteredAgain.Task)
+            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        finishStep.SetResult();
+        await WaitUntil(async () => await ReadRow(workflowId) is { Status: PersistentItemStatus.Completed });
+
+        Assert.Equal(1, Volatile.Read(ref stepRuns));
+    }
+
     // -- Helpers --
 
     private async Task AssertZombieWritebackRejected(Guid workflowId, Guid expectedToken)
@@ -121,6 +174,50 @@ public sealed class EngineLeaseTokenTests : IAsyncLifetime
             _postgres.GetConnectionString(),
             builder => builder.UseSetting("EngineSettings:Concurrency:MaxWorkers", "1")
         );
+
+    private EngineWebApplicationFactory<Program> CreateFastReclaimHost(LoadAfterClaimGate? gate = null) =>
+        new(
+            _postgres.GetConnectionString(),
+            builder =>
+            {
+                // Development terminates every database connection at startup, the stalled host's load among them.
+                builder.UseEnvironment("Docker");
+                // A layer after the factory's, which sets MaxWorkers and outranks UseSetting. One worker means a stalled
+                // host fetches again only if it dropped the workflow.
+                builder.ConfigureAppConfiguration(
+                    (_, config) =>
+                        config.AddInMemoryCollection(
+                            new Dictionary<string, string?>
+                            {
+                                ["EngineSettings:Concurrency:MaxWorkers"] = "1",
+                                ["EngineSettings:HeartbeatInterval"] = "00:00:01",
+                                ["EngineSettings:StaleWorkflowThreshold"] = "00:00:02",
+                                ["EngineSettings:MaintenanceInterval"] = "00:00:00.2500000",
+                            }
+                        )
+                );
+                if (gate is not null)
+                    builder.ConfigureTestServices(services =>
+                        services.ConfigureDbContext<EngineDbContext>(options => options.AddInterceptors(gate))
+                    );
+            }
+        );
+
+    private async Task<WorkflowEntity> ReadRow(Guid workflowId)
+    {
+        await using var context = CreateDbContext();
+        return await context
+            .Workflows.AsNoTracking()
+            .SingleAsync(w => w.Id == workflowId, TestContext.Current.CancellationToken);
+    }
+
+    private static async Task WaitUntil(Func<Task<bool>> condition)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        while (!await condition())
+            await Task.Delay(50, timeout.Token);
+    }
 
     private static async Task<Guid> EnqueueWorkflow(
         EngineWebApplicationFactory<Program> factory,
@@ -158,5 +255,48 @@ public sealed class EngineLeaseTokenTests : IAsyncLifetime
     {
         var options = new DbContextOptionsBuilder<EngineDbContext>().UseNpgsql(_postgres.GetConnectionString()).Options;
         return new EngineDbContext(options);
+    }
+
+    /// <summary>
+    /// Holds the processor once, right before it loads the workflows it has just claimed: the statement after the
+    /// claiming UPDATE in <c>FetchAndLockWorkflows</c>. Signals the processor's next claim after that.
+    /// </summary>
+    private sealed class LoadAfterClaimGate : DbCommandInterceptor
+    {
+        private int _armed = 1;
+
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource FetchedAgain { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (IsLoadAfterClaim(command) && Interlocked.Exchange(ref _armed, 0) == 1)
+            {
+                Reached.TrySetResult();
+                await Release.Task.WaitAsync(cancellationToken);
+            }
+            else if (Release.Task.IsCompleted && command.CommandText.Contains("SKIP LOCKED", StringComparison.Ordinal))
+            {
+                FetchedAgain.TrySetResult();
+            }
+
+            return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        // The load selects whole workflow rows by a list of ids; the claim is the statement with SKIP LOCKED.
+        private bool IsLoadAfterClaim(DbCommand command) =>
+            Volatile.Read(ref _armed) == 1
+            && command.CommandText.Contains("engine.workflows", StringComparison.Ordinal)
+            && command.CommandText.Contains("lease_token", StringComparison.Ordinal)
+            && !command.CommandText.Contains("SKIP LOCKED", StringComparison.Ordinal)
+            && command.Parameters.Cast<DbParameter>().Any(p => p.Value is IEnumerable<Guid> ids && ids.Any());
     }
 }
