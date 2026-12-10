@@ -539,9 +539,12 @@ const common = {
           .optional({ default: false })
           .setTitle('Secure options (when using optionsId)', 'Sikre alternativer med optionsId')
           .setDescription(
-            'Whether to call the secure API endpoint when fetching options from the ' +
-              'server (allows for user/instance-specific options)',
-            'Angir om det sikre API-endepunktet skal brukes når alternativer hentes fra serveren.',
+            'Fetch the code list from the endpoint that requires read access to the instance. Use it with a code ' +
+              'list that implements IInstanceAppOptionsProvider. Without it, the component uses the open endpoint, ' +
+              'which anyone can call without logging in.',
+            'Henter kodelisten fra endepunktet som krever lesetilgang til instansen. Bruk det med en kodeliste som ' +
+              'implementerer IInstanceAppOptionsProvider. Uten dette bruker komponenten det åpne endepunktet, som ' +
+              'hvem som helst kan kalle uten å logge inn.',
           ),
       ),
       new CG.prop(
