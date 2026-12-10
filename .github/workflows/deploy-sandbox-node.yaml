@@ -8,11 +8,12 @@ on:
       - src/ci/sandbox-node/.dockerignore
       - src/ci/sandbox-node/Dockerfile
       - src/ci/sandbox-node/Dockerfile.init
-      - src/ci/sandbox-node/cmd/sandbox-node/*.go
+      - src/ci/sandbox-node/cmd/sandbox-node/*
       - src/ci/sandbox-node/go.mod
       - src/ci/sandbox-node/go.sum
-      - src/ci/sandbox-node/internal/plugin/*.go
+      - src/ci/sandbox-node/internal/plugin/*
       - "!**/*_test.go"
+      - "!**/*.md"
       # End of generated paths.
       - 'src/ci/sandbox-node/init-storage.sh'
       - 'src/ci/sandbox-node/infra/**'

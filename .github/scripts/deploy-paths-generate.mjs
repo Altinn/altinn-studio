@@ -90,8 +90,8 @@ const WORKFLOWS = {
 };
 
 // Files in the package and project directories that the builds do not read.
-const GO_EXCLUDED = { pattern: '**/*_test.go', suffix: '_test.go' };
-const DOTNET_EXCLUDED = { pattern: '**/*.md', suffix: '.md' };
+const GO_TESTS = { pattern: '**/*_test.go', suffix: '_test.go' };
+const MARKDOWN = { pattern: '**/*.md', suffix: '.md' };
 
 /**
  * @param {{check?: boolean}} options
@@ -131,6 +131,7 @@ export function generateDeployPaths(options = {}) {
  */
 export function renderPaths(sources) {
   const files = new Set();
+  const packageDirs = new Set();
   const trees = new Set();
   for (const dockerfile of sources.dockerfiles) {
     requireFile(dockerfile);
@@ -147,24 +148,24 @@ export function renderPaths(sources) {
     }
   }
   for (const [module, packages] of Object.entries(sources.go ?? {})) {
-    addGoPaths(module, packages, files);
+    addGoPaths(module, packages, files, packageDirs);
   }
   for (const project of sources.dotnet ?? []) {
     addDotnetPaths(project, files, trees);
   }
 
-  const excluded = [
-    ...(sources.go ? [GO_EXCLUDED] : []),
-    ...(sources.dotnet ? [DOTNET_EXCLUDED] : []),
-  ];
+  const excluded = [...(sources.go ? [GO_TESTS] : []), MARKDOWN];
   for (const directory of wholeDirectories(files, trees, excluded)) {
     trees.add(directory);
   }
 
-  const covered = (file) => [...trees].some((tree) => file.startsWith(`${tree}/`));
+  const inTree = (file) => [...trees].some((tree) => file.startsWith(`${tree}/`));
+  // A package directory's pattern matches the files directly in it, not those in its subdirectories.
+  const covered = (file) => inTree(file) || packageDirs.has(path.posix.dirname(file));
   const positives = [
-    ...[...trees].filter((tree) => !covered(tree)).map((tree) => `${tree}/**`),
-    ...[...files].filter((file) => !covered(file)),
+    ...[...trees].filter((tree) => !inTree(tree)).map((tree) => `${escapeGlob(tree)}/**`),
+    ...[...packageDirs].filter((dir) => !inTree(dir)).map((dir) => `${escapeGlob(dir)}/*`),
+    ...[...files].filter((file) => !covered(file)).map(escapeGlob),
   ];
   // A path matches when the last pattern that matches it is positive, so the files a build reads that the exclusions
   // would drop are named again after them.
@@ -174,44 +175,61 @@ export function renderPaths(sources) {
   return [
     ...sortPaths(positives),
     ...excluded.map(({ pattern }) => `!${pattern}`),
-    ...sortPaths(reincluded),
+    ...sortPaths(reincluded.map(escapeGlob)),
   ];
 }
 
+// Escapes the characters that GitHub's path filters read as patterns, so that a file name matches only itself.
+function escapeGlob(file) {
+  return file.replace(/[*?+[\]!]/g, '\\$&');
+}
+
 /**
- * Adds the in-repository packages the given packages build from, with the files they embed and the go.mod of their
- * modules. Packages outside the repository are versioned by the main module's go.sum.
+ * Adds the directories of the in-repository packages the given packages build from, with the files they embed and the
+ * go.mod of their modules. Packages outside the repository are versioned by the main module's go.sum. A package's
+ * directory counts as a whole, since besides .go files the build reads files such as a default.pgo profile.
  */
-function addGoPaths(module, packages, files) {
+function addGoPaths(module, packages, files, packageDirs) {
   for (const file of ['go.mod', ...packages]) {
     requireFile(path.posix.join(module, file));
   }
+  // The images build with cgo off for Linux, on amd64 and arm64, whose files can import different packages. Each image
+  // builds its module alone, so a go.work must not change what the module builds from. The in-repository packages are
+  // all local, and a package outside the repository never imports one, so listing needs no downloads.
+  const goList = (arch, args) =>
+    run('go', ['list', '-e', ...args, ...packages], {
+      cwd: path.join(REPO_ROOT, module),
+      env: {
+        ...process.env,
+        CGO_ENABLED: '0',
+        GOOS: 'linux',
+        GOARCH: arch,
+        GOWORK: 'off',
+        GOPROXY: 'off',
+        GOFLAGS: '-mod=readonly',
+      },
+    });
+  // A package that go list cannot load lists no dependencies, which would leave its paths out without an error.
+  for (const line of goList('amd64', [
+    '-f',
+    '{{.ImportPath}}\t{{.Dir}}\t{{if .Error}}{{.Error}}{{end}}',
+  ]).split('\n')) {
+    const [importPath, dir, error] = line.split('\t');
+    if (importPath && (!dir || !isInRepo(dir) || error)) {
+      throw new Error(
+        `go list cannot load ${importPath} in ${module}: ${error || 'not in the repository'}`,
+      );
+    }
+  }
   const format =
     '{{if not .Standard}}{{.Dir}}\t{{with .Module}}{{.GoMod}}{{end}}\t{{join .EmbedFiles "\t"}}{{end}}';
-  // The images build with cgo off for Linux, on amd64 and arm64, whose files can import different packages. The
-  // in-repository packages are all local, and a package outside the repository never imports one, so listing needs
-  // no downloads.
-  const output = ['amd64', 'arm64']
-    .map((arch) =>
-      run('go', ['list', '-e', '-deps', '-f', format, ...packages], {
-        cwd: path.join(REPO_ROOT, module),
-        env: {
-          ...process.env,
-          CGO_ENABLED: '0',
-          GOOS: 'linux',
-          GOARCH: arch,
-          GOPROXY: 'off',
-          GOFLAGS: '-mod=readonly',
-        },
-      }),
-    )
-    .join('\n');
+  const output = ['amd64', 'arm64'].map((arch) => goList(arch, ['-deps', '-f', format])).join('\n');
   for (const line of output.split('\n')) {
     const [dir, goMod, ...embeds] = line.split('\t');
     if (!dir || !isInRepo(dir)) {
       continue;
     }
-    files.add(`${relative(dir)}/*.go`);
+    packageDirs.add(relative(dir));
     if (goMod) {
       files.add(relative(goMod));
     }
@@ -263,6 +281,8 @@ function listRepositoryFiles() {
 }
 
 const ITEM_TYPES = ['ProjectReference', 'Compile', 'EmbeddedResource', 'Content', 'None'];
+// The images publish Release, and Designer's migrations image builds Debug.
+const CONFIGURATIONS = ['Release', 'Debug'];
 
 /**
  * Adds the directories of the project and the projects it references, the items they include from outside those
@@ -277,46 +297,49 @@ function addDotnetPaths(project, files, trees, seen = new Set()) {
   const projectDir = path.posix.dirname(project);
   trees.add(projectDir);
 
-  const evaluation = JSON.parse(
-    msbuild(
-      project,
-      ITEM_TYPES.map((type) => `-getItem:${type}`),
-    ),
+  const items = CONFIGURATIONS.flatMap((configuration) =>
+    Object.entries(
+      JSON.parse(
+        msbuild(
+          project,
+          configuration,
+          ITEM_TYPES.map((type) => `-getItem:${type}`),
+        ),
+      ).Items ?? {},
+    ).flatMap(([type, typeItems]) => typeItems.map((item) => [type, item])),
   );
-  for (const [type, items] of Object.entries(evaluation.Items ?? {})) {
-    for (const item of items) {
-      const file = relative(item.FullPath);
-      if (type === 'ProjectReference') {
-        addDotnetPaths(file, files, trees, seen);
-      } else if (
-        isInRepo(item.FullPath) &&
-        (type !== 'None' || isCopied(item)) &&
-        (!file.startsWith(`${projectDir}/`) || file.endsWith(DOTNET_EXCLUDED.suffix))
-      ) {
-        files.add(file);
-      }
+  for (const [type, item] of items) {
+    const file = relative(item.FullPath);
+    if (type === 'ProjectReference') {
+      addDotnetPaths(file, files, trees, seen);
+    } else if (
+      isInRepo(item.FullPath) &&
+      (type !== 'None' || isCopied(item)) &&
+      (!file.startsWith(`${projectDir}/`) || file.endsWith(MARKDOWN.suffix))
+    ) {
+      files.add(file);
     }
   }
 
   // The preprocessed project names each imported file on a line of its own.
-  const preprocessed = path.join(
-    fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-paths-')),
-    'project.xml',
-  );
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-paths-'));
   try {
-    msbuild(project, [`-preprocess:${preprocessed}`]);
-    for (const line of fs.readFileSync(preprocessed, 'utf8').split('\n')) {
-      const candidate = line.trim();
-      if (
-        path.isAbsolute(candidate) &&
-        isInRepo(candidate) &&
-        /\.(props|targets|csproj)$/.test(candidate)
-      ) {
-        files.add(relative(candidate));
+    for (const configuration of CONFIGURATIONS) {
+      const preprocessed = path.join(directory, `${configuration}.xml`);
+      msbuild(project, configuration, [`-preprocess:${preprocessed}`]);
+      for (const line of fs.readFileSync(preprocessed, 'utf8').split('\n')) {
+        const candidate = line.trim();
+        if (
+          path.isAbsolute(candidate) &&
+          isInRepo(candidate) &&
+          /\.(props|targets|csproj)$/.test(candidate)
+        ) {
+          files.add(relative(candidate));
+        }
       }
     }
   } finally {
-    fs.rmSync(path.dirname(preprocessed), { recursive: true, force: true });
+    fs.rmSync(directory, { recursive: true, force: true });
   }
 }
 
@@ -335,8 +358,9 @@ export function replaceBlock(content, paths, workflow) {
     );
   }
   const indent = lines[start].slice(0, lines[start].indexOf('#'));
+  // YAML reads some characters in plain values, such as a leading ! or *, so other paths are quoted.
   const entries = paths.map(
-    (entry) => `${indent}- ${entry.startsWith('!') ? `"${entry}"` : entry}`,
+    (entry) => `${indent}- ${/^[\w./-][\w./*-]*$/.test(entry) ? entry : JSON.stringify(entry)}`,
   );
   return [...lines.slice(0, start + 1), ...entries, ...lines.slice(end)].join('\n');
 }
@@ -353,8 +377,8 @@ function sortPaths(paths) {
 }
 
 // Evaluates the project without building or restoring it.
-function msbuild(project, args) {
-  return run('dotnet', ['msbuild', project, ...args], {
+function msbuild(project, configuration, args) {
+  return run('dotnet', ['msbuild', project, `-p:Configuration=${configuration}`, ...args], {
     cwd: REPO_ROOT,
     // The first run of the SDK would print its welcome to the output.
     env: { ...process.env, DOTNET_NOLOGO: '1' },
