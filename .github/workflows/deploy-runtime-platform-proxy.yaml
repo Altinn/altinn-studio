@@ -32,8 +32,6 @@ on:
       - src/Runtime/platform-proxy/infra/**
       - infra/runtime/syncroot/base/platform-proxy.yaml
       - .github/workflows/deploy-runtime-platform-proxy.yaml
-      - "!**/AGENTS.md"
-      - "!**/README.md"
   workflow_dispatch:
     inputs:
       environments:

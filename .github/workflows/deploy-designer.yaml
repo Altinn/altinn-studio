@@ -11,6 +11,7 @@ on:
       - src/Designer/backend/Migrations.Dockerfile
       - src/Designer/backend/Migrations.Dockerfile.dockerignore
       - src/Designer/backend/PolicyAdmin/**
+      - src/Designer/backend/global.json
       - src/Designer/backend/src/**
       - src/cli/Directory.Build.props
       - src/cli/Directory.Packages.props

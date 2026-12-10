@@ -55,7 +55,7 @@ const WORKFLOWS = {
   },
   'deploy-runtime-operator.yaml': {
     dockerfiles: ['src/Runtime/operator/Dockerfile'],
-    go: { 'src/Runtime/operator': ['./cmd'] },
+    go: { 'src/Runtime/operator': ['./cmd/main.go'] },
   },
   'deploy-runtime-pdf3.yaml': {
     dockerfiles: ['src/Runtime/pdf3/Dockerfile.proxy', 'src/Runtime/pdf3/Dockerfile.worker'],
@@ -152,6 +152,13 @@ export function renderPaths(sources) {
   }
   for (const project of sources.dotnet ?? []) {
     addDotnetPaths(project, files, trees);
+    // The nearest global.json chooses the SDK that builds the project.
+    for (let dir = path.posix.dirname(project); dir !== '.'; dir = path.posix.dirname(dir)) {
+      if (fs.existsSync(path.join(REPO_ROOT, dir, 'global.json'))) {
+        files.add(`${dir}/global.json`);
+        break;
+      }
+    }
   }
 
   const excluded = [...(sources.go ? [GO_TESTS] : []), MARKDOWN];
@@ -181,7 +188,7 @@ export function renderPaths(sources) {
 
 // Escapes the characters that GitHub's path filters read as patterns, so that a file name matches only itself.
 function escapeGlob(file) {
-  return file.replace(/[*?+[\]!]/g, '\\$&');
+  return file.replace(/[\\*?+[\]!]/g, '\\$&');
 }
 
 /**
@@ -193,52 +200,91 @@ function addGoPaths(module, packages, files, packageDirs) {
   for (const file of ['go.mod', ...packages]) {
     requireFile(path.posix.join(module, file));
   }
-  // The images build with cgo off for Linux, on amd64 and arm64, whose files can import different packages. Each image
-  // builds its module alone, so a go.work must not change what the module builds from. The in-repository packages are
-  // all local, and a package outside the repository never imports one, so listing needs no downloads.
-  const goList = (arch, args) =>
-    run('go', ['list', '-e', ...args, ...packages], {
-      cwd: path.join(REPO_ROOT, module),
-      env: {
-        ...process.env,
-        CGO_ENABLED: '0',
-        GOOS: 'linux',
-        GOARCH: arch,
-        GOWORK: 'off',
-        GOPROXY: 'off',
-        GOFLAGS: '-mod=readonly',
-      },
-    });
-  // A package that go list cannot load lists no dependencies, which would leave its paths out without an error.
-  for (const line of goList('amd64', [
-    '-f',
-    '{{.ImportPath}}\t{{.Dir}}\t{{if .Error}}{{.Error}}{{end}}',
-  ]).split('\n')) {
-    const [importPath, dir, error] = line.split('\t');
-    if (importPath && (!dir || !isInRepo(dir) || error)) {
-      throw new Error(
-        `go list cannot load ${importPath} in ${module}: ${error || 'not in the repository'}`,
-      );
+  checkReplacements(module);
+  // An image builds its module from the module's directory alone, so it reads a go.work and a vendor directory there,
+  // but none above it.
+  const workspace = path.join(REPO_ROOT, module, 'go.work');
+  for (const file of ['go.work', 'go.work.sum', 'vendor/modules.txt']) {
+    if (fs.existsSync(path.join(REPO_ROOT, module, file))) {
+      files.add(`${module}/${file}`);
     }
   }
-  const format =
-    '{{if not .Standard}}{{.Dir}}\t{{with .Module}}{{.GoMod}}{{end}}\t{{join .EmbedFiles "\t"}}{{end}}';
-  const output = ['amd64', 'arm64'].map((arch) => goList(arch, ['-deps', '-f', format])).join('\n');
-  for (const line of output.split('\n')) {
-    const [dir, goMod, ...embeds] = line.split('\t');
-    if (!dir || !isInRepo(dir)) {
-      continue;
-    }
-    packageDirs.add(relative(dir));
-    if (goMod) {
-      files.add(relative(goMod));
-    }
-    for (const embed of embeds.filter(Boolean)) {
-      files.add(relative(path.join(dir, embed)));
+  // The images build with cgo off for Linux, on amd64 and arm64, whose files can import different packages. The
+  // in-repository packages are all local, and checkReplacements makes sure a package outside the repository never
+  // imports one, so listing needs no downloads.
+  for (const arch of ['amd64', 'arm64']) {
+    const output = run(
+      'go',
+      [
+        'list',
+        '-e',
+        '-deps',
+        '-json=ImportPath,Dir,Module,EmbedFiles,Standard,DepOnly,Error',
+        ...packages,
+      ],
+      {
+        cwd: path.join(REPO_ROOT, module),
+        env: {
+          ...process.env,
+          CGO_ENABLED: '0',
+          GOOS: 'linux',
+          GOARCH: arch,
+          GOWORK: fs.existsSync(workspace) ? workspace : 'off',
+          GOPROXY: 'off',
+          GOFLAGS: '',
+        },
+      },
+    );
+    const listed = JSON.parse(`[${output.replace(/}\n{/g, '},{')}]`);
+    // A package that does not load has no directory or module, so its import path tells whether it is in the
+    // repository.
+    const repositoryModules = listed
+      .filter((pkg) => pkg.Module?.Dir && isInRepo(pkg.Module.Dir))
+      .map((pkg) => pkg.Module.Path);
+    for (const pkg of listed) {
+      const inRepo =
+        [pkg.Dir, pkg.Module?.Dir].some((dir) => dir && isInRepo(dir)) ||
+        repositoryModules.some(
+          (modulePath) =>
+            pkg.ImportPath === modulePath || pkg.ImportPath.startsWith(`${modulePath}/`),
+        );
+      // A package that go list cannot load lists no dependencies, which would leave its paths out without an error.
+      // Packages outside the repository fail to load since listing downloads nothing, and are versioned by go.sum.
+      if ((inRepo || !pkg.DepOnly) && (pkg.Error || !pkg.Dir || !isInRepo(pkg.Dir))) {
+        throw new Error(
+          `go list cannot load ${pkg.ImportPath} for ${arch} in ${module}: ${pkg.Error?.Err ?? 'not in the repository'}`,
+        );
+      }
+      if (pkg.Standard || !inRepo) {
+        continue;
+      }
+      packageDirs.add(relative(pkg.Dir));
+      if (pkg.Module?.GoMod) {
+        files.add(relative(pkg.Module.GoMod));
+      }
+      for (const embed of pkg.EmbedFiles ?? []) {
+        files.add(relative(path.join(pkg.Dir, embed)));
+      }
     }
   }
   if (fs.existsSync(path.join(REPO_ROOT, module, 'go.sum'))) {
     files.add(`${module}/go.sum`);
+  }
+}
+
+// Listing without downloads relies on no module outside the repository importing one in it. Modules in the repository
+// are named under altinn.studio/, which is not published, so only a replacement of another module could break that.
+function checkReplacements(module) {
+  const { Replace = [] } = JSON.parse(
+    run('go', ['mod', 'edit', '-json'], { cwd: path.join(REPO_ROOT, module) }),
+  );
+  for (const { Old, New } of Replace) {
+    const target = path.resolve(REPO_ROOT, module, New.Path);
+    if (!New.Version && isInRepo(target) && !Old.Path.startsWith('altinn.studio/')) {
+      throw new Error(
+        `${module}/go.mod replaces ${Old.Path} with a directory in the repository, which modules outside it can import.`,
+      );
+    }
   }
 }
 
@@ -270,12 +316,11 @@ function wholeDirectories(files, trees, excluded) {
 
 let repositoryFilesCache;
 
-// The tracked files and the new ones Git does not ignore, which a commit would include.
+// The tracked files, which CI checks out, so that a local file Git does not track cannot change the paths. Add new files
+// to Git before generating the paths.
 function listRepositoryFiles() {
-  repositoryFilesCache ??= run('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {
-    cwd: REPO_ROOT,
-  })
-    .split('\n')
+  repositoryFilesCache ??= run('git', ['ls-files', '-z', '--cached'], { cwd: REPO_ROOT })
+    .split('\0')
     .filter(Boolean);
   return repositoryFilesCache;
 }
@@ -360,7 +405,7 @@ export function replaceBlock(content, paths, workflow) {
   const indent = lines[start].slice(0, lines[start].indexOf('#'));
   // YAML reads some characters in plain values, such as a leading ! or *, so other paths are quoted.
   const entries = paths.map(
-    (entry) => `${indent}- ${/^[\w./-][\w./*-]*$/.test(entry) ? entry : JSON.stringify(entry)}`,
+    (entry) => `${indent}- ${/^[\w./][\w./*-]*$/.test(entry) ? entry : JSON.stringify(entry)}`,
   );
   return [...lines.slice(0, start + 1), ...entries, ...lines.slice(end)].join('\n');
 }

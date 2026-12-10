@@ -9,6 +9,7 @@ on:
       - src/platform/storage/.dockerignore
       - src/platform/storage/Directory.Build.props
       - src/platform/storage/Dockerfile
+      - src/platform/storage/global.json
       - src/platform/storage/src/DbTools/**
       - src/platform/storage/src/Storage/**
       - "!**/*.md"

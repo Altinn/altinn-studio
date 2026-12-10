@@ -10,6 +10,7 @@ on:
       - src/Runtime/common/dotnet/Altinn.Studio.Runtime.Common/HostBridge/**
       - src/Runtime/localtest/Dockerfile
       - src/Runtime/localtest/Dockerfile.dockerignore
+      - src/Runtime/localtest/global.json
       - src/Runtime/localtest/src/**
       - "!**/*.md"
       - src/Runtime/localtest/src/wwwroot/localtestresources/lib/jquery-validation/LICENSE.md

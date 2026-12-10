@@ -42,7 +42,6 @@ on:
       - src/Runtime/pdf3/docker-entrypoint.sh
       - src/Runtime/pdf3/infra/**
       - .github/workflows/deploy-runtime-pdf3.yaml
-      - "!**/AGENTS.md"
       # DIS Edge's routing, published by deploy-runtime-pdf3-edge.yaml.
       - "!src/Runtime/pdf3/infra/edge/**"
   workflow_dispatch:

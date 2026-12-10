@@ -9,6 +9,7 @@ on:
       # Such as a Directory.Build.props or go.work, which builds below would pick up.
       - "*"
       - ".github/workflows/deploy-*.yaml"
+      - ".github/workflows/deploy-*.yml"
       - ".github/scripts/deploy-paths-generate.mjs"
       - ".github/workflows/deploy-paths-validate.yaml"
   # Two pull requests can each pass and still leave stale paths once both are merged. This points at the merge.

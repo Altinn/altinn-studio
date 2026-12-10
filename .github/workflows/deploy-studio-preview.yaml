@@ -13,6 +13,7 @@ on:
       - src/core/preview/Directory.Packages.props
       - src/core/preview/Dockerfile
       - src/core/preview/Dockerfile.dockerignore
+      - src/core/preview/global.json
       - src/core/preview/src/**
       - "!**/*.md"
       # End of generated paths.

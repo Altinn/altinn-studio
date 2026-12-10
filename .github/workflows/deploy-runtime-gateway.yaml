@@ -10,6 +10,7 @@ on:
       - src/Runtime/gateway/Directory.Packages.props
       - src/Runtime/gateway/Dockerfile
       - src/Runtime/gateway/Dockerfile.dockerignore
+      - src/Runtime/gateway/global.json
       - src/Runtime/gateway/src/**
       - src/common/dotnet/Altinn.Studio.Common.Telemetry/**
       - src/common/dotnet/Altinn.Studio.Common/**
