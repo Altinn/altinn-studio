@@ -126,6 +126,7 @@ func (c *AppCommand) Usage() string {
 		"Subcommands:",
 		"  build     Build an app container image",
 		"  clone     Clone an app repository from Altinn Studio",
+		"  datamodel  Generate the C# class and XSD of data models",
 		"  env       Print app environment for local development",
 		"  logs      Stream app logs",
 		"  maskinporten  Store the Maskinporten client the app uses for local runs",
@@ -154,6 +155,8 @@ func (c *AppCommand) Run(ctx context.Context, args []string) error {
 		return c.runBuild(ctx, subArgs)
 	case "clone":
 		return c.runClone(ctx, subArgs)
+	case appDatamodelSubcommand:
+		return c.runDatamodel(ctx, subArgs)
 	case "env":
 		return c.runEnv(ctx, subArgs)
 	case appLogsSubcommand:

@@ -17,6 +17,10 @@ type studioctlServerClient interface {
 	Status(ctx context.Context) (*studioctlserver.Status, error)
 	UnregisterApp(ctx context.Context, appID string) error
 	UpgradeApp(ctx context.Context, upgrade studioctlserver.AppUpgrade) (studioctlserver.AppUpgradeResult, error)
+	GenerateDataModels(
+		ctx context.Context,
+		request studioctlserver.DataModelGenerate,
+	) (studioctlserver.DataModelGenerateResult, error)
 }
 
 type studioctlServerAccess struct {

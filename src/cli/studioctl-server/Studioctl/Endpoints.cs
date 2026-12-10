@@ -1,7 +1,10 @@
+using System.Text.Json.Serialization;
+using Altinn.Studio.DataModeling.Generation;
 using Altinn.Studio.EnvTopology;
 using Altinn.Studio.StudioctlServer.Discovery;
 using Altinn.Studio.StudioctlServer.HostBridge;
 using Altinn.Studio.StudioctlServer.Platform;
+using Altinn.Studio.StudioctlServer.Studioctl.DataModels;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
 
@@ -15,6 +18,7 @@ internal static class Endpoints
         studioctl.MapDelete("/apps", UnregisterApp);
         studioctl.MapPost("/shutdown", Shutdown);
         studioctl.MapPost("/apps/upgrades", RunUpgrade);
+        studioctl.MapPost("/apps/datamodels/generate", GenerateDataModels);
         return studioctl;
     }
 
@@ -126,6 +130,58 @@ internal static class Endpoints
         );
     }
 
+    private static async Task<IResult> GenerateDataModels(
+        AppDataModelService dataModels,
+        AppDataModelGenerateRequest? request,
+        CancellationToken cancellationToken
+    )
+    {
+        if (request is null)
+            return Results.BadRequest(new CommandResponse("request body is required"));
+
+        var result = await dataModels.GenerateAsync(request, cancellationToken);
+        return result.Kind switch
+        {
+            AppDataModelGenerateResultKind.Completed => Results.Ok(
+                new DataModelGenerateResponse(result.DryRun, [.. result.Models.Select(ToDataModelResponse)])
+            ),
+            AppDataModelGenerateResultKind.Invalid => Results.BadRequest(new CommandResponse(result.Message)),
+            _ => Results.Json(
+                new CommandResponse(result.Message),
+                statusCode: StatusCodes.Status500InternalServerError
+            ),
+        };
+    }
+
+    private static DataModelResponse ToDataModelResponse(DataModelResult model) =>
+        new(
+            model.Name,
+            [.. model.Files.Select(file => new DataModelFileResponse(file.Path, ToFileStatusWire(file.Status)))],
+            model.DataType is { } dataType ? ToDataTypeResponse(dataType) : null,
+            model.OtherDataTypes.Count > 0 ? [.. model.OtherDataTypes.Select(ToDataTypeResponse)] : null,
+            model.Error is { } error ? new DataModelErrorResponse(error.Code, error.Message, error.Details) : null
+        );
+
+    private static DataModelDataTypeResponse ToDataTypeResponse(DataModelDataType dataType) =>
+        new(dataType.Id, dataType.ClassRef, ToDataTypeStatusWire(dataType.Status));
+
+    private static string ToFileStatusWire(DataModelFileStatus status) =>
+        status switch
+        {
+            DataModelFileStatus.Created => "created",
+            DataModelFileStatus.Updated => "updated",
+            DataModelFileStatus.Deleted => "deleted",
+            _ => "unchanged",
+        };
+
+    private static string ToDataTypeStatusWire(AppDataTypeChange change) =>
+        change switch
+        {
+            AppDataTypeChange.Added => "added",
+            AppDataTypeChange.Updated => "updated",
+            _ => "unchanged",
+        };
+
     private static UpgradeStepResponse ToResponse(UpgradeStep step) =>
         new(
             step.Name,
@@ -199,4 +255,27 @@ internal static class Endpoints
 
     /// <summary>Status carries the wire spelling produced by <see cref="ToWire"/>.</summary>
     private sealed record UpgradeMessageResponse(string Text, string Status);
+
+    private sealed record DataModelGenerateResponse(bool DryRun, IReadOnlyList<DataModelResponse> Models);
+
+    private sealed record DataModelResponse(
+        string Name,
+        IReadOnlyList<DataModelFileResponse> Files,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DataModelDataTypeResponse? DataType,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            IReadOnlyList<DataModelDataTypeResponse>? OtherDataTypes,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DataModelErrorResponse? Error
+    );
+
+    /// <summary>Status carries the wire spelling produced by <see cref="ToFileStatusWire"/>.</summary>
+    private sealed record DataModelFileResponse(string Path, string Status);
+
+    /// <summary>Status carries the wire spelling produced by <see cref="ToDataTypeStatusWire"/>.</summary>
+    private sealed record DataModelDataTypeResponse(string Id, string ClassRef, string Status);
+
+    private sealed record DataModelErrorResponse(
+        string Code,
+        string Message,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Details
+    );
 }

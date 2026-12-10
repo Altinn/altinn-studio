@@ -68,7 +68,10 @@ Altinn Studio platform developers may use `dev` or `staging`.
 - Keep task IDs, data-type IDs, model bindings, page references, and text keys consistent across definitions and uses.
 - Use the `$schema` declared by JSON files when present. Preserve the app's existing version and conventions instead
   of copying structures from a different template version.
-- Treat generated models and schemas as one unit. Find the repository's generation path before editing output.
+- Change a data model in `App/models/<name>.schema.json` only. Then run `studioctl app datamodel generate <name>`,
+  which writes its C# class, its XSD and its data type in `applicationmetadata.json` as Altinn Studio does. It also
+  rewrites the schema file in Studio's layout, so read the file again before you edit it further. Do not edit the
+  generated `.cs` and `.xsd` files by hand.
 - Put backend behavior behind the Altinn.App extension points already used by the app and register implementations in
   `Program.cs`; follow the app's existing organization.
 

@@ -21,6 +21,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../Designer/backend/src/DataModeling/DataModeling.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Acornima" />
     <PackageReference Include="AngleSharp" />
     <PackageReference Include="LibGit2Sharp" />

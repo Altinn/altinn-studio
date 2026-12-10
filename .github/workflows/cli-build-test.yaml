@@ -13,6 +13,15 @@ on:
       - "src/tools/releaser/**"
       # studioctl's tests check the names its v9 upgrade writes against the App library's public API.
       - "src/App/backend/test/Altinn.App.Core.Tests/PublicApiTests.PublicApi_ShouldNotChange_Unintentionally.verified.txt"
+      # studioctl-server generates app data models with Designer's DataModeling library, built with Designer's
+      # build configuration, and its tests read Designer's data model fixtures.
+      - "src/Designer/backend/src/DataModeling/**"
+      - "src/Designer/backend/Directory.Build.props"
+      - "src/Designer/backend/Directory.Packages.props"
+      - "src/Designer/backend/.editorconfig"
+      - "src/Designer/testdata/Model/AppDataModel/**"
+      - "src/Designer/testdata/Model/JsonSchema/General/**"
+      - "src/Designer/testdata/Model/JsonSchema/Seres/**"
       - .github/workflows/cli-build-test.yaml
       - "!**/AGENTS.md"
       - "!**/README.md"

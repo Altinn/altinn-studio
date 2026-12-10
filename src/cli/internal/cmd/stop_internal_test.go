@@ -362,10 +362,13 @@ func TestAppStopJSONStopsManagedContainerApps(t *testing.T) {
 }
 
 type fakeStudioctlServerClient struct {
-	status       *studioctlserver.Status
-	statusErr    error
-	statusErrs   []error
-	unregistered []string
+	status           *studioctlserver.Status
+	dataModelRequest *studioctlserver.DataModelGenerate
+	statusErr        error
+	dataModelErr     error
+	statusErrs       []error
+	unregistered     []string
+	dataModelResult  studioctlserver.DataModelGenerateResult
 }
 
 func (f *fakeStudioctlServerClient) Status(context.Context) (*studioctlserver.Status, error) {
@@ -387,6 +390,14 @@ func (f *fakeStudioctlServerClient) UpgradeApp(
 	studioctlserver.AppUpgrade,
 ) (studioctlserver.AppUpgradeResult, error) {
 	return studioctlserver.AppUpgradeResult{}, nil
+}
+
+func (f *fakeStudioctlServerClient) GenerateDataModels(
+	_ context.Context,
+	request studioctlserver.DataModelGenerate,
+) (studioctlserver.DataModelGenerateResult, error) {
+	f.dataModelRequest = &request
+	return f.dataModelResult, f.dataModelErr
 }
 
 func testConfig(t *testing.T) *config.Config {

@@ -16,6 +16,9 @@ on:
       - 'src/cli/**'
       - '!src/cli/**/*.md'
       - 'src/Runtime/common/dotnet/**'
+      # Designer's data model generator ships in studioctl-server.
+      - 'src/Designer/backend/src/DataModeling/**'
+      - '!src/Designer/backend/src/DataModeling/**/*.md'
       # Only the devenv packages compiled into studioctl; the rest of devenv never ships in it.
       - 'src/Runtime/devenv/pkg/container/**'
       - 'src/Runtime/devenv/pkg/processutil/**'
