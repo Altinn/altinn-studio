@@ -273,7 +273,11 @@ public sealed class AssemblyNameMigrationTests : IDisposable
             latin1,
             await File.ReadAllBytesAsync(Path.Combine(_app, file), TestContext.Current.CancellationToken)
         );
-        Assert.Contains($"{file} is not UTF-8", output, StringComparison.Ordinal);
+        Assert.Contains(
+            $"{file.Replace('/', Path.DirectorySeparatorChar)} is not UTF-8",
+            output,
+            StringComparison.Ordinal
+        );
         Assert.Equal("Altinn.Application", Property("AssemblyName"));
     }
 
