@@ -30,11 +30,13 @@ internal static class AppSettingsKeyRemoval
     /// <param name="path">The key's path from the root object, such as <c>["Logging", "ApplicationInsights"]</c></param>
     /// <param name="removed">Reports a removal, given the file name and the value the key had</param>
     /// <param name="notRemoved">Reports a key that could not be removed automatically, given the file name</param>
+    /// <param name="when">Removes only a key whose value it accepts, or any key when it is null</param>
     public static async Task<MigrationResult> Migrate(
         string appFolder,
         IReadOnlyList<string> path,
         Action<List<UpgradeMessage>, string, JsonNode?> removed,
-        Action<List<UpgradeMessage>, string> notRemoved
+        Action<List<UpgradeMessage>, string> notRemoved,
+        Func<JsonNode?, bool>? when = null
     )
     {
         var messages = new List<UpgradeMessage>();
@@ -55,6 +57,7 @@ internal static class AppSettingsKeyRemoval
             switch (Without(text, path))
             {
                 case Lookup.Absent:
+                case Lookup.Found(_, var value) when when is not null && !when(value):
                     continue;
                 case Lookup.Ambiguous:
                     notRemoved(messages, name);

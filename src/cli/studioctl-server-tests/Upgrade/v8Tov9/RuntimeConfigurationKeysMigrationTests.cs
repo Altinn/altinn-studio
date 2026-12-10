@@ -1,4 +1,6 @@
+using System.Text.Json.Nodes;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -10,6 +12,19 @@ public sealed class RuntimeConfigurationKeysMigrationTests : IDisposable
 
     private Task<MigrationResult> Migrate() =>
         RuntimeConfigurationKeysMigration.Migrate(Path.Combine(_app.Root, "App"));
+
+    private Task<MigrationResult> Migrate(IReadOnlyList<string> keys) =>
+        RuntimeConfigurationKeysMigration.Migrate(Path.Combine(_app.Root, "App"), keys);
+
+    private static readonly string[] KestrelUrl = ["Kestrel:EndPoints:Http:Url"];
+
+    private static string Resource(System.Reflection.Assembly assembly, string name)
+    {
+        using Stream stream =
+            assembly.GetManifestResourceStream(name) ?? throw new InvalidOperationException($"No resource {name}.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
 
     [Fact]
     public async Task Removes_the_keys_the_contract_names_and_keeps_the_rest_of_the_file()
@@ -54,8 +69,6 @@ public sealed class RuntimeConfigurationKeysMigrationTests : IDisposable
               },
               "PlatformSettings": {
                 "SubscriptionKey": "retrieved from environment at runtime"
-              },
-              "EFormidlingClientSettings": {
               }
             }
             """,
@@ -69,6 +82,108 @@ public sealed class RuntimeConfigurationKeysMigrationTests : IDisposable
             ],
             result.Warnings
         );
+    }
+
+    [Fact]
+    public async Task Removes_the_address_Kestrel_listens_on_and_the_sections_it_leaves_empty()
+    {
+        _app.Write(
+            "appsettings.json",
+            """
+            {
+              "Kestrel": {
+                "EndPoints": {
+                  "Http": {
+                    "Url": "http://*:5005"
+                  }
+                }
+              },
+              "AppSettings": {
+                "RegisterEventsWithEventsComponent": false
+              }
+            }
+            """
+        );
+
+        var result = await Migrate(KestrelUrl);
+
+        Assert.Empty(result.Warnings);
+        Assert.Equal(
+            """
+            {
+              "AppSettings": {
+                "RegisterEventsWithEventsComponent": false
+              }
+            }
+            """,
+            _app.Read("appsettings.json")
+        );
+    }
+
+    [Fact]
+    public async Task Names_a_file_where_Kestrel_listened_elsewhere_and_keeps_its_other_endpoints()
+    {
+        _app.Write(
+            "appsettings.json",
+            """
+            {
+              "Kestrel": {
+                "EndPoints": {
+                  "Http": {
+                    "Url": "http://*:0"
+                  },
+                  "Admin": {
+                    "Url": "http://*:5006"
+                  }
+                }
+              }
+            }
+            """
+        );
+
+        var result = await Migrate(KestrelUrl);
+
+        Assert.Equal(
+            [
+                "appsettings.json had values of its own for Kestrel:EndPoints:Http:Url. The runtime's values replace "
+                    + "them, so check that the app does not depend on them.",
+            ],
+            result.Warnings
+        );
+        Assert.Equal(
+            """
+            {
+              "Kestrel": {
+                "EndPoints": {
+                  "Admin": {
+                    "Url": "http://*:5006"
+                  }
+                }
+              }
+            }
+            """,
+            _app.Read("appsettings.json")
+        );
+    }
+
+    [Fact]
+    public void Takes_the_key_of_each_startup_value_that_names_one()
+    {
+        var assembly = typeof(RuntimeConfigurationKeysMigration).Assembly;
+        JsonObject setup = JsonNode.Parse(Resource(assembly, "runtime-versions/9.json"))?.AsObject() ?? [];
+        setup["startupValues"]
+            ?.AsArray()
+            .Add(JsonNode.Parse("""{ "name": "Section__Key", "deployed": { "value": "x" } }"""));
+        AppContract contract = AppContract.Parse(
+            Resource(assembly, "app-contract.json"),
+            new Dictionary<string, string> { ["9.json"] = setup.ToJsonString() }
+        );
+
+        IReadOnlyList<string> keys = RuntimeConfigurationKeysMigration.KeysOf(contract);
+
+        Assert.Contains("Section:Key", keys);
+        Assert.Contains("GeneralSettings:HostName", keys);
+        Assert.DoesNotContain(keys, key => key.StartsWith("OTEL", StringComparison.Ordinal));
     }
 
     [Fact]

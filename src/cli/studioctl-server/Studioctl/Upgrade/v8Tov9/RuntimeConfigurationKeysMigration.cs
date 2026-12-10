@@ -5,10 +5,11 @@ using Altinn.Studio.Common.Domain.App;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
-/// Removes the keys of runtime configuration from the app's appsettings files. On runtime version 9 the runtime, or
-/// studioctl for a local run, supplies every one, and runtime configuration overrides every other source, so a value in
-/// a file is never read. The keys come from the app contract. A file that had a value other than the one v8 gave the
-/// app is named, since the app may have relied on it.
+/// Removes the keys of runtime configuration from the app's appsettings files, and the keys that startup values set,
+/// such as <c>Kestrel:EndPoints:Http:Url</c>. On runtime version 9 the runtime, or studioctl for a local run, supplies
+/// every one, and runtime configuration and environment variables override the files, so a value in a file is never
+/// read. The keys come from the app contract. A file that had a value other than the one v8 gave the app is named,
+/// since the app may have relied on it. A section that the removal leaves empty goes too.
 /// </summary>
 internal static class RuntimeConfigurationKeysMigration
 {
@@ -20,6 +21,7 @@ internal static class RuntimeConfigurationKeysMigration
         StringComparer.OrdinalIgnoreCase
     )
     {
+        ["Kestrel:EndPoints:Http:Url"] = "http://*:5005",
         ["GeneralSettings:HostName"] = "local.altinn.cloud",
         ["GeneralSettings:ExternalAppBaseUrl"] = "http://{hostName}/{org}/{app}/",
         ["GeneralSettings:AltinnPartyCookieName"] = "AltinnPartyId",
@@ -73,6 +75,22 @@ internal static class RuntimeConfigurationKeysMigration
             );
         }
 
+        // The sections the keys were in, deepest first, where the removal left them empty.
+        IEnumerable<string[]> sections = keys.Select(key => key.Split(':'))
+            .SelectMany(path => Enumerable.Range(1, path.Length - 1).Select(length => path[..length]))
+            .DistinctBy(path => string.Join(':', path), StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(path => path.Length);
+        foreach (string[] section in sections)
+        {
+            await AppSettingsKeyRemoval.Migrate(
+                appFolder,
+                section,
+                removed: (_, _, _) => { },
+                notRemoved: (_, _) => { },
+                when: value => value is JsonObject { Count: 0 }
+            );
+        }
+
         var messages = new List<UpgradeMessage>();
         foreach ((string file, List<string> fileKeys) in removed)
         {
@@ -98,12 +116,24 @@ internal static class RuntimeConfigurationKeysMigration
         return new MigrationResult(messages);
     }
 
-    /// <summary>Every key of runtime version 9's runtime configuration, for any app and for a forms app.</summary>
+    /// <summary>
+    /// Every key of runtime version 9's runtime configuration, for any app and for a forms app, and the key of each
+    /// startup value that is one, such as <c>Kestrel:EndPoints:Http:Url</c> for <c>Kestrel__EndPoints__Http__Url</c>.
+    /// </summary>
     internal static IReadOnlyList<string> KeysOf(AppContract contract)
     {
         RuntimeVersionSetup setup = contract.RuntimeVersions.Single(version => version.Version.Number == 9);
-        return [.. setup.RuntimeConfiguration.Concat(setup.FormsApp.RuntimeConfiguration).Select(key => key.Name)];
+        return
+        [
+            .. setup.RuntimeConfiguration.Concat(setup.FormsApp.RuntimeConfiguration).Select(key => key.Name),
+            .. setup
+                .StartupValues.Where(value => value.Name.Contains(StartupValueSeparator, StringComparison.Ordinal))
+                .Select(value => value.Name.Replace(StartupValueSeparator, ":", StringComparison.Ordinal)),
+        ];
     }
+
+    // An environment variable names a configuration key with __ where the key has :.
+    private const string StartupValueSeparator = "__";
 
     private static bool IsOwn(string key, JsonNode? value) =>
         !(
