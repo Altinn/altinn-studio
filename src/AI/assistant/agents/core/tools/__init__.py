@@ -10,7 +10,7 @@ from .datamodel_sync_tool import DatamodelSyncTool
 from .discard_file_changes_tool import DiscardFileChangesTool
 from .edit_file_tool import EditFileTool
 from .layout_props_tool import LayoutPropsTool
-from .preview_render_check_tool import PreviewRenderCheckTool
+from .policy_subjects_tool import PolicySubjectsTool
 from .read_file_tool import ReadFileTool
 from .scan_repo_tool import ScanRepoTool
 from .skill_tool import SkillTool
@@ -24,7 +24,7 @@ __all__ = [
     "DiscardFileChangesTool",
     "EditFileTool",
     "LayoutPropsTool",
-    "PreviewRenderCheckTool",
+    "PolicySubjectsTool",
     "ReadFileTool",
     "ScanRepoTool",
     "SkillTool",

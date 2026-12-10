@@ -9,8 +9,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompMultipleSelectExternal
   extends ComponentBase, FormComponentProps, ISelectionComponentFull, LabeledComponentProps {
@@ -68,4 +69,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: MultipleSelectSummaryOverridesWithRef;
 };
 
-// Source hash: 2f3e034def8260b8684768fa95f790729072c88cd50bfd3a2767b1e75525b29b
+// Source hash: 27c57f1e47fa1ea7cd982ae889e6347b2e0f331061d9f4e58dddac8e7a84dac6

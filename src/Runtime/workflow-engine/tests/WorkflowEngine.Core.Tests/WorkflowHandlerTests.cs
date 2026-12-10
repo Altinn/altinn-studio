@@ -1328,6 +1328,47 @@ public class WorkflowHandlerTests
         Assert.Equal(_t0 + maxDuration, workflow.ThrottledUntil);
     }
 
+    [Theory]
+    [InlineData(false, PersistentItemStatus.Failed)]
+    [InlineData(true, PersistentItemStatus.Requeued)]
+    public async Task Handle_RetryableFailure_AfterResume_MeasuresRetryAllowanceFromResume(
+        bool resumed,
+        PersistentItemStatus expectedStepStatus
+    )
+    {
+        // Resume clears the failed step's retries but leaves the completed previous step's UpdatedAt,
+        // so without the resume as anchor a step whose budget ran out in the original run would fail
+        // again on its first error after the resume.
+        var executor = MockExecutor(ExecutionResult.RetryableError("storage blip"));
+        var settings = _defaultSettings with
+        {
+            DefaultStepRetryStrategy = RetryStrategy.Constant(
+                TimeSpan.FromSeconds(1),
+                maxDuration: TimeSpan.FromMinutes(1)
+            ),
+        };
+        var handler = CreateHandler(executor.Object, settings, timeProvider: new FakeTimeProvider(_t0));
+
+        var previous = CreateStep("previous", processingOrder: 0);
+        previous.Status = PersistentItemStatus.Completed;
+        previous.UpdatedAt = _t0.AddDays(-1);
+        var step = CreateStep("current", processingOrder: 1);
+        var workflow = new Workflow
+        {
+            OperationId = "test-op",
+            IdempotencyKey = "test-key",
+            Namespace = "test-ns",
+            Context = JsonSerializer.SerializeToElement(new { }),
+            Status = PersistentItemStatus.Processing,
+            Steps = [previous, step],
+            ResumedAt = resumed ? _t0 : null,
+        };
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expectedStepStatus, step.Status);
+    }
+
     [Fact]
     public void ParkIfNamespaceThrottled_DeadlineAtOrPassed_DoesNotStamp()
     {

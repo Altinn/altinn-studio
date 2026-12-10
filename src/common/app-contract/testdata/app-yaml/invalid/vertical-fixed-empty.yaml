@@ -1,0 +1,7 @@
+# expect: /spec/scaling/vertical/fixed NoneSet fields=requests,limits
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    vertical:
+      fixed: {}

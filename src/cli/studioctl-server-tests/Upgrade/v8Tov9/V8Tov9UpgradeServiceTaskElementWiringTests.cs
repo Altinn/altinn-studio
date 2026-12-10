@@ -78,8 +78,8 @@ public sealed class V8Tov9UpgradeServiceTaskElementWiringTests : IDisposable
             StringComparison.Ordinal
         );
         Assert.Contains(
-            "The feedback task 'Task_Wait' follows the service task 'Task_Arkiv'",
-            MessagesOf("Feedback tasks behind service tasks"),
+            "Remove the feedback task 'Task_Wait' after the Fiks Arkiv service task 'Task_Arkiv'",
+            MessagesOf("Feedback tasks"),
             StringComparison.Ordinal
         );
         Assert.Contains("<bpmn:serviceTask id=\"Task_Arkiv\"", _app.Read("config/process/process.bpmn"));

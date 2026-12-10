@@ -41,10 +41,10 @@ public class CommonTaskInitializationTests
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
             InstanceDataMutator = instanceDataMutator,
             CancellationToken = CancellationToken.None,
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = CommonTaskInitialization.Key,
-                Actor = new Actor { UserId = 1337 },
                 Payload = serializedPayload,
                 State = "{}",
                 WorkflowId = Guid.Empty,

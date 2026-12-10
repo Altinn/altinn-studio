@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Reflection;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
@@ -13,8 +14,7 @@ using Microsoft.Extensions.Logging;
 namespace Altinn.App.Core.Internal.Process;
 
 /// <summary>
-/// Validates BPMN task types, the BPMN element each task uses, task configuration, exclusive gateway flows, and
-/// that at most one process hook of each kind runs for each task, at startup.
+/// Validates the process definition and the task, gateway and process hook registrations at startup.
 /// </summary>
 /// <remarks>
 /// Creates a dependency injection scope so task and gateway implementations can use scoped services.
@@ -59,6 +59,12 @@ internal sealed class ProcessTaskConfigurationValidationService(
 
         var findings = new List<string>();
         bool listRegisteredTypes = false;
+
+        // Leave the reported app service tasks out of the lookups below, so the checks see the built-in task, which is
+        // what runs once the app's task has its own type. A reported app process task can stay: the lookup takes the
+        // built-in service task over it.
+        HashSet<IServiceTask> reportedServiceTasks = AddBuiltInTypeFindings(serviceTasks, processTasks, findings);
+        serviceTasks.RemoveAll(reportedServiceTasks.Contains);
 
         foreach (ProcessTask bpmnTask in bpmnTasks)
         {
@@ -397,6 +403,67 @@ internal sealed class ProcessTaskConfigurationValidationService(
     private static string ImplementationNames<T>(IEnumerable<T> implementations)
         where T : class =>
         string.Join(", ", implementations.Select(implementation => implementation.GetType().FullName));
+
+    /// <summary>
+    /// Reports each app task that has the type of a built-in task, and returns the reported service tasks.
+    /// </summary>
+    /// <remarks>
+    /// The lookup takes a service task over a process task, and otherwise the one registered last, so which of the two
+    /// runs would depend on the interface and the registration order. An app process task with a built-in process
+    /// task's type is not reported: the integration test apps replace the built-in data and confirmation tasks that
+    /// way to trace them.
+    /// </remarks>
+    private static HashSet<IServiceTask> AddBuiltInTypeFindings(
+        List<IServiceTask> serviceTasks,
+        List<IProcessTask> processTasks,
+        List<string> findings
+    )
+    {
+        Dictionary<string, IProcessTask> builtInTasks = serviceTasks
+            .Concat<IProcessTask>(processTasks)
+            .Where(IsBuiltIn)
+            .DistinctBy(task => task.Type, StringComparer.Ordinal)
+            .ToDictionary(task => task.Type, StringComparer.Ordinal);
+
+        // Type is declared non-null, but an app task can still return null, and then answers to no BPMN task.
+        IProcessTask? BuiltInTaskWithTypeOf(IProcessTask task) =>
+            task.Type is null ? null : builtInTasks.GetValueOrDefault(task.Type);
+
+        // By reference, since an app task's own Equals could match the built-in task, which must stay.
+        var reportedServiceTasks = new HashSet<IServiceTask>(ReferenceEqualityComparer.Instance);
+        foreach (IServiceTask task in serviceTasks.Where(task => !IsBuiltIn(task)))
+        {
+            if (BuiltInTaskWithTypeOf(task) is { } builtInTask)
+            {
+                reportedServiceTasks.Add(task);
+                findings.Add(BuiltInTypeTaken(task, builtInTask));
+            }
+        }
+        foreach (IProcessTask task in processTasks.Where(task => !IsBuiltIn(task)))
+        {
+            if (BuiltInTaskWithTypeOf(task) is IServiceTask builtInTask)
+            {
+                findings.Add(BuiltInTypeTaken(task, builtInTask));
+            }
+        }
+        return reportedServiceTasks;
+    }
+
+    // The libraries that ship built-in tasks, as BuiltInTaskTypesTests pins them. Core cannot reference Clients.Fiks,
+    // so they are named. The names are matched exactly, because the test projects' names start with them.
+    private static readonly FrozenSet<string> _builtInTaskAssemblies = new[]
+    {
+        "Altinn.App.Core",
+        "Altinn.App.Clients.Fiks",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    private static bool IsBuiltIn(IProcessTask task) =>
+        task.GetType().Assembly.GetName().Name is { } assembly && _builtInTaskAssemblies.Contains(assembly);
+
+    private static string BuiltInTypeTaken(IProcessTask appTask, IProcessTask builtInTask) =>
+        $"{appTask.GetType().FullName} has task type '{appTask.Type}', which belongs to the built-in "
+        + $"{builtInTask.GetType().Name}. A built-in task cannot be replaced. Give the task its own type and use that "
+        + "type in process.bpmn.";
 
     /// <summary>
     /// Warns once per service task type that is registered on purpose but that no BPMN task declares.

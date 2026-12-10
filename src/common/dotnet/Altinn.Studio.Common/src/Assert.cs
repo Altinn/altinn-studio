@@ -4,7 +4,12 @@ using System.Runtime.CompilerServices;
 
 namespace Altinn.Studio.Common;
 
-public static class Assert
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+static class Assert
 {
     /// <summary>
     /// Assertion helper that runs in all builds and environments.

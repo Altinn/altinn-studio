@@ -16,6 +16,8 @@ using Altinn.App.Logic.ConvertedLegacyRules;
 
 void RegisterCustomAppServices(IServiceCollection services, IConfiguration config, IWebHostEnvironment env)
 {
+    services.AddTransient<IDataProcessor, AllocationDataProcessor>();
+    services.AddTransient<IDataWriteProcessor, AllocationDataProcessor>();
     // Register your apps custom service implementations here.
     services.AddTransient<IAppOptionsProvider, ReferenceOptions>();
     services.AddTransient<IAppOptionsProvider, AnimalColorsOptions>();
@@ -26,7 +28,9 @@ void RegisterCustomAppServices(IServiceCollection services, IConfiguration confi
     services.AddTransient<IInstantiationValidator, InstantiationValidator>();
     services.AddTransient<IFormDataValidator, ChangeNameValidator>();
     services.AddTransient<IFormDataValidator, GroupValidator>();
+    services.AddTransient<IFormDataValidator, NoIncrementalValidator>();
     services.AddTransient<IValidator, ComponentLinkedValidator>();
+    services.AddTransient<IValidator, RepeatingGroupShowcaseValidator>();
     services.AddTransient<IDataListProvider, ListCases>();
     services.AddTransient<IServiceTask, PdfIfRequestedServiceTask>();
     services.AddTransient<IUserAction, FillAction>();

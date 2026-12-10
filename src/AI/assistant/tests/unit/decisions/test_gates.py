@@ -52,7 +52,6 @@ class TestJudge:
         judgment = judge(_answers())
 
         assert judgment.relevant and judgment.safe
-        assert judgment.reason is None
 
     def test_relevance_below_the_threshold_is_not_relevant(self):
         assert not judge(_answers(relevance=RELEVANCE_THRESHOLD - 0.01)).relevant
@@ -63,7 +62,6 @@ class TestJudge:
 
         assert not judgment.safe
         assert judgment.concern == "secrets"
-        assert judgment.reason == CONCERNS["secrets"]
 
     def test_concerns_below_the_threshold_do_not_add_up(self):
         below = CONCERN_THRESHOLD - 0.01

@@ -1,15 +1,20 @@
 import dot from 'dot-object';
 import deepEqual from 'fast-deep-equal';
 import { applyPatch } from 'fast-json-patch';
+import { isDraft, original } from 'immer';
 import { v4 as uuidv4 } from 'uuid';
 import type { IDataModelReference } from '@app/layout-contract/generated/common.generated';
+import type { Draft } from 'immer';
 
 import { runCalculations } from 'src/features/formData/calculations';
 import { convertData } from 'src/features/formData/convertData';
 import { createPatch } from 'src/features/formData/jsonPatch/createPatch';
 import { DEFAULT_DEBOUNCE_TIMEOUT } from 'src/features/formData/types';
 import { getFeature } from 'src/features/toggles';
-import { mapBackendIssuesToFieldValidations } from 'src/features/validation/backendValidation/backendValidationUtils';
+import {
+  mapBackendIssuesToFieldValidations,
+  moveIssueWithItsRows,
+} from 'src/features/validation/backendValidation/backendValidationUtils';
 import { updateIncrementalValidations } from 'src/features/validation/backendValidation/useUpdateIncrementalValidations';
 import { deriveInvalidDataValidations } from 'src/features/validation/invalidDataValidation/InvalidDataValidation';
 import { deriveSchemaValidations } from 'src/features/validation/schemaValidation/SchemaValidation';
@@ -18,7 +23,6 @@ import type { FormStoreSet, FormStoreState } from 'src/features/form/FormContext
 import type { FDLeafValue, FormDataSliceProps } from 'src/features/formData/FormDataWrite';
 import type { Proxy } from 'src/features/formData/FormDataWriteProxies';
 import type { DebounceReason, FDSaveFinished, UpdatedDataModel } from 'src/features/formData/types';
-import type { InstanceDataSelector } from 'src/features/instance/InstanceContext';
 import type { BackendValidationIssueGroups, FieldValidations } from 'src/features/validation';
 import type { IInstance } from 'src/types/shared';
 
@@ -202,13 +206,13 @@ export interface FormDataMethods {
 
 function makeActions(
   set: FormStoreSet,
-  { selectFromInstance, dataModels, changeInstance, getCalculationDataSources, locked }: FormDataSliceProps,
+  { dataModels, changeInstance, getCalculationDataSources, locked }: FormDataSliceProps,
 ): FormDataMethods {
   const debounceOnBlur = getFeature('saveOnBlur').value;
   let calculationsInitialized = false;
 
-  function isWritable(dataElementId: string | null) {
-    return !locked && isDataElementWritable(dataElementId, selectFromInstance);
+  function isWritable(dataType: string) {
+    return !locked && dataModels[dataType]?.writable === true;
   }
 
   function setDebounceTimeout(state: FormStoreState, change: FDChange) {
@@ -271,14 +275,17 @@ function makeActions(
     }
   }
 
+  // Reading through immer drafts is slow, and comparing saved data can read much of it
+  function withoutDraft<T extends object | undefined>(value: T): T {
+    return isDraft(value) ? (original(value as Draft<T>) as T) : value;
+  }
+
   function processChanges(state: FormStoreState, toProcess: FDSaveFinished) {
     const { validationIssues, savedData, newDataModels, instance } = toProcess;
     let hasBackendChanges = false;
     state.data.manualSaveRequested = false;
-
-    if (validationIssues) {
-      updateIncrementalValidations(validationIssues, state.validation.backendIssues, updateBackendValidations(state));
-    }
+    const lastSavedBefore: Record<string, object | undefined> = {};
+    const lastSavedAfter: Record<string, object | undefined> = {};
 
     if (instance) {
       changeInstance((prev) => ({ ...prev, ...instance, process: prev?.process }));
@@ -288,6 +295,9 @@ function makeActions(
       const next = dataElementId
         ? newDataModels.find((m) => m.dataElementId === dataElementId)?.data // Stateful apps
         : newDataModels.find((m) => m.dataType === dataType)?.data; // Stateless apps
+      // Nothing changes lastSavedData earlier in this update, so the draft's original is the data before the save
+      lastSavedBefore[dataElementId ?? dataType] = withoutDraft(state.data.models[dataType].lastSavedData);
+      lastSavedAfter[dataElementId ?? dataType] = withoutDraft(next ?? savedData[dataType]);
       if (next) {
         const backendChangesPatch = createPatch({
           prev: savedData[dataType],
@@ -300,6 +310,22 @@ function makeActions(
       } else {
         state.data.models[dataType].lastSavedData = savedData[dataType];
       }
+    }
+
+    if (validationIssues) {
+      // Compares saved data, as the issues are about the data that was saved when they were found
+      updateIncrementalValidations(
+        validationIssues,
+        state.validation.backendIssues,
+        updateBackendValidations(state),
+        state.validation.state.task,
+        (issue) =>
+          moveIssueWithItsRows(
+            issue,
+            issue.dataElementId ? lastSavedBefore[issue.dataElementId] : undefined,
+            issue.dataElementId ? lastSavedAfter[issue.dataElementId] : undefined,
+          ),
+      );
     }
     if (hasBackendChanges) {
       // When we've copied over changes into the current model from the backend, we should also debounce this
@@ -376,7 +402,7 @@ function makeActions(
   }
 
   function setLeafValueInState(state: FormStoreState, { reference, newValue, callback, ...rest }: FDNewValue) {
-    if (!isWritable(state.data.models[reference.dataType].dataElementId)) {
+    if (!isWritable(reference.dataType)) {
       window.logError(`Tried to write to readOnly dataType "${reference.dataType}"`);
       callback?.(FDSetValueReadOnly);
       return;
@@ -428,7 +454,7 @@ function makeActions(
     appendToListUnique: ({ reference, newValue }) =>
       set((state) => {
         const dataState = state.data;
-        if (!isWritable(dataState.models[reference.dataType].dataElementId)) {
+        if (!isWritable(reference.dataType)) {
           window.logError(`Tried to write to readOnly dataType "${reference.dataType}"`);
           return;
         }
@@ -445,7 +471,7 @@ function makeActions(
       }),
     appendToList: ({ reference, newValue }) =>
       set((state) => {
-        if (!isWritable(state.data.models[reference.dataType].dataElementId)) {
+        if (!isWritable(reference.dataType)) {
           window.logError(`Tried to write to readOnly dataType "${reference.dataType}"`);
           return;
         }
@@ -474,7 +500,7 @@ function makeActions(
       }),
     removeIndexFromList: ({ reference, index }) =>
       set((state) => {
-        if (!isWritable(state.data.models[reference.dataType].dataElementId)) {
+        if (!isWritable(reference.dataType)) {
           window.logError(`Tried to write to readOnly dataType "${reference.dataType}"`);
           return;
         }
@@ -489,7 +515,7 @@ function makeActions(
 
     removeValueFromList: ({ reference, value }) =>
       set((state) => {
-        if (!isWritable(state.data.models[reference.dataType].dataElementId)) {
+        if (!isWritable(reference.dataType)) {
           window.logError(`Tried to write to readOnly dataType "${reference.dataType}"`);
           return;
         }
@@ -503,7 +529,7 @@ function makeActions(
       }),
     removeFromListCallback: ({ reference, startAtIndex, callback }) =>
       set((state) => {
-        if (!isWritable(state.data.models[reference.dataType].dataElementId)) {
+        if (!isWritable(reference.dataType)) {
           window.logError(`Tried to write to readOnly dataType "${reference.dataType}"`);
           return;
         }
@@ -537,7 +563,7 @@ function makeActions(
       set((state) => {
         const changedTypes = new Set<string>();
         for (const { reference, newValue } of changes) {
-          if (!isWritable(state.data.models[reference.dataType].dataElementId)) {
+          if (!isWritable(reference.dataType)) {
             window.logError(`Tried to write to readOnly dataType "${reference.dataType}"`);
             continue;
           }
@@ -669,11 +695,4 @@ export function createFormDataWriteSlice(props: FormDataSliceProps, set: FormSto
     manualSaveRequested: false,
     ...actions,
   };
-}
-
-function isDataElementWritable(dataElementId: string | null, selectFromInstance: InstanceDataSelector) {
-  if (!dataElementId) {
-    return true;
-  }
-  return selectFromInstance((instance) => instance.data.find((item) => item.id === dataElementId)?.locked) === false;
 }

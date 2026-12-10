@@ -57,7 +57,7 @@ public class AppCommandExecutionTests
         var payload = JsonSerializer.Deserialize<AppCallbackPayload>(captured.Body);
         Assert.NotNull(payload);
         Assert.Equal("test-command", payload.CommandKey);
-        Assert.Equal("test-user-123", payload.Actor.OrgId);
+        Assert.Equal("test-user-123", payload.Actor?.OrgId);
         Assert.Equal("test-payload-data", payload.Payload);
         using JsonDocument document = JsonDocument.Parse(captured.Body);
         Assert.False(document.RootElement.TryGetProperty("lockToken", out _));

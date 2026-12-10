@@ -9,8 +9,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompRadioButtonsExternal
   extends ComponentBase, FormComponentProps, ISelectionComponentFull, LabeledComponentProps {
@@ -64,4 +65,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: RadioButtonsSummaryOverridesWithRef;
 };
 
-// Source hash: a82aa4d43e7574cac967644d4e7b6934951acdb4a2bbcce16f4d7f8115daf547
+// Source hash: cfe3a5072648dc13c3c219d2ebe17ceafd0a65c86fe680ac269a98b0876a93e7
