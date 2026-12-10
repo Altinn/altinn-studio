@@ -18,7 +18,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- The prefill sent when creating an instance now reaches the form also when the process starts with one or more service tasks.
+- The prefill sent when creating an instance now reaches the form also when the process starts with one or more service tasks. ([#22478](https://github.com/Altinn/altinn-studio/pull/22478))
 - In local runs, service tasks and other code that acts as the service owner use the app org's organization number instead of Digdir's. Update localtest with `studioctl env down` and `studioctl env up`. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
 
 ### Removed
@@ -27,7 +27,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Security
 
-- The response from `POST {org}/{app}/instances/create` lists only the data elements the caller may read, as instance GET already does.
+- The response from `POST {org}/{app}/instances/create` lists only the data elements the caller may read, as instance GET already does. ([#22478](https://github.com/Altinn/altinn-studio/pull/22478))
 
 ## [9.0.0-preview.17] - 2026-12-03
 
