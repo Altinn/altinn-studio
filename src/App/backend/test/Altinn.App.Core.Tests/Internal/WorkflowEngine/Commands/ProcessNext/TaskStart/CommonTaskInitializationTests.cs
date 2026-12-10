@@ -501,6 +501,62 @@ public class CommonTaskInitializationTests
     }
 
     [Fact]
+    public async Task Execute_StepPlannedByAnOlderVersion_UsesThePrefillInItsPayload()
+    {
+        var instance = CreateInstance("Task_1");
+        var testData = new TestModel();
+        var prefill = new Dictionary<string, string> { ["key1"] = "value1" };
+        var appModelMock = new Mock<IAppModel>();
+        appModelMock.Setup(x => x.Create("App.Models.TestModel")).Returns(testData);
+        var prefillMock = new Mock<IPrefill>();
+        var instantiationProcessorMock = new Mock<IInstantiationProcessor>();
+        var appMetadata = new ApplicationMetadata("ttd/test-app")
+        {
+            DataTypes =
+            [
+                new DataType
+                {
+                    Id = "model",
+                    TaskIds = ["Task_1"],
+                    AppLogic = new ApplicationLogic { AutoCreate = true, ClassRef = "App.Models.TestModel" },
+                },
+            ],
+        };
+        var command = CreateCommand(appMetadata, prefillMock, appModelMock, instantiationProcessorMock);
+        var (context, mutatorMock) = CreateContextWithMutator(instance);
+        context = context with
+        {
+            Payload = context.Payload with
+            {
+                Payload = CommandPayloadSerializer.Serialize(new CommonTaskInitializationPayload(prefill)),
+            },
+        };
+
+        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        prefillMock.Verify(
+            x =>
+                x.PrefillDataModel(
+                    "1337",
+                    "model",
+                    testData,
+                    It.Is<Dictionary<string, string>>(p => p != null && p["key1"] == "value1")
+                ),
+            Times.Once
+        );
+        instantiationProcessorMock.Verify(
+            x =>
+                x.DataCreation(
+                    mutatorMock.Object,
+                    testData,
+                    It.Is<Dictionary<string, string>>(p => p != null && p["key1"] == "value1")
+                ),
+            Times.Once
+        );
+    }
+
+    [Fact]
     public async Task Execute_ServiceTask_KeepsThePrefillForTheTaskAfterIt()
     {
         var instance = CreateInstance("ServiceTask_1", altinnTaskType: "beforeForm");

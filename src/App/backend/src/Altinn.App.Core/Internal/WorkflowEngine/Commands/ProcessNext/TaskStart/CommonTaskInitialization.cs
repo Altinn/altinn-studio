@@ -15,8 +15,8 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskStart
 /// Payload for the CommonTaskInitialization command.
 /// </summary>
 /// <param name="Prefill">
-/// Always <c>null</c>: the prefill travels in the callback state instead. The payload keeps its shape so that an older
-/// app version, after a rollback, can still run a step this version planned.
+/// <c>null</c> in steps this version plans: the prefill travels in the callback state instead. Versions up to
+/// 9.0.0-preview.17 put it here, so a step they planned and this version runs still gets it.
 /// </param>
 internal sealed record CommonTaskInitializationPayload(Dictionary<string, string>? Prefill) : CommandRequestPayload;
 
@@ -59,7 +59,9 @@ internal sealed class CommonTaskInitialization : WorkflowEngineCommandBase<Commo
         IInstanceDataMutator instanceDataMutator = context.InstanceDataMutator;
         Instance instance = instanceDataMutator.Instance;
         string taskId = instance.Process.CurrentTask.ElementId;
-        Dictionary<string, string>? prefill = context.StateCarry.Prefill is { } carried ? new(carried) : null;
+        Dictionary<string, string>? prefill = context.StateCarry.Prefill is { } carried
+            ? new(carried)
+            : payload.Prefill;
         var created = new List<DataElementChange>();
 
         foreach (

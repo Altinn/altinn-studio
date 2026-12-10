@@ -104,6 +104,27 @@ public class WorkflowCallbackStateCarryTests
     }
 
     [Fact]
+    public async Task Capture_ThenRestore_CarriesThePrefillUntilItIsUsed()
+    {
+        WorkflowCallbackStateService service = CreateService();
+        var prefill = new Dictionary<string, string> { ["melding.name"] = "Prefilled name" };
+        InstanceDataUnitOfWork unitOfWork = await CreateUnitOfWork();
+        string captured = await service.CaptureState(unitOfWork, new WorkflowCallbackStateCarry(prefill));
+
+        (InstanceDataUnitOfWork nextUnitOfWork, WorkflowCallbackStateCarry carry) = await service.RestoreState(
+            _instanceId,
+            captured,
+            "nb"
+        );
+        Assert.Equal(prefill, carry.Prefill);
+
+        carry.RecordPrefillUsed();
+        string afterUse = await service.CaptureState(nextUnitOfWork, carry);
+        (_, WorkflowCallbackStateCarry used) = await service.RestoreState(_instanceId, afterUse, "nb");
+        Assert.Null(used.Prefill);
+    }
+
+    [Fact]
     public async Task Capture_ThenRestore_CarriesTheMailboxOfALaterStageUnderItsOwnIndex()
     {
         WorkflowCallbackStateService service = CreateService();
