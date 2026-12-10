@@ -19,6 +19,9 @@ ALTINNAPP0701 | Contracts | Error | Incomplete registration discarded
 ALTINNAPP0704 | Contracts | Error | Process task method does not implement the member it is named after
 ALTINNAPP0800 | Authorization | Error | Service owner is missing required authorization
 ALTINNAPP0801 | Authorization | Warning | Service owner authorization could not be verified
+ALTINNAPP0802 | Authorization | Warning | PDF shows data that needs an action to read
+ALTINNAPP0803 | Authorization | Warning | PDF uses authContext
+ALTINNAPP0804 | Authorization | Warning | Code that runs for every reader requires a user
 ALTINNAPP0900 | Metadata | Error | Duplicate presentationFields/dataFields id
 ALTINNAPP0901 | Metadata | Error | presentationFields/dataFields entry references an unknown data type
 ALTINNAPP0902 | Metadata | Error | autoDeleteOnProcessEnd combined with preventInstanceDeletionForDays

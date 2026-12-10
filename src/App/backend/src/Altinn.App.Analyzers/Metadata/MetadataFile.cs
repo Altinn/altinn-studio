@@ -84,14 +84,15 @@ internal static class MetadataFile
             taskId,
             ReadTaskIds(dataType.GetPropertyIgnoreCase("taskIds")),
             ReadMinCount(dataType.GetPropertyIgnoreCase("minCount")),
-            NamesAnAction(dataType.GetPropertyIgnoreCase("actionRequiredToRead")),
-            NamesAnAction(dataType.GetPropertyIgnoreCase("actionRequiredToWrite"))
+            ReadAction(dataType.GetPropertyIgnoreCase("actionRequiredToRead")),
+            ReadAction(dataType.GetPropertyIgnoreCase("actionRequiredToWrite")),
+            dataType.GetPropertyIgnoreCase("appLogic").Type == NanoJsonType.Object
         );
     }
 
-    /// <summary>Whether Storage requires an action: it skips the check for a value that is null or blank.</summary>
-    private static bool NamesAnAction(NanoJsonValue value) =>
-        value.TryGetString(out var action) && !string.IsNullOrWhiteSpace(action);
+    /// <summary>The action Storage requires, or null: it skips the check for a value that is null or blank.</summary>
+    private static string? ReadAction(NanoJsonValue value) =>
+        value.TryGetString(out var action) && !string.IsNullOrWhiteSpace(action) ? action : null;
 
     /// <summary>
     /// <c>minCount</c> as the runtime's <c>int</c> holds it: 0 when it is absent, and null for a value the analyzers
@@ -201,8 +202,13 @@ internal sealed record MetadataDataTypes(List<MetadataDataType> All)
 /// <param name="MinCount">
 /// <c>minCount</c>: 0 when it is absent, and null when it is not a whole number.
 /// </param>
-/// <param name="RequiresActionToRead">Whether <c>actionRequiredToRead</c> names an action.</param>
-/// <param name="RequiresActionToWrite">Whether <c>actionRequiredToWrite</c> names an action.</param>
+/// <param name="ActionRequiredToRead">
+/// <c>actionRequiredToRead</c>, or null when it is absent, blank or not a string.
+/// </param>
+/// <param name="ActionRequiredToWrite">
+/// <c>actionRequiredToWrite</c>, or null when it is absent, blank or not a string.
+/// </param>
+/// <param name="HasAppLogic">Whether <c>appLogic</c> is an object, with or without a <c>classRef</c>.</param>
 internal sealed record MetadataDataType(
     string Id,
     bool HasClassRef,
@@ -211,8 +217,9 @@ internal sealed record MetadataDataType(
     MetadataTaskId? TaskId,
     List<MetadataTaskId>? TaskIds,
     int? MinCount,
-    bool RequiresActionToRead,
-    bool RequiresActionToWrite
+    string? ActionRequiredToRead,
+    string? ActionRequiredToWrite,
+    bool HasAppLogic
 );
 
 /// <summary>

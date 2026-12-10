@@ -12,6 +12,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
+- Build warnings for PDFs, which the app creates as the service owner: data that needs a read action the PDF does not require (`ALTINNAPP0802`), `authContext` in a PDF (`ALTINNAPP0803`), and `ProcessDataRead` or options providers that require a logged-in user (`ALTINNAPP0804`). ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
 - `AppSettings.CacheFormDataInWorkflowState` decides whether the state an app hands the workflow engine carries the instance's data models. When not set, it is on only in development, where the engine's dashboard shows what each step did to them. Elsewhere, TT02 included, each workflow callback reads them from Storage at the versions the state lists. ([#22189](https://github.com/Altinn/altinn-studio/pull/22189))
 - Build check `ALTINNAPP1031` (warning) reports a signing task that requires no signature of its own: no `minCount` above 0 on the signature data type applies in the task, or an earlier task uses the same signature data type. An instance can then leave the task unsigned. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 

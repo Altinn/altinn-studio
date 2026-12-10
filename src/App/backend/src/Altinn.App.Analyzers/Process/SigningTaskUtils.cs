@@ -136,7 +136,7 @@ internal static class SigningTaskUtils
 
     /// <summary>Which required action the data type lacks, or null when it has both.</summary>
     private static string? MissingRequiredActions(MetadataDataType dataType) =>
-        (dataType.RequiresActionToRead, dataType.RequiresActionToWrite) switch
+        (dataType.ActionRequiredToRead is not null, dataType.ActionRequiredToWrite is not null) switch
         {
             (true, true) => null,
             (false, true) => "no actionRequiredToRead",
