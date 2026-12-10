@@ -22,10 +22,11 @@ public class CommonTaskFinalizationTests
     private static (
         WorkflowEngineCommandContext Context,
         Mock<IInstanceDataMutator> MutatorMock
-    ) CreateContextWithMutator(Instance instance)
+    ) CreateContextWithMutator(Instance instance, List<DataType>? dataTypes = null)
     {
         var mutatorMock = new Mock<IInstanceDataMutator>();
         mutatorMock.Setup(x => x.Instance).Returns(instance);
+        mutatorMock.Setup(x => x.DataTypes).Returns(dataTypes ?? []);
 
         var context = new WorkflowEngineCommandContext
         {
@@ -90,10 +91,12 @@ public class CommonTaskFinalizationTests
         return new CommonTaskFinalization(
             appMetadataMock.Object,
             appModelMock.Object,
-            appResources,
-            layoutEvaluatorStateInitializer,
-            appSettingsOptions,
-            accessCheckerMock.Object
+            new TaskFormDataCleaner(
+                appResources,
+                layoutEvaluatorStateInitializer,
+                appSettingsOptions,
+                accessCheckerMock.Object
+            )
         );
     }
 
@@ -122,7 +125,7 @@ public class CommonTaskFinalizationTests
         };
 
         var command = CreateCommand(appMetadata);
-        var (context, mutatorMock) = CreateContextWithMutator(instance);
+        var (context, mutatorMock) = CreateContextWithMutator(instance, appMetadata.DataTypes);
         mutatorMock.Setup(x => x.GetFormDataWrapper(dataElement)).ReturnsAsync(formDataWrapperMock.Object);
 
         // Act
@@ -161,7 +164,7 @@ public class CommonTaskFinalizationTests
         appResourcesMock.Setup(x => x.GetLayoutSettingsForFolder("Verify")).Returns((LayoutSettings?)null);
 
         var command = CreateCommand(appMetadata, removeHiddenData: true, appResources: appResourcesMock.Object);
-        var (context, mutatorMock) = CreateContextWithMutator(instance);
+        var (context, mutatorMock) = CreateContextWithMutator(instance, appMetadata.DataTypes);
         mutatorMock.Setup(x => x.GetFormDataWrapper(dataElement)).ReturnsAsync(formDataWrapperMock.Object);
 
         // Act
@@ -199,7 +202,7 @@ public class CommonTaskFinalizationTests
             .Returns(new LayoutModel([new UiFolderComponent([], "Task_1", dataType)], null));
 
         var command = CreateCommand(appMetadata, removeHiddenData: true, appResources: appResourcesMock.Object);
-        var (context, mutatorMock) = CreateContextWithMutator(instance);
+        var (context, mutatorMock) = CreateContextWithMutator(instance, appMetadata.DataTypes);
         mutatorMock.Setup(x => x.GetFormDataWrapper(dataElement)).ReturnsAsync(formDataWrapperMock.Object);
 
         // Act
@@ -235,7 +238,7 @@ public class CommonTaskFinalizationTests
         };
 
         var command = CreateCommand(appMetadata, accessCheckerMock: accessCheckerMock);
-        var (context, mutatorMock) = CreateContextWithMutator(instance);
+        var (context, mutatorMock) = CreateContextWithMutator(instance, appMetadata.DataTypes);
 
         // Act
         var result = await command.Execute(context);
@@ -265,7 +268,7 @@ public class CommonTaskFinalizationTests
         };
 
         var command = CreateCommand(appMetadata);
-        var (context, mutatorMock) = CreateContextWithMutator(instance);
+        var (context, mutatorMock) = CreateContextWithMutator(instance, appMetadata.DataTypes);
 
         // Act
         var result = await command.Execute(context);
@@ -296,7 +299,7 @@ public class CommonTaskFinalizationTests
         };
 
         var command = CreateCommand(appMetadata);
-        var (context, mutatorMock) = CreateContextWithMutator(instance);
+        var (context, mutatorMock) = CreateContextWithMutator(instance, appMetadata.DataTypes);
 
         // Act
         var result = await command.Execute(context);
@@ -328,7 +331,7 @@ public class CommonTaskFinalizationTests
         };
 
         var command = CreateCommand(appMetadata);
-        var (context, mutatorMock) = CreateContextWithMutator(instance);
+        var (context, mutatorMock) = CreateContextWithMutator(instance, appMetadata.DataTypes);
         mutatorMock
             .Setup(x => x.GetFormDataWrapper(dataElement))
             .ThrowsAsync(new InvalidOperationException("Form data not found"));

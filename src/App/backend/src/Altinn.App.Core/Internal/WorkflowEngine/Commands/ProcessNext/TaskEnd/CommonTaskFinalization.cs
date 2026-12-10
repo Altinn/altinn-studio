@@ -1,16 +1,12 @@
 using System.Text.Json;
-using Altinn.App.Core.Configuration;
-using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
-using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
-using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskEnd;
 
@@ -22,26 +18,13 @@ internal sealed class CommonTaskFinalization : IWorkflowEngineCommand
 
     private readonly IAppMetadata _appMetadata;
     private readonly IAppModel _appModel;
-    private readonly IAppResources _appResources;
-    private readonly ILayoutEvaluatorStateInitializer _layoutEvaluatorStateInitializer;
-    private readonly IOptions<AppSettings> _appSettings;
-    private readonly IDataElementAccessChecker _dataElementAccessChecker;
+    private readonly TaskFormDataCleaner _taskFormDataCleaner;
 
-    public CommonTaskFinalization(
-        IAppMetadata appMetadata,
-        IAppModel appModel,
-        IAppResources appResources,
-        ILayoutEvaluatorStateInitializer layoutEvaluatorStateInitializer,
-        IOptions<AppSettings> appSettings,
-        IDataElementAccessChecker dataElementAccessChecker
-    )
+    public CommonTaskFinalization(IAppMetadata appMetadata, IAppModel appModel, TaskFormDataCleaner taskFormDataCleaner)
     {
         _appMetadata = appMetadata;
         _appModel = appModel;
-        _appResources = appResources;
-        _layoutEvaluatorStateInitializer = layoutEvaluatorStateInitializer;
-        _appSettings = appSettings;
-        _dataElementAccessChecker = dataElementAccessChecker;
+        _taskFormDataCleaner = taskFormDataCleaner;
     }
 
     public async Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext parameters)
@@ -54,27 +37,16 @@ internal sealed class CommonTaskFinalization : IWorkflowEngineCommand
         {
             ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
 
-            List<Task> tasks = [];
-            foreach (
-                var dataType in applicationMetadata.DataTypes.Where(dt =>
-                    dt.IsBoundToTask(taskId) && dt.AppLogic?.ClassRef is not null
+            List<(DataElement DataElement, DataType DataType)> cleaned = await _taskFormDataCleaner.Clean(
+                dataMutator,
+                taskId
+            );
+
+            await Task.WhenAll(
+                cleaned.Select(element =>
+                    RemoveShadowFields(dataMutator, applicationMetadata, element.DataElement, element.DataType)
                 )
-            )
-            {
-                if (await _dataElementAccessChecker.CanRead(instance, dataType) is false)
-                {
-                    continue;
-                }
-
-                foreach (var dataElement in instance.Data.Where(de => de.DataType == dataType.Id))
-                {
-                    tasks.Add(
-                        RemoveFieldsOnTaskComplete(dataMutator, taskId, applicationMetadata, dataElement, dataType)
-                    );
-                }
-            }
-
-            await Task.WhenAll(tasks);
+            );
 
             return new SuccessfulWorkflowEngineCommandResult();
         }
@@ -84,46 +56,16 @@ internal sealed class CommonTaskFinalization : IWorkflowEngineCommand
         }
     }
 
-    private async Task RemoveFieldsOnTaskComplete(
+    private async Task RemoveShadowFields(
         IInstanceDataMutator dataMutator,
-        string taskId,
         ApplicationMetadata applicationMetadata,
         DataElement dataElement,
-        DataType dataType,
-        string? language = null
+        DataType dataType
     )
     {
         var formDataWrapper = await dataMutator.GetFormDataWrapper(dataElement);
-
-        // remove AltinnRowIds
-        formDataWrapper.RemoveAltinnRowIds();
-
         var data = formDataWrapper.BackingData<object>();
 
-        // Remove hidden data before validation, ignore hidden rows.
-        // Without layouts for the task there are no components, so nothing is hidden.
-        if (
-            _appSettings.Value?.RemoveHiddenData == true
-            && _appResources.GetLayoutSettingsForFolder(taskId) is not null
-        )
-        {
-            // Backend removal of data is deprecated in favor of
-            // implementing frontend removal of hidden data, so
-            // this is not updated to remove from multiple data models at once.
-            LayoutEvaluatorState evaluationState = await _layoutEvaluatorStateInitializer.Init(
-                dataMutator,
-                taskId,
-                gatewayAction: null,
-                language
-            );
-            await LayoutEvaluator.RemoveHiddenData(
-                evaluationState,
-                RowRemovalOption.DeleteRow,
-                evaluateRemoveWhenHidden: true
-            );
-        }
-
-        // Remove shadow fields
         // TODO: Use reflection or code generation instead of JsonSerializer
         if (dataType.AppLogic?.ShadowFields?.Prefix != null)
         {
