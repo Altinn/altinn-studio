@@ -19,19 +19,20 @@ A worker claims a workflow by setting it `Processing` and stamping a new lease t
 worker makes after that, including heartbeats, matches the token on the row, so a write from a worker that has lost
 the workflow changes nothing.
 
-| Promise                                                                    | Checked by                                                           |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| A workflow holds a lease and a heartbeat exactly while it is `Processing`. | `workflow.lease-iff-processing`, `workflow.heartbeat-iff-processing` |
-| Once the lease on a row changes, no write from the earlier holder lands.   | `LeaseTokenTests`, `EngineLeaseTokenTests`                           |
-| A worker stops a command at the first heartbeat that finds its lease gone. | `EngineLeaseTokenTests`, `InFlightTrackerTests`                      |
+| Promise                                                                      | Checked by                                                           |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| A workflow holds a lease and a heartbeat exactly while it is `Processing`.   | `workflow.lease-iff-processing`, `workflow.heartbeat-iff-processing` |
+| Once the lease on a row changes, no write from the earlier holder lands.     | `LeaseTokenTests`, `EngineLeaseTokenTests`                           |
+| A worker cancels a command at the first heartbeat that finds its lease gone. | `EngineLeaseTokenTests`, `InFlightTrackerTests`                      |
 
 The second promise does not depend on clocks. It holds even when a worker is paused for an hour, also between its
 claim and the load that follows: the worker runs only the rows that still hold the token its own claim stamped.
 
 What a lease does **not** promise is that only one worker runs a step. A worker starts a step's command without waiting
-for the write that marks the step started, and learns that it lost its lease from the next write that matches nothing: a
-heartbeat or a write-back. It then cancels the command and discards its result, without writing. So a worker that lost
-its lease stops its command at its first heartbeat that reaches the database. A heartbeat starts one `HeartbeatInterval`
+for the write that marks the step started. Nothing waits on that write, so a refusal there tells the worker nothing.
+It learns that it lost its lease from the next heartbeat or awaited write-back that matches nothing. It then cancels
+the command and discards its result, without writing. So a worker that lost its lease cancels its command at its first
+heartbeat that reaches the database. A heartbeat starts one `HeartbeatInterval`
 after the previous one finished, so the one that finds the loss can start up to an interval plus one slow heartbeat
 later, and the stop also waits for the database to answer it. A worker that cannot reach the database, but can still
 reach the app, runs on until it can. A command that ignores cancellation runs to its end, but its result is still
@@ -53,7 +54,8 @@ discarded. Whether two workers ever hold the same workflow at once depends on [t
 | A workflow completes only if each dependency completed or was abandoned before it ran. | `workflow.completed-after-dependencies`                        |
 
 A dependency that a caller resumes after its dependent ran changes status after the fact, so the check leaves out
-dependencies that have been resumed.
+dependencies that have been resumed. It reads only the current state, not when the resume happened, so it also misses a
+dependent that completed after a dependency that had been resumed and then failed.
 
 ### Mailboxes
 

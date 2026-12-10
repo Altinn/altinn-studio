@@ -116,6 +116,7 @@ public sealed class EngineLeaseTokenTests : IAsyncLifetime, IEngineDatabaseFixtu
         // The call outlasts the test: only the heartbeat noticing the lost lease can end the attempt in time.
         _wireMock.Reset();
         var webhookHit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseWebhook = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _wireMock
             .Given(Request.Create().WithPath("/slow").UsingAnyMethod())
             .RespondWith(
@@ -124,7 +125,7 @@ public sealed class EngineLeaseTokenTests : IAsyncLifetime, IEngineDatabaseFixtu
                     .WithCallback(async _ =>
                     {
                         webhookHit.TrySetResult();
-                        await Task.Delay(TimeSpan.FromMinutes(2), CancellationToken.None);
+                        await Task.WhenAny(releaseWebhook.Task, Task.Delay(TimeSpan.FromMinutes(2)));
                         return new ResponseMessage { StatusCode = 200 };
                     })
             );
@@ -140,28 +141,35 @@ public sealed class EngineLeaseTokenTests : IAsyncLifetime, IEngineDatabaseFixtu
             factory.Services.GetRequiredService<IOptions<EngineSettings>>().Value.HeartbeatInterval
         );
 
-        var workflowId = await EnqueueWorkflow(factory, CreateWebhookStep("/slow"));
-        await WaitForStepStarted(workflowId);
-        await webhookHit.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
-
-        // Another worker takes the workflow while this one waits on the call.
-        await using (var context = CreateDbContext())
+        try
         {
-            await context.Database.ExecuteSqlAsync(
-                $"UPDATE engine.workflows SET lease_token = {swappedInToken} WHERE id = {workflowId}",
-                TestContext.Current.CancellationToken
-            );
-        }
+            var workflowId = await EnqueueWorkflow(factory, CreateWebhookStep("/slow"));
+            await WaitForStepStarted(workflowId);
+            await webhookHit.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
 
-        await telemetry.WaitForActivity(
-            a =>
-                a.OperationName == "WorkflowHandler.Handle"
-                && a.GetTagItem("altinn.workflow_engine.workflow.id") is Guid id
-                && id == workflowId
-                && a.GetTagItem("error.type") is "lease_lost",
-            timeout: TimeSpan.FromSeconds(10)
-        );
-        await AssertZombieWritebackRejected(workflowId, swappedInToken);
+            // Another worker takes the workflow while this one waits on the call.
+            await using (var context = CreateDbContext())
+            {
+                await context.Database.ExecuteSqlAsync(
+                    $"UPDATE engine.workflows SET lease_token = {swappedInToken} WHERE id = {workflowId}",
+                    TestContext.Current.CancellationToken
+                );
+            }
+
+            await telemetry.WaitForActivity(
+                a =>
+                    a.OperationName == "WorkflowHandler.Handle"
+                    && a.GetTagItem("altinn.workflow_engine.workflow.id") is Guid id
+                    && id == workflowId
+                    && a.GetTagItem("error.type") is "lease_lost",
+                timeout: TimeSpan.FromSeconds(10)
+            );
+            await AssertZombieWritebackRejected(workflowId, swappedInToken);
+        }
+        finally
+        {
+            releaseWebhook.TrySetResult();
+        }
     }
 
     [Fact]
