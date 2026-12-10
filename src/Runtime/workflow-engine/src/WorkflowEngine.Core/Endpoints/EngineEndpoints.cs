@@ -749,8 +749,9 @@ internal static class EngineRequestHandlers
 
         var ns = NormalizeNamespace(@namespace);
 
-        // The groups count up to the instant the response returns, so a resume that passes it back selects what
-        // was counted: not a failure that arrived while the groups were read, and not one past the caller's bound.
+        // The groups count up to the instant the response returns, so a resume that passes it back selects no
+        // failure that arrived later and none past the caller's bound. A failure gets its time before its write
+        // commits, so one that was being saved during this read has an earlier time and is not in the count.
         var now = timeProvider.GetUtcNow();
         var evaluatedAt = failedBefore is { } upperBound && upperBound < now ? upperBound.ToUniversalTime() : now;
         var groups = await repository.GetFailureGroups(

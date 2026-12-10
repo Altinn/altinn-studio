@@ -5,8 +5,9 @@ namespace WorkflowEngine.Models;
 /// </summary>
 /// <param name="EvaluatedAt">
 /// The instant the groups count up to: the engine's clock when it read them, or the <c>failedBefore</c> of the
-/// request when that is earlier. Pass it as <see cref="ResumeFailedWorkflowsRequest.FailedBefore"/> to resume exactly
-/// the workflows a group counted, and none that failed afterwards.
+/// request when that is earlier. Pass it as <see cref="ResumeFailedWorkflowsRequest.FailedBefore"/> to resume the
+/// workflows a group counted, and none that failed afterwards. A failure that was being saved while the groups were
+/// read failed before this instant without being counted, so the resume can take more workflows than the count.
 /// </param>
 /// <param name="Groups">The groups, largest first.</param>
 public sealed record WorkflowFailureGroupListResponse(
