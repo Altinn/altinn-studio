@@ -63,6 +63,9 @@ type Deployment struct {
 	Image  Image             `json:"image"`
 	Org    serviceowner.Code `json:"org"`
 	App    app.Name          `json:"app"`
+	// Commit is the commit of the app's repository that the release was built from. Annotations written before deploys
+	// gave it have none.
+	Commit string `json:"commit,omitempty"`
 	// Environment is the runtime environment, such as tt02 or production.
 	Environment environment.Runtime `json:"environment"`
 	// StudioEnvironment is the Studio environment that deploys the app: dev, staging or prod.
@@ -70,8 +73,11 @@ type Deployment struct {
 }
 
 type Image struct {
-	Repository string `json:"repository"`
-	Tag        string `json:"tag"`
+	// DefaultPackaging is there when Studio built the image with its default Dockerfile, from the image's labels, with
+	// the base image it was built on. Annotations written before deploys read it have none.
+	DefaultPackaging *app.DefaultPackaging `json:"defaultPackaging,omitempty"`
+	Repository       string                `json:"repository"`
+	Tag              string                `json:"tag"`
 }
 
 // Deploy identifies the deploy in Studio.
@@ -124,6 +130,10 @@ func Render(
 ) (*helmv2.HelmRelease, error) {
 	if err := deployment.validate(); err != nil {
 		return nil, err
+	}
+	// Only rendering requires the commit, so that readers still take annotations written without it.
+	if deployment.Commit == "" {
+		return nil, fmt.Errorf("%w: commit missing", errInvalidReleaseDeployment)
 	}
 	setup := release.Setup()
 	library, _ := release.LibraryVersion()
@@ -256,19 +266,25 @@ func values(
 	} {
 		health[name] = map[string]any{"port": check.Port, "path": check.Path}
 	}
+	image := map[string]any{
+		"repository":  spec.Image.Repository,
+		"tag":         spec.Image.Tag,
+		"pullSecrets": []any{},
+	}
+	// The chart does not read it. It records, for as long as the release runs, that the image is a base image of a line
+	// with the app's files, which a chart could run on a later base image of that line.
+	if spec.Image.DefaultPackaging != nil {
+		image["defaultPackaging"] = spec.Image.DefaultPackaging
+	}
 	result := map[string]any{
 		"runtimeVersion": setup.Version,
 		"app": map[string]any{
 			"org": spec.Org.String(), "name": spec.App.String(), "version": spec.Image.Tag,
-			"environment": spec.Environment.String(),
+			"environment": spec.Environment.String(), "commit": spec.Commit,
 		},
 		"ports":  ports,
 		"health": health,
-		"image": map[string]any{
-			"repository":  spec.Image.Repository,
-			"tag":         spec.Image.Tag,
-			"pullSecrets": []any{},
-		},
+		"image":  image,
 		// The gateway reads these from the pod template to tell Designer which deploy runs.
 		"podAnnotations": map[string]any{
 			"altinn.studio/deployment-id":      spec.Deploy.DeploymentID,

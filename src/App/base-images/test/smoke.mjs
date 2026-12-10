@@ -59,6 +59,25 @@ try {
   const dockerfile = templateWithBuiltImages(join(work, 'app'));
   run(['build', '--tag', app, '--file', dockerfile, join(work, 'app')]);
 
+  // The app's image has the labels of the base image it was built on, which the deploy reads.
+  const labels = JSON.parse(
+    readFileSync(join(here, '..', '..', 'common', 'app-contract', 'app-contract.json'), 'utf8'),
+  ).imageLabels;
+  const appLabels = labelsOf(app);
+  const baseLabels = labelsOf(
+    immutable(appLabels[labels.formsAppBaseImageLine], 'forms-app-dotnet'),
+  );
+  for (const label of [
+    labels.formsAppBaseImage,
+    labels.formsAppBaseImageLine,
+    labels.formsAppBaseImageRevision,
+  ]) {
+    if (!baseLabels[label] || appLabels[label] !== baseLabels[label])
+      throw new Error(
+        `The template app has ${label}=${appLabels[label]}, and its base image ${baseLabels[label]}`,
+      );
+  }
+
   // What the template's version of the app libraries reads at startup, which the runtime gives a deployed app.
   const secrets = join(work, 'secrets');
   mkdirSync(secrets);
@@ -96,6 +115,11 @@ try {
       `${secrets}:/mnt/app-secrets:ro,z`,
       '--env',
       'ALTINN_KEYS_DIRECTORY=/mnt/keys',
+      // Where the app listens: the runtime clears the port Microsoft's image sets, and gives Kestrel's endpoint.
+      '--env',
+      'ASPNETCORE_HTTP_PORTS=',
+      '--env',
+      'Kestrel__EndPoints__Http__Url=http://*:5005',
       '--env',
       'RUNTIME_APP_SECRETS_DIR=/mnt/app-secrets',
       '--env',
@@ -113,11 +137,25 @@ try {
     run(['logs', app], { check: false });
     throw new Error('The template app did not answer /health.');
   }
-  console.log('The template app answers /health on the base images.');
+  const log = run(['logs', app], { capture: true });
+  if (log.includes('Overriding'))
+    throw new Error(`Kestrel warned about the address the template app listens on:\n${log}`);
+  console.log(
+    'The template app answers /health on the base images, without a warning from Kestrel.',
+  );
 } finally {
   run(['rm', '--force', app], { capture: true, check: false });
   run(['rmi', '--force', check, app], { capture: true, check: false });
   rmSync(work, { recursive: true, force: true });
+}
+
+/** The image's labels. */
+function labelsOf(image) {
+  return (
+    JSON.parse(
+      run(['image', 'inspect', '--format', '{{json .Config.Labels}}', image], { capture: true }),
+    ) ?? {}
+  );
 }
 
 /** The immutable reference build.mjs built for the tag and image. */

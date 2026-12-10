@@ -10,7 +10,12 @@ namespace Altinn.Studio.Common.Telemetry;
 /// processes reporting, a mark for each restart or scale-up, and, as the earliest start per <c>service.version</c>, a
 /// mark for each deploy.
 /// </summary>
-public static class Workload
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+static class Workload
 {
     /// <summary>
     /// The one metric every service reports under the same name, outside its own <c>altinn.&lt;service&gt;.</c>

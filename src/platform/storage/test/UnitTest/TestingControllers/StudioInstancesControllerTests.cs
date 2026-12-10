@@ -787,7 +787,7 @@ public class StudioInstancesControllerTests : IAsyncLifetime
         var applicationServiceMock = new Mock<IApplicationService>();
         applicationServiceMock
             .Setup(s => s.GetApplicationOrErrorAsync(It.IsAny<string>()))
-            .ReturnsAsync((null, new ServiceError(404, "Application not found")));
+            .ReturnsAsync((null, InstanceProblems.ApplicationNotFound("ttd/app")));
 
         HttpClient client = GetAuthenticatedClient(
             instanceRepository: instanceRepositoryMock.Object,
@@ -824,7 +824,9 @@ public class StudioInstancesControllerTests : IAsyncLifetime
         var applicationServiceMock = new Mock<IApplicationService>();
         applicationServiceMock
             .Setup(s => s.GetApplicationOrErrorAsync(It.IsAny<string>()))
-            .ReturnsAsync((null, new ServiceError(500, "Something went wrong")));
+            .ReturnsAsync(
+                (null, new ProblemDetails { Status = 500, Detail = "Something went wrong" })
+            );
 
         HttpClient client = GetAuthenticatedClient(
             instanceRepository: instanceRepositoryMock.Object,

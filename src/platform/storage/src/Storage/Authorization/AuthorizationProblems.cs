@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Threading.Tasks;
 using Altinn.Authorization.ABAC.Xacml;
 using Altinn.Authorization.ABAC.Xacml.JsonProfile;
 using Microsoft.AspNetCore.Http;
@@ -9,7 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Altinn.Platform.Storage.Authorization;
 
 /// <summary>
-/// The problem details that authorization answers with, and how a controller returns them.
+/// The problem details that authorization answers with.
 /// </summary>
 internal static class AuthorizationProblems
 {
@@ -76,17 +75,4 @@ internal static class AuthorizationProblems
             Title = "Instance cannot be deleted yet",
             Detail = "Instance cannot be deleted yet due to application restrictions.",
         };
-
-    /// <summary>
-    /// The action result that answers with <paramref name="problem"/> and its status code, as
-    /// <c>application/problem+json</c> whatever content types the action declares with <c>[Produces]</c>.
-    /// </summary>
-    internal static ActionResult ToResult(this ProblemDetails problem) =>
-        new ProblemResult(problem);
-
-    private sealed class ProblemResult(ProblemDetails problem) : ActionResult
-    {
-        public override Task ExecuteResultAsync(ActionContext context) =>
-            TypedResults.Problem(problem).ExecuteAsync(context.HttpContext);
-    }
 }
