@@ -252,10 +252,15 @@ function generateOverrides(t, variables = {}) {
       DEPLOYMENT_ID: '42',
       BUILD_BUILDID: '1234',
       STUDIO_ENVIRONMENT: 'prod',
+      SUBSCRIPTION_KEY: 'made-up-subscription-key',
       ...variables,
     },
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
+  const key = variables.SUBSCRIPTION_KEY ?? 'made-up-subscription-key';
+  if (key) {
+    assert.equal((result.stdout + result.stderr).includes(key), false, 'the log shows the key');
+  }
 
   return JSON.parse(
     execFileSync('yq', ['-o=json', '.', join(artifact, pipeline.variables.OVERRIDES_FILE)]),
@@ -292,6 +297,43 @@ for (const environment of ['tt02', 'production']) {
     }
   });
 }
+
+// The value stays a string, also when YAML would read the key as a number or a boolean. An empty key gives no Secret.
+for (const key of [
+  '0a1b2c3d4e5f60718293a4b5c6d7e8f9',
+  '12e45678901234567890123456789012',
+  '1234',
+  'true',
+  '',
+]) {
+  test(`a release without a runtime version gives the platform proxy its key: ${JSON.stringify(key)}`, (t) => {
+    const overrides = generateOverrides(t, { SUBSCRIPTION_KEY: key });
+    assert.deepEqual(overrides.platformProxy, { subscriptionKey: key });
+    // The app's own values cannot change it.
+    const own = { platformProxy: { subscriptionKey: 'made-up-app-key' } };
+    for (const values of [own, { deployment: own }]) {
+      const result = deploy(
+        t,
+        { 'values.yaml': values, 'values.tt02.yaml': values },
+        'tt02',
+        overrides,
+      );
+      assert.deepEqual(successful(result).platformProxy, { subscriptionKey: key });
+      if (key) {
+        assert.equal((result.stdout + result.stderr).includes(key), false, 'the log shows the key');
+      }
+    }
+  });
+}
+
+// Azure Pipelines writes the value of a $(NAME) macro into the script, which the log can show. A script reads the key
+// from its environment instead.
+test('no step writes the subscription key into its script', () => {
+  for (const step of pipeline.steps) {
+    const script = step.inputs?.script ?? step.inputs?.inlineScript ?? step.inputs?.Inline ?? '';
+    assert.equal(script.includes('$(SUBSCRIPTION_KEY)'), false, step.displayName);
+  }
+});
 
 test('apps read Application Insights from the cluster, not from the deploy', (t) => {
   const { image } = generateOverrides(t);
