@@ -36,10 +36,13 @@ questions in one call.
 
 ## Items from production traces
 
-`python -m benchmarks.harvest` makes `loop_traces.jsonl` from the traces in `harvest_spec.json`. Nobody writes this
-file by hand. `loop_traces.prompts.json` keeps
-the system prompt of each session, so a replay sends the same text. Take items from traces when you can. Three
-defects in this harness came from hand-written items that assumed something wrong about production.
+`python -m benchmarks.harvest` makes `loop_traces.jsonl` from the traces in `harvest_spec.json`.
+`loop_traces.prompts.json` keeps the system prompt of each session, so a replay sends the same text. Take items from
+traces when you can. Three defects in this harness came from hand-written items that assumed something wrong about
+production.
+
+When a tool is renamed or removed, edit the items and the stored prompts to match. A new harvest from the old traces
+brings the old tool back, and each item that offers it then fails on the unknown tool.
 
 ## The end to end item
 
@@ -51,8 +54,9 @@ at any depth, stops the run before the build starts. Run `python -m benchmarks.r
 on an app that you checked by hand to get the page count and the number of input fields.
 
 The PDF that the Planner/spec item and the e2e item send is made from the HTML file beside it in `../assets/`. To
-change it, edit the HTML and run `python -m benchmarks.render_assets`. Then take the labels and the rubric from a new
-checked run.
+change it, edit the HTML and run `uv run --with playwright python -m benchmarks.render_assets`. Run
+`uv run --with playwright playwright install chromium` one time before. Chromium writes the time into each PDF, so run
+the script only after you change the HTML. Then take the labels and the rubric from a new checked run.
 
 ## Sync
 

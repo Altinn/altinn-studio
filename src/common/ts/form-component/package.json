@@ -25,7 +25,7 @@
     "@types/json-schema": "7.0.15",
     "classnames": "2.5.1",
     "date-fns": "4.4.0",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "html-react-parser": "6.1.8",
     "marked": "17.0.6",
     "marked-mangle": "1.1.14",
@@ -36,15 +36,15 @@
     "react-number-format": "5.4.5"
   },
   "peerDependencies": {
-    "@digdir/designsystemet-react": "1.23.0",
+    "@digdir/designsystemet-react": "1.24.1",
     "@navikt/aksel-icons": "8.16.2",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },
   "devDependencies": {
     "@chromatic-com/storybook": "5.3.1",
-    "@digdir/designsystemet-css": "1.23.0",
-    "@digdir/designsystemet-react": "1.23.0",
+    "@digdir/designsystemet-css": "1.24.1",
+    "@digdir/designsystemet-react": "1.24.1",
     "@eslint/compat": "2.1.1",
     "@eslint/js": "10.0.1",
     "@navikt/aksel-icons": "8.16.2",

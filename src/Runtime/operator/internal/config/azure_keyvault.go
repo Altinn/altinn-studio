@@ -24,9 +24,15 @@ import (
 const keyVaultTryTimeout = 10 * time.Second
 
 // NewKeyVaultClient creates a client for the Key Vault at vaultURL. It retries an attempt that takes longer
-// than keyVaultTryTimeout, like other failed attempts.
-func NewKeyVaultClient(vaultURL string, cred azcore.TokenCredential) (*azsecrets.Client, error) {
-	client, err := azsecrets.NewClient(vaultURL, cred, keyVaultClientOptions(keyVaultTryTimeout))
+// than keyVaultTryTimeout, like other failed attempts. A nil transport is the SDK's default.
+func NewKeyVaultClient(
+	vaultURL string,
+	cred azcore.TokenCredential,
+	transport policy.Transporter,
+) (*azsecrets.Client, error) {
+	options := keyVaultClientOptions(keyVaultTryTimeout)
+	options.Transport = transport
+	client, err := azsecrets.NewClient(vaultURL, cred, options)
 	if err != nil {
 		return nil, fmt.Errorf("azsecrets: %w", err)
 	}
@@ -113,7 +119,7 @@ func newAzureKeyVaultClient(ctx context.Context, environment string) (*azureKeyV
 		return nil, fmt.Errorf("error getting credentials for Azure Key Vault: %w", err)
 	}
 
-	client, err := NewKeyVaultClient(KeyVaultURL(environment), cred)
+	client, err := NewKeyVaultClient(KeyVaultURL(environment), cred, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error building client for Azure Key Vault: %w", err)
 	}

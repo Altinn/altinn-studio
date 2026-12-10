@@ -26,3 +26,10 @@ patches:
       - op: replace
         path: /spec/postBuild/substitute/GATEWAY_URL
         value: "https://${SERVICEOWNER_ID}.apps.altinn.no/runtime/gateway/api/v1"
+  - target:
+      kind: ConfigMap
+      name: app-runtime-9
+    patch: |-
+      - op: replace
+        path: /data/ASPNETCORE_ENVIRONMENT
+        value: Production

@@ -1,0 +1,5 @@
+# expect: /spec/scaling NoneSet fields=horizontal,vertical
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling: {}

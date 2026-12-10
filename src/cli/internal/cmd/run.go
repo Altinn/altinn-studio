@@ -27,6 +27,7 @@ import (
 	appsupport "altinn.studio/studioctl/internal/cmd/apps"
 	envlocaltest "altinn.studio/studioctl/internal/cmd/env/localtest"
 	"altinn.studio/studioctl/internal/config"
+	"altinn.studio/studioctl/internal/containerclient"
 	repocontext "altinn.studio/studioctl/internal/context"
 	"altinn.studio/studioctl/internal/envtopology"
 	"altinn.studio/studioctl/internal/osutil"
@@ -60,21 +61,28 @@ var (
 
 // RunCommand implements `studioctl run` and `studioctl app run`.
 type RunCommand struct {
-	out     *ui.Output
-	cfg     *config.Config
-	service *appsvc.Service
+	out             *ui.Output
+	cfg             *config.Config
+	service         *appsvc.Service
+	containerClient containerclient.Connect
 }
 
 // NewRunCommand creates a new top-level run alias command.
-func NewRunCommand(cfg *config.Config, out *ui.Output) *RunCommand {
-	return newRunCommand(cfg, out, appsvc.NewService(cfg))
+func NewRunCommand(cfg *config.Config, out *ui.Output, containerClient containerclient.Connect) *RunCommand {
+	return newRunCommand(cfg, out, appsvc.NewService(cfg), containerClient)
 }
 
-func newRunCommand(cfg *config.Config, out *ui.Output, service *appsvc.Service) *RunCommand {
+func newRunCommand(
+	cfg *config.Config,
+	out *ui.Output,
+	service *appsvc.Service,
+	containerClient containerclient.Connect,
+) *RunCommand {
 	return &RunCommand{
-		out:     out,
-		cfg:     cfg,
-		service: service,
+		out:             out,
+		cfg:             cfg,
+		service:         service,
+		containerClient: containerClient,
 	}
 }
 
@@ -381,10 +389,10 @@ func runAppFrontendAssetBaseUrl(topology envtopology.Local, flags runFlags) stri
 
 // collectorEndpoint is the environment's OpenTelemetry collector while it runs, and empty otherwise: an app without
 // one exports nothing.
-func collectorEndpoint(ctx context.Context, out *ui.Output, topology envtopology.Local) string {
-	endpoint, err := envlocaltest.DetectCollectorEndpoint(ctx, topology)
+func (c *RunCommand) collectorEndpoint(ctx context.Context, topology envtopology.Local) string {
+	endpoint, err := envlocaltest.DetectCollectorEndpoint(ctx, c.containerClient, topology)
 	if err != nil {
-		out.Verbosef("no OpenTelemetry collector: %v", err)
+		c.out.Verbosef("no OpenTelemetry collector: %v", err)
 	}
 	return endpoint
 }
@@ -404,7 +412,7 @@ func (c *RunCommand) runDotnet(
 		os.Environ(),
 		topology,
 		appsvc.DotnetRunOptions{
-			OTLPEndpoint:            collectorEndpoint(ctx, c.out, topology),
+			OTLPEndpoint:            c.collectorEndpoint(ctx, topology),
 			RandomHostPort:          flags.randomHostPort,
 			AppFrontendAssetBaseUrl: runAppFrontendAssetBaseUrl(topology, flags),
 		},
@@ -1353,7 +1361,7 @@ func (c *RunCommand) runDocker(
 ) error {
 	result := target.Detection
 	spec, specErr := c.service.BuildDockerRunSpec(result, args, topology, appsvc.DockerRunOptions{
-		OTLPEndpoint:            collectorEndpoint(ctx, c.out, topology),
+		OTLPEndpoint:            c.collectorEndpoint(ctx, topology),
 		ImageTag:                flags.imageTag,
 		RandomHostPort:          flags.randomHostPort,
 		AppFrontendAssetBaseUrl: runAppFrontendAssetBaseUrl(topology, flags),
@@ -1365,16 +1373,11 @@ func (c *RunCommand) runDocker(
 	if err := validateDockerRunImageFlags(flags); err != nil {
 		return err
 	}
-	client, err := containerruntime.Detect(ctx)
+	client, err := c.containerClient(ctx)
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}
-	defer func() {
-		if cerr := client.Close(); cerr != nil {
-			c.out.Verbosef("failed to close container client: %v", cerr)
-		}
-	}()
-	if prepareErr := c.service.PrepareDockerRun(&spec, client.Toolchain()); prepareErr != nil {
+	if prepareErr := c.service.PrepareDockerRun(ctx, &spec, client); prepareErr != nil {
 		return fmt.Errorf("prepare app container: %w", prepareErr)
 	}
 

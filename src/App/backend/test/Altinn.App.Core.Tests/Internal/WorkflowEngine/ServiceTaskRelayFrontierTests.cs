@@ -17,6 +17,7 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -149,6 +150,12 @@ public class ServiceTaskRelayFrontierTests
                     CreatedAt = DateTimeOffset.UtcNow,
                 }
             );
+
+        public IAsyncEnumerable<WorkflowCollectionDetailResponse> StreamCollectionEvents(
+            string ns,
+            string key,
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
 
         public Task<IReadOnlyList<WorkflowStatusResponse>> ListWorkflows(
             string ns,
@@ -310,7 +317,13 @@ public class ServiceTaskRelayFrontierTests
             new ProcessStepOptionsResolver([]),
             Mock.Of<IAppMetadata>()
         );
-        return new(factory, collection, Mock.Of<IInstanceClientWithStorageMetadata>(), new AppIdentifier(Org, App));
+        return new(
+            factory,
+            collection,
+            Mock.Of<IInstanceClientWithStorageMetadata>(),
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance
+        );
     }
 
     private static ServiceTaskRelayRequest CreateRequest(
