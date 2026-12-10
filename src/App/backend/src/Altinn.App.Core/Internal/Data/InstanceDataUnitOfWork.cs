@@ -69,6 +69,10 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     // Cache for the binary content of the file as currently in storage before changes in this unit of work.
     private readonly DataElementCache<ReadOnlyMemory<byte>> _binaryCache = new();
 
+    // True for the unit of work of a workflow callback. A binary element is then read by the blob version this unit of
+    // work lists for it, which Storage serves to the service owner also after it has deleted or replaced the element.
+    private readonly bool _readsCapturedBlobVersions;
+
     // Data elements to delete (eg RemoveDataElement(dataElementId)), but not yet deleted from instance or storage
     private readonly ConcurrentBag<DataElementChange> _changesForDeletion = [];
 
@@ -80,12 +84,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
     // Previous binary state retained for the unit-of-work lifetime, independently of pending mutation state.
     private readonly ConcurrentDictionary<DataElementIdentifier, PreviousBinaryState> _previousBinaryUpdates = [];
-
-    // Pending lock status changes, collapsed to the last requested value for each data element.
-    private readonly ConcurrentDictionary<DataElementIdentifier, bool> _pendingDataElementLockStatuses = [];
-
-    // Pending lock status changes by data type, used for creates staged after the data type was locked or unlocked.
-    private readonly ConcurrentDictionary<string, bool> _pendingDataTypeLockStatuses = new(StringComparer.Ordinal);
 
     private ProcessStateChange? _stagedProcessStateChange;
     private bool _stagedProcessingRelease;
@@ -116,7 +114,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         IOptions<FrontEndSettings> frontEndSettings,
         string? taskId,
         string? language,
-        Telemetry? telemetry = null
+        Telemetry? telemetry = null,
+        bool readsCapturedBlobVersions = false
     )
     {
         if (instance.Id is not null)
@@ -126,6 +125,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             _instanceGuid = Guid.Parse(splitId[1]);
         }
 
+        RemoveDeletedDataElements(instance);
         _instance = instance;
         _instanceSnapshot = JsonSerializer.SerializeToUtf8Bytes(instance);
         _storageVersions = storageVersionMetadata;
@@ -141,6 +141,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         _appResources = appResources;
         _instanceClient = instanceClient;
         _telemetry = telemetry;
+        _readsCapturedBlobVersions = readsCapturedBlobVersions;
     }
 
     public Instance Instance => _instance;
@@ -461,7 +462,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         if (dataType.AppLogic?.ClassRef is null)
         {
             _changesForBinaryUpdate.TryRemove(dataElementIdentifier, out _);
-            _pendingDataElementLockStatuses.TryRemove(dataElementIdentifier, out _);
             _changesForDeletion.Add(
                 new BinaryDataChange(
                     type: ChangeType.Deleted,
@@ -475,7 +475,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         }
         else
         {
-            _pendingDataElementLockStatuses.TryRemove(dataElementIdentifier, out _);
             _changesForDeletion.Add(
                 new FormDataChange(
                     type: ChangeType.Deleted,
@@ -500,45 +499,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                         : null
                 )
             );
-        }
-    }
-
-    /// <summary>
-    /// Lock all current and pending data elements for a data type.
-    ///
-    /// Data-type lock mutation is owned by the workflow/process lifecycle and is deliberately not app-facing.
-    /// Actual update in storage is not done until the instance is saved.
-    /// </summary>
-    public void LockDataElementsForDataType(string dataTypeId) => SetDataTypeLockStatus(dataTypeId, locked: true);
-
-    /// <summary>
-    /// Unlock all current and pending data elements for a data type.
-    ///
-    /// Data-type lock mutation is owned by the workflow/process lifecycle and is deliberately not app-facing.
-    /// Actual update in storage is not done until the instance is saved.
-    /// </summary>
-    public void UnlockDataElementsForDataType(string dataTypeId) => SetDataTypeLockStatus(dataTypeId, locked: false);
-
-    private void SetDataTypeLockStatus(string dataTypeId, bool locked)
-    {
-        DataType dataType = GetDataTypeByString(dataTypeId);
-        HashSet<DataElementIdentifier> deletedDataElementIdentifiers = _changesForDeletion
-            .Select(change => change.DataElementIdentifier)
-            .ToHashSet();
-
-        _pendingDataTypeLockStatuses[dataType.Id] = locked;
-
-        foreach (DataElement dataElement in Instance.Data.Where(dataElement => dataElement.DataType == dataType.Id))
-        {
-            if (!deletedDataElementIdentifiers.Contains(dataElement))
-            {
-                _pendingDataElementLockStatuses[dataElement] = locked;
-            }
-        }
-
-        foreach (DataElementChange change in _changesForCreation.Where(change => change.DataType.Id == dataType.Id))
-        {
-            _pendingDataElementLockStatuses[change.DataElementIdentifier] = locked;
         }
     }
 
@@ -573,12 +533,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     {
         _binaryCache.Set(id, data);
     }
-
-    /// <summary>
-    /// The element's bytes if they are already cached, matching its current blob version, without reading Storage.
-    /// </summary>
-    internal bool TryGetCachedBinaryData(DataElementIdentifier id, out ReadOnlyMemory<byte> data) =>
-        _binaryCache.TryGetCachedValue(id, out data);
 
     internal void UpdateProcessState(ProcessStateChange processStateChange)
     {
@@ -981,14 +935,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         var request = new StorageInstanceMutationRequest();
         var contentParts = new Dictionary<string, StorageInstanceMutationContent>(StringComparer.Ordinal);
         var createdChanges = new List<DataElementChange>();
-        var pendingLockStatuses = _pendingDataElementLockStatuses.ToDictionary();
-        var pendingDataTypeLockStatuses = new Dictionary<string, bool>(
-            _pendingDataTypeLockStatuses,
-            StringComparer.Ordinal
-        );
-        var plannedDataElementIdentifiers = new HashSet<DataElementIdentifier>();
-        var lockStatusDataElementIdentifiers = new HashSet<DataElementIdentifier>();
-        var lockStatusDataTypeIds = new HashSet<string>(StringComparer.Ordinal);
         var authenticationMethods = new List<StorageAuthenticationMethod>();
 
         foreach (var change in changes.AllChanges)
@@ -1000,18 +946,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                     string contentPartName = $"create-{createdChanges.Count}";
                     createdChanges.Add(change);
                     AddContentPart(contentParts, contentPartName, change);
-                    bool hasLocked = TryGetPendingLockStatus(
-                        change,
-                        pendingLockStatuses,
-                        pendingDataTypeLockStatuses,
-                        out bool locked
-                    );
-                    if (hasLocked)
-                    {
-                        lockStatusDataElementIdentifiers.Add(change.DataElementIdentifier);
-                        lockStatusDataTypeIds.Add(change.DataType.Id);
-                    }
-                    plannedDataElementIdentifiers.Add(change.DataElementIdentifier);
 
                     request.CreateDataElements.Add(
                         new StorageInstanceMutationCreateDataElement
@@ -1022,7 +956,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                             Filename = (change as BinaryDataChange)?.FileName,
                             GeneratedFromTask = (change as BinaryDataChange)?.GeneratedFromTask,
                             Metadata = (change as BinaryDataChange)?.Metadata,
-                            Locked = hasLocked ? locked : null,
                         }
                     );
                     authenticationMethods.Add(GetAuthenticationMethod(change.DataType));
@@ -1039,18 +972,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
                     string contentPartName = $"update-{change.DataElementIdentifier.Guid:N}";
                     AddContentPart(contentParts, contentPartName, change);
-                    bool hasLocked = TryGetPendingLockStatus(
-                        change,
-                        pendingLockStatuses,
-                        pendingDataTypeLockStatuses,
-                        out bool locked
-                    );
-                    if (hasLocked)
-                    {
-                        lockStatusDataElementIdentifiers.Add(change.DataElementIdentifier);
-                        lockStatusDataTypeIds.Add(change.DataType.Id);
-                    }
-                    plannedDataElementIdentifiers.Add(change.DataElementIdentifier);
 
                     request.UpdateDataElements.Add(
                         new StorageInstanceMutationUpdateDataElement
@@ -1076,28 +997,18 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                                     "ChangeType.Updated must be a form or binary data change"
                                 ),
                             },
-                            Locked = hasLocked ? locked : null,
                         }
                     );
                     authenticationMethods.Add(GetAuthenticationMethod(change.DataType));
                     break;
                 }
                 case ChangeType.Deleted:
-                    bool ignoreLock =
-                        TryGetPendingLockStatus(
-                            change,
-                            pendingLockStatuses,
-                            pendingDataTypeLockStatuses,
-                            out bool deletedElementPendingLocked
-                        ) && !deletedElementPendingLocked;
                     request.DeleteDataElements.Add(
                         new StorageInstanceMutationDeleteDataElement
                         {
                             DataElementId = change.DataElementIdentifier.Guid,
-                            IgnoreLock = ignoreLock,
                         }
                     );
-                    plannedDataElementIdentifiers.Add(change.DataElementIdentifier);
                     authenticationMethods.Add(GetAuthenticationMethod(change.DataType));
                     break;
                 default:
@@ -1105,42 +1016,9 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             }
         }
 
-        foreach (var (dataElementIdentifier, locked) in pendingLockStatuses)
-        {
-            if (plannedDataElementIdentifiers.Contains(dataElementIdentifier))
-            {
-                continue;
-            }
-
-            plannedDataElementIdentifiers.Add(dataElementIdentifier);
-            lockStatusDataElementIdentifiers.Add(dataElementIdentifier);
-            lockStatusDataTypeIds.Add(this.GetDataType(dataElementIdentifier).Id);
-
-            if (GetDataElement(dataElementIdentifier).Locked == locked)
-            {
-                continue;
-            }
-
-            request.UpdateDataElements.Add(
-                new StorageInstanceMutationUpdateDataElement
-                {
-                    DataElementId = dataElementIdentifier.Guid,
-                    Locked = locked,
-                }
-            );
-            authenticationMethods.Add(GetAuthenticationMethod(dataElementIdentifier));
-        }
-
         AddDerivedInstanceFieldUpdates(request, changes, authenticationMethods);
 
-        return new AggregateMutationPlan(
-            request,
-            contentParts,
-            createdChanges,
-            lockStatusDataElementIdentifiers,
-            lockStatusDataTypeIds,
-            authenticationMethods
-        );
+        return new AggregateMutationPlan(request, contentParts, createdChanges, authenticationMethods);
     }
 
     private void ApplyStagedProcessState(StorageInstanceMutationRequest request)
@@ -1335,23 +1213,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         _changesForCreation.Clear();
         _changesForDeletion.Clear();
         _changesForBinaryUpdate.Clear();
-        _pendingDataElementLockStatuses.Clear();
-        _pendingDataTypeLockStatuses.Clear();
-    }
-
-    private static bool TryGetPendingLockStatus(
-        DataElementChange change,
-        IReadOnlyDictionary<DataElementIdentifier, bool> pendingLockStatuses,
-        IReadOnlyDictionary<string, bool> pendingDataTypeLockStatuses,
-        out bool locked
-    )
-    {
-        if (pendingLockStatuses.TryGetValue(change.DataElementIdentifier, out locked))
-        {
-            return true;
-        }
-
-        return pendingDataTypeLockStatuses.TryGetValue(change.DataType.Id, out locked);
     }
 
     private static void AddContentPart(
@@ -1502,11 +1363,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             dataElement => dataElement.BlobVersionId
         );
         var contentWrittenDataElementIds = result.CreatedDataElementIds.ToHashSet();
-        foreach (
-            StorageInstanceMutationUpdateDataElement update in mutationPlan.Request.UpdateDataElements.Where(update =>
-                update.ContentPartName is not null
-            )
-        )
+        foreach (StorageInstanceMutationUpdateDataElement update in mutationPlan.Request.UpdateDataElements)
         {
             contentWrittenDataElementIds.Add(update.DataElementId);
         }
@@ -1571,16 +1428,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             _binaryCache.Remove(dataElementIdentifier);
         }
 
-        foreach (DataElementIdentifier dataElementIdentifier in mutationPlan.LockStatusDataElementIdentifiers)
-        {
-            _pendingDataElementLockStatuses.TryRemove(dataElementIdentifier, out _);
-        }
-
-        foreach (string dataTypeId in mutationPlan.LockStatusDataTypeIds)
-        {
-            _pendingDataTypeLockStatuses.TryRemove(dataTypeId, out _);
-        }
-
         _storageVersions = result.Metadata;
     }
 
@@ -1610,8 +1457,16 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             }
         }
 
+        RemoveDeletedDataElements(Instance);
         _instanceSnapshot = JsonSerializer.SerializeToUtf8Bytes(Instance);
     }
+
+    /// <summary>
+    /// Storage keeps data elements marked for delayed deletion for some days, and returns them to the service owner
+    /// but not to end users. The app must treat them as gone whichever identity read the instance.
+    /// </summary>
+    private static void RemoveDeletedDataElements(Instance instance) =>
+        instance.Data?.RemoveAll(dataElement => dataElement.DeleteStatus?.IsHardDeleted is true);
 
     private static StorageAuthenticationMethod ResolveAggregateAuthenticationMethod(
         IReadOnlyCollection<StorageAuthenticationMethod> methods,
@@ -1711,8 +1566,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         StorageInstanceMutationRequest Request,
         IReadOnlyDictionary<string, StorageInstanceMutationContent> ContentParts,
         IReadOnlyList<DataElementChange> CreatedChanges,
-        IReadOnlySet<DataElementIdentifier> LockStatusDataElementIdentifiers,
-        IReadOnlySet<string> LockStatusDataTypeIds,
         IReadOnlyList<StorageAuthenticationMethod> AuthenticationMethods
     )
     {
@@ -1763,22 +1616,60 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     private async Task<byte[]> GetDataBytes(DataElementIdentifier dataElementIdentifier)
     {
         string? expectedBlobVersionId = GetDataElementBlobVersionId(dataElementIdentifier);
+        StorageAuthenticationMethod authenticationMethod = GetAuthenticationMethod(dataElementIdentifier);
+        if (
+            _readsCapturedBlobVersions
+            && expectedBlobVersionId is not null
+            && await TryGetBlobVersionBytes(dataElementIdentifier, expectedBlobVersionId, authenticationMethod)
+                is { } capturedBytes
+        )
+        {
+            return capturedBytes;
+        }
+
         try
         {
             return await _dataClient.GetDataBytesWithExpectedBlobVersionId(
                 _instanceOwnerPartyId,
                 _instanceGuid,
                 dataElementIdentifier.Guid,
-                authenticationMethod: GetAuthenticationMethod(dataElementIdentifier),
+                authenticationMethod: authenticationMethod,
                 expectedBlobVersionId: expectedBlobVersionId
             );
         }
         catch (PlatformHttpException exception)
-            when (!string.IsNullOrEmpty(expectedBlobVersionId)
+            when (expectedBlobVersionId is not null
                 && exception.Response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed
             )
         {
             throw new DataElementContentConflictException(Instance.Id, dataElementIdentifier.Guid, exception);
+        }
+    }
+
+    /// <summary>
+    /// The captured version is a way to read the element as the state lists it, not the only one. When Storage refuses
+    /// to serve it, the element is read as it is now, which works for an element that has not changed and fails as
+    /// before for one that has.
+    /// </summary>
+    private async Task<byte[]?> TryGetBlobVersionBytes(
+        DataElementIdentifier dataElementIdentifier,
+        string blobVersionId,
+        StorageAuthenticationMethod authenticationMethod
+    )
+    {
+        try
+        {
+            return await _dataClient.GetBlobVersionBytes(
+                _instanceOwnerPartyId,
+                _instanceGuid,
+                dataElementIdentifier.Guid,
+                blobVersionId,
+                authenticationMethod
+            );
+        }
+        catch (PlatformHttpException)
+        {
+            return null;
         }
     }
 

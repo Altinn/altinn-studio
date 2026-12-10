@@ -1,4 +1,4 @@
-import type { FixedLanguageList } from '@app/language/types';
+import type { FixedLanguageList } from '../types';
 
 export function nb() {
   return {
@@ -82,6 +82,7 @@ export function nb() {
     'form_filler.suggestion_toggle': 'Forslag',
     'form_filler.dropdown_alert': 'Er du sikker på at du vil endre til <b>{0}</b>?',
     'form_filler.error_report_header': 'Du må rette disse feilene før du kan gå videre',
+    'form_filler.error_report_header_found_on_submit': 'Disse feilene ble funnet da du sendte inn',
     'form_filler.error_required': 'Du må fylle ut {0}',
     'form_filler.file_upload_valid_file_format_all': 'alle',
     'form_filler.file_uploader_add_attachment': 'Legg til flere vedlegg',
@@ -240,6 +241,15 @@ export function nb() {
       'En av radene er ikke fylt ut riktig, dette må fikses før skjema kan sendes inn',
     'group.row_popover_delete_message': 'Er du sikker på at du vil slette denne raden?',
     'group.row_popover_delete_button_confirm': 'Ja, slett raden',
+    'group.row_validation_error': 'Vis feil',
+    'group.row_validation_warning': 'Vis advarsler',
+    'group.row_validation_info': 'Vis informasjon',
+    'group.row_validation_success': 'Vis suksessmeldinger',
+    'group.row_validation_messages': 'Meldinger',
+    'group.validation_severity_error': 'Feil',
+    'group.validation_severity_warning': 'Advarsel',
+    'group.validation_severity_info': 'Informasjon',
+    'group.validation_severity_success': 'Suksess',
     'group.row_deleted_sr': 'Rad slettet, {0} gjenstår',
     'iframe_component.unsupported_browser_title': 'Nettleseren din støttes ikke',
     'iframe_component.unsupported_browser':
@@ -531,6 +541,7 @@ export function nb() {
     'soft_validation.warning_title': 'OBS',
     'soft_validation.success_title': 'Så flott!',
     'validation.generic_field': 'dette feltet',
+    'validation.submit_again': '(Sjekkes på nytt når du sender inn)',
     'validation_errors.min': 'Minste gyldig tall er {0}',
     'validation_errors.max': 'Største gyldig tall er {0}',
     'validation_errors.minLength': 'Bruk {0} eller flere tegn',

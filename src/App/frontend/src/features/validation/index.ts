@@ -1,5 +1,6 @@
 import type { Expression, ExprVal, ExprValToActual, ExprValToActualOrExpr } from 'src/features/expressions/types';
 import type { TextReference } from 'src/features/language/useLanguage';
+import type { RowContext } from 'src/utils/layout/rowContext';
 
 export enum FrontendValidationSource {
   EmptyField = '__empty_field__',
@@ -185,9 +186,11 @@ export type AttachmentValidation<Severity extends ValidationSeverity = Validatio
  */
 export type SubformValidation<Severity extends ValidationSeverity = ValidationSeverity> = BaseValidation<Severity> & {
   subformDataElementIds: string[];
+  // Whether all errors inside the subforms come from validators that do not run on save
+  checkedOnlyOnSubmit: boolean;
 };
 
-export function isSubformValidation(validation: NodeRefValidation): validation is NodeRefValidation<SubformValidation> {
+export function isSubformValidation<V extends BaseValidation>(validation: V): validation is V & SubformValidation {
   return 'subformDataElementIds' in validation;
 }
 
@@ -205,6 +208,8 @@ export type AnyValidation<Severity extends ValidationSeverity = ValidationSeveri
 export type NodeRefValidation<Validation extends AnyValidation<any> = AnyValidation<any>> = Validation & {
   baseComponentId: string;
   nodeId: string;
+  /** Present for a validation on the repeating row object itself. */
+  rowContext?: RowContext;
 };
 
 export type ValidationsProcessedLast = {
@@ -219,7 +224,7 @@ export interface BackendValidationIssue {
   code?: string;
   description?: string;
   field?: string;
-  dataElementId: string;
+  dataElementId?: string;
   componentId?: string; // Base component id the issue should be shown beside
   rowIndexes?: number[]; // Repeating group row indexes for componentId
   severity: BackendValidationSeverity;

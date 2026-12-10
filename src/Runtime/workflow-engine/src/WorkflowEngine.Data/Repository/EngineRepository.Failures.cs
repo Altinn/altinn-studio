@@ -196,7 +196,7 @@ internal sealed partial class EngineRepository
             updated_at = @now
         FROM numbered n
         WHERE w.id = n.id
-        RETURNING w.id, w.backoff_until, n.position
+        RETURNING w.id, w.backoff_until, n.position, w.namespace, w.collection_key
         """;
 
     private const string CountSelectedSql = $"""
@@ -323,6 +323,7 @@ internal sealed partial class EngineRepository
                     resumed.Clear();
                     cascadeResumed.Clear();
                     lastReleaseAt = null;
+                    List<CollectionId?> collections = [];
 
                     await using var conn = await dataSource.OpenConnectionAsync(ct);
                     await using var tx = await conn.BeginTransactionAsync(ct);
@@ -338,6 +339,7 @@ internal sealed partial class EngineRepository
 
                         await using var reader = await cmd.ExecuteReaderAsync(ct);
                         while (await reader.ReadAsync(ct))
+                        {
                             released.Add(
                                 (
                                     reader.GetGuid(0),
@@ -345,6 +347,8 @@ internal sealed partial class EngineRepository
                                     reader.GetInt64(2)
                                 )
                             );
+                            collections.Add(await ReadCollectionId(reader, 3, ct));
+                        }
                     }
 
                     if (released.Count > 0)
@@ -354,9 +358,20 @@ internal sealed partial class EngineRepository
                         lastReleaseAt = released[^1].ReleaseAt;
 
                         Guid[] resumedIds = [.. resumed];
-                        cascadeResumed.AddRange(
-                            await ResumeDependents(conn, tx, resumedIds, resumedAt, runnableFrom: resumedAt, ct)
-                        );
+                        foreach (
+                            var dependent in await ResumeDependents(
+                                conn,
+                                tx,
+                                resumedIds,
+                                resumedAt,
+                                runnableFrom: resumedAt,
+                                ct
+                            )
+                        )
+                        {
+                            cascadeResumed.Add(dependent.Id);
+                            collections.Add(dependent.Collection);
+                        }
                         await ResetUnfinishedSteps(conn, tx, [.. resumedIds, .. cascadeResumed], resumedAt, ct);
                     }
 
@@ -367,7 +382,7 @@ internal sealed partial class EngineRepository
                     }
 
                     if (resumed.Count > 0)
-                        await NotifyStatusChanged(conn, tx, ct);
+                        await NotifyChanged(conn, tx, collections, ct);
 
                     await CommitOnce(tx, ct);
                 },
@@ -450,14 +465,14 @@ internal sealed partial class EngineRepository
 
     /// <summary>
     /// Resumes every workflow that transitively depends on one of <paramref name="rootIds"/> and is in
-    /// DependencyFailed. Returns the workflows it resumed.
+    /// DependencyFailed. Returns the workflows it resumed, each with its collection.
     /// </summary>
     /// <remarks>
     /// A dependent runs when the workflows it depends on have finished, whatever <paramref name="runnableFrom"/>
     /// is. What the value decides is its place in the queue then: with none it goes ahead of every workflow created
     /// after it, and with one it goes behind the workflows that have none, which is all new work.
     /// </remarks>
-    private static async Task<List<Guid>> ResumeDependents(
+    private static async Task<List<(Guid Id, CollectionId? Collection)>> ResumeDependents(
         NpgsqlConnection conn,
         NpgsqlTransaction tx,
         Guid[] rootIds,
@@ -493,7 +508,7 @@ internal sealed partial class EngineRepository
                 updated_at = @now
             FROM dependents d
             WHERE w.id = d.id
-            RETURNING w.id
+            RETURNING w.id, w.namespace, w.collection_key
             """;
         await using var cmd = new NpgsqlCommand(sql, conn, tx);
         cmd.Parameters.Add(new NpgsqlParameter<Guid[]>("ids", rootIds));
@@ -502,10 +517,10 @@ internal sealed partial class EngineRepository
         cmd.Parameters.Add(Timestamp("now", resumedAt));
         cmd.Parameters.Add(NullableTimestamp("runnable_from", runnableFrom));
 
-        List<Guid> dependents = [];
+        List<(Guid Id, CollectionId? Collection)> dependents = [];
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
-            dependents.Add(reader.GetGuid(0));
+            dependents.Add((reader.GetGuid(0), await ReadCollectionId(reader, 1, cancellationToken)));
 
         return dependents;
     }

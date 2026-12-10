@@ -44,6 +44,13 @@ http {
   }
   otel_span_name $span_method;
 
+  # The TLS version as the semantic conventions' tls.protocol.version gives it, such as 1.3, for the
+  # TLS servers' spans (k8s/ssl/ssl.conf). Empty over plain HTTP.
+  map $ssl_protocol $tls_protocol_version {
+    "~^TLSv(?<tls_version>.+)$" $tls_version;
+    default                     "";
+  }
+
   # Designer names its responses' routes in X-Altinn-Route, the route template of the endpoint
   # that handled the request, such as /designer/api/{org}/{app}/validation. Spans for locations
   # proxied to Designer are named after it, as Designer's own span is. Where it's missing, such
@@ -70,36 +77,66 @@ http {
     default                                  "/repos/*";
   }
 
+  # nginx's resolver doesn't read /etc/resolv.conf, so RESOLVER names the DNS server: the container runtime's locally,
+  # and cluster DNS in the clusters. It doesn't apply the search domains either, so names it resolves in the clusters
+  # are fully qualified. valid is shorter than the time Designer keeps serving after it's told to stop, so a stopping
+  # pod leaves the upstreams below before it stops serving.
+  resolver ${RESOLVER} valid=2s ipv6=off;
+  resolver_timeout 5s;
+
+  # Each browser stays on one Designer pod. Each pod mounts the repository share with its own SMB client, which caches
+  # a file's attributes for up to 30 seconds, while libgit2 reads a file by the size it gets from them. A request on
+  # another pod right after a write, such as the current branch after a checkout, then fails to read HEAD.
+  # The cookie names the pod by its address, so it picks the same pod in every upstream below, since their servers are
+  # the same pods. In the clusters, DESIGNER_SERVER_PARAMETERS is resolve, which keeps the pods' addresses current from
+  # the headless Service. max_fails=0 keeps a pod in the upstream when a request to it fails or times out, so that one
+  # slow request doesn't move all of the pod's browsers; a pod that has stopped leaves it through DNS instead.
   upstream designer {
-    server ${DESIGNER_HOST};
+    zone designer 256k;
+    server ${DESIGNER_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream dashboard {
-    server ${DASHBOARD_HOST};
+    zone dashboard 256k;
+    server ${DASHBOARD_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream editor {
-    server ${EDITOR_HOST};
+    zone editor 256k;
+    server ${EDITOR_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream preview {
-    server ${PREVIEW_HOST};
+    zone preview 256k;
+    server ${PREVIEW_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream admin {
-    server ${ADMIN_HOST};
+    zone admin 256k;
+    server ${ADMIN_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream resourceadm {
-    server ${RESOURCEADM_HOST};
+    zone resourceadm 256k;
+    server ${RESOURCEADM_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream info {
-    server ${INFO_HOST};
+    zone info 256k;
+    server ${INFO_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream settings {
-    server ${SETTINGS_HOST};
+    zone settings 256k;
+    server ${SETTINGS_HOST} max_fails=0 ${DESIGNER_SERVER_PARAMETERS};
+    sticky cookie AltinnStudioDesignerAffinity path=/ secure httponly samesite=lax;
   }
 
   upstream repositories {
@@ -151,6 +188,10 @@ http {
     # Like proxy_set_header, proxy_hide_header is only inherited by a location that declares
     # none of its own, so a location that declares one must restate this.
     proxy_hide_header X-Altinn-Route;
+    # A pod that has stopped but is still in DNS may not answer at all. Give up on it soon, and try another pod
+    # only when that happens quickly, so that a slow request isn't sent a second time.
+    proxy_connect_timeout 2s;
+    proxy_next_upstream_timeout 10s;
 
     include /etc/nginx/error-pages/*.conf;
 

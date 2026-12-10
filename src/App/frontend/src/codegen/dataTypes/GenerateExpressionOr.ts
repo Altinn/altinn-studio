@@ -82,8 +82,8 @@ export class GenerateExpressionOr<Val extends ExprVal> extends DescribableCodeGe
   }
 
   toTypeScriptDefinition(symbol: string | undefined): string {
-    CodeGeneratorContext.curFile().addImport('ExprVal', '@app/layout-contract');
-    CodeGeneratorContext.curFile().addImport('ExprValToActualOrExpr', '@app/layout-contract');
+    CodeGeneratorContext.curFile().addImport('ExprVal', '@app/layout-contract/expression-types');
+    CodeGeneratorContext.curFile().addImport('ExprValToActualOrExpr', '@app/layout-contract/expression-types');
     return symbol ? `type ${symbol} = ${toTsMap[this.valueType]};` : toTsMap[this.valueType];
   }
 

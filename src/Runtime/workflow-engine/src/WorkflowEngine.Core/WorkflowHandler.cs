@@ -387,7 +387,7 @@ internal sealed class WorkflowHandler(
         // retry allowance. Must be LastDeferredAt, not UpdatedAt: UpdatedAt advances on every
         // write-back, sliding the deadline forward per attempt until MaxDuration stops binding.
         // The rule is shared with the throttle sweep's deadline clamp via ResolveRetryAnchor.
-        var initialStartTime = currentStep.ResolveRetryAnchor(previousStep);
+        var initialStartTime = currentStep.ResolveRetryAnchor(previousStep, workflow.ResumedAt);
 
         if (retryStrategy.CanRetry(currentStep.RequeueCount + 1, initialStartTime, timeProvider))
         {

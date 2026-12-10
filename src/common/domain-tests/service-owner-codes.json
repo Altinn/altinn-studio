@@ -1,0 +1,23 @@
+{
+  "valid": ["ttd", "ikta", "a", "brg2", "1org", "nav2", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+  "invalid": [
+    "",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "digdir-test",
+    "org-1",
+    "TTD",
+    "Ttd",
+    "t_d",
+    "org_x",
+    "ttd.apps",
+    "org.y",
+    "org/x",
+    "org x",
+    " ttd",
+    "ttd\n",
+    "ttå",
+    "ørg",
+    "ttd,ikta",
+    "ttd; DROP TABLE apps; --"
+  ]
+}

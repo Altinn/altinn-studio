@@ -50,20 +50,6 @@
         "traceId": "<sanitized-trace-id>"
       },
       {
-        "command": "UpdateClientInApiCommand",
-        "details": "scopes: 0, jwks: true",
-        "result": "updated",
-        "timestamp": "2024-01-01T00:00:00Z",
-        "traceId": "<sanitized-trace-id>"
-      },
-      {
-        "command": "UpdateSecretContentCommand",
-        "details": "keys: 2",
-        "result": "synced",
-        "timestamp": "2024-01-01T00:00:00Z",
-        "traceId": "<sanitized-trace-id>"
-      },
-      {
         "command": "RemoveRotateAnnotationCommand",
         "result": "removed",
         "timestamp": "2024-01-01T00:00:00Z",
@@ -86,6 +72,20 @@
       {
         "command": "RemoveRotateAnnotationCommand",
         "result": "removed",
+        "timestamp": "2024-01-01T00:00:00Z",
+        "traceId": "<sanitized-trace-id>"
+      },
+      {
+        "command": "UpdateClientInApiCommand",
+        "details": "scopes: 0, jwks: true",
+        "result": "updated",
+        "timestamp": "2024-01-01T00:00:00Z",
+        "traceId": "<sanitized-trace-id>"
+      },
+      {
+        "command": "UpdateSecretContentCommand",
+        "details": "keys: 2",
+        "result": "synced",
         "timestamp": "2024-01-01T00:00:00Z",
         "traceId": "<sanitized-trace-id>"
       }
@@ -95,19 +95,19 @@
     "conditions": [
       {
         "lastTransitionTime": "2024-01-01T00:00:00Z",
-        "message": "Client updated: <sanitized-client-id>",
-        "observedGeneration": 2,
-        "reason": "Updated",
-        "status": "True",
-        "type": "ClientRegistered"
-      },
-      {
-        "lastTransitionTime": "2024-01-01T00:00:00Z",
         "message": "Secret updated with 2 keys",
         "observedGeneration": 2,
         "reason": "Updated",
         "status": "True",
         "type": "SecretSynced"
+      },
+      {
+        "lastTransitionTime": "2024-01-01T00:00:00Z",
+        "message": "Client updated: <sanitized-client-id>",
+        "observedGeneration": 2,
+        "reason": "Updated",
+        "status": "True",
+        "type": "ClientRegistered"
       },
       {
         "lastTransitionTime": "2024-01-01T00:00:00Z",
