@@ -8,7 +8,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// runtime version.
 /// </summary>
 /// <remarks>Reading the number of <c>default</c> throws, since no parsing produced it.</remarks>
-public readonly record struct RuntimeVersion : IComparable<RuntimeVersion>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+readonly record struct RuntimeVersion : IComparable<RuntimeVersion>
 {
     /// <summary>The first runtime version.</summary>
     public const int First = 9;

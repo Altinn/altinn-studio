@@ -641,6 +641,13 @@ steps:
           altinn.studio/source-environment: "${STUDIO_ENVIRONMENT}"
         # Releases without a runtime version get the setup v8 apps have always had, whatever the app's values say.
         runtimeVersion: 0
+        # The app as a release with a runtime version names it, so that the chart can read it from every release.
+        app:
+          org: "${APP_OWNER}"
+          name: "${APP_REPO}"
+          version: "${TAGNAME}"
+          environment: "${APP_ENVIRONMENT}"
+          commit: "${APP_COMMIT_ID}"
         EOF
 
         # Add service and ingressRoute
@@ -774,6 +781,7 @@ steps:
           --studio-environment "${STUDIO_ENVIRONMENT}" \
           --image-repository "${APP_OWNER}altinnregistry01.azurecr.io/${RELEASE_NAME}" \
           --image-tag "${TAGNAME}" \
+          --commit "${APP_COMMIT_ID}" \
           --deployment-id "${DEPLOYMENT_ID}" \
           --build-id "${BUILD_BUILDID}" \
           --traceparent "${TRACEPARENT:-}" \
