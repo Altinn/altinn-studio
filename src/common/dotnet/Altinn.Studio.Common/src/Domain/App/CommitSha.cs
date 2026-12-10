@@ -9,7 +9,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// <remarks>
 /// It is a struct, so <c>default</c> is an instance that no parsing produced. Reading its value throws.
 /// </remarks>
-public readonly record struct CommitSha
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+readonly record struct CommitSha
 {
     private const int Sha1Length = 40;
     private const int Sha256Length = 64;

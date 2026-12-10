@@ -13,7 +13,12 @@ namespace Altinn.Studio.Common.Domain;
 /// zero. The version of a pull request build ends in a commit hash, which can be such an identifier.
 /// Two versions that differ only in their build are not equal, but neither comes before the other.
 /// </remarks>
-public sealed record SemanticVersion : IComparable<SemanticVersion>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record SemanticVersion : IComparable<SemanticVersion>
 {
     // More digits than this do not fit in an int, and no version has them.
     private const int MaxDigits = 10;
