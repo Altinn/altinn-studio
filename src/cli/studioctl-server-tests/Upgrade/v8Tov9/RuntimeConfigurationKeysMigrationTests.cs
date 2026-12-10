@@ -54,8 +54,6 @@ public sealed class RuntimeConfigurationKeysMigrationTests : IDisposable
               },
               "PlatformSettings": {
                 "SubscriptionKey": "retrieved from environment at runtime"
-              },
-              "EFormidlingClientSettings": {
               }
             }
             """,
@@ -69,6 +67,100 @@ public sealed class RuntimeConfigurationKeysMigrationTests : IDisposable
             ],
             result.Warnings
         );
+    }
+
+    [Fact]
+    public async Task Removes_the_address_Kestrel_listens_on_and_the_sections_it_leaves_empty()
+    {
+        _app.Write(
+            "appsettings.json",
+            """
+            {
+              "Kestrel": {
+                "EndPoints": {
+                  "Http": {
+                    "Url": "http://*:5005"
+                  }
+                }
+              },
+              "AppSettings": {
+                "RegisterEventsWithEventsComponent": false
+              }
+            }
+            """
+        );
+
+        var result = await Migrate();
+
+        Assert.Empty(result.Warnings);
+        Assert.Equal(
+            """
+            {
+              "AppSettings": {
+                "RegisterEventsWithEventsComponent": false
+              }
+            }
+            """,
+            _app.Read("appsettings.json")
+        );
+    }
+
+    [Fact]
+    public async Task Names_a_file_where_Kestrel_listened_elsewhere_and_keeps_its_other_endpoints()
+    {
+        _app.Write(
+            "appsettings.json",
+            """
+            {
+              "Kestrel": {
+                "EndPoints": {
+                  "Http": {
+                    "Url": "http://*:0"
+                  },
+                  "Admin": {
+                    "Url": "http://*:5006"
+                  }
+                }
+              }
+            }
+            """
+        );
+
+        var result = await Migrate();
+
+        Assert.Equal(
+            [
+                "appsettings.json had values of its own for Kestrel:EndPoints:Http:Url. The runtime's values replace "
+                    + "them, so check that the app does not depend on them.",
+            ],
+            result.Warnings
+        );
+        Assert.Equal(
+            """
+            {
+              "Kestrel": {
+                "EndPoints": {
+                  "Admin": {
+                    "Url": "http://*:5006"
+                  }
+                }
+              }
+            }
+            """,
+            _app.Read("appsettings.json")
+        );
+    }
+
+    [Fact]
+    public void Takes_the_key_of_each_startup_value_that_names_one()
+    {
+        IReadOnlyList<string> keys = RuntimeConfigurationKeysMigration.KeysOf(
+            Altinn.Studio.Common.AppContractResources.Read(typeof(RuntimeConfigurationKeysMigration).Assembly)
+        );
+
+        Assert.Contains("Kestrel:EndPoints:Http:Url", keys);
+        Assert.Contains("GeneralSettings:HostName", keys);
+        Assert.DoesNotContain(keys, key => key.StartsWith("OTEL", StringComparison.Ordinal));
     }
 
     [Fact]

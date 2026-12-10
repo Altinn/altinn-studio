@@ -22,7 +22,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
-- `studioctl app upgrade v9` removes the keys the runtime supplies, such as `PlatformSettings:ApiStorageEndpoint` and `GeneralSettings:HostName`, from `appsettings*.json`, and names each file that had a value of its own for one. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- `studioctl app upgrade v9` removes the keys the runtime supplies, such as `PlatformSettings:ApiStorageEndpoint`, `GeneralSettings:HostName` and the address the app listens on, `Kestrel:EndPoints:Http:Url`, from `appsettings*.json`, with the sections that leaves empty, and names each file that had a value of its own for one. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - `studioctl app upgrade v9` removes `LoadAppConfig()` and the app's own `AddUserSecrets<T>()`, which v9 does in their place, and what that leaves empty.
 - `studioctl app upgrade v9` removes `UseOpenTelemetry`, `UseOpenTelemetryCollector`, `OTEL_*` and the `ApplicationInsights` settings from `appsettings*.json`, deletes unused `Microsoft.ApplicationInsights` usings, and reports other code that uses the Application Insights SDK or `UseOtlpExporter()`, with what to use instead. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - `studioctl app upgrade v9` tells you to deploy the first v9 version at a quiet time when the app has a feedback task, since v9 won't move on instances waiting there for an eFormidling or Fiks Arkiv receipt. ([#21261](https://github.com/Altinn/altinn-studio/pull/21261))
