@@ -25,7 +25,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     /// <summary>
     /// How long the workflow that creates an instance may take, from when it is built. It ends well inside
     /// <see cref="WorkflowWaitTimeoutMs"/>, so the engine has failed or completed the workflow by the time the request
-    /// stops waiting, and the request answers with the outcome.
+    /// stops waiting, and the request answers with the outcome. An instance that starts in a service task gets no
+    /// deadline, since the task's first item runs in that workflow.
     /// </summary>
     internal static readonly TimeSpan InstantiationDeadline = TimeSpan.FromSeconds(60);
 

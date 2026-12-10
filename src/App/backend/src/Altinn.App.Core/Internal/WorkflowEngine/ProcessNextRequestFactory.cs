@@ -340,7 +340,9 @@ internal sealed class ProcessNextRequestFactory
                 Steps = steps,
                 State = state,
                 DependsOn = dependsOn,
-                Deadline = deadline,
+                // A service task's first item runs in this workflow and may defer or run long, so a deadline
+                // would fail it for no fault of its own.
+                Deadline = assembled.ServiceTaskFollowsCommit ? null : deadline,
             },
         ];
         var context = new AppWorkflowContext
@@ -405,7 +407,8 @@ internal sealed class ProcessNextRequestFactory
         List<StepRequest> ThroughTaskStart,
         List<StepRequest> PrimaryPostCommit,
         List<StepRequest> Auxiliary,
-        bool EndsProcess
+        bool EndsProcess,
+        bool ServiceTaskFollowsCommit
     );
 
     private AssembledSteps AssembleSteps(
@@ -502,7 +505,13 @@ internal sealed class ProcessNextRequestFactory
             primaryPostCommitSteps.Add(CreateStep(ReleaseProcessingStatus.Key));
         }
 
-        return new AssembledSteps(throughTaskStart, primaryPostCommitSteps, auxiliarySteps, endsProcess);
+        return new AssembledSteps(
+            throughTaskStart,
+            primaryPostCommitSteps,
+            auxiliarySteps,
+            endsProcess,
+            serviceTaskFollowsCommit
+        );
     }
 
     private WorkflowStepSet? GetWorkflowStepsForInstanceEvent(

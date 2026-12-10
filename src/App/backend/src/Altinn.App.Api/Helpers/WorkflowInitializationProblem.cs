@@ -101,7 +101,7 @@ internal static class WorkflowInitializationProblem
             (WorkflowInitializationState.WorkflowAcceptanceUnknown, _, _, _, _, _) =>
                 "Runtime submitted the initial workflow, but could not determine whether the workflow engine accepted it. Inspect the instance and workflow state before retrying instance creation.",
             (WorkflowInitializationState.WorkflowNotFinished, _, _, _, _, _) =>
-                "The workflow engine accepted the initial workflow, but it had not finished when the request stopped waiting. The engine runs none of it after its deadline, a minute after it started. Inspect the instance before retrying instance creation.",
+                "The workflow engine accepted the initial workflow, but it had not finished when the request stopped waiting. Unless the instance starts in a service task, the engine runs none of it after its deadline, a minute after it started. Inspect the instance before retrying instance creation.",
             (WorkflowInitializationState.WorkflowFailed, _, _, true, true, _) =>
                 "The workflow engine accepted the initial workflow, but the workflow failed after process state may have been updated in Storage. Do not create a duplicate instance; resolve the workflow failure and call the resume endpoint.",
             (WorkflowInitializationState.WorkflowFailed, _, _, true, _, _) =>

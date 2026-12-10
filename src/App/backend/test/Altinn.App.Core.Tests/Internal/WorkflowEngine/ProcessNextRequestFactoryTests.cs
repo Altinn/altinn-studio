@@ -1835,6 +1835,25 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Fact]
+    public async Task Create_WithADeadline_IntoAServiceTask_LeavesTheWorkflowWithoutOne()
+    {
+        var factory = CreateFactory(serviceTasks: new FakeServiceTask("signing"));
+
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            CreateInitialTaskStart(altinnTaskType: "signing"),
+            "test-process-next-idempotency-key",
+            SignedTestState,
+            isInstantiation: true,
+            deadline: new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero)
+        );
+
+        WorkflowRequest workflow = Assert.Single(bundle.Request.Workflows);
+        Assert.Single(ExtractExecuteServiceTaskSteps(bundle));
+        Assert.Null(workflow.Deadline);
+    }
+
+    [Fact]
     public async Task Create_SetsOperationIdIdempotencyKeyAndType()
     {
         // Arrange
