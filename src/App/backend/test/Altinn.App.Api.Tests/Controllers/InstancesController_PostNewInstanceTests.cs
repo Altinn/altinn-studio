@@ -880,6 +880,128 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
     }
 
     [Fact]
+    public async Task PostNewInstance_Simplified_WhenAnotherRequestMovedTheProcessBeforeTheWorkflowWasEnqueued_KeepsTheInstance()
+    {
+        string org = "tdd";
+        string app = "permissive-app";
+        int instanceOwnerPartyId = 501337;
+        Guid workflowId = Guid.NewGuid();
+        StorageVersionMetadata? enqueuedWith = null;
+        var workflowEngineService = new Mock<IWorkflowEngineService>();
+        workflowEngineService
+            .Setup(x =>
+                x.EnqueueAndWaitForInitialProcessState(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageVersionMetadata>(),
+                    It.IsAny<ProcessStateChange>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<bool>(),
+                    It.IsAny<Dictionary<string, string>?>(),
+                    It.IsAny<InstantiationNotification?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Returns(
+                (
+                    Instance instance,
+                    StorageVersionMetadata versions,
+                    ProcessStateChange _,
+                    string? _,
+                    bool _,
+                    Dictionary<string, string>? _,
+                    InstantiationNotification? _,
+                    string? _,
+                    CancellationToken _
+                ) =>
+                {
+                    enqueuedWith = versions;
+                    return Task.FromResult(
+                        new ProcessNextWorkflowResult(
+                            instance,
+                            versions,
+                            new ProcessNextWorkflowFailure(
+                                new WorkflowFailure
+                                {
+                                    Kind = WorkflowFailureKind.Timeout,
+                                    WorkflowId = workflowId,
+                                    StepOperationId = "AcquireProcessingStatus",
+                                },
+                                ProcessStateCommitted: false
+                            ),
+                            UnfinishedCreationWorkflowId: workflowId
+                        )
+                    );
+                }
+            );
+        var workflowEngineClient = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        workflowEngineClient
+            .Setup(x => x.GetWorkflow($"{org}/{app}", workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+                new WorkflowStatusResponse
+                {
+                    DatabaseId = workflowId,
+                    OperationId = "Process next: StartEvent_1 -> Task_1",
+                    IdempotencyKey = "creation",
+                    Namespace = $"{org}/{app}",
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    OverallStatus = PersistentItemStatus.Canceled,
+                    Role = WorkflowRole.Primary,
+                    Steps = [],
+                }
+            );
+        StorageVersionMetadata? created = null;
+        using HttpClient client = GetRootedClient(
+            org,
+            app,
+            configureServices: services =>
+            {
+                services.RemoveAll<IWorkflowEngineService>();
+                services.AddSingleton(workflowEngineService.Object);
+                services.RemoveAll<IWorkflowEngineClient>();
+                services.AddSingleton(workflowEngineClient.Object);
+                services.RemoveAll<IInstanceClientWithStorageMetadata>();
+                services.AddTransient<IInstanceClientWithStorageMetadata>(sp => new AdvancingInstanceClient(
+                    (IInstanceClientWithStorageMetadata)sp.GetRequiredService<IInstanceClient>(),
+                    versions => created = versions
+                ));
+            }
+        );
+        string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
+
+        var body = $$"""
+                {
+                    "instanceOwner": {
+                        "partyId": "{{instanceOwnerPartyId}}"
+                    }
+                }
+            """;
+        using var content = new StringContent(body, Encoding.UTF8, "application/json");
+
+        using HttpResponseMessage createResponse = await client.PostAsync($"{org}/{app}/instances/create", content);
+        string createResponseContent = await createResponse.Content.ReadAsStringAsync();
+        OutputHelper.WriteLine(createResponseContent);
+
+        createResponse.StatusCode.Should().Be(HttpStatusCode.GatewayTimeout);
+        using JsonDocument document = JsonDocument.Parse(createResponseContent);
+        JsonElement root = document.RootElement;
+        root.GetProperty("initializationState").GetString().Should().Be("workflowTimedOut");
+        root.GetProperty("instanceDeleted").GetBoolean().Should().BeFalse();
+        root.GetProperty("recommendedAction").GetString().Should().Be("resumeCurrentTask");
+
+        created!.ProcessStateVersion.Should().NotBeNull();
+        enqueuedWith!.ProcessStateVersion.Should().Be(created.ProcessStateVersion);
+        string instanceId = root.GetProperty("instanceId").GetString()!;
+        Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
+        Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
+        storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
+        storedInstance.Process.CurrentTask.ElementId.Should().Be("Task_Other");
+
+        TestData.DeleteInstanceAndData(org, app, instanceId);
+    }
+
+    [Fact]
     public async Task PostNewInstance_Simplified_WhenTheWorkflowStoppedAfterItCreatedTheInstance_KeepsTheInstanceAndPointsToResume()
     {
         string org = "tdd";
@@ -2627,6 +2749,122 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             MailboxDeliveryRequest request,
             CancellationToken cancellationToken = default
         ) => throw new NotSupportedException();
+    }
+
+    /// <summary>
+    /// Storage as another request sees it: once the instance is created, that request moves its process.
+    /// </summary>
+    private sealed class AdvancingInstanceClient(
+        IInstanceClientWithStorageMetadata inner,
+        Action<StorageVersionMetadata> onCreated
+    ) : IInstanceClientWithStorageMetadata
+    {
+        public async Task<InstanceWithStorageMetadata> CreateInstanceWithStorageMetadata(
+            string org,
+            string app,
+            Instance instanceTemplate,
+            StorageAuthenticationMethod? authenticationMethod = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            InstanceWithStorageMetadata created = await inner.CreateInstanceWithStorageMetadata(
+                org,
+                app,
+                instanceTemplate,
+                authenticationMethod,
+                cancellationToken
+            );
+            onCreated(created.Metadata);
+
+            InstanceWithStorageMetadata other = await inner.GetInstanceWithStorageMetadata(
+                created.Instance,
+                cancellationToken: cancellationToken
+            );
+            other.Instance.Process.CurrentTask = new ProcessElementInfo
+            {
+                ElementId = "Task_Other",
+                Flow = 3,
+                AltinnTaskType = "data",
+            };
+            await inner.UpdateProcessAndEventsWithStorageMetadata(
+                other.Instance,
+                [],
+                cancellationToken: cancellationToken
+            );
+            return created;
+        }
+
+        public Task<InstanceWithStorageMetadata> GetInstanceWithStorageMetadata(
+            Instance instance,
+            StorageAuthenticationMethod? authenticationMethod = null,
+            CancellationToken cancellationToken = default
+        ) => inner.GetInstanceWithStorageMetadata(instance, authenticationMethod, cancellationToken);
+
+        public Task<InstanceWithStorageMetadata> GetInstanceWithStorageMetadata(
+            string app,
+            string org,
+            int instanceOwnerPartyId,
+            Guid instanceId,
+            StorageAuthenticationMethod? authenticationMethod = null,
+            CancellationToken cancellationToken = default
+        ) =>
+            inner.GetInstanceWithStorageMetadata(
+                app,
+                org,
+                instanceOwnerPartyId,
+                instanceId,
+                authenticationMethod,
+                cancellationToken
+            );
+
+        public Task<InstanceWithStorageMetadata> UpdatePresentationTextsWithStorageMetadata(
+            int instanceOwnerPartyId,
+            Guid instanceGuid,
+            PresentationTexts presentationTexts,
+            StorageAuthenticationMethod? authenticationMethod = null,
+            StorageWritePreconditions? preconditions = null,
+            CancellationToken cancellationToken = default
+        ) =>
+            inner.UpdatePresentationTextsWithStorageMetadata(
+                instanceOwnerPartyId,
+                instanceGuid,
+                presentationTexts,
+                authenticationMethod,
+                preconditions,
+                cancellationToken
+            );
+
+        public Task<InstanceWithStorageMetadata> UpdateDataValuesWithStorageMetadata(
+            int instanceOwnerPartyId,
+            Guid instanceGuid,
+            DataValues dataValues,
+            StorageAuthenticationMethod? authenticationMethod = null,
+            StorageWritePreconditions? preconditions = null,
+            CancellationToken cancellationToken = default
+        ) =>
+            inner.UpdateDataValuesWithStorageMetadata(
+                instanceOwnerPartyId,
+                instanceGuid,
+                dataValues,
+                authenticationMethod,
+                preconditions,
+                cancellationToken
+            );
+
+        public Task<InstanceWithStorageMetadata> UpdateProcessAndEventsWithStorageMetadata(
+            Instance instance,
+            List<InstanceEvent> events,
+            StorageAuthenticationMethod? authenticationMethod = null,
+            StorageWritePreconditions? preconditions = null,
+            CancellationToken cancellationToken = default
+        ) =>
+            inner.UpdateProcessAndEventsWithStorageMetadata(
+                instance,
+                events,
+                authenticationMethod,
+                preconditions,
+                cancellationToken
+            );
     }
 }
 

@@ -180,25 +180,40 @@ internal sealed class InstanceCreationAborter
 
     /// <summary>
     /// Waits for a workflow that is told to stop, for at most <see cref="WorkflowStopTimeoutMs"/>, and returns it as
-    /// the engine last reported it. The engine has the cancellation by now, so a read that it does not answer is
-    /// tried again instead of ending the abort.
+    /// the engine last reported it. The engine has the cancellation by now, so a read that it does not answer, or
+    /// not within the time that is left, is tried again instead of ending the abort.
     /// </summary>
     private async Task<WorkflowStatusResponse> WaitUntilStopped(
         WorkflowStatusResponse workflow,
         CancellationToken cancellationToken
     )
     {
+        TimeSpan timeout = TimeSpan.FromMilliseconds(WorkflowStopTimeoutMs);
+        TimeSpan pollingDelay = TimeSpan.FromMilliseconds(WorkflowStopPollingDelayMs);
         long startedAt = _timeProvider.GetTimestamp();
         while (true)
         {
+            // A read gets the time that is left of the wait, and the last one a polling interval.
+            TimeSpan remaining = timeout - _timeProvider.GetElapsedTime(startedAt);
+            using var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             try
             {
                 workflow =
-                    await _workflowEngineClient.GetWorkflow(GetNamespace(), workflow.DatabaseId, cancellationToken)
+                    await _workflowEngineClient
+                        .GetWorkflow(GetNamespace(), workflow.DatabaseId, reading.Token)
+                        .WaitAsync(
+                            remaining > pollingDelay ? remaining : pollingDelay,
+                            _timeProvider,
+                            cancellationToken
+                        )
                     ?? workflow;
             }
-            catch (Exception exception) when (IsUnanswered(exception) && !cancellationToken.IsCancellationRequested)
+            catch (Exception exception)
+                when ((IsUnanswered(exception) || exception is TimeoutException)
+                    && !cancellationToken.IsCancellationRequested
+                )
             {
+                await reading.CancelAsync();
                 _logger.LogWarning(
                     exception,
                     "Could not read workflow {WorkflowId} while waiting for it to stop.",
@@ -206,15 +221,12 @@ internal sealed class InstanceCreationAborter
                 );
             }
 
-            if (
-                !IsActive(workflow)
-                || _timeProvider.GetElapsedTime(startedAt) >= TimeSpan.FromMilliseconds(WorkflowStopTimeoutMs)
-            )
+            if (!IsActive(workflow) || _timeProvider.GetElapsedTime(startedAt) >= timeout)
             {
                 return workflow;
             }
 
-            await Task.Delay(TimeSpan.FromMilliseconds(WorkflowStopPollingDelayMs), _timeProvider, cancellationToken);
+            await Task.Delay(pollingDelay, _timeProvider, cancellationToken);
         }
     }
 
@@ -308,10 +320,12 @@ internal sealed class InstanceCreationAborter
                     return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.NotDeleted);
                 }
 
-                if (processStatus == ProcessStatus.Processing && IsActive(workflow) && AnnouncesBeforeRelease(workflow))
+                if (processStatus == ProcessStatus.Processing && AnnouncesBeforeRelease(workflow))
                 {
+                    // Storage cannot refuse this delete: a resume of the workflow can reach the enqueue of the
+                    // auxiliary workflows without a write to the instance.
                     _logger.LogError(
-                        "Workflow {WorkflowId} that creates instance {InstanceId} has not stopped, and can still enqueue its auxiliary workflows without writing to the instance. The instance is kept.",
+                        "Workflow {WorkflowId} that creates instance {InstanceId} holds the instance, and enqueues its auxiliary workflows before it releases it. The instance is kept.",
                         workflow.DatabaseId,
                         instance.Id
                     );
@@ -432,12 +446,12 @@ internal sealed class InstanceCreationAborter
             workflow = await WaitUntilStopped(workflow, cancellationToken);
         }
 
-        bool goesOn = workflow.OverallStatus switch
-        {
-            PersistentItemStatus.Completed => true,
-            PersistentItemStatus.Canceled => await TryResumeWorkflow(instance, workflow, cancellationToken),
-            _ => IsActive(workflow) && workflow.CancellationRequestedAt is null,
-        };
+        bool goesOn =
+            GoesOn(workflow)
+            || (
+                workflow.OverallStatus == PersistentItemStatus.Canceled
+                && await TryResumeWorkflow(instance, workflow, cancellationToken)
+            );
         if (!goesOn)
         {
             _logger.LogError(
@@ -466,12 +480,30 @@ internal sealed class InstanceCreationAborter
     {
         try
         {
-            await _workflowEngineClient.ResumeWorkflow(
-                GetNamespace(),
-                workflow.DatabaseId,
-                cancellationToken: cancellationToken
-            );
-            return true;
+            try
+            {
+                await _workflowEngineClient.ResumeWorkflow(
+                    GetNamespace(),
+                    workflow.DatabaseId,
+                    cancellationToken: cancellationToken
+                );
+                return true;
+            }
+            catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.Conflict)
+            {
+                // The workflow is no longer stopped: someone else resumed it. The next read says whether it goes on.
+                WorkflowStatusResponse? latest = await _workflowEngineClient.GetWorkflow(
+                    GetNamespace(),
+                    workflow.DatabaseId,
+                    cancellationToken
+                );
+                if (latest is not null && GoesOn(latest))
+                {
+                    return true;
+                }
+
+                throw;
+            }
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -503,6 +535,13 @@ internal sealed class InstanceCreationAborter
     }
 
     private string GetNamespace() => $"{_appIdentifier.Org}/{_appIdentifier.App}";
+
+    /// <summary>
+    /// Whether the workflow has completed or runs without having been told to stop.
+    /// </summary>
+    private static bool GoesOn(WorkflowStatusResponse workflow) =>
+        workflow.OverallStatus == PersistentItemStatus.Completed
+        || (IsActive(workflow) && workflow.CancellationRequestedAt is null);
 
     private static bool IsAt(StorageVersionMetadata current, StorageVersionMetadata expected) =>
         current.InstanceVersion is { } instanceVersion

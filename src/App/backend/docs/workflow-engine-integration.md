@@ -298,6 +298,10 @@ the instance again. v8 created the instance within the request and deleted it wh
   versions its workflow was enqueued with has not been claimed. An instance that is `processing` is the workflow's
   when the workflow's acquire step has completed. Anything else is kept: someone else has written to the instance or
   holds it, or the engine never got the answer to the acquire.
+- The workflow is enqueued with the process state version Storage gave the instance when it was created, and the
+  instance version as it is after the request's own data writes. The instance can be read from the moment it is
+  created, so another request could move its process before the workflow is enqueued. The workflow then fails to
+  claim the instance, and the request keeps it.
 - The request reads the workflow again before each delete. A workflow that someone resumed after it failed is
   canceled again, and one that has created the instance makes the instance created after all. That includes a
   release that is in Storage though the engine never got the answer to it: the instance is then `idle` at newer
@@ -307,8 +311,12 @@ the instance again. v8 created the instance within the request and deleted it wh
   workflow. When the workflow has not stopped by then, cannot be resumed or has failed, the request answers with the
   failure and the resume endpoint.
 - When a service task is the first task, the workflow enqueues the auxiliary workflows while it holds the instance,
-  and the enqueue writes nothing to the instance. The versions on the delete cannot show it, so the request keeps an
-  instance whose workflow has not stopped within the five seconds.
+  and the enqueue writes nothing to the instance. The versions on the delete cannot show it, and anyone who may
+  resume the stopped workflow can make it happen. The request therefore deletes such an instance only while it is
+  unclaimed, and keeps one that its workflow holds.
+- The request resumes a stopped workflow at the same time as anyone else may. When the engine refuses the resume
+  because the workflow is no longer stopped, the request reads the workflow again and goes by what it is now.
+- Each read of the workflow while the cancellation lands gets the time that is left of the five seconds.
 - A read of the workflow that the engine does not answer while the cancellation lands is tried again.
 - A delete that Storage does not answer may have been applied. The request reads the instance again and reports it
   as deleted when it is gone.

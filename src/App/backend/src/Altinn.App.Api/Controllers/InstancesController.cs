@@ -539,7 +539,7 @@ public class InstancesController : ControllerBase
                 CancellationToken.None
             );
             instance = fetchedInstance.Instance;
-            versions = fetchedInstance.Metadata;
+            versions = VersionsToEnqueueWith(created: versions, fetchedInstance.Metadata);
 
             // An instance must never exist without a process to enqueue in the workflow engine.
             if (processStateChange is null)
@@ -890,13 +890,14 @@ public class InstancesController : ControllerBase
             processStateChange = processResult.ProcessStateChange;
 
             // Create instance WITH process state
-            instance = await _instanceClient.CreateInstance(
+            var createdInstance = await _instanceClientWithStorageMetadata.CreateInstanceWithStorageMetadata(
                 org,
                 app,
                 instanceTemplate,
                 authenticationMethod: null,
                 CancellationToken.None
             );
+            instance = createdInstance.Instance;
 
             if (source is not null)
             {
@@ -920,7 +921,7 @@ public class InstancesController : ControllerBase
             // Dispatch process state change to async engine
             instance = await _processEngine.SubmitInitialProcessState(
                 instance,
-                fetchedInstance.Metadata,
+                VersionsToEnqueueWith(created: createdInstance.Metadata, fetchedInstance.Metadata),
                 processStateChange,
                 isInstantiation: true,
                 prefill: instantiationInstance.Prefill,
@@ -1132,13 +1133,14 @@ public class InstancesController : ControllerBase
         try
         {
             // Create instance WITH process state
-            targetInstance = await _instanceClient.CreateInstance(
+            var createdTargetInstance = await _instanceClientWithStorageMetadata.CreateInstanceWithStorageMetadata(
                 org,
                 app,
                 targetInstance,
                 authenticationMethod: null,
                 CancellationToken.None
             );
+            targetInstance = createdTargetInstance.Instance;
 
             await CopyDataFromSourceInstance(application, targetInstance, sourceInstance);
 
@@ -1154,7 +1156,7 @@ public class InstancesController : ControllerBase
             {
                 targetInstance = await _processEngine.SubmitInitialProcessState(
                     targetInstance,
-                    fetchedTargetInstance.Metadata,
+                    VersionsToEnqueueWith(created: createdTargetInstance.Metadata, fetchedTargetInstance.Metadata),
                     startResult.ProcessStateChange,
                     isInstantiation: true,
                     language: language,
@@ -1896,6 +1898,17 @@ public class InstancesController : ControllerBase
             statusCode: statusCode
         );
     }
+
+    /// <summary>
+    /// The versions the workflow that creates an instance is enqueued with: the instance version as it is after the
+    /// request's own data writes, and the process state version Storage gave the instance when it was created. The
+    /// instance is readable from then on, so another request could have moved its process before the workflow is
+    /// enqueued. The workflow then fails to claim the instance, and a creation that is given up leaves it alone.
+    /// </summary>
+    private static StorageVersionMetadata VersionsToEnqueueWith(
+        StorageVersionMetadata created,
+        StorageVersionMetadata afterDataWrites
+    ) => afterDataWrites with { ProcessStateVersion = created.ProcessStateVersion };
 
     private async Task<bool> TryHardDeleteCreatedInstance(Instance instance, string reason)
     {
