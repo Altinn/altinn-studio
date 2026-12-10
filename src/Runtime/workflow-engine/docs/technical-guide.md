@@ -218,6 +218,12 @@ A workflow that fails this way fails on the step it was on. The engine marks tha
 of type `WorkflowEngine.WorkerLost`, so the workflow has a failed step like any other failed workflow and falls in a
 [failure group](#resuming-a-failure-group) of its own.
 
+A worker saves a step's result before the workflow's status. When the last worker stopped between the two, the
+workflow's outcome is already in its steps, and the engine settles the workflow on it instead. It becomes `Completed`
+when every step completed. When a step had failed, it becomes `Failed` and the step keeps its own error, so the
+workflow stays in the failure group of that error. The failure metric then carries the reason `execution`, not
+`poisoned`.
+
 The engine recovers a workflow whose write-back the database refused in the same way. Its worker lets go of it
 without changing its status, so the row stays `Processing` until the reclaim takes it.
 
