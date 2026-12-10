@@ -16,8 +16,7 @@ internal static class EnforceDataTypeTaskIdMigration
     public static Task<MigrationResult> Migrate(string appFolder) =>
         AppSettingsKeyRemoval.Migrate(
             appFolder,
-            "AppSettings",
-            "EnforceDataTypeTaskId",
+            ["AppSettings", "EnforceDataTypeTaskId"],
             removed: (messages, name, value) =>
                 messages.Warn(
                     $"Removed {Setting} = {value?.ToJsonString() ?? "null"} from {name}: v9 {Check}.{AdviceWhenOff(value)}"

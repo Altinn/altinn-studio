@@ -12,8 +12,7 @@ internal static class JsonObjectInDataResponseMigration
     public static Task<MigrationResult> Migrate(string appFolder) =>
         AppSettingsKeyRemoval.Migrate(
             appFolder,
-            "FeatureManagement",
-            "JsonObjectInDataResponse",
+            ["FeatureManagement", "JsonObjectInDataResponse"],
             removed: (messages, name, value) =>
                 messages.Warn(
                     bool.TryParse(value?.ToString(), out var enabled) && enabled
