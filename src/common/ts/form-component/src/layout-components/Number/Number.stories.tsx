@@ -10,6 +10,7 @@ export const NUMBER_PROP_CATEGORIES = {
   description: 'text',
   help: 'text',
   value: 'content',
+  notANumber: 'text',
   formatting: 'content',
   icon: 'content',
   direction: 'content',
@@ -50,6 +51,12 @@ export const Preview: Story = {};
 export const Vertical: Story = {
   args: {
     direction: 'vertical',
+  },
+};
+
+export const NotANumber: Story = {
+  args: {
+    value: NaN,
   },
 };
 

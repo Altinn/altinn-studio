@@ -191,6 +191,10 @@ public class TestFunctions
     public async Task UpperCaseFirst_Theory(string testName, string folder) => await RunTestCase(testName, folder);
 
     [Theory]
+    [SharedTest("isNaN")]
+    public async Task IsNaN_Theory(string testName, string folder) => await RunTestCase(testName, folder);
+
+    [Theory]
     [SharedTest("lowerCaseFirst")]
     public async Task LowerCaseFirst_Theory(string testName, string folder) => await RunTestCase(testName, folder);
 
@@ -439,6 +443,7 @@ public class TestFunctions
                 new ExpressionTestCaseRoot.TestCaseItem()
                 {
                     Expects = test.Expects,
+                    ExpectsNaN = test.ExpectsNaN,
                     Expression = (Expression)test.Expression,
                     ExpectsFailure = test.ExpectsFailure,
                 },
@@ -494,6 +499,13 @@ public class TestFunctions
             context!,
             positionalArguments
         );
+
+        if (test.ExpectsNaN)
+        {
+            Assert.Equal(JsonValueKind.Number, result.ValueKind);
+            Assert.Equal(double.NaN, result.Number);
+            return;
+        }
 
         switch (test.Expects.ValueKind)
         {

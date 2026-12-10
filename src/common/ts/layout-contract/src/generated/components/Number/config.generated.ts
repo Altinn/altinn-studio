@@ -11,7 +11,8 @@ import { CompCategory } from '../../../types';
 export interface CompNumberExternal extends ComponentBase {
   type: 'Number';
   forceShowInSummary?: ExprValToActualOrExpr<ExprVal.Boolean>;
-  textResourceBindings?: TRBSummarizable & TRBLabel;
+  textResourceBindings?: { notANumber?: ExprValToActualOrExpr<ExprVal.String> } & TRBSummarizable &
+    TRBLabel;
   formatting?: IFormatting;
   value: ExprValToActualOrExpr<ExprVal.Number>;
   direction?: 'horizontal' | 'vertical';
@@ -51,4 +52,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: NumberSummaryOverridesWithRef;
 };
 
-// Source hash: 4adf893aa5c8ba94da62c10cb1772b0dedd615dd98c93c92b86511a92a4ef835
+// Source hash: ba90f8c7636f4b1a006c7c1d621ff0898757220ec389fed2471dee0cf9625558

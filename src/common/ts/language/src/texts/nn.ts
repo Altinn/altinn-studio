@@ -150,6 +150,7 @@ export function nn() {
     'form_filler.orgnr': 'organisasjonsnummer',
     'form_filler.name': 'organisasjonsnamn',
     'form_filler.fileTransferId': 'fil',
+    'number.not_a_number': 'Ikkje eit tal',
     'navigation.main': 'Overordna',
     'navigation.form': 'Skjemasider',
     'navigation.to_main_content': 'Hopp til hovudinnhaldet',

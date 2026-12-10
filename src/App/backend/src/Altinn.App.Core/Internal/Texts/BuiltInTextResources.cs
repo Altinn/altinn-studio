@@ -34,9 +34,24 @@ internal static class BuiltInTextResources
     };
 
     /// <summary>
+    /// What concat writes for NaN, which divide returns when the divisor is zero. The frontend has the same text
+    /// with the same key, and shows it in the Number component too.
+    /// </summary>
+    public static readonly BackendTextResource NumberNotANumber = new()
+    {
+        Key = "number.not_a_number",
+        Texts = new LocalizedText(nb: "Ikke et tall", nn: "Ikkje eit tal", en: "Not a number"),
+    };
+
+    /// <summary>
     /// The texts that are not validation issue texts. Those are in <see cref="BuiltInValidationIssues.All"/>.
     /// </summary>
-    public static readonly IReadOnlyList<BackendTextResource> Other = [PdfPreviewText, PdfDefaultFileName];
+    public static readonly IReadOnlyList<BackendTextResource> Other =
+    [
+        PdfPreviewText,
+        PdfDefaultFileName,
+        NumberNotANumber,
+    ];
 
     /// <summary>
     /// Every built-in text: the validation issue texts, then the others.

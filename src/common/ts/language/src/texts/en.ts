@@ -149,6 +149,7 @@ export function en() {
     'form_filler.orgnr': 'organisation number',
     'form_filler.name': 'organisation name',
     'form_filler.fileTransferId': 'file',
+    'number.not_a_number': 'Not a number',
     'navigation.main': 'Primary',
     'navigation.form': 'Form pages',
     'navigation.to_main_content': 'Go to main content',

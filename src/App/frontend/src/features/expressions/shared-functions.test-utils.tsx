@@ -31,6 +31,9 @@ import type { IData, IDataType, IInstance, IProcess, IProfile } from 'src/types/
 
 const fetchExternalApi = vi.fn<Pick<AppQueries, 'fetchExternalApi'>['fetchExternalApi']>();
 
+/** JSON.stringify writes NaN as null, so the runner renders it as this instead */
+const NAN_RESULT = 'NaN';
+
 interface Props {
   context: SharedTestFunctionContext | undefined;
   expression: ExprValToActualOrExpr<ExprVal.Any>;
@@ -48,7 +51,7 @@ function InnerExpressionRunner({ expression, positionalArguments, valueArguments
     },
     { positionalArguments, valueArguments },
   );
-  return <div data-testid='expr-result'>{JSON.stringify(result)}</div>;
+  return <div data-testid='expr-result'>{Number.isNaN(result) ? NAN_RESULT : JSON.stringify(result)}</div>;
 }
 
 function ExpressionRunner(props: Props) {
@@ -156,8 +159,13 @@ function getAllTestCases(test: FunctionTest): FunctionTestBase[] {
   return mainCase ? [mainCase, ...subordinateCases] : subordinateCases;
 }
 
-function extractMainTestCase({ expression, expects, expectsFailure }: FunctionTest): FunctionTestBase | null {
-  return expression === undefined ? null : { expression, expects, expectsFailure };
+function extractMainTestCase({
+  expression,
+  expects,
+  expectsNaN,
+  expectsFailure,
+}: FunctionTest): FunctionTestBase | null {
+  return expression === undefined ? null : { expression, expects, expectsNaN, expectsFailure };
 }
 
 function clearGlobals(): void {
@@ -396,14 +404,14 @@ function getDefaultLayouts(): ILayoutCollection {
   };
 }
 
-async function assertExpr({ expression, expects, expectsFailure, name: _, ...rest }: FunctionTestBase) {
+async function assertExpr({ expression, expects, expectsNaN, expectsFailure, name: _, ...rest }: FunctionTestBase) {
   // Makes sure we don't end up with any unexpected properties (if there are, these should probably be added as
   // dependencies for the expression in some way)
   expect(Object.keys(rest)).toHaveLength(0);
 
   const errorMock = window.logError as Mock;
   const textContent = (await screen.findByTestId('expr-result')).textContent;
-  const result = textContent ? JSON.parse(textContent) : null;
+  const result = textContent === NAN_RESULT ? NaN : textContent ? JSON.parse(textContent) : null;
 
   if (expectsFailure !== undefined) {
     expect(errorMock).toHaveBeenCalledWith(expect.stringContaining(expectsFailure));
@@ -411,7 +419,7 @@ async function assertExpr({ expression, expects, expectsFailure, name: _, ...res
   } else {
     expect(errorMock).not.toHaveBeenCalled();
     ExprValidation.throwIfInvalid(expression);
-    expect(result).toEqual(expects);
+    expect(result).toEqual(expectsNaN ? NaN : expects);
   }
 
   vi.clearAllMocks();

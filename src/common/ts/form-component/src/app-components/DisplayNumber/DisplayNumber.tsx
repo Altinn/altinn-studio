@@ -5,6 +5,8 @@ import classes from './DisplayNumber.module.css';
 
 export type DisplayNumberProps = {
   value: number;
+  /** Shown instead of the value when it is NaN */
+  notANumberText?: string;
   formatting?: { number?: NumericFormatProps | PatternFormatProps };
   iconUrl?: string;
   iconAltText?: string;
@@ -13,14 +15,17 @@ export type DisplayNumberProps = {
 
 export function DisplayNumber({
   value,
+  notANumberText,
   formatting,
   iconUrl,
   iconAltText,
   labelId,
 }: DisplayNumberProps) {
-  const displayData = formatting?.number
-    ? formatNumericText(value.toString(), formatting.number)
-    : value;
+  const displayData = isNaN(value)
+    ? notANumberText
+    : formatting?.number
+      ? formatNumericText(value.toString(), formatting.number)
+      : value;
 
   return (
     <>

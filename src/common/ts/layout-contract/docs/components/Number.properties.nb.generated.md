@@ -96,6 +96,18 @@ Komponenten støtter også de [felles komponentegenskapene](../common-properties
         </summary>
         <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Hjelpeteksten som vises når brukeren åpner hjelpeknappen.</div></div>
       </details>
+
+      <details class="card adocs-expand adocs-expand-small component-property" id="textresourcebindings.notanumber">
+        <summary class="component-property-summary">
+          <span class="component-property-chevron" aria-hidden="true"></span>
+          <span class="component-property-name" title="textResourceBindings.notANumber">textResourceBindings.notANumber</span>
+          <span class="component-property-summary-meta">
+            <span class="component-property-required">Valgfri</span>
+            <span class="component-property-type" title="string | expression&lt;string&gt;">Type: <span class="component-property-value">string | expression&lt;string&gt;</span></span>
+          </span>
+        </summary>
+        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Teksten som vises i stedet for tallet når verdien er NaN (ikke et tall), som er resultatet av å dele på null i et uttrykk. «Ikke et tall» vises som standard.</div></div>
+      </details>
     </div>
 
   </div>

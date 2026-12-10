@@ -5755,13 +5755,26 @@
                   "$ref": "#/definitions/TRBLabel"
                 },
                 {
+                  "title": "Text resources",
+                  "description": "Connects component texts to text resources or expressions.",
+                  "type": "object",
+                  "properties": {
+                    "notANumber": {
+                      "title": "Text when not a number",
+                      "description": "Text shown instead of the number when the value is NaN (not a number), which dividing by zero in an expression gives. “Not a number” is shown by default.",
+                      "$ref": "expression.schema.v1.json#/definitions/string"
+                    }
+                  }
+                },
+                {
                   "type": "object",
                   "properties": {
                     "summaryTitle": true,
                     "summaryAccessibleTitle": true,
                     "title": true,
                     "description": true,
-                    "help": true
+                    "help": true,
+                    "notANumber": true
                   },
                   "additionalProperties": false
                 }

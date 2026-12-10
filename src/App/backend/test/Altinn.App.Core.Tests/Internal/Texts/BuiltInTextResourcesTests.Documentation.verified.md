@@ -174,3 +174,11 @@ An app changes one of these texts by adding a text resource with the same key.
 | Variable | Source | Description |
 |---|---|---|
 | `appName` | `text`: `appName`, or "Altinn PDF" when it has no value | The app's name, from the appName text. |
+
+## `number.not_a_number`
+
+| Language | Default text |
+|---|---|
+| nb | Ikke et tall |
+| nn | Ikkje eit tal |
+| en | Not a number |

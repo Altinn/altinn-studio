@@ -3,6 +3,7 @@ import { Expressions } from '@app/layout-contract/generated/expressions.generate
 
 import { useCurrentLanguage } from 'src/features/language/LanguageProvider';
 import { useResolvedFormatting } from 'src/layout/Input/formatting';
+import { numberValueDescriptor } from 'src/layout/Number/numberValueDescriptor';
 import { getMapToReactNumberConfig } from 'src/utils/formattingUtils';
 import { useComponentConfig } from 'src/utils/layout/hooks';
 import { useComponentStructureData } from 'src/utils/layout/useComponentStructureData';
@@ -11,7 +12,12 @@ import type { PropsFromGenericComponent } from 'src/layout';
 
 export const NumberComponent = ({ baseComponentId, overrideDisplay }: PropsFromGenericComponent<'Number'>) => {
   const config = useComponentConfig(baseComponentId, 'Number');
-  const value = useEvalExpression(config.value, Expressions.Number.value);
+  const value = useEvalExpression(config.value, numberValueDescriptor);
+  const notANumber = useEvalOptionalText(
+    // The schema allows null for a binding that is not set, and null must give the default text too.
+    config.textResourceBindings?.notANumber ?? undefined,
+    Expressions.Number.textResourceBindings.notANumber,
+  );
   const title = useEvalOptionalText(config.textResourceBindings?.title, Expressions.Number.textResourceBindings.title);
   const description = useEvalOptionalText(
     config.textResourceBindings?.description,
@@ -25,12 +31,13 @@ export const NumberComponent = ({ baseComponentId, overrideDisplay }: PropsFromG
   const renderLabel = overrideDisplay?.renderLabel ?? true;
   const inTable = overrideDisplay?.renderedInTable === true;
   const showLabel = renderLabel && !inTable;
-  const numberFormatting = getMapToReactNumberConfig(formatting, value.toString(), currentLanguage);
+  const numberFormatting = getMapToReactNumberConfig(formatting, value?.toString(), currentLanguage);
 
   return (
     <Number
       componentId={componentId}
       value={value}
+      notANumber={notANumber}
       formatting={numberFormatting}
       title={title}
       description={showLabel ? description : undefined}

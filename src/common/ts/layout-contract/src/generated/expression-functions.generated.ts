@@ -17,7 +17,8 @@ export type ExpressionFunctionNameByReturn = {
     | 'notContains'
     | 'endsWith'
     | 'startsWith'
-    | 'commaContains';
+    | 'commaContains'
+    | 'isNaN';
   __string__:
     | 'concat'
     | 'instanceContext'
@@ -56,4 +57,4 @@ export type ExpressionFunctionNameByReturn = {
   __any__: 'argv' | 'value' | 'if' | 'frontendSettings' | 'component' | 'dataModel' | 'jmespath';
 };
 
-// Source hash: a3cccd3f85ef0db7022b731195a03d3090b5506643cf2ae4aa6d24d9457bf47d
+// Source hash: 66a24a3bc9cb2efb4316ed996a8d60be3338a9c7f6104b7cb39b6883e0e1a081

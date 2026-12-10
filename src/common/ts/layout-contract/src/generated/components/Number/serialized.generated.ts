@@ -4,7 +4,8 @@ import { ComponentBase, IFormatting, TRBLabel, TRBSummarizable } from '../../com
 export type CompNumberSerialized = {
   type: 'Number';
   forceShowInSummary?: ExprValToActualOrExpr<ExprVal.Boolean>;
-  textResourceBindings?: TRBSummarizable & TRBLabel;
+  textResourceBindings?: { notANumber?: ExprValToActualOrExpr<ExprVal.String> } & TRBSummarizable &
+    TRBLabel;
   formatting?: IFormatting;
   value: ExprValToActualOrExpr<ExprVal.Number>;
   direction?: 'horizontal' | 'vertical';
@@ -12,4 +13,4 @@ export type CompNumberSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: a3926d932061704dfbcb180db8e4194b2b2f5095fa1070b6bf768108c853efb2
+// Source hash: de75f5beda4546ab8acd3fe6fec52281732cbfb674e956a045f626fbbbd5e340

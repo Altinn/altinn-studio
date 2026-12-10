@@ -4,7 +4,7 @@ import type { IDataModelReference, IFormatting } from '@app/layout-contract/gene
 
 import { SearchParams } from 'src/core/routing/types';
 import { withSchemaProperties } from 'src/features/datamodel/withSchemaProperties';
-import { evalExpr, exprCastValue } from 'src/features/expressions';
+import { evalExpr, exprCastValue, notANumberText } from 'src/features/expressions';
 import { Decimal } from 'src/features/expressions/Decimal';
 import { ExprRuntimeError, NodeRelationNotFound } from 'src/features/expressions/errors';
 import { AverageFunctionEvaluator } from 'src/features/expressions/function-evaluators/AverageFunctionEvaluator';
@@ -133,7 +133,7 @@ export const ExprFunctionDefinitions = {
     returns: ExprVal.Number,
   },
   divide: {
-    args: args(required(ExprVal.Number), required(ExprVal.Number)),
+    args: args(required(ExprVal.Number), required(ExprVal.Number), optional(ExprVal.Number)),
     returns: ExprVal.Number,
   },
   concat: {
@@ -300,6 +300,10 @@ export const ExprFunctionDefinitions = {
     args: args(required(ExprVal.List)),
     returns: ExprVal.Number,
   },
+  isNaN: {
+    args: args(required(ExprVal.Number)),
+    returns: ExprVal.Boolean,
+  },
   _experimentalSelectAndMap: {
     args: args(
       required(ExprVal.String),
@@ -383,15 +387,11 @@ export const ExprFunctionImplementations: { [K in ExprFunctionName]: Implementat
   multiply(...factors) {
     return factors.reduce((prev, current) => applyBinaryOperation(Decimal.multiply, [prev, current]), 1);
   },
-  divide(dividend, divisor) {
-    const divideNumbers = (dividendNumber: number, divisorNumber: number): number => {
-      if (divisorNumber === 0) {
-        throw new ExprRuntimeError(this.expr, this.path, 'The second argument is 0, cannot divide by 0');
-      } else {
-        return Decimal.divide(dividendNumber, divisorNumber);
-      }
-    };
-    return applyBinaryOperation(divideNumbers, [dividend, divisor]);
+  divide(dividend, divisor, resultWhenDividingByZero) {
+    if (divisor === null || divisor === 0) {
+      return resultWhenDividingByZero === undefined ? NaN : resultWhenDividingByZero;
+    }
+    return Decimal.divide(dividend ?? 0, divisor);
   },
   concat: (...args) => args.join(''),
   and: (...args) => args.reduce((prev, cur) => prev && !!cur, true),
@@ -587,6 +587,9 @@ export const ExprFunctionImplementations: { [K in ExprFunctionName]: Implementat
   formatNumber(number, formatting) {
     if (number === null) {
       return null;
+    }
+    if (Number.isNaN(number)) {
+      return notANumberText(this);
     }
 
     const text = number.toString();
@@ -808,6 +811,9 @@ export const ExprFunctionImplementations: { [K in ExprFunctionName]: Implementat
   },
   count(list): number {
     return list?.length || 0;
+  },
+  isNaN(number): boolean {
+    return Number.isNaN(number);
   },
   _experimentalSelectAndMap(path, propertyToSelect, prepend, append, appendToLastElement = true) {
     if (path === null || propertyToSelect == null) {
@@ -1104,7 +1110,8 @@ function applyBinaryOperation(
   operation: (a: number, b: number) => number,
   [a, b]: [number | null, number | null],
 ): number {
-  return operation(a || 0, b || 0);
+  // Not ||, which would turn NaN into 0
+  return operation(a ?? 0, b ?? 0);
 }
 
 function validateDatesForSameDay(this: EvaluateExpressionParams, a: ExprDate, b: ExprDate) {

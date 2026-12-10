@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Expressions.FunctionEvaluators;
+using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout;
@@ -74,6 +76,12 @@ public static partial class ExpressionEvaluator
         for (var i = 0; i < args.Length; i++)
         {
             args[i] = await EvaluateExpression_internal(state, expr.Args[i], context, positionalArguments);
+            if (IsNaN(args[i]) && !AcceptsNaN(expr.Function))
+            {
+                throw new ExpressionEvaluatorTypeErrorException(
+                    $"Cannot use NaN (the result of dividing by zero) as an argument to {expr.Function}"
+                );
+            }
         }
 
         ExpressionValue ret = expr.Function switch
@@ -86,7 +94,7 @@ public static partial class ExpressionEvaluator
             ExpressionFunction.formatDate => FormatDate(args, state),
             ExpressionFunction.instanceContext => InstanceContext(state, args),
             ExpressionFunction.frontendSettings => FrontendSetting(state, args),
-            ExpressionFunction.concat => Concat(args),
+            ExpressionFunction.concat => await Concat(args, state, context),
             ExpressionFunction.equals => EqualsImplementation(args),
             ExpressionFunction.notEquals => !EqualsImplementation(args),
             ExpressionFunction.greaterThanEq => GreaterThanEq(args),
@@ -125,6 +133,7 @@ public static partial class ExpressionEvaluator
             ExpressionFunction.sum => Sum(args),
             ExpressionFunction.average => Average(args),
             ExpressionFunction.count => Count(args),
+            ExpressionFunction.isNaN => IsNaNFunction(args),
             ExpressionFunction.INVALID => throw new ExpressionEvaluatorTypeErrorException(
                 $"Function {expr.Args.FirstOrDefault()} not implemented in backend {expr}"
             ),
@@ -132,6 +141,22 @@ public static partial class ExpressionEvaluator
         };
         return ret;
     }
+
+    /// <summary>
+    /// NaN is what divide returns when the divisor is zero. The arithmetic functions give NaN when an argument is
+    /// NaN, if returns it like any other value, isNaN tells whether a number is NaN, and concat writes it as the text
+    /// the Number component shows for it. It is an error as an argument to every other function.
+    /// </summary>
+    private static bool AcceptsNaN(ExpressionFunction function) =>
+        function
+            is ExpressionFunction.plus
+                or ExpressionFunction.minus
+                or ExpressionFunction.multiply
+                or ExpressionFunction.divide
+                or ExpressionFunction.average
+                or ExpressionFunction.@if
+                or ExpressionFunction.isNaN
+                or ExpressionFunction.concat;
 
     private static void ValidateExpressionArgs(Expression expr)
     {
@@ -295,9 +320,39 @@ public static partial class ExpressionEvaluator
         return state.CountDataElements(dataType.String);
     }
 
-    private static string Concat(ExpressionValue[] args)
+    private static async Task<string> Concat(
+        ExpressionValue[] args,
+        LayoutEvaluatorState state,
+        ComponentContext context
+    )
     {
-        return string.Join("", args.Select(a => a.ToStringForEquals()));
+        var result = new StringBuilder();
+        foreach (var arg in args)
+        {
+            result.Append(IsNaN(arg) ? await NotANumberText(state, context) : arg.ToStringForEquals());
+        }
+
+        return result.ToString();
+    }
+
+    /// <summary>
+    /// The text for NaN, which the frontend also shows in the Number component. An app overrides it with a text
+    /// resource with the same key.
+    /// </summary>
+    private static Task<string> NotANumberText(LayoutEvaluatorState state, ComponentContext context) =>
+        state.TranslateText(BuiltInTextResources.NumberNotANumber.Key, context);
+
+    private static bool IsNaN(ExpressionValue value) =>
+        value is { ValueKind: JsonValueKind.Number, Number: double.NaN };
+
+    private static bool IsNaNFunction(ExpressionValue[] args)
+    {
+        if (args.Length != 1)
+        {
+            throw new ExpressionEvaluatorTypeErrorException($"Expected 1 argument(s), got {args.Length}");
+        }
+
+        return PrepareNumericArg(args[0]) is double.NaN;
     }
 
     private static bool Contains(ExpressionValue[] args)
@@ -915,7 +970,7 @@ public static partial class ExpressionEvaluator
     private static double Plus(ExpressionValue[] args)
     {
         double?[] numbers = PrepareNumericArgs(args);
-        return (double)PerformArithmeticWithReducer(numbers, (x, y) => x + y);
+        return PerformArithmeticWithReducer(numbers, (x, y) => x + y);
     }
 
     private static double Minus(ExpressionValue[] args)
@@ -927,13 +982,27 @@ public static partial class ExpressionEvaluator
     private static double Multiply(ExpressionValue[] args)
     {
         double?[] numbers = PrepareNumericArgs(args);
-        return (double)PerformArithmeticWithReducer(numbers, (x, y) => x * y);
+        return PerformArithmeticWithReducer(numbers, (x, y) => x * y);
     }
 
-    private static double Divide(ExpressionValue[] args)
+    private static double? Divide(ExpressionValue[] args)
     {
-        var (a, b) = PrepareTwoNumericArgs(args);
-        return PerformArithmetic(a, b, (x, y) => x / y);
+        if (args.Length is < 2 or > 3)
+        {
+            throw new ExpressionEvaluatorTypeErrorException("Invalid number of args");
+        }
+
+        var dividend = PrepareNumericArg(args[0]);
+        var divisor = PrepareNumericArg(args[1]);
+        var hasResultWhenDividingByZero = args.Length == 3;
+        var resultWhenDividingByZero = hasResultWhenDividingByZero ? PrepareNumericArg(args[2]) : null;
+
+        if (divisor is null or 0)
+        {
+            return hasResultWhenDividingByZero ? resultWhenDividingByZero : double.NaN;
+        }
+
+        return PerformArithmetic(dividend, divisor, (x, y) => x / y);
     }
 
     private static bool LessThanEq(ExpressionValue[] args)
@@ -1040,7 +1109,7 @@ public static partial class ExpressionEvaluator
         }
 
         var doubles = expressionValue.JsonArray.Select(PrepareNumericArg).ToArray();
-        return doubles.Length != 0 ? (double)PerformArithmeticWithReducer(doubles, (x, y) => x + y) : 0;
+        return doubles.Length != 0 ? PerformArithmeticWithReducer(doubles, (x, y) => x + y) : 0;
     }
 
     private static double? Average(ExpressionValue[] args)
@@ -1066,8 +1135,8 @@ public static partial class ExpressionEvaluator
         }
 
         var doubles = arrayExpressionValue.JsonArray.Select(PrepareNumericArg).ToArray();
-        var aggregatedSum = PerformArithmeticWithReducer(doubles, (x, y) => x + y);
-        return (double)(aggregatedSum / doubles.Length);
+        var count = doubles.Length;
+        return PerformArithmeticWithReducer(doubles, (x, y) => x + y, sum => sum / count);
     }
 
     private static int Count(ExpressionValue[] args)
@@ -1100,6 +1169,12 @@ public static partial class ExpressionEvaluator
         double aDouble = a ?? 0;
         double bDouble = b ?? 0;
 
+        if (double.IsNaN(aDouble) || double.IsNaN(bDouble))
+        {
+            // decimal has no NaN
+            return double.NaN;
+        }
+
         try
         {
             var aDecimal = ToDecimal(aDouble);
@@ -1107,25 +1182,37 @@ public static partial class ExpressionEvaluator
             var result = operation(aDecimal, bDecimal);
             return (double)result;
         }
+        catch (DivideByZeroException)
+        {
+            // A divisor that is not zero, but too small for a decimal
+            throw new ExpressionEvaluatorTypeErrorException("The second argument is 0, cannot divide by 0");
+        }
         catch (OverflowException)
         {
             throw new ExpressionEvaluatorTypeErrorException(
                 $"Arithmetic overflow: {aDouble} and {bDouble} or operation on them exceeds the supported range"
             );
         }
-        catch (DivideByZeroException)
-        {
-            throw new ExpressionEvaluatorTypeErrorException("The second argument is 0, cannot divide by 0");
-        }
     }
 
-    private static decimal PerformArithmeticWithReducer(double?[] operands, Func<decimal, decimal, decimal> operation)
+    private static double PerformArithmeticWithReducer(
+        double?[] operands,
+        Func<decimal, decimal, decimal> operation,
+        Func<decimal, decimal>? finish = null
+    )
     {
         double[] numbers = operands.Select(o => o ?? 0).ToArray();
+        if (numbers.Any(double.IsNaN))
+        {
+            // decimal has no NaN
+            return double.NaN;
+        }
+
         try
         {
             decimal[] decimalNumbers = numbers.Select(ToDecimal).ToArray();
-            return decimalNumbers.Aggregate(operation);
+            var result = decimalNumbers.Aggregate(operation);
+            return (double)(finish is null ? result : finish(result));
         }
         catch (OverflowException)
         {

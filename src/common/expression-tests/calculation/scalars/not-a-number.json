@@ -1,0 +1,75 @@
+{
+  "name": "NaN, the result of dividing by zero, is not written to any field",
+  "dataModel": {
+    "decimal": 42,
+    "integer": 7,
+    "text": "old",
+    "boolean": true
+  },
+  "testCases": [
+    {
+      "name": "number field",
+      "calculations": [
+        {
+          "field": "decimal",
+          "expression": ["divide", 1, 0]
+        }
+      ],
+      "expects": {
+        "decimal": 42,
+        "integer": 7,
+        "text": "old",
+        "boolean": true
+      },
+      "expectsWarnings": ["decimal"]
+    },
+    {
+      "name": "integer field",
+      "calculations": [
+        {
+          "field": "integer",
+          "expression": ["divide", 1, 0]
+        }
+      ],
+      "expects": {
+        "decimal": 42,
+        "integer": 7,
+        "text": "old",
+        "boolean": true
+      },
+      "expectsWarnings": ["integer"]
+    },
+    {
+      "name": "string field",
+      "calculations": [
+        {
+          "field": "text",
+          "expression": ["divide", 1, 0]
+        }
+      ],
+      "expects": {
+        "decimal": 42,
+        "integer": 7,
+        "text": "old",
+        "boolean": true
+      },
+      "expectsWarnings": ["text"]
+    },
+    {
+      "name": "boolean field",
+      "calculations": [
+        {
+          "field": "boolean",
+          "expression": ["divide", 1, 0]
+        }
+      ],
+      "expects": {
+        "decimal": 42,
+        "integer": 7,
+        "text": "old",
+        "boolean": true
+      },
+      "expectsWarnings": ["boolean"]
+    }
+  ]
+}

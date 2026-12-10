@@ -1,0 +1,70 @@
+{
+  "name": "isNaN tests",
+  "testCases": [
+    {
+      "name": "Should return true for the result of dividing by zero",
+      "expression": ["isNaN", ["divide", 1, 0]],
+      "expects": true
+    },
+    {
+      "name": "Should return true for the result of arithmetic with NaN",
+      "expression": ["isNaN", ["plus", 1, ["divide", 1, 0]]],
+      "expects": true
+    },
+    {
+      "name": "Should return false for a number",
+      "expression": ["isNaN", 42],
+      "expects": false
+    },
+    {
+      "name": "Should return false for zero",
+      "expression": ["isNaN", 0],
+      "expects": false
+    },
+    {
+      "name": "Should return false for a division with a third argument",
+      "expression": ["isNaN", ["divide", 1, 0, 0]],
+      "expects": false
+    },
+    {
+      "name": "Should return false for null",
+      "expression": ["isNaN", null],
+      "expects": false
+    },
+    {
+      "name": "Should return false for a number in a string",
+      "expression": ["isNaN", "42.5"],
+      "expects": false
+    },
+    {
+      "name": "Should fail for the text NaN",
+      "expression": ["isNaN", "NaN"],
+      "expectsFailure": "Expected number, got value \"NaN\""
+    },
+    {
+      "name": "Should fail for a string that is not a number",
+      "expression": ["isNaN", "abc"],
+      "expectsFailure": "Expected number, got value \"abc\""
+    },
+    {
+      "name": "Should fail for a boolean",
+      "expression": ["isNaN", true],
+      "expectsFailure": "Expected number, got value true"
+    },
+    {
+      "name": "Should choose a value with if",
+      "expression": ["if", ["isNaN", ["divide", 1, 0]], "none", "else", ["divide", 1, 0]],
+      "expects": "none"
+    },
+    {
+      "name": "Should fail without arguments",
+      "expression": ["isNaN"],
+      "expectsFailure": "Expected 1 argument(s), got 0"
+    },
+    {
+      "name": "Should fail with two arguments",
+      "expression": ["isNaN", 1, 2],
+      "expectsFailure": "Expected 1 argument(s), got 2"
+    }
+  ]
+}

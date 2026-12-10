@@ -2443,6 +2443,11 @@ export const Expressions = {
         defaultValue: undefined,
         errorIntroText: 'Invalid expression for Number, property textResourceBindings.help',
       } satisfies ExpressionDescriptor<ExprVal.String>,
+      notANumber: {
+        returnType: ExprVal.String,
+        defaultValue: undefined,
+        errorIntroText: 'Invalid expression for Number, property textResourceBindings.notANumber',
+      } satisfies ExpressionDescriptor<ExprVal.String>,
     },
     formatting: {
       number: {
@@ -4576,4 +4581,4 @@ export const CommonExpressions = {
   } satisfies ExpressionDescriptor<ExprVal.Boolean>,
 } as const;
 
-// Source hash: 493c15f7eb72b5ff8add804492180c05df2b4edbe67a591ba8f308992a789ed2
+// Source hash: bc89c83ffe7673c1deb5dc7ba64270feca8e7ef76c16739c4670bc9936d75604

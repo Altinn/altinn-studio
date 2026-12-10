@@ -133,6 +133,10 @@ function convertScalar(
   result: string | number | boolean,
   schema: JSONSchema7,
 ): { value: FDValue; error: false } | { error: true } {
+  if (Number.isNaN(result)) {
+    // The result of dividing by zero is not a value that can be saved, as a number or as text
+    return { error: true };
+  }
   const types = schemaTypes(schema);
   if (types.includes('string')) {
     return { value: typeof result === 'string' ? result : castLikeArgument(result, ExprVal.String), error: false };

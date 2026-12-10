@@ -117,6 +117,7 @@
         { "$ref": "#/definitions/func-lessThan" },
         { "$ref": "#/definitions/func-lessThanEq" },
         { "$ref": "#/definitions/func-not" },
+        { "$ref": "#/definitions/func-isNaN" },
         { "$ref": "#/definitions/func-and" },
         { "$ref": "#/definitions/func-or" },
         { "$ref": "#/definitions/func-authContext" },
@@ -348,6 +349,16 @@
       ],
       "additionalItems": false
     },
+    "func-isNaN": {
+      "title": "Is not a number function",
+      "description": "This function returns true if the number is NaN (not a number), which is what divide returns when the divisor is zero.",
+      "type": "array",
+      "items": [
+        { "const": "isNaN" },
+        { "$ref": "#/definitions/number" }
+      ],
+      "additionalItems": false
+    },
     "func-greaterThan": {
       "title": "Greater than function",
       "description": "This function compares two values (or expressions), returning true if the first argument is greater than the second",
@@ -445,10 +456,11 @@
     },
     "func-divide": {
       "title": "Division",
-      "description": "This function returns the quotient of its two arguments, where the first argument is the dividend and the second is the divisor",
+      "description": "This function returns the quotient of its first two arguments, where the first argument is the dividend and the second is the divisor. When the divisor is zero, it returns the optional third argument, or NaN (not a number) without one. Use isNaN to check for it.",
       "type": "array",
       "items": [
         { "const": "divide" },
+        { "$ref": "#/definitions/number" },
         { "$ref": "#/definitions/number" },
         { "$ref": "#/definitions/number" }
       ],

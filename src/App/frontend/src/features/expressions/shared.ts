@@ -54,6 +54,8 @@ export interface ContextTest extends SharedTest {
 export interface FunctionTestBase {
   expression: ExprValToActualOrExpr<ExprVal.Any>;
   expects?: unknown;
+  /** The result is NaN, which JSON cannot hold in expects */
+  expectsNaN?: boolean;
   expectsFailure?: string;
   expectsFailureBackend?: string;
   name?: string;

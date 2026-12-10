@@ -4593,6 +4593,7 @@ namespace Altinn.App.Core.Models.Expressions
         sum = 44,
         average = 45,
         count = 46,
+        isNaN = 47,
     }
 }
 namespace Altinn.App.Core.Models.Layout.Components.Base
