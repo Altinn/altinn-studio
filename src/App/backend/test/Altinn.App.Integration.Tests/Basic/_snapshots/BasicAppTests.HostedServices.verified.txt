@@ -25,6 +25,13 @@
     isImplementationType: true,
     isImplementationInstance: false,
     lifetime: 0,
+    materializedType: Altinn.App.Api.Extensions.AppConfigurationCheck
+  },
+  {
+    isImplementationFactory: false,
+    isImplementationType: true,
+    isImplementationInstance: false,
+    lifetime: 0,
     materializedType: Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckPublisherHostedService
   },
   {

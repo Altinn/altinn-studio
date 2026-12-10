@@ -22,6 +22,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
+- `studioctl app upgrade v9` removes `LoadAppConfig()` and the app's own `AddUserSecrets<T>()`, which v9 does in their place, and what that leaves empty.
 - `studioctl app upgrade v9` removes `UseOpenTelemetry`, `UseOpenTelemetryCollector`, `OTEL_*` and the `ApplicationInsights` settings from `appsettings*.json`, deletes unused `Microsoft.ApplicationInsights` usings, and reports other code that uses the Application Insights SDK or `UseOtlpExporter()`, with what to use instead. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - `studioctl app upgrade v9` tells you to deploy the first v9 version at a quiet time when the app has a feedback task, since v9 won't move on instances waiting there for an eFormidling or Fiks Arkiv receipt. ([#21261](https://github.com/Altinn/altinn-studio/pull/21261))
 - `studioctl app upgrade v9` sets `AppSettings:RemoveHiddenData` to `false` for apps whose layouts can hide fields that hold data, so hidden data is kept as in v8 instead of being deleted when a task ends. Remove the setting to use the v9 default. ([#21251](https://github.com/Altinn/altinn-studio/pull/21251))

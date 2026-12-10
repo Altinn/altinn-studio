@@ -5,6 +5,7 @@ using Altinn.App.Core.Features.Maskinporten;
 using Altinn.App.Core.Features.Maskinporten.Constants;
 using Altinn.App.Core.Features.Maskinporten.Delegates;
 using Altinn.App.Core.Features.Maskinporten.Models;
+using Altinn.App.Core.Internal.ProvisionedSecrets;
 using Altinn.App.Core.Models;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
@@ -33,7 +34,7 @@ public class MaskinportenClientIntegrationTests
         await WriteProvisionedClient(secretsDirectory.Path, "provisioned-client");
 
         // Act
-        var app = AppBuilder.Build(configData: ProvisionedSecretsTestEnvironment.VariablesFor(secretsDirectory.Path));
+        var app = AppBuilder.Build(configData: RuntimeDirectoryTestEnvironment.VariablesFor(secretsDirectory.Path));
 
         // Assert
         var settings = app.Services.GetRequiredService<IOptionsMonitor<MaskinportenSettings>>().CurrentValue;
@@ -52,7 +53,7 @@ public class MaskinportenClientIntegrationTests
         var app = AppBuilder.Build(
             configData:
             [
-                .. ProvisionedSecretsTestEnvironment.VariablesFor(secretsDirectory.Path),
+                .. RuntimeDirectoryTestEnvironment.VariablesFor(secretsDirectory.Path),
                 new("MaskinportenSettings:clientId", "app-supplied-client"),
                 new("MaskinportenSettings:jwkBase64", "app-supplied-key"),
                 new("MaskinportenSettingsFilepath", "/app/an-identity-of-my-own.json"),
@@ -74,7 +75,7 @@ public class MaskinportenClientIntegrationTests
     public async Task Host_DoesNotStart_WhenNoClientIsProvisionedOnThePlatform()
     {
         using var secretsDirectory = new TempDirectory();
-        ProvisionedSecretsTestEnvironment.WriteAppCodes(secretsDirectory.Path);
+        RuntimeDirectoryTestEnvironment.WriteAppCodes(secretsDirectory.Path);
 
         await using var app = AppBuilder.Build(
             HostBuilder(),
@@ -94,7 +95,7 @@ public class MaskinportenClientIntegrationTests
     public async Task Host_Starts_WhenNoClientIsStoredLocally()
     {
         using var secretsDirectory = new TempDirectory();
-        ProvisionedSecretsTestEnvironment.WriteAppCodes(secretsDirectory.Path);
+        RuntimeDirectoryTestEnvironment.WriteAppCodes(secretsDirectory.Path);
 
         await using var app = AppBuilder.Build(HostBuilder(), configData: HostConfiguration(secretsDirectory.Path));
 
@@ -112,7 +113,7 @@ public class MaskinportenClientIntegrationTests
     {
         using var secretsDirectory = new TempDirectory();
         await WriteProvisionedClient(secretsDirectory.Path, "provisioned-client");
-        ProvisionedSecretsTestEnvironment.WriteAppCodes(secretsDirectory.Path);
+        RuntimeDirectoryTestEnvironment.WriteAppCodes(secretsDirectory.Path);
 
         await using var app = AppBuilder.Build(HostBuilder(), configData: HostConfiguration(secretsDirectory.Path));
 
@@ -140,14 +141,14 @@ public class MaskinportenClientIntegrationTests
     /// Writes the callback app code to a file because the app no longer reads the AppCodes section.
     /// Defaults the host name to localtest.
     /// </summary>
-    /// <param name="secretsDirectory">The directory used for platform secrets.</param>
+    /// <param name="secretsDirectory">The directory standing in for the runtime directory.</param>
     /// <param name="hostName">The host name of the app.</param>
     private static IEnumerable<KeyValuePair<string, string?>> HostConfiguration(
         string secretsDirectory,
         string hostName = _localtestHostName
     ) =>
         [
-            .. ProvisionedSecretsTestEnvironment.VariablesFor(secretsDirectory),
+            .. RuntimeDirectoryTestEnvironment.VariablesFor(secretsDirectory),
             new("PlatformSettings:ApiAuthorizationEndpoint", "http://localhost:5101/authorization/api/v1/"),
             new("urls", "http://127.0.0.1:0"),
             new("GeneralSettings:DisableLocaltestValidation", "true"),
@@ -156,8 +157,11 @@ public class MaskinportenClientIntegrationTests
 
     private static Task WriteProvisionedClient(string secretsDirectory, string clientId) =>
         File.WriteAllTextAsync(
-            Path.Join(secretsDirectory, ProvisionedSecretsTestEnvironment.MaskinportenFileName),
-            ProvisionedSecretsTestEnvironment.CreateMaskinportenSettingsJson(clientId)
+            Path.Join(
+                RuntimeDirectoryTestEnvironment.ProvisionedSecretsOf(secretsDirectory),
+                ProvisionedSecretFiles.Maskinporten.FileName
+            ),
+            RuntimeDirectoryTestEnvironment.CreateMaskinportenSettingsJson(clientId)
         );
 
     private sealed class TempDirectory : IDisposable

@@ -22,98 +22,6 @@ public sealed class WebHostBuilderExtensionsTests
     public WebHostBuilderExtensionsTests(ITestOutputHelper outputHelper) => _outputHelper = outputHelper;
 
     [Fact]
-    public void AddRuntimeConfigFiles_AddsNonOverrideBeforeOverride()
-    {
-        using var tempDirectory = new TempDirectory(_outputHelper);
-        File.WriteAllText(Path.Join(tempDirectory.Path, "30-config.json"), "{}");
-        File.WriteAllText(Path.Join(tempDirectory.Path, "10-settings.json"), "{}");
-        File.WriteAllText(Path.Join(tempDirectory.Path, "20-OVERRIDE.json"), "{}");
-        File.WriteAllText(Path.Join(tempDirectory.Path, "40-settings.override.json"), "{}");
-        IConfigurationBuilder configBuilder = new ConfigurationBuilder();
-
-        WebHostBuilderExtensions.AddRuntimeConfigFiles(configBuilder, tempDirectory.Path, []);
-
-        string[] jsonSourcePaths = configBuilder
-            .Sources.OfType<JsonConfigurationSource>()
-            .Select(source => source.Path ?? string.Empty)
-            .ToArray();
-
-        Assert.Equal(
-            new[] { "10-settings.json", "30-config.json", "20-OVERRIDE.json", "40-settings.override.json" },
-            jsonSourcePaths
-        );
-        Assert.All(configBuilder.Sources.OfType<JsonConfigurationSource>(), AssertUsesPollingFileProvider);
-    }
-
-    [Fact]
-    public void AddRuntimeConfigFiles_SkipsFilesAlreadyInConfigurationSources()
-    {
-        using var tempDirectory = new TempDirectory(_outputHelper);
-        File.WriteAllText(Path.Join(tempDirectory.Path, "platform-settings.json"), "{}");
-        File.WriteAllText(Path.Join(tempDirectory.Path, "appsettings.json"), "{}");
-        File.WriteAllText(Path.Join(tempDirectory.Path, "appsettings.override.json"), "{}");
-
-        IConfigurationBuilder configBuilder = new ConfigurationBuilder();
-        using var fileProvider = new PhysicalFileProvider(tempDirectory.Path);
-        configBuilder.AddJsonFile(
-            provider: fileProvider,
-            path: "platform-settings.json",
-            optional: true,
-            reloadOnChange: false
-        );
-
-        WebHostBuilderExtensions.AddRuntimeConfigFiles(configBuilder, tempDirectory.Path, []);
-
-        string[] jsonSourcePaths = configBuilder
-            .Sources.OfType<JsonConfigurationSource>()
-            .Select(source => source.Path ?? string.Empty)
-            .ToArray();
-
-        Assert.Equal(
-            1,
-            jsonSourcePaths.Count(path => string.Equals(path, "platform-settings.json", StringComparison.Ordinal))
-        );
-        Assert.Contains("appsettings.json", jsonSourcePaths);
-        Assert.Contains("appsettings.override.json", jsonSourcePaths);
-        Assert.True(
-            Array.IndexOf(jsonSourcePaths, "appsettings.override.json")
-                > Array.IndexOf(jsonSourcePaths, "appsettings.json")
-        );
-    }
-
-    [LinuxOnlyFact]
-    public async Task AddRuntimeConfigFiles_ReloadsWhenKubernetesDataSymlinkChanges()
-    {
-        using var tempDirectory = new TempDirectory(_outputHelper);
-        const string fileName = "runtime-settings.json";
-        var projectedVolume = new KubernetesProjectedVolume(tempDirectory.Path);
-        projectedVolume.WriteVersion(
-            KubernetesProjectedVolume.InitialVersionDirectoryName,
-            fileName,
-            CreateRuntimeSettingsJson("before"),
-            KubernetesProjectedVolume.InitialVersionLastWriteTimeUtc
-        );
-        projectedVolume.CreateSymlinks(KubernetesProjectedVolume.InitialVersionDirectoryName, fileName);
-
-        IConfigurationBuilder configBuilder = new ConfigurationBuilder();
-        WebHostBuilderExtensions.AddRuntimeConfigFiles(configBuilder, tempDirectory.Path, []);
-
-        var configuration = configBuilder.Build();
-        using var configurationDisposable = configuration as IDisposable;
-        Assert.Equal("before", configuration["RuntimeSettings:Value"]);
-
-        projectedVolume.WriteVersion(
-            KubernetesProjectedVolume.UpdatedVersionDirectoryName,
-            fileName,
-            CreateRuntimeSettingsJson("after"),
-            KubernetesProjectedVolume.UpdatedVersionLastWriteTimeUtc
-        );
-        projectedVolume.SwapDataSymlink(KubernetesProjectedVolume.UpdatedVersionDirectoryName);
-
-        await Wait.Until(() => configuration["RuntimeSettings:Value"] == "after", TimeSpan.FromSeconds(30));
-    }
-
-    [Fact]
     public void TryParseEnvironmentJson_ParsesFlatStudioctlEnvironment()
     {
         bool parsed = StudioctlLocalConfiguration.TryParseEnvironmentJson(
@@ -177,22 +85,21 @@ public sealed class WebHostBuilderExtensionsTests
 
     /// <summary>
     /// The <c>dotnet run</c> path: what <c>studioctl app env --json</c> prints, imported the way
-    /// <see cref="StudioctlLocalConfiguration"/> imports it, is all the provisioned secrets channel needs —
-    /// studioctl says where it put the secrets and what it called each file, exactly as the platform does for
-    /// a deployed app. The keys are spelled out because they are the wire contract with studioctl.
+    /// <see cref="StudioctlLocalConfiguration"/> imports it, is all the provisioned secrets channel needs:
+    /// studioctl says where the runtime directory is, as the runtime does for a deployed app. The key is spelled out
+    /// because it is the wire contract with studioctl.
     /// </summary>
     [Fact]
     public void ImportedStudioctlEnvironment_ReachesTheProvisionedSecretsChannel()
     {
         using var tempDirectory = new TempDirectory(_outputHelper);
+        RuntimeDirectoryTestEnvironment.Create(tempDirectory.Path);
         bool parsed = StudioctlLocalConfiguration.TryParseEnvironmentJson(
             $$"""
             {
               "GeneralSettings__HostName": "local.altinn.cloud",
               "STUDIOCTL_APP_RUN": "1",
-              "RUNTIME_APP_SECRETS_DIR": {{JsonSerializer.Serialize(tempDirectory.Path)}},
-              "RUNTIME_APP_SECRETS_MASKINPORTEN_FILENAME": "maskinporten-settings.json",
-              "RUNTIME_APP_SECRETS_APPCODES_FILENAME": "app-codes.json"
+              "ALTINN_RUNTIME_DIRECTORY": {{JsonSerializer.Serialize(tempDirectory.Path)}}
             }
             """,
             out Dictionary<string, string?> values
@@ -213,10 +120,9 @@ public sealed class WebHostBuilderExtensionsTests
         using ServiceProvider serviceProvider = services.BuildStrictServiceProvider();
 
         var secrets = serviceProvider.GetRequiredService<ProvisionedSecrets>();
-        Assert.Equal(Path.GetFullPath(tempDirectory.Path), Path.GetFullPath(secrets.Directory));
         Assert.Equal(
-            Path.GetFullPath(Path.Join(tempDirectory.Path, "maskinporten-settings.json")),
-            Path.GetFullPath(secrets.PathOf(ProvisionedSecretFiles.Maskinporten))
+            Path.GetFullPath(Path.Join(tempDirectory.Path, "provisioned-secrets", "maskinporten-settings.json")),
+            secrets.PathOf(ProvisionedSecretFiles.Maskinporten)
         );
     }
 
@@ -255,71 +161,6 @@ public sealed class WebHostBuilderExtensionsTests
         public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
 
         public IFileProvider ContentRootFileProvider { get; set; } = new PhysicalFileProvider(AppContext.BaseDirectory);
-    }
-
-    [Fact]
-    public void AddRuntimeConfigFiles_NeverAddsAProvisionedSecretsFile()
-    {
-        // The files the libraries host are bound through the provisioned secrets channel. If the sweep of the
-        // secrets mount also loaded them, their sections would be back in the app's configuration - where a
-        // package binding one of those names by convention would pick them up. A hosted file is excluded by
-        // the name the platform gave it, which is the only name anything here knows.
-        using var tempDirectory = new TempDirectory(_outputHelper);
-        File.WriteAllText(Path.Join(tempDirectory.Path, "credentials-the-platform-named.json"), "{}");
-        File.WriteAllText(Path.Join(tempDirectory.Path, "Credentials-The-Platform-Named.override.json"), "{}");
-        File.WriteAllText(Path.Join(tempDirectory.Path, "platform-settings.json"), "{}");
-        IConfigurationBuilder configBuilder = new ConfigurationBuilder();
-
-        // The excluded names are resolved from the variables the platform sets, the way ConfigureAppWebHost
-        // resolves them: nothing here is told what a hosted file is called.
-        IConfiguration configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection([
-                new(ProvisionedSecrets.DirectoryKey, tempDirectory.Path),
-                new(ProvisionedSecretFiles.Maskinporten.FileNameKey, "credentials-the-platform-named.json"),
-            ])
-            .Build();
-        List<string> hostedFileNames = [];
-        foreach (ProvisionedSecretFile file in ProvisionedSecretFiles.All)
-        {
-            if (file.TryResolve(configuration, out ProvisionedSecretFile? resolved) && resolved.IsResolved)
-            {
-                hostedFileNames.Add(resolved.FileName);
-            }
-        }
-
-        WebHostBuilderExtensions.AddRuntimeConfigFiles(
-            configBuilder,
-            configuration[ProvisionedSecrets.DirectoryKey],
-            hostedFileNames
-        );
-
-        string[] jsonSourcePaths = configBuilder
-            .Sources.OfType<JsonConfigurationSource>()
-            .Select(source => source.Path ?? string.Empty)
-            .ToArray();
-
-        Assert.DoesNotContain("credentials-the-platform-named.json", jsonSourcePaths);
-        Assert.Equal(
-            new[] { "platform-settings.json", "Credentials-The-Platform-Named.override.json" },
-            jsonSourcePaths
-        );
-    }
-
-    /// <summary>
-    /// Nothing said where the secrets are. That is a real problem, and the provisioned secrets startup check
-    /// is what reports it, naming the variable — this sweep simply has nothing to sweep.
-    /// </summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void AddRuntimeConfigFiles_AddsNothing_WhenNoSecretsDirectoryIsNamed(string? secretsDirectory)
-    {
-        IConfigurationBuilder configBuilder = new ConfigurationBuilder();
-
-        WebHostBuilderExtensions.AddRuntimeConfigFiles(configBuilder, secretsDirectory, []);
-
-        Assert.Empty(configBuilder.Sources.OfType<JsonConfigurationSource>());
     }
 
     private static void AssertUsesPollingFileProvider(JsonConfigurationSource source)
