@@ -1,0 +1,317 @@
+{{- $v9 := ge (int (.Values.runtimeVersion | default 0)) 9 }}
+{{- $fullName := include "fullname" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ template "deploymentname" . }}
+  labels:
+    app: {{ template "fullname" . }}
+    chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
+    release: {{ .Release.Name }}
+    heritage: {{ .Release.Service }}
+spec:
+{{- if .Values.singleInstance }}
+  replicas: 1
+  # A deploy stops the running instance before it starts the new one. Recreate refuses rollingUpdate. Helm removes it
+  # for the null when it applies client-side, and server-side apply removes it because the chart set it before.
+  strategy:
+    type: Recreate
+    rollingUpdate: null
+{{- else }}
+{{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+{{- end }}
+  # The API server's defaults. The chart sets them so that a release can become a single instance in place.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+{{- end }}
+  selector:
+    matchLabels:
+      app: {{ template "fullname" . }}
+  template:
+    metadata:
+      labels:
+        app: {{ template "fullname" . }}
+        release: {{ .Release.Name }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if .Values.linkerd.enabled }}
+        {{- $endpointDrainDelaySeconds := 5 }}
+        {{- $hardShutdownBufferSeconds := 5 }}
+        {{- $terminationGracePeriodSeconds := int .Values.terminationGracePeriodSeconds }}
+        {{- $reservedSeconds := add $endpointDrainDelaySeconds $hardShutdownBufferSeconds }}
+        {{- if le $terminationGracePeriodSeconds $reservedSeconds }}
+        {{- fail (printf "terminationGracePeriodSeconds must be greater than %d when Linkerd is enabled" $reservedSeconds) }}
+        {{- end }}
+        linkerd.io/inject: enabled
+        cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
+        config.linkerd.io/skip-outbound-ports: "443"
+        config.alpha.linkerd.io/proxy-wait-before-exit-seconds: {{ $endpointDrainDelaySeconds | quote }}
+        config.linkerd.io/shutdown-grace-period: {{ sub $terminationGracePeriodSeconds $reservedSeconds | printf "%ds" | quote }}
+        {{- end }}
+    spec:
+    {{- if .Values.image.pullSecrets }}
+      imagePullSecrets:
+      {{- range $secret := .Values.image.pullSecrets }}
+        - name : {{ $secret.name }}
+      {{- end }}
+    {{- end }}
+    {{- if .Values.podAntiAffinity.enabled }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - {{ template "fullname" . }}
+              topologyKey: kubernetes.io/hostname
+            weight: 100
+    {{- end }}
+    {{- if .Values.terminationGracePeriodSeconds }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+    {{- end }}
+      containers:
+        - name: {{ .Chart.Name }}
+          image: "{{ required "A valid image.repository value is required!" .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if $v9 }}
+          {{- with .Values.app }}
+          env:
+            - name: ALTINN_ENVIRONMENT
+              value: {{ .environment | quote }}
+            - name: ALTINN_APP_VERSION
+              value: {{ .version | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ .name | quote }}
+            - name: POD_UID
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: metadata.uid
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: {{ printf "k8s.pod.uid=$(POD_UID),altinn.service_owner=%s,altinn.app=%s,service.version=%s,altinn.app_runtime.version=%d" .org .name .version (int $.Values.runtimeVersion) | quote }}
+          envFrom:
+            - configMapRef:
+                name: {{ printf "runtime-version-%d-startup-values" (int $.Values.runtimeVersion) }}
+          {{- end }}
+          {{- else }}
+          env:
+          {{- if .Values.image.environment}}
+          {{- range $environment := .Values.image.environment}}
+            - name: {{ $environment.name }}
+              value: {{ quote $environment.value }}
+          {{- end }}
+          {{- end }}
+            - name: ALTINN_KEYS_DIRECTORY
+              value: "/mnt/keys"
+            - name: POD_UID
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: metadata.uid
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "k8s.pod.uid=$(POD_UID)"
+          {{- if .Values.image.envFrom }}
+          envFrom:
+          {{- toYaml .Values.image.envFrom | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          ports:
+          {{- if $v9 }}
+          {{- range .Values.ports }}
+            - containerPort: {{ .port }}
+              name: {{ .name }}
+          {{- end }}
+          {{- else }}
+            - containerPort: {{ .Values.service.internalPort }}
+              name: http
+          {{- end }}
+          resources:
+            {{- with .Values.resources.requests }}
+            {{- if or (hasKey . "cpu") (hasKey . "memory") }}
+            requests:
+              {{- if hasKey . "cpu" }}
+              cpu: {{ .cpu }}
+              {{- end }}
+              {{- if hasKey . "memory" }}
+              memory: {{ .memory }}
+              {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.resources.limits }}
+            limits:
+              {{- if .Values.resources.limits.cpu }}
+              cpu: {{ .Values.resources.limits.cpu }}
+              {{- end }}
+              {{- if .Values.resources.limits.memory }}
+              memory: {{ .Values.resources.limits.memory }}
+              {{- end }}
+            {{- end }}
+          securityContext:
+            {{- if $v9 }}
+            # Microsoft's .NET images run as their user app, 1654. The chart names the uid, so that Kubernetes can check
+            # runAsNonRoot also for an image whose USER is a name, such as dotnet.
+            runAsUser: 1654
+            runAsGroup: 1654
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+            {{- else }}
+            runAsUser: 1000
+            runAsGroup: 3000
+            allowPrivilegeEscalation: false
+            {{- end }}
+          volumeMounts:
+            {{- if $v9 }}
+            - name: datakeys
+              mountPath: {{ .Values.runtime.keysDirectory }}
+            - name: runtime-directory
+              mountPath: {{ .Values.runtime.directory }}
+              readOnly: true
+            # The root file system is read-only, and .NET and ASP.NET Core write temporary files here.
+            - name: tmp
+              mountPath: /tmp
+            {{- else }}
+            {{- range $mount := .Values.volumeMounts}}
+            - name: {{ $mount.name }}
+              mountPath: {{ $mount.mountPath }}
+            {{- end }}
+            - name: app-secrets-volume
+              mountPath: {{ .Values.appSecrets.mountPath }}
+              readOnly: true
+            {{- end }}
+          {{- if ge (int (.Values.runtimeVersion | default 0)) 9 }}
+          {{- with .Values.probes }}
+          startupProbe:
+            httpGet:
+              path: {{ $.Values.health.startup.path }}
+              port: {{ $.Values.health.startup.port }}
+            failureThreshold: {{ .startup.failureThreshold }}
+            periodSeconds: {{ .startup.periodSeconds }}
+            timeoutSeconds: {{ .startup.timeoutSeconds }}
+          readinessProbe:
+            httpGet:
+              path: {{ $.Values.health.readiness.path }}
+              port: {{ $.Values.health.readiness.port }}
+            failureThreshold: {{ .readiness.failureThreshold }}
+            periodSeconds: {{ .readiness.periodSeconds }}
+            timeoutSeconds: {{ .readiness.timeoutSeconds }}
+          livenessProbe:
+            httpGet:
+              path: {{ $.Values.health.liveness.path }}
+              port: {{ $.Values.health.liveness.port }}
+            failureThreshold: {{ .liveness.failureThreshold }}
+            periodSeconds: {{ .liveness.periodSeconds }}
+            timeoutSeconds: {{ .liveness.timeoutSeconds }}
+          {{- end }}
+          {{- else }}
+          {{- if .Values.startup.enabled}}
+          startupProbe:
+            httpGet:
+              path: {{ .Values.startup.path }}
+              port: {{ .Values.service.internalPort }}
+            failureThreshold: {{ .Values.startup.failureThreshold }}
+            periodSeconds: {{ .Values.startup.periodSeconds }}
+            timeoutSeconds: {{ .Values.startup.timeoutSeconds }}
+          {{- end }}
+          {{- if .Values.readiness.enabled}}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.readiness.path }}
+              port: {{ .Values.service.internalPort }}
+            initialDelaySeconds: {{ .Values.readiness.initialDelaySeconds }}
+            failureThreshold: {{ .Values.readiness.failureThreshold }}
+            periodSeconds: {{ .Values.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.readiness.timeoutSeconds }}
+          {{- end }}
+          {{- if .Values.liveness.enabled}}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.liveness.path }}
+              port: {{ .Values.service.internalPort }}
+            initialDelaySeconds: {{ .Values.liveness.initialDelaySeconds }}
+            failureThreshold: {{ .Values.liveness.failureThreshold }}
+            periodSeconds: {{ .Values.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.liveness.timeoutSeconds }}
+          {{- end }}
+          {{- end }}
+      serviceAccountName: {{ template "serviceaccountname" . }}
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+      {{- if $v9 }}
+      enableServiceLinks: false
+      volumes:
+        - name: datakeys
+          persistentVolumeClaim:
+            claimName: keys
+        # On the node's disk, as the container's writable layer is, so that files there don't count against the
+        # container's memory limit.
+        - name: tmp
+          emptyDir: {}
+        - name: runtime-directory
+          projected:
+            sources:
+              # Runtime version 9's runtime configuration, from infra/runtime/apps-config. Not optional, so an app
+              # whose cluster lacks it does not start.
+              - configMap:
+                  name: {{ printf "runtime-version-%d-runtime-configuration" (int $.Values.runtimeVersion) }}
+                  items:
+                    - key: 10-common.json
+                      path: runtime-config/10-common.json
+                    - key: 20-environment.json
+                      path: runtime-config/20-environment.json
+              # The runtime operator writes the app's secrets. Not optional, so a new app's pods start only once
+              # the operator has written them.
+              - secret:
+                  name: {{ $fullName }}-app-secrets
+                  items:
+                    - key: secrets.json
+                      path: app-secrets/secrets.json
+              - secret:
+                  name: {{ $fullName }}-secrets
+                  items:
+                    - key: app-codes.json
+                      path: provisioned-secrets/app-codes.json
+              - secret:
+                  name: {{ $fullName }}-secrets
+                  optional: true
+                  items:
+                    - key: maskinporten-settings.json
+                      path: provisioned-secrets/maskinporten-settings.json
+      {{- else }}
+      volumes:
+        {{- range $volume := .Values.volumes }}
+        - name: {{ $volume.name }}
+          {{- if $volume.persistentVolumeClaim }}
+          persistentVolumeClaim:
+            claimName: {{ $volume.persistentVolumeClaim.claimName }}
+          {{- end }}
+          {{- if $volume.secret }}
+          secret:
+            secretName: {{ $volume.secret.secretName }}
+          {{- end }}
+        {{- end }}
+        - name: app-secrets-volume
+          projected:
+            sources:
+              - secret:
+                  name: {{ template "fullname" . }}-secrets
+{{- with .Values.appSecrets.additionalSources }}
+{{- toYaml . | nindent 14 }}
+{{- end }}
+      {{- end }}

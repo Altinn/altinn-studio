@@ -1,0 +1,19 @@
+{
+  "tt02": {
+    "scaling": {
+      "horizontal": {
+        "single": {}
+      }
+    }
+  },
+  "production": {
+    "scaling": {
+      "horizontal": {
+        "autoscaling": {
+          "min": 2,
+          "max": 10
+        }
+      }
+    }
+  }
+}

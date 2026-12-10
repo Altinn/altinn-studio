@@ -206,12 +206,12 @@ public static class Metrics
     );
 
     /// <summary>
-    /// Counter of in-flight workflows this host gave up processing because their lease was reclaimed by another host.
+    /// Counter of claimed workflows this host gave up processing because the stale sweep reclaimed their lease.
     /// </summary>
     public static readonly Counter<long> WorkflowsLeaseLost = Meter.CreateCounter<long>(
         "altinn.workflow_engine.workflow.execution.lease_lost",
         unit: "{workflow}",
-        description: "Number of in-flight workflows this host gave up processing because their lease was reclaimed by another host"
+        description: "Number of claimed workflows this host gave up processing because the stale sweep reclaimed their lease"
     );
 
     /// <summary>
@@ -400,6 +400,42 @@ public static class Metrics
         "altinn.workflow_engine.mailbox.rendezvous.violations",
         unit: "{violation}",
         description: "Number of receive workflows the rendezvous could not answer for, tagged by the state that could not be answered"
+    );
+
+    /// <summary>
+    /// The collection event streams this process serves.
+    /// </summary>
+    public static readonly UpDownCounter<long> CollectionEventStreams = Meter.CreateUpDownCounter<long>(
+        "altinn.workflow_engine.collection_event.streams",
+        unit: "{stream}",
+        description: "Number of collection event streams open on this process"
+    );
+
+    /// <summary>
+    /// One recording per batched read of subscribed collections, failed reads included.
+    /// </summary>
+    public static readonly Histogram<double> CollectionEventReadDuration = Meter.CreateHistogram<double>(
+        "altinn.workflow_engine.collection_event.read.duration",
+        "s",
+        "Seconds one batched read of subscribed collections took, failed reads included"
+    );
+
+    /// <summary>
+    /// Collections read by the batched reads that succeeded.
+    /// </summary>
+    public static readonly Counter<long> CollectionEventCollectionsRead = Meter.CreateCounter<long>(
+        "altinn.workflow_engine.collection_event.read.collections",
+        unit: "{collection}",
+        description: "Number of subscribed collections read by successful batched reads"
+    );
+
+    /// <summary>
+    /// Notifications this process's <c>LISTEN</c> connection received, tagged by channel.
+    /// </summary>
+    public static readonly Counter<long> DatabaseNotificationsReceived = Meter.CreateCounter<long>(
+        "altinn.workflow_engine.notification.received",
+        unit: "{notification}",
+        description: "Number of PostgreSQL notifications the LISTEN connection received, tagged by channel"
     );
 
     /// <summary>

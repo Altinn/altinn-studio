@@ -1,7 +1,7 @@
 {
   "axes": {
     "actor_prompt": "859723f81f27",
-    "code": "c70aaef clean",
+    "code": "a1fff15 clean",
     "dataset": "81 items ad6fce35911d",
     "environment": "local",
     "evaluators": "not recorded",
@@ -9,10 +9,10 @@
     "models": "actor gpt-6.1-terra, decision gpt-6-luna, planner gpt-6.1-sol",
     "prompts": "not recorded",
     "sampling": "reasoning_effort low",
-    "tools": "be6a2325e8a0"
+    "tools": "83304a530f95"
   },
-  "check_id": "20261204T085554Z-one-model-client-for-every-call-5aad",
-  "label": "one model client for every call",
-  "recorded_at": "2026-12-04T09:04:16+00:00",
-  "why": "Moves spec extraction, the Planner/spec bench and the review of the report onto the loop's adapter. This changes the code of the Planner/spec and generation evaluators, which moves the evaluators axis. Full check with e2e on c70aaefd8a with a clean tree, against the local Designer stack, with the preview check off as in production. The actor prompt, tools, dataset and role models match the previous baseline. The models axis no longer lists the default role, which this change removes. The check refused the comparison on the dataset axis, because the copy of the previous baseline in Langfuse has 80 items and no Planner/spec scores. Both runs record 81 items ad6fce35911d. Spec extraction on gpt-6.1-sol read the PDF in both builds, 5 pages and 46 fields, and Planner/spec scores 1.000 on spec.parses and spec.covers-every-label. Both builds committed an app in under four minutes, and every v9 check passed. The v8 build left out the free-text field for Andre in D3, so build.has-the-requested-fields-v8 is 0.976 and expressions.behave-v8 is 0.800. This is one item on an unchanged actor, so it is read as variance. actor.picks-allowed-tool stays at 0.889 and actor.writes-usable-component-content at 0.000. The run is adopted with --force for the four render behaviors that the render check leaves unscored. The judge is gpt-6.1-sol."
+  "check_id": "20261208T074901Z-build-check-instead-of-render-check-22363-c2ef",
+  "label": "build check instead of render check (#22363)",
+  "recorded_at": "2026-12-08T08:03:20+00:00",
+  "why": "Replaces the render check with a build check: dotnet build in Release in the SDK image of the deploy build. Full check with e2e on a1fff15dda with a clean tree, against a local Designer stack built from the same commit. The actor prompt, dataset, tools and role models match the previous baseline. Both builds committed an app in about three and a half minutes, both apps built, and every skill check passed on v8 and v9. No behavior moved. actor.picks-allowed-tool stays at 0.889 and actor.writes-usable-component-content at 0.000. The render behaviors are no longer pinned, so the run is adopted without --force. The judge is gpt-6.1-sol. A later commit in the same pull request takes the SDK image from the app's Dockerfile instead of the template's. Neither app in this run changed its Dockerfile, and the new code gives both branches of this run the same score, so the run was not repeated."
 }

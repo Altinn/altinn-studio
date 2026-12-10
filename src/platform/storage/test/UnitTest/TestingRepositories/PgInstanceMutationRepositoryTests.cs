@@ -804,12 +804,13 @@ public class PgInstanceMutationRepositoryTests
             "AM001"
         );
 
-        RepositoryException exception = Assert.IsType<RepositoryException>(
-            PgInstanceMutationRepository.CreateApplyMutationException(
-                instanceGuid,
-                postgresException
-            )
-        );
+        IdempotencyKeyInstanceMismatchException exception =
+            Assert.IsType<IdempotencyKeyInstanceMismatchException>(
+                PgInstanceMutationRepository.CreateApplyMutationException(
+                    instanceGuid,
+                    postgresException
+                )
+            );
         Assert.Equal(HttpStatusCode.Conflict, exception.StatusCodeSuggestion);
         Assert.Equal("Idempotency key was already used for another instance.", exception.Message);
     }
@@ -834,24 +835,6 @@ public class PgInstanceMutationRepositoryTests
         Assert.Equal(HttpStatusCode.Conflict, exception.StatusCodeSuggestion);
         Assert.Equal(ProcessStatus.Processing, exception.CurrentProcessStatus);
         Assert.Contains("processing", exception.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ReplaySnapshotVersionDrift_ReturnsVersionMismatchWithActualSnapshotVersions()
-    {
-        InstanceInternal instance = InstanceInternalTestFactory.Create(
-            new Instance(),
-            [],
-            InternalId: 123L,
-            versions: new StorageVersions(14, 10)
-        );
-
-        InstanceVersionMismatchException exception =
-            Assert.Throws<InstanceVersionMismatchException>(() =>
-                PgInstanceMutationRepository.EnsureReplaySnapshotMatchesAdmission(instance, 13, 9)
-            );
-        Assert.Equal(14, exception.CurrentInstanceVersion);
-        Assert.Equal(10, exception.CurrentProcessStateVersion);
     }
 
     [Theory]
@@ -891,7 +874,7 @@ public class PgInstanceMutationRepositoryTests
             "AM001"
         );
 
-        RepositoryException exception = Assert.IsType<RepositoryException>(
+        InstanceNotFoundException exception = Assert.IsType<InstanceNotFoundException>(
             PgInstanceMutationRepository.CreateApplyMutationException(
                 instanceGuid,
                 postgresException

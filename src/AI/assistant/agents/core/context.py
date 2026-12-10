@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from datetime import date
 
 from agents.altinn.app_version import V8_PROFILE, AppVersionProfile
-from shared.config.base_config import get_config
 from shared.utils.spotlight import FORM_SPEC_TAG, wrap_untrusted
 
 _IDENTITY = """\
@@ -112,12 +111,6 @@ Before adding or modifying any component in a layout, call `altinn_layout_props(
 - `old_string matches N times` → broaden context or set `replace_all=true`.
 - `verify_changes` flags a rule → targeted `edit_file`, don't blanket-discard.
 - A file went wrong → `discard_file_changes(path)`; other files stay."""
-
-
-# Only when `PREVIEW_CHECK_ENABLED` is on.
-_PREVIEW_CHECK = """\
-## Render check before you finish
-In this deployment, the good ending has one more step: after `commit_session_branch` succeeds, run `preview_render_check` once before the final assistant message.  This replaces "you are done" after the commit in *When you are done*.  Its description says what to do when a page fails."""
 
 
 # A session that starts read-only and then gets permission keeps the
@@ -228,16 +221,13 @@ class SessionContext:
 
 def stable_prefix_sections(profile: AppVersionProfile) -> tuple[str, ...]:
     """The deployment-static part of the actor's system prompt, for one app version."""
-    sections = (
+    return (
         _IDENTITY,
         _OPERATING_PRINCIPLES,
         _altinn_anatomy(profile),
         _critical_rules(profile),
         _TOOL_USE,
     )
-    if get_config().PREVIEW_CHECK_ENABLED:
-        sections += (_PREVIEW_CHECK,)
-    return sections
 
 
 def _altinn_anatomy(profile: AppVersionProfile) -> str:

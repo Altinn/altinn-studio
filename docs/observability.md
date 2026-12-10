@@ -323,7 +323,7 @@ section.
 - The gateway samples traces, as [Sampling](#sampling) describes. A service sets `altinn.sampling` only to mark a
   trace to be kept.
 
-The pipeline doesn't derive metrics from spans. A service emits the metrics it needs itself.
+A service emits the metrics it needs itself.
 
 ## Querying
 
@@ -379,6 +379,13 @@ The stack can't do these, so don't design telemetry that needs them:
 - Alert rules live next to the dashboards, in `products/studio/alerting`, and follow that repository's conventions for
   labels and routing. `Severity: Critical` is for something that needs action now. Other alerts wait for working
   hours.
+- A label that comes from the query keeps the attribute's name, such as `altinn.service_owner` or `error.type`, so a
+  silence uses the same names as a query. The environment is the exception: it goes in that repository's `Env` label,
+  such as `Prod` or `TT02`, the same in every rule. Templates read a dotted name with `index`, as in
+  `{{ index $labels "altinn.service_owner" }}`.
+- One rule covers every environment it applies to, rather than a copy per environment, so a change is made once. It
+  takes `Env` from `deployment.environment.name` and groups its notifications by `Env`, so each message is about one
+  environment.
 - We don't define SLOs yet.
 
 ## Working on telemetry
@@ -408,3 +415,4 @@ The team decides in review.
 | Service             | Rule                                          | Instead                                                                                             | Why                                                                                             |
 | ------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | observability-proxy | Metrics over OTLP, named `altinn.<service>.…` | vmagent scrapes its metrics every 30 s, under Prometheus names, and writes them directly to storage | OTLP from the proxy goes through the proxy itself, so a broken proxy would hide its own metrics |
+| load balancer       | A service emits its own metrics               | The Studio gateway makes its `http.server.request.duration` from its spans                          | nginx's OpenTelemetry module exports traces, not metrics                                        |

@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 
 namespace Altinn.Studio.Common.Domain;
 
@@ -12,7 +13,12 @@ namespace Altinn.Studio.Common.Domain;
 /// zero. The version of a pull request build ends in a commit hash, which can be such an identifier.
 /// Two versions that differ only in their build are not equal, but neither comes before the other.
 /// </remarks>
-public sealed record SemanticVersion : IComparable<SemanticVersion>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record SemanticVersion : IComparable<SemanticVersion>
 {
     // More digits than this do not fit in an int, and no version has them.
     private const int MaxDigits = 10;
@@ -100,7 +106,8 @@ public sealed record SemanticVersion : IComparable<SemanticVersion>
 
     /// <summary>
     /// Compares by precedence: the numbers first, then a version before the same version without a pre-release, then
-    /// the pre-release identifiers, where a number comes before a text. The build does not count.
+    /// the pre-release identifiers, where a number comes before a text, and texts are compared without regard to case,
+    /// as NuGet does. As in NuGet, an identifier is a number when an int holds it. The build does not count.
     /// </summary>
     public int CompareTo(SemanticVersion? other) => Compare(this, other);
 
@@ -139,23 +146,23 @@ public sealed record SemanticVersion : IComparable<SemanticVersion>
 
     private static int CompareIdentifiers(string left, string right)
     {
-        bool leftIsNumber = IsNumber(left);
-        if (leftIsNumber != IsNumber(right))
+        // As NuGet does, which matters, since NuGet decides which version an app gets: an identifier is a number when
+        // an int holds it, also with a minus, as in -1, and text otherwise, also when it has only digits.
+        bool leftIsNumber = int.TryParse(left, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int l);
+        bool rightIsNumber = int.TryParse(
+            right,
+            NumberStyles.AllowLeadingSign,
+            CultureInfo.InvariantCulture,
+            out int r
+        );
+        if (leftIsNumber != rightIsNumber)
         {
             return leftIsNumber ? -1 : 1;
         }
 
-        if (!leftIsNumber)
-        {
-            return Math.Sign(string.CompareOrdinal(left, right));
-        }
-
-        // Numbers of any length, compared without their leading zeros.
-        string leftDigits = left.TrimStart('0');
-        string rightDigits = right.TrimStart('0');
-        return leftDigits.Length != rightDigits.Length
-            ? leftDigits.Length.CompareTo(rightDigits.Length)
-            : Math.Sign(string.CompareOrdinal(leftDigits, rightDigits));
+        return leftIsNumber
+            ? l.CompareTo(r)
+            : Math.Sign(string.Compare(left, right, StringComparison.OrdinalIgnoreCase));
     }
 
     // A number without leading zeros that an int can hold.

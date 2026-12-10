@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 
-from . import app_checks, preview_check
+from . import app_checks, build_check
 from .app_model import load_app
 from .bench_app import BenchApp, BenchAppError, bench_org, clone_branch, create_bench_app
 from .evaluators import Score
@@ -25,22 +25,12 @@ POLL_INTERVAL_SECONDS = 10
 WORKFLOW_TIMEOUT_SECONDS = 30 * 60
 HEALTH_TIMEOUT_SECONDS = 10
 
-RENDER_FIX_FLAG = "BENCH_RENDER_FIX"
-RENDER_FIX_ROUNDS_ENV = "BENCH_RENDER_FIX_ROUNDS"
-DEFAULT_RENDER_FIX_ROUNDS = 1
-
 STRUCTURAL_SCORE_NAMES = app_checks.SCORE_NAMES
 
 COMPLETED_SCORE_NAME = "bench_completed"
 BUILT_SCORE_NAME = "bench_built"
 
-# Emitted here, not in preview_check, because only the task knows a fix round ran.
-SCORE_NAMES = (
-    COMPLETED_SCORE_NAME,
-    BUILT_SCORE_NAME,
-    preview_check.RENDER_FIX_ROUNDS_SCORE_NAME,
-    preview_check.PAGES_RENDER_AFTER_FIX_SCORE_NAME,
-)
+SCORE_NAMES = (COMPLETED_SCORE_NAME, BUILT_SCORE_NAME)
 
 
 def _env(name: str, default: str | None = None) -> str:
@@ -115,7 +105,6 @@ def start_agent(
     session_id: str,
     goal: str,
     attachments: list[dict],
-    branch: str | None = None,
     experiment: dict | None = None,
 ) -> None:
     payload: dict[str, Any] = {
@@ -129,8 +118,6 @@ def start_agent(
     }
     if experiment:
         payload["experiment"] = experiment
-    if branch:
-        payload["branch"] = branch
     response = httpx.post(f"{base_url}/api/agent/start", headers=agent_headers(), json=payload, timeout=120)
     response.raise_for_status()
 
@@ -158,59 +145,6 @@ def clone_result_branch(app: BenchApp, session_id: str, workdir: Path) -> Path |
         if "not found in upstream" not in str(error):
             raise
         return None
-
-
-def is_render_fix_enabled() -> bool:
-    return os.environ.get(RENDER_FIX_FLAG, "0") == "1"
-
-
-def render_fix_rounds() -> int:
-    """Read the round budget, falling back rather than dying mid-run."""
-    raw = os.environ.get(RENDER_FIX_ROUNDS_ENV, str(DEFAULT_RENDER_FIX_ROUNDS))
-    try:
-        rounds = int(raw)
-    except ValueError:
-        rounds = -1
-    if rounds < 0:
-        print(f"  {RENDER_FIX_ROUNDS_ENV}={raw!r} is not a non-negative integer; using {DEFAULT_RENDER_FIX_ROUNDS}")
-        return DEFAULT_RENDER_FIX_ROUNDS
-    return rounds
-
-
-def _render_fix_goal(failures: list[preview_check.PageRenderResult]) -> str:
-    failure_lines = "\n".join(f"- {failure.page}: {failure.detail}" for failure in failures)
-    return (
-        "The app you built fails to render in Studio's app preview. "
-        "Fix the app so every page renders without errors, verify your "
-        "changes, and commit them to the session branch.\n\n"
-        f"Failing pages:\n{failure_lines}"
-    )
-
-
-def _after_fix_scores(results: list[preview_check.PageRenderResult] | None, rounds: int) -> list[Score]:
-    scores = [
-        Score(
-            name=preview_check.RENDER_FIX_ROUNDS_SCORE_NAME,
-            value=float(rounds),
-            data_type="NUMERIC",
-            comment=f"{rounds} render-fix round(s) sent back into the agent session",
-        )
-    ]
-    if results is None:
-        return scores
-    rendered_count = sum(1 for result in results if result.rendered)
-    failures = [result for result in results if not result.rendered]
-    failure_summary = "; ".join(f"{failure.page}: {failure.detail}" for failure in failures)
-    scores.append(
-        Score(
-            name=preview_check.PAGES_RENDER_AFTER_FIX_SCORE_NAME,
-            value=rendered_count / len(results) if results else 0.0,
-            data_type="NUMERIC",
-            comment=f"{rendered_count}/{len(results)} pages rendered after fix"
-            + (f" — failed: {failure_summary}" if failures else ""),
-        )
-    )
-    return scores
 
 
 @dataclass
@@ -263,7 +197,7 @@ class AgentTask:
             clone = clone_result_branch(self.app, session_id, Path(tmp))
             scores.append(_built_score(clone is not None, status))
             if clone is not None:
-                scores.extend(self._score_app(clone, parsed, session_id, Path(tmp)))
+                scores.extend(self._score_app(clone, parsed))
 
         for score in scores:
             print(f"  {score.name} = {score.value}  ({score.comment[:80]})")
@@ -287,52 +221,9 @@ class AgentTask:
             "description": self.description,
         }
 
-    def _score_app(self, clone: Path, rubric: Rubric, session_id: str, workdir: Path) -> list[Score]:
-        app = load_app(clone, self.app.template)
-        scores = app_checks.evaluate(app, rubric)
-        if not preview_check.is_enabled():
-            return scores
-        results = preview_check.collect(self.app.repo, session_branch(session_id), app.page_order)
-        if results is None:
-            return scores
-        scores.extend(preview_check.build_scores(results))
-        failures = [result for result in results if not result.rendered]
-        if failures and is_render_fix_enabled():
-            fixed, rounds = self._fix_render_failures(session_id, failures, workdir)
-            scores.extend(_after_fix_scores(fixed, rounds))
-        return scores
-
-    def _fix_render_failures(
-        self,
-        session_id: str,
-        failures: list[preview_check.PageRenderResult],
-        workdir: Path,
-    ) -> tuple[list[preview_check.PageRenderResult] | None, int]:
-        """Send render failures back into the agent session and re-check, up to
-        BENCH_RENDER_FIX_ROUNDS rounds. Each round is a full agent workflow."""
-        max_rounds = render_fix_rounds()
-        branch = session_branch(session_id)
-        results: list[preview_check.PageRenderResult] | None = None
-        rounds = 0
-        for round_number in range(1, max_rounds + 1):
-            rounds = round_number
-            print(f"  render fix round {round_number}: {len(failures)} failing page(s)")
-            start_agent(self.agent_base, self.app, session_id, _render_fix_goal(failures), [], branch=branch)
-            status = await_workflow(self.agent_base, session_id)
-            print(f"  fix workflow finished: {status.get('status')}")
-
-            round_dir = workdir / f"fix-round-{round_number}"
-            round_dir.mkdir(exist_ok=True)
-            clone = clone_result_branch(self.app, session_id, round_dir)
-            if clone is None:
-                break
-            results = preview_check.collect(self.app.repo, branch, load_app(clone).page_order)
-            if results is None:
-                break
-            failures = [result for result in results if not result.rendered]
-            if not failures:
-                break
-        return results, rounds
+    def _score_app(self, clone: Path, rubric: Rubric) -> list[Score]:
+        scores = app_checks.evaluate(load_app(clone, self.app.template), rubric)
+        return [*scores, *build_check.run(clone)]
 
 
 def _built_score(built: bool, status: dict) -> Score:

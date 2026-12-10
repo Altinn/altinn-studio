@@ -85,7 +85,7 @@ For `CustomButton`, the reported setting is `actions[index].validation`, for bot
 in the layout. Removing it restores inherited validation, except for a `previousPage` client action, which then runs
 without validation. The upgrade does not inspect actions returned by backend code.
 An empty `show` list still checks errors configured to appear immediately. See the
-[navigation validation upgrade guidance](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/#navigasjonskomponenter-bruker-egne-valideringsinnstillinger).
+[navigation validation upgrade guidance](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#navigasjonskomponenter-bruker-egne-valideringsinnstillinger).
 
 Maskinporten needs deliberate handling. A v9 app has **one** Maskinporten identity and never configures its own
 credentials: it reads whatever the platform provisions for it. Deployed, that is the client Studio provisions. On a
