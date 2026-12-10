@@ -294,9 +294,10 @@ the instance again. v8 created the instance within the request and deleted it wh
   the service owner and with the save the workflow's own release step sends, and then deletes it as its caller. An
   instance the workflow never claimed is still `idle`, and the request deletes it as its caller right away, as v8
   did.
-- The caller needs the `delete` right. The default policy gives it to end users, but not to the service owner or
-  to system users. The request asks for the right before it releases the instance. When the caller lacks it, the
-  instance is kept as it is, `processing` with its failed workflow.
+- The caller needs the `delete` right, and the `write` right that Storage asks for on every save. The default policy
+  gives both to end users, but `delete` neither to the service owner nor to system users. The request asks for the
+  rights before it releases the instance. When the caller lacks one, the instance is kept as it is, `processing`
+  with its failed workflow.
 - The request does not wait longer for the workflow to stop, since a queued workflow is canceled only when the engine
   reaches it. The engine guarantees a cancellation it has accepted, and the release states the instance and process
   state versions the request read. Storage refuses it when the workflow has written or released the instance since.
@@ -325,7 +326,8 @@ the instance again. v8 created the instance within the request and deleted it wh
 - When a service task is the first task, the workflow enqueues the auxiliary workflows while it holds the instance,
   and the enqueue writes nothing to the instance. The versions on the delete cannot show it, and anyone who may
   resume the stopped workflow can make it happen. The request therefore deletes such an instance only while it is
-  unclaimed, and keeps one that its workflow holds.
+  unclaimed, and keeps one that its workflow holds. A workflow with nothing to enqueue, because the app registers no
+  events and sends no notification, has no such step, and its instance is deleted as any other.
 - The request resumes a stopped workflow at the same time as anyone else may. When the engine refuses the resume
   because the workflow is no longer stopped, the request reads the workflow again and goes by what it is now.
 - Each read of the workflow while the cancellation lands gets the time that is left of the five seconds.
@@ -333,7 +335,9 @@ the instance again. v8 created the instance within the request and deleted it wh
 - A delete that Storage does not answer may have been applied. The request reads the instance again and reports it
   as deleted when it is gone.
 - A release that Storage does not answer is sent again under the same idempotency key, which Storage answers with
-  the first one's result. When it never answers, the request reads the instance to see whether it is released.
+  the first one's result. When it never answers, or refuses the release that is sent again, the first one may have
+  been applied, and someone may have written to the instance since. The request then reads the instance: one that is
+  `idle` is answered as released but not deleted, and is not taken for an instance its workflow created.
 
 | What happened                                    | Status     | `initializationState`                  | `recommendedAction`     | `instanceDeleted` |
 | ------------------------------------------------ | ---------- | -------------------------------------- | ----------------------- | ----------------- |

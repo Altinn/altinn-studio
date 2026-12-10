@@ -446,7 +446,8 @@ internal sealed class InstanceCreationAborter
     }
 
     /// <summary>
-    /// Whether the caller has the <c>delete</c> right that Storage asks for.
+    /// Whether the caller has the rights Storage asks for on the delete: <c>write</c>, as for every save, and
+    /// <c>delete</c>.
     /// </summary>
     private async Task<bool> CallerMayDelete(Instance instance, CancellationToken cancellationToken)
     {
@@ -455,21 +456,34 @@ internal sealed class InstanceCreationAborter
             return false;
         }
 
-        return await _authorizationService.AuthorizeAction(
-            _appIdentifier,
-            new InstanceIdentifier(instance),
-            caller,
-            "delete",
-            instance.Process?.CurrentTask?.ElementId,
-            cancellationToken
-        );
+        InstanceIdentifier instanceIdentifier = new(instance);
+        string? taskId = instance.Process?.CurrentTask?.ElementId;
+        foreach (string action in (string[])["write", "delete"])
+        {
+            if (
+                !await _authorizationService.AuthorizeAction(
+                    _appIdentifier,
+                    instanceIdentifier,
+                    caller,
+                    action,
+                    taskId,
+                    cancellationToken
+                )
+            )
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
     /// Releases an instance that its workflow holds, as the workflow's own release step does, and returns the
     /// versions Storage then holds. A release that Storage does not answer is sent again under the same idempotency
-    /// key, which Storage answers with the first one's result. Returns <see langword="null"/> when Storage never
-    /// answered, which leaves open whether the instance is released.
+    /// key, which Storage answers with the first one's result. Returns <see langword="null"/> when that leaves open
+    /// whether the instance is released: Storage never answered, or it refused the release when it was sent again,
+    /// as it does when someone has written to the instance after the first one was applied.
     /// </summary>
     private async Task<StorageVersionMetadata?> Release(
         InstanceIdentifier instanceIdentifier,
@@ -489,6 +503,7 @@ internal sealed class InstanceCreationAborter
             InstanceVersion: held.Metadata.InstanceVersion,
             IdempotencyKey: Guid.NewGuid().ToString()
         );
+        bool unanswered = false;
         for (int attempt = 1; ; attempt++)
         {
             try
@@ -505,8 +520,20 @@ internal sealed class InstanceCreationAborter
                     );
                 return released.Metadata;
             }
+            catch (PlatformHttpException exception)
+                when (unanswered && exception.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.Conflict
+                )
+            {
+                _logger.LogError(
+                    exception,
+                    "Storage refused the release of instance {InstanceId} when it was sent again after an attempt it did not answer. The first attempt may have been applied.",
+                    held.Instance.Id
+                );
+                return null;
+            }
             catch (Exception exception) when (IsUnanswered(exception) && !cancellationToken.IsCancellationRequested)
             {
+                unanswered = true;
                 if (attempt == MaxDeleteAttempts)
                 {
                     _logger.LogError(

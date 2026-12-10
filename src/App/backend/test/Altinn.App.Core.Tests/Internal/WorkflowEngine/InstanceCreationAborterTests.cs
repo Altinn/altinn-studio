@@ -51,6 +51,7 @@ public class InstanceCreationAborterTests
     )> _releases = [];
     private readonly Mock<IAuthorizationService> _authorization = new(MockBehavior.Strict);
     private bool _callerMayDelete = true;
+    private bool _callerMayWrite = true;
     private Instance? _stored;
     private StorageVersionMetadata _storedVersions = StorageVersionMetadata.Empty;
 
@@ -573,10 +574,16 @@ public class InstanceCreationAborterTests
         Assert.Equal(4, delete.Preconditions?.ProcessStateVersion);
     }
 
-    [Fact]
-    public async Task Abort_CallerMayNotDelete_KeepsTheInstanceHeldAndTheWorkflowAsFailed()
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Abort_CallerLacksARightTheDeleteNeeds_KeepsTheInstanceHeldAndTheWorkflowAsFailed(
+        bool mayWrite,
+        bool mayDelete
+    )
     {
-        _callerMayDelete = false;
+        _callerMayWrite = mayWrite;
+        _callerMayDelete = mayDelete;
         SetupWorkflowStatuses(PersistentItemStatus.Failed);
         Instance stored = SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
         SetupStorageWrites();
@@ -650,6 +657,66 @@ public class InstanceCreationAborterTests
 
         Assert.Equal(InstanceCreationAbortOutcome.ReleasedButNotDeleted, result.Outcome);
         Assert.Single(_deletes);
+    }
+
+    [Fact]
+    public async Task Abort_ReleaseWasAppliedUnansweredAndSomeoneWroteBeforeItWasSentAgain_LeavesTheInstanceAsItIs()
+    {
+        _workflowSteps =
+        [
+            CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+            CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+            CreateStep(OnTaskStartingHook.Key, PersistentItemStatus.Canceled),
+            CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Enqueued),
+        ];
+        SetupWorkflowStatuses(PersistentItemStatus.Canceled);
+        Instance stored = SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        SetupStorageWrites(
+            releaseFailures:
+            [
+                new HttpRequestException("the answer to the release was lost"),
+                new PlatformHttpException(HttpStatusCode.PreconditionFailed, "version mismatch"),
+            ]
+        );
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
+        InstanceCreationAborter aborter = CreateAborter();
+        _instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(() =>
+            {
+                if (_releases.Count == 0)
+                {
+                    return new InstanceWithStorageMetadata(stored, new StorageVersionMetadata(7, 3));
+                }
+
+                stored.Process.Status = ProcessStatus.Idle;
+                return new InstanceWithStorageMetadata(stored, new StorageVersionMetadata(9, 4));
+            });
+
+        InstanceCreationAbortResult result = await aborter.Abort(
+            CreateInstance(),
+            _versionsAtEnqueue,
+            _workflowId,
+            default
+        );
+
+        Assert.Equal(InstanceCreationAbortOutcome.ReleasedButNotDeleted, result.Outcome);
+        Assert.Equal(2, _releases.Count);
+        Assert.Empty(_deletes);
+        _engine.Verify(
+            c =>
+                c.ResumeWorkflow(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+        _engine.Verify(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -865,6 +932,18 @@ public class InstanceCreationAborterTests
                 )
             )
             .ReturnsAsync(() => _callerMayDelete);
+        _authorization
+            .Setup(a =>
+                a.AuthorizeAction(
+                    new AppIdentifier(Org, App),
+                    It.IsAny<InstanceIdentifier>(),
+                    _caller,
+                    "write",
+                    It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(() => _callerMayWrite);
         return _authorization.Object;
     }
 
