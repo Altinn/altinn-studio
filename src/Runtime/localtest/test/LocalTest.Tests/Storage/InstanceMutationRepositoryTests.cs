@@ -493,6 +493,47 @@ public sealed class InstanceMutationRepositoryTests
         }
     }
 
+    [Theory]
+    [InlineData(ProcessStatus.Processing, false)]
+    [InlineData(ProcessStatus.Idle, true)]
+    public async Task UpdateDataValues_WhenTheInstanceIsHardDeleted_WritesOnlyWhenItsProcessIsIdle(
+        ProcessStatus processStatus,
+        bool writes
+    )
+    {
+        await using var storage = new LocalStorageFixture();
+        Instance seed = CreateInstance(
+            lastChanged: new DateTime(2026, 1, 1, 3, 4, 5, DateTimeKind.Utc),
+            lastChangedBy: "seed-actor"
+        );
+        seed.Status = new InstanceStatus
+        {
+            IsHardDeleted = true,
+            HardDeleted = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+        };
+        seed.Process = new ProcessState { Status = processStatus };
+        Instance instance = await storage.InstanceRepository.Create(seed, CancellationToken.None);
+        Guid instanceGuid = GetInstanceGuid(instance);
+
+        Task<(Instance Instance, InstanceVersionResult Versions)> Update() =>
+            storage.InstanceRepository.UpdateDataValues(
+                instanceGuid,
+                new Dictionary<string, string> { ["key"] = "value" },
+                CancellationToken.None
+            );
+
+        if (writes)
+        {
+            (Instance updated, _) = await Update();
+            Assert.Equal("value", updated.DataValues["key"]);
+        }
+        else
+        {
+            RepositoryException exception = await Assert.ThrowsAsync<RepositoryException>(Update);
+            Assert.Equal(HttpStatusCode.NotFound, exception.StatusCodeSuggestion);
+        }
+    }
+
     private static Instance CreateInstance(
         DateTime lastChanged,
         string? lastChangedBy,

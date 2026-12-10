@@ -385,6 +385,17 @@ namespace LocalTest.Services.Storage.Implementation
 
             using var instanceLock = await Lock(path);
             (Instance instance, _) = await GetOneWithoutLock(instanceGuid, false, cancellationToken);
+
+            // An instance that was hard-deleted while a workflow held it takes no more writes. Storage checks this
+            // under the row lock, before the versions, so a delete that commits after the controller's read is seen.
+            if (
+                instance.Status?.IsHardDeleted == true
+                && (instance.Process?.Status ?? ProcessStatus.Idle) != ProcessStatus.Idle
+            )
+            {
+                throw new RepositoryException("Instance was not found.", System.Net.HttpStatusCode.NotFound);
+            }
+
             InstanceVersionResult versions = await InstanceVersionMetadataStore.Mutate(
                 _localPlatformSettings,
                 instanceGuid,
