@@ -143,11 +143,11 @@ func TestRuntimeVersion9GivesTheContractsStartupValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	configMap := renderConfigMaps(t, environments(t)[tt02])["app-runtime-9"]
+	configMap := renderConfigMaps(t, environments(t)[tt02])["runtime-version-9-startup-values"]
 	if configMap == nil {
-		t.Fatal("tt02's apps-config has no ConfigMap app-runtime-9")
+		t.Fatal("tt02's apps-config has no ConfigMap runtime-version-9-startup-values")
 	}
-	if len(container.EnvFrom) != 1 || container.EnvFrom[0].ConfigMapRef.Name != "app-runtime-9" {
+	if len(container.EnvFrom) != 1 || container.EnvFrom[0].ConfigMapRef.Name != "runtime-version-9-startup-values" {
 		t.Errorf("envFrom: %+v", container.EnvFrom)
 	}
 
@@ -233,8 +233,8 @@ func TestAppsConfigGivesEachEnvironmentItsStartupValues(t *testing.T) {
 					want[value.Name] = valueIn(*source.ByEnvironment, in)
 				}
 			}
-			if got := renderConfigMaps(t, overlay)["app-runtime-9"]; !maps.Equal(got, want) {
-				t.Errorf("app-runtime-9 is %v, the contract says %v", got, want)
+			if got := renderConfigMaps(t, overlay)["runtime-version-9-startup-values"]; !maps.Equal(got, want) {
+				t.Errorf("runtime-version-9-startup-values is %v, the contract says %v", got, want)
 			}
 		})
 	}
