@@ -56,7 +56,9 @@ type DotnetRunOptions struct {
 	// OTLPEndpoint is the environment's collector while it runs, and empty otherwise.
 	OTLPEndpoint            string
 	AppFrontendAssetBaseUrl string
-	RandomHostPort          bool
+	// Setup is the setup the app gets.
+	Setup          LocalSetup
+	RandomHostPort bool
 }
 
 // DockerRunSpec contains container execution details for `studioctl app run --mode container`.
@@ -72,7 +74,9 @@ type DockerRunOptions struct {
 	OTLPEndpoint            string
 	ImageTag                string
 	AppFrontendAssetBaseUrl string
-	RandomHostPort          bool
+	// Setup is the setup the app gets.
+	Setup          LocalSetup
+	RandomHostPort bool
 }
 
 // RunTarget describes the app resolved for the app run command.
@@ -135,6 +139,19 @@ func (s *Service) BuildDotnetRunSpec(
 		return DotnetRunSpec{}, err
 	}
 
+	runEnv, envErr := s.runEnv(appPath, env, baseURL, topology, opts.AppFrontendAssetBaseUrl, opts.Setup, runPaths{
+		runtimeDir:       filepath.Dir(secretsDir),
+		appRuntimeDir:    filepath.Dir(secretsDir),
+		appSecretsDir:    secretsDir,
+		v8KeysDir:        "",
+		keysDir:          s.appKeysDirOrEmpty(appPath),
+		otlpEndpoint:     opts.OTLPEndpoint,
+		containerKeysDir: false,
+	})
+	if envErr != nil {
+		return DotnetRunSpec{}, envErr
+	}
+
 	return DotnetRunSpec{
 		Dir:            filepath.Dir(projectPath),
 		ProjectPath:    projectPath,
@@ -144,16 +161,76 @@ func (s *Service) BuildDotnetRunSpec(
 		AppArgs:        args,
 		BuildArgs:      []string{"build", projectPath},
 		TargetPathArgs: []string{"msbuild", projectPath, "-getProperty:TargetPath"},
-		Env: newAppRunEnv(
-			env,
-			baseURL,
-			topology,
-			opts.AppFrontendAssetBaseUrl,
-			secretsDir,
-			"",
-			opts.OTLPEndpoint,
-		),
+		Env:            runEnv,
 	}, nil
+}
+
+// runPaths are where a run's directories are, on the host and as the app sees them.
+type runPaths struct {
+	// runtimeDir is the runtime directory on the host, which studioctl writes.
+	runtimeDir string
+	// appRuntimeDir and appSecretsDir are the runtime directory and its provisioned secrets as the app sees them.
+	appRuntimeDir string
+	appSecretsDir string
+	// v8KeysDir is where a v8 app is told to keep its data-protection keys, or "" to leave it to the libraries.
+	v8KeysDir string
+	// keysDir is where an app on a runtime version keeps its data-protection keys, as the app sees it.
+	keysDir      string
+	otlpEndpoint string
+	// containerKeysDir is whether keysDir is a mount point that studioctl creates on the host apart from it.
+	containerKeysDir bool
+}
+
+// runEnv builds the environment of the setup the app gets, and for a runtime version writes its runtime directory.
+func (s *Service) runEnv(
+	appPath string,
+	current []string,
+	kestrelURL string,
+	topology envtopology.Local,
+	appFrontendAssetBaseUrl string,
+	setup LocalSetup,
+	paths runPaths,
+) ([]string, error) {
+	if setup.IsV8() {
+		return newAppRunEnv(
+			current,
+			kestrelURL,
+			topology,
+			appFrontendAssetBaseUrl,
+			paths.appSecretsDir,
+			paths.v8KeysDir,
+			paths.otlpEndpoint,
+		), nil
+	}
+
+	versionSetup, err := setup.Find()
+	if err != nil {
+		return nil, err
+	}
+	appID, err := ReadAppID(appPath)
+	if err != nil {
+		return nil, fmt.Errorf("read app id: %w", err)
+	}
+	keysDir := paths.keysDir
+	if !paths.containerKeysDir {
+		if keysDir, err = ensureKeysDir(keysDir); err != nil {
+			return nil, err
+		}
+	}
+	values := localPlatformValues(current, topology, appFrontendAssetBaseUrl)
+	if err = writeRuntimeDirectory(paths.runtimeDir, versionSetup, values); err != nil {
+		return nil, fmt.Errorf("write the runtime directory: %w", err)
+	}
+	env, err := newRuntimeVersionRunEnv(current, versionSetup, appID, localChoices{
+		runtimeDir:   paths.appRuntimeDir,
+		keysDir:      keysDir,
+		otlpEndpoint: paths.otlpEndpoint,
+		kestrelURL:   kestrelURL,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build the environment of %s: %w", setup, err)
+	}
+	return env, nil
 }
 
 // ReadAppID returns the app id declared in an app directory's application metadata. Exported because
@@ -252,6 +329,16 @@ func (s *Service) BuildDockerRunSpec(
 	if keysDir != "" {
 		keysDirEnv = ContainerKeysDir
 	}
+	runtimeDir := filepath.Dir(secretsDir)
+	// The container is told the mount points, as a deployed app is told its own.
+	kestrelURL := "http://*:" + appcontainers.DefaultContainerPort
+	runEnv, envErr := s.runEnv(appPath, nil, kestrelURL, topology, opts.AppFrontendAssetBaseUrl, opts.Setup, runPaths{
+		runtimeDir: runtimeDir, appRuntimeDir: ContainerRuntimeDir, appSecretsDir: appsecrets.ContainerDir,
+		v8KeysDir: keysDirEnv, keysDir: keysDirEnv, otlpEndpoint: opts.OTLPEndpoint, containerKeysDir: true,
+	})
+	if envErr != nil {
+		return DockerRunSpec{}, envErr
+	}
 
 	return DockerRunSpec{
 		SecretsDir: secretsDir,
@@ -268,7 +355,7 @@ func (s *Service) BuildDockerRunSpec(
 			RestartPolicy:  "",
 			ExtraHosts:     nil,
 			NetworkAliases: nil,
-			Volumes:        appMounts(secretsDir, keysDir),
+			Volumes:        appMounts(runtimeDir, secretsDir, keysDir),
 			Networks: []string{
 				components.NetworkName,
 			},
@@ -280,17 +367,7 @@ func (s *Service) BuildDockerRunSpec(
 					Protocol:      "tcp",
 				},
 			},
-			// The container is named the mount point its secrets directory is mounted at, and is told where
-			// its keys go, exactly as a deployed app is told both.
-			Env: newAppRunEnv(
-				nil,
-				"http://*:"+appcontainers.DefaultContainerPort,
-				topology,
-				opts.AppFrontendAssetBaseUrl,
-				appsecrets.ContainerDir,
-				keysDirEnv,
-				opts.OTLPEndpoint,
-			),
+			Env:     runEnv,
 			Command: args,
 			CapAdd:  nil,
 			Detach:  true,
@@ -327,8 +404,15 @@ func (s *Service) PrepareDockerRun(
 // always there - every run has a secrets directory - while the keys mount depends on studioctl having
 // somewhere to persist them. The secrets directory is mounted rather than the file, so that a client stored
 // while the container runs - an atomic replace on the host - is seen inside it.
-func appMounts(secretsDir, keysDir string) []types.VolumeMount {
+func appMounts(runtimeDir, secretsDir, keysDir string) []types.VolumeMount {
 	mounts := []types.VolumeMount{
+		{
+			HostPath:       runtimeDir,
+			ContainerPath:  ContainerRuntimeDir,
+			Type:           types.VolumeMountTypeBind,
+			SELinuxRelabel: types.SELinuxRelabelNone,
+			ReadOnly:       true,
+		},
 		{
 			HostPath:       secretsDir,
 			ContainerPath:  appsecrets.ContainerDir,

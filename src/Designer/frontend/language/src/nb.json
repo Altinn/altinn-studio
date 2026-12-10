@@ -292,6 +292,7 @@
   "api_errors.problems.SetByFormsApp": "Fjern spec.runtimeVersion fra deployment/app.yaml. Versjonen av {{package}} ({{version}}) bestemmer allerede hvilken versjon av kjøremiljøet appen bruker.",
   "api_errors.problems.SeveralDocuments": "Filen har {{count}} YAML-dokumenter. Slå dem sammen til ett.",
   "api_errors.problems.SpecFileBeforeRuntimeVersions": "Appen har filen deployment/app.yaml, men {{package}} {{version}} støtter den ikke. Oppgrader til {{package}} {{firstVersion}} eller nyere, eller slett filen.",
+  "api_errors.problems.SpecFileNotValid": "deployment/app.yaml er ikke gyldig, så Studio vet ikke hvilken versjon av kjøremiljøet appen bruker. Rett feilene i filen.",
   "api_errors.problems.Tag": "Du kan ikke bruke tagger (verdier som starter med !) i filen. Fjern taggen.",
   "api_errors.problems.TooDeep": "Filen har felt og lister i flere enn {{maxDepth}} nivåer på linje {{line}}, kolonne {{column}}. Rett feilen der.",
   "api_errors.problems.TooManyFiles": "Appen har mer enn {{max}} prosjekt- og innstillingsfiler, så Studio kan ikke lese alle. Ta kontakt med oss hvis appen trenger så mange.",

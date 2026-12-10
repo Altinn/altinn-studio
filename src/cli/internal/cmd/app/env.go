@@ -12,9 +12,18 @@ import (
 // directory from.
 const EnvKeysDirectory = "ALTINN_KEYS_DIRECTORY"
 
+// Variables studioctl sets on every run, whatever the setup: that studioctl started the app, and where it listens.
+const (
+	envAppRun     = "STUDIOCTL_APP_RUN"
+	envKestrelURL = "Kestrel__EndPoints__Http__Url"
+)
+
 type appEnv struct {
 	values map[string]string
 }
+
+// altinn3LibraryEndpoint is where apps read the shared code lists and texts from, in every environment.
+const altinn3LibraryEndpoint = "https://studioprodsc.blob.core.windows.net/studioprodsharedcontentcontainer/"
 
 // The variables that make an app export its telemetry over OTLP.
 const (
@@ -30,9 +39,10 @@ const (
 	envUseOpenTelemetryCollector = "AppSettings__UseOpenTelemetryCollector"
 )
 
-// newAppRunEnv builds the environment an app is started with. secretsDir is required - every run is given a
-// secrets directory, and the caller has created it by now; keysDir is set only where studioctl decides where
-// the data-protection keys go. otlpEndpoint is the environment's collector while it runs, and empty otherwise.
+// newAppRunEnv builds the environment an app without a runtime version is started with: the setup v8 apps have.
+// secretsDir is required - every run is given a secrets directory, and the caller has created it by now; keysDir is
+// set only where studioctl decides where the data-protection keys go. otlpEndpoint is the environment's collector
+// while it runs, and empty otherwise.
 func newAppRunEnv(
 	current []string,
 	kestrelURL string,
@@ -43,9 +53,23 @@ func newAppRunEnv(
 	otlpEndpoint string,
 ) []string {
 	env := newAppEnv(current)
-	env.addRunDefaults(kestrelURL, topology, appFrontendAssetBaseUrl, secretsDir, keysDir)
+	env.addRunDefaults(kestrelURL, secretsDir, keysDir)
+	env.addPlatformDefaults(topology, appFrontendAssetBaseUrl)
 	env.addOTLPDefaults(otlpEndpoint)
 	return env.entries()
+}
+
+// localPlatformValues is the value of each key of runtime configuration that studioctl gives a local run, by the name
+// of the environment variable that sets it in the setup v8 apps have, such as PlatformSettings__ApiStorageEndpoint.
+// A variable from the shell wins, as it does for a v8 app.
+func localPlatformValues(
+	current []string,
+	topology envtopology.Local,
+	appFrontendAssetBaseUrl string,
+) map[string]string {
+	env := newAppEnv(current)
+	env.addPlatformDefaults(topology, appFrontendAssetBaseUrl)
+	return env.values
 }
 
 func newAppEnv(current []string) appEnv {
@@ -62,16 +86,8 @@ func newAppEnv(current []string) appEnv {
 	return appEnv{values: values}
 }
 
-func (e appEnv) addRunDefaults(
-	kestrelURL string,
-	topology envtopology.Local,
-	appFrontendAssetBaseUrl string,
-	secretsDir string,
-	keysDir string,
-) {
-	endpoints := newAppEndpointConfig(topology)
-
-	e.values["STUDIOCTL_APP_RUN"] = "1"
+func (e appEnv) addRunDefaults(kestrelURL string, secretsDir string, keysDir string) {
+	e.values[envAppRun] = "1"
 	// Where the app's secrets are and what every file in that directory is called, named for the app exactly
 	// as the platform names them for a deployed app - the same variables the operator's configuration map
 	// sets in every environment (infra/runtime/apps-config/base/apps-runtime-common-env.yaml), because
@@ -91,7 +107,11 @@ func (e appEnv) addRunDefaults(
 		e.values[EnvKeysDirectory] = keysDir
 	}
 	e.setDefault("ASPNETCORE_ENVIRONMENT", "Development")
-	e.setDefault("Kestrel__EndPoints__Http__Url", kestrelURL)
+	e.setDefault(envKestrelURL, kestrelURL)
+}
+
+func (e appEnv) addPlatformDefaults(topology envtopology.Local, appFrontendAssetBaseUrl string) {
+	endpoints := newAppEndpointConfig(topology)
 	if appFrontendAssetBaseUrl != "" {
 		e.values["AppSettings__AppFrontendAssetBaseUrl"] = appFrontendAssetBaseUrl
 	}
@@ -117,6 +137,18 @@ func (e appEnv) addRunDefaults(
 	localtestStartPage := topology.LocaltestURL() + "/"
 	e.setDefault("PlatformFrontendSettings__ArbeidsflateInboxUrl", localtestStartPage)
 	e.setDefault("PlatformFrontendSettings__LogoutUrl", localtestStartPage)
+	// The values that are the same in every environment, as runtime version 9's common runtime configuration has
+	// them (infra/runtime/apps-config/base/runtime-version-9-runtime-configuration.yaml). A v8 app has the same in its
+	// appsettings.json.
+	e.setDefault("PlatformSettings__Altinn3LibraryApiEndpoint", altinn3LibraryEndpoint)
+	e.setDefault("AppSettings__RuntimeCookieName", "AltinnStudioRuntime")
+	e.setDefault("GeneralSettings__AltinnPartyCookieName", "AltinnPartyId")
+	e.setDefault("PlatformFrontendSettings__PostalCodesUrl", "https://altinncdn.no/postcodes/registry.json")
+	e.setDefault("PlatformFrontendSettings__AltinnLogoUrl", "https://altinncdn.no/img/Altinn-logo-blue.svg")
+	e.setDefault(
+		"PlatformFrontendSettings__HelpCircleIllustrationUrl",
+		"https://altinncdn.no/img/illustration-help-circle.svg",
+	)
 	// The page the app sends a user to when they must log in, with {goTo} for where to return. localtest serves
 	// it at the same path as the platform.
 	e.setDefault(

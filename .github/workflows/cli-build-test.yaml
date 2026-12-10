@@ -8,8 +8,10 @@ on:
       - "src/Runtime/common/dotnet/**"
       # studioctl imports Go packages from devenv through a go.mod replace directive.
       - "src/Runtime/devenv/**"
-      # Its tests import the snapshot package from src/common through another replace directive.
+      # It imports the app model and the snapshot package from src/common, and the app contract, through replace
+      # directives.
       - "src/common/go/**"
+      - "src/common/app-contract/**"
       - "src/tools/releaser/**"
       # studioctl's tests check the names its v9 upgrade writes against the App library's public API.
       - "src/App/backend/test/Altinn.App.Core.Tests/PublicApiTests.PublicApi_ShouldNotChange_Unintentionally.verified.txt"

@@ -34,6 +34,7 @@ const (
 	statusPath   = "/api/v1/studioctl/status"
 	registerPath = "/api/v1/studioctl/apps"
 	upgradePath  = "/api/v1/studioctl/apps/upgrades"
+	acceptPath   = "/api/v1/studioctl/apps/acceptance"
 	shutdownPath = "/api/v1/studioctl/shutdown"
 
 	studioctlServerUnixSocketEnv    = "STUDIOCTL_SERVER_UNIX_SOCKET_PATH"
@@ -49,11 +50,13 @@ const (
 	// the request runs for minutes, not seconds. Output is buffered server-side and only returned
 	// when the whole upgrade finishes.
 	studioctlServerUpgradeTimeout = 10 * time.Minute
-	studioctlServerShutdownWait   = 3 * time.Second
-	studioctlServerPollInterval   = 100 * time.Millisecond
-	hostBridgeEndpointPath        = "/internal/host-bridge"
-	studioctlServerLogTailLines   = 40
-	studioctlServerLogSuffix      = ".log"
+	// Deciding a local run reads the app's project files and settings from the working copy.
+	studioctlServerAcceptTimeout = 15 * time.Second
+	studioctlServerShutdownWait  = 3 * time.Second
+	studioctlServerPollInterval  = 100 * time.Millisecond
+	hostBridgeEndpointPath       = "/internal/host-bridge"
+	studioctlServerLogTailLines  = 40
+	studioctlServerLogSuffix     = ".log"
 )
 
 type startConfig struct {
@@ -122,6 +125,7 @@ var (
 	errUnexpectedUnregisterStatus      = errors.New("unexpected studioctl-server unregister response")
 	errUnexpectedStatusStatus          = errors.New("unexpected studioctl-server status response")
 	errUnexpectedUpgradeStatus         = errors.New("unexpected studioctl-server upgrade response")
+	errUnexpectedAcceptStatus          = errors.New("unexpected studioctl-server local run response")
 	errUnexpectedShutdownStatus        = errors.New("unexpected studioctl-server shutdown response")
 	errStudioctlServerStartTimedOut    = errors.New("studioctl-server start timed out")
 	errInvalidPIDFile                  = errors.New("pid file does not contain a positive pid")
@@ -204,6 +208,33 @@ const (
 // Mirrors V8Tov9Upgrade.IsError.
 func (r AppUpgradeResult) Failed() bool {
 	return r.ExitCode != AppUpgradeExitSuccess && r.ExitCode != AppUpgradeExitManualRequired
+}
+
+// The setups studioctl-server answers with for a local run.
+const (
+	// LocalRunOnRuntimeVersion is an app on a runtime version, which gets that version's setup.
+	LocalRunOnRuntimeVersion = "onRuntimeVersion"
+	// LocalRunWithoutRuntimeVersion is an app without a runtime version, which gets the setup v8 apps have.
+	LocalRunWithoutRuntimeVersion = "withoutRuntimeVersion"
+	// LocalRunRefused is an app whose runtime version is not clear, which gets no setup.
+	LocalRunRefused = "refused"
+)
+
+// LocalRunAcceptance is the setup a local run of an app gets, which Designer's model decides as it does for a
+// release, and what would refuse a release of the app.
+type LocalRunAcceptance struct {
+	// Release is what would refuse a release of the app, nil when nothing would. For a refused setup, it is why.
+	Release *ReleaseRefusal `json:"release"`
+	// Setup is LocalRunOnRuntimeVersion, LocalRunWithoutRuntimeVersion or LocalRunRefused.
+	Setup string `json:"setup"`
+	// RuntimeVersion is the runtime version, for LocalRunOnRuntimeVersion.
+	RuntimeVersion int `json:"runtimeVersion"`
+}
+
+// ReleaseRefusal is why Designer would refuse to release an app, in studioctl's words.
+type ReleaseRefusal struct {
+	Reason  string   `json:"reason"`
+	Details []string `json:"details"`
 }
 
 // NewClient constructs a studioctl-server control-plane client.
@@ -493,6 +524,39 @@ func (c *Client) UpgradeApp(ctx context.Context, upgrade AppUpgrade) (AppUpgrade
 	}
 
 	return result, nil
+}
+
+// AcceptLocalRun asks studioctl-server for the setup a local run of the app in appRoot gets.
+func (c *Client) AcceptLocalRun(ctx context.Context, appRoot string) (LocalRunAcceptance, error) {
+	body, err := json.Marshal(map[string]string{"appRoot": appRoot})
+	if err != nil {
+		return LocalRunAcceptance{}, fmt.Errorf("encode local run request: %w", err)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, studioctlServerAcceptTimeout)
+	defer cancel()
+
+	req, err := c.newRequest(ctx, http.MethodPost, acceptPath, bytes.NewReader(body))
+	if err != nil {
+		return LocalRunAcceptance{}, fmt.Errorf("build local run request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return LocalRunAcceptance{}, classifyClientError(err)
+	}
+	defer closeResponseBody(resp)
+
+	if resp.StatusCode != http.StatusOK {
+		return LocalRunAcceptance{}, fmt.Errorf("%w: %s", errUnexpectedAcceptStatus, resp.Status)
+	}
+
+	var acceptance LocalRunAcceptance
+	if err := json.NewDecoder(resp.Body).Decode(&acceptance); err != nil {
+		return LocalRunAcceptance{}, fmt.Errorf("decode local run response: %w", err)
+	}
+	return acceptance, nil
 }
 
 func (c *Client) newRequest(

@@ -30,7 +30,15 @@ func TestStoreMaskinportenClient_RoundTrips(t *testing.T) {
 		stored.KeyID != "k1" {
 		t.Fatalf("stored = %+v, want ttd/test-app client-1 test k1", stored)
 	}
-	storedPath := filepath.Join(home, "apps", "ttd", "test-app", "secrets", "maskinporten-settings.json")
+	storedPath := filepath.Join(
+		home,
+		"apps",
+		"ttd",
+		"test-app",
+		"runtime",
+		"provisioned-secrets",
+		"maskinporten-settings.json",
+	)
 	if _, statErr := os.Stat(storedPath); statErr != nil {
 		t.Fatalf("the client was not stored in the app's secrets directory: %v", statErr)
 	}

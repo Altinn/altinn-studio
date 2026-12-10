@@ -274,6 +274,43 @@ public sealed class RuntimeVersionDecisionTests
         );
     }
 
+    [Fact]
+    public void DecideRuntimeVersion_GivesAFormsAppWithAnInvalidSpecFileTheRuntimeVersionOfItsLibrary()
+    {
+        AppDescription app = TestAppSource.Describe(FormsApp("9.0.0"), (AppSpec.FilePath, "spec: [unclosed"));
+
+        var decision = Assert.IsType<RuntimeVersionDecision.OnRuntimeVersion>(
+            app.DecideRuntimeVersion(TestContract.Value)
+        );
+
+        Assert.Equal(_nine, decision.Version);
+        Assert.Equal(AppSpec.Default, decision.Spec);
+        Assert.IsType<ReleaseDecision.RefusedSpec>(app.AcceptRelease(TestContract.Value));
+    }
+
+    [Fact]
+    public void DecideRuntimeVersion_RefusesAnAppWhoseRuntimeVersionIsInAnInvalidSpecFile()
+    {
+        AppDescription app = TestAppSource.Describe(OtherApp(), (AppSpec.FilePath, "spec: [unclosed"));
+
+        var decision = Assert.IsType<RuntimeVersionDecision.Refused>(app.DecideRuntimeVersion(TestContract.Value));
+
+        Assert.IsType<RuntimeVersionRefusal.SpecFileNotValid>(decision.Refusal);
+        Assert.IsType<ReleaseDecision.RefusedSpec>(app.AcceptRelease(TestContract.Value));
+    }
+
+    [Fact]
+    public void DecideRuntimeVersion_DecidesForAnAppAReleaseOfWhichIsRefusedForAnExportAttribute()
+    {
+        AppDescription app = TestAppSource.Describe(
+            FormsApp("9.0.0"),
+            (".gitattributes", "App/App.csproj export-ignore")
+        );
+
+        Assert.IsType<RuntimeVersionDecision.OnRuntimeVersion>(app.DecideRuntimeVersion(TestContract.Value));
+        Assert.IsType<ReleaseDecision.RefusedExportAttributes>(app.AcceptRelease(TestContract.Value));
+    }
+
     private static T Refused<T>(ReleaseDecision decision)
         where T : RuntimeVersionRefusal =>
         Assert.IsType<T>(Assert.IsType<ReleaseDecision.RefusedRuntimeVersion>(decision).Refusal);

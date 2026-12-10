@@ -93,6 +93,28 @@ func TestParseContractReadsTheRuntimeConfigurationAndFeatures(t *testing.T) {
 	}
 }
 
+func TestParseContractReadsTheStartupValuesOfALocalRun(t *testing.T) {
+	setup := strings.Replace(validSetup, `{"name": "A", "deployed": {"value": "x"}}`, `
+		{"name": "A", "deployed": {"value": "x"}, "localRun": {"studioctl": {"optional": false}}},
+		{"name": "B", "deployed": {"value": "x"}, "localRun": {"format": "{app}"}},
+		{"name": "C", "deployed": {"value": "x"}}`, 1)
+	contract, err := ParseContract([]byte(validContract), map[string][]byte{"9.json": []byte(setup)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, _ := contract.Find(9)
+	a, b, c := values.StartupValues[0].LocalRun, values.StartupValues[1].LocalRun, values.StartupValues[2].LocalRun
+	if a == nil || a.Studioctl == nil || a.Studioctl.Optional {
+		t.Errorf("A in a local run is %+v, want a required value studioctl chooses", a)
+	}
+	if b == nil || b.Format == nil || *b.Format != "{app}" {
+		t.Errorf("B in a local run is %+v, want the format {app}", b)
+	}
+	if c != nil {
+		t.Errorf("C in a local run is %+v, want none", c)
+	}
+}
+
 // Go decides nothing from the library versions, so the order of the range is the .NET model's to check.
 func TestParseContractLeavesTheOrderOfTheRangeToTheDotNetModel(t *testing.T) {
 	contract := strings.Replace(validContract, `"before": "10.0.0"`, `"before": "8.11.0"`, 1)
@@ -101,10 +123,10 @@ func TestParseContractLeavesTheOrderOfTheRangeToTheDotNetModel(t *testing.T) {
 	}
 }
 
-// The model reads only some of the contract, and leaves the rest, such as localRun, to the .NET model.
+// The model reads only some of the contract, and leaves the rest to the .NET model.
 func TestParseContractReadsEveryPlaceholderAndSkipsWhatItDoesNotRead(t *testing.T) {
 	setup := strings.Replace(validSetup, `{"name": "A", "deployed": {"value": "x"}}`, `
-		{"name": "A", "deployed": {"format": "{org}/{app} {appVersion}"}, "localRun": {"Format": null}},
+		{"name": "A", "deployed": {"format": "{org}/{app} {appVersion}"}, "other": {"Format": null}},
 		{"name": "B", "deployed": {"attributes": [
 			{"name": "a", "value": "{runtimeVersion}"},
 			{"name": "b", "value": "{environment}:{instanceId}"}
@@ -169,7 +191,21 @@ func TestParseContractRefusesWhatItReadsWhenItIsMissingOrNotValid(t *testing.T) 
 		"a value with two sources": {
 			setup: strings.Replace(validSetup, `{"value": "x"}`, `{"value": "x", "format": "{app}"}`, 1),
 		},
-		"a value without a name":   {setup: strings.Replace(validSetup, `"name": "A"`, `"name": ""`, 1)},
+		"a value without a name": {setup: strings.Replace(validSetup, `"name": "A"`, `"name": ""`, 1)},
+		"a deployed value studioctl chooses": {
+			setup: strings.Replace(validSetup, `{"value": "x"}`, `{"studioctl": {"optional": true}}`, 1),
+		},
+		"a local run value by environment": {
+			setup: strings.Replace(validSetup, `{"value": "x"}`,
+				`{"value": "x"}, "localRun": {"byEnvironment": {"values": {}, "otherwise": "y"}}`, 1),
+		},
+		"a local run value with the environment": {
+			setup: strings.Replace(validSetup, `{"value": "x"}`,
+				`{"value": "x"}, "localRun": {"format": "{environment}"}`, 1),
+		},
+		"a local run value studioctl chooses, without whether it is optional": {
+			setup: strings.Replace(validSetup, `{"value": "x"}`, `{"value": "x"}, "localRun": {"studioctl": {}}`, 1),
+		},
 		"a directory without name": {setup: strings.Replace(validSetup, `"name": "app-secrets"`, `"name": ""`, 1)},
 		"no runtime directory":     {setup: strings.Replace(validSetup, `"runtimeDirectory"`, `"other"`, 1)},
 		"no routes": {

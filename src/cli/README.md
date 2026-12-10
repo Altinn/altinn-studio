@@ -53,6 +53,15 @@ runs that installation.
 - [Releasing](../../docs/releasing.md) says how to create the release pull request. Merging it runs
   [release-studioctl.yaml](../../.github/workflows/release-studioctl.yaml).
 
+## The setup a run gets
+
+`studioctl run` and `app env` give an app the setup a deploy of it gets: the variables of a v8 app, or a runtime
+version's runtime directory and startup values. studioctl-server decides it from the working copy with the model
+Designer accepts releases with (`src/common/dotnet/Altinn.Studio.Common`), so a developer meets a release Studio would
+refuse before releasing it. Only a runtime version that is not clear stops the run, since the app then has no setup.
+`--runtime-version N` names the version instead, for an app the rules can't place, such as one that references the
+libraries from a checkout.
+
 ## Run against local builds
 
 `STUDIOCTL_INTERNAL_DEV=true studioctl env up`, run inside the altinn-studio checkout, builds the localtest, pdf3 and
