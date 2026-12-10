@@ -53,6 +53,19 @@ func TestParseContractReadsAValidContract(t *testing.T) {
 	}
 }
 
+// An empty value sets the variable to nothing, which overrides one an image sets. The .NET model reads it too.
+func TestParseContractReadsAnEmptyValue(t *testing.T) {
+	setup := strings.Replace(validSetup, `{"value": "x"}`, `{"value": ""}`, 1)
+	contract, err := ParseContract([]byte(validContract), map[string][]byte{"9.json": []byte(setup)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nine, _ := contract.Find(9)
+	if value := nine.StartupValues[0].Deployed.Value; value == nil || *value != "" {
+		t.Errorf("the value is %v", value)
+	}
+}
+
 func TestParseContractReadsTheRuntimeConfigurationAndFeatures(t *testing.T) {
 	contract, err := ParseContract([]byte(validContract), map[string][]byte{"9.json": []byte(validSetup)})
 	if err != nil {
