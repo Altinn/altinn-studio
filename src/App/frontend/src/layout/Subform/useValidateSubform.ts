@@ -1,18 +1,18 @@
 import { getApplicationMetadata } from 'src/features/applicationMetadata';
 import { getUiFolderSettings } from 'src/features/form/ui';
 import { FrontendValidationSource, ValidationMask } from 'src/features/validation';
-import type { ComponentValidation, SubformValidation } from 'src/features/validation';
+import type { BaseValidation, ComponentValidation, SubformValidation } from 'src/features/validation';
 import type { ComponentValidationContext } from 'src/layout';
 import type { IData } from 'src/types/shared';
 
 export function validateSubform(input: {
   targetType: string | undefined;
   elements: IData[];
-  subformIdsWithError: string[];
+  errorsInside: (dataElementId: string) => BaseValidation[];
   minCount: number | undefined;
   maxCount: number | undefined;
 }): ComponentValidation[] {
-  const { targetType, elements, subformIdsWithError } = input;
+  const { targetType, elements, errorsInside } = input;
   if (!targetType || input.minCount === undefined || input.maxCount === undefined) {
     return [];
   }
@@ -38,9 +38,13 @@ export function validateSubform(input: {
     });
   }
 
+  const subformIdsWithError = elements.map((element) => element.id).filter((id) => errorsInside(id).length > 0);
   if (subformIdsWithError.length) {
     const validation: SubformValidation = {
       subformDataElementIds: subformIdsWithError,
+      checkedOnlyOnSubmit: subformIdsWithError
+        .flatMap(errorsInside)
+        .every((validation) => validation.noIncrementalUpdates),
       message: { key: 'form_filler.error_validation_inside_subform', params: [targetType] },
       severity: 'error',
       source: FrontendValidationSource.Component,
@@ -60,22 +64,17 @@ export function validateSubformForNode(ctx: ComponentValidationContext<'Subform'
     ? getApplicationMetadata().dataTypes.find((x) => x.id === targetType)
     : undefined;
   const elements = targetType ? ctx.instanceData.filter((dataElement) => dataElement.dataType === targetType) : [];
-  const subformIdsWithError = elements
-    .map((element) => element.id)
-    .filter((dataElementId) => {
-      const validations = ctx.formState.validation.otherDataElementBackendValidations[dataElementId];
-      const componentValidations = ctx.formState.validation.otherDataElementComponentValidations[dataElementId];
-      return (
-        (validations &&
-          Object.values(validations).some((validationList) => validationList.some((v) => v.severity === 'error'))) ||
-        componentValidations?.some((v) => v.severity === 'error')
-      );
-    });
+  const { otherDataElementBackendValidations, otherDataElementComponentValidations } = ctx.formState.validation;
+  const errorsInside = (dataElementId: string) =>
+    [
+      ...Object.values(otherDataElementBackendValidations[dataElementId] ?? {}).flat(),
+      ...(otherDataElementComponentValidations[dataElementId] ?? []),
+    ].filter((v) => v.severity === 'error');
 
   return validateSubform({
     targetType,
     elements,
-    subformIdsWithError,
+    errorsInside,
     minCount: dataTypeDefinition?.minCount,
     maxCount: dataTypeDefinition?.maxCount,
   });

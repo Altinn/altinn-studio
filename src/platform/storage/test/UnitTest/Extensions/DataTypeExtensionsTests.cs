@@ -2,17 +2,30 @@
 
 using System;
 using System.Linq;
+using System.Security.Claims;
+using System.Threading.Tasks;
+using Altinn.Common.PEP.Interfaces;
+using Altinn.Platform.Storage.Authorization;
 using Altinn.Platform.Storage.Extensions;
 using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Platform.Storage.Models;
+using Altinn.Platform.Storage.Repository;
+using Altinn.Platform.Storage.UnitTest.Mocks;
+using Altinn.Platform.Storage.UnitTest.Utils;
+using AltinnCore.Authentication.Constants;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Moq;
 using Xunit;
 
 namespace Altinn.Platform.Storage.UnitTest.Extensions;
 
 public class DataTypeExtensionsTests
 {
+    private const string AppOrg = "ttd";
+    private const int InstanceOwnerPartyId = 1337;
+    private const string RequiredAction = "read-sensitive";
+
     [Theory]
     [InlineData(null, "Task_1")]
     [InlineData(new string[0], "Task_1")]
@@ -48,14 +61,12 @@ public class DataTypeExtensionsTests
     {
         DataType dataType = new() { Id = "model", TaskIds = [.. taskIds] };
 
-        JsonResult conflict = dataType.GetTaskBindingConflict(
+        ProblemDetails problem = dataType.GetTaskBindingConflict(
             CreateInstance(currentTask),
             isDelete: false
         );
 
-        Assert.Equal(StatusCodes.Status409Conflict, conflict.StatusCode);
-        Assert.Equal("application/problem+json", conflict.ContentType);
-        ProblemDetails problem = Assert.IsType<ProblemDetails>(conflict.Value);
+        Assert.NotNull(problem);
         Assert.Equal("task_binding_conflict", problem.Type);
         Assert.Equal(StatusCodes.Status409Conflict, problem.Status);
         Assert.Equal(expected, problem.Detail);
@@ -101,6 +112,83 @@ public class DataTypeExtensionsTests
 
         Assert.Null(dataType.GetTaskBindingConflict(CreateInstance("Task_1"), isDelete: false));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AuthorizeReadOrWrite_CalledByTheOrgThatOwnsTheApp_AllowsWithoutAskingThePdp(
+        bool write
+    )
+    {
+        Mock<IPDP> pdp = new Mock<IPDP>().SetupPermit(false);
+        DefaultHttpContext httpContext = new() { User = CreateOrgPrincipal(AppOrg) };
+
+        ProblemDetails problem = await AuthorizeReadOrWrite(pdp, httpContext, write);
+
+        Assert.Null(problem);
+        pdp.VerifyNotAsked();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AuthorizeReadOrWrite_CalledByAnotherOrgOrAUser_AsksThePdpForTheAction(
+        bool write,
+        bool callerIsUser
+    )
+    {
+        Mock<IPDP> pdp = new Mock<IPDP>().SetupPermit(false);
+        DefaultHttpContext httpContext = new()
+        {
+            User = callerIsUser
+                ? PrincipalUtil.GetPrincipal(1337, InstanceOwnerPartyId)
+                : CreateOrgPrincipal("other-org"),
+        };
+
+        ProblemDetails problem = await AuthorizeReadOrWrite(pdp, httpContext, write);
+
+        Assert.Equal(StatusCodes.Status403Forbidden, problem?.Status);
+        pdp.VerifyAsked(RequiredAction, Times.Once());
+    }
+
+    private static Task<ProblemDetails> AuthorizeReadOrWrite(
+        Mock<IPDP> pdp,
+        HttpContext httpContext,
+        bool write
+    )
+    {
+        IAuthorization authorization = AuthorizationServiceFactory.Create(
+            pdp,
+            new Mock<IInstanceRepository>(),
+            httpContext
+        );
+        InstanceInternal instance = new()
+        {
+            Id = Guid.NewGuid(),
+            Org = AppOrg,
+            AppId = $"{AppOrg}/test-app",
+            InstanceOwner = new InstanceOwner { PartyId = $"{InstanceOwnerPartyId}" },
+            Process = new ProcessState
+            {
+                CurrentTask = new ProcessElementInfo { ElementId = "Task_1" },
+            },
+        };
+
+        return write
+            ? new DataType { Id = "model", ActionRequiredToWrite = RequiredAction }.AuthorizeWrite(
+                authorization,
+                instance
+            )
+            : new DataType { Id = "model", ActionRequiredToRead = RequiredAction }.AuthorizeRead(
+                authorization,
+                instance
+            );
+    }
+
+    private static ClaimsPrincipal CreateOrgPrincipal(string org) =>
+        new(new ClaimsIdentity([new Claim(AltinnCoreClaimTypes.Org, org)], "test"));
 
     private static DataType CreateAutoDeleteOnProcessEndDataType() =>
         new()

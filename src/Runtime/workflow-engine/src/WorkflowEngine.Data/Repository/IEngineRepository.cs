@@ -180,9 +180,10 @@ internal interface IEngineRepository
     );
 
     /// <summary>
-    /// Atomically fetches and locks available workflows for processing using FOR UPDATE SKIP LOCKED.
+    /// Claims available workflows for processing using FOR UPDATE SKIP LOCKED, then loads them.
     /// Stale workflow reclaim and poisoned finalization run as separate sweeps in
     /// <c>DbMaintenanceService</c>; reclaimed rows re-enter this fetch as <c>Enqueued</c>.
+    /// A claimed row whose lease token changed before the load is left out, so this can return fewer rows than it claimed.
     /// </summary>
     Task<List<Workflow>> FetchAndLockWorkflows(int count, CancellationToken cancellationToken);
 

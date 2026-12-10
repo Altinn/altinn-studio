@@ -143,7 +143,7 @@ spec:
         # Metrics go to Victoria only, not to Application Insights.
         metrics:
           receivers: [otlp]
-          processors: [memory_limiter, filter/metrics_allowlist, batch/metrics]
+          processors: [memory_limiter, transform/workload_start_time, filter/metrics_allowlist, batch/metrics]
           exporters: [otlp_http/victoria]
         logs/in:
           receivers: [otlp]
