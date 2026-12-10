@@ -1,4 +1,4 @@
-using System.Reflection;
+using Altinn.App.Core.Internal;
 using Altinn.Platform.Storage.Interface.Models;
 using Newtonsoft.Json;
 
@@ -63,21 +63,8 @@ public class ApplicationMetadata : Application
     /// The string is of the format `major.minor.patch.build`.
     /// </summary>
     [JsonProperty(PropertyName = "altinnNugetVersion")]
-    public string AltinnNugetVersion { get; set; } = LibVersion ?? throw new Exception("Assembly version is null");
-
-    internal static readonly string? LibVersion;
-
-    static ApplicationMetadata()
-    {
-        LibVersion = ResolveLibVersion();
-    }
-
-    private static string? ResolveLibVersion()
-    {
-        Assembly assembly = typeof(ApplicationMetadata).Assembly;
-        string? fileVersion = assembly.GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version;
-        return string.IsNullOrWhiteSpace(fileVersion) ? assembly.GetName().Version?.ToString() : fileVersion;
-    }
+    public string AltinnNugetVersion { get; set; } =
+        LibraryVersion.File ?? throw new InvalidOperationException("The libraries' assembly has no version.");
 
     /// <summary>
     /// Holds properties that are not mapped to other properties

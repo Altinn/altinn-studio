@@ -46,8 +46,8 @@ public class ApplicationMetdataTests
             .Assembly.GetCustomAttribute<AssemblyFileVersionAttribute>()
             ?.Version;
 
-        Assert.Equal(fileVersion, ApplicationMetadata.LibVersion);
-        Assert.True(Version.TryParse(ApplicationMetadata.LibVersion, out _));
+        Assert.Equal(fileVersion, Altinn.App.Core.Internal.LibraryVersion.File);
+        Assert.True(Version.TryParse(Altinn.App.Core.Internal.LibraryVersion.File, out _));
         Assert.Equal(fileVersion, new ApplicationMetadata("ttd/test").AltinnNugetVersion);
     }
 }
