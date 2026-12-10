@@ -103,17 +103,10 @@ jobs:
       - name: Tag the images
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SOURCE: https://github.com/${{ github.repository }}
         run: |
           set -euo pipefail
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          # The annotations are on the index, which app images do not inherit, unlike labels.
           jq -r '.[] | "\(.immutable) \(.moving)"' "$RUNNER_TEMP/images.json" | while read -r immutable moving; do
-            docker buildx imagetools create \
-              --annotation "index:org.opencontainers.image.source=$SOURCE" \
-              --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" \
-              --annotation "index:org.opencontainers.image.description=A base image for forms apps. See src/App/base-images." \
-              --tag "$immutable" --tag "$moving" \
-              "$immutable-amd64" "$immutable-arm64"
+            docker buildx imagetools create --tag "$immutable" --tag "$moving" "$immutable-amd64" "$immutable-arm64"
             docker buildx imagetools inspect "$moving"
           done
