@@ -26,4 +26,10 @@ public sealed record ErrorEntry(
     /// The longest <see cref="ErrorType"/> the engine stores. A longer one is cut to this length.
     /// </summary>
     public const int MaxErrorTypeLength = 200;
+
+    /// <summary>
+    /// The <see cref="ErrorType"/> of the entry the engine itself writes when it fails a workflow whose worker
+    /// stopped responding on every attempt the engine allows. The entry is on the step the workflow was on.
+    /// </summary>
+    public const string WorkerLostErrorType = "WorkflowEngine.WorkerLost";
 }

@@ -1,7 +1,9 @@
+using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using NpgsqlTypes;
 using WorkflowEngine.Data.Constants;
 using WorkflowEngine.Models;
 using WorkflowEngine.Resilience;
@@ -411,9 +413,39 @@ internal sealed class DbMaintenanceService(
     }
 
     /// <summary>
+    /// What the step of a poisoned workflow is told when the engine fails it.
+    /// </summary>
+    internal const string WorkerLostMessage =
+        "The engine failed the workflow: the worker that ran this step stopped responding on every attempt the "
+        + "engine allows. The step may have run in part.";
+
+    /// <summary>
+    /// The error the step a poisoned workflow was on gets, as the one-entry array the sweep appends to the step's
+    /// error history.
+    /// </summary>
+    internal static NpgsqlParameter WorkerLostErrorEntry(DateTimeOffset failedAt) =>
+        new("errorEntry", NpgsqlDbType.Jsonb)
+        {
+            Value = JsonSerializer.Serialize(
+                new[]
+                {
+                    new ErrorEntry(
+                        failedAt,
+                        WorkerLostMessage,
+                        HttpStatusCode: null,
+                        WasRetryable: false,
+                        ErrorEntry.WorkerLostErrorType
+                    ),
+                },
+                JsonOptions.Default
+            ),
+        };
+
+    /// <summary>
     /// Finalizes poisoned workflows — rows that have exceeded <see cref="EngineSettings.MaxReclaimCount"/>
     /// and whose heartbeat is stale — by marking them as <see cref="PersistentItemStatus.Failed"/>
-    /// and clearing LeaseToken. Idempotent across concurrent sweeps from multiple pods:
+    /// and clearing LeaseToken. The step the workflow was on is marked Failed with it, and its error says
+    /// that the engine gave the workflow up. Idempotent across concurrent sweeps from multiple pods:
     /// a zombie worker that completes the row before this sweep lands will transition it out
     /// of Processing, causing the WHERE clause to skip it.
     /// </summary>
@@ -434,6 +466,7 @@ internal sealed class DbMaintenanceService(
             cmd.Parameters.AddWithValue("now", now);
             cmd.Parameters.AddWithValue("staleDeadline", staleDeadline);
             cmd.Parameters.AddWithValue("maxReclaimCount", settings.MaxReclaimCount);
+            cmd.Parameters.Add(WorkerLostErrorEntry(now));
 
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
@@ -666,17 +699,40 @@ internal sealed class DbMaintenanceService(
               )
             """;
 
+        // The step the workflow was on fails with it, with an error that says why, as when a parked workflow is
+        // failed by hand. A Failed workflow is then always one with a failed step, which is what the failure groups,
+        // the bulk resume and a collection's latest failure read. Steps run in order, so the step it was on is the
+        // first that has not completed. A step that never wrote back holds JSON null in error_history.
         internal static readonly string FailPoisonedWorkflows = $"""
-            UPDATE engine.workflows
-            SET status = {(int)PersistentItemStatus.Failed},
-                updated_at = @now,
-                heartbeat_at = NULL,
-                lease_token = NULL
-            WHERE status = {(int)PersistentItemStatus.Processing}
-              AND heartbeat_at IS NOT NULL
-              AND heartbeat_at < @staleDeadline
-              AND reclaim_count >= @maxReclaimCount
-            RETURNING namespace, is_head
+            WITH poisoned AS (
+                UPDATE engine.workflows
+                SET status = {(int)PersistentItemStatus.Failed},
+                    updated_at = @now,
+                    heartbeat_at = NULL,
+                    lease_token = NULL
+                WHERE status = {(int)PersistentItemStatus.Processing}
+                  AND heartbeat_at IS NOT NULL
+                  AND heartbeat_at < @staleDeadline
+                  AND reclaim_count >= @maxReclaimCount
+                RETURNING id, namespace, is_head
+            ),
+            failed_steps AS (
+                UPDATE engine.steps s
+                SET status = {(int)PersistentItemStatus.Failed},
+                    error_history = CASE
+                                        WHEN jsonb_typeof(s.error_history) = 'array' THEN s.error_history
+                                        ELSE '[]'::jsonb
+                                    END || @errorEntry,
+                    updated_at = @now
+                WHERE s.id IN (
+                    SELECT DISTINCT ON (c.job_id) c.id
+                    FROM engine.steps c
+                    JOIN poisoned p ON p.id = c.job_id
+                    WHERE c.status <> {(int)PersistentItemStatus.Completed}
+                    ORDER BY c.job_id, c.processing_order
+                )
+            )
+            SELECT namespace, is_head FROM poisoned
             """;
 
         // execution_started_at is cleared with the lease: the dead attempt is over, and a workflow

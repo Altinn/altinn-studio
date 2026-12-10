@@ -198,6 +198,7 @@ public sealed class QueryPlanTests(PostgresFixture fixture) : IAsyncLifetime
                 new NpgsqlParameter<DateTimeOffset>("now", _now),
                 new NpgsqlParameter<DateTimeOffset>("staleDeadline", _now.AddSeconds(-15)),
                 new NpgsqlParameter<int>("maxReclaimCount", 3),
+                DbMaintenanceService.WorkerLostErrorEntry(_now),
             ],
             ct
         );
