@@ -3,6 +3,8 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Expressions;
+using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Layout;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Options;
 
@@ -19,18 +21,23 @@ internal sealed class TaskFormDataCleaner(
 )
 {
     /// <summary>
-    /// Cleans the task's form data that the caller can read, and returns the elements it cleaned.
+    /// Cleans the task's form data that the caller can read, except the elements in <paramref name="leaveUnchanged"/>,
+    /// and returns the elements it cleaned.
     /// </summary>
     public async Task<List<(DataElement DataElement, DataType DataType)>> Clean(
         IInstanceDataMutator dataMutator,
         string taskId,
+        IReadOnlySet<DataElementIdentifier>? leaveUnchanged = null,
         string? language = null
     )
     {
         List<(DataElement DataElement, DataType DataType)> elements = [];
         foreach (var (dataType, dataElement) in dataMutator.GetDataElementsWithFormDataForTask(taskId))
         {
-            if (await dataElementAccessChecker.CanRead(dataMutator.Instance, dataType) is false)
+            if (
+                leaveUnchanged?.Contains(dataElement) is true
+                || await dataElementAccessChecker.CanRead(dataMutator.Instance, dataType) is false
+            )
             {
                 continue;
             }
@@ -59,11 +66,19 @@ internal sealed class TaskFormDataCleaner(
                 gatewayAction: null,
                 language
             );
-            await LayoutEvaluator.RemoveHiddenData(
+            List<DataReference> hiddenFields = await LayoutEvaluator.GetHiddenFieldsForRemoval(
                 evaluationState,
-                RowRemovalOption.DeleteRow,
                 evaluateRemoveWhenHidden: true
             );
+
+            // Fields with higher row numbers are removed first, so a removed row does not move the fields after it.
+            foreach (DataReference field in LayoutEvaluator.OrderByListIndexReverse(hiddenFields))
+            {
+                if (leaveUnchanged?.Contains(field.DataElementIdentifier) is not true)
+                {
+                    await evaluationState.RemoveDataField(field, RowRemovalOption.DeleteRow);
+                }
+            }
         }
 
         return elements;

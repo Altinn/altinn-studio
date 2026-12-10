@@ -1,9 +1,19 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Xml.Serialization;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.Signing.Services;
+using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Expressions;
+using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.Process.Elements;
+using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
+using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskEnd;
@@ -11,7 +21,9 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Layout;
+using Altinn.App.Tests.Common.Fixtures;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -64,7 +76,8 @@ public class CommonTaskFinalizationTests
         ApplicationMetadata applicationMetadata,
         bool removeHiddenData = false,
         Mock<IDataElementAccessChecker>? accessCheckerMock = null,
-        IAppResources? appResources = null
+        IAppResources? appResources = null,
+        IProcessReader? processReader = null
     )
     {
         var appMetadataMock = new Mock<IAppMetadata>();
@@ -91,6 +104,8 @@ public class CommonTaskFinalizationTests
         return new CommonTaskFinalization(
             appMetadataMock.Object,
             appModelMock.Object,
+            processReader ?? new Mock<IProcessReader>().Object,
+            new Mock<ISignDocumentManager>(MockBehavior.Strict).Object,
             new TaskFormDataCleaner(
                 appResources,
                 layoutEvaluatorStateInitializer,
@@ -342,5 +357,373 @@ public class CommonTaskFinalizationTests
         // Assert
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.Contains("Form data not found", failed.ErrorMessage);
+    }
+
+    /// <summary>
+    /// A task that signs only an earlier task's form data cleans nothing it has signed, so it reads no sign documents.
+    /// </summary>
+    [Fact]
+    public async Task Execute_TaskSignsAnEarlierTasksFormData_ReadsNoSignDocuments()
+    {
+        // Arrange
+        var instance = CreateInstance("Task_2");
+        var dataElement = new DataElement { Id = Guid.NewGuid().ToString(), DataType = "own" };
+        instance.Data = [new DataElement { Id = Guid.NewGuid().ToString(), DataType = "earlier" }, dataElement];
+
+        var formDataWrapperMock = new Mock<IFormDataWrapper>();
+        formDataWrapperMock.Setup(x => x.BackingData<object>()).Returns(new object());
+
+        var appMetadata = new ApplicationMetadata("ttd/test-app")
+        {
+            DataTypes =
+            [
+                new DataType
+                {
+                    Id = "earlier",
+                    TaskIds = ["Task_1"],
+                    AppLogic = new ApplicationLogic { ClassRef = "App.Models.Earlier" },
+                },
+                new DataType
+                {
+                    Id = "own",
+                    TaskIds = ["Task_2"],
+                    AppLogic = new ApplicationLogic { ClassRef = "App.Models.Own" },
+                },
+            ],
+        };
+        var processReaderMock = new Mock<IProcessReader>();
+        processReaderMock
+            .Setup(r => r.GetAltinnTaskExtension("Task_2"))
+            .Returns(
+                new AltinnTaskExtension
+                {
+                    TaskType = "signing",
+                    SignatureConfiguration = new AltinnSignatureConfiguration
+                    {
+                        DataTypesToSign = ["earlier"],
+                        SignatureDataType = "signatures",
+                    },
+                }
+            );
+
+        // The sign document manager is a strict mock, so reading the sign documents fails the command.
+        var command = CreateCommand(appMetadata, processReader: processReaderMock.Object);
+        var (context, mutatorMock) = CreateContextWithMutator(instance, appMetadata.DataTypes);
+        mutatorMock.Setup(x => x.GetFormDataWrapper(dataElement)).ReturnsAsync(formDataWrapperMock.Object);
+
+        // Act
+        var result = await command.Execute(context);
+
+        // Assert
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        formDataWrapperMock.Verify(x => x.RemoveAltinnRowIds(), Times.Once);
+    }
+
+    public class FormModel
+    {
+        [JsonPropertyName("secret")]
+        public string? Secret { get; set; }
+
+        [JsonPropertyName("rows")]
+        public List<FormRow>? Rows { get; set; }
+    }
+
+    public class FormRow
+    {
+        [XmlAttribute("altinnRowId")]
+        [JsonPropertyName("altinnRowId")]
+        public Guid AltinnRowId { get; set; }
+
+        [JsonPropertyName("value")]
+        public string? Value { get; set; }
+    }
+
+    /// <summary>
+    /// Form data that still has the hash its sign document holds stays byte for byte as it was signed. Hidden data is
+    /// found across all the task's data models, so the signed element has to be left out of the removal itself, not
+    /// only out of the list of elements to clean.
+    /// </summary>
+    [Fact]
+    public async Task Execute_LeavesSignedFormDataUnchanged_AndCleansTheTasksOtherFormData()
+    {
+        // Arrange
+        var services = new MockedServiceCollection();
+        services.AppSettings.RemoveHiddenData = true;
+        DataType signedType = services.AddDataType<FormModel>("signed");
+        DataType unsignedType = services.AddDataType<FormModel>("unsigned");
+        services.AddLayoutSet(
+            signedType,
+            """
+            {
+                "data": {
+                    "layout": [
+                        {
+                            "id": "signed-secret",
+                            "type": "Input",
+                            "hidden": true,
+                            "dataModelBindings": { "simpleBinding": { "dataType": "signed", "field": "secret" } }
+                        },
+                        {
+                            "id": "unsigned-secret",
+                            "type": "Input",
+                            "hidden": true,
+                            "dataModelBindings": { "simpleBinding": { "dataType": "unsigned", "field": "secret" } }
+                        }
+                    ]
+                }
+            }
+            """
+        );
+        services.Mock<IAppResources>().Setup(r => r.GetLayoutSettingsForFolder("Task_1")).Returns(new LayoutSettings());
+        services
+            .Mock<IDataElementAccessChecker>()
+            .Setup(c => c.CanRead(It.IsAny<Instance>(), It.IsAny<DataType>()))
+            .ReturnsAsync(true);
+        services
+            .Mock<IProcessReader>()
+            .Setup(r => r.GetAltinnTaskExtension("Task_1"))
+            .Returns(
+                new AltinnTaskExtension
+                {
+                    TaskType = "signing",
+                    SignatureConfiguration = new AltinnSignatureConfiguration
+                    {
+                        DataTypesToSign = ["signed"],
+                        SignatureDataType = "signatures",
+                    },
+                }
+            );
+        services.Services.AddTransient<ILayoutEvaluatorStateInitializer, LayoutEvaluatorStateInitializer>();
+        var instanceGuid = Guid.NewGuid();
+        DataElement signedElement = new() { Id = Guid.NewGuid().ToString(), DataType = signedType.Id };
+        DataElement unsignedElement = new() { Id = Guid.NewGuid().ToString(), DataType = unsignedType.Id };
+        Dictionary<DataElement, byte[]> stored = [];
+        services
+            .Mock<ISignDocumentManager>()
+            .Setup(m =>
+                m.GetSignDocuments(
+                    It.IsAny<IInstanceDataAccessor>(),
+                    It.IsAny<AltinnSignatureConfiguration>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(() =>
+                new List<SignDocument>
+                {
+                    new()
+                    {
+                        DataElementSignatures =
+                        [
+                            new SignDocument.DataElementSignature
+                            {
+                                DataElementId = signedElement.Id,
+                                // As Storage hashes the data it holds when the user signs
+                                Sha256Hash = Convert
+                                    .ToHexString(SHA256.HashData(stored[signedElement]))
+                                    .ToLowerInvariant(),
+                            },
+                        ],
+                    },
+                }
+            );
+
+        services.Services.AddTransient<TaskFormDataCleaner>();
+        await using var provider = services.BuildServiceProvider();
+
+        var serializer = provider.GetRequiredService<ModelSerializationService>();
+        var instance = new Instance
+        {
+            Id = $"123456/{instanceGuid}",
+            AppId = $"{MockedServiceCollection.Org}/{MockedServiceCollection.App}",
+            InstanceOwner = new InstanceOwner { PartyId = "123456" },
+            Data = [signedElement, unsignedElement],
+            Process = new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = "Task_1" } },
+        };
+        services.Storage.AddInstance(instance);
+        foreach (
+            (DataElement element, DataType dataType) in new[]
+            {
+                (signedElement, signedType),
+                (unsignedElement, unsignedType),
+            }
+        )
+        {
+            element.ContentType = "application/xml";
+            FormModel model = new()
+            {
+                Secret = "hidden",
+                Rows = [new FormRow { AltinnRowId = Guid.NewGuid(), Value = "row" }],
+            };
+            stored[element] = serializer.SerializeToStorage(model, dataType, element).data.ToArray();
+            services.Storage.AddDataRaw(Guid.Parse(element.Id), stored[element]);
+        }
+
+        InstanceDataUnitOfWork dataMutator = await provider
+            .GetRequiredService<InstanceDataUnitOfWorkInitializer>()
+            .InitForWorkflowCallback(
+                JsonSerializer.Deserialize<Instance>(JsonSerializer.SerializeToUtf8Bytes(instance))
+                    ?? throw new InvalidOperationException("The instance did not copy"),
+                StorageVersionMetadata.Empty,
+                "Task_1",
+                language: null
+            );
+        var (context, _) = CreateContextWithMutator(instance);
+        context = context with { InstanceDataMutator = dataMutator };
+        var command = ActivatorUtilities.CreateInstance<CommonTaskFinalization>(provider);
+
+        // Act
+        var result = await command.Execute(context);
+
+        // Assert
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        FormDataChange change = Assert.Single(
+            dataMutator.GetDataElementChanges(initializeAltinnRowId: false).FormDataChanges
+        );
+        Assert.Equal(unsignedElement.Id, change.DataElementIdentifier.Id);
+        var signed = (FormModel)await dataMutator.GetFormData(signedElement);
+        var unsigned = (FormModel)await dataMutator.GetFormData(unsignedElement);
+        Assert.Equal(
+            stored[signedElement],
+            serializer.SerializeToStorage(signed, signedType, signedElement).data.ToArray()
+        );
+        Assert.Equal(
+            ("hidden", true, null, Guid.Empty),
+            (
+                signed.Secret,
+                signed.Rows?.Single().AltinnRowId != Guid.Empty,
+                unsigned.Secret,
+                unsigned.Rows?.Single().AltinnRowId
+            )
+        );
+    }
+
+    /// <summary>
+    /// The sign action stores a signature whatever the task's type, but SignatureHashValidator runs only for signing
+    /// tasks. In a data task with a signatureConfig, the form can change after the user signed it, and process/next
+    /// lets the task end without signing again. The archived data must then either match the signature, or be cleaned
+    /// as any other form data: here it matches neither.
+    /// </summary>
+    [Fact]
+    public async Task Execute_DataTaskWhoseSignatureNoLongerMatches_StillCleansTheFormData()
+    {
+        // Arrange
+        var services = new MockedServiceCollection();
+        services.AppSettings.RemoveHiddenData = true;
+        DataType modelType = services.AddDataType<FormModel>("model");
+        services.AddLayoutSet(
+            modelType,
+            """
+            {
+                "data": {
+                    "layout": [
+                        {
+                            "id": "secret",
+                            "type": "Input",
+                            "hidden": true,
+                            "dataModelBindings": { "simpleBinding": { "dataType": "model", "field": "secret" } }
+                        }
+                    ]
+                }
+            }
+            """
+        );
+        services.Mock<IAppResources>().Setup(r => r.GetLayoutSettingsForFolder("Task_1")).Returns(new LayoutSettings());
+        services
+            .Mock<IDataElementAccessChecker>()
+            .Setup(c => c.CanRead(It.IsAny<Instance>(), It.IsAny<DataType>()))
+            .ReturnsAsync(true);
+        services
+            .Mock<IProcessReader>()
+            .Setup(r => r.GetAltinnTaskExtension("Task_1"))
+            .Returns(
+                new AltinnTaskExtension
+                {
+                    TaskType = "data",
+                    SignatureConfiguration = new AltinnSignatureConfiguration
+                    {
+                        DataTypesToSign = ["model"],
+                        SignatureDataType = "signatures",
+                    },
+                }
+            );
+        services.Services.AddTransient<ILayoutEvaluatorStateInitializer, LayoutEvaluatorStateInitializer>();
+        var instanceGuid = Guid.NewGuid();
+        DataElement modelElement = new()
+        {
+            Id = Guid.NewGuid().ToString(),
+            DataType = modelType.Id,
+            ContentType = "application/xml",
+        };
+        services
+            .Mock<ISignDocumentManager>()
+            .Setup(m =>
+                m.GetSignDocuments(
+                    It.IsAny<IInstanceDataAccessor>(),
+                    It.IsAny<AltinnSignatureConfiguration>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync([
+                new SignDocument
+                {
+                    DataElementSignatures =
+                    [
+                        new SignDocument.DataElementSignature
+                        {
+                            DataElementId = modelElement.Id,
+                            Sha256Hash = "the hash of the form as it was before the user changed it",
+                        },
+                    ],
+                },
+            ]);
+
+        services.Services.AddTransient<TaskFormDataCleaner>();
+        await using var provider = services.BuildServiceProvider();
+
+        var serializer = provider.GetRequiredService<ModelSerializationService>();
+        var instance = new Instance
+        {
+            Id = $"123456/{instanceGuid}",
+            AppId = $"{MockedServiceCollection.Org}/{MockedServiceCollection.App}",
+            InstanceOwner = new InstanceOwner { PartyId = "123456" },
+            Data = [modelElement],
+            Process = new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = "Task_1" } },
+        };
+        services.Storage.AddInstance(instance);
+        services.Storage.AddDataRaw(
+            Guid.Parse(modelElement.Id),
+            serializer
+                .SerializeToStorage(
+                    new FormModel
+                    {
+                        Secret = "hidden",
+                        Rows = [new FormRow { AltinnRowId = Guid.NewGuid(), Value = "row" }],
+                    },
+                    modelType,
+                    modelElement
+                )
+                .data.ToArray()
+        );
+
+        InstanceDataUnitOfWork dataMutator = await provider
+            .GetRequiredService<InstanceDataUnitOfWorkInitializer>()
+            .InitForWorkflowCallback(
+                JsonSerializer.Deserialize<Instance>(JsonSerializer.SerializeToUtf8Bytes(instance))
+                    ?? throw new InvalidOperationException("The instance did not copy"),
+                StorageVersionMetadata.Empty,
+                "Task_1",
+                language: null
+            );
+        var (context, _) = CreateContextWithMutator(instance);
+        context = context with { InstanceDataMutator = dataMutator };
+        var command = ActivatorUtilities.CreateInstance<CommonTaskFinalization>(provider);
+
+        // Act
+        var result = await command.Execute(context);
+
+        // Assert
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        var model = (FormModel)await dataMutator.GetFormData(modelElement);
+        Assert.Equal((null, Guid.Empty), (model.Secret, model.Rows?.Single().AltinnRowId));
     }
 }

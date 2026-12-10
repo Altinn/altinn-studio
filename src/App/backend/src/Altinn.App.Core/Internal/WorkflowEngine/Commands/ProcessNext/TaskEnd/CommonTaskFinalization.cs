@@ -1,10 +1,13 @@
 using System.Text.Json;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.Signing.Helpers;
+using Altinn.App.Core.Features.Signing.Services;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 
@@ -18,12 +21,22 @@ internal sealed class CommonTaskFinalization : IWorkflowEngineCommand
 
     private readonly IAppMetadata _appMetadata;
     private readonly IAppModel _appModel;
+    private readonly IProcessReader _processReader;
+    private readonly ISignDocumentManager _signDocumentManager;
     private readonly TaskFormDataCleaner _taskFormDataCleaner;
 
-    public CommonTaskFinalization(IAppMetadata appMetadata, IAppModel appModel, TaskFormDataCleaner taskFormDataCleaner)
+    public CommonTaskFinalization(
+        IAppMetadata appMetadata,
+        IAppModel appModel,
+        IProcessReader processReader,
+        ISignDocumentManager signDocumentManager,
+        TaskFormDataCleaner taskFormDataCleaner
+    )
     {
         _appMetadata = appMetadata;
         _appModel = appModel;
+        _processReader = processReader;
+        _signDocumentManager = signDocumentManager;
         _taskFormDataCleaner = taskFormDataCleaner;
     }
 
@@ -37,9 +50,18 @@ internal sealed class CommonTaskFinalization : IWorkflowEngineCommand
         {
             ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
 
+            // Signed data stays as it was signed. Data changed since the sign is cleaned like other form data: its
+            // signature no longer matches anyway, and only a signing task's hash validation refuses that.
+            HashSet<DataElementIdentifier> stillAsSigned = await GetFormDataStillAsSigned(
+                dataMutator,
+                applicationMetadata,
+                taskId,
+                parameters.CancellationToken
+            );
             List<(DataElement DataElement, DataType DataType)> cleaned = await _taskFormDataCleaner.Clean(
                 dataMutator,
-                taskId
+                taskId,
+                leaveUnchanged: stillAsSigned
             );
 
             await Task.WhenAll(
@@ -54,6 +76,53 @@ internal sealed class CommonTaskFinalization : IWorkflowEngineCommand
         {
             return FailedWorkflowEngineCommandResult.Retryable(ex);
         }
+    }
+
+    /// <summary>
+    /// The form data whose bytes still have the hash that a sign document of the task holds for it. A task that signs
+    /// no form data of its own reads no sign documents.
+    /// </summary>
+    private async Task<HashSet<DataElementIdentifier>> GetFormDataStillAsSigned(
+        IInstanceDataAccessor dataAccessor,
+        ApplicationMetadata applicationMetadata,
+        string taskId,
+        CancellationToken cancellationToken
+    )
+    {
+        AltinnSignatureConfiguration? signatureConfiguration = _processReader
+            .GetAltinnTaskExtension(taskId)
+            ?.SignatureConfiguration;
+        if (
+            signatureConfiguration?.SignatureDataType is null
+            || !SignatureConfigurationHelper.SignsOwnFormData(signatureConfiguration, applicationMetadata, taskId)
+        )
+        {
+            return [];
+        }
+
+        List<SignDocument> signDocuments = await _signDocumentManager.GetSignDocuments(
+            dataAccessor,
+            signatureConfiguration,
+            cancellationToken
+        );
+        HashSet<DataElementIdentifier> stillAsSigned = [];
+        foreach (SignDocument.DataElementSignature signature in signDocuments.SelectMany(d => d.DataElementSignatures))
+        {
+            // Only form data is cleaned, so other signed data is not read.
+            DataElement? dataElement = dataAccessor.Instance.Data.Find(d => d.Id == signature.DataElementId);
+            if (dataElement is null || dataAccessor.GetDataType(dataElement.DataType).AppLogic?.ClassRef is null)
+            {
+                continue;
+            }
+
+            ReadOnlyMemory<byte> data = await dataAccessor.GetBinaryData(dataElement);
+            if (SignatureHashHelper.ComputeHash(data.Span) == signature.Sha256Hash)
+            {
+                stillAsSigned.Add(dataElement);
+            }
+        }
+
+        return stillAsSigned;
     }
 
     private async Task RemoveShadowFields(
