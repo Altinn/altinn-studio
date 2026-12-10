@@ -414,10 +414,14 @@ internal sealed class Engine(
         var releaseFrom =
             request.ReleaseAfter is { } releaseAfter && releaseAfter + interval > now ? releaseAfter + interval : now;
 
+        // No release is set further ahead than a releaseAfter may be, so the lastReleaseAt of one request is always
+        // a releaseAfter the next one accepts.
+        var withinHorizon = ReleasesWithinHorizon(limit, releaseFrom, interval, now);
+
         var result = await repository.ResumeFailedWorkflows(
             ns,
             selection,
-            limit,
+            withinHorizon,
             resumedAt: now,
             releaseFrom,
             interval,
@@ -431,13 +435,54 @@ internal sealed class Engine(
             workflowSignal.Signal();
         }
 
+        var stoppedAtHorizon = withinHorizon < limit && result.Resumed.Count == withinHorizon && result.Remaining > 0;
+
         return new ResumeFailedWorkflowsResult.Resumed(
             now,
             result.Resumed,
             result.CascadeResumed,
             result.LastReleaseAt,
-            result.Remaining
+            result.Remaining,
+            ContinueAt: stoppedAtHorizon
+                ? releaseFrom + withinHorizon * interval - ResumeFailedWorkflowsRequest.MaxReleaseDelay
+                : null
         );
+    }
+
+    /// <summary>
+    /// How many of <paramref name="limit"/> workflows a paced request can release without setting a release more
+    /// than <see cref="ResumeFailedWorkflowsRequest.MaxReleaseDelay"/> ahead. All of them when no pace is set.
+    /// </summary>
+    private static int ReleasesWithinHorizon(
+        int limit,
+        DateTimeOffset releaseFrom,
+        TimeSpan interval,
+        DateTimeOffset now
+    )
+    {
+        if (interval <= TimeSpan.Zero)
+            return limit;
+
+        var horizon = now + ResumeFailedWorkflowsRequest.MaxReleaseDelay;
+        if (releaseFrom > horizon)
+            return 0;
+
+        var releases = (horizon - releaseFrom).Ticks / interval.Ticks + 1;
+        return (int)Math.Min(limit, releases);
+    }
+
+    // PostgreSQL counts a text's length in characters and .NET in UTF-16 code units, where a character outside the
+    // basic plane is two. A length the database cut a text to is therefore measured in characters here too.
+    private static bool IsLongerThan(string text, int characters)
+    {
+        if (text.Length <= characters)
+            return false;
+
+        var count = 0;
+        foreach (var _ in text.EnumerateRunes())
+            count++;
+
+        return count > characters;
     }
 
     /// <summary>
@@ -462,7 +507,10 @@ internal sealed class Engine(
                 $"messageContains must be 1 to {ResumeFailedWorkflowsRequest.MaxMessageContainsLength} characters."
             );
 
-        if (request.NormalizedMessage is { Length: > ResumeFailedWorkflowsRequest.MaxNormalizedMessageLength })
+        if (
+            request.NormalizedMessage is { } normalizedMessage
+            && IsLongerThan(normalizedMessage, ResumeFailedWorkflowsRequest.MaxNormalizedMessageLength)
+        )
             return Refuse(
                 $"normalizedMessage is longer than {ResumeFailedWorkflowsRequest.MaxNormalizedMessageLength} characters."
             );

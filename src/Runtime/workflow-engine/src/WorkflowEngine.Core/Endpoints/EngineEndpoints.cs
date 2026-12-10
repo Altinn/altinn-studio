@@ -98,7 +98,8 @@ internal static class EngineEndpoints
                 Canceled, DependencyFailed and Abandoned workflows are not counted. Optionally limited to the
                 workflows that failed from failedFrom (inclusive) to failedBefore (exclusive).
 
-                The response's evaluatedAt is the failedBefore to pass to the bulk resume.
+                The response's evaluatedAt is the instant the groups count up to, the engine's clock or failedBefore
+                when that is earlier, and the failedBefore to pass to the bulk resume.
                 Returns 204 No Content when no workflow matches.
                 """
             );
@@ -121,7 +122,9 @@ internal static class EngineEndpoints
 
                 With perMinute, each workflow becomes runnable a fixed interval after the one before it. Pass a
                 response's lastReleaseAt as the next request's releaseAfter to keep the pace across requests.
-                Resumed workflows queue behind new work whether or not a pace is set.
+                No release is set more than 24 hours ahead: a request that reaches that far resumes fewer workflows
+                than its limit and returns continueAt, the earliest time the next request resumes more.
+                Resumed workflows and their dependents queue behind new work whether or not a pace is set.
 
                 202 Accepted when at least one workflow was resumed, 200 OK when none matched or all that matched
                 were held by another request. remaining counts the failed workflows that still match.
@@ -714,11 +717,15 @@ internal static class EngineRequestHandlers
         Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "failure_groups"));
 
         var ns = NormalizeNamespace(@namespace);
-        var evaluatedAt = timeProvider.GetUtcNow();
+
+        // The groups count up to the instant the response returns, so a resume that passes it back selects what
+        // was counted: not a failure that arrived while the groups were read, and not one past the caller's bound.
+        var now = timeProvider.GetUtcNow();
+        var evaluatedAt = failedBefore is { } upperBound && upperBound < now ? upperBound.ToUniversalTime() : now;
         var groups = await repository.GetFailureGroups(
             ns,
             failedFrom,
-            failedBefore,
+            evaluatedAt,
             MaxFailureGroups,
             MaxFailureMessageVariants,
             cancellationToken
@@ -781,7 +788,8 @@ internal static class EngineRequestHandlers
                     r.WorkflowIds,
                     r.CascadeResumed,
                     r.LastReleaseAt,
-                    r.Remaining
+                    r.Remaining,
+                    r.ContinueAt
                 );
                 return r.WorkflowIds.Count > 0
                     ? TypedResults.Accepted((string?)null, response)

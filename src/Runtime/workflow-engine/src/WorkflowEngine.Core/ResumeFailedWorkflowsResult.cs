@@ -12,7 +12,8 @@ internal abstract record ResumeFailedWorkflowsResult
         IReadOnlyList<Guid> WorkflowIds,
         IReadOnlyList<Guid> CascadeResumed,
         DateTimeOffset? LastReleaseAt,
-        int Remaining
+        int Remaining,
+        DateTimeOffset? ContinueAt
     ) : ResumeFailedWorkflowsResult;
 
     /// <summary>
