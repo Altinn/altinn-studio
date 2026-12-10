@@ -72,7 +72,8 @@ func TestRuntimeVersionNineListensOnItsPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, port := range nine.Ports {
-		if port.Name == nine.Routes[0].Port && (address.Scheme != "http" || address.Port() != strconv.Itoa(port.Number)) {
+		if port.Name == nine.Routes[0].Port &&
+			(address.Scheme != "http" || address.Port() != strconv.Itoa(port.Number)) {
 			t.Errorf("the app listens on %s, but the routes lead to %s, port %d", *endpoint, port.Name, port.Number)
 		}
 	}
