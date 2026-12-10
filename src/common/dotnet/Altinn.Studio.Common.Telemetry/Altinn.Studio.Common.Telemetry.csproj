@@ -8,6 +8,7 @@
     <AnalysisMode>All</AnalysisMode>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <Features>strict</Features>
+    <DefineConstants>$(DefineConstants);ALTINN_STUDIO_COMMON_PUBLIC</DefineConstants>
     <NuGetAudit>true</NuGetAudit>
     <NuGetAuditMode>all</NuGetAuditMode>
     <IsAotCompatible>true</IsAotCompatible>

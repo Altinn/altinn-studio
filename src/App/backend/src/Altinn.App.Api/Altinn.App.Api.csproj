@@ -37,10 +37,12 @@
     <ProjectReference Include="../Altinn.App.Core/Altinn.App.Core.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- Shared hosting mechanics are compiled as source to avoid a runtime package dependency. -->
-    <Compile Include="../../../../common/dotnet/Altinn.Studio.Common/src/GracefulShutdown.cs" Link="Infrastructure/Lifetime/GracefulShutdown.cs" />
-  </ItemGroup>
+  <!-- Shared hosting mechanics are compiled as source to avoid a runtime package dependency. -->
+  <PropertyGroup>
+    <AltinnStudioCommonHosting>true</AltinnStudioCommonHosting>
+  </PropertyGroup>
+
+  <Import Project="../../../../common/dotnet/Altinn.Studio.Common.Sources.props" />
 
   <ItemGroup>
     <!-- Internal analyzers are for analysis of _our_ code, so we reference this project as an analyzer (it's a build-time dep) -->

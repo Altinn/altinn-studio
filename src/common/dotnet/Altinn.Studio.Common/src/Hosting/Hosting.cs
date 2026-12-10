@@ -14,7 +14,12 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Altinn.Studio.Common;
 
-public static class Hosting
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+static class Hosting
 {
     private static readonly string[] _localEnvironments = ["local", "development"];
 
