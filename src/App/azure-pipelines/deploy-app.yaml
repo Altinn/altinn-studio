@@ -651,6 +651,10 @@ steps:
           version: "${TAGNAME}"
           environment: "${APP_ENVIRONMENT}"
           commit: "${APP_COMMIT_ID}"
+        # The chart writes the key into a Secret in the platform proxy's namespace, which the proxy adds to the app's
+        # requests to Altinn Platform.
+        platformProxy:
+          subscriptionKey: "${SUBSCRIPTION_KEY}"
         EOF
 
         # Add service and ingressRoute

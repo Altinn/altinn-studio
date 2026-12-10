@@ -137,8 +137,8 @@ func (c *cluster) proxySecret(t *testing.T, release string) (string, bool) {
 	return string(secret.Data["apim-subscription-key"]), true
 }
 
-// A release of runtime version 9 installs only where the platform proxy runs, since the chart writes the app's key
-// into the proxy's namespace.
+// A release installs only where the platform proxy runs, since the chart writes the app's key into the proxy's
+// namespace.
 func TestRuntimeVersion9NeedsThePlatformProxy(t *testing.T) {
 	c := connect(t)
 	c.proxyNamespace(t, false)
@@ -162,7 +162,7 @@ func TestRuntimeVersion9NeedsThePlatformProxy(t *testing.T) {
 }
 
 // A release moves from the v8 setup to version 9's and back as Helm upgrades: only the pods change, and the proxy's
-// Secret comes and goes with version 9's setup.
+// Secret holds the app's key in both setups.
 func TestMoveBetweenSetupsInPlace(t *testing.T) {
 	c, chart := alongside(t, "setups")
 	release := c.release("runtime-version-9")
@@ -175,8 +175,8 @@ func TestMoveBetweenSetupsInPlace(t *testing.T) {
 	c.isV8Environment(t, release)
 	c.runtimeVersion9(t, release)
 	before := c.objects(t, release)
-	if _, ok := c.proxySecret(t, release); ok {
-		t.Error("a v8 release has a Secret for the proxy")
+	if key, ok := c.proxySecret(t, release); !ok || key != deploy.SubscriptionKey {
+		t.Errorf("the v8 release's Secret for the proxy: %q, %v", key, ok)
 	}
 
 	v9 := c.runtimeHelmRelease(t, "runtime-version-9", "at22")
@@ -204,8 +204,8 @@ func TestMoveBetweenSetupsInPlace(t *testing.T) {
 	c.waitForPods(t, release)
 	inPlace(t, "v9 to v8", before, c.objects(t, release))
 	c.isV8Environment(t, release)
-	if _, ok := c.proxySecret(t, release); ok {
-		t.Error("the proxy's Secret stays after the release moves back to v8")
+	if key, ok := c.proxySecret(t, release); !ok || key != deploy.SubscriptionKey {
+		t.Errorf("the proxy's Secret after the release moves back to v8: %q, %v", key, ok)
 	}
 }
 
