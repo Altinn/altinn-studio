@@ -16,18 +16,13 @@ namespace Altinn.Platform.Storage.Authorization;
 public class ProcessAuthorizer : IProcessAuthorizer
 {
     private readonly IAuthorization _authorizationService;
-    private readonly IClaimsPrincipalProvider _claimsPrincipalProvider;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProcessAuthorizer"/> class.
     /// </summary>
-    public ProcessAuthorizer(
-        IAuthorization authorizationService,
-        IClaimsPrincipalProvider claimsPrincipalProvider
-    )
+    public ProcessAuthorizer(IAuthorization authorizationService)
     {
         _authorizationService = authorizationService;
-        _claimsPrincipalProvider = claimsPrincipalProvider;
     }
 
     /// <inheritdoc/>
@@ -83,7 +78,7 @@ public class ProcessAuthorizer : IProcessAuthorizer
 
     private async Task<ProblemDetails?> Authorize(InstanceInternal instance)
     {
-        if (IsCalledByApp(instance))
+        if (_authorizationService.IsCalledByApp(instance))
         {
             return null;
         }
@@ -106,7 +101,7 @@ public class ProcessAuthorizer : IProcessAuthorizer
         ProcessState nextProcessState
     )
     {
-        if (IsCalledByApp(instance))
+        if (_authorizationService.IsCalledByApp(instance))
         {
             return null;
         }
@@ -173,11 +168,4 @@ public class ProcessAuthorizer : IProcessAuthorizer
 
         return problem;
     }
-
-    /// <summary>
-    /// Whether the caller is the app that owns the instance. Storage cannot yet tell an app token
-    /// from other service owner tokens, so any token for the org that owns the app qualifies.
-    /// </summary>
-    private bool IsCalledByApp(InstanceInternal instance) =>
-        _claimsPrincipalProvider.GetUser().GetOrg() is { } org && org == instance.Org;
 }
