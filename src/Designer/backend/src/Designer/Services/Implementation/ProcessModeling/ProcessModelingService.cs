@@ -244,6 +244,34 @@ public class ProcessModelingService : IProcessModelingService
         await altinnAppGitRepository.SaveApplicationMetadata(applicationMetadata);
     }
 
+    public async Task<bool> RequireActionOnDataTypeAsync(
+        AltinnRepoEditingContext altinnRepoEditingContext,
+        string dataTypeId,
+        string action,
+        CancellationToken cancellationToken = default
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+            altinnRepoEditingContext.Org,
+            altinnRepoEditingContext.Repo,
+            altinnRepoEditingContext.Developer
+        );
+        ApplicationMetadata applicationMetadata = await altinnAppGitRepository.GetApplicationMetadata(
+            cancellationToken
+        );
+        DataType? dataType = applicationMetadata.DataTypes.Find(dataType => dataType.Id == dataTypeId);
+        if (dataType is null)
+        {
+            return false;
+        }
+
+        dataType.ActionRequiredToRead = action;
+        dataType.ActionRequiredToWrite = action;
+        await altinnAppGitRepository.SaveApplicationMetadata(applicationMetadata);
+        return true;
+    }
+
     public async Task<string> GetTaskTypeFromProcessDefinition(
         AltinnRepoEditingContext altinnRepoEditingContext,
         string layoutSetId

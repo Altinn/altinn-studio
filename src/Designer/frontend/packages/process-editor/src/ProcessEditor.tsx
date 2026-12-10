@@ -1,4 +1,4 @@
-import React, { type JSX, useRef } from 'react';
+import React, { type JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import {
@@ -17,7 +17,6 @@ import type { MetadataForm } from 'app-shared/types/BpmnMetadataForm';
 import type { OnProcessTaskEvent } from './types/OnProcessTask';
 import { OnProcessTaskAddHandler } from './handlers/OnProcessTaskAddHandler';
 import { OnProcessTaskRemoveHandler } from './handlers/OnProcessTaskRemoveHandler';
-import { trackTaskId } from './utils/bpmnModeler/trackTaskId';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 import { useBpmnQuery } from 'app-shared/hooks/queries/useBpmnQuery';
 import { useBpmnMutation } from 'app-shared/hooks/mutations/useBpmnMutation';
@@ -36,6 +35,7 @@ import { useUpdateLayoutSetIdMutation } from 'app-development/hooks/mutations/us
 import { useUpdateProcessDataTypesMutation } from 'app-development/hooks/mutations/useUpdateProcessDataTypesMutation';
 import { useAddDataTypeToAppMetadata } from 'app-development/hooks/mutations/useAddDataTypeToAppMetadata';
 import { useDeleteDataTypeFromAppMetadata } from 'app-development/hooks/mutations/useDeleteDataTypeFromAppMetadata';
+import { useRequireActionOnDataTypeMutation } from 'app-development/hooks/mutations/useRequireActionOnDataTypeMutation';
 
 export type ProcessEditorProps = {
   signatureAccessSupported?: boolean;
@@ -75,10 +75,15 @@ export const ProcessEditor = ({
   );
   const { mutate: mutateDataTypes, isPending: updateDataTypePending } =
     useUpdateProcessDataTypesMutation(org, app);
-  const { mutate: addDataTypeToAppMetadata } = useAddDataTypeToAppMetadata(org, app);
+  const { mutateAsync: addDataTypeToAppMetadata } = useAddDataTypeToAppMetadata(org, app);
+  const { mutateAsync: requireActionOnDataType } = useRequireActionOnDataTypeMutation(org, app);
   const { mutate: deleteDataTypeFromAppMetadata } = useDeleteDataTypeFromAppMetadata(org, app);
 
-  const { data: appMetadata, isPending: appMetadataPending } = useAppMetadataQuery(org, app);
+  const {
+    data: appMetadata,
+    isPending: appMetadataPending,
+    refetch: refetchAppMetadata,
+  } = useAppMetadataQuery(org, app);
   const { data: availableDataModelIds, isPending: availableDataModelIdsPending } =
     useAppMetadataModelIdsQuery(org, app);
   const { data: allDataModelIds, isPending: allDataModelIdsPending } = useAppMetadataModelIdsQuery(
@@ -103,14 +108,12 @@ export const ProcessEditor = ({
     allDataModelIdsPending ||
     isPendingCurrentPolicy;
 
-  const pendingBpmnSaves = useRef<Promise<unknown>>(Promise.resolve());
-
   const saveBpmn = async (xml: string, metadata?: MetadataForm): Promise<void> => {
     const formData = new FormData();
     formData.append('content', new Blob([xml]));
     formData.append('metadata', JSON.stringify(metadata));
 
-    const save = mutateBpmn(
+    await mutateBpmn(
       { form: formData },
       {
         onError: () => {
@@ -118,13 +121,18 @@ export const ProcessEditor = ({
         },
       },
     );
-    pendingBpmnSaves.current = Promise.allSettled([pendingBpmnSaves.current, save]);
-    await save;
   };
 
   const getSavedBpmn = async (): Promise<string> => {
     const { data } = await refetchBpmn({ throwOnError: true });
     return data;
+  };
+
+  const getDataTypeTaskIds = async (dataTypeId: string): Promise<string[] | undefined> => {
+    const { data } = await refetchAppMetadata({ throwOnError: true });
+    const dataType = data?.dataTypes?.find(({ id }) => id === dataTypeId);
+    if (!dataType) return undefined;
+    return dataType.taskIds ?? (dataType.taskId ? [dataType.taskId] : []);
   };
 
   const onProcessTaskAdd = (taskMetadata: OnProcessTaskEvent): void => {
@@ -136,11 +144,8 @@ export const ProcessEditor = ({
       addLayoutSet,
       addApplicationPolicyRule,
       async () => (await refetchPolicy({ throwOnError: true })).data,
-      (task) =>
-        trackTaskId(task, async () => {
-          await pendingBpmnSaves.current;
-          return getSavedBpmn();
-        }),
+      getDataTypeTaskIds,
+      (dataTypeId, action) => requireActionOnDataType({ dataTypeId, action }),
       addDataTypeToAppMetadata,
     ).handleOnProcessTaskAdd(taskMetadata);
   };

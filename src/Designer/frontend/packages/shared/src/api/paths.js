@@ -225,6 +225,7 @@ export const processEditorPath = (org, app) => `${apiBasePath}/${org}/${app}/pro
 export const processEditorDataTypesChangePath = (org, app) => `${apiBasePath}/${org}/${app}/process-modelling/data-types`; // Put
 export const processTaskTypePath = (org, app, taskId) => `${apiBasePath}/${org}/${app}/process-modelling/task-type/${taskId}`; // Get
 export const processEditorDataTypePath = (org, app, dataTypeId, params) => `${apiBasePath}/${org}/${app}/process-modelling/data-type/${dataTypeId}?${s(params, { arrayFormat: 'repeat' })}`; // Post, Delete
+export const processEditorDataTypeRequiredActionPath = (org, app, dataTypeId, action) => `${apiBasePath}/${org}/${app}/process-modelling/data-type/${dataTypeId}/required-action?${s({ action })}`; // Put
 
 // Env
 export const envFilePath = () => `${basePath}/config/env.json`;

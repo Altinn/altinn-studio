@@ -22,20 +22,6 @@ import type { TaskEvent } from './types/TaskEvent';
 import type { Policy } from 'app-shared/types/Policy';
 
 const mockBpmnXml: string = `<?xml version="1.0" encoding="UTF-8"?></xml>`;
-const bpmnXmlWithSigningTask = `<?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process">
-  <bpmn:process id="Process_1">
-    <bpmn:task id="Task_1">
-      <bpmn:extensionElements>
-        <altinn:taskExtension>
-          <altinn:signatureConfig>
-            <altinn:signatureDataType>signatureInformation-1234</altinn:signatureDataType>
-          </altinn:signatureConfig>
-        </altinn:taskExtension>
-      </bpmn:extensionElements>
-    </bpmn:task>
-  </bpmn:process>
-</bpmn:definitions>`;
 
 const mockBpmnContextProps = vi.fn();
 vi.mock('./contexts/BpmnContext', async () => {
@@ -98,20 +84,47 @@ describe('ProcessEditor', () => {
     expect(screen.getByLabelText(textMock('process_editor.loading'))).toBeInTheDocument();
   });
 
-  it("adds a signing task's data types when the editor closes before the policy rule is saved", async () => {
-    let saveRule: () => void;
+  it("protects a signing task's data types when the editor closes before the policy rule is saved", async () => {
+    let saveRule: () => void = () => {};
     const addAppPolicyRule = vi.fn(
       () =>
         new Promise<void>((resolve) => {
           saveRule = resolve;
         }),
     );
+    const signatureAccessRule = {
+      ruleId: 'urn:altinn:resource:app_ttd_app:policyid:1:ruleid:service-owner@signature-access',
+      description: '',
+      subject: ['urn:altinn:org:[org]'],
+      actions: ['signature-access'],
+      resources: [['urn:altinn:org:[ORG]', 'urn:altinn:app:[APP]']],
+    };
+    let isRuleSaved = false;
+    const getAppPolicy = vi.fn(() =>
+      Promise.resolve<Policy>({
+        requiredAuthenticationLevelOrg: '3',
+        requiredAuthenticationLevelEndUser: '3',
+        rules: isRuleSaved ? [signatureAccessRule] : [],
+      }),
+    );
+    const getAppMetadata = vi.fn(() =>
+      Promise.resolve({
+        dataTypes: [{ id: 'signatureInformation-1234', taskIds: ['Task_1'] }],
+      }),
+    );
     const addDataTypeToAppMetadata = vi.fn(() => Promise.resolve());
+    const requireActionOnDataType = vi.fn(() => Promise.resolve());
     (useBpmnContext as Mock).mockReturnValue({ bpmnDetails: null, isEditAllowed: true });
     const { unmount } = renderProcessEditor({
-      bpmnXml: bpmnXmlWithSigningTask,
+      bpmnXml: mockBpmnXml,
       queryClient: queryClientWithAppData(),
-      queries: { addAppPolicyRule, addDataTypeToAppMetadata },
+      queries: {
+        addAppPolicyRule,
+        addDataTypeToAppMetadata,
+        getAppMetadata,
+        getAppPolicy,
+        requireActionOnDataType,
+      },
       signatureAccessSupported: true,
     });
     await waitFor(() => expect(mockBpmnApiContextProps).toHaveBeenCalled());
@@ -126,80 +139,24 @@ describe('ProcessEditor', () => {
       }),
     );
     await waitFor(() => expect(addAppPolicyRule).toHaveBeenCalled());
+    expect(addDataTypeToAppMetadata).toHaveBeenCalledWith(
+      org,
+      app,
+      expect.objectContaining({ dataTypeId: 'signatureInformation-1234', minCount: 1 }),
+    );
     unmount();
+    isRuleSaved = true;
     saveRule();
 
     await waitFor(() =>
-      expect(addDataTypeToAppMetadata).toHaveBeenCalledWith(
+      expect(requireActionOnDataType).toHaveBeenCalledWith(
         org,
         app,
-        expect.objectContaining({ dataTypeId: 'signatureInformation-1234', minCount: 1 }),
+        'signatureInformation-1234',
+        'signature-access',
       ),
     );
     expect(BpmnModelerInstance.getExistingInstance()).toBeNull();
-  });
-
-  it('waits for the process to be saved before it looks for a signing task after the editor closes', async () => {
-    let saveRule: () => void;
-    let saveProcess: () => void;
-    let isProcessSaved = false;
-    const addAppPolicyRule = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          saveRule = resolve;
-        }),
-    );
-    const updateBpmnXml = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          saveProcess = () => {
-            isProcessSaved = true;
-            resolve();
-          };
-        }),
-    );
-    const getBpmnFile = vi.fn(() =>
-      Promise.resolve(isProcessSaved ? bpmnXmlWithSigningTask : mockBpmnXml),
-    );
-    const addDataTypeToAppMetadata = vi.fn(() => Promise.resolve());
-    (useBpmnContext as Mock).mockReturnValue({ bpmnDetails: null, isEditAllowed: true });
-    const { unmount } = renderProcessEditor({
-      bpmnXml: mockBpmnXml,
-      queryClient: queryClientWithAppData(),
-      queries: { addAppPolicyRule, addDataTypeToAppMetadata, updateBpmnXml, getBpmnFile },
-      signatureAccessSupported: true,
-    });
-    await waitFor(() => expect(mockBpmnApiContextProps).toHaveBeenCalled());
-    const { onProcessTaskAdd, saveBpmn } = mockBpmnApiContextProps.mock
-      .lastCall[0] as BpmnApiContextProps;
-
-    act(() =>
-      onProcessTaskAdd({
-        taskType: 'signing',
-        taskEvent: {
-          element: { ...getMockBpmnElementForTask('signing'), id: 'Task_1' },
-        } as TaskEvent,
-      }),
-    );
-    act(() => {
-      saveBpmn(bpmnXmlWithSigningTask).catch(() => {});
-    });
-    await waitFor(() => expect(addAppPolicyRule).toHaveBeenCalled());
-    await waitFor(() => expect(updateBpmnXml).toHaveBeenCalled());
-    unmount();
-    saveRule();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(addDataTypeToAppMetadata).not.toHaveBeenCalled();
-
-    saveProcess();
-
-    await waitFor(() =>
-      expect(addDataTypeToAppMetadata).toHaveBeenCalledWith(
-        org,
-        app,
-        expect.objectContaining({ dataTypeId: 'signatureInformation-1234', minCount: 1 }),
-      ),
-    );
   });
 
   it('shows an error when the BPMN is missing', async () => {

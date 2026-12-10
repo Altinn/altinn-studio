@@ -41,6 +41,7 @@ import {
   uiFoldersLayoutSetPath,
   uiFoldersLayoutSetsPath,
   processEditorDataTypePath,
+  processEditorDataTypeRequiredActionPath,
   processEditorDataTypesChangePath,
   dataModelsUploadPath,
   replaceDataModelXsdPath,
@@ -251,6 +252,7 @@ export const createPreviewSessionInstance = (org: string, app: string, sessionUr
 
 export const addDataTypeToAppMetadata = (org: string, app: string, { dataTypeId, allowedContributors, ...params }: AddDataTypeToAppMetadataPayload) => post(processEditorDataTypePath(org, app, dataTypeId, params), allowedContributors);
 export const deleteDataTypeFromAppMetadata = (org: string, app: string, dataTypeId: string) => del(processEditorDataTypePath(org, app, dataTypeId));
+export const requireActionOnDataType = (org: string, app: string, dataTypeId: string, action: string) => put(processEditorDataTypeRequiredActionPath(org, app, dataTypeId, action), null);
 
 export const updateBpmnXml = (org: string, app: string, form: FormData) => put(processEditorPath(org, app), form);
 

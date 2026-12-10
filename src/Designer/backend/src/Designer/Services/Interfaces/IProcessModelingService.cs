@@ -99,6 +99,21 @@ public interface IProcessModelingService
     );
 
     /// <summary>
+    /// Requires an action to read and write a data type that is in applicationMetadata.
+    /// </summary>
+    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="dataTypeId">Id for the data type</param>
+    /// <param name="action">The action to require</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
+    /// <returns>Whether the data type was found.</returns>
+    Task<bool> RequireActionOnDataTypeAsync(
+        AltinnRepoEditingContext altinnRepoEditingContext,
+        string dataTypeId,
+        string action,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Gets the task type from a process definition.
     /// </summary>
     /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>

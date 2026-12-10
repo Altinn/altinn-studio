@@ -16,7 +16,7 @@ import type { BpmnBusinessObjectEditor } from '@altinn/process-editor/types/Bpmn
 
 const addLayoutSetMock = vi.fn();
 const addApplicationPolicyRuleMock = vi.fn((): Promise<unknown> => Promise.resolve());
-const addDataTypeToAppMetadataMock = vi.fn();
+const addDataTypeToAppMetadataMock = vi.fn((): Promise<unknown> => Promise.resolve());
 
 const emptyPolicy: Policy = {
   requiredAuthenticationLevelOrg: '3',
@@ -26,10 +26,10 @@ const emptyPolicy: Policy = {
 const getLatestPolicyMock = vi.fn((): Promise<Policy | undefined> =>
   Promise.resolve({ ...emptyPolicy, rules: [signatureAccessRule] }),
 );
-const getCurrentTaskIdMock = vi.fn((task: { id: string }): string | undefined => task.id);
-const trackTaskIdMock = vi.fn(
-  (task: { id: string }) => async (): Promise<string | undefined> => getCurrentTaskIdMock(task),
+const getDataTypeTaskIdsMock = vi.fn((): Promise<string[] | undefined> =>
+  Promise.resolve([testElementId]),
 );
+const requireActionOnDataTypeMock = vi.fn((): Promise<unknown> => Promise.resolve());
 
 const createOnProcessTaskHandler = (
   currentPolicy: Policy | undefined = emptyPolicy,
@@ -43,7 +43,8 @@ const createOnProcessTaskHandler = (
     addLayoutSetMock,
     addApplicationPolicyRuleMock,
     getLatestPolicyMock,
-    trackTaskIdMock,
+    getDataTypeTaskIdsMock,
+    requireActionOnDataTypeMock,
     addDataTypeToAppMetadataMock,
   );
 
@@ -149,25 +150,33 @@ describe('OnProcessTaskAddHandler', () => {
   it.each([
     ['another app, as in a copied app', [`urn:altinn:org:${org}`, 'urn:altinn:app:original-app']],
     ['another task', ['urn:altinn:org:[ORG]', 'urn:altinn:app:[APP]', 'urn:altinn:task:OtherTask']],
-  ])('adds the rule when the existing signature-access rule is for %s', async (_, resource) => {
-    const existingRule: PolicyRule = {
-      ...signatureAccessRule,
-      ruleId: 'custom',
-      resources: [resource],
-    };
+  ])(
+    'adds the rule and then requires signature-access when the existing rule is for %s',
+    async (_, resource) => {
+      const existingRule: PolicyRule = {
+        ...signatureAccessRule,
+        ruleId: 'custom',
+        resources: [resource],
+      };
 
-    createOnProcessTaskHandler({ ...emptyPolicy, rules: [existingRule] }).handleOnProcessTaskAdd({
-      taskType: 'signing',
-      taskEvent: createTaskEvent(getMockBpmnElementForTask('signing').businessObject),
-    });
-    await waitForPendingRequests();
+      createOnProcessTaskHandler({ ...emptyPolicy, rules: [existingRule] }).handleOnProcessTaskAdd({
+        taskType: 'signing',
+        taskEvent: createTaskEvent(getMockBpmnElementForTask('signing').businessObject),
+      });
 
-    expect(addApplicationPolicyRuleMock).toHaveBeenCalledWith(signatureAccessRule);
-    expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
-      ...expectedSignatureDataType,
-      taskId: testElementId,
-    });
-  });
+      expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
+        ...expectedUnprotectedSignatureDataType,
+        taskId: testElementId,
+      });
+      await waitForPendingRequests();
+      expect(addApplicationPolicyRuleMock).toHaveBeenCalledWith(signatureAccessRule);
+      expect(getDataTypeTaskIdsMock).toHaveBeenCalledWith('signatureInformation-1234');
+      expect(requireActionOnDataTypeMock).toHaveBeenCalledWith(
+        'signatureInformation-1234',
+        'signature-access',
+      );
+    },
+  );
 
   it('adds the rule when the policy could not be loaded', () => {
     createOnProcessTaskHandler(undefined).handleOnProcessTaskAdd({
@@ -178,8 +187,28 @@ describe('OnProcessTaskAddHandler', () => {
     expect(addApplicationPolicyRuleMock).toHaveBeenCalledWith(signatureAccessRule);
   });
 
-  it('adds no data types when the task is removed before the rule is saved', async () => {
-    getCurrentTaskIdMock.mockReturnValueOnce(undefined);
+  it('looks up the data types only after they have been added', async () => {
+    let finishAdding: () => void = () => {};
+    addDataTypeToAppMetadataMock.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishAdding = resolve;
+      }),
+    );
+
+    createOnProcessTaskHandler().handleOnProcessTaskAdd({
+      taskType: 'signing',
+      taskEvent: createTaskEvent(getMockBpmnElementForTask('signing').businessObject),
+    });
+    await waitForPendingRequests();
+    expect(getDataTypeTaskIdsMock).not.toHaveBeenCalled();
+
+    finishAdding();
+    await waitForPendingRequests();
+    expect(requireActionOnDataTypeMock).toHaveBeenCalled();
+  });
+
+  it('requires nothing when the task was removed before the rule was saved', async () => {
+    getDataTypeTaskIdsMock.mockResolvedValueOnce(undefined);
 
     createOnProcessTaskHandler().handleOnProcessTaskAdd({
       taskType: 'signing',
@@ -187,11 +216,16 @@ describe('OnProcessTaskAddHandler', () => {
     });
     await waitForPendingRequests();
 
-    expect(addDataTypeToAppMetadataMock).not.toHaveBeenCalled();
+    expect(requireActionOnDataTypeMock).not.toHaveBeenCalled();
   });
 
-  it('binds the data types to the new id when the task is renamed before the rule is saved', async () => {
-    getCurrentTaskIdMock.mockReturnValueOnce('RenamedTask');
+  it('checks the grant for the task the data types are bound to after a rename', async () => {
+    const ruleForRenamedTask: PolicyRule = {
+      ...signatureAccessRule,
+      resources: [[...signatureAccessRule.resources[0], 'urn:altinn:task:RenamedTask']],
+    };
+    getLatestPolicyMock.mockResolvedValueOnce({ ...emptyPolicy, rules: [ruleForRenamedTask] });
+    getDataTypeTaskIdsMock.mockResolvedValueOnce(['RenamedTask']);
 
     createOnProcessTaskHandler().handleOnProcessTaskAdd({
       taskType: 'signing',
@@ -199,13 +233,13 @@ describe('OnProcessTaskAddHandler', () => {
     });
     await waitForPendingRequests();
 
-    expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
-      ...expectedSignatureDataType,
-      taskId: 'RenamedTask',
-    });
+    expect(requireActionOnDataTypeMock).toHaveBeenCalledWith(
+      'signatureInformation-1234',
+      'signature-access',
+    );
   });
 
-  it('adds the data types without signature-access when the saved policy still does not grant it for the task', async () => {
+  it('requires nothing when the saved policy still does not grant it for the task', async () => {
     const narrowedRule: PolicyRule = {
       ...signatureAccessRule,
       resources: [[...signatureAccessRule.resources[0], 'urn:altinn:task:Task_1']],
@@ -224,10 +258,24 @@ describe('OnProcessTaskAddHandler', () => {
       ...expectedUnprotectedSignatureDataType,
       taskId: testElementId,
     });
+    expect(requireActionOnDataTypeMock).not.toHaveBeenCalled();
   });
 
-  it('adds the data types without signature-access when the policy cannot be read again', async () => {
-    getLatestPolicyMock.mockRejectedValueOnce(new Error('Policy not loaded'));
+  it.each([
+    [
+      'the rule cannot be saved',
+      () => addApplicationPolicyRuleMock.mockRejectedValueOnce(new Error()),
+    ],
+    [
+      'the policy cannot be read again',
+      () => getLatestPolicyMock.mockRejectedValueOnce(new Error()),
+    ],
+    [
+      'the app metadata cannot be read',
+      () => getDataTypeTaskIdsMock.mockRejectedValueOnce(new Error()),
+    ],
+  ])('keeps the data types without signature-access when %s', async (_, fail) => {
+    fail();
 
     createOnProcessTaskHandler().handleOnProcessTaskAdd({
       taskType: 'signing',
@@ -239,6 +287,7 @@ describe('OnProcessTaskAddHandler', () => {
       ...expectedUnprotectedSignatureDataType,
       taskId: testElementId,
     });
+    expect(requireActionOnDataTypeMock).not.toHaveBeenCalled();
   });
 
   it.each(['urn:altinn:org:[Org]', 'urn:altinn:org:[ORG]'])(
@@ -325,7 +374,7 @@ describe('OnProcessTaskAddHandler', () => {
 
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledTimes(1);
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
-      ...expectedSignatureDataType,
+      ...expectedUnprotectedSignatureDataType,
       taskId: testElementId,
     });
     expect(addApplicationPolicyRuleMock).toHaveBeenCalledWith(signatureAccessRule);
@@ -350,13 +399,11 @@ describe('OnProcessTaskAddHandler', () => {
     });
 
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
-      ...expectedSignatureDataType,
+      ...expectedUnprotectedSignatureDataType,
       taskId: testElementId,
     });
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
       allowedContributors: [AllowedContributor.AppOwned],
-      actionRequiredToRead: 'signature-access',
-      actionRequiredToWrite: 'signature-access',
       dataTypeId: mockSigneeStatesDataTypeId,
       taskId: testElementId,
     });
@@ -368,6 +415,15 @@ describe('OnProcessTaskAddHandler', () => {
     });
 
     expect(addApplicationPolicyRuleMock).toHaveBeenCalledTimes(1);
+    expect(requireActionOnDataTypeMock).toHaveBeenCalledTimes(2);
+    expect(requireActionOnDataTypeMock).toHaveBeenCalledWith(
+      'signatureInformation-1234',
+      'signature-access',
+    );
+    expect(requireActionOnDataTypeMock).toHaveBeenCalledWith(
+      mockSigneeStatesDataTypeId,
+      'signature-access',
+    );
   });
 
   it('adds a signing PDF data type for signing without delegation', async () => {
@@ -385,7 +441,7 @@ describe('OnProcessTaskAddHandler', () => {
 
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledTimes(2);
     expect(addDataTypeToAppMetadataMock).toHaveBeenNthCalledWith(1, {
-      ...expectedSignatureDataType,
+      ...expectedUnprotectedSignatureDataType,
       taskId: testElementId,
     });
     expect(addDataTypeToAppMetadataMock).toHaveBeenNthCalledWith(2, {
@@ -421,34 +477,36 @@ describe('OnProcessTaskAddHandler', () => {
 
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledTimes(1);
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
-      ...expectedSignatureDataType,
+      ...expectedUnprotectedSignatureDataType,
       taskId: testElementId,
     });
   });
 
-  it('adds the signing data types only after the signature access rule is saved', async () => {
-    let saveRule: () => void;
+  it('adds the signing data types before the signature access rule is saved', async () => {
+    let saveRule: () => void = () => {};
     addApplicationPolicyRuleMock.mockReturnValueOnce(
       new Promise<void>((resolve) => {
         saveRule = resolve;
       }),
     );
-    const onProcessTaskAddHandler = createOnProcessTaskHandler();
 
-    onProcessTaskAddHandler.handleOnProcessTaskAdd({
+    createOnProcessTaskHandler().handleOnProcessTaskAdd({
       taskType: 'signing',
       taskEvent: createTaskEvent(getMockBpmnElementForTask('signing').businessObject),
     });
     await waitForPendingRequests();
 
-    expect(addApplicationPolicyRuleMock).toHaveBeenCalledWith(signatureAccessRule);
-    expect(addDataTypeToAppMetadataMock).not.toHaveBeenCalled();
-    saveRule();
-    await waitForPendingRequests();
     expect(addDataTypeToAppMetadataMock).toHaveBeenCalledWith({
-      ...expectedSignatureDataType,
+      ...expectedUnprotectedSignatureDataType,
       taskId: testElementId,
     });
+    expect(requireActionOnDataTypeMock).not.toHaveBeenCalled();
+    saveRule();
+    await waitForPendingRequests();
+    expect(requireActionOnDataTypeMock).toHaveBeenCalledWith(
+      'signatureInformation-1234',
+      'signature-access',
+    );
   });
 
   it('adds the signing data types without signature-access when the rule is not saved, and tries the rule again for the next signing task', async () => {

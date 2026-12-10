@@ -8,9 +8,6 @@ import type { Policy, PolicyRule } from 'app-shared/types/Policy';
 import type { AddLayoutSetMutation } from 'app-development/hooks/mutations/useAddLayoutSetMutation';
 import type { BpmnTaskType as LayoutSetTaskType } from 'app-shared/types/BpmnTaskType';
 import { TaskUtils } from '../utils/taskUtils';
-import type { TaskEvent } from '../types/TaskEvent';
-
-type TaskElement = TaskEvent['element'];
 
 export enum AllowedContributor {
   AppOwned = 'app:owned',
@@ -44,14 +41,18 @@ export class OnProcessTaskAddHandler {
     private readonly addLayoutSet: AddLayoutSetMutation,
     private readonly addApplicationPolicyRule: (rule: PolicyRule) => Promise<unknown>,
     private readonly getLatestPolicy: () => Promise<Policy | undefined>,
-    private readonly trackTaskId: (task: TaskElement) => () => Promise<string | undefined>,
+    private readonly getDataTypeTaskIds: (dataTypeId: string) => Promise<string[] | undefined>,
+    private readonly requireActionOnDataType: (
+      dataTypeId: string,
+      action: string,
+    ) => Promise<unknown>,
     private readonly addDataTypeToAppMetadata: (
       data: {
         dataTypeId: string;
         taskId: string;
         allowedContributors?: string[];
       } & DataTypeSettings,
-    ) => void,
+    ) => Promise<unknown>,
   ) {}
 
   public handleOnProcessTaskAdd({ taskEvent, taskType }: OnProcessTaskEvent): void {
@@ -78,60 +79,72 @@ export class OnProcessTaskAddHandler {
     }
 
     if (taskType === 'signing') {
-      this.addSigningDataTypes(taskEvent.element, taskExtension?.signatureConfig);
+      this.addSigningDataTypes(id, taskExtension?.signatureConfig);
     }
   }
 
-  // The signature data types require signature-access only when the saved policy grants it to the service owner for
-  // this task. The server keeps a rule whose id is already there, even one that has been narrowed, so the policy is read
-  // again after the rule is sent. The task may have been renamed or removed by then.
+  // The data types are added at once, so that the task has them even if the editor or the page closes before the policy
+  // rule is saved. They require signature-access once the saved policy grants it to the service owner for the tasks they
+  // are bound to then, which follows a rename; a removed task's data types are gone. The server keeps a rule whose id is
+  // already there, even one that has been narrowed, so the policy is read again after the rule is sent.
   private addSigningDataTypes(
-    task: TaskElement,
+    taskId: string,
     signatureConfig: SigningDataTypeIds | undefined,
   ): void {
-    const addDataTypes = (taskId: string, requireSignatureAccess: boolean): void => {
-      const access = requireSignatureAccess ? signatureAccess : {};
+    const requireSignatureAccess =
+      this.signatureAccessSupported && this.policyGrantsSignatureAccess(this.currentPolicy, taskId);
+    const access = requireSignatureAccess ? signatureAccess : {};
+    const added = Promise.all([
       this.addDataType(signatureConfig?.signatureDataType, taskId, {
         minCount: 1,
         maxCount: 0,
         ...access,
-      });
+      }),
       this.addDataType(signatureConfig?.signingPdfDataType, taskId, {
         allowedContentTypes: ['application/pdf'],
-      });
-      this.addDataType(signatureConfig?.signeeStatesDataTypeId, taskId, access);
-    };
+      }),
+      this.addDataType(signatureConfig?.signeeStatesDataTypeId, taskId, access),
+    ]);
 
-    if (!this.signatureAccessSupported) {
-      addDataTypes(task.id, false);
-    } else if (this.policyGrantsSignatureAccess(this.currentPolicy, task.id)) {
-      addDataTypes(task.id, true);
-    } else {
-      const getTaskId = this.trackTaskId(task);
-      this.addApplicationPolicyRule(
-        new SignatureAccessPolicyBuilder(this.org, this.app).getSignatureAccessRule(),
-      )
-        .then(() => this.getLatestPolicy())
-        .catch((): undefined => undefined)
-        .then(async (policy) => {
-          const taskId = await getTaskId();
-          if (taskId) addDataTypes(taskId, this.policyGrantsSignatureAccess(policy, taskId));
-        });
-    }
+    const signatureDataType = signatureConfig?.signatureDataType;
+    if (!this.signatureAccessSupported || requireSignatureAccess || !signatureDataType) return;
+    const protectedDataTypeIds = [
+      signatureDataType,
+      signatureConfig?.signeeStatesDataTypeId,
+    ].filter((dataTypeId): dataTypeId is string => !!dataTypeId);
+    this.addApplicationPolicyRule(
+      new SignatureAccessPolicyBuilder(this.org, this.app).getSignatureAccessRule(),
+    )
+      .then(async () => {
+        const [policy] = await Promise.all([this.getLatestPolicy(), added]);
+        const boundTaskIds = await this.getDataTypeTaskIds(signatureDataType);
+        const isGranted =
+          !!boundTaskIds?.length &&
+          boundTaskIds.every((boundTaskId) =>
+            this.policyGrantsSignatureAccess(policy, boundTaskId),
+          );
+        if (!isGranted) return;
+        await Promise.all(
+          protectedDataTypeIds.map((dataTypeId) =>
+            this.requireActionOnDataType(dataTypeId, SIGNATURE_ACCESS_ACTION),
+          ),
+        );
+      })
+      .catch(() => {});
   }
 
   private addDataType(
     dataTypeId: string | undefined,
     taskId: string,
     settings: DataTypeSettings = {},
-  ): void {
-    if (!dataTypeId) return;
-    this.addDataTypeToAppMetadata({
+  ): Promise<unknown> {
+    if (!dataTypeId) return Promise.resolve();
+    return this.addDataTypeToAppMetadata({
       dataTypeId,
       taskId,
       allowedContributors: [AllowedContributor.AppOwned],
       ...settings,
-    });
+    }).catch(() => {});
   }
 
   private policyGrantsSignatureAccess(policy: Policy | undefined, taskId: string): boolean {

@@ -344,6 +344,7 @@ export const queriesMock: ServicesContextProps = {
   deleteAppAttachmentMetadata: vi.fn().mockImplementation(() => Promise.resolve()),
   deleteDataModel: vi.fn().mockImplementation(() => Promise.resolve()),
   deleteDataTypeFromAppMetadata: vi.fn().mockImplementation(() => Promise.resolve()),
+  requireActionOnDataType: vi.fn().mockImplementation(() => Promise.resolve()),
   deleteFormLayout: vi.fn().mockImplementation(() => Promise.resolve()),
   deleteImage: vi.fn().mockImplementation(() => Promise.resolve()),
   deleteLanguageCode: vi.fn().mockImplementation(() => Promise.resolve()),

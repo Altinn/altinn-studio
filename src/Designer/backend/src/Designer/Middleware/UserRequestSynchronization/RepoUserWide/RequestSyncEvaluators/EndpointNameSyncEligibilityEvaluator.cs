@@ -70,6 +70,7 @@ public class EndpointNameSyncEligibilityEvaluator : IRepoUserSyncEligibilityEval
             GenerateFrozenSet(
                 nameof(ProcessModelingController.AddDataTypeToApplicationMetadata),
                 nameof(ProcessModelingController.DeleteDataTypeFromApplicationMetadata),
+                nameof(ProcessModelingController.RequireActionOnDataType),
                 nameof(ProcessModelingController.UpsertProcessDefinitionAndNotify),
                 nameof(ProcessModelingController.ProcessDataTypesChangedNotify)
             )

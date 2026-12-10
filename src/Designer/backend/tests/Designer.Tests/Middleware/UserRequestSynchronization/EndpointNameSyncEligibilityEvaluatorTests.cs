@@ -57,6 +57,18 @@ public class EndpointNameSyncEligibilityEvaluatorTests
     }
 
     [Fact]
+    public void IsEligibleForSynchronization_RequireActionOnDataType_ReturnsTrue()
+    {
+        var evaluator = new EndpointNameSyncEligibilityEvaluator();
+
+        bool isEligible = evaluator.IsEligibleForSynchronization(
+            CreateHttpContext("ProcessModeling", nameof(ProcessModelingController.RequireActionOnDataType))
+        );
+
+        Assert.True(isEligible);
+    }
+
+    [Fact]
     public void IsEligibleForSynchronization_UnsupportedAction_ReturnsFalse()
     {
         var evaluator = new EndpointNameSyncEligibilityEvaluator();
