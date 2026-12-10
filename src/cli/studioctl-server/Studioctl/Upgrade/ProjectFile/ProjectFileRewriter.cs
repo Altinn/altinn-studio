@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
@@ -95,6 +96,25 @@ internal sealed partial class ProjectFileRewriter
             string.Equals(packageId, name, StringComparison.OrdinalIgnoreCase)
             || string.Equals(packageId, name + ExperimentalSuffix, StringComparison.OrdinalIgnoreCase)
         );
+
+    /// <summary>
+    /// The pull request builds that apply under conditions that can hold together with a released reference's, other
+    /// than the same ones. Moved to the released package, each would leave two references to it, which restore refuses.
+    /// </summary>
+    internal IReadOnlyList<string> PullRequestBuildsOverlappingReleasedReferences() =>
+        AppPackageReferences()
+            .Where(package =>
+                package.Attribute("Include")?.Value is { } include
+                && AppPackageName(include) is { } name
+                && !string.Equals(include, name, StringComparison.OrdinalIgnoreCase)
+                && (GetPackageReferenceElement(name) ?? []).Any(released =>
+                    EffectiveCondition(released) != EffectiveCondition(package)
+                    && !Exclusive(EffectiveCondition(released), EffectiveCondition(package))
+                )
+            )
+            .Select(package => package.Attribute("Include")?.Value ?? "")
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     /// <summary>
     /// Upgrades and writes an upgraded version of the project file to disk. Every Altinn.App package moves to the
@@ -420,11 +440,15 @@ internal sealed partial class ProjectFileRewriter
     internal static string? VersionOf(XElement package) =>
         package.Attribute("Version")?.Value ?? package.Element("Version")?.Value;
 
-    /// <summary>Sets the version where the reference names it: the attribute, the element, or both.</summary>
+    /// <summary>
+    /// Sets the version everywhere the reference names it: the attribute and every element, including those under a
+    /// condition of their own.
+    /// </summary>
     private static void SetVersion(XElement package, string version)
     {
         package.Attribute("Version")?.SetValue(version);
-        package.Element("Version")?.SetValue(version);
+        foreach (var element in package.Elements("Version"))
+            element.SetValue(version);
     }
 
     /// <summary>
@@ -450,14 +474,22 @@ internal sealed partial class ProjectFileRewriter
                 continue;
             }
 
+            // Where the moved aliases apply, the other reference had none of its own, so its types were in the global
+            // namespace. They stay there beside the moved aliases.
+            var value = IsAliases(item.Name) && !NamesGlobal(item.Value) ? "global," + item.Value : item.Value;
             if (item.Source is XAttribute attribute)
-                to.SetAttributeValue(attribute.Name, attribute.Value);
+                to.SetAttributeValue(attribute.Name, value);
             else
-                to.Add(new XElement((XElement)item.Source));
+                to.Add(new XElement(((XElement)item.Source).Name, ((XElement)item.Source).Attributes(), value));
         }
 
         return leftOut;
     }
+
+    private static bool IsAliases(string name) => string.Equals(name, "Aliases", StringComparison.OrdinalIgnoreCase);
+
+    private static bool NamesGlobal(string aliases) =>
+        aliases.Split(',').Any(alias => string.Equals(alias.Trim(), "global", StringComparison.Ordinal));
 
     private static List<(string Name, string? Condition, string Value, XObject Source)> MetadataOf(XElement package) =>
         package
@@ -481,7 +513,8 @@ internal sealed partial class ProjectFileRewriter
 
     /// <summary>
     /// Whether the two conditions cannot hold at once: each compares the same property to another literal value. A value
-    /// that names a property, item or metadata can expand to the other one.
+    /// that names a property, item or metadata can expand to the other one, and MSBuild compares two numbers or versions
+    /// by value, so <c>1</c> and <c>01</c> are one value.
     /// </summary>
     private static bool Exclusive(string? first, string? second) =>
         first is not null
@@ -489,7 +522,13 @@ internal sealed partial class ProjectFileRewriter
         && PropertyEquals().Match(first) is { Success: true } a
         && PropertyEquals().Match(second) is { Success: true } b
         && string.Equals(a.Groups["property"].Value, b.Groups["property"].Value, StringComparison.OrdinalIgnoreCase)
-        && !string.Equals(a.Groups["value"].Value, b.Groups["value"].Value, StringComparison.OrdinalIgnoreCase);
+        && !string.Equals(a.Groups["value"].Value, b.Groups["value"].Value, StringComparison.OrdinalIgnoreCase)
+        && !(NumberOrVersion(a.Groups["value"].Value) && NumberOrVersion(b.Groups["value"].Value));
+
+    private static bool NumberOrVersion(string value) =>
+        double.TryParse(value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out _)
+        || value.Trim().StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+        || Version.TryParse(value.Trim(), out _);
 
     /// <summary>The conditions on a reference and the elements around it, which decide when it applies.</summary>
     private static string EffectiveCondition(XElement element) =>

@@ -605,6 +605,17 @@ internal static class V8Tov9Upgrade
             }
             else if (targetVersion is not null)
             {
+                if (rewriter.PullRequestBuildsOverlappingReleasedReferences() is { Count: > 0 } overlapping)
+                {
+                    UpgradeConsole.Todo(
+                        $"{string.Join(", ", overlapping)} can apply together with a reference to the released package. "
+                            + "The upgrade moves a pull request build to the released package, and restore refuses two "
+                            + "references to one package. Remove one of them, or set conditions that cannot hold at once, "
+                            + "and run the upgrade again."
+                    );
+                    return ExitManualActionRequired;
+                }
+
                 var released = await rewriter.Upgrade(preserveNewerPackageVersions: true, options.CancellationToken);
                 var target = NuGetVersion.Parse(targetVersion);
                 foreach (var build in released)

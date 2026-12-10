@@ -19,6 +19,8 @@ internal sealed class ServiceTaskResultApiDetector
     {
         "ServiceTaskErrorHandling",
         "ServiceTaskErrorStrategy",
+        "ServiceTaskSuccessResult",
+        "ServiceTaskFailedResult",
     };
 
     private static readonly IReadOnlySet<string> _removedFactories = new HashSet<string>(StringComparer.Ordinal)
@@ -40,8 +42,9 @@ internal sealed class ServiceTaskResultApiDetector
 
     private const string Summary =
         "The ServiceTaskResult API changed in v9. The ServiceTaskErrorHandling record and "
-        + "ServiceTaskErrorStrategy enum are removed, along with the Failed(...)/FailedAbortProcessNext()/"
-        + "FailedContinueProcessNext(...) factories. Rebuild the result using "
+        + "ServiceTaskErrorStrategy enum are removed, along with the ServiceTaskSuccessResult and "
+        + "ServiceTaskFailedResult types (declare ServiceTaskResult instead) and the Failed(...)/"
+        + "FailedAbortProcessNext()/FailedContinueProcessNext(...) factories. Rebuild the result using "
         + "ServiceTaskResult.FailedRetryable(message) (transient failure the engine should retry), "
         + "FailedPermanent(message) (give up), or EndTask(action) (succeed and advance the process). "
         + "For an external outcome that has not arrived yet, use a stage that returns Defer, or an ExternalStage. "

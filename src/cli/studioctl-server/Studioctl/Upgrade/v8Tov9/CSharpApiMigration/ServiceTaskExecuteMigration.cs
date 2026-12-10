@@ -560,6 +560,25 @@ internal sealed class ServiceTaskExecuteMigration
                 .Select(static type => type.Identifier.ValueText)
                 .ToHashSet(StringComparer.Ordinal);
             DeclaresInterface = declared.Contains(InterfaceName);
+            var types = files
+                .SelectMany(static file => file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                .ToList();
+            var bases = types
+                .GroupBy(static type => type.Identifier.ValueText, StringComparer.Ordinal)
+                .ToDictionary(
+                    static group => group.Key,
+                    static group =>
+                        group
+                            .SelectMany(static type => type.BaseList?.Types ?? [])
+                            .Select(static baseType => SimpleName(baseType.Type))
+                            .OfType<string>()
+                            .ToList(),
+                    StringComparer.Ordinal
+                );
+            NotTasks = bases
+                .Where(type => !type.Value.Any(name => name == InterfaceName || bases.ContainsKey(name)))
+                .Select(static type => type.Key)
+                .ToHashSet(StringComparer.Ordinal);
             DeclaresContext = declared.Contains(ContextName);
             DeclaresResult = declared.Contains(ResultName);
             var aliases = files
@@ -569,21 +588,14 @@ internal sealed class ServiceTaskExecuteMigration
                 .ToHashSet(StringComparer.Ordinal);
             DeclaresBuilder = declared.Contains(PipelineApi.Builder) || aliases.Contains(PipelineApi.Builder);
             DeclaresStageContext = declared.Contains(StageContextName) || aliases.Contains(StageContextName);
+            // A name declared anywhere, as a member, local, parameter, pattern or query range variable, may be what a call
+            // through that name means.
             NamesAResultMember = files
-                .SelectMany(static file => file.Root.DescendantNodes())
-                .Any(static node =>
-                    node switch
-                    {
-                        PropertyDeclarationSyntax property => property.Identifier.ValueText == ResultName,
-                        MethodDeclarationSyntax method => method.Identifier.ValueText == ResultName,
-                        VariableDeclaratorSyntax variable => variable.Identifier.ValueText == ResultName,
-                        ParameterSyntax parameter => parameter.Identifier.ValueText == ResultName,
-                        SingleVariableDesignationSyntax designation => designation.Identifier.ValueText == ResultName,
-                        ForEachStatementSyntax loop => loop.Identifier.ValueText == ResultName,
-                        CatchDeclarationSyntax caught => caught.Identifier.ValueText == ResultName,
-                        LocalFunctionStatementSyntax function => function.Identifier.ValueText == ResultName,
-                        _ => false,
-                    }
+                .SelectMany(static file => file.Root.DescendantTokens())
+                .Any(static token =>
+                    token.IsKind(SyntaxKind.IdentifierToken)
+                    && token.ValueText == ResultName
+                    && token.Parent is not (SimpleNameSyntax or BaseTypeDeclarationSyntax)
                 );
 
             // A partial type lists the interface in one declaration and may hold Execute in another.
@@ -613,6 +625,12 @@ internal sealed class ServiceTaskExecuteMigration
 
         public bool DeclaresInterface { get; }
 
+        /// <summary>
+        /// The app's types that cannot be service tasks: none of their declarations lists <c>IServiceTask</c> or another
+        /// of the app's types as a base.
+        /// </summary>
+        public IReadOnlySet<string> NotTasks { get; }
+
         /// <summary>The <c>global using</c> directives in all the app's files, which apply in every file.</summary>
         public IReadOnlyList<UsingDirectiveSyntax> GlobalUsings { get; }
 
@@ -621,8 +639,8 @@ internal sealed class ServiceTaskExecuteMigration
         public bool DeclaresResult { get; }
 
         /// <summary>
-        /// Whether a member, parameter or variable of the app's is named <c>ServiceTaskResult</c>, which a call through
-        /// that name may mean instead of the v8 type.
+        /// Whether the app declares something other than a type named <c>ServiceTaskResult</c>, such as a member,
+        /// variable or range variable, which a call through that name may mean instead of the v8 type.
         /// </summary>
         public bool NamesAResultMember { get; }
 
@@ -801,6 +819,50 @@ internal sealed class ServiceTaskExecuteMigration
             return base.VisitObjectCreationExpression(node);
         }
 
+        public override SyntaxNode? VisitImplicitObjectCreationExpression(ImplicitObjectCreationExpressionSyntax node)
+        {
+            if (
+                _semanticModel is { } semanticModel
+                    ? IsV8Type(semanticModel.GetTypeInfo(node).Type, ContextName)
+                    : !app.DeclaresContext && SimpleName(TargetType(node)) == ContextName
+            )
+            {
+                V8Uses.Add(Location(file, node));
+            }
+
+            return base.VisitImplicitObjectCreationExpression(node);
+        }
+
+        /// <summary>
+        /// The type a target-typed <c>new()</c> creates, where its declaration or the member it returns from says.
+        /// </summary>
+        private static TypeSyntax? TargetType(ImplicitObjectCreationExpressionSyntax node) =>
+            node.Parent switch
+            {
+                EqualsValueClauseSyntax
+                {
+                    Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax variables }
+                } => variables.Type,
+                EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax property } => property.Type,
+                ReturnStatementSyntax or ArrowExpressionClauseSyntax => node.Ancestors()
+                    .FirstOrDefault(static ancestor =>
+                        ancestor
+                            is AnonymousFunctionExpressionSyntax
+                                or MethodDeclarationSyntax
+                                or LocalFunctionStatementSyntax
+                                or PropertyDeclarationSyntax
+                    ) switch
+                {
+                    MethodDeclarationSyntax method when !method.Modifiers.Any(SyntaxKind.AsyncKeyword) =>
+                        method.ReturnType,
+                    LocalFunctionStatementSyntax function when !function.Modifiers.Any(SyntaxKind.AsyncKeyword) =>
+                        function.ReturnType,
+                    PropertyDeclarationSyntax property => property.Type,
+                    _ => null,
+                },
+                _ => null,
+            };
+
         public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
         {
             if (
@@ -849,11 +911,17 @@ internal sealed class ServiceTaskExecuteMigration
         {
             if (
                 app.DeclaresContext
-                || invocation.Expression is not MemberAccessExpressionSyntax { Name.Identifier.ValueText: ExecuteName }
+                || invocation.Expression
+                    is not MemberAccessExpressionSyntax { Name.Identifier.ValueText: ExecuteName } access
                 || invocation.ArgumentList.Arguments.Count != 1
                 || invocation.ArgumentList.Arguments[0].Expression is not IdentifierNameSyntax argument
                 || invocation.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault() is not { } member
             )
+            {
+                return false;
+            }
+
+            if (ReceiverType(access.Expression, member) is { } receiverType && app.NotTasks.Contains(receiverType))
             {
                 return false;
             }
@@ -871,6 +939,44 @@ internal sealed class ServiceTaskExecuteMigration
                         _ => false,
                     }
                 );
+        }
+
+        /// <summary>
+        /// The short name of the type a receiver is, where the source says: a type name, or a parameter, local, field
+        /// or property declared with a type.
+        /// </summary>
+        private static string? ReceiverType(ExpressionSyntax receiver, MemberDeclarationSyntax member)
+        {
+            if (receiver is not IdentifierNameSyntax { Identifier.ValueText: var name })
+            {
+                return null;
+            }
+
+            var declared = member
+                .DescendantNodes()
+                .Concat(member.Parent?.ChildNodes() ?? [])
+                .Select(node =>
+                    node switch
+                    {
+                        ParameterSyntax parameter when parameter.Identifier.ValueText == name => parameter.Type,
+                        VariableDeclarationSyntax variables
+                            when variables.Variables.Any(v => v.Identifier.ValueText == name) => variables.Type,
+                        FieldDeclarationSyntax field
+                            when field.Declaration.Variables.Any(v => v.Identifier.ValueText == name) => field
+                            .Declaration
+                            .Type,
+                        PropertyDeclarationSyntax property when property.Identifier.ValueText == name => property.Type,
+                        _ => null,
+                    }
+                )
+                .OfType<TypeSyntax>()
+                .ToList();
+            return declared.Count switch
+            {
+                0 => name,
+                1 when !declared[0].IsVar => SimpleName(declared[0]),
+                _ => null,
+            };
         }
 
         private void MarkContextRenamed()
