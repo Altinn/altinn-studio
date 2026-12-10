@@ -84,11 +84,11 @@ jobs:
   # Tags each multi-platform image only once both architectures have built and passed the smoke test.
   publish:
     # The deployer tool (src/tools/deployer) finds the environment from the name.
-    name: Publish (prod)
+    name: Publish (prod_ring2)
     needs: build
     runs-on: ubuntu-latest
     # A person approves each publish, from main only, once both architectures have passed the smoke test.
-    environment: prod
+    environment: runtime_prod_ring2
     timeout-minutes: 15
     permissions:
       contents: read

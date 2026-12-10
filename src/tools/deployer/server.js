@@ -132,6 +132,8 @@ const RUNTIME_SERVICE_DEFS = [
   ['deploy-runtime-apps-config.yaml', RUNTIME_ENVS],
   ['deploy-runtime-platform-proxy.yaml', RUNTIME_ENVS],
   ['deploy-runtime-app-chart.yaml', RUNTIME_ENVS],
+  // Published once for every ring, so a person approves it at the last ring.
+  ['deploy-runtime-app-base-images.yaml', RUNTIME_ENVS.slice(5)],
 ];
 
 const SERVICES = [
@@ -150,8 +152,6 @@ const SERVICES = [
   service('deploy-dis-core-observability.yaml', [['dis-core', DIS_CORE_ENVS]]),
   ...ADMIN_WORKFLOWS.map((workflow) => service(workflow, [['admin', ADMIN_ENVS]])),
   ...STUDIO_PROD_WORKFLOWS.map((workflow) => service(workflow, [['studio', STUDIO_ENVS.slice(2)]])),
-  // Publishes the forms app base images. Its jobs wait on the GitHub environment prod.
-  service('deploy-runtime-app-base-images.yaml', [['studio', STUDIO_ENVS.slice(2)]]),
   service('deploy-studio-syncroot.yaml', [['studio', STUDIO_ENVS]]),
   ...STUDIO_WORKFLOWS.map((workflow) => service(workflow, [['studio', STUDIO_ENVS]])),
 ];
