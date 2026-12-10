@@ -149,6 +149,11 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
             StringComparison.Ordinal
         );
         Assert.Contains("process.currentTask=Task_Wait", todo, StringComparison.Ordinal);
+        Assert.Contains(
+            "To remove it, point the flow that leads to it at the element after it",
+            todo,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]

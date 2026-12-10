@@ -186,7 +186,8 @@ internal sealed class AppUpgradeService : IDisposable
                     StudioRoot: request.StudioRoot,
                     Report: report,
                     Error: error,
-                    CancellationToken: cancellationToken
+                    CancellationToken: cancellationToken,
+                    SkipBuildCheck: request.SkipBuildCheck
                 )
             ),
             _ => throw new InvalidOperationException($"Unsupported upgrade kind: {request.Kind}"),
@@ -213,7 +214,8 @@ internal sealed record AppUpgradeRequest(
     string ProjectFolder,
     string? StudioRoot,
     bool ConvertPackageReferences,
-    bool AllowDirty
+    bool AllowDirty,
+    bool SkipBuildCheck = false
 );
 
 internal sealed record AppUpgradeResult(

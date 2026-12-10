@@ -26,7 +26,8 @@ internal sealed record V8Tov9UpgradeOptions(
     UpgradeReport Report,
     TextWriter Error,
     CancellationToken CancellationToken,
-    bool SkipSemanticAnalysis = false
+    bool SkipSemanticAnalysis = false,
+    bool SkipBuildCheck = false
 );
 
 internal static class V8Tov9Upgrade
@@ -343,6 +344,13 @@ internal static class V8Tov9Upgrade
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateInsertedServiceTaskPolicy(projectFolder));
 
+        // After the PDF and eFormidling migrations, so it can name a gateway after a service task they inserted.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, await RemoveGatewayActionGateways(projectFolder));
+
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, await RemoveFeedbackTasksAfterFiksArkiv(projectFolder));
+
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await WarnFeedbackTasksBehindServiceTasks(projectFolder));
 
@@ -379,7 +387,108 @@ internal static class V8Tov9Upgrade
             options.CancellationToken
         );
 
+        // Last, so it builds what every step left. Skipped when the project file could not be upgraded, as the build
+        // would be of the v8 project; with the semantic analysis, which the tests turn off because their fixtures do
+        // not restore; and in tests whose fixture packages cannot build an app.
+        var buildChecked = projectResult == ExitSuccess && !options.SkipSemanticAnalysis && !options.SkipBuildCheck;
+        if (buildChecked)
+        {
+            options.CancellationToken.ThrowIfCancellationRequested();
+            returnCode = CombineExitCodes(
+                returnCode,
+                await CheckBuild(projectFolder, projectFile, options.CancellationToken)
+            );
+        }
+
+        // After the build, whose restore says which packages the app gets. An upgrade that leaves the project file
+        // alone leaves its packages on v8 on purpose, and one that failed to upgrade it has already said so.
+        if (!options.SkipCsprojUpgrade && projectResult == ExitSuccess)
+        {
+            returnCode = CombineExitCodes(returnCode, CheckV8Packages(projectFile, readRestoreResult: buildChecked));
+        }
+
         return returnCode;
+    }
+
+    /// <summary>
+    /// Lists the packages still built for v8: Altinn.App packages on a v8 version, and packages that depend on one.
+    /// </summary>
+    static int CheckV8Packages(string projectFile, bool readRestoreResult)
+    {
+        UpgradeConsole.BeginStep("Packages built for v8");
+        try
+        {
+            var (result, readRestore) = V8PackageCheck.Check(projectFile, readRestoreResult);
+            return ReportMigrationResult(
+                result,
+                cleanText: readRestore
+                    ? "No package is built for v8"
+                    : $"No Altinn.App package in {Path.GetFileName(projectFile)} is on a v8 version. Run dotnet build "
+                        + "and the upgrade again to check the packages that come in through other packages too."
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error checking for packages built for v8", ex);
+        }
+    }
+
+    /// <summary>
+    /// Builds the upgraded app and lists its build errors as to-dos. An app that does not build is part of the
+    /// manual follow-up: the errors usually come from the to-dos the other steps reported.
+    /// </summary>
+    internal static async Task<int> CheckBuild(
+        string projectFolder,
+        string projectFile,
+        CancellationToken cancellationToken,
+        Func<CancellationToken, Task<(string Output, int ExitCode)>>? build = null
+    )
+    {
+        UpgradeConsole.BeginStep("Build");
+        try
+        {
+            var (output, exitCode) = await (build ?? (token => BuildCheck.RunAsync(projectFolder, projectFile, token)))(
+                cancellationToken
+            );
+            if (exitCode == 0)
+            {
+                UpgradeConsole.Ok("The upgraded app builds");
+                return ExitSuccess;
+            }
+
+            var errors = BuildCheck.FindErrors(output, projectFolder);
+            if (errors.Count == 0)
+            {
+                UpgradeConsole.Todo(
+                    $"The upgraded app does not build yet: dotnet build exited with code {exitCode}. Run dotnet build "
+                        + "to see why."
+                );
+                return ExitManualActionRequired;
+            }
+
+            UpgradeConsole.Todo(
+                $"The upgraded app does not build yet: dotnet build reports {errors.Count} error(s). Fix them, then "
+                    + "run dotnet build again."
+            );
+            foreach (var error in errors.Take(BuildCheck.MaxListedErrors))
+                UpgradeConsole.Todo(error);
+            if (errors.Count > BuildCheck.MaxListedErrors)
+                UpgradeConsole.Todo(
+                    $"... and {errors.Count - BuildCheck.MaxListedErrors} more. Run dotnet build to see them all."
+                );
+            return ExitManualActionRequired;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            UpgradeConsole.Todo(
+                $"Could not build the upgraded app ({FileAccessDiagnostics.Describe(ex)}). Run dotnet build to check it."
+            );
+            return ExitManualActionRequired;
+        }
     }
 
     /// <summary>
@@ -2370,6 +2479,49 @@ internal static class V8Tov9Upgrade
         catch (Exception ex)
         {
             return Fail("Error extending user rules to the inserted service tasks", ex);
+        }
+    }
+
+    /// <summary>
+    /// Removes a gateway that routes on gatewayAction right after a pdf, subformPdf or eFormidling task, where the
+    /// action is always null in v9, when it only has a reject branch and one other.
+    /// </summary>
+    static async Task<int> RemoveGatewayActionGateways(string projectFolder)
+    {
+        UpgradeConsole.BeginStep("Gateways after service tasks");
+        try
+        {
+            var result = await ProcessRewiring.GatewayActionGatewayMigration.Migrate(projectFolder);
+            return ReportMigrationResult(
+                result,
+                cleanText: "No gateway routes on gatewayAction after a pdf, subformPdf or eFormidling task"
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error checking the gateways after service tasks", ex);
+        }
+    }
+
+    /// <summary>
+    /// Removes the feedback task after a Fiks Arkiv task, in the shape Altinn Studio's template made, where v9 would
+    /// hold instances for good. The feedback task step reports the ones left.
+    /// </summary>
+    static async Task<int> RemoveFeedbackTasksAfterFiksArkiv(string projectFolder)
+    {
+        UpgradeConsole.BeginStep("Feedback tasks after Fiks Arkiv");
+        try
+        {
+            var result = await ProcessRewiring.FiksArkivFeedbackTaskMigration.Migrate(projectFolder);
+            return ReportMigrationResult(
+                result,
+                cleanText: "No feedback task to remove after a Fiks Arkiv task",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error removing feedback tasks after Fiks Arkiv tasks", ex);
         }
     }
 
