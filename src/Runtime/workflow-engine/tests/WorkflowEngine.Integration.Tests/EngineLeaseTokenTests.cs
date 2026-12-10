@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Testcontainers.PostgreSql;
@@ -182,20 +181,10 @@ public sealed class EngineLeaseTokenTests : IAsyncLifetime
             {
                 // Development terminates every database connection at startup, the stalled host's load among them.
                 builder.UseEnvironment("Docker");
-                // A layer after the factory's, which sets MaxWorkers and outranks UseSetting. One worker means a stalled
-                // host fetches again only if it dropped the workflow.
-                builder.ConfigureAppConfiguration(
-                    (_, config) =>
-                        config.AddInMemoryCollection(
-                            new Dictionary<string, string?>
-                            {
-                                ["EngineSettings:Concurrency:MaxWorkers"] = "1",
-                                ["EngineSettings:HeartbeatInterval"] = "00:00:01",
-                                ["EngineSettings:StaleWorkflowThreshold"] = "00:00:02",
-                                ["EngineSettings:MaintenanceInterval"] = "00:00:00.2500000",
-                            }
-                        )
-                );
+                builder.UseSetting("EngineSettings:Concurrency:MaxWorkers", "1");
+                builder.UseSetting("EngineSettings:HeartbeatInterval", "00:00:01");
+                builder.UseSetting("EngineSettings:StaleWorkflowThreshold", "00:00:02");
+                builder.UseSetting("EngineSettings:MaintenanceInterval", "00:00:00.2500000");
                 if (gate is not null)
                     builder.ConfigureTestServices(services =>
                         services.ConfigureDbContext<EngineDbContext>(options => options.AddInterceptors(gate))
