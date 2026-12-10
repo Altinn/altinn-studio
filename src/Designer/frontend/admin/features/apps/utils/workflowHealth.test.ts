@@ -25,7 +25,39 @@ describe('collectionProblemStates', () => {
     expect(collectionProblemStates(counts)).toEqual([
       { health: WorkflowHealth.Failed, count: 2 },
       { health: WorkflowHealth.AuxiliaryWorkflowFailed, count: 1 },
-      { health: WorkflowHealth.Retrying, count: 3 },
+      { health: WorkflowHealth.Retrying, count: 1 },
+      { health: WorkflowHealth.Active, count: 2 },
+    ]);
+  });
+
+  it('counts the workflows a verdict about work in flight names, and no others', () => {
+    expect(
+      collectionProblemStates(
+        workflowCounts({ primary: { failed: 1, active: 2, waiting: 2 }, auxiliary: { active: 3 } }),
+      ),
+    ).toEqual([
+      { health: WorkflowHealth.Failed, count: 1 },
+      { health: WorkflowHealth.Waiting, count: 2 },
+      { health: WorkflowHealth.Active, count: 3 },
+    ]);
+    expect(
+      collectionProblemStates(
+        workflowCounts({ primary: { active: 1, held: 1 }, auxiliary: { failed: 1 } }),
+      ),
+    ).toEqual([
+      { health: WorkflowHealth.AuxiliaryWorkflowFailed, count: 1 },
+      { health: WorkflowHealth.Held, count: 1 },
+    ]);
+  });
+
+  it('counts all work in flight when none of it has a verdict of its own', () => {
+    expect(
+      collectionProblemStates(
+        workflowCounts({ primary: { failed: 1, active: 1 }, auxiliary: { active: 2 } }),
+      ),
+    ).toEqual([
+      { health: WorkflowHealth.Failed, count: 1 },
+      { health: WorkflowHealth.Active, count: 3 },
     ]);
   });
 
