@@ -12,7 +12,10 @@ import (
 
 const (
 	validContract = `{
-		"imageLabels": {"runtimeVersion": "a", "formsAppLibraryVersion": "b", "appSpec": "c"},
+		"imageLabels": {
+			"runtimeVersion": "a", "formsAppLibraryVersion": "b", "appSpec": "c",
+			"formsAppPackaging": "d", "formsAppBaseImage": "e", "formsAppBaseImageLine": "f", "formsAppBaseImageRevision": "g"
+		},
 		"formsApp": {"runtimeVersions": [{"runtimeVersion": 9, "libraryVersions": {"from": "9.0.0", "before": "10.0.0"}}]}
 	}`
 	validSetup = `{
@@ -113,11 +116,20 @@ func TestParseContractRefusesAFileNotNamedForARuntimeVersion(t *testing.T) {
 // Each case changes the valid contract or the valid setup so that something this model reads is missing or wrong.
 func TestParseContractRefusesWhatItReadsWhenItIsMissingOrNotValid(t *testing.T) {
 	cases := map[string]struct{ contract, setup string }{
-		"an empty contract":        {contract: `{}`},
-		"a label without a name":   {contract: strings.Replace(validContract, `"a"`, `""`, 1)},
-		"two labels with one name": {contract: strings.Replace(validContract, `"b"`, `"a"`, 1)},
+		"an empty contract":                 {contract: `{}`},
+		"a label without a name":            {contract: strings.Replace(validContract, `"a"`, `""`, 1)},
+		"two labels with one name":          {contract: strings.Replace(validContract, `"b"`, `"a"`, 1)},
+		"a base image label without a name": {contract: strings.Replace(validContract, `"g"`, `""`, 1)},
+		"two base image labels with one name": {
+			contract: strings.Replace(validContract, `"g"`, `"f"`, 1),
+		},
 		"no forms app versions": {
-			contract: `{"imageLabels": {"runtimeVersion": "a", "formsAppLibraryVersion": "b", "appSpec": "c"}, "formsApp": {"runtimeVersions": []}}`,
+			contract: strings.Replace(
+				validContract,
+				`[{"runtimeVersion": 9, "libraryVersions": {"from": "9.0.0", "before": "10.0.0"}}]`,
+				`[]`,
+				1,
+			),
 		},
 		"a version without a file": {
 			contract: strings.Replace(validContract, `"runtimeVersion": 9`, `"runtimeVersion": 10`, 1),

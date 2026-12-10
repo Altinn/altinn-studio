@@ -8,7 +8,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// bytes while an archive is extracted or as text in an analyzer. Each analysis of apps is a reader of its own. Apps
 /// are old and varied, so a reader treats malformed content as unknown rather than throwing. It is not thread-safe.
 /// </remarks>
-public interface IAppSourceReader
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+interface IAppSourceReader
 {
     /// <summary>Whether the reader needs the content of a file.</summary>
     bool Needs(AppFilePath path);

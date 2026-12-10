@@ -27,3 +27,8 @@ Each setting on the app's container asks something of the app's image:
 - **The runtime's default seccomp profile:** the app makes no system call the container runtime blocks by default.
 
 The settings are on the container, not the pod, since the pod's would also reach the containers Linkerd injects.
+
+## The stand-in app
+
+[test/dotnet-app](test/dotnet-app) stands in for a v9 app in the e2e tests, and in tt02 as `ttd/kjor-test`. Its page
+at `/{org}/{app}/` shows what the runtime gave it. `make sync-test-app APP=<checkout>` copies it to kjor-test.

@@ -13,7 +13,11 @@ func TestParseContractReadsTheContract(t *testing.T) {
 
 	if contract.ImageLabels.RuntimeVersion != "studio.altinn.app-runtime.version" ||
 		contract.ImageLabels.FormsAppLibraryVersion != "studio.altinn.forms-app.library.version" ||
-		contract.ImageLabels.AppSpec != "studio.altinn.app.spec" {
+		contract.ImageLabels.AppSpec != "studio.altinn.app.spec" ||
+		contract.ImageLabels.FormsAppPackaging != "studio.altinn.forms-app.packaging" ||
+		contract.ImageLabels.FormsAppBaseImage != "studio.altinn.forms-app.base-image" ||
+		contract.ImageLabels.FormsAppBaseImageLine != "studio.altinn.forms-app.base-image.line" ||
+		contract.ImageLabels.FormsAppBaseImageRevision != "studio.altinn.forms-app.base-image.revision" {
 		t.Errorf("the image labels are %+v", contract.ImageLabels)
 	}
 	for _, formsApp := range contract.FormsApp.RuntimeVersions {
