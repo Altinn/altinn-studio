@@ -187,7 +187,14 @@ internal sealed class NotificationService : INotificationService
         NotificationChannel requestedChannel = instantiationNotification.NotificationChannel;
 
         AppResourceId resourceId = AppResourceId.FromAppIdentifier(new(instance.AppId));
-        DateTime requestedSendTimeOrDefault = instantiationNotification.RequestedSendTime ?? DateTime.Now.AddMinutes(5);
+        // A send time without an offset names a UTC instant. Saying so keeps the order and the time the delivery
+        // check waits for the same on a host that is not on UTC.
+        DateTime requestedSendTimeOrDefault = instantiationNotification.RequestedSendTime switch
+        {
+            { Kind: DateTimeKind.Unspecified } unspecified => DateTime.SpecifyKind(unspecified, DateTimeKind.Utc),
+            { } specified => specified,
+            null => DateTime.Now.AddMinutes(5),
+        };
         string sendersReference = "app-" + instance.Id;
         string idempotencyId = instance.Id + "-init";
 

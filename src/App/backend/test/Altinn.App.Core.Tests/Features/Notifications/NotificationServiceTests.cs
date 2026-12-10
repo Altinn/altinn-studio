@@ -338,6 +338,29 @@ public class NotificationServiceTests
     }
 
     [Fact]
+    public void CreateNotificationOrderRequest_SendTimeWithoutOffset_IsTakenAsUtc()
+    {
+        var sendTime = new DateTime(2026, 12, 10, 11, 0, 0, DateTimeKind.Unspecified);
+
+        var result = NotificationService.CreateNotificationOrderRequest(
+            language: LanguageConst.Nb,
+            instance: CreateTestInstance(orgNumber: "123456789"),
+            applicationMetadata: null,
+            instanceOwnerName: "Firma AS",
+            serviceOwnerName: null,
+            instantiationNotification: new InstantiationNotification
+            {
+                NotificationChannel = NotificationChannel.Email,
+                RequestedSendTime = sendTime,
+            },
+            conditionEndpoint: new Uri("https://ttd.apps.tt02.altinn.no/api/v1/notification-webhook-listener/1")
+        );
+
+        Assert.Equal(DateTimeKind.Utc, result.RequestedSendTime.Kind);
+        Assert.Equal(sendTime.Ticks, result.RequestedSendTime.Ticks);
+    }
+
+    [Fact]
     public void CreateNotificationOrderRequest_PersonOwner_SetsResourceId()
     {
         var instance = CreateTestInstance(appId: "ttd/my-app", personNumber: "01010112345");

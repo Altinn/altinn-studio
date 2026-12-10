@@ -361,6 +361,17 @@ public class AwaitNotificationDeliveryTests
     }
 
     [Fact]
+    public async Task Execute_DeliveredAfterTheOtherChannelBounced_SucceedsWithAWarning()
+    {
+        ShipmentIs("Order_Completed", ("Email", "Email_Failed_Bounced"), ("SMS", "SMS_Delivered"));
+
+        var result = await CreateCommand().Execute(CreateContext(_now.AddMinutes(-5)));
+
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        VerifyLogged(LogLevel.Warning, Times.Once());
+    }
+
+    [Fact]
     public async Task Execute_DroppedAfterTheOtherChannelBounced_SucceedsWithAWarning()
     {
         ShipmentIs("Order_Completed", ("Email", "Email_Failed_Bounced"), ("SMS", "SMS_SendConditionNotMet"));

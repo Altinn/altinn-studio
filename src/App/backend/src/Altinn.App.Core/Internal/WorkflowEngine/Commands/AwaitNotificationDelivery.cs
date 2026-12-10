@@ -129,7 +129,8 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
         switch (Assess(status))
         {
             case DeliveryOutcome.Delivered:
-                _logger.LogInformation(
+                _logger.Log(
+                    AnyChannelFailed(status) ? LogLevel.Warning : LogLevel.Information,
                     "Notification for instance {InstanceId} was delivered. {Statuses}. Shipment: {ShipmentId}.",
                     instanceId,
                     statuses,
@@ -138,21 +139,14 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
                 return new SuccessfulWorkflowEngineCommandResult();
 
             case DeliveryOutcome.NotSent:
-            {
-                // A channel that failed before the other was dropped still says something about the recipient's
-                // address, even though the notification was no longer needed.
-                LogLevel level = status.Recipients.Any(r => AssessRecipient(r.Status) is DeliveryOutcome.Failed)
-                    ? LogLevel.Warning
-                    : LogLevel.Information;
                 _logger.Log(
-                    level,
+                    AnyChannelFailed(status) ? LogLevel.Warning : LogLevel.Information,
                     "Notification for instance {InstanceId} was not sent. {Statuses}. Shipment: {ShipmentId}.",
                     instanceId,
                     statuses,
                     shipment.ShipmentId
                 );
                 return new SuccessfulWorkflowEngineCommandResult();
-            }
 
             case DeliveryOutcome.RecipientUnreachable:
                 _logger.LogWarning(
@@ -230,6 +224,13 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
             ? DeliveryOutcome.RecipientUnreachable
             : DeliveryOutcome.Failed;
     }
+
+    /// <summary>
+    /// Whether a channel failed. The notification may still have reached the recipient another way, or not have been
+    /// needed any more, but a failed channel says something about the address it went to.
+    /// </summary>
+    private static bool AnyChannelFailed(NotificationShipmentStatus status) =>
+        status.Recipients.Any(r => AssessRecipient(r.Status) is DeliveryOutcome.Failed);
 
     /// <summary>
     /// What one recipient's status says. The final ones are those the shipment API itself treats as final: delivered,
