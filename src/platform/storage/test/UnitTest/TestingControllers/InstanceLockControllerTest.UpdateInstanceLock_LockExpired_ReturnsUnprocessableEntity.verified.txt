@@ -4,7 +4,7 @@
     Content: {
       Headers: {
         Content-Length: 200,
-        Content-Type: application/json; charset=utf-8
+        Content-Type: application/problem+json; charset=utf-8
       },
       Value: {
         type: https://tools.ietf.org/html/rfc4918#section-11.2,

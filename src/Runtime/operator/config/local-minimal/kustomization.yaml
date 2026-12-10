@@ -16,3 +16,15 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/imagePullPolicy
         value: "Always"
+  # The operator reaches Entra ID and the local service principal's vault at the fakes (fakes.yaml).
+  - target:
+      kind: Deployment
+      name: operator-controller-manager
+    patch: |-
+      - op: add
+        path: /spec/template/spec/hostAliases
+        value:
+          - ip: 10.96.200.53
+            hostnames:
+              - login.microsoftonline.com
+              - ttd.vault.azure.net

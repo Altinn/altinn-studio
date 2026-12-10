@@ -98,6 +98,11 @@ internal static class V8Tov9Upgrade
                 exitCode: ExitUnsupportedVersion
             );
 
+        // The assembly gets its new name before the C# source view below reads the app's files, so that the view, and
+        // every step that writes a file from it, has the renamed code.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        var returnCode = await MigrateAssemblyName(projectFolder, projectFile);
+
         // The C# source view is created — and, unless disabled, compiled — *before* the csproj bump:
         // the symbols the detectors look for are precisely the ones v9 removes, so only the current
         // (v8) dependency graph resolves them. The one scanner is shared by every C# step below;
@@ -111,7 +116,7 @@ internal static class V8Tov9Upgrade
         var projectResult = options.SkipCsprojUpgrade
             ? ExitSuccess
             : await UpgradeProject(options, projectFile, projectChecks);
-        var returnCode = projectResult;
+        returnCode = CombineExitCodes(returnCode, projectResult);
         string? appPackageVersion = null;
 
         // Runs on resumed upgrades too. A companion failure does not suppress package downgrade repair.
@@ -759,6 +764,19 @@ internal static class V8Tov9Upgrade
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Fail("Error upgrading project file", ex);
+        }
+    }
+
+    static async Task<int> MigrateAssemblyName(string projectFolder, string projectFile)
+    {
+        UpgradeConsole.BeginStep("Assembly name");
+        try
+        {
+            return await AssemblyNameMigration.Migrate(projectFolder, projectFile);
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error renaming the assembly", ex);
         }
     }
 

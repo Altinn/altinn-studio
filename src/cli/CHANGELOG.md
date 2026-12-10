@@ -9,6 +9,11 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Added
+
+- Localtest keeps the result a workflow step saves with its changes and returns it when the step repeats its save before the instance changes again, as Altinn Storage does. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
+- `studioctl app upgrade v9` renames an app's assembly from `Altinn.App` to `Altinn.Application`, the name the template has, together with the Dockerfile and VS Code launch configuration that start it, and C# code that loads it by name. Namespaces stay `Altinn.App`. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786))
+
 ### Fixed
 
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
@@ -19,6 +24,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` removes a gateway that routes on `gatewayAction` right after a pdf, subformPdf or eFormidling task the app already had, when it has only a `reject` branch and one other, and names any other such gateway. In v9 those tasks end with no action, and the app did not build with the gateway. ([#22239](https://github.com/Altinn/altinn-studio/pull/22239))
 - `studioctl app upgrade v9` removes the feedback task after a Fiks Arkiv task, and a gateway after it that sends `reject` where the gateway before it does, and connects what came before it to what came after. Where it cannot, the to-do says how to do it. ([#22239](https://github.com/Altinn/altinn-studio/pull/22239))
 - `studioctl app upgrade v9` lists the packages still built for v8 after the upgrade: `Altinn.App` packages on a v8 version, and packages that depend on one. Restore gives those the app's v9 version, but they were compiled against v8 and can fail to build or to run. ([#22239](https://github.com/Altinn/altinn-studio/pull/22239))
+- Localtest no longer half applies a save, or blocks its idempotency key, when the request is aborted during the save. A step that retries its save is no longer applied twice or refused. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
 
 ## [0.1.0-preview.36] - 2026-12-08
 
