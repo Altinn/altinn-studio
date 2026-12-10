@@ -140,7 +140,9 @@ try {
   const log = run(['logs', app], { capture: true });
   if (log.includes('Overriding'))
     throw new Error(`Kestrel warned about the address the template app listens on:\n${log}`);
-  console.log('The template app answers /health on the base images, without a warning from Kestrel.');
+  console.log(
+    'The template app answers /health on the base images, without a warning from Kestrel.',
+  );
 } finally {
   run(['rm', '--force', app], { capture: true, check: false });
   run(['rmi', '--force', check, app], { capture: true, check: false });
