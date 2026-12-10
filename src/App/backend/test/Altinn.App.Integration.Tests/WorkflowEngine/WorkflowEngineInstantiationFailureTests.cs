@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Altinn.App.Api.Models;
+using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -69,5 +70,49 @@ public class WorkflowEngineInstantiationFailureTests(ITestOutputHelper output, A
 
         Assert.Equal(HttpStatusCode.OK, readInstance.Response.StatusCode);
         Assert.True(readInstance.Data.Model!.Status?.IsHardDeleted);
+    }
+
+    [Fact]
+    public async Task PostSimplified_WhenTheCallerMayNotDeleteTheInstance_KeepsItHeldAndPointsToResume()
+    {
+        await using var fixtureScope = await classFixture.Get(
+            output,
+            TestApps.Basic,
+            scenario: "workflow-engine-instantiation-failure"
+        );
+        var fixture = fixtureScope.Fixture;
+
+        // The app's policy lets the service owner create an instance, but not delete one.
+        string token = await fixture.Auth.GetServiceOwnerToken();
+
+        using var instantiationResponse = await fixture.Instances.PostSimplified(
+            token,
+            new InstantiationInstance { InstanceOwner = new InstanceOwner { PartyId = "501337" } }
+        );
+        using var readProblem = await instantiationResponse.Read<ProblemDetails>();
+
+        Assert.Equal(HttpStatusCode.InternalServerError, readProblem.Response.StatusCode);
+
+        using JsonDocument document = JsonDocument.Parse(readProblem.Data.Body!);
+        JsonElement root = document.RootElement;
+
+        Assert.Equal("workflowFailed", root.GetProperty("initializationState").GetString());
+        Assert.False(root.GetProperty("instanceDeleted").GetBoolean());
+        Assert.Equal("resumeCurrentTask", root.GetProperty("recommendedAction").GetString());
+        Assert.True(root.TryGetProperty("resumeEndpoint", out _));
+
+        int instanceOwnerPartyId = root.GetProperty("instanceOwnerPartyId").GetInt32();
+        Guid instanceGuid = root.GetProperty("instanceGuid").GetGuid();
+        using var getRequest = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"/ttd/{fixture.EffectiveApp}/instances/{instanceOwnerPartyId}/{instanceGuid}"
+        );
+        getRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var getResponse = await fixture.GetAppClient().SendAsync(getRequest);
+        using var readInstance = await new AppFixture.ApiResponse(fixture, getResponse).Read<Instance>();
+
+        Assert.Equal(HttpStatusCode.OK, readInstance.Response.StatusCode);
+        Assert.NotEqual(true, readInstance.Data.Model!.Status?.IsHardDeleted);
+        Assert.Equal(ProcessStatus.Processing, readInstance.Data.Model.Process.Status);
     }
 }
