@@ -6,7 +6,9 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Features.Signing.Helpers;
 using Altinn.App.Core.Helpers;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process.Elements;
@@ -46,6 +48,8 @@ internal class ProcessEngine : IProcessEngine
     private readonly WorkflowCallbackStateService _workflowCallbackStateService;
     private readonly IWorkflowEngineService _workflowEngineService;
     private readonly IInstanceClientWithStorageMetadata _instanceClient;
+    private readonly IAppMetadata _appMetadata;
+    private readonly TaskFormDataCleaner _taskFormDataCleaner;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProcessEngine"/> class.
@@ -76,6 +80,8 @@ internal class ProcessEngine : IProcessEngine
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
         _instanceDataUnitOfWorkInitializer = serviceProvider.GetRequiredService<InstanceDataUnitOfWorkInitializer>();
         _instanceClient = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
+        _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
+        _taskFormDataCleaner = serviceProvider.GetRequiredService<TaskFormDataCleaner>();
     }
 
     /// <inheritdoc/>
@@ -446,7 +452,7 @@ internal class ProcessEngine : IProcessEngine
             if (request.Action is not null)
             {
                 (UserActionResult userActionResult, InstanceWithStorageMetadata? refreshedInstance) =
-                    await HandleUserAction(instance, request, versions, cancellationToken);
+                    await HandleUserAction(instance, currentTaskId, request, versions, cancellationToken);
 
                 if (userActionResult.ResultType is ResultType.Failure)
                 {
@@ -738,6 +744,7 @@ internal class ProcessEngine : IProcessEngine
 
     private async Task<(UserActionResult Result, InstanceWithStorageMetadata? RefreshedInstance)> HandleUserAction(
         Instance instance,
+        string currentTaskId,
         ProcessNextRequest request,
         StorageVersionMetadata versions,
         CancellationToken cancellationToken
@@ -757,6 +764,18 @@ internal class ProcessEngine : IProcessEngine
             taskId: null,
             request.Language
         );
+
+        if (
+            actionHandler is SigningUserAction
+            && SignatureConfigurationHelper.SignsOwnFormData(
+                _processReader.GetAltinnTaskExtension(currentTaskId)?.SignatureConfiguration,
+                _appMetadata.ApplicationMetadata,
+                currentTaskId
+            )
+        )
+        {
+            cachedDataMutator = await CleanFormDataBeforeSign(cachedDataMutator, currentTaskId, request.Language);
+        }
 
         int? userId = currentAuth switch
         {
@@ -796,6 +815,27 @@ internal class ProcessEngine : IProcessEngine
         );
 
         return (actionResult, refreshedInstance);
+    }
+
+    /// <summary>
+    /// Storage hashes form data as it holds it when the user signs, and the end of the task leaves signed data alone.
+    /// So this cleans the task's own form data as the end of the task would, and saves it, before the sign. It returns a
+    /// new unit of work for the sign, so the action's save does not write the cleanup again.
+    /// </summary>
+    private async Task<InstanceDataUnitOfWork> CleanFormDataBeforeSign(
+        InstanceDataUnitOfWork dataMutator,
+        string taskId,
+        string? language
+    )
+    {
+        await _taskFormDataCleaner.Clean(dataMutator, taskId, language: language);
+        await dataMutator.SaveChanges(dataMutator.GetDataElementChanges(initializeAltinnRowId: false));
+        return await _instanceDataUnitOfWorkInitializer.Init(
+            dataMutator.Instance,
+            dataMutator.StorageVersions,
+            taskId: null,
+            language
+        );
     }
 
     /// <summary>
