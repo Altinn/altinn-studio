@@ -21,8 +21,8 @@ It runs with the agent's permissions and network access, so use a dedicated agen
 a binary for the agent's architecture. The renderer publishing workflow currently builds linux/amd64, so use amd64
 agents for these releases.
 
-Syncroot-only deployments skip the registry client and renderer steps. The Azure DevOps pipeline configuration selects
-the agent pool. Before either artifact push, the job downloads the pinned Flux CLI release directly and verifies
+Syncroot-only deployments skip the registry client and renderer steps. All deploy jobs run on the
+`altinn-app-deploy-agents` pool. Before either artifact push, the job downloads the pinned Flux CLI release directly and verifies
 its checksum. This avoids GitHub release metadata lookups from agents sharing an outbound IP.
 
 ## Tests

@@ -49,6 +49,9 @@ variables:
 trigger: none
 pr: none
 
+pool:
+  name: altinn-app-deploy-agents
+
 steps:
   - checkout: none
 
