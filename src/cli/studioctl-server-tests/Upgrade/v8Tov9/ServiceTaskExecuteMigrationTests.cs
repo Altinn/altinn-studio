@@ -1477,4 +1477,119 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         );
         Assert.DoesNotContain(warnings, text => text.Contains("FailedAbortProcessNext", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void LeavesAnExecuteCallWithAContextOnTheAppsOwnTypeWithoutACompilation()
+    {
+        Write(
+            "App/Code/Runner.cs",
+            $$"""
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class Job
+            {
+                public void Execute(ServiceTaskContext input) { }
+            }
+
+            public class Runner
+            {
+                public void Run(Job task, ServiceTaskContext context) => task.Execute(context);
+            }
+            """
+        );
+
+        var result = Migrate(Scanner(semantic: false));
+
+        Assert.Empty(Texts(result, UpgradeMessageStatus.Todo));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReportsATaskThatCreatesAContextWithATargetTypedNew(bool semantic)
+    {
+        Write(
+            "App/Code/Starter.cs",
+            $$"""
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public static class Starter
+            {
+                public static ServiceTaskContext Copy(ServiceTaskContext from) =>
+                    new() { InstanceDataMutator = from.InstanceDataMutator };
+            }
+            """
+        );
+
+        var result = Migrate(Scanner(semantic));
+
+        var todo = Assert.Single(Texts(result, UpgradeMessageStatus.Todo));
+        Assert.StartsWith("App/Code/Starter.cs:8: creates a ServiceTaskContext", todo, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LeavesAFactoryCallThroughARangeVariableNamedLikeTheResultWithoutACompilation()
+    {
+        var path = Write(
+            "App/Code/Query.cs",
+            """
+            using System.Linq;
+
+            namespace Altinn.App.Code;
+
+            public record Entry
+            {
+                public int FailedAbortProcessNext() => 1;
+
+                public int FailedPermanent(string reason) => 2;
+
+                public static int Run(Entry[] entries) =>
+                    (from ServiceTaskResult in entries select ServiceTaskResult.FailedAbortProcessNext()).First();
+            }
+            """
+        );
+
+        Migrate(Scanner(semantic: false));
+
+        Assert.Contains(
+            "select ServiceTaskResult.FailedAbortProcessNext()",
+            File.ReadAllText(path),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheResultDetectorReportsAHelperThatDeclaresAResultTypeV9DoesNotHave(bool semantic)
+    {
+        Write(
+            "App/Code/Helper.cs",
+            $$"""
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public static class Helper
+            {
+                public static ServiceTaskFailedResult Abort() => ServiceTaskResult.FailedAbortProcessNext();
+            }
+            """
+        );
+        var scanner = Scanner(semantic);
+
+        Migrate(scanner);
+        var result = new ServiceTaskResultApiDetector(scanner.PristineView, liveView: scanner).Detect();
+
+        Assert.Contains(
+            Texts(result, UpgradeMessageStatus.Warning),
+            text =>
+                text.Contains("App/Code/Helper.cs:7: ", StringComparison.Ordinal)
+                && text.Contains("ServiceTaskFailedResult", StringComparison.Ordinal)
+        );
+    }
 }
