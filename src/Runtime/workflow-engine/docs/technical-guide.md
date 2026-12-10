@@ -1105,7 +1105,8 @@ Some settings constrain each other:
   own limit. Keep `CollectionEvents.SweepInterval` well below that limit, so that it leaves room for missed sweeps.
   Raising the interval towards the limit makes quiet streams reconnect for nothing.
 - **Retention.** `Retention.CompletedStateRetentionPeriod` only shortens how long a completed workflow keeps its
-  state. At or above `Retention.RetentionPeriod`, the sweep deletes the workflow before its state is due.
+  state. At or above `Retention.RetentionPeriod`, the sweep never clears state, so a workflow keeps it until it is
+  deleted, also when a dependent keeps the workflow past the period.
 - **Throttling** ships off. The App host turns it on (see
   [its README](../../workflow-engine-app/README.md#namespace-circuit-breaker)).
 

@@ -346,6 +346,12 @@ internal sealed class DbMaintenanceService(
     /// </remarks>
     internal async Task ClearExpiredCompletedState(DateTimeOffset now, RetentionSettings settings, CancellationToken ct)
     {
+        // A period at or above RetentionPeriod promises the state until the workflow is deleted. The purge
+        // keeps a workflow past RetentionPeriod while an unfinished or recent workflow depends on it or links
+        // to it, so the age cutoff alone would clear the state of a workflow that is still there.
+        if (settings.CompletedStateRetentionPeriod >= settings.RetentionPeriod)
+            return;
+
         using var activity = Metrics.Source.StartActivity("DbMaintenanceService.ClearExpiredCompletedState");
 
         var cutoff = now - settings.CompletedStateRetentionPeriod;
@@ -675,8 +681,10 @@ internal sealed class DbMaintenanceService(
         // One statement, so a workflow's steps and its own row are cleared together or not at all. The
         // candidate filter repeats the partial index's predicate (ix_workflows_updated_at_completed_state)
         // so the planner can use it; stamping state_cleared_at takes the row out of that index. SKIP LOCKED
-        // passes over a row that another pod's workflow purge holds. The row count is the top-level UPDATE's,
-        // one per workflow; the steps CTE runs once whether or not the outer query reads it.
+        // passes over a row that another pod's workflow purge holds. NO KEY UPDATE is the lock the UPDATE
+        // takes anyway, since it changes no key: an enqueue that adds a dependency on the workflow takes
+        // KEY SHARE on it, which FOR UPDATE would make wait for the batch. The row count is the top-level
+        // UPDATE's, one per workflow; the steps CTE runs once whether or not the outer query reads it.
         internal const string ClearExpiredCompletedStateCommand = $"""
             WITH candidates AS (
                 SELECT w.id
@@ -686,7 +694,7 @@ internal sealed class DbMaintenanceService(
                   AND w.updated_at < @cutoff
                 ORDER BY w.updated_at
                 LIMIT @batchSize
-                FOR UPDATE SKIP LOCKED
+                FOR NO KEY UPDATE SKIP LOCKED
             ),
             cleared_steps AS (
                 UPDATE engine.steps s

@@ -205,6 +205,89 @@ public sealed class CompletedStateRetentionTests(PostgresFixture fixture) : IAsy
         Assert.Equal(_now, workflow.StateClearedAt);
     }
 
+    [Theory]
+    [InlineData(90)]
+    [InlineData(120)]
+    public async Task ClearExpiredCompletedState_AtOrAboveTheRetentionPeriod_KeepsTheStateOfAWorkflowThePurgeKeeps(
+        int statePeriodDays
+    )
+    {
+        // An unfinished dependent keeps its predecessor past the retention period, so the predecessor is still
+        // there when its state would be due by age alone.
+
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var dataSource = NpgsqlDataSource.Create(fixture.ConnectionString);
+
+        var predecessorId = Guid.NewGuid();
+        await InsertWorkflow(dataSource, predecessorId, PersistentItemStatus.Completed, _now.AddDays(-150), ct);
+        await InsertStep(dataSource, predecessorId, processingOrder: 0, ct);
+
+        var dependentId = Guid.NewGuid();
+        await InsertWorkflow(dataSource, dependentId, PersistentItemStatus.Enqueued, _now, ct);
+        await InsertDependency(dataSource, workflowId: dependentId, dependsOnId: predecessorId, ct);
+
+        // Act
+        await RunStateRetention(dataSource, statePeriod: TimeSpan.FromDays(statePeriodDays), ct: ct);
+
+        // Assert
+        await AssertStateKept(predecessorId, ct);
+    }
+
+    [Fact]
+    public async Task ClearExpiredCompletedState_WorkflowAnotherTransactionLocks_IsSkippedAndClearedOnTheNextSweep()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var dataSource = NpgsqlDataSource.Create(fixture.ConnectionString);
+
+        var workflowId = Guid.NewGuid();
+        await InsertWorkflow(dataSource, workflowId, PersistentItemStatus.Completed, _now.AddDays(-8), ct);
+        await InsertStep(dataSource, workflowId, processingOrder: 0, ct);
+
+        // Act
+        await using (await LockWorkflow(dataSource, workflowId, keyShareOnly: false, ct))
+        {
+            await RunStateRetention(dataSource, ct: ct);
+            await AssertStateKept(workflowId, ct);
+        }
+
+        await RunStateRetention(dataSource, ct: ct);
+
+        // Assert
+        await using var ctx = fixture.CreateDbContext();
+        var workflow = await ctx.Workflows.SingleAsync(w => w.Id == workflowId, ct);
+        Assert.Null(workflow.InitialState);
+        Assert.Equal(_now, workflow.StateClearedAt);
+    }
+
+    [Fact]
+    public async Task ClearExpiredCompletedState_WorkflowAnEnqueueReferences_IsClearedAlongsideTheEnqueue()
+    {
+        // Inserting a dependency on a workflow takes KEY SHARE on it. The sweep's lock must not conflict with
+        // that, or an enqueue that continues a collection would wait for a sweep batch.
+
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var dataSource = NpgsqlDataSource.Create(fixture.ConnectionString);
+
+        var workflowId = Guid.NewGuid();
+        await InsertWorkflow(dataSource, workflowId, PersistentItemStatus.Completed, _now.AddDays(-8), ct);
+        await InsertStep(dataSource, workflowId, processingOrder: 0, ct);
+
+        // Act
+        await using (await LockWorkflow(dataSource, workflowId, keyShareOnly: true, ct))
+        {
+            await RunStateRetention(dataSource, ct: ct);
+        }
+
+        // Assert
+        await using var ctx = fixture.CreateDbContext();
+        var workflow = await ctx.Workflows.SingleAsync(w => w.Id == workflowId, ct);
+        Assert.Null(workflow.InitialState);
+        Assert.Null((await ctx.Steps.SingleAsync(s => s.JobId == workflowId, ct)).StateOut);
+    }
+
     private async Task AssertStateKept(Guid workflowId, CancellationToken ct, bool hasSteps = true)
     {
         await using var ctx = fixture.CreateDbContext();
@@ -223,13 +306,14 @@ public sealed class CompletedStateRetentionTests(PostgresFixture fixture) : IAsy
         NpgsqlDataSource dataSource,
         int batchSize = 1000,
         DateTimeOffset? now = null,
+        TimeSpan? statePeriod = null,
         CancellationToken ct = default
     )
     {
         var settings = new RetentionSettings
         {
             RetentionPeriod = TimeSpan.FromDays(90),
-            CompletedStateRetentionPeriod = _statePeriod,
+            CompletedStateRetentionPeriod = statePeriod ?? _statePeriod,
             BatchSize = batchSize,
             Interval = TimeSpan.FromSeconds(1),
         };
@@ -263,6 +347,36 @@ public sealed class CompletedStateRetentionTests(PostgresFixture fixture) : IAsy
         );
 
         await service.ClearExpiredCompletedState(now ?? _now, settings, ct);
+    }
+
+    /// <summary>
+    /// Holds a row lock on the workflow in an open transaction, as another pod or an enqueue would, until the
+    /// result is disposed.
+    /// </summary>
+    private static async Task<RowLock> LockWorkflow(
+        NpgsqlDataSource dataSource,
+        Guid workflowId,
+        bool keyShareOnly,
+        CancellationToken ct
+    )
+    {
+        var connection = await dataSource.OpenConnectionAsync(ct);
+        var transaction = await connection.BeginTransactionAsync(ct);
+        await using var cmd = keyShareOnly
+            ? new NpgsqlCommand("SELECT 1 FROM engine.workflows WHERE id = @id FOR KEY SHARE", connection, transaction)
+            : new NpgsqlCommand("SELECT 1 FROM engine.workflows WHERE id = @id FOR UPDATE", connection, transaction);
+        cmd.Parameters.AddWithValue("id", workflowId);
+        await cmd.ExecuteNonQueryAsync(ct);
+        return new RowLock(connection, transaction);
+    }
+
+    private sealed record RowLock(NpgsqlConnection Connection, NpgsqlTransaction Transaction) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await Transaction.DisposeAsync();
+            await Connection.DisposeAsync();
+        }
     }
 
     private static async Task InsertWorkflow(
