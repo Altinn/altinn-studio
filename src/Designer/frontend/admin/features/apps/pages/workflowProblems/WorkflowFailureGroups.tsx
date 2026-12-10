@@ -28,6 +28,7 @@ import {
   failureGroupMessageText,
   failureGroupStepName,
   failureGroupTask,
+  fitsReleaseWindow,
   hasSeveralMessages,
   resumeTargetCount,
   variantMessageLead,
@@ -81,18 +82,18 @@ export const WorkflowFailureGroups = ({
   const { t } = useTranslation();
   const [watchUntil, setWatchUntil] = useState<number>();
   const [lastRun, setLastRun] = useState<ResumeRun>();
+  const runCount = useRef(0);
   const [fullyListedGroups, setFullyListedGroups] = useState<string[]>([]);
   const { data } = useWorkflowFailureGroupsQuery(org, environment, app, watchUntil);
   const taskNameOf = useTaskNames(org, environment, app);
   const {
     mutate: resume,
     isPending,
-    isError,
     variables,
   } = useResumeFailedWorkflowsMutation(org, environment, app);
 
   const groups = data?.groups ?? [];
-  if (!groups.length && !lastRun && !isError) {
+  if (!groups.length && !lastRun) {
     return null;
   }
 
@@ -107,7 +108,9 @@ export const WorkflowFailureGroups = ({
         onSuccess: (result) => {
           const now = Date.now();
           const lastRelease = result.lastReleaseAt ? new Date(result.lastReleaseAt).getTime() : 0;
+          runCount.current += 1;
           setLastRun({
+            id: runCount.current,
             stepName,
             partial: limit !== undefined,
             result,
@@ -152,11 +155,6 @@ export const WorkflowFailureGroups = ({
       <StudioParagraph data-size='sm'>
         {t('admin.workflows.failure_groups.description')}
       </StudioParagraph>
-      {isError && (
-        <StudioAlert data-color='danger' data-size='sm'>
-          {t('admin.workflows.failure_groups.resume.error')}
-        </StudioAlert>
-      )}
       {lastRun && <ResumeRunResult org={org} environment={environment} app={app} run={lastRun} />}
       {groups.length > 0 && (
         <StudioTable>
@@ -387,6 +385,9 @@ const ResumeGroupDialog = ({
   const amount = /^\d+$/.test(amountText) ? Number(amountText) : undefined;
   const isValidAmount = amount !== undefined && amount >= 1 && amount <= count;
   const isPaced = isValidAmount && amount > TEST_BATCH_SIZE;
+  const perMinute = isPaced && pace !== UNLIMITED_PACE ? Number(pace) : undefined;
+  const takesTooLong = perMinute !== undefined && !fitsReleaseWindow(amount ?? 0, perMinute);
+  const canConfirm = isValidAmount && !takesTooLong;
 
   // Cancel takes the focus, as in ConfirmActionDialog: confirming has to be a deliberate move.
   const handleOpen = () => {
@@ -396,14 +397,11 @@ const ResumeGroupDialog = ({
   };
 
   const handleConfirm = () => {
-    if (!isValidAmount) {
+    if (!canConfirm) {
       return;
     }
     dialogRef.current?.close();
-    onConfirm(
-      amount < count ? amount : undefined,
-      isPaced && pace !== UNLIMITED_PACE ? Number(pace) : undefined,
-    );
+    onConfirm(amount < count ? amount : undefined, perMinute);
   };
 
   return (
@@ -429,6 +427,9 @@ const ResumeGroupDialog = ({
               step: stepName,
               time: formatDateAndTime(evaluatedAt),
             })}
+          </StudioParagraph>
+          <StudioParagraph data-size='sm'>
+            {t('admin.workflows.failure_groups.resume.dependents')}
           </StudioParagraph>
           {variant && (
             <>
@@ -485,10 +486,11 @@ const ResumeGroupDialog = ({
               label={t('admin.workflows.failure_groups.resume.pace')}
               value={pace}
               onChange={(event: ChangeEvent<HTMLSelectElement>) => setPace(event.target.value)}
+              error={takesTooLong && t('admin.workflows.failure_groups.resume.pace.too_slow')}
             >
-              {PER_MINUTE_OPTIONS.map((perMinute) => (
-                <StudioSelect.Option key={perMinute} value={String(perMinute)}>
-                  {t('admin.workflows.failure_groups.resume.pace.per_minute', { count: perMinute })}
+              {PER_MINUTE_OPTIONS.map((option) => (
+                <StudioSelect.Option key={option} value={String(option)}>
+                  {t('admin.workflows.failure_groups.resume.pace.per_minute', { count: option })}
                 </StudioSelect.Option>
               ))}
               <StudioSelect.Option value={UNLIMITED_PACE}>
@@ -498,7 +500,7 @@ const ResumeGroupDialog = ({
           )}
         </StudioDialog.Block>
         <StudioDialog.Block className={classes.dialogActions}>
-          <StudioButton data-size='sm' disabled={!isValidAmount} onClick={handleConfirm}>
+          <StudioButton data-size='sm' disabled={!canConfirm} onClick={handleConfirm}>
             {t('admin.workflows.failure_groups.resume.confirm')}
           </StudioButton>
           <StudioButton

@@ -529,7 +529,7 @@ describe('WorkflowFailureGroups', () => {
     expect(request).not.toHaveProperty('perMinute');
   });
 
-  it('says so when the resume fails, and keeps the groups', async () => {
+  it('says it does not know whether anything was resumed when the answer never arrived, and keeps the groups', async () => {
     const user = userEvent.setup();
     respondWithGroups([archiveGroup]);
     vi.mocked(post).mockRejectedValue(createHttpErrorMock(502));
@@ -540,9 +540,246 @@ describe('WorkflowFailureGroups', () => {
     await user.click(confirmButton());
 
     expect(
-      await screen.findByText(textMock('admin.workflows.failure_groups.resume.error')),
+      await screen.findByText(
+        textMock('admin.workflows.failure_groups.result.stopped.unknown', { count: 5 }),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(textMock('admin.workflows.failure_groups.result.stopped.advice'), {
+        exact: false,
+      }),
     ).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'SendToArchive' })).toBeInTheDocument();
+  });
+
+  it('says nothing was resumed when the engine refused the request', async () => {
+    const user = userEvent.setup();
+    respondWithGroups([archiveGroup]);
+    vi.mocked(post).mockRejectedValue(createHttpErrorMock(400));
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'SendToArchive' });
+
+    await openResumeDialog(user);
+    await user.click(confirmButton());
+
+    expect(
+      await screen.findByText(
+        textMock('admin.workflows.failure_groups.result.stopped.refused', { count: 5 }),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says how many were resumed before a later request of the run failed', async () => {
+    const user = userEvent.setup();
+    respondWithGroups([{ ...archiveGroup, count: 2100 }]);
+    vi.mocked(post)
+      .mockResolvedValueOnce({
+        resumedAt: '2026-11-30T10:00:05Z',
+        resumed: Array.from({ length: 1000 }, (_, index) => `w${index}`),
+        cascadeResumed: [],
+        remaining: 1100,
+      })
+      .mockRejectedValueOnce(createHttpErrorMock(502));
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'SendToArchive' });
+
+    await openResumeDialog(user);
+    await user.click(allButton(2100));
+    await user.click(confirmButton());
+
+    expect(
+      await screen.findByText(
+        textMock('admin.workflows.failure_groups.result.queued', {
+          count: 1000,
+          step: 'SendToArchive',
+        }),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(
+      screen.getByText(
+        textMock('admin.workflows.failure_groups.result.stopped.unknown', { count: 1000 }),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(textMock('admin.workflows.failure_groups.result.remaining'), {
+        exact: false,
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('follows the workflows the engine resumed because they depend on a resumed one', async () => {
+    const user = userEvent.setup();
+    respondWithGroups([archiveGroup], (workflowId) =>
+      workflowId === 'dependent' ? 'Failed' : 'Completed',
+    );
+    vi.mocked(post).mockResolvedValue({
+      resumedAt: '2026-11-30T10:00:05Z',
+      resumed: ['parent'],
+      cascadeResumed: ['dependent'],
+      remaining: 40,
+    });
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'SendToArchive' });
+
+    await openResumeDialog(user);
+    expect(
+      screen.getByText(textMock('admin.workflows.failure_groups.resume.dependents')),
+    ).toBeInTheDocument();
+    await user.clear(amountField());
+    await user.type(amountField(), '1');
+    await user.click(confirmButton());
+
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post).toHaveBeenCalledWith(`${basePath}/resume`, expect.objectContaining({ limit: 1 }));
+    expect(
+      await screen.findByText(
+        textMock('admin.workflows.failure_groups.result.outcome', {
+          completed: 1,
+          failed: 1,
+          active: 0,
+        }),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(textMock('admin.workflows.failure_groups.result.dependents', { count: 1 }), {
+        exact: false,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(textMock('admin.workflows.failure_groups.result.rest.failed'), {
+        exact: false,
+      }),
+    ).toBeInTheDocument();
+
+    const list = within(
+      screen.getByRole('region', {
+        name: textMock('admin.workflows.failure_groups.result.list.label'),
+      }),
+    );
+    const failedAgain = within(list.getAllByRole('row')[1]);
+    expect(failedAgain.getByText('dependent')).toBeInTheDocument();
+    expect(
+      failedAgain.getByText(textMock('admin.workflows.failure_groups.result.list.dependent')),
+    ).toBeInTheDocument();
+  });
+
+  it('does not follow each workflow when the dependents take the resume past what the panel reads', async () => {
+    const user = userEvent.setup();
+    respondWithGroups([archiveGroup]);
+    vi.mocked(post).mockResolvedValue({
+      resumedAt: '2026-11-30T10:00:05Z',
+      resumed: Array.from({ length: 41 }, (_, index) => `w${index}`),
+      cascadeResumed: Array.from({ length: 60 }, (_, index) => `d${index}`),
+      remaining: 0,
+    });
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'SendToArchive' });
+
+    await openResumeDialog(user);
+    await user.click(allButton(41));
+    await user.click(confirmButton());
+
+    expect(
+      await screen.findByText(
+        textMock('admin.workflows.failure_groups.result.dependents', { count: 60 }),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+  });
+
+  it('reads a workflow anew when the next run resumes it again', async () => {
+    const user = userEvent.setup();
+    let status: PersistentItemStatus = 'Failed';
+    respondWithGroups([{ ...smallGroup, count: 1 }], () => status);
+    const answer = { resumed: ['w1'], cascadeResumed: [], remaining: 0 };
+    vi.mocked(post)
+      .mockResolvedValueOnce({ ...answer, resumedAt: '2026-11-30T10:00:05Z' })
+      .mockImplementationOnce(async () => {
+        status = 'Completed';
+        return { ...answer, resumedAt: '2026-11-30T10:00:25Z' };
+      });
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'EndTask: 0' });
+    const outcome = (completed: number, failed: number) =>
+      textMock('admin.workflows.failure_groups.result.outcome', { completed, failed, active: 0 });
+
+    await openResumeDialog(user);
+    await user.click(confirmButton());
+    await screen.findByText(outcome(0, 1), { exact: false });
+
+    await openResumeDialog(user);
+    await user.click(confirmButton());
+
+    expect(await screen.findByText(outcome(1, 0), { exact: false })).toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it('says the status is unknown, and not that the workflow is underway, when it cannot be read', async () => {
+    const user = userEvent.setup();
+    respondWithGroups([{ ...smallGroup, count: 1 }]);
+    const read = vi.mocked(get).getMockImplementation()!;
+    vi.mocked(get).mockImplementation((url, options) =>
+      url.endsWith('/w1') ? Promise.reject(createHttpErrorMock(502)) : read(url, options),
+    );
+    vi.mocked(post).mockResolvedValue({
+      resumedAt: '2026-11-30T10:00:05Z',
+      resumed: ['w1'],
+      cascadeResumed: [],
+      remaining: 0,
+    });
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'EndTask: 0' });
+
+    await openResumeDialog(user);
+    await user.click(confirmButton());
+
+    expect(
+      await screen.findByText(
+        textMock('admin.workflows.failure_groups.result.unknown', { count: 1 }),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        textMock('admin.workflows.failure_groups.result.outcome', {
+          completed: 0,
+          failed: 0,
+          active: 0,
+        }),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(textMock('admin.workflows.failure_groups.result.list.unknown')),
+    ).toBeInTheDocument();
+  });
+
+  it('does not let the operator start a paced run the engine would refuse partway', async () => {
+    const user = userEvent.setup();
+    respondWithGroups([{ ...archiveGroup, count: 44001 }]);
+    renderFailureGroups();
+    await screen.findByRole('cell', { name: 'SendToArchive' });
+
+    await openResumeDialog(user);
+    await user.click(allButton(44001));
+    expect(confirmButton()).toBeEnabled();
+
+    await user.selectOptions(select('admin.workflows.failure_groups.resume.pace'), '30');
+    expect(
+      screen.getByText(textMock('admin.workflows.failure_groups.resume.pace.too_slow')),
+    ).toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
+
+    await user.selectOptions(select('admin.workflows.failure_groups.resume.pace'), 'unlimited');
+    expect(confirmButton()).toBeEnabled();
+    expect(post).not.toHaveBeenCalled();
   });
 
   it('lists the messages of a group that has several under it', async () => {

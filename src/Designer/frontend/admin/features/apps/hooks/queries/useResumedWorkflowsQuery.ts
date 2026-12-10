@@ -2,10 +2,13 @@ import { useQueries } from '@tanstack/react-query';
 import { QueryKey } from 'app-shared/types/QueryKey';
 import type { WorkflowStatus } from 'admin/features/apps/types/workflows/WorkflowStatus';
 import { workflowPath } from 'admin/features/apps/utils/apiPaths';
-import type { ResumedWorkflowsOutcome } from 'admin/features/apps/utils/failureGroups';
+import type {
+  ResumedWorkflowRead,
+  ResumedWorkflowsOutcome,
+} from 'admin/features/apps/utils/failureGroups';
 import {
   TEST_BATCH_SIZE,
-  resumedWorkflowState,
+  isUnsettledResumedWorkflow,
   summarizeResumedWorkflows,
 } from 'admin/features/apps/utils/failureGroups';
 import { getWorkflowEngineResource } from 'admin/features/apps/utils/workflowEngineRequests';
@@ -18,33 +21,47 @@ const REFETCH_INTERVAL_MS = 5_000;
 export type ResumedWorkflows = {
   /** How the workflows have ended so far. */
   outcome: ResumedWorkflowsOutcome;
-  /** The workflows in the order of the given ids. One that has not been read yet is undefined. */
-  workflows: (WorkflowStatus | null | undefined)[];
+  /** The workflows in the order of the given ids, each as it was last read. */
+  workflows: ResumedWorkflowRead[];
 };
+
+type WorkflowQueryState = { data?: WorkflowStatus | null; errorUpdatedAt: number };
+
+// The query's status goes back to pending each time a failed read is tried again, so the time of
+// the last error is what says that a read has failed.
+const toRead = ({ data, errorUpdatedAt }: WorkflowQueryState): ResumedWorkflowRead => ({
+  workflow: data,
+  readFailed: errorUpdatedAt > 0,
+});
 
 /**
  * The workflows of a resume, as they are now. Each is read on its own and read again until it has
  * ended, so this is for a resume of a limited number of workflows and not for a large failure group.
+ *
+ * The reads belong to one run, which `runId` tells from the others. A workflow that an earlier run
+ * resumed and that failed again is then read anew when the next run resumes it, and the earlier
+ * failure is never shown as this run's.
  */
 export const useResumedWorkflowsQuery = (
   org: string,
   env: string,
   app: string,
   workflowIds: string[],
+  runId: number,
 ): ResumedWorkflows => {
   const interval =
     workflowIds.length > TEST_BATCH_SIZE ? REFETCH_INTERVAL_MS : TEST_REFETCH_INTERVAL_MS;
   return useQueries({
     queries: workflowIds.map((workflowId) => ({
-      queryKey: [QueryKey.AppWorkflow, org, env, app, workflowId],
+      queryKey: [QueryKey.AppWorkflow, org, env, app, workflowId, 'resumed', runId],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         getWorkflowEngineResource<WorkflowStatus>(workflowPath(org, env, app, workflowId), signal),
-      refetchInterval: (query: { state: { data?: WorkflowStatus | null } }) =>
-        resumedWorkflowState(query.state.data) === 'active' ? interval : false,
+      refetchInterval: (query: { state: WorkflowQueryState }) =>
+        isUnsettledResumedWorkflow(toRead(query.state)) ? interval : false,
       meta: { hideDefaultError: true },
     })),
     combine: (results) => {
-      const workflows = results.map((result) => result.data);
+      const workflows = results.map(toRead);
       return { outcome: summarizeResumedWorkflows(workflows), workflows };
     },
   });

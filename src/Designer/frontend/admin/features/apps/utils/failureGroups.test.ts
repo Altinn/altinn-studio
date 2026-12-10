@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { textMock } from '@designer/testing/mocks/i18nMock';
+import { createHttpErrorMock } from 'app-shared/mocks/httpErrorMock';
 import type {
   ResumeFailedWorkflowsRequest,
   ResumeFailedWorkflowsResponse,
@@ -10,6 +11,7 @@ import type {
   PersistentItemStatus,
   WorkflowStatus,
 } from 'admin/features/apps/types/workflows/WorkflowStatus';
+import type { ResumedWorkflowRead } from './failureGroups';
 import {
   MAX_RESUME_REQUEST_SIZE,
   TEST_BATCH_SIZE,
@@ -18,6 +20,7 @@ import {
   failureGroupMessageText,
   failureGroupStepName,
   failureGroupTask,
+  fitsReleaseWindow,
   hasSeveralMessages,
   resumeFailureGroup,
   resumeTargetCount,
@@ -348,6 +351,54 @@ describe('resumeFailureGroup', () => {
     expect(result.remaining).toBe(2);
   });
 
+  it('keeps what the requests before a failed one resumed, and says the failed one may have resumed more', async () => {
+    const send = vi
+      .fn<(request: ResumeFailedWorkflowsRequest) => Promise<ResumeFailedWorkflowsResponse>>()
+      .mockResolvedValueOnce(answer(1000, 1400, '2026-11-30T10:08:20Z'))
+      .mockRejectedValueOnce(createHttpErrorMock(502));
+
+    const result = await resumeFailureGroup(send, { group: group() }, failedBefore, undefined, 120);
+
+    expect(result.resumed).toHaveLength(1000);
+    expect(result.remaining).toBe(1400);
+    expect(result.lastReleaseAt).toBe('2026-11-30T10:08:20Z');
+    expect(result.stopped).toEqual({ asked: 1000, refused: false });
+  });
+
+  it('says a request the engine refused resumed nothing, and how many it asked for', async () => {
+    const send = vi
+      .fn<(request: ResumeFailedWorkflowsRequest) => Promise<ResumeFailedWorkflowsResponse>>()
+      .mockResolvedValueOnce(answer(1000, 400))
+      .mockRejectedValueOnce(createHttpErrorMock(400));
+
+    const result = await resumeFailureGroup(send, { group: group() }, failedBefore);
+
+    expect(result.resumed).toHaveLength(1000);
+    expect(result.stopped).toEqual({ asked: 400, refused: true });
+  });
+
+  it('does not take a failure that is not an answer for a refusal', async () => {
+    const send = vi.fn().mockRejectedValue(new Error('Network Error'));
+
+    const result = await resumeFailureGroup(send, { group: group({ count: 3 }) }, failedBefore, 2);
+
+    expect(result.resumed).toEqual([]);
+    expect(result.stopped).toEqual({ asked: 2, refused: false });
+  });
+
+  it('keeps the workflows the engine resumed because they depend on a resumed one apart', async () => {
+    const send = vi
+      .fn<(request: ResumeFailedWorkflowsRequest) => Promise<ResumeFailedWorkflowsResponse>>()
+      .mockResolvedValueOnce({ ...answer(1000, 1), cascadeResumed: ['dependent-1'] })
+      .mockResolvedValueOnce({ ...answer(1, 0), cascadeResumed: ['dependent-2'] });
+
+    const result = await resumeFailureGroup(send, { group: group() }, failedBefore, 1001);
+
+    expect(send.mock.calls.map(([request]) => request.limit)).toEqual([1000, 1]);
+    expect(result.resumed).toHaveLength(1001);
+    expect(result.dependents).toEqual(['dependent-1', 'dependent-2']);
+  });
+
   it('selects the failures that recorded no status, type or labels as such', async () => {
     const send = vi.fn().mockResolvedValue(answer(1, 0));
 
@@ -394,37 +445,56 @@ describe('resumeFailureGroup', () => {
   });
 });
 
-describe('resumedWorkflowState', () => {
-  const workflow = (overallStatus: PersistentItemStatus) => ({ overallStatus }) as WorkflowStatus;
+describe('fitsReleaseWindow', () => {
+  it('takes a run the engine releases within a day, and not one that takes longer', () => {
+    expect(fitsReleaseWindow(43_200, 30)).toBe(true);
+    expect(fitsReleaseWindow(43_201, 30)).toBe(false);
+    expect(fitsReleaseWindow(44_001, 120)).toBe(true);
+  });
+});
 
+const read = (overallStatus: PersistentItemStatus): ResumedWorkflowRead => ({
+  workflow: { overallStatus } as WorkflowStatus,
+  readFailed: false,
+});
+const unread: ResumedWorkflowRead = { workflow: undefined, readFailed: false };
+const unreadable: ResumedWorkflowRead = { workflow: undefined, readFailed: true };
+
+describe('resumedWorkflowState', () => {
   it('says a workflow that ended without completing failed again', () => {
-    expect(resumedWorkflowState(workflow('Failed'))).toBe('failed');
-    expect(resumedWorkflowState(workflow('Canceled'))).toBe('failed');
-    expect(resumedWorkflowState(workflow('Completed'))).toBe('completed');
+    expect(resumedWorkflowState(read('Failed'))).toBe('failed');
+    expect(resumedWorkflowState(read('Canceled'))).toBe('failed');
+    expect(resumedWorkflowState(read('Completed'))).toBe('completed');
   });
 
-  it('says a workflow the engine still moves, or one not read yet, is active', () => {
-    expect(resumedWorkflowState(workflow('Requeued'))).toBe('active');
-    expect(resumedWorkflowState(undefined)).toBe('active');
-    expect(resumedWorkflowState(null)).toBe('active');
+  it('says a workflow is active only when a read says the engine still moves it', () => {
+    expect(resumedWorkflowState(read('Requeued'))).toBe('active');
+    expect(resumedWorkflowState(unread)).toBe('unread');
+  });
+
+  it('says nothing is known of a workflow that could not be read', () => {
+    expect(resumedWorkflowState(unreadable)).toBe('unknown');
+    expect(resumedWorkflowState({ workflow: null, readFailed: false })).toBe('unknown');
+  });
+
+  it('goes by the last read that answered when a later one failed', () => {
+    expect(resumedWorkflowState({ ...read('Requeued'), readFailed: true })).toBe('active');
   });
 });
 
 describe('summarizeResumedWorkflows', () => {
-  const workflow = (overallStatus: PersistentItemStatus) => ({ overallStatus }) as WorkflowStatus;
-
-  it('counts how the workflows ended, and an unread one as still under way', () => {
+  it('counts how the workflows ended, and keeps the ones it knows nothing of apart', () => {
     expect(
       summarizeResumedWorkflows([
-        workflow('Completed'),
-        workflow('Completed'),
-        workflow('Failed'),
-        workflow('DependencyFailed'),
-        workflow('Enqueued'),
-        workflow('Requeued'),
-        undefined,
-        null,
+        read('Completed'),
+        read('Completed'),
+        read('Failed'),
+        read('DependencyFailed'),
+        read('Enqueued'),
+        read('Requeued'),
+        unread,
+        unreadable,
       ]),
-    ).toEqual({ completed: 2, failed: 2, active: 4 });
+    ).toEqual({ completed: 2, failed: 2, active: 2, unread: 1, unknown: 1 });
   });
 });

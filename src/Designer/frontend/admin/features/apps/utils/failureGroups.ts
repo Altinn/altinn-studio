@@ -7,6 +7,7 @@ import type {
 import type { WorkflowStatus } from 'admin/features/apps/types/workflows/WorkflowStatus';
 import { formatEngineErrorMessage, readEngineErrorMessage } from './engineErrorMessage';
 import type { TFunction } from 'i18next';
+import { isHttpError } from 'app-shared/utils/networking';
 import type { TaskNameOf } from 'admin/features/apps/hooks/useTaskNames';
 import { stepDisplayName } from './stepNames';
 import { PROCESS_ELEMENT_LABEL } from './workflowPhases';
@@ -26,13 +27,41 @@ export const PER_MINUTE_OPTIONS: readonly number[] = [30, 120, 600];
 
 export const DEFAULT_PER_MINUTE = 120;
 
+/** How far ahead the engine schedules a release. It refuses a request that continues a pace past it. */
+const MAX_RELEASE_DELAY_MINUTES = 24 * 60;
+
+/**
+ * Whether the engine can release this many workflows at this pace. A run that takes longer than
+ * the engine schedules ahead is refused partway, when a request has to continue the pace past it.
+ */
+export function fitsReleaseWindow(count: number, perMinute: number): boolean {
+  return count / perMinute <= MAX_RELEASE_DELAY_MINUTES;
+}
+
 export type ResumeGroupResult = {
   /** The workflows that were resumed, in the order the engine releases them. */
   resumed: string[];
-  /** Failed workflows of the group that were not resumed. */
+  /**
+   * Workflows that had stopped because they depend on a resumed one, and that the engine put back
+   * in the queue with it. They come on top of the number the operator asked for.
+   */
+  dependents: string[];
+  /** Failed workflows of the group that were not resumed, as of the last request that was answered. */
   remaining: number;
   /** When the last resumed workflow becomes runnable. */
   lastReleaseAt?: string;
+  /** The request the run ended on, when it failed. What the requests before it resumed stays resumed. */
+  stopped?: ResumeStop;
+};
+
+export type ResumeStop = {
+  /** How many workflows the failed request asked for. */
+  asked: number;
+  /**
+   * The engine refused the request, so it resumed none of them. Otherwise the answer never arrived,
+   * and the engine may have resumed them.
+   */
+  refused: boolean;
 };
 
 /** What one resume takes: a whole failure group, or one message variant of it. */
@@ -185,35 +214,52 @@ export function failureGroupTask(group: FailedStepRef): string | undefined {
  *
  * Every request carries the same `failedBefore`, so a workflow that this run resumes and that
  * fails again is never resumed twice.
+ *
+ * A request that fails ends the run without throwing, since the requests before it have resumed
+ * workflows that the operator has to be told about. The result then says which request it was.
  */
 export async function resumeFailureGroup(
   send: (request: ResumeFailedWorkflowsRequest) => Promise<ResumeFailedWorkflowsResponse | null>,
-  { group, variant }: ResumeTarget,
+  target: ResumeTarget,
   failedBefore: string,
   limit?: number,
   perMinute?: number,
 ): Promise<ResumeGroupResult> {
+  const { group, variant } = target;
   const paced = perMinute !== undefined;
-  const result: ResumeGroupResult = { resumed: [], remaining: 0 };
+  const result: ResumeGroupResult = { resumed: [], dependents: [], remaining: 0 };
+  let left = resumeTargetCount(target);
 
   for (;;) {
     const wanted = limit === undefined ? MAX_RESUME_REQUEST_SIZE : limit - result.resumed.length;
-    const response = await send({
-      stepOperationId: group.stepOperationId,
-      stepLabels: group.stepLabels ?? {},
-      httpStatusCode: group.httpStatusCode ?? null,
-      errorType: group.errorType ?? null,
-      ...(variant ? { normalizedMessage: variant.normalizedMessage } : {}),
-      failedBefore,
-      limit: Math.min(wanted, MAX_RESUME_REQUEST_SIZE),
-      ...(paced ? { perMinute } : {}),
-      ...(paced && result.lastReleaseAt ? { releaseAfter: result.lastReleaseAt } : {}),
-    });
+    const requestLimit = Math.min(wanted, MAX_RESUME_REQUEST_SIZE);
+    let response: ResumeFailedWorkflowsResponse | null;
+    try {
+      response = await send({
+        stepOperationId: group.stepOperationId,
+        stepLabels: group.stepLabels ?? {},
+        httpStatusCode: group.httpStatusCode ?? null,
+        errorType: group.errorType ?? null,
+        ...(variant ? { normalizedMessage: variant.normalizedMessage } : {}),
+        failedBefore,
+        limit: requestLimit,
+        ...(paced ? { perMinute } : {}),
+        ...(paced && result.lastReleaseAt ? { releaseAfter: result.lastReleaseAt } : {}),
+      });
+    } catch (error) {
+      result.stopped = {
+        asked: Math.max(1, Math.min(requestLimit, left)),
+        refused: isRefusal(error),
+      };
+      return result;
+    }
 
     const resumed = response?.resumed ?? [];
     result.resumed.push(...resumed);
+    result.dependents.push(...(response?.cascadeResumed ?? []));
     result.remaining = response?.remaining ?? 0;
     result.lastReleaseAt = response?.lastReleaseAt ?? result.lastReleaseAt;
+    left = result.remaining;
 
     const tookTheLimit = limit !== undefined && result.resumed.length >= limit;
     if (tookTheLimit || result.remaining === 0 || resumed.length === 0) {
@@ -222,40 +268,79 @@ export async function resumeFailureGroup(
   }
 }
 
+const HTTP_CLIENT_ERROR = 400;
+const HTTP_SERVER_ERROR = 500;
+
+/**
+ * Whether a failed request was refused, so that nothing came of it. Any other failure, such as a
+ * bad gateway or a lost connection, can come after the engine did what was asked.
+ */
+function isRefusal(error: unknown): boolean {
+  const status = isHttpError(error) ? error.response?.status : undefined;
+  return status !== undefined && status >= HTTP_CLIENT_ERROR && status < HTTP_SERVER_ERROR;
+}
+
+/** One resumed workflow as it was last read. */
+export type ResumedWorkflowRead = {
+  /** Undefined until a read has answered. */
+  workflow: WorkflowStatus | null | undefined;
+  /** A read has failed. It says something only while no read has answered. */
+  readFailed: boolean;
+};
+
 export type ResumedWorkflowsOutcome = {
   completed: number;
   /** Ended without completing, which for a resumed workflow means it failed again. */
   failed: number;
-  /** Still queued or running, or not read yet. */
+  /** Read as still queued or running. */
   active: number;
+  /** Not read yet. */
+  unread: number;
+  /** Could not be read, so nothing is known about where it stands. */
+  unknown: number;
 };
 
 /**
- * Where a resumed workflow stands. One that has not been read counts as active, and one that ended
- * without completing has failed again.
+ * Where a resumed workflow stands. Only a read says that it is active: one that has not been read,
+ * or could not be, is neither active nor ended. One that ended without completing has failed again.
  */
-export function resumedWorkflowState(
-  workflow: WorkflowStatus | null | undefined,
-): keyof ResumedWorkflowsOutcome {
-  if (!workflow || ACTIVE_WORKFLOW_STATUSES.includes(workflow.overallStatus)) {
+export function resumedWorkflowState({
+  workflow,
+  readFailed,
+}: ResumedWorkflowRead): keyof ResumedWorkflowsOutcome {
+  if (!workflow) {
+    return readFailed || workflow === null ? 'unknown' : 'unread';
+  }
+  if (ACTIVE_WORKFLOW_STATUSES.includes(workflow.overallStatus)) {
     return 'active';
   }
   return workflow.overallStatus === 'Completed' ? 'completed' : 'failed';
 }
 
+/** Whether the workflow has to be read again to know how it ended. */
+export function isUnsettledResumedWorkflow(read: ResumedWorkflowRead): boolean {
+  const state = resumedWorkflowState(read);
+  return state !== 'completed' && state !== 'failed';
+}
+
 /** How the workflows of a resume have ended so far. */
-export function summarizeResumedWorkflows(
-  workflows: (WorkflowStatus | null | undefined)[],
-): ResumedWorkflowsOutcome {
-  const outcome: ResumedWorkflowsOutcome = { completed: 0, failed: 0, active: 0 };
-  for (const workflow of workflows) {
-    outcome[resumedWorkflowState(workflow)] += 1;
+export function summarizeResumedWorkflows(reads: ResumedWorkflowRead[]): ResumedWorkflowsOutcome {
+  const outcome: ResumedWorkflowsOutcome = {
+    completed: 0,
+    failed: 0,
+    active: 0,
+    unread: 0,
+    unknown: 0,
+  };
+  for (const read of reads) {
+    outcome[resumedWorkflowState(read)] += 1;
   }
   return outcome;
 }
 
 /**
- * The most resumed workflows the panel follows one by one. Each is a request of its own every few
- * seconds until it has ended, so a larger resume only says how many it put back in the queue.
+ * The most workflows of a resume the panel follows one by one, dependents included. Each is a
+ * request of its own every few seconds until it has ended, so a larger resume only says how many
+ * it put back in the queue.
  */
 export const MAX_FOLLOWED_WORKFLOWS = 100;
