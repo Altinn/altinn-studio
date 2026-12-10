@@ -26,6 +26,7 @@ using Altinn.App.Tests.Common.Utils;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -84,6 +85,7 @@ public sealed class MockedServiceCollection
         Services.TryAddSingleton(Options.Create(GeneralSettings));
 
         Services.TryAddSingleton(new AppIdentifier(Org, App));
+        Services.TryAddSingleton(Moq.Mock.Of<IHostEnvironment>(e => e.EnvironmentName == Environments.Development));
 
         // Adding Validation infrastructure
         Services.TryAddSingleton<IValidationService, ValidationService>();
