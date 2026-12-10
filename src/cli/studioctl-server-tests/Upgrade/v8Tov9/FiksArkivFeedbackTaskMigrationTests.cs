@@ -270,6 +270,33 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task LeavesItWhenCodeSetsTheFiksArkivConfiguration()
+    {
+        var process = TemplateProcess();
+        WriteProcess(process);
+        _app.Write("appsettings.json", """{ "FiksArkivSettings": { "ErrorHandling": { "Action": "reject" } } }""");
+        _app.Write(
+            "Program.cs",
+            """
+            services
+                .AddFiksArkiv()
+                .WithFiksArkivConfig(settings => settings.ErrorHandling = new() { Action = "archive_failed" });
+            """
+        );
+
+        var result = await Migrate();
+
+        AssertProcess(process);
+        Assert.StartsWith(
+            "Left the feedback task 'Task_Wait' after the Fiks Arkiv service task 'Task_Fiks' in "
+                + "config/process/process.bpmn: Program.cs sets the Fiks Arkiv configuration in code",
+            Assert.Single(result.Todos),
+            StringComparison.Ordinal
+        );
+        Assert.Empty(result.Warnings);
+    }
+
+    [Fact]
     public async Task LeavesAFeedbackTaskThatAnAssociationNames()
     {
         var process = TemplateProcess()

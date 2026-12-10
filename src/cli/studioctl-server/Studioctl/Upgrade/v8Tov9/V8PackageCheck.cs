@@ -167,14 +167,18 @@ internal static class V8PackageCheck
             string.Equals(log?["level"]?.GetValue<string>(), "Error", StringComparison.OrdinalIgnoreCase)
         ) == true;
 
-    /// <summary>The packages the project references with no condition, on the reference or around it.</summary>
+    /// <summary>
+    /// The packages the project references with no condition, on the reference or around it. A reference in a
+    /// <c>Choose</c> has one, also under <c>Otherwise</c>, which applies only when no <c>When</c> does.
+    /// </summary>
     private static HashSet<string> Unconditional(string projectFile) =>
         XDocument
             .Load(projectFile)
             .Descendants()
             .Where(e =>
                 e.Name.LocalName == "PackageReference"
-                && e.AncestorsAndSelf().All(a => a.Attribute("Condition") is null)
+                && e.AncestorsAndSelf()
+                    .All(a => a.Attribute("Condition") is null && a.Name.LocalName is not ("When" or "Otherwise"))
             )
             .SelectMany(Ids)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);

@@ -262,6 +262,38 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task KeepsAGatewayAfterAnEFormidlingTaskTheUpgradeInsertedAfterItsPdfTask()
+    {
+        var process = Process(
+            StartEvent("Start"),
+            Task("Task_1", "data"),
+            Task("Task_2", "confirmation"),
+            PdfServiceTask("PdfTask_Task_2", "Task_2"),
+            ServiceTask("EFormidlingTask_Task_2", "eFormidling"),
+            Gateway("Gateway_1"),
+            EndEvent("End"),
+            Flow("f0", "Start", "Task_1"),
+            Flow("f1", "Task_1", "Task_2"),
+            Flow("f2", "Task_2", "PdfTask_Task_2"),
+            Flow("f3", "PdfTask_Task_2", "EFormidlingTask_Task_2"),
+            Flow("f4", "EFormidlingTask_Task_2", "Gateway_1"),
+            ConditionalFlow("f5", "Gateway_1", "Task_1", Reject),
+            ConditionalFlow("f6", "Gateway_1", "End", NotReject)
+        );
+        WriteProcess(process);
+
+        var result = await Migrate();
+
+        AssertProcess(process);
+        Assert.StartsWith(
+            "The exclusive gateway 'Gateway_1' routes on [\"gatewayAction\"] right after the eFormidling service "
+                + "task 'EFormidlingTask_Task_2', which the upgrade inserted after 'Task_2'.",
+            Assert.Single(result.Todos),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public async Task LeavesAGatewayThatAnAssociationNames()
     {
         var process = Process(

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
@@ -16,9 +17,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessRewiring;
 /// one's does, so a failed receipt still ends up there. The branch that led to the feedback task then leads to what
 /// followed it. Any other shape, or a feedback task that data types, settings, policy rules, a UI folder or code refer to,
 /// is left for the feedback task advisory to report. So is one between gateways when the app's errorHandling.action is
-/// not <c>reject</c>: the gateways route on <c>reject</c>, and a failed archiving would take their other branch.
+/// not <c>reject</c>, or code may set the Fiks Arkiv configuration: the gateways route on <c>reject</c>, and a failed
+/// archiving would take their other branch.
 /// </summary>
-internal static class FiksArkivFeedbackTaskMigration
+internal static partial class FiksArkivFeedbackTaskMigration
 {
     public static async Task<MigrationResult> Migrate(string projectFolder)
     {
@@ -34,6 +36,7 @@ internal static class FiksArkivFeedbackTaskMigration
         var removed = new List<string>();
         var removedTasks = new List<string>();
         var errorAction = OtherErrorAction(process.AppFolder);
+        var configuredInCode = FileThatConfiguresFiksArkiv(process.AppFolder);
         var fiksTaskIds = process
             .ServiceTasks()
             .Where(t => ProcessXml.TaskType(t) == "fiksArkiv")
@@ -57,6 +60,19 @@ internal static class FiksArkivFeedbackTaskMigration
                         + $"'{action.Value}', and the gateways around the feedback task route on 'reject'. In v9 the "
                         + $"Fiks Arkiv task ends with '{action.Value}' when the archiving fails. Route that action "
                         + "where a failed archiving should go, and remove the feedback task."
+                );
+                continue;
+            }
+
+            if (configuredInCode is not null && removal.Into.Attribute("sourceRef")?.Value != fiksTaskId)
+            {
+                messages.Todo(
+                    $"Left the feedback task '{ProcessXml.Id(removal.Feedback)}' after the Fiks Arkiv service task "
+                        + $"'{fiksTaskId}' in {ProcessXml.ProcessPath}: {configuredInCode} sets the Fiks Arkiv "
+                        + "configuration in code, so its errorHandling.action may not be 'reject', and the gateways "
+                        + "around the feedback task route on 'reject'. In v9 the Fiks Arkiv task ends with that action "
+                        + "when the archiving fails. Route it where a failed archiving should go, and remove the "
+                        + "feedback task."
                 );
                 continue;
             }
@@ -302,6 +318,26 @@ internal static class FiksArkivFeedbackTaskMigration
 
         return null;
     }
+
+    /// <summary>
+    /// A C# file that sets the Fiks Arkiv configuration, where the error action the Fiks Arkiv task ends with may differ
+    /// from appsettings: one that calls <c>WithFiksArkivConfig</c> or configures <c>FiksArkivSettings</c> options.
+    /// </summary>
+    private static string? FileThatConfiguresFiksArkiv(string appFolder) =>
+        Directory
+            .EnumerateFiles(appFolder, "*.cs", SearchOption.AllDirectories)
+            .Select(file => Path.GetRelativePath(appFolder, file))
+            .Where(file => !file.Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj"))
+            .Order(StringComparer.Ordinal)
+            .FirstOrDefault(file => ConfiguresFiksArkiv().IsMatch(File.ReadAllText(Path.Combine(appFolder, file))))
+            ?.Replace(Path.DirectorySeparatorChar, '/');
+
+    [GeneratedRegex(
+        @"\bWithFiksArkivConfig\b|\b(?:Configure|PostConfigure|ConfigureAll|PostConfigureAll|AddOptions)\s*<\s*(?:[\w.]+\.)?FiksArkivSettings\s*>",
+        RegexOptions.None,
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex ConfiguresFiksArkiv();
 
     /// <summary>
     /// The errorHandling.action in FiksArkivSettings, the section the Fiks Arkiv task reads. Without one there, any

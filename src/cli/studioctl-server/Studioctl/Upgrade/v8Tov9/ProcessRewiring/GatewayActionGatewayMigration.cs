@@ -133,8 +133,9 @@ internal static class GatewayActionGatewayMigration
 
     /// <summary>
     /// The task the upgrade inserted <paramref name="task"/> after, or null: by the id it gives the tasks it inserts,
-    /// and by where it puts them, right after that task or after the gateway right after it. The two tell them apart
-    /// on a later run too, when they are in the process the step reads.
+    /// and by where it puts them, right after that task, after the gateway right after it, or after another task it
+    /// inserted for it, as an eFormidling task after a pdf task. The two tell them apart on a later run too, when they
+    /// are in the process the step reads.
     /// </summary>
     private static string? InsertedAfter(ProcessXml process, XElement task, string type)
     {
@@ -143,28 +144,44 @@ internal static class GatewayActionGatewayMigration
         {
             if (ProcessXml.Id(element) is not { } other || other == id)
                 continue;
-            var inserted = type switch
-            {
-                "pdf" => PdfProcessRewriter.PdfTaskIdFor(other),
-                "eFormidling" => EFormidlingProcessRewriter.EFormidlingTaskIdFor(other),
-                _ => null,
-            };
-            if (inserted == id && Follows(process, task, other))
+            if (InsertedTaskId(type, other) == id && Follows(process, task, other, []))
                 return other;
         }
         return null;
     }
 
-    private static bool Follows(ProcessXml process, XElement task, string previous) =>
-        process
-            .Incoming(task)
-            .Select(flow => flow.Attribute("sourceRef")?.Value)
-            .Any(source =>
-                source == previous
-                || process.Process.Elements().FirstOrDefault(e => ProcessXml.Id(e) == source) is { } gateway
-                    && ProcessXml.IsExclusiveGateway(gateway)
-                    && process.Incoming(gateway).Any(flow => flow.Attribute("sourceRef")?.Value == previous)
-            );
+    private static string? InsertedTaskId(string type, string taskId) =>
+        type switch
+        {
+            "pdf" => PdfProcessRewriter.PdfTaskIdFor(taskId),
+            "eFormidling" => EFormidlingProcessRewriter.EFormidlingTaskIdFor(taskId),
+            _ => null,
+        };
+
+    private static bool Follows(ProcessXml process, XElement task, string previous, HashSet<string> seen)
+    {
+        if (!seen.Add(ProcessXml.Id(task) ?? ""))
+            return false;
+        foreach (var source in process.Incoming(task).Select(flow => flow.Attribute("sourceRef")?.Value))
+        {
+            if (source == previous)
+                return true;
+            if (process.Process.Elements().FirstOrDefault(e => ProcessXml.Id(e) == source) is not { } element)
+                continue;
+            if (
+                ProcessXml.IsExclusiveGateway(element)
+                && process.Incoming(element).Any(flow => flow.Attribute("sourceRef")?.Value == previous)
+            )
+                return true;
+            if (
+                ProcessXml.TaskType(element) is { } sourceType
+                && InsertedTaskId(sourceType, previous) == source
+                && Follows(process, element, previous, seen)
+            )
+                return true;
+        }
+        return false;
+    }
 
     private static bool TryRemove(
         ProcessXml process,
