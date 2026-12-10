@@ -116,7 +116,7 @@ internal static class V8Tov9Upgrade
         if (!options.SkipCsprojUpgrade && projectResult == ExitSuccess)
         {
             options.CancellationToken.ThrowIfCancellationRequested();
-            returnCode = CombineExitCodes(returnCode, await MigrateAssemblyName(projectFolder, projectFile));
+            returnCode = CombineExitCodes(returnCode, await MigrateAssemblyName(projectFolder, projectFile, scanner));
             options.CancellationToken.ThrowIfCancellationRequested();
             returnCode = CombineExitCodes(
                 returnCode,
@@ -618,12 +618,12 @@ internal static class V8Tov9Upgrade
         }
     }
 
-    static async Task<int> MigrateAssemblyName(string projectFolder, string projectFile)
+    static async Task<int> MigrateAssemblyName(string projectFolder, string projectFile, CSharpSourceScanner scanner)
     {
         UpgradeConsole.BeginStep("Assembly name");
         try
         {
-            return await AssemblyNameMigration.Migrate(projectFolder, projectFile);
+            return await AssemblyNameMigration.Migrate(projectFolder, projectFile, scanner);
         }
         catch (Exception ex)
         {
