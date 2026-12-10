@@ -14,10 +14,9 @@
 #   them itself, without the ID. nginx also sends no trace context, since with tracing off it would send an
 #   unsampled one, and preview would then drop its spans too.
 #
-# nginx looks preview's address up on each request, so the load balancer starts without preview and follows preview
-# to a new address. nginx's resolver doesn't read /etc/resolv.conf, so PREVIEW_RESOLVER names the DNS server: the
-# container runtime's locally, and cluster DNS in the clusters. It doesn't apply the search domains either, so in the
-# clusters PREVIEW_SERVICE_HOST is the Service's fully qualified name.
+# nginx looks preview's address up on each request, through the resolver in nginx.conf.template, so the load balancer
+# starts without preview and follows preview to a new address. In the clusters, PREVIEW_SERVICE_HOST is the Service's
+# fully qualified name, since the resolver doesn't apply the search domains.
 
 map $uri $preview_logged_uri {
   "~*^/[0-9a-f]{32}(?<preview_rest>.*)$" "/{sessionId}$preview_logged_rest";
@@ -46,8 +45,6 @@ server {
 
   # Quoted, because nginx reads an unquoted brace as the start of a block.
   location ~ "^/[0-9a-f]{32}/" {
-    resolver ${PREVIEW_RESOLVER} valid=10s ipv6=off;
-    resolver_timeout 5s;
     set $preview_service ${PREVIEW_SERVICE_HOST};
     proxy_pass http://$preview_service;
     proxy_set_header Host $host;

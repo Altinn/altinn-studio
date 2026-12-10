@@ -1,0 +1,208 @@
+// Checks every tag's images as build.mjs built them, with the security settings the app chart gives an app on runtime
+// version 9 (charts/app/templates/deployment.yaml): the image's user, the globalization and time zone data, and that
+// the v9 app template builds and answers on the tag it names.
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { here, run } from '../images.mjs';
+
+const user = '1654';
+const locked = [
+  '--user',
+  `${user}:${user}`,
+  '--read-only',
+  '--tmpfs',
+  '/tmp',
+  '--cap-drop',
+  'ALL',
+  '--security-opt',
+  'no-new-privileges',
+];
+const built = JSON.parse(readFileSync(join(here, 'images.json'), 'utf8'));
+const work = mkdtempSync(join(tmpdir(), 'forms-app-smoke-'));
+const suffix = `${process.pid}-${Date.now()}`;
+const check = `forms-app-smoke-check-${suffix}`;
+const app = `forms-app-smoke-app-${suffix}`;
+
+try {
+  for (const tag of new Set(built.map((image) => image.tag))) {
+    const runtime = immutable(tag, 'forms-app-dotnet');
+    const configured = run(['image', 'inspect', '--format', '{{.Config.User}}', runtime], {
+      capture: true,
+    });
+    if (configured !== user)
+      throw new Error(`${runtime} runs as '${configured}', and the app chart runs apps as ${user}`);
+    run([
+      'build',
+      '--tag',
+      check,
+      '--build-arg',
+      `BUILD_IMAGE=${immutable(tag, 'forms-app-dotnet-build')}`,
+      '--build-arg',
+      `RUNTIME_IMAGE=${runtime}`,
+      '--build-arg',
+      `TARGET_FRAMEWORK=net${tag.split('-')[1]}`,
+      join(here, 'test', 'check'),
+    ]);
+    run(['run', '--rm', ...locked, check]);
+  }
+
+  const dockerfile = templateWithBuiltImages(join(work, 'app'));
+  run(['build', '--tag', app, '--file', dockerfile, join(work, 'app')]);
+
+  // The app's image has the labels of the base image it was built on, which the deploy reads.
+  const labels = JSON.parse(
+    readFileSync(join(here, '..', '..', 'common', 'app-contract', 'app-contract.json'), 'utf8'),
+  ).imageLabels;
+  const appLabels = labelsOf(app);
+  const baseLabels = labelsOf(
+    immutable(appLabels[labels.formsAppBaseImageLine], 'forms-app-dotnet'),
+  );
+  for (const label of [
+    labels.formsAppBaseImage,
+    labels.formsAppBaseImageLine,
+    labels.formsAppBaseImageRevision,
+  ]) {
+    if (!baseLabels[label] || appLabels[label] !== baseLabels[label])
+      throw new Error(
+        `The template app has ${label}=${appLabels[label]}, and its base image ${baseLabels[label]}`,
+      );
+  }
+
+  // What the template's version of the app libraries reads at startup, which the runtime gives a deployed app.
+  const secrets = join(work, 'secrets');
+  mkdirSync(secrets);
+  writeFileSync(join(secrets, 'maskinporten.json'), '{}');
+  writeFileSync(
+    join(secrets, 'app-codes.json'),
+    JSON.stringify({
+      AppCodes: {
+        WorkflowEngineCallback: [
+          {
+            Id: 'smoke',
+            Code: 'smoke-test-code-that-is-long-enough-to-sign',
+            IssuedAt: '2026-01-01T00:00:00Z',
+            ExpiresAt: '2100-01-01T00:00:00Z',
+          },
+        ],
+      },
+    }),
+  );
+  // The container's user reads them as others, whatever the umask that created them.
+  for (const path of [work, secrets]) chmodSync(path, 0o755);
+  for (const file of ['maskinporten.json', 'app-codes.json']) chmodSync(join(secrets, file), 0o644);
+
+  run(
+    [
+      'run',
+      '--detach',
+      '--name',
+      app,
+      ...locked,
+      '--tmpfs',
+      '/mnt/keys:mode=0777',
+      // z relabels the folder where SELinux enforces, so that the container can read it.
+      '--volume',
+      `${secrets}:/mnt/app-secrets:ro,z`,
+      '--env',
+      'ALTINN_KEYS_DIRECTORY=/mnt/keys',
+      '--env',
+      'RUNTIME_APP_SECRETS_DIR=/mnt/app-secrets',
+      '--env',
+      'RUNTIME_APP_SECRETS_MASKINPORTEN_FILENAME=maskinporten.json',
+      '--env',
+      'RUNTIME_APP_SECRETS_APPCODES_FILENAME=app-codes.json',
+      '--publish',
+      '127.0.0.1::5005',
+      app,
+    ],
+    { capture: true },
+  );
+  const port = run(['port', app, '5005/tcp'], { capture: true }).split('\n')[0].split(':').at(-1);
+  if (!(await answers(`http://127.0.0.1:${port}/health`))) {
+    run(['logs', app], { check: false });
+    throw new Error('The template app did not answer /health.');
+  }
+  console.log('The template app answers /health on the base images.');
+} finally {
+  run(['rm', '--force', app], { capture: true, check: false });
+  run(['rmi', '--force', check, app], { capture: true, check: false });
+  rmSync(work, { recursive: true, force: true });
+}
+
+/** The image's labels. */
+function labelsOf(image) {
+  return (
+    JSON.parse(
+      run(['image', 'inspect', '--format', '{{json .Config.Labels}}', image], { capture: true }),
+    ) ?? {}
+  );
+}
+
+/** The immutable reference build.mjs built for the tag and image. */
+function immutable(tag, name) {
+  const image = built.find((candidate) => candidate.tag === tag && candidate.name === name);
+  if (!image) throw new Error(`build.mjs built no ${name} for ${tag}`);
+  return image.immutable;
+}
+
+/**
+ * Copies the v9 template as Designer copies it into a new app: its files in git, less those .releaseignore lists. Its
+ * Dockerfile names the tags apps name, so the copy names the images just built instead.
+ */
+function templateWithBuiltImages(target) {
+  const template = join(here, '..', 'template', 'v9', 'src');
+  const ignored = readFileSync(join(template, '.releaseignore'), 'utf8')
+    .split(/\r?\n/)
+    .filter(Boolean);
+  const files = execFileSync('git', ['ls-files', '-z'], { cwd: template, encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean);
+  for (const file of files) {
+    if (ignored.some((entry) => (entry.endsWith('/') ? file.startsWith(entry) : file === entry)))
+      continue;
+    mkdirSync(dirname(join(target, file)), { recursive: true });
+    copyFileSync(join(template, file), join(target, file));
+  }
+  const dockerfile = join(target, 'Dockerfile');
+  const named = readFileSync(join(here, 'test', 'app.Dockerfile'), 'utf8');
+  writeFileSync(dockerfile, withBuiltImages(named));
+  return dockerfile;
+}
+
+/** Replaces each tag apps name with the image build.mjs built for it, and fails on one it didn't build. */
+function withBuiltImages(dockerfile) {
+  return dockerfile.replace(/^FROM (ghcr\.io\/altinn\/altinn-studio\/\S+)/gm, (line, reference) => {
+    const image = built.find((candidate) => candidate.moving === reference);
+    if (!image) throw new Error(`build.mjs built no ${reference}`);
+    return `FROM ${image.immutable}`;
+  });
+}
+
+/** Waits up to a minute for the app to answer, and gives up early once its container has stopped. */
+async function answers(url) {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    try {
+      if ((await fetch(url, { signal: AbortSignal.timeout(2000) })).ok) return true;
+    } catch {
+      // Not listening yet.
+    }
+    if (
+      run(['inspect', '--format', '{{.State.Running}}', app], { capture: true, check: false }) !==
+      'true'
+    )
+      return false;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  return false;
+}

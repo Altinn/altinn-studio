@@ -21,7 +21,7 @@ namespace Altinn.Platform.Storage.Controllers;
     "storage/api/v1/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/data/{dataGuid:guid}/lock"
 )]
 [ApiController]
-public class DataLockController : ControllerBase
+public class DataLockController : StorageControllerBase
 {
     private readonly IInstanceRepository _instanceRepository;
     private readonly IDataRepository _dataRepository;
@@ -60,9 +60,18 @@ public class DataLockController : ControllerBase
     [HttpPut]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -81,7 +90,6 @@ public class DataLockController : ControllerBase
     {
         (InstanceInternal? instance, ActionResult? instanceError) = await GetInstanceAsync(
             instanceGuid,
-            instanceOwnerPartyId,
             true,
             cancellationToken
         );
@@ -92,7 +100,7 @@ public class DataLockController : ControllerBase
 
         if (await _processAuthorizer.AuthorizeDataElementLock(instance) is { } lockProblem)
         {
-            return lockProblem.ToResult();
+            return Problem(lockProblem);
         }
 
         DataElementInternal? dataElement = instance.Data.FirstOrDefault(d => d.Id == dataGuid);
@@ -118,15 +126,9 @@ public class DataLockController : ControllerBase
             DataElement response = updatedDataElement.DataElement.ToApiModel();
             return Created(response.Id, response);
         }
-        catch (ProcessStatusConflictException e)
+        catch (RepositoryException e) when (e.StatusCodeSuggestion.HasValue)
         {
-            return Conflict(e.Message);
-        }
-        catch (RepositoryException e)
-        {
-            return e.StatusCodeSuggestion != null
-                ? StatusCode((int)e.StatusCodeSuggestion)
-                : StatusCode(500);
+            return Problem(InstanceProblems.Repository(e));
         }
     }
 
@@ -141,9 +143,18 @@ public class DataLockController : ControllerBase
     [Authorize]
     [HttpDelete]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -162,13 +173,12 @@ public class DataLockController : ControllerBase
     {
         (InstanceInternal? instance, _) = await GetInstanceAsync(
             instanceGuid,
-            instanceOwnerPartyId,
             false,
             cancellationToken
         );
         if (instance == null)
         {
-            return AuthorizationProblems.Forbidden().ToResult();
+            return Problem(AuthorizationProblems.Forbidden());
         }
 
         ProblemDetails? unlockProblem = await _authorizationService.AuthorizeAnyOfInstanceActions(
@@ -177,7 +187,7 @@ public class DataLockController : ControllerBase
         );
         if (unlockProblem is not null)
         {
-            return unlockProblem.ToResult();
+            return Problem(unlockProblem);
         }
 
         try
@@ -194,21 +204,14 @@ public class DataLockController : ControllerBase
             );
             return Ok(updatedDataElement.DataElement.ToApiModel());
         }
-        catch (ProcessStatusConflictException e)
+        catch (RepositoryException e) when (e.StatusCodeSuggestion.HasValue)
         {
-            return Conflict(e.Message);
-        }
-        catch (RepositoryException e)
-        {
-            return e.StatusCodeSuggestion != null
-                ? StatusCode((int)e.StatusCodeSuggestion)
-                : StatusCode(500);
+            return Problem(InstanceProblems.Repository(e));
         }
     }
 
     private async Task<(InstanceInternal? Instance, ActionResult? ErrorMessage)> GetInstanceAsync(
         Guid instanceGuid,
-        int instanceOwnerPartyId,
         bool includeDataElements,
         CancellationToken cancellationToken
     )
@@ -223,8 +226,10 @@ public class DataLockController : ControllerBase
         {
             return (
                 null,
-                NotFound(
-                    $"Unable to find any instance with id: {instanceOwnerPartyId}/{instanceGuid}."
+                Problem(
+                    InstanceProblems.InstanceNotFound(
+                        $"Unable to find any instance with id: {instanceGuid}."
+                    )
                 )
             );
         }
