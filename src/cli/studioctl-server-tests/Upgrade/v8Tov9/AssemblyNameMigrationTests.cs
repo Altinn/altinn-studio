@@ -108,19 +108,82 @@ public sealed class AssemblyNameMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task CodeThatLooksUpTheAssemblyByNameFollows()
+    {
+        Write(
+            "App/App.csproj",
+            "<Project><PropertyGroup><AssemblyName>Altinn.App</AssemblyName></PropertyGroup></Project>"
+        );
+        Write(
+            "App/Configuration/XsdValidatorConfig.cs",
+            """
+            namespace Altinn.App.Configuration;
+
+            public static class XsdValidatorConfig
+            {
+                private static readonly Assembly _xsdAssembly = Assembly.Load("Altinn.App");
+            }
+            """
+        );
+        Write(
+            "Tests/PrefillTest.cs",
+            """
+            var ns = "Altinn.App.Models.";
+            var asm = ",Altinn.App";
+            var model = Type.GetType("Altinn.App.Models.Model, Altinn.App", true);
+            var core = Type.GetType("Altinn.App.Core.Features.IInstantiation,Altinn.App.Core", true);
+            """
+        );
+        const string buildOutput = "var asm = \",Altinn.App\";";
+        Write("Tests/obj/Debug/Generated.cs", buildOutput);
+
+        var (_, output) = await Migrate();
+
+        Assert.Equal(
+            """
+            namespace Altinn.App.Configuration;
+
+            public static class XsdValidatorConfig
+            {
+                private static readonly Assembly _xsdAssembly = Assembly.Load("Altinn.Application");
+            }
+            """,
+            Read("App/Configuration/XsdValidatorConfig.cs")
+        );
+        Assert.Equal(
+            """
+            var ns = "Altinn.App.Models.";
+            var asm = ",Altinn.Application";
+            var model = Type.GetType("Altinn.App.Models.Model, Altinn.Application", true);
+            var core = Type.GetType("Altinn.App.Core.Features.IInstantiation,Altinn.App.Core", true);
+            """,
+            Read("Tests/PrefillTest.cs")
+        );
+        Assert.Equal(buildOutput, Read("Tests/obj/Debug/Generated.cs"));
+        var configuration = Path.Combine("App", "Configuration", "XsdValidatorConfig.cs");
+        var test = Path.Combine("Tests", "PrefillTest.cs");
+        Assert.Contains($"{configuration}:5 names the assembly Altinn.Application", output, StringComparison.Ordinal);
+        Assert.Contains($"{test}:2 names the assembly Altinn.Application", output, StringComparison.Ordinal);
+        Assert.Contains($"{test}:3 names the assembly Altinn.Application", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AnAppWithAnotherAssemblyNameIsLeftAlone()
     {
         const string project =
             "<Project><PropertyGroup><AssemblyName>Altinn.Application</AssemblyName></PropertyGroup></Project>";
         const string dockerfile = "ENTRYPOINT [\"dotnet\", \"Altinn.Application.dll\"]\n";
+        const string code = "var asm = \",Altinn.App\";";
         Write("App/App.csproj", project);
         Write("Dockerfile", dockerfile);
+        Write("App/Code.cs", code);
 
         var (exitCode, output) = await Migrate();
 
         Assert.Equal(0, exitCode);
         Assert.Equal(project, Read("App/App.csproj"));
         Assert.Equal(dockerfile, Read("Dockerfile"));
+        Assert.Equal(code, Read("App/Code.cs"));
         Assert.Contains("The assembly is not named Altinn.App", output, StringComparison.Ordinal);
     }
 }
