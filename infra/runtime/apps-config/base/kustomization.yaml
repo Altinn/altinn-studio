@@ -3,4 +3,5 @@ kind: Kustomization
 resources:
   - apps-runtime-common.yaml
   - app-runtime-9-config.yaml
+  - app-runtime-9.yaml
   - apps-runtime-common-env.yaml

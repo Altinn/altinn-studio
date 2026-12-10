@@ -1,5 +1,6 @@
-# The startup values every app of runtime version 9 gets (src/common/app-contract), which the app chart reads with
-# envFrom. Only apps of that runtime version get them: OTEL_* in apps-config would make v8 apps export too.
+# The startup values every app on runtime version 9 gets (src/common/app-contract), which the app chart reads with
+# envFrom. They have a ConfigMap of their own because only apps on that runtime version read it: in
+# apps-runtime-common-config-env, which v8 apps read, OTEL_* would make v8 apps export too.
 apiVersion: v1
 kind: ConfigMap
 metadata:

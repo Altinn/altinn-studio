@@ -5,6 +5,13 @@ resources:
 patches:
   - target:
       kind: ConfigMap
+      name: app-runtime-9
+    patch: |-
+      - op: replace
+        path: /data/ASPNETCORE_ENVIRONMENT
+        value: Production
+  - target:
+      kind: ConfigMap
       name: apps-runtime-common-config-env
     patch: |-
       apiVersion: v1

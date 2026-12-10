@@ -4,8 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	appcontract "altinn.studio/app-contract"
 	"altinn.studio/common/domain/app"
+	"altinn.studio/common/domain/environment"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
@@ -134,19 +134,18 @@ func TestBothSetupsWriteTheSameHelmRelease(t *testing.T) {
 	}
 }
 
-// Version 9's startup values are the contract's, each from its source: from the pod, or from the runtime syncroot's
-// ConfigMap. The pod has no others.
+// Version 9's startup values are the contract's, each from its source: from the pod, or from apps-config's ConfigMap.
+// The pod has no others.
 func TestRuntimeVersion9GivesTheContractsStartupValues(t *testing.T) {
 	fixture, setup, manifests := renderRuntime(t)
 	container := container(t, manifests)
-	root, _ := deploy.RepositoryRoot()
-	data, err := os.ReadFile(filepath.Join(root, "infra/runtime/syncroot/base/app-runtime-9.yaml"))
+	tt02, err := environment.Parse("tt02")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var configMap corev1.ConfigMap
-	if err := yaml.Unmarshal(data, &configMap); err != nil {
-		t.Fatal(err)
+	configMap := renderConfigMaps(t, environments(t)[tt02])["app-runtime-9"]
+	if configMap == nil {
+		t.Fatal("tt02's apps-config has no ConfigMap app-runtime-9")
 	}
 	if len(container.EnvFrom) != 1 || container.EnvFrom[0].ConfigMapRef.Name != "app-runtime-9" {
 		t.Errorf("envFrom: %+v", container.EnvFrom)
@@ -167,7 +166,7 @@ func TestRuntimeVersion9GivesTheContractsStartupValues(t *testing.T) {
 		t.Errorf("the pod has no %s from its UID", instanceID)
 	}
 	var given, want []string
-	for name := range configMap.Data {
+	for name := range configMap {
 		given = append(given, name)
 	}
 	for _, variable := range container.Env {
@@ -179,7 +178,7 @@ func TestRuntimeVersion9GivesTheContractsStartupValues(t *testing.T) {
 		want = append(want, value.Name)
 		source := value.Deployed
 		index, set := inPod[value.Name]
-		got := configMap.Data[value.Name]
+		got := configMap[value.Name]
 		if set {
 			got = container.Env[index].Value
 		}
@@ -189,9 +188,8 @@ func TestRuntimeVersion9GivesTheContractsStartupValues(t *testing.T) {
 				t.Errorf("%s is %q, the contract says %q", value.Name, got, *source.Value)
 			}
 		case source.ByEnvironment != nil:
-			// The syncroot's base is for every environment but those the contract names, which overlays set.
-			if got != source.ByEnvironment.Otherwise {
-				t.Errorf("%s is %q, the contract says %q", value.Name, got, source.ByEnvironment.Otherwise)
+			if want := valueIn(*source.ByEnvironment, tt02); got != want {
+				t.Errorf("%s is %q, the contract says %q", value.Name, got, want)
 			}
 		case source.Format != nil:
 			if want := placeholders.Replace(*source.Format); got != want {
@@ -218,6 +216,36 @@ func TestRuntimeVersion9GivesTheContractsStartupValues(t *testing.T) {
 	if !slices.Equal(given, want) {
 		t.Errorf("startup values:\n  given: %v\n  contract: %v", given, want)
 	}
+}
+
+// Each environment's apps-config gives the startup values that are the same for every app there: those with a value,
+// and those with a value by environment. The ConfigMap has no others.
+func TestAppsConfigGivesEachEnvironmentItsStartupValues(t *testing.T) {
+	setup := runtimeVersion9(t)
+	for in, overlay := range environments(t) {
+		t.Run(in.String(), func(t *testing.T) {
+			want := map[string]string{}
+			for _, value := range setup.StartupValues {
+				switch source := value.Deployed; {
+				case source.Value != nil:
+					want[value.Name] = *source.Value
+				case source.ByEnvironment != nil:
+					want[value.Name] = valueIn(*source.ByEnvironment, in)
+				}
+			}
+			if got := renderConfigMaps(t, overlay)["app-runtime-9"]; !maps.Equal(got, want) {
+				t.Errorf("app-runtime-9 is %v, the contract says %v", got, want)
+			}
+		})
+	}
+}
+
+// valueIn is the value for the environment, by the name the contract gives it.
+func valueIn(values app.ByEnvironment, in environment.Runtime) string {
+	if value, ok := values.Values[in.RegistryName()]; ok {
+		return value
+	}
+	return values.Otherwise
 }
 
 // Version 9's container listens on the contract's ports, its health checks call the contract's paths on them, and
