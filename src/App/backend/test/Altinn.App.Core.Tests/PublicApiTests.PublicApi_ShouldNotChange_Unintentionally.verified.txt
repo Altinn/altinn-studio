@@ -8,6 +8,7 @@ namespace Altinn.App.Core.Configuration
         public string? AppFrontendAssetBaseUrl { get; set; }
         public string AppOidcProvider { get; set; }
         public string AppVersion { get; set; }
+        public bool? CacheFormDataInWorkflowState { get; set; }
         public int CacheResourceLifeTimeInSeconds { get; set; }
         public bool DisableCsrfCheck { get; set; }
         public string EFormidlingSender { get; set; }
@@ -47,13 +48,6 @@ namespace Altinn.App.Core.Configuration
         public string SoftValidationPrefix { get; set; }
         public string SuccessValidationPrefix { get; set; }
         public string FormattedExternalAppBaseUrl(Altinn.App.Core.Models.AppIdentifier app) { }
-    }
-    [System.Obsolete("MetricSettings will no longer be supported in version 9.")]
-    public class MetricsSettings
-    {
-        public MetricsSettings() { }
-        public bool Enabled { get; set; }
-        public ushort Port { get; set; }
     }
     public class PlatformSettings
     {
@@ -1942,10 +1936,6 @@ namespace Altinn.App.Core.Features.Options
     public static class CommonOptionProviderServiceCollectionExtensions
     {
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddAltinn2CodeList(this Microsoft.Extensions.DependencyInjection.IServiceCollection serviceCollection, string id, System.Func<Altinn.App.Core.Features.Options.Altinn2Provider.MetadataCodeListCodes, Altinn.App.Core.Models.AppOption> transform, System.Func<Altinn.App.Core.Features.Options.Altinn2Provider.MetadataCodeListCodes, bool>? filter = null, string? metadataApiId = null, int? codeListVersion = default) { }
-        [System.Obsolete("The code lists can be fetched directly without configuring options providers by c" +
-            "alling the options endpoints using the options format for library references (li" +
-            "b**{creatorOrg}**{codeListId}**{version})")]
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddAltinn3CodeList(this Microsoft.Extensions.DependencyInjection.IServiceCollection serviceCollection, string optionId, string org, string codeListId, string? version = null) { }
     }
     public class DefaultAppOptionsProvider : Altinn.App.Core.Features.IAppOptionsProvider
     {
@@ -2600,12 +2590,6 @@ namespace Altinn.App.Core.Helpers
         public static System.Collections.Generic.Dictionary<string, string?> GetUpdatedDataValues(System.Collections.Generic.List<Altinn.Platform.Storage.Interface.Models.DataField>? dataFields, System.Collections.Generic.Dictionary<string, string?> currentDataValues, string dataType, object updatedData) { }
         public static void ResetDataFields(System.Collections.Generic.List<string> dataFields, object data) { }
     }
-    [System.Obsolete("This functionality will be removed in the future")]
-    public class IgnorePropertiesWithPrefix
-    {
-        public IgnorePropertiesWithPrefix(string prefix) { }
-        public void ModifyPrefixInfo(System.Text.Json.Serialization.Metadata.JsonTypeInfo ti) { }
-    }
     public static class InstantiationHelper
     {
         public static System.Collections.Generic.List<Altinn.Platform.Register.Models.Party> FilterPartiesByAllowedPartyTypes(System.Collections.Generic.IReadOnlyList<Altinn.Platform.Register.Models.Party>? parties, Altinn.Platform.Storage.Interface.Models.PartyTypesAllowed? partyTypesAllowed) { }
@@ -2617,8 +2601,6 @@ namespace Altinn.App.Core.Helpers
     public static class JsonHelper
     {
         public static System.Collections.Generic.Dictionary<string, object?> FindChangedFields(string oldJson, string currentJson) { }
-        [System.Obsolete("Will be removed in v9")]
-        public static System.Threading.Tasks.Task<System.Collections.Generic.Dictionary<string, object?>?> ProcessDataWriteWithDiff(Altinn.Platform.Storage.Interface.Models.Instance instance, System.Guid dataGuid, object serviceModel, string? language, System.Collections.Generic.IEnumerable<Altinn.App.Core.Features.IDataProcessor> dataProcessors, Microsoft.Extensions.Logging.ILogger logger) { }
     }
     public static class JsonSerializerPermissive
     {
@@ -2712,32 +2694,9 @@ namespace Altinn.App.Core.Helpers
 }
 namespace Altinn.App.Core.Helpers.DataModel
 {
-    [System.Obsolete("This class is no longer in use by altinn and will be removed in a future version")]
-    public class DataModel
-    {
-        public DataModel(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor) { }
-        public Altinn.Platform.Storage.Interface.Models.Instance Instance { get; }
-        public System.Threading.Tasks.Task<Altinn.App.Core.Models.Layout.DataReference> AddIndexes(Altinn.App.Core.Models.Layout.ModelBinding key, Altinn.App.Core.Models.DataElementIdentifier defaultDataElementIdentifier, int[]? rowIndexes) { }
-        public System.Threading.Tasks.Task<object?> GetModelData(Altinn.App.Core.Models.Layout.ModelBinding key, Altinn.App.Core.Models.DataElementIdentifier defaultDataElementIdentifier, int[]? rowIndexes) { }
-        public System.Threading.Tasks.Task<int?> GetModelDataCount(Altinn.App.Core.Models.Layout.ModelBinding key, Altinn.App.Core.Models.DataElementIdentifier defaultDataElementIdentifier, int[]? rowIndexes) { }
-        public System.Threading.Tasks.Task<Altinn.App.Core.Models.Layout.DataReference[]> GetResolvedKeys(Altinn.App.Core.Models.Layout.DataReference reference) { }
-        public System.Threading.Tasks.Task RemoveField(Altinn.App.Core.Models.Layout.DataReference reference, Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption) { }
-        public static int[]? GetRowIndices(string field) { }
-    }
     public class DataModelException : Altinn.App.Core.Exceptions.AltinnException
     {
         public DataModelException(string msg) { }
-    }
-    [System.Obsolete("Will be removed in v9 use Altinn.App.Core.Helpers.DataModel.FormDataWrapperFactor" +
-        "y instead")]
-    public class DataModelWrapper
-    {
-        public DataModelWrapper(object dataModel) { }
-        public string AddIndices(string field, System.ReadOnlySpan<int> rowIndexes = default) { }
-        public object? GetModelData(string field, System.ReadOnlySpan<int> rowIndexes = default) { }
-        public int? GetModelDataCount(string field, System.ReadOnlySpan<int> rowIndexes = default) { }
-        public string[] GetResolvedKeys(string field) { }
-        public void RemoveField(string field, Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption) { }
     }
 }
 namespace Altinn.App.Core.Helpers.Extensions
@@ -2758,8 +2717,6 @@ namespace Altinn.App.Core.Helpers.Serialization
     public sealed class ModelSerializationService
     {
         public ModelSerializationService(Altinn.App.Core.Internal.AppModel.IAppModel appModel, Altinn.App.Core.Features.Telemetry? telemetry = null) { }
-        [System.Obsolete("DeserializeFromStorage needs a DataElement parameter to support json in storage")]
-        public object DeserializeFromStorage(System.ReadOnlySpan<byte> data, Altinn.Platform.Storage.Interface.Models.DataType dataType) { }
         public object DeserializeFromStorage(System.ReadOnlySpan<byte> data, Altinn.Platform.Storage.Interface.Models.DataType dataType, Altinn.Platform.Storage.Interface.Models.DataElement dataElement) { }
         public object DeserializeJson(System.ReadOnlySpan<byte> data, System.Type modelType) { }
         public System.Threading.Tasks.Task<Altinn.App.Core.Models.Result.ServiceResult<object, Microsoft.AspNetCore.Mvc.ProblemDetails>> DeserializeSingleFromStream(System.IO.Stream body, string? contentType, Altinn.Platform.Storage.Interface.Models.DataType dataType) { }
@@ -2934,9 +2891,6 @@ namespace Altinn.App.Core.Internal.App
         [System.Obsolete("There is no mapping between task and layout folder anymore, all folders are named" +
             " the same as the task ID.", true)]
         object? GetLayoutSets();
-        [System.Obsolete("There is no mapping between task and layout folder anymore, all folders are named" +
-            " the same as the task ID.", true)]
-        string? GetLayoutSetsString();
         Altinn.App.Core.Models.LayoutSettings? GetLayoutSettingsForFolder(string? folder);
         [System.Obsolete("Use GetLayoutSettingsForFolder instead", true)]
         Altinn.App.Core.Models.LayoutSettings? GetLayoutSettingsForSet(string? layoutSetId);
@@ -2961,8 +2915,6 @@ namespace Altinn.App.Core.Internal.App
     public interface IFrontendFeatures
     {
         System.Collections.Generic.IReadOnlyDictionary<string, bool> GetDictionary();
-        [System.Obsolete("The flags are in memory. Use GetDictionary() or IsEnabled(feature).")]
-        System.Threading.Tasks.Task<System.Collections.Generic.Dictionary<string, bool>> GetFrontendFeatures();
         bool IsEnabled(string feature);
     }
 }
@@ -3137,8 +3089,6 @@ namespace Altinn.App.Core.Internal.Expressions
 {
     public static class ExpressionEvaluator
     {
-        [System.Obsolete("Use ComponentContext.IsHidden or ComponentContext.EvaluateExpression instead")]
-        public static System.Threading.Tasks.Task<bool> EvaluateBooleanExpression(Altinn.App.Core.Internal.Expressions.LayoutEvaluatorState state, Altinn.App.Core.Models.Expressions.ComponentContext context, string property, bool defaultReturn) { }
         public static System.Threading.Tasks.Task<object?> EvaluateExpression(Altinn.App.Core.Internal.Expressions.LayoutEvaluatorState state, Altinn.App.Core.Models.Expressions.Expression expr, Altinn.App.Core.Models.Expressions.ComponentContext context, object?[]? positionalArguments = null) { }
         public static System.Threading.Tasks.Task<Altinn.App.Core.Internal.Expressions.ExpressionValue> EvaluateExpressionToExpressionValue(Altinn.App.Core.Features.IInstanceDataAccessor state, Altinn.App.Core.Models.Expressions.Expression expr, Altinn.App.Core.Models.Expressions.ComponentContext context, Altinn.App.Core.Internal.Expressions.ExpressionValue[]? positionalArguments = null) { }
     }
@@ -3168,9 +3118,6 @@ namespace Altinn.App.Core.Internal.Expressions
         public override bool Equals(object? obj) { }
         public override int GetHashCode() { }
         public bool? ToBoolLoose() { }
-        [System.Obsolete("ToObject is not type safe and should be avoided. Use the type-specific properties" +
-            " or TryDeserialize<T> instead.", false)]
-        public object? ToObject() { }
         public override string ToString() { }
         public string? ToStringForEquals() { }
         public string? ToStringForText() { }
@@ -3208,8 +3155,6 @@ namespace Altinn.App.Core.Internal.Expressions
             "Inidicies(ModelBinding, ComponentContext).")]
         public System.Threading.Tasks.Task<Altinn.App.Core.Models.Layout.DataReference> AddInidicies(Altinn.App.Core.Models.Layout.ModelBinding binding, Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier, int[]? indexes) { }
         public int CountDataElements(string dataTypeId) { }
-        [System.Obsolete("You need to get a context, not a component", true)]
-        public void GetComponent(string pageName, string componentId) { }
         public System.Threading.Tasks.Task<Altinn.App.Core.Models.Expressions.ComponentContext?> GetComponentContext(string componentId, Altinn.App.Core.Models.Expressions.ComponentContext relativeContext) { }
         [System.Obsolete("A context is not uniquely identified by componentId and rowIndexes, use GetCompon" +
             "entContext(string, ComponentContext) instead so that we get subform data element" +
@@ -3741,8 +3686,6 @@ namespace Altinn.App.Core.Internal.Process
     public enum ProcessSequenceFlowType
     {
         CompleteCurrentMoveToNext = 0,
-        [System.Obsolete("Never used in our process engine code.")]
-        AbandonCurrentReturnToNext = 1,
         AbandonCurrentMoveToNext = 2,
     }
     public sealed class ProcessStateEnricher
@@ -3835,14 +3778,8 @@ namespace Altinn.App.Core.Internal.Texts
 {
     public interface ITranslationService
     {
-        [System.Obsolete("Multiple keys should be implemented by a default fallback that references the oth" +
-            "er key")]
-        System.Threading.Tasks.Task<string?> TranslateFirstMatchingTextKey(string? language, params string[] keys);
         System.Threading.Tasks.Task<string?> TranslateTextKey(string key, string? language, System.Collections.Generic.Dictionary<string, string>? customTextParameters = null);
         System.Threading.Tasks.Task<string?> TranslateTextKey(string key, Altinn.App.Core.Features.IInstanceDataAccessor instanceDataAccessor, Altinn.App.Core.Models.Expressions.ComponentContext? context = null, System.Collections.Generic.Dictionary<string, string>? customTextParameters = null);
-        [System.Obsolete("Use the overload that takes an IInstanceDataAccessor instead as LayoutEvaluatorSt" +
-            "ate is being phased out")]
-        System.Threading.Tasks.Task<string?> TranslateTextKey(string key, Altinn.App.Core.Internal.Expressions.LayoutEvaluatorState state, Altinn.App.Core.Models.Expressions.ComponentContext? context, System.Collections.Generic.Dictionary<string, string>? customTextParameters = null);
         System.Threading.Tasks.Task<string?> TranslateTextKeyLenient(string? key, string? language);
     }
 }
@@ -4560,8 +4497,6 @@ namespace Altinn.App.Core.Models.Expressions
     public sealed class ComponentContext
     {
         public ComponentContext(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, Altinn.App.Core.Models.Layout.Components.Base.BaseComponent? component, int[]? rowIndices, Altinn.App.Core.Models.DataElementIdentifier? dataElementIdentifier, System.Collections.Generic.List<Altinn.App.Core.Models.Expressions.ComponentContext>? childContexts = null) { }
-        [System.Obsolete("Use the overload with dataAccessor instead")]
-        public ComponentContext(Altinn.App.Core.Internal.Expressions.LayoutEvaluatorState state, Altinn.App.Core.Models.Layout.Components.Base.BaseComponent? component, int[]? rowIndices, Altinn.App.Core.Models.DataElementIdentifier? dataElementIdentifier, System.Collections.Generic.List<Altinn.App.Core.Models.Expressions.ComponentContext>? childContexts = null) { }
         public System.Collections.Generic.List<Altinn.App.Core.Models.Expressions.ComponentContext> ChildContexts { get; }
         public Altinn.App.Core.Models.Layout.Components.Base.BaseComponent? Component { get; }
         public Altinn.App.Core.Features.IInstanceDataAccessor DataAccessor { get; }
@@ -4579,25 +4514,15 @@ namespace Altinn.App.Core.Models.Expressions
     public readonly struct Expression : System.IEquatable<Altinn.App.Core.Models.Expressions.Expression>
     {
         public Expression(Altinn.App.Core.Internal.Expressions.ExpressionValue value) { }
-        [System.Obsolete("Use the constructor with ExpressionValue instead")]
-        public Expression(object? value) { }
         public Expression(Altinn.App.Core.Models.Expressions.ExpressionFunction function, Altinn.App.Core.Models.Expressions.Expression arg1) { }
         public Expression(Altinn.App.Core.Models.Expressions.ExpressionFunction function, Altinn.App.Core.Models.Expressions.Expression[] args) { }
-        [System.Obsolete("Use the constructor with Expression[] instead")]
-        public Expression(Altinn.App.Core.Models.Expressions.ExpressionFunction function, System.Collections.Generic.List<Altinn.App.Core.Models.Expressions.Expression> args) { }
         public Expression(Altinn.App.Core.Models.Expressions.ExpressionFunction function, Altinn.App.Core.Models.Expressions.Expression arg1, Altinn.App.Core.Models.Expressions.Expression arg2) { }
         public Altinn.App.Core.Models.Expressions.Expression[]? Args { get; }
         public Altinn.App.Core.Models.Expressions.ExpressionFunction Function { get; }
-        [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, "Args")]
-        [System.Obsolete("Use !IsLiteralValue instead")]
-        [get: System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, "Args")]
-        public bool IsFunctionExpression { get; }
         public bool IsLiteralString { get; }
         [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(false, "Args")]
         [get: System.Diagnostics.CodeAnalysis.MemberNotNullWhen(false, "Args")]
         public bool IsLiteralValue { get; }
-        [System.Obsolete("Use ValueUnion instead")]
-        public object? Value { get; }
         public Altinn.App.Core.Internal.Expressions.ExpressionValue ValueUnion { get; }
         public static Altinn.App.Core.Models.Expressions.Expression False { get; }
         public static Altinn.App.Core.Models.Expressions.Expression Null { get; }
@@ -4706,9 +4631,6 @@ namespace Altinn.App.Core.Models.Layout.Components.Base
         protected BaseLayoutComponent() { }
         public abstract void ClaimChildren(System.Collections.Generic.Dictionary<string, Altinn.App.Core.Models.Layout.Components.Base.BaseLayoutComponent> unclaimedComponents, System.Collections.Generic.Dictionary<string, string> claimedComponents);
         public abstract System.Threading.Tasks.Task<Altinn.App.Core.Models.Expressions.ComponentContext> GetContext(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, Altinn.App.Core.Models.DataElementIdentifier defaultDataElementIdentifier, int[]? rowIndexes, System.Collections.Generic.Dictionary<string, Altinn.App.Core.Models.Layout.UiFolderComponent> layoutsLookup);
-        [System.Obsolete("Use the overload that takes an IInstanceDataAccessor instead as LayoutEvaluatorSt" +
-            "ate is being phased out", true)]
-        public System.Threading.Tasks.Task<Altinn.App.Core.Models.Expressions.ComponentContext> GetContext(Altinn.App.Core.Internal.Expressions.LayoutEvaluatorState state, Altinn.App.Core.Models.DataElementIdentifier defaultDataElementIdentifier, int[]? rowIndexes, System.Collections.Generic.Dictionary<string, Altinn.App.Core.Models.Layout.UiFolderComponent> layoutsLookup) { }
     }
     public abstract class NoReferenceComponent : Altinn.App.Core.Models.Layout.Components.Base.BaseLayoutComponent
     {
@@ -5342,8 +5264,6 @@ namespace Altinn.App.Core.Models.UserAction
     }
     public class UserActionContext
     {
-        [System.Obsolete("Use the constructor with IInstanceDataAccessor instead")]
-        public UserActionContext(Altinn.Platform.Storage.Interface.Models.Instance instance, int? userId, string? buttonId = null, System.Collections.Generic.Dictionary<string, string>? actionMetadata = null, string? language = null, Altinn.App.Core.Features.Auth.Authenticated? authentication = null) { }
         public UserActionContext(Altinn.App.Core.Features.IInstanceDataMutator dataMutator, int? userId, string? buttonId = null, System.Collections.Generic.Dictionary<string, string>? actionMetadata = null, string? language = null, Altinn.App.Core.Features.Auth.Authenticated? authentication = null, string? onBehalfOf = null, System.Threading.CancellationToken? cancellationToken = default) { }
         public System.Collections.Generic.Dictionary<string, string> ActionMetadata { get; }
         public Altinn.App.Core.Features.Auth.Authenticated? Authentication { get; }
@@ -5364,9 +5284,6 @@ namespace Altinn.App.Core.Models.UserAction
         public System.Uri? RedirectUrl { get; set; }
         public Altinn.App.Core.Models.UserAction.ResultType ResultType { get; set; }
         public bool Success { get; set; }
-        [System.Obsolete("Updates done to data from UserActionContext.DataMutator is tracked and don\'t need" +
-            " to be returned in the response")]
-        public System.Collections.Generic.Dictionary<string, object>? UpdatedDataModels { get; set; }
         [System.Obsolete("Updates done to data from UserActionContext.DataMutator is tracked and don\'t need" +
             " to be returned in the response")]
         public void AddUpdatedDataModel(string dataModelId, object dataModel) { }

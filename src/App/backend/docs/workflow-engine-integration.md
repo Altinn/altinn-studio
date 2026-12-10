@@ -105,6 +105,13 @@ step that runs again after its save was committed gets the state its first attem
 elements as they were before the save, so an element the step deleted or replaced is no longer in Storage as the state
 lists it. The step still reads what its first attempt read, and its save reaches the replay.
 
+The state carries the instance's data models unless `AppSettings.CacheFormDataInWorkflowState` is off. When not set, it
+is on only in development, where the engine's dashboard can then show what each step did to the data models. Staging
+environments such as TT02 leave them out, as production does. Without them, a callback reads each data model it needs the same way,
+by the blob version the state lists, which keeps the data models out of the engine's database. A data model without a
+blob version stays in the state, since a step that runs again after its save was committed would otherwise read what
+that save wrote.
+
 Every callback reads this way, not only a step that runs again. If something else replaced the element, the callback's
 save is refused as stale, so it cannot overwrite that change. When Storage does not have the version or refuses to
 serve it, the callback reads the element as it is now and fails if its content has changed.
@@ -215,14 +222,41 @@ and the [ADR](../../../../docs/adr/2026-07-10-workflow-engine-noncritical-side-e
 
 ## Waiting and failures
 
-A request that enqueues a transition polls the collection until its chain settles, and then reads the instance from
-Storage. The chain is the workflow it enqueued and every later primary workflow.
+A request that enqueues a transition waits until its chain settles, and then reads the instance from Storage. The
+chain is the workflow it enqueued and every later primary workflow. The wait follows the collection's
+[event stream](../../../Runtime/workflow-engine/docs/technical-guide.md#collection-events) until the collection has
+settled, and never polls. When every head in a snapshot has completed, the transition has succeeded, and the wait
+reads only the instance. That holds because every workflow that carries a transition on is enqueued from inside a
+step of the one before it, before that step settles, so a chain never shows every head completed while work
+remains. An enqueue from outside a step would break it. When every head is terminal but one did not complete, the
+wait lists the chain to report the failure. A chain that the list shows active again, after a resume for example,
+keeps the wait going.
 
 - The wait answers 504 after a fixed time.
 - When every active workflow in the chain is parked, on a deferring service task or as a receive workflow, the wait
-  returns on the first poll that sees it. The transition has committed by then, and the task goes on without the
+  returns on the first snapshot that shows it. The transition has committed by then, and the task goes on without the
   request: process/next and process/resume answer 202 with the process state, and instantiation answers 201 as usual.
+  The heads alone cannot show this, since a receive workflow heads the chain from its enqueue while the segment
+  before it still runs, so the wait lists the chain when a head is parked.
 - The server logs the detail of a failure. Clients get a generic message and the kind of failure.
+
+When the stream is refused, cannot be opened, breaks, ends before the wait is decided or stays silent for longer
+than a few missed sweeps, the wait opens it again, all within the same time limit. When the stream falls silent a
+second time, the wait answers 504 at once: a new stream gets past a hung replica or connection, but when the database
+fails every replica goes silent, and the old stream would have resumed as well.
+[`CollectionEventFollower`](../src/Altinn.App.Core/Internal/WorkflowEngine/Http/CollectionEventFollower.cs) holds the
+silence limit and the delays.
+
+- Every failure is retried, including a 404, since during a rolling engine deploy the next attempt can reach a
+  replica that serves the stream. A refused attempt costs the engine no database work.
+- The delay before the next attempt doubles up to a cap, and a random part of up to half is taken off, so that waits
+  refused together do not come back together. It starts over when a stream breaks or goes silent after a snapshot,
+  as when its engine replica is lost. A stream the engine ended keeps the delays growing: the engine ends a settled
+  stream again at once for as long as the list shows the chain active, and the wait cannot tell that end from a
+  replica that stops in an orderly way.
+- A wait with failed attempts logs one line with their number and the last failure: as information when the wait was
+  still decided, and as a warning when it ran out of time. A stream the engine ended is not a failed attempt. Each
+  failed attempt is logged at debug.
 
 Reads report the current task's transition: idle, processing or failed, the target task, and for a failure its kind
 and the workflow ID as a support reference. A deferred step also reports the task's reason for waiting. A read fails
@@ -316,7 +350,8 @@ app does not guard against it. Names would not help either, since a redeploy can
 ## Known gaps
 
 - A retried step that reads a binary data element again, after the lost attempt deleted or replaced it, depends on
-  Storage still having the version the state lists. See [saving to Storage](#saving-to-storage). Once Storage has
+  Storage still having the version the state lists. So does one that reads a data model the lost attempt changed or
+  deleted, when the state does not carry the data models. See [saving to Storage](#saving-to-storage). Once Storage has
   cleaned the version up, the read fails: a 409 for replaced content, and a 500 that the engine retries for a deleted
   element. A workflow resumed more than seven days after the lost attempt meets this. One resumed more than 48 hours
   after it reads the version, but Storage no longer replays the committed save and refuses the new one as stale, which

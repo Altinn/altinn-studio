@@ -648,6 +648,70 @@ public sealed class InstanceDataUnitOfWorkTests
     }
 
     [Fact]
+    public async Task SaveWorkflowOwnedAggregate_WhenDeletedFormWasNeverRead_LeavesItsDerivedFieldsAlone()
+    {
+        const string derivedFieldId = "paymentStatus";
+        const string presentationFieldId = "paymentPresentation";
+        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
+            """{"status":"existing"}"""u8.ToArray(),
+            new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3),
+            seedStorageVersions: true,
+            blobVersionId: BlobVersion(1),
+            configureInstance: instance =>
+            {
+                instance.DataValues = new Dictionary<string, string?> { [derivedFieldId] = "paid" };
+                instance.PresentationTexts = new Dictionary<string, string?> { [presentationFieldId] = "paid" };
+            }
+        );
+        DataElement formDataElement = AddPersistedPaymentForm(
+            setup,
+            new PaymentForm { Status = "paid" },
+            blobVersionId: BlobVersion(1)
+        );
+        setup.Services.AppMetadata.DataFields =
+        [
+            new DataField
+            {
+                Id = derivedFieldId,
+                DataTypeId = formDataElement.DataType,
+                Path = nameof(PaymentForm.Status),
+            },
+        ];
+        setup.Services.AppMetadata.PresentationFields =
+        [
+            new DataField
+            {
+                Id = presentationFieldId,
+                DataTypeId = formDataElement.DataType,
+                Path = nameof(PaymentForm.Status),
+            },
+        ];
+        setup.DataMutator.RemoveDataElement(formDataElement);
+
+        WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
+            setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
+            "delete-unread-form",
+            CancellationToken.None
+        );
+
+        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        RequestResponse mutationRequest = Assert.Single(
+            setup.Services.Storage.RequestsResponses,
+            request =>
+                request.RequestMethod == HttpMethod.Post
+                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        );
+        StorageInstanceMutationRequest? mutation = NewtonsoftJson.DeserializeObject<StorageInstanceMutationRequest>(
+            Assert.IsType<string>(mutationRequest.RequestBody)
+        );
+        Assert.NotNull(mutation);
+        Assert.Empty(mutation.DataValues);
+        Assert.Empty(mutation.PresentationTexts);
+        Assert.Equal(Guid.Parse(formDataElement.Id), Assert.Single(mutation.DeleteDataElements).DataElementId);
+        Assert.Empty(GetDataRequests(setup, formDataElement));
+    }
+
+    [Fact]
     public async Task SaveChanges_WhenUntouchedCachedFormBlobVersionIsUnchanged_RetainsBothCachesWithoutRefetch()
     {
         byte[] initialBinaryBytes = """{"status":"created"}"""u8.ToArray();
