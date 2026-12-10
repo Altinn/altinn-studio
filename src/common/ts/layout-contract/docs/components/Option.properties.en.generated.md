@@ -110,7 +110,7 @@ The component also supports the [common component properties](../common-properti
       <span class="component-property-type" title="boolean">Type: <span class="component-property-value">boolean</span></span>
     </span>
   </summary>
-  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Fetch the code list from the endpoint that requires read access to the instance. Use it with a code list that implements IInstanceAppOptionsProvider. Without it, the component uses the open endpoint, which anyone can call without logging in.</div></div>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Fetch the code list from the endpoint that requires read access to the instance. Use it with a code list that implements IInstanceAppOptionsProvider. Without it, the component fetches the list from the open endpoint, which anyone can call without logging in. Options that the app sends along when the form loads are not fetched from an endpoint, so this setting does not apply to them.</div></div>
 </details>
 
 <details class="card adocs-expand adocs-expand-small component-property" id="sortorder">
