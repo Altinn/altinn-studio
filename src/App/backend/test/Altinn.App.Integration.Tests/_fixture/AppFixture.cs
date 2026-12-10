@@ -387,8 +387,9 @@ public sealed partial class AppFixture : IAsyncDisposable
                         pendingErrors.Clear();
                     }
 
-                    // Remove the fixture index as tests run with parallelism - use efficient slicing
-                    target.Add($"[{start[4..]}");
+                    // Remove the fixture index, which has more than two digits from the 100th fixture on, as tests run
+                    // with parallelism
+                    target.Add($"[{start[(start.IndexOf('/') + 1)..]}");
                 }
                 else if (isErrorMessage)
                 {
