@@ -42,18 +42,24 @@ public class ServiceTaskFirstTests : ApiTestBase
             prefill: new Dictionary<string, string> { ["melding.name"] = "Prefilled name" }
         );
 
-        Assert.Equal(["ServiceTask_1", "ServiceTask_2"], _serviceTask.ExecutedIn);
-        Assert.Equal("Task_1", instance.Process.CurrentTask?.ElementId);
+        try
+        {
+            Assert.Equal(["ServiceTask_1", "ServiceTask_2"], _serviceTask.ExecutedIn);
+            Assert.Equal("Task_1", instance.Process.CurrentTask?.ElementId);
 
-        string dataElementId = Assert.Single(instance.Data, d => d.DataType == "default").Id;
-        using HttpResponseMessage dataResponse = await client.GetAsync(
-            $"/{Org}/{App}/instances/{instance.Id}/data/{dataElementId}"
-        );
-        Assert.Equal(HttpStatusCode.OK, dataResponse.StatusCode);
-        Skjema form = JsonSerializer.Deserialize<Skjema>(await dataResponse.Content.ReadAsStringAsync())!;
-        Assert.Equal("Prefilled name", form.Melding?.Name);
-
-        TestData.DeleteInstanceAndData(Org, App, instance.Id);
+            string dataElementId = Assert.Single(instance.Data, d => d.DataType == "default").Id;
+            using HttpResponseMessage dataResponse = await client.GetAsync(
+                $"/{Org}/{App}/instances/{instance.Id}/data/{dataElementId}"
+            );
+            Assert.Equal(HttpStatusCode.OK, dataResponse.StatusCode);
+            Skjema? form = JsonSerializer.Deserialize<Skjema>(await dataResponse.Content.ReadAsStringAsync());
+            Assert.NotNull(form);
+            Assert.Equal("Prefilled name", form.Melding?.Name);
+        }
+        finally
+        {
+            TestData.DeleteInstanceAndData(Org, App, instance.Id);
+        }
     }
 
     private sealed class RecordingServiceTask : IServiceTask
