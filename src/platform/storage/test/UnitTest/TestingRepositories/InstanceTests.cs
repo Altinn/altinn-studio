@@ -863,11 +863,12 @@ public class InstanceTests : IClassFixture<InstanceFixture>
     [Fact]
     public async Task Instance_UpdateDataValues_MissingInstance_ThrowsNotFound()
     {
-        RepositoryException exception = await Assert.ThrowsAsync<RepositoryException>(() =>
-            _instanceFixture.InstanceRepo.UpdateDataValues(
-                Guid.NewGuid(),
-                new Dictionary<string, string> { ["key"] = "value" }
-            )
+        InstanceNotFoundException exception = await Assert.ThrowsAsync<InstanceNotFoundException>(
+            () =>
+                _instanceFixture.InstanceRepo.UpdateDataValues(
+                    Guid.NewGuid(),
+                    new Dictionary<string, string> { ["key"] = "value" }
+                )
         );
         Assert.Equal(HttpStatusCode.NotFound, exception.StatusCodeSuggestion);
     }
@@ -1153,12 +1154,13 @@ public class InstanceTests : IClassFixture<InstanceFixture>
         ];
 
         // Act
-        RepositoryException exception = await Assert.ThrowsAsync<RepositoryException>(() =>
-            _instanceFixture.InstanceRepo.Update(
-                InstanceInternalTestFactory.Create(newInstance, [], InternalId: 0),
-                updateProperties,
-                cancellationToken: CancellationToken.None
-            )
+        InstanceNotFoundException exception = await Assert.ThrowsAsync<InstanceNotFoundException>(
+            () =>
+                _instanceFixture.InstanceRepo.Update(
+                    InstanceInternalTestFactory.Create(newInstance, [], InternalId: 0),
+                    updateProperties,
+                    cancellationToken: CancellationToken.None
+                )
         );
 
         // Assert
@@ -1176,11 +1178,12 @@ public class InstanceTests : IClassFixture<InstanceFixture>
         newInstance.Status.ReadStatus = ReadStatus.Unread;
 
         // Act
-        RepositoryException exception = await Assert.ThrowsAsync<RepositoryException>(() =>
-            _instanceFixture.InstanceRepo.UpdateReadStatus(
-                InstanceInternalTestFactory.Create(newInstance, [], InternalId: 0),
-                CancellationToken.None
-            )
+        InstanceNotFoundException exception = await Assert.ThrowsAsync<InstanceNotFoundException>(
+            () =>
+                _instanceFixture.InstanceRepo.UpdateReadStatus(
+                    InstanceInternalTestFactory.Create(newInstance, [], InternalId: 0),
+                    CancellationToken.None
+                )
         );
 
         // Assert

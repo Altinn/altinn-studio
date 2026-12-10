@@ -10,6 +10,8 @@ on:
       - src/App/base-images/**
       # The smoke test builds and starts the v9 app template.
       - src/App/template/v9/src/**
+      # The images' labels have the names the contract gives them.
+      - src/common/app-contract/app-contract.json
       - .github/workflows/app-base-images-build.yaml
       - '!**/*.md'
 

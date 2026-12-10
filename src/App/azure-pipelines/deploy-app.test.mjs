@@ -228,7 +228,7 @@ test('reject environment names containing path separators', (t) => {
   assert.match(result.stdout, /Invalid environment name/);
 });
 
-function generateOverrides(t) {
+function generateOverrides(t, variables = {}) {
   const overridesStep = pipeline.steps.find(
     (step) => step.displayName === 'Generate overrides file.',
   );
@@ -248,9 +248,11 @@ function generateOverrides(t) {
       APP_REPO: 'my-app',
       RELEASE_NAME: 'ttd-my-app',
       TAGNAME: '9cf6fc1',
+      APP_COMMIT_ID: '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
       DEPLOYMENT_ID: '42',
       BUILD_BUILDID: '1234',
       STUDIO_ENVIRONMENT: 'prod',
+      ...variables,
     },
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -268,6 +270,28 @@ test('pod annotations name the Studio deploy that runs', (t) => {
     'altinn.studio/source-environment': 'prod',
   });
 });
+
+for (const environment of ['tt02', 'production']) {
+  test(`a release without a runtime version names the app as one with a runtime version does: ${environment}`, (t) => {
+    const expected = {
+      org: 'ttd',
+      name: 'my-app',
+      version: '9cf6fc1',
+      environment,
+      commit: '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
+    };
+    const overrides = generateOverrides(t, { APP_ENVIRONMENT: environment });
+    assert.deepEqual(overrides.app, expected);
+    // The app's own values cannot change them.
+    const own = {
+      app: { org: 'other', name: 'other', version: 'other', environment: 'other', commit: 'other' },
+    };
+    for (const values of [own, { deployment: own }]) {
+      const files = { 'values.yaml': values, [`values.${environment}.yaml`]: values };
+      assert.deepEqual(successful(deploy(t, files, environment, overrides)).app, expected);
+    }
+  });
+}
 
 test('apps read Application Insights from the cluster, not from the deploy', (t) => {
   const { image } = generateOverrides(t);
@@ -354,6 +378,7 @@ switch (args[0]) {
         APP_REPO: 'my-app',
         RELEASE_NAME: 'ttd-my-app',
         TAGNAME: '9cf6fc1',
+        APP_COMMIT_ID: '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
         APP_ENVIRONMENT: 'tt02',
         STUDIO_ENVIRONMENT: 'prod',
         DEPLOYMENT_ID: '42',
@@ -500,6 +525,7 @@ test("the ring's renderer is extracted by digest and run with only its required 
   assert.equal(args[0], 'render');
   assert.ok(args.includes('image-labels.json'));
   assert.ok(args.includes('--deployment-id'));
+  assert.equal(args[args.indexOf('--commit') + 1], '4b825dc642cb6eb9a060e54bf8d69288fbee4904');
   assert.equal(readFileSync(join(result.dir, 'renderer-key'), 'utf8'), 'the-key');
   assert.equal(args.includes('the-key'), false);
   assert.equal((result.stdout + result.stderr).includes('the-key'), false);
@@ -532,14 +558,16 @@ test('renderer validation errors fail the deployment', (t) => {
   assert.equal(result.status, 7);
 });
 
-test('a corrupt registry client download fails before adding it to PATH', (t) => {
-  const fixture = registryFixture(t);
-  fixture.writeTool('curl', '#!/bin/sh\nfor last; do :; done\nprintf corrupt > "$last"\n');
-  const installer = pipeline.steps.find((step) => step.displayName === 'Install registry client');
-  const result = fixture.run(installer.inputs.script);
-  assert.notEqual(result.status, 0);
-  assert.doesNotMatch(result.stdout, /task.prependpath/);
-});
+for (const name of ['Install registry client', 'Install Flux CLI']) {
+  test(`${name} rejects a corrupt download before adding it to PATH`, (t) => {
+    const fixture = registryFixture(t);
+    fixture.writeTool('curl', '#!/bin/sh\nfor last; do :; done\nprintf corrupt > "$last"\n');
+    const installer = pipeline.steps.find((step) => step.displayName === name);
+    const result = fixture.run(installer.inputs.script);
+    assert.notEqual(result.status, 0);
+    assert.doesNotMatch(result.stdout, /task.prependpath/);
+  });
+}
 
 test('deploy steps do not invoke Docker or daemon-based ACR login', () => {
   for (const step of pipeline.steps) {

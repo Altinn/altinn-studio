@@ -124,13 +124,12 @@ public class InstancesControllerCreationIntegrationTests : IClassFixture<Instanc
             CancellationToken.None
         );
 
-        ConflictObjectResult conflict = Assert.IsType<ConflictObjectResult>(updateResult.Result);
-        Assert.Equal((int)HttpStatusCode.Conflict, conflict.StatusCode);
-        Assert.Contains(
-            "processing",
-            Assert.IsType<string>(conflict.Value),
-            StringComparison.Ordinal
+        ProblemDetails problem = await ProblemAsserts.AssertProblemAsync(
+            updateResult.Result,
+            StatusCodes.Status409Conflict
         );
+        Assert.Equal("process_status_conflict", problem.Type);
+        Assert.Contains("processing", problem.Detail, StringComparison.Ordinal);
         InstanceInternal persistedAfter = await _instanceFixture.InstanceRepo.GetOne(
             instanceGuid,
             false,

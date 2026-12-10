@@ -14,7 +14,10 @@ public sealed class AppContractTests
 {
     private const string Contract = """
         {
-          "imageLabels": { "runtimeVersion": "a", "formsAppLibraryVersion": "b", "appSpec": "c" },
+          "imageLabels": {
+            "runtimeVersion": "a", "formsAppLibraryVersion": "b", "appSpec": "c",
+            "formsAppPackaging": "d", "formsAppBaseImage": "e", "formsAppBaseImageLine": "f", "formsAppBaseImageRevision": "g"
+          },
           "formsApp": { "runtimeVersions": [ { "runtimeVersion": 9, "libraryVersions": { "from": "9.0.0-0", "before": "10.0.0-0" } } ] }
         }
         """;
@@ -57,7 +60,11 @@ public sealed class AppContractTests
             new ImageLabels(
                 "studio.altinn.app-runtime.version",
                 "studio.altinn.forms-app.library.version",
-                "studio.altinn.app.spec"
+                "studio.altinn.app.spec",
+                "studio.altinn.forms-app.packaging",
+                "studio.altinn.forms-app.base-image",
+                "studio.altinn.forms-app.base-image.line",
+                "studio.altinn.forms-app.base-image.revision"
             ),
             contract.ImageLabels
         );
@@ -240,10 +247,51 @@ public sealed class AppContractTests
         Assert.Contains(error, exception.Message, System.StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void Parse_RefusesTwoImageLabelsWithTheSameName()
+    [Theory]
+    [InlineData("\"appSpec\": \"c\"", "\"appSpec\": \"c\", \"appSpec\": \"d\"", "Duplicate key 'appSpec' (line 3, ")]
+    [InlineData(
+        "\"formsAppBaseImageRevision\": \"g\"",
+        "\"formsAppBaseImageRevision\": \"g\",",
+        "Trailing comma is not allowed (line 4, "
+    )]
+    [InlineData("\"runtimeVersion\": 9", "\"runtimeVersion\": 09", "Invalid number (line 6, ")]
+    [InlineData("\"from\": \"9.0.0-0\"", "\"from\": \"9.0.0-0\" // first", "Expected comma or end of object (line 6, ")]
+    public void Parse_RefusesAContractThatIsNotJson(string from, string to, string error)
     {
-        string contract = Contract.Replace("\"appSpec\": \"c\"", "\"appSpec\": \"a\"", System.StringComparison.Ordinal);
+        string contract = Contract.Replace(from, to, System.StringComparison.Ordinal);
+        Assert.NotEqual(Contract, contract);
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() =>
+            Parse(contract, StartupValues("""{ "name": "A", "deployed": { "value": "x" } }"""))
+        );
+
+        Assert.StartsWith(
+            "app-contract.json is not JSON: " + error,
+            exception.Message,
+            System.StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void Parse_RefusesARuntimeVersionFileThatIsNotJson()
+    {
+        string setup = StartupValues("""{ "name": "A", "name": "B", "deployed": { "value": "x" } }""");
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() => Parse(Contract, setup));
+
+        Assert.StartsWith(
+            "runtime-versions/9.json is not JSON: Duplicate key 'name'",
+            exception.Message,
+            System.StringComparison.Ordinal
+        );
+    }
+
+    [Theory]
+    [InlineData("\"appSpec\": \"c\"", "\"appSpec\": \"a\"")]
+    [InlineData("\"formsAppBaseImageRevision\": \"g\"", "\"formsAppBaseImageRevision\": \"e\"")]
+    public void Parse_RefusesTwoImageLabelsWithTheSameName(string label, string sameName)
+    {
+        string contract = Contract.Replace(label, sameName, System.StringComparison.Ordinal);
 
         Assert.Throws<InvalidDataException>(() =>
             Parse(contract, StartupValues("""{ "name": "A", "deployed": { "value": "x" } }"""))
