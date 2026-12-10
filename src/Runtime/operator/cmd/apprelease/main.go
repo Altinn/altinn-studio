@@ -2,8 +2,8 @@
 // (src/App/azure-pipelines/deploy-app.yaml).
 //
 //	apprelease render --image-labels <file> --out <dir> --org ... (see -h)
-//	  reads the release from the image's labels, as docker image inspect prints them, and writes helmrelease.yaml
-//	  into --out. SUBSCRIPTION_KEY is the app's APIM subscription key, which the chart gives the platform proxy.
+//	  reads the release, and whether Studio built the image with its default Dockerfile, from the image's labels, as
+//	  docker image inspect prints them, and writes helmrelease.yaml into --out. SUBSCRIPTION_KEY is the app's APIM subscription key, which the chart gives the platform proxy.
 package main
 
 import (
@@ -97,6 +97,14 @@ func render(args []string) error {
 	library, _ := release.LibraryVersion()
 	fmt.Fprintf(os.Stderr, "Runtime version %d, forms app library %s, app spec %s\n",
 		release.RuntimeVersion(), library, release.Spec().Record())
+	deployment.Image.DefaultPackaging, err = app.ReadDefaultPackaging(labels, contract)
+	if err != nil {
+		return fmt.Errorf("render: %w", err)
+	}
+	if packaging := deployment.Image.DefaultPackaging; packaging != nil {
+		fmt.Fprintf(os.Stderr, "Studio's default Dockerfile, on %s (%s, revision %s)\n",
+			packaging.Base.Reference, packaging.Base.Line, packaging.Base.Revision)
+	}
 
 	helmRelease, err := apprelease.Render(release, deployment, os.Getenv("SUBSCRIPTION_KEY"))
 	if err != nil {

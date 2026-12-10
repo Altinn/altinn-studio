@@ -1,8 +1,14 @@
 <Project>
   <!--
-    Compiles selected source files from Altinn.Studio.Common directly into the importing project.
-    Types guarded by ALTINN_STUDIO_COMMON_PUBLIC remain internal outside Altinn.Studio.Common.
+    Compiles selected source files from Altinn.Studio.Common and Altinn.Studio.Common.Telemetry directly into the
+    importing project. Types guarded by ALTINN_STUDIO_COMMON_PUBLIC remain internal outside those two projects.
   -->
+  <PropertyGroup Condition="'$(AltinnStudioCommonDomain)' == 'true'">
+    <!-- The domain model reads its files with both readers. -->
+    <AltinnStudioCommonNanoJson>true</AltinnStudioCommonNanoJson>
+    <AltinnStudioCommonNanoYaml>true</AltinnStudioCommonNanoYaml>
+  </PropertyGroup>
+
   <ItemGroup Condition="'$(AltinnStudioCommonNanoJson)' == 'true' or '$(AltinnStudioCommonNanoYaml)' == 'true'">
     <Compile
       Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/SerializationCompat.cs;$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/NanoBuffers.cs;$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/NanoKeys.cs;$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/NanoNumbers.cs;$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/NanoReadError.cs"
@@ -21,6 +27,27 @@
     <Compile
       Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/NanoYaml*.cs"
       LinkBase="AltinnStudioCommon/Serialization"
+    />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(AltinnStudioCommonDomain)' == 'true'">
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Domain/**/*.cs"
+      LinkBase="AltinnStudioCommon/Domain"
+    />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(AltinnStudioCommonHosting)' == 'true'">
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Hosting/**/*.cs"
+      LinkBase="AltinnStudioCommon/Hosting"
+    />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(AltinnStudioCommonTelemetry)' == 'true'">
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common.Telemetry/src/**/*.cs"
+      LinkBase="AltinnStudioCommon/Telemetry"
     />
   </ItemGroup>
 </Project>

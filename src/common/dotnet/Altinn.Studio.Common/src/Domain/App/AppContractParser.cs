@@ -35,13 +35,34 @@ internal static class AppContractParser
         root.Only("imageLabels", "formsApp");
 
         Json labels = root.Required("imageLabels");
-        labels.Only("runtimeVersion", "formsAppLibraryVersion", "appSpec");
+        labels.Only(
+            "runtimeVersion",
+            "formsAppLibraryVersion",
+            "appSpec",
+            "formsAppPackaging",
+            "formsAppBaseImage",
+            "formsAppBaseImageLine",
+            "formsAppBaseImageRevision"
+        );
         var imageLabels = new ImageLabels(
             labels.Required("runtimeVersion").String(),
             labels.Required("formsAppLibraryVersion").String(),
-            labels.Required("appSpec").String()
+            labels.Required("appSpec").String(),
+            labels.Required("formsAppPackaging").String(),
+            labels.Required("formsAppBaseImage").String(),
+            labels.Required("formsAppBaseImageLine").String(),
+            labels.Required("formsAppBaseImageRevision").String()
         );
-        string[] labelNames = [imageLabels.RuntimeVersion, imageLabels.FormsAppLibraryVersion, imageLabels.AppSpec];
+        string[] labelNames =
+        [
+            imageLabels.RuntimeVersion,
+            imageLabels.FormsAppLibraryVersion,
+            imageLabels.AppSpec,
+            imageLabels.FormsAppPackaging,
+            imageLabels.FormsAppBaseImage,
+            imageLabels.FormsAppBaseImageLine,
+            imageLabels.FormsAppBaseImageRevision,
+        ];
         if (labelNames.Distinct(StringComparer.Ordinal).Count() != labelNames.Length)
         {
             throw labels.Error("Each image label needs a name of its own.");

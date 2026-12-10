@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Internal.Process.ProcessTasks;
+using Altinn.App.Models.RerunModel;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -19,16 +20,17 @@ using TestApp.Shared;
 namespace Altinn.App.Integration.Tests.Scenarios.WorkflowEngineStepRerun;
 
 /// <summary>
-/// A task type whose start pipeline has two stages. "StoreFiles" saves two files and completes. "ReplaceAndRemove"
-/// reads both, replaces one and removes the other. The scenario loses the answer to that stage's first run after the
-/// app has saved, so the engine runs the stage again with the state its first run got, where Storage no longer has
-/// either file as that state lists it.
+/// A task type whose start pipeline has two stages. "StoreFiles" saves two files and a data model and completes.
+/// "ReplaceAndRemove" reads all three, replaces one file, removes the other and changes the data model. The scenario
+/// loses the answer to that stage's first run after the app has saved, so the engine runs the stage again with the
+/// state its first run got, where Storage no longer has the files or the data model as that state lists them.
 /// </summary>
 public sealed class RerunAfterSaveTask : IProcessTask
 {
     public const string AttachmentDataType = "attachment";
     public const string ReplacedFilename = "replaced.txt";
     public const string RemovedFilename = "removed.txt";
+    public const string ModelDataType = "rerun-model";
 
     public string Type => "rerun-after-save";
 
@@ -49,6 +51,7 @@ public sealed class RerunAfterSaveTask : IProcessTask
         IInstanceDataMutator data = context.InstanceDataMutator;
         data.AddBinaryDataElement(AttachmentDataType, "text/plain", ReplacedFilename, "replaced-v1"u8.ToArray());
         data.AddBinaryDataElement(AttachmentDataType, "text/plain", RemovedFilename, "removed-v1"u8.ToArray());
+        data.AddFormDataElement(ModelDataType, new RerunModel { property3 = "model-v1" });
         SnapshotLogger.LogInfo($"StepRerun.StoreFiles.Run{StepRerunState.NextStoreFilesRun()}.Completed");
         return Task.FromResult(StageResult.Completed());
     }
@@ -61,16 +64,22 @@ public sealed class RerunAfterSaveTask : IProcessTask
         DataElement removed = data.Instance.Data.Single(element => element.Filename == RemovedFilename);
         string replacedContent = Encoding.UTF8.GetString((await data.GetBinaryData(replaced)).ToArray());
         string removedContent = Encoding.UTF8.GetString((await data.GetBinaryData(removed)).ToArray());
+        var form = (RerunModel)
+            await data.GetFormData(data.Instance.Data.Single(element => element.DataType == ModelDataType));
+        string modelContent = form.property3;
 
         data.UpdateBinaryDataElement(replaced, "text/plain", "replaced-v2"u8.ToArray());
         data.RemoveDataElement(removed);
+        form.property3 = $"{modelContent}+changed";
 
         if (run == 1)
         {
             AnswerLoss.LoseThisAnswer();
         }
 
-        SnapshotLogger.LogInfo($"StepRerun.ReplaceAndRemove.Run{run}.Read:{replacedContent}+{removedContent}");
+        SnapshotLogger.LogInfo(
+            $"StepRerun.ReplaceAndRemove.Run{run}.Read:{replacedContent}+{removedContent}+{modelContent}"
+        );
         return StageResult.Completed();
     }
 }

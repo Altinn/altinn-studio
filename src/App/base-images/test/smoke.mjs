@@ -59,6 +59,25 @@ try {
   const dockerfile = templateWithBuiltImages(join(work, 'app'));
   run(['build', '--tag', app, '--file', dockerfile, join(work, 'app')]);
 
+  // The app's image has the labels of the base image it was built on, which the deploy reads.
+  const labels = JSON.parse(
+    readFileSync(join(here, '..', '..', 'common', 'app-contract', 'app-contract.json'), 'utf8'),
+  ).imageLabels;
+  const appLabels = labelsOf(app);
+  const baseLabels = labelsOf(
+    immutable(appLabels[labels.formsAppBaseImageLine], 'forms-app-dotnet'),
+  );
+  for (const label of [
+    labels.formsAppBaseImage,
+    labels.formsAppBaseImageLine,
+    labels.formsAppBaseImageRevision,
+  ]) {
+    if (!baseLabels[label] || appLabels[label] !== baseLabels[label])
+      throw new Error(
+        `The template app has ${label}=${appLabels[label]}, and its base image ${baseLabels[label]}`,
+      );
+  }
+
   // What the template's version of the app libraries reads at startup, which the runtime gives a deployed app.
   const secrets = join(work, 'secrets');
   mkdirSync(secrets);
@@ -118,6 +137,15 @@ try {
   run(['rm', '--force', app], { capture: true, check: false });
   run(['rmi', '--force', check, app], { capture: true, check: false });
   rmSync(work, { recursive: true, force: true });
+}
+
+/** The image's labels. */
+function labelsOf(image) {
+  return (
+    JSON.parse(
+      run(['image', 'inspect', '--format', '{{json .Config.Labels}}', image], { capture: true }),
+    ) ?? {}
+  );
 }
 
 /** The immutable reference build.mjs built for the tag and image. */

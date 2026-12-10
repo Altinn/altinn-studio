@@ -105,6 +105,13 @@ step that runs again after its save was committed gets the state its first attem
 elements as they were before the save, so an element the step deleted or replaced is no longer in Storage as the state
 lists it. The step still reads what its first attempt read, and its save reaches the replay.
 
+The state carries the instance's data models unless `AppSettings.CacheFormDataInWorkflowState` is off. When not set, it
+is on only in development, where the engine's dashboard can then show what each step did to the data models. Staging
+environments such as TT02 leave them out, as production does. Without them, a callback reads each data model it needs the same way,
+by the blob version the state lists, which keeps the data models out of the engine's database. A data model without a
+blob version stays in the state, since a step that runs again after its save was committed would otherwise read what
+that save wrote.
+
 Every callback reads this way, not only a step that runs again. If something else replaced the element, the callback's
 save is refused as stale, so it cannot overwrite that change. When Storage does not have the version or refuses to
 serve it, the callback reads the element as it is now and fails if its content has changed.
@@ -343,7 +350,8 @@ app does not guard against it. Names would not help either, since a redeploy can
 ## Known gaps
 
 - A retried step that reads a binary data element again, after the lost attempt deleted or replaced it, depends on
-  Storage still having the version the state lists. See [saving to Storage](#saving-to-storage). Once Storage has
+  Storage still having the version the state lists. So does one that reads a data model the lost attempt changed or
+  deleted, when the state does not carry the data models. See [saving to Storage](#saving-to-storage). Once Storage has
   cleaned the version up, the read fails: a 409 for replaced content, and a 500 that the engine retries for a deleted
   element. A workflow resumed more than seven days after the lost attempt meets this. One resumed more than 48 hours
   after it reads the version, but Storage no longer replays the committed save and refuses the new one as stale, which
