@@ -151,7 +151,9 @@ internal sealed record InstancesControllerFixture(IServiceProvider ServiceProvid
         services.AddSingleton(new Mock<IHostEnvironment>(MockBehavior.Strict).Object);
         services.AddSingleton(new Mock<IValidationService>(MockBehavior.Strict).Object);
         services.AddSingleton(new Mock<ITranslationService>(MockBehavior.Strict).Object);
-        services.AddSingleton(new Mock<IDataElementAccessChecker>(MockBehavior.Strict).Object);
+        var dataElementAccessChecker = new Mock<IDataElementAccessChecker>(MockBehavior.Strict);
+        dataElementAccessChecker.Setup(c => c.CanRead(It.IsAny<Instance>(), It.IsAny<DataType>())).ReturnsAsync(true);
+        services.AddSingleton(dataElementAccessChecker.Object);
         services.AddSingleton(new Mock<IAppResources>(MockBehavior.Strict).Object);
         services.AddSingleton(new Mock<IProcessReader>(MockBehavior.Loose).Object);
         services.AddSingleton(new Mock<IAuthorizationService>(MockBehavior.Loose).Object);

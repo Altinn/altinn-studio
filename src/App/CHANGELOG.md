@@ -33,6 +33,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Breaking: Obsolete unused APIs in `Altinn.App.Core`, such as `MetricsSettings`, `DataModel`, `DataModelWrapper`, `IgnorePropertiesWithPrefix`, `AddAltinn3CodeList`, `IFrontendFeatures.GetFrontendFeatures`, and legacy expression/translation/action overloads, are removed or internal. Use each member's documented v9 replacement instead. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
 
+### Security
+
+- The form bootstrap and copying an archived instance include data of a type with `actionRequiredToRead` only for a caller who holds that action, also the service owner. A PDF shows such data only when the policy gives the action to the org. ([#22285](https://github.com/Altinn/altinn-studio/pull/22285))
+
 ## [9.0.0-preview.17] - 2026-12-03
 
 ### Added
