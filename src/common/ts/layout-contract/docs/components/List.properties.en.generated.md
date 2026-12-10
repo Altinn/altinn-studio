@@ -359,7 +359,7 @@ The component also supports the [common component properties](../common-properti
       <span class="component-property-type" title="boolean">Type: <span class="component-property-value">boolean</span></span>
     </span>
   </summary>
-  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Boolean value indicating if the options should be instance aware. Defaults to false.</div></div>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Fetch the data list from the endpoint that requires read access to the instance. Use it with a data list that implements IInstanceDataListProvider. Without it, the component uses the open endpoint, which anyone can call without logging in.</div></div>
 </details>
 
 <details class="card adocs-expand adocs-expand-small component-property" id="queryparameters">

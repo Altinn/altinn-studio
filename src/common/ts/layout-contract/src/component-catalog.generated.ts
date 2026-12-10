@@ -828,8 +828,8 @@ const ISelectionComponent = {
         nb: 'Sikre alternativer med optionsId',
       },
       description: {
-        en: 'Whether to call the secure API endpoint when fetching options from the server (allows for user/instance-specific options)',
-        nb: 'Angir om det sikre API-endepunktet skal brukes når alternativer hentes fra serveren.',
+        en: 'Fetch the code list from the endpoint that requires read access to the instance. Use it with a code list that implements IInstanceAppOptionsProvider. Without it, the component uses the open endpoint, which anyone can call without logging in.',
+        nb: 'Henter kodelisten fra endepunktet som krever lesetilgang til instansen. Bruk det med en kodeliste som implementerer IInstanceAppOptionsProvider. Uten dette bruker komponenten det åpne endepunktet, som hvem som helst kan kalle uten å logge inn.',
       },
       default: false,
       required: false,
@@ -9142,8 +9142,8 @@ const generatedContract = {
           type: 'boolean',
           title: { en: 'Secure', nb: 'Sikker' },
           description: {
-            en: 'Boolean value indicating if the options should be instance aware. Defaults to false.',
-            nb: 'Angir om alternativene skal tilpasses instansen.',
+            en: 'Fetch the data list from the endpoint that requires read access to the instance. Use it with a data list that implements IInstanceDataListProvider. Without it, the component uses the open endpoint, which anyone can call without logging in.',
+            nb: 'Henter datalisten fra endepunktet som krever lesetilgang til instansen. Bruk det med en dataliste som implementerer IInstanceDataListProvider. Uten dette bruker komponenten det åpne endepunktet, som hvem som helst kan kalle uten å logge inn.',
           },
           default: false,
           required: false,

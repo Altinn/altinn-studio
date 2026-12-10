@@ -110,7 +110,7 @@ Komponenten støtter også de [felles komponentegenskapene](../common-properties
       <span class="component-property-type" title="boolean">Type: <span class="component-property-value">boolean</span></span>
     </span>
   </summary>
-  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Angir om det sikre API-endepunktet skal brukes når alternativer hentes fra serveren.</div></div>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Henter kodelisten fra endepunktet som krever lesetilgang til instansen. Bruk det med en kodeliste som implementerer IInstanceAppOptionsProvider. Uten dette bruker komponenten det åpne endepunktet, som hvem som helst kan kalle uten å logge inn.</div></div>
 </details>
 
 <details class="card adocs-expand adocs-expand-small component-property" id="sortorder">

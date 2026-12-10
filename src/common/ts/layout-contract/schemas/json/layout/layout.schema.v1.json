@@ -5258,7 +5258,7 @@
             },
             "secure": {
               "title": "Secure",
-              "description": "Boolean value indicating if the options should be instance aware. Defaults to false.",
+              "description": "Fetch the data list from the endpoint that requires read access to the instance. Use it with a data list that implements IInstanceDataListProvider. Without it, the component uses the open endpoint, which anyone can call without logging in.",
               "default": false,
               "type": "boolean"
             },
@@ -10924,7 +10924,7 @@
         },
         "secure": {
           "title": "Secure options (when using optionsId)",
-          "description": "Whether to call the secure API endpoint when fetching options from the server (allows for user/instance-specific options)",
+          "description": "Fetch the code list from the endpoint that requires read access to the instance. Use it with a code list that implements IInstanceAppOptionsProvider. Without it, the component uses the open endpoint, which anyone can call without logging in.",
           "default": false,
           "type": "boolean"
         },
