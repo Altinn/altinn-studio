@@ -3,6 +3,7 @@ using Altinn.App.Core.Exceptions;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Correspondence.Models;
 using Altinn.App.Core.Features.Signing.Exceptions;
+using Altinn.App.Core.Features.Signing.Helpers;
 using Altinn.App.Core.Features.Signing.Services;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
@@ -109,6 +110,21 @@ internal class SigningUserAction : IUserAction
             ?? throw new ApplicationConfigException(
                 "Faulty configuration for signing task. Unable to get data type for signature."
             );
+
+        if (
+            !context.RunsInProcessNext
+            && SignatureConfigurationHelper.SignsOwnFormData(signatureConfiguration, appMetadata, currentTask.Id)
+        )
+        {
+            return UserActionResult.FailureResult(
+                error: new ActionError()
+                {
+                    Code = "SignBySubmitting",
+                    Message = "This task signs its own form data, so it is signed by submitting it.",
+                },
+                errorType: ProcessErrorType.Conflict
+            );
+        }
 
         List<DataElementSignature>? dataElementSignatures = GetDataElementSignatures(
             context.Instance.Data,

@@ -792,6 +792,9 @@ internal class ProcessEngine : IProcessEngine
                 onBehalfOf: request.ActionOnBehalfOf,
                 cancellationToken: cancellationToken
             )
+            {
+                RunsInProcessNext = true,
+            }
         );
 
         if (actionResult.ResultType == ResultType.Failure)
