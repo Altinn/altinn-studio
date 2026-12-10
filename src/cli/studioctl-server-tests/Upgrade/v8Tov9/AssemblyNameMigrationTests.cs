@@ -2,7 +2,6 @@ using System.Text;
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -29,16 +28,12 @@ public sealed class AssemblyNameMigrationTests : IDisposable
 
     private string? Property(string name) => XDocument.Load(ProjectFile).Descendants(name).SingleOrDefault()?.Value;
 
-    private async Task<(int ExitCode, string Output)> Migrate(CSharpSourceScanner? scanner = null)
+    private async Task<(int ExitCode, string Output)> Migrate()
     {
         using var output = new StringWriter();
         using (UpgradeConsole.Use(output, TextWriter.Null))
         {
-            var exitCode = await AssemblyNameMigration.Migrate(
-                _app,
-                ProjectFile,
-                scanner ?? CSharpSourceScanner.ForProject(ProjectFile)
-            );
+            var exitCode = await AssemblyNameMigration.Migrate(_app, ProjectFile);
             return (exitCode, output.ToString());
         }
     }
@@ -174,23 +169,61 @@ public sealed class AssemblyNameMigrationTests : IDisposable
         Assert.Contains($"{test}:3 names the assembly Altinn.Application", output, StringComparison.Ordinal);
     }
 
-    // The upgrade's later C# steps write a file from what the scanner has of it, which would put the old name back.
+    // The upgrade's C# steps write a file from the code they read before the first of them, so the step runs before the
+    // upgrade reads any code. Here the implicit usings step rewrites the file after it.
     [Fact]
-    public async Task TheScannerHasTheRewrittenCode()
+    public async Task TheUpgradesLaterStepsKeepTheRenamedCode()
     {
         Write(
             "App/App.csproj",
-            "<Project><PropertyGroup><AssemblyName>Altinn.App</AssemblyName></PropertyGroup></Project>"
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup>
+                <TargetFramework>net8.0</TargetFramework>
+                <AssemblyName>Altinn.App</AssemblyName>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="8.6.5" />
+                <PackageReference Include="Altinn.App.Core" Version="8.6.5" />
+              </ItemGroup>
+            </Project>
+            """
         );
-        Write("App/Program.cs", "var assembly = Assembly.Load(\"Altinn.App\");");
-        var scanner = CSharpSourceScanner.ForProject(ProjectFile);
-        Assert.Single(scanner.Files);
+        Write(
+            "App/Program.cs",
+            """
+            using System;
 
-        await Migrate(scanner);
+            var assembly = Assembly.Load("Altinn.App");
 
-        const string renamed = "var assembly = Assembly.Load(\"Altinn.Application\");";
-        Assert.Equal(renamed, Read("App/Program.cs"));
-        Assert.Equal(renamed, Assert.Single(scanner.Files).Root.ToFullString());
+            """
+        );
+
+        var report = new UpgradeReport();
+        await V8Tov9Upgrade.RunAsync(
+            new V8Tov9UpgradeOptions(
+                ProjectFolder: _app,
+                ProjectFile: Path.Combine("App", "App.csproj"),
+                TargetMajorVersion: 9,
+                TargetFramework: "net10.0",
+                SkipCsprojUpgrade: true,
+                ConvertPackageReferences: false,
+                StudioRoot: null,
+                Report: report,
+                Error: TextWriter.Null,
+                CancellationToken: TestContext.Current.CancellationToken,
+                SkipSemanticAnalysis: true
+            )
+        );
+
+        Assert.Equal("Assembly name", report.Steps[0].Name);
+        Assert.Equal(
+            """
+            var assembly = Assembly.Load("Altinn.Application");
+
+            """,
+            Read("App/Program.cs")
+        );
     }
 
     [Fact]

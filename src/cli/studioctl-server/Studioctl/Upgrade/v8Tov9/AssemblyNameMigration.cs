@@ -1,8 +1,5 @@
 using System.Text;
 using System.Text.RegularExpressions;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.Text;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -12,8 +9,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// name the assembly's file, and C# code can look the assembly up by name, so they follow.
 /// </summary>
 /// <remarks>
-/// The project file changes last. An upgrade stopped before it renames the rest again when it runs again, and once the
-/// assembly has its new name, the step leaves the app alone.
+/// The upgrade runs it before it reads the app's C# code, so that its later steps start from the renamed code. The
+/// project file changes last: an upgrade stopped before it renames the rest when it runs again, and once the assembly
+/// has its new name, the step leaves the app alone.
 /// </remarks>
 internal static partial class AssemblyNameMigration
 {
@@ -44,12 +42,8 @@ internal static partial class AssemblyNameMigration
 
     /// <param name="projectFolder">The app's root.</param>
     /// <param name="projectFile">The app's project file.</param>
-    /// <param name="scanner">
-    /// The C# files the upgrade's later steps rewrite. They write a file from what the scanner has of it, so a change
-    /// to one of its files goes through it.
-    /// </param>
     /// <returns>0, or 3 when a file is left to change by hand.</returns>
-    internal static async Task<int> Migrate(string projectFolder, string projectFile, CSharpSourceScanner scanner)
+    internal static async Task<int> Migrate(string projectFolder, string projectFile)
     {
         var project = new ProjectFile.ProjectFileRewriter(projectFile);
         if (!project.NamesAssembly(OldName))
@@ -58,7 +52,7 @@ internal static partial class AssemblyNameMigration
             return 0;
         }
 
-        var result = Math.Max(await RenameInFiles(projectFolder), await RenameInCode(projectFolder, scanner));
+        var result = Math.Max(await RenameInFiles(projectFolder), await RenameInCode(projectFolder));
         await project.RenameAssembly(OldName, NewName);
         UpgradeConsole.Ok($"Assembly renamed from {OldName} to {NewName}, as in the template");
         return result;
@@ -98,9 +92,8 @@ internal static partial class AssemblyNameMigration
     }
 
     // The app's C# files, its tests' too, outside build output.
-    private static async Task<int> RenameInCode(string projectFolder, CSharpSourceScanner scanner)
+    private static async Task<int> RenameInCode(string projectFolder)
     {
-        var scanned = scanner.Files.ToDictionary(file => Path.GetFullPath(file.Path), StringComparer.Ordinal);
         var files = Directory
             .EnumerateFiles(projectFolder, "*.cs", SearchOption.AllDirectories)
             .Select(path => Path.GetRelativePath(projectFolder, path))
@@ -109,7 +102,7 @@ internal static partial class AssemblyNameMigration
         var result = 0;
         foreach (var file in files)
         {
-            var path = Path.GetFullPath(Path.Combine(projectFolder, file));
+            var path = Path.Combine(projectFolder, file);
             var bytes = await File.ReadAllBytesAsync(path);
             string text;
             bool hadBom;
@@ -129,16 +122,7 @@ internal static partial class AssemblyNameMigration
             var matches = OldAssemblyInCode().Matches(text);
             if (matches.Count == 0)
                 continue;
-            var renamed = OldAssemblyInCode().Replace(text, NewName);
-            if (scanned.TryGetValue(path, out var scannedFile))
-            {
-                var tree = scannedFile.Root.SyntaxTree.WithChangedText(SourceText.From(renamed));
-                scanner.Update(scannedFile, tree.GetCompilationUnitRoot());
-            }
-            else
-            {
-                await Utf8TextFile.Write(path, renamed, hadBom);
-            }
+            await Utf8TextFile.Write(path, OldAssemblyInCode().Replace(text, NewName), hadBom);
             foreach (Match match in matches)
             {
                 var line = text.AsSpan(0, match.Index).Count('\n') + 1;

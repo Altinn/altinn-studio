@@ -96,6 +96,11 @@ internal static class V8Tov9Upgrade
                 exitCode: ExitUnsupportedVersion
             );
 
+        // The assembly gets its new name before the C# source view below reads the app's files, so that the view, and
+        // every step that writes a file from it, has the renamed code.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        var returnCode = await MigrateAssemblyName(projectFolder, projectFile);
+
         // The C# source view is created — and, unless disabled, compiled — *before* the csproj bump:
         // the symbols the detectors look for are precisely the ones v9 removes, so only the current
         // (v8) dependency graph resolves them. The one scanner is shared by every C# step below;
@@ -109,14 +114,12 @@ internal static class V8Tov9Upgrade
         var projectResult = options.SkipCsprojUpgrade
             ? ExitSuccess
             : await UpgradeProject(options, projectFile, projectChecks);
-        var returnCode = projectResult;
+        returnCode = CombineExitCodes(returnCode, projectResult);
         string? appPackageVersion = null;
 
         // Runs on resumed upgrades too. A companion failure does not suppress package downgrade repair.
         if (!options.SkipCsprojUpgrade && projectResult == ExitSuccess)
         {
-            options.CancellationToken.ThrowIfCancellationRequested();
-            returnCode = CombineExitCodes(returnCode, await MigrateAssemblyName(projectFolder, projectFile, scanner));
             options.CancellationToken.ThrowIfCancellationRequested();
             returnCode = CombineExitCodes(
                 returnCode,
@@ -618,12 +621,12 @@ internal static class V8Tov9Upgrade
         }
     }
 
-    static async Task<int> MigrateAssemblyName(string projectFolder, string projectFile, CSharpSourceScanner scanner)
+    static async Task<int> MigrateAssemblyName(string projectFolder, string projectFile)
     {
         UpgradeConsole.BeginStep("Assembly name");
         try
         {
-            return await AssemblyNameMigration.Migrate(projectFolder, projectFile, scanner);
+            return await AssemblyNameMigration.Migrate(projectFolder, projectFile);
         }
         catch (Exception ex)
         {
