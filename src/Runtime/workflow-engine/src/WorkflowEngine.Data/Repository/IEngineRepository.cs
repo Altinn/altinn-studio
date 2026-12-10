@@ -273,7 +273,9 @@ internal interface IEngineRepository
     /// failure first, and the dependents they left in DependencyFailed. Resets them as
     /// <see cref="ResumeWorkflow"/> does, except that each selected workflow becomes runnable at its own instant:
     /// the first at <paramref name="releaseFrom"/>, and each next one <paramref name="releaseInterval"/> later.
-    /// A workflow another transaction holds is skipped and stays in the remaining count.
+    /// Their dependents become runnable at <paramref name="resumedAt"/>, which puts them behind new work when what
+    /// they depend on has finished. A workflow another transaction holds is skipped and stays in the remaining
+    /// count. With a <paramref name="limit"/> of zero nothing is resumed and the matching workflows are counted.
     /// </summary>
     Task<BulkResumeResult> ResumeFailedWorkflows(
         string ns,

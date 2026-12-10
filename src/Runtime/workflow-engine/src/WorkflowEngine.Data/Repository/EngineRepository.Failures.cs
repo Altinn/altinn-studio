@@ -3,6 +3,7 @@ using Npgsql;
 using NpgsqlTypes;
 using WorkflowEngine.Data.Constants;
 using WorkflowEngine.Models;
+using WorkflowEngine.Models.Exceptions;
 using WorkflowEngine.Telemetry;
 using WorkflowEngine.Telemetry.Extensions;
 
@@ -331,8 +332,8 @@ internal sealed partial class EngineRepository
                     {
                         AddSelection(cmd, ns, selection);
                         cmd.Parameters.Add(new NpgsqlParameter<int>("limit", limit));
-                        cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("now", resumedAt));
-                        cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("release_from", releaseFrom));
+                        cmd.Parameters.Add(Timestamp("now", resumedAt));
+                        cmd.Parameters.Add(Timestamp("release_from", releaseFrom));
                         cmd.Parameters.Add(new NpgsqlParameter<TimeSpan>("release_interval", releaseInterval));
 
                         await using var reader = await cmd.ExecuteReaderAsync(ct);
@@ -353,7 +354,9 @@ internal sealed partial class EngineRepository
                         lastReleaseAt = released[^1].ReleaseAt;
 
                         Guid[] resumedIds = [.. resumed];
-                        cascadeResumed.AddRange(await ResumeDependents(conn, tx, resumedIds, resumedAt, ct));
+                        cascadeResumed.AddRange(
+                            await ResumeDependents(conn, tx, resumedIds, resumedAt, runnableFrom: resumedAt, ct)
+                        );
                         await ResetUnfinishedSteps(conn, tx, [.. resumedIds, .. cascadeResumed], resumedAt, ct);
                     }
 
@@ -363,13 +366,10 @@ internal sealed partial class EngineRepository
                         remaining = checked((int)(long)(await cmd.ExecuteScalarAsync(ct) ?? 0L));
                     }
 
-                    await tx.CommitAsync(ct);
-
                     if (resumed.Count > 0)
-                    {
-                        await using var notifyCmd = new NpgsqlCommand("NOTIFY status_changed", conn);
-                        await notifyCmd.ExecuteNonQueryAsync(ct);
-                    }
+                        await NotifyStatusChanged(conn, tx, ct);
+
+                    await CommitOnce(tx, ct);
                 },
                 cancellationToken
             );
@@ -388,10 +388,32 @@ internal sealed partial class EngineRepository
         }
     }
 
+    /// <summary>
+    /// Commits a bulk resume. Each attempt selects its own workflows, so an attempt after a commit that took effect
+    /// would resume the next batch on top of the first, past the caller's limit. Only an error the database itself
+    /// answers with says the commit did not happen. Any other failure leaves it unknown, and ends the retries.
+    /// </summary>
+    private static async Task CommitOnce(NpgsqlTransaction tx, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await tx.CommitAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not PostgresException and not OperationCanceledException)
+        {
+            throw new CommitOutcomeUnknownException(ex);
+        }
+    }
+
+    // Npgsql writes a timestamptz only from an instant given in UTC. A caller may give the same instant with
+    // another offset.
+    private static NpgsqlParameter<DateTimeOffset> Timestamp(string name, DateTimeOffset value) =>
+        new(name, value.ToUniversalTime());
+
     private static void AddSelection(NpgsqlCommand cmd, string ns, WorkflowFailureSelection selection)
     {
         cmd.Parameters.Add(new NpgsqlParameter<string>("ns", ns));
-        cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("failed_before", selection.FailedBefore));
+        cmd.Parameters.Add(Timestamp("failed_before", selection.FailedBefore));
         cmd.Parameters.Add(NullableTimestamp("failed_from", selection.FailedFrom));
         cmd.Parameters.Add(new NpgsqlParameter<string>("step_operation_id", selection.StepOperationId));
         cmd.Parameters.Add(
@@ -430,11 +452,17 @@ internal sealed partial class EngineRepository
     /// Resumes every workflow that transitively depends on one of <paramref name="rootIds"/> and is in
     /// DependencyFailed. Returns the workflows it resumed.
     /// </summary>
+    /// <remarks>
+    /// A dependent runs when the workflows it depends on have finished, whatever <paramref name="runnableFrom"/>
+    /// is. What the value decides is its place in the queue then: with none it goes ahead of every workflow created
+    /// after it, and with one it goes behind the workflows that have none, which is all new work.
+    /// </remarks>
     private static async Task<List<Guid>> ResumeDependents(
         NpgsqlConnection conn,
         NpgsqlTransaction tx,
         Guid[] rootIds,
         DateTimeOffset resumedAt,
+        DateTimeOffset? runnableFrom,
         CancellationToken cancellationToken
     )
     {
@@ -455,7 +483,7 @@ internal sealed partial class EngineRepository
             UPDATE engine.workflows w
             SET status = @enqueued,
                 cancellation_requested_at = NULL,
-                backoff_until = NULL,
+                backoff_until = @runnable_from,
                 throttled_until = NULL,
                 execution_started_at = NULL,
                 heartbeat_at = NULL,
@@ -471,7 +499,8 @@ internal sealed partial class EngineRepository
         cmd.Parameters.Add(new NpgsqlParameter<Guid[]>("ids", rootIds));
         cmd.Parameters.Add(new NpgsqlParameter<int>("depFailed", (int)PersistentItemStatus.DependencyFailed));
         cmd.Parameters.Add(new NpgsqlParameter<int>("enqueued", (int)PersistentItemStatus.Enqueued));
-        cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("now", resumedAt));
+        cmd.Parameters.Add(Timestamp("now", resumedAt));
+        cmd.Parameters.Add(NullableTimestamp("runnable_from", runnableFrom));
 
         List<Guid> dependents = [];
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
@@ -511,7 +540,7 @@ internal sealed partial class EngineRepository
         cmd.Parameters.Add(new NpgsqlParameter<Guid[]>("ids", workflowIds));
         cmd.Parameters.Add(new NpgsqlParameter<int>("enqueued", (int)PersistentItemStatus.Enqueued));
         cmd.Parameters.Add(new NpgsqlParameter<int>("completed", (int)PersistentItemStatus.Completed));
-        cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("now", resumedAt));
+        cmd.Parameters.Add(Timestamp("now", resumedAt));
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 }
