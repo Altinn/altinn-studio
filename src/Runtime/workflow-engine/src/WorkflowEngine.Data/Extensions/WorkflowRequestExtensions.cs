@@ -28,6 +28,7 @@ internal static class WorkflowRequestExtensions
             CreatedAt = metadata.CreatedAt,
             StartAt = workflowRequest.StartAt,
             BackoffUntil = workflowRequest.StartAt,
+            Deadline = workflowRequest.Deadline,
             Status = PersistentItemStatus.Enqueued,
             Labels = enqueueRequest.Labels,
             Context = enqueueRequest.Context,

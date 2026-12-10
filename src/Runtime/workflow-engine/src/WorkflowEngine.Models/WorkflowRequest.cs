@@ -33,6 +33,15 @@ public sealed record WorkflowRequest
     public DateTimeOffset? StartAt { get; init; }
 
     /// <summary>
+    /// An optional time by which the workflow must be done. At that time the engine fails the step it is on: a running
+    /// attempt is cut off, and no step is retried, waits or starts at or after it. A resume removes the deadline. It
+    /// is not part of the enqueue request's idempotency fingerprint, so a replay that computed its deadline again
+    /// still gets the original workflows.
+    /// </summary>
+    [JsonPropertyName("deadline")]
+    public DateTimeOffset? Deadline { get; init; }
+
+    /// <summary>
     /// Opaque state passed through from the app. The engine never inspects this, and it is not part of the enqueue
     /// request's idempotency fingerprint: a replay may carry other state and still get the original workflows, which
     /// keep the state they were created with.

@@ -27,6 +27,8 @@ internal sealed class WorkflowEntity
 
     public DateTimeOffset? StartAt { get; set; }
 
+    public DateTimeOffset? Deadline { get; set; }
+
     public DateTimeOffset? UpdatedAt { get; set; }
 
     public DateTimeOffset? ExecutionStartedAt { get; set; }
@@ -89,6 +91,7 @@ internal sealed class WorkflowEntity
             Namespace = workflow.Namespace,
             CreatedAt = workflow.CreatedAt,
             StartAt = workflow.StartAt,
+            Deadline = workflow.Deadline,
             UpdatedAt = workflow.UpdatedAt,
             ExecutionStartedAt = workflow.ExecutionStartedAt,
             ResumedAt = workflow.ResumedAt,
@@ -137,6 +140,7 @@ internal sealed class WorkflowEntity
             Namespace = Namespace,
             CreatedAt = CreatedAt,
             StartAt = StartAt,
+            Deadline = Deadline,
             UpdatedAt = UpdatedAt,
             ExecutionStartedAt = ExecutionStartedAt,
             ResumedAt = ResumedAt,
