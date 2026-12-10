@@ -936,12 +936,6 @@ public sealed class SigningSetupMigrationTests : IDisposable
     [InlineData("\"minCount\": 0", "\"minCount\": 1", true, ListTheTask)]
     // A minCount that applies in no task: the signing validator makes it apply in this one.
     [InlineData("\"minCount\": 2", "\"minCount\": 2", false, ListTheTask)]
-    [InlineData(
-        "\"minCount\": 0, \"maxCount\": 2",
-        "\"minCount\": 1, \"maxCount\": 2",
-        true,
-        ListTheTask + ". Its maxCount of 2 then applies in the task too"
-    )]
     // The minCount applies in the task without the validator as well.
     [InlineData("\"taskIds\": [\"Task_2\"], \"minCount\": 0", "\"taskIds\": [\"Task_2\"], \"minCount\": 1", true, "")]
     public async Task ATaskWithASigneeProvider_GetsTheValidator_AndATodoToCheckIt(
@@ -989,6 +983,43 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Empty(second.Messages);
         Assert.Equal(processAfterFirstRun, _app.Read(ProcessPath));
         Assert.Equal(metadataAfterFirstRun, _app.Read(MetadataPath));
+    }
+
+    [Theory]
+    [InlineData(
+        true,
+        ". Signing task(s) 'Task_3' keep signatures in the data type as well: list them too if the same minCount is "
+            + "right in them, and if not, give the task a signature data type of its own instead, which lists the "
+            + "task in its taskIds and has the minCount."
+    )]
+    // No one signs in the other task, so a minCount that applied there would leave no way to complete it.
+    [InlineData(false, ".")]
+    public async Task TheTodoToCheckTheValidator_NamesAnotherTaskToListOnlyWhenSignaturesAreMadeInIt(
+        bool otherListsSign,
+        string ending
+    )
+    {
+        _app.Write(
+            ProcessPath,
+            Process(
+                SigningTask("Task_2", SigneeProvider),
+                SigningTask("Task_3", SigneeProvider, actions: otherListsSign ? null : ["reject"])
+            )
+        );
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        _app.Write(MetadataPath, Metadata(Configured("signatures", "\"minCount\": 0"), Configured("signeeStates", "")));
+
+        var result = await Migrate();
+
+        var todo = Assert.Single(
+            result.Todos,
+            todo => todo.StartsWith("Check signing task 'Task_2'", StringComparison.Ordinal)
+        );
+        Assert.EndsWith(
+            $"set <altinn:runDefaultValidator> to false{ListTheTask}{ending}",
+            todo,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -2384,8 +2415,9 @@ public sealed class SigningSetupMigrationTests : IDisposable
     private const string SigneeProvider = "<altinn:signeeProviderId>founders</altinn:signeeProviderId>";
 
     private const string ListTheTask =
-        ", and list the task in the taskIds of the data type 'signatures', with any other task that uses the data "
-        + "type, so that its minCount still requires a signature in the task";
+        ", and list the task in the taskIds of the data type 'signatures', so that its minCount still requires a "
+        + "signature in the task. A data type's minCount and maxCount apply in the tasks that its taskIds lists, and "
+        + "its data can change in those tasks only";
 
     /// <summary>
     /// A data type that is app-owned and restricted, with <paramref name="properties"/> after its id and

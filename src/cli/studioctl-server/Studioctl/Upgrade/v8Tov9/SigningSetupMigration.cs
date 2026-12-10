@@ -269,7 +269,7 @@ internal static class SigningSetupMigration
             messages.AddRange(separated.Messages);
 
         foreach (var task in unsigned.Where(task => task.LeftBecause is null))
-            messages.Add(DescribeRequired(task));
+            messages.Add(DescribeRequired(task, tasks));
 
         // A task that shares its signature data type with an earlier one is told about that instead, whatever the
         // upgrade set on the data type for the earlier task.
@@ -703,7 +703,7 @@ internal static class SigningSetupMigration
     /// for the signees of a signee provider, since an app may have a rule of its own for them, and when a
     /// <c>maxCount</c> comes to apply in the task.
     /// </summary>
-    private static UpgradeMessage DescribeRequired(Unenforced task)
+    private static UpgradeMessage DescribeRequired(Unenforced task, List<SigningTask> signingTasks)
     {
         var done = new List<string>();
         if (task.AddsValidator)
@@ -730,14 +730,22 @@ internal static class SigningSetupMigration
             if (task.Signatures.TaskIds?.Contains(task.Task.Id) is not true)
             {
                 withoutValidator +=
-                    $", and list the task in the taskIds of the data type '{task.Signatures.Id}', with any other "
-                    + "task that uses the data type, so that its minCount still requires a signature in the task";
-                if (task.Signatures.MaxCount is > 0 and var applies)
+                    $", and list the task in the taskIds of the data type '{task.Signatures.Id}', so that its "
+                    + "minCount still requires a signature in the task. A data type's minCount and maxCount apply in "
+                    + "the tasks that its taskIds lists, and its data can change in those tasks only";
+                var signThereToo = signingTasks
+                    .Where(other =>
+                        other != task.Task && other.ListsSign && other.SignatureDataType == task.Signatures.Id
+                    )
+                    .Select(other => $"'{other.Id}'")
+                    .ToList();
+                if (signThereToo.Count > 0)
                 {
-                    withoutValidator += string.Create(
-                        CultureInfo.InvariantCulture,
-                        $". Its maxCount of {applies} then applies in the task too"
-                    );
+                    withoutValidator +=
+                        $". Signing task(s) {string.Join(", ", signThereToo)} keep signatures in the data type as "
+                        + "well: list them too if the same minCount is right in them, and if not, give the task a "
+                        + "signature data type of its own instead, which lists the task in its taskIds and has the "
+                        + "minCount";
                 }
             }
 
