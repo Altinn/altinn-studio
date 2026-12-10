@@ -54,6 +54,18 @@ internal sealed class NotificationService : INotificationService
         Party party,
         InstantiationNotification instantiationNotification,
         CancellationToken cancellationToken
+    ) => await OrderInstantiationNotification(instance, party, instantiationNotification, cancellationToken);
+
+    /// <summary>
+    /// Places the instantiation notification's order, like <see cref="NotifyInstanceOwnerOnInstantiation"/>, and
+    /// returns what the delivery check needs to follow it up. Internal so that following up adds nothing to
+    /// <see cref="INotificationService"/>.
+    /// </summary>
+    internal async Task<InstantiationNotificationOrder> OrderInstantiationNotification(
+        Instance instance,
+        Party party,
+        InstantiationNotification instantiationNotification,
+        CancellationToken cancellationToken
     )
     {
         InstanceOwner instanceOwner = instance.InstanceOwner;
@@ -84,6 +96,11 @@ internal sealed class NotificationService : INotificationService
             orderResponse.Reminders.Count > 0
                 ? string.Join(", ", orderResponse.Reminders.Select(r => r.ShipmentId))
                 : "none"
+        );
+
+        return new InstantiationNotificationOrder(
+            orderResponse.Notification.ShipmentId,
+            new DateTimeOffset(orderRequest.RequestedSendTime)
         );
     }
 
@@ -170,7 +187,14 @@ internal sealed class NotificationService : INotificationService
         NotificationChannel requestedChannel = instantiationNotification.NotificationChannel;
 
         AppResourceId resourceId = AppResourceId.FromAppIdentifier(new(instance.AppId));
-        DateTime requestedSendTimeOrDefault = instantiationNotification.RequestedSendTime ?? DateTime.Now.AddMinutes(5);
+        // A send time without an offset names a UTC instant. Saying so keeps the order and the time the delivery
+        // check waits for the same on a host that is not on UTC.
+        DateTime requestedSendTimeOrDefault = instantiationNotification.RequestedSendTime switch
+        {
+            { Kind: DateTimeKind.Unspecified } unspecified => DateTime.SpecifyKind(unspecified, DateTimeKind.Utc),
+            { } specified => specified,
+            null => DateTime.Now.AddMinutes(5),
+        };
         string sendersReference = "app-" + instance.Id;
         string idempotencyId = instance.Id + "-init";
 
@@ -458,3 +482,9 @@ internal sealed class NotificationService : INotificationService
         );
     }
 }
+
+/// <summary>
+/// The instantiation notification's order as the delivery check follows it up: the shipment Notifications created
+/// for its first notification, and when Notifications was asked to send it.
+/// </summary>
+internal sealed record InstantiationNotificationOrder(Guid ShipmentId, DateTimeOffset RequestedSendTime);

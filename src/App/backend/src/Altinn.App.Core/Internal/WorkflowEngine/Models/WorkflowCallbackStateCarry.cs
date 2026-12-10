@@ -27,6 +27,8 @@ internal sealed class WorkflowCallbackStateCarry
     /// </summary>
     public WorkflowCallbackStateCarry(WorkflowCallbackState state)
     {
+        NotificationShipment = state.NotificationShipment;
+
         if (state.Mailboxes is not { } carried || carried.Count == 0)
         {
             return;
@@ -106,4 +108,23 @@ internal sealed class WorkflowCallbackStateCarry
     /// external stage, or the next transition's, can open its own.
     /// </summary>
     public void RecordMailboxClosed() => _mailbox = null;
+
+    /// <summary>
+    /// The notification order this workflow placed, or <c>null</c> when it has placed none.
+    /// </summary>
+    public CarriedNotificationShipment? NotificationShipment { get; private set; }
+
+    /// <summary>
+    /// Records a notification order for the steps after the one that placed it, such as
+    /// <see cref="Commands.AwaitNotificationDelivery"/>.
+    /// </summary>
+    public void RecordNotificationShipment(Guid shipmentId, DateTimeOffset requestedSendTime)
+    {
+        ArgumentOutOfRangeException.ThrowIfEqual(shipmentId, Guid.Empty, nameof(shipmentId));
+        NotificationShipment = new CarriedNotificationShipment
+        {
+            ShipmentId = shipmentId,
+            RequestedSendTime = requestedSendTime,
+        };
+    }
 }
