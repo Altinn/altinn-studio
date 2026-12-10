@@ -227,6 +227,11 @@ workflow stays in the failure group of that error. The failure metric then carri
 The engine recovers a workflow whose write-back the database refused in the same way. Its worker lets go of it
 without changing its status, so the row stays `Processing` until the reclaim takes it.
 
+A claim stamps a new lease token on each row, and the processor loads the rows in a second statement. If an instance
+stalls between the two for longer than `StaleWorkflowThreshold`, the sweep may have reclaimed a row in between, and
+another instance may have claimed it. The instance then runs only the rows that still hold the token its own claim
+stamped, and counts the others as lease lost.
+
 ## Cancellation
 
 A cancel request sets `CancellationRequestedAt` in the database. That durable, atomic flag is the source of truth.

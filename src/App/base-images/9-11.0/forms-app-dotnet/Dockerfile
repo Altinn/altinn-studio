@@ -1,9 +1,5 @@
 # The last stage of a forms app's image: Microsoft's Chiseled ASP.NET Core image with ICU and tzdata.
-FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra@sha256:7155f29d8f7a7e45497d1b47ff8ea880919f1a8879d02368cd63bec71ef8d5f0
-
-# Apps listen where their Kestrel configuration says. Without this, Kestrel warns on every start that the
-# configuration replaces the upstream image's port.
-ENV ASPNETCORE_HTTP_PORTS=
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra@sha256:d593c0a912867bbc887bc558ac2dce9bee7d78a37d9be693bec77e45a8a00d33
 
 # This image's immutable tag, the tag apps name and when its source was committed. Every app image built on it
 # inherits the labels. The names are in src/common/app-contract.

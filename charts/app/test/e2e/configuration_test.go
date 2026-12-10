@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	runtimeConfiguration = "app-runtime-9-config"
+	runtimeConfiguration = "runtime-version-9-runtime-configuration"
 	platformProxy        = "http://platform-proxy.runtime-platform-proxy.svc.cluster.local"
 )
 
