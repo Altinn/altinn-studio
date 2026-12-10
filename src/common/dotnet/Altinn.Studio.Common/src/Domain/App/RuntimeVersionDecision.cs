@@ -18,7 +18,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// none.
 /// </para>
 /// </remarks>
-public abstract record RuntimeVersionDecision
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record RuntimeVersionDecision
 {
     private RuntimeVersionDecision() { }
 
