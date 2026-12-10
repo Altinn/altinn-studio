@@ -356,7 +356,8 @@ internal static class AppContractParser
         (string variant, Json value) = source.Variant("value", "byEnvironment", "format", "attributes", "studioctl");
         StartupValueSource result = variant switch
         {
-            "value" => new StartupValueSource.Fixed(value.String()),
+            // An empty value sets the variable to nothing, which overrides one an image sets.
+            "value" => new StartupValueSource.Fixed(value.Text()),
             "byEnvironment" => ByEnvironment(value),
             "format" => new StartupValueSource.Format(Template(value, deployed)),
             "attributes" => new StartupValueSource.Attributes([.. value.Items().Select(a => Attribute(a, deployed))]),
@@ -553,6 +554,9 @@ internal static class AppContractParser
             element.TryGetString(out string value) && value.Length > 0
                 ? value
                 : throw Error("This is not a string that has text.");
+
+        // A string that can be empty, where an empty one means something.
+        public string Text() => element.TryGetString(out string value) ? value : throw Error("This is not a string.");
 
         public int Integer() => element.TryGetInt32(out int value) ? value : throw Error("This is not a whole number.");
 

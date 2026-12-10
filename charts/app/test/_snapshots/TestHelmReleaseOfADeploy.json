@@ -100,6 +100,9 @@
       "liveness": {
         "enabled": true
       },
+      "platformProxy": {
+        "subscriptionKey": "subscription-key"
+      },
       "podAnnotations": {
         "altinn.studio/build-id": "1",
         "altinn.studio/deployment-id": "deployment-id",
