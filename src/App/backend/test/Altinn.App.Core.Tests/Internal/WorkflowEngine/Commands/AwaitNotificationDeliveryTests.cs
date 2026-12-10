@@ -102,10 +102,18 @@ public class AwaitNotificationDeliveryTests
         };
     }
 
+    /// <summary>
+    /// Answers at once, like a real client, unless the read was cancelled before it started.
+    /// </summary>
     private void ShipmentIs(string status, params (string Type, string Status)[] recipients) =>
         _shipmentClient
             .Setup(x => x.GetShipment(_shipmentId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Shipment(status, recipients));
+            .Returns<Guid, CancellationToken>(
+                (_, cancellationToken) =>
+                    cancellationToken.IsCancellationRequested
+                        ? Task.FromCanceled<NotificationShipmentStatus>(cancellationToken)
+                        : Task.FromResult(Shipment(status, recipients))
+            );
 
     private static NotificationShipmentStatus Shipment(
         string status,
