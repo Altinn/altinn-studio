@@ -243,6 +243,7 @@ func runInstall(args []string) error {
 	fs := flag.NewFlagSet("install", flag.ExitOnError)
 	user := fs.Bool("user", false, "Install to user directories (~/.local/bin)")
 	windowsHost := fs.Bool("windows-host", false, "Install to the Windows host from WSL")
+	force := fs.Bool("force", false, "Install even while other processes use the environment")
 	fs.Usage = func() {
 		fmt.Print(`Usage: go run ./cmd/dev install [options]
 
@@ -253,6 +254,7 @@ Options:
   -windows-host   From WSL, stage a Windows build and install to the recommended
                   Windows user location
                   Default: install to build/dev-home/
+  -force          Install even while other processes use the environment
 
 `)
 	}
@@ -279,7 +281,7 @@ Options:
 		return err
 	}
 
-	return installBinary(dist.HostBinaryPath, dist.HostResourcesArchivePath, *user)
+	return installBinary(dist.HostBinaryPath, dist.HostResourcesArchivePath, *user, *force)
 }
 
 func buildStudioctl(goos, outputDir string) (string, error) {
@@ -351,16 +353,20 @@ func validateInstallMode(userInstall, windowsHost, runningInWSL bool) error {
 	return nil
 }
 
-func installBinary(binaryPath, resourcesArchivePath string, userInstall bool) error {
+func installBinary(binaryPath, resourcesArchivePath string, userInstall, force bool) error {
 	resourcesArchivePath, err := filepath.Abs(resourcesArchivePath)
 	if err != nil {
 		return fmt.Errorf("get resources archive absolute path: %w", err)
 	}
 
-	if userInstall {
-		return installUserMode(binaryPath, resourcesArchivePath)
+	var extraArgs []string
+	if force {
+		extraArgs = append(extraArgs, "--force")
 	}
-	return installDevMode(binaryPath, resourcesArchivePath)
+	if userInstall {
+		return installUserMode(binaryPath, resourcesArchivePath, extraArgs)
+	}
+	return installDevMode(binaryPath, resourcesArchivePath, extraArgs)
 }
 
 func installWindowsHostMode() error {
@@ -414,20 +420,20 @@ func installWindowsHostMode() error {
 	return nil
 }
 
-func installUserMode(binaryPath, resourcesArchivePath string) error {
+func installUserMode(binaryPath, resourcesArchivePath string, extraArgs []string) error {
 	fmt.Println("Running studioctl self install...")
 
 	env := []string{
 		config.EnvResourcesArchive + "=" + resourcesArchivePath,
 	}
 
-	if err := runBinary(binaryPath, env, "self", "install"); err != nil {
+	if err := runBinary(binaryPath, env, append([]string{"self", "install"}, extraArgs...)...); err != nil {
 		return fmt.Errorf("run self install: %w", err)
 	}
 	return nil
 }
 
-func installDevMode(binaryPath, resourcesArchivePath string) error {
+func installDevMode(binaryPath, resourcesArchivePath string, extraArgs []string) error {
 	devHome, err := filepath.Abs(filepath.Join(buildDir, "dev-home"))
 	if err != nil {
 		return fmt.Errorf("get dev home absolute path: %w", err)
@@ -441,7 +447,8 @@ func installDevMode(binaryPath, resourcesArchivePath string) error {
 		config.EnvHome + "=" + devHome,
 	}
 
-	if err := runBinary(binaryPath, env, "self", "install", "--path", binDir); err != nil {
+	args := append([]string{"self", "install", "--path", binDir}, extraArgs...)
+	if err := runBinary(binaryPath, env, args...); err != nil {
 		return fmt.Errorf("run self install: %w", err)
 	}
 

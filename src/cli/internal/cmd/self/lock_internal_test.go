@@ -22,6 +22,8 @@ import (
 	"altinn.studio/studioctl/internal/ui"
 )
 
+var errLockTestRuntimeUnreachable = errors.New("container runtime unreachable")
+
 // TestSelfLeaseHelperProcess is not a test: the tests below run it as another process that sleeps.
 func TestSelfLeaseHelperProcess(t *testing.T) {
 	t.Parallel()
@@ -36,14 +38,18 @@ func TestSelfCommandsRefuseToStopAnEnvironmentOthersUse(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		client    *containermock.Client
-		name      string
-		force     bool
-		wantInUse bool
+		client      *containermock.Client
+		clientErr   error
+		name        string
+		force       bool
+		deletesData bool
+		wantInUse   bool
 	}{
-		{name: "running", client: runningLocaltestClient(), force: false, wantInUse: true},
-		{name: "running with force", client: runningLocaltestClient(), force: true, wantInUse: false},
-		{name: "not started", client: containermock.New(), force: false, wantInUse: false},
+		{name: "running", client: runningLocaltestClient(), wantInUse: true},
+		{name: "running with force", client: runningLocaltestClient(), force: true},
+		{name: "stopped", client: containermock.New()},
+		{name: "stopped, deleting its data", client: containermock.New(), deletesData: true, wantInUse: true},
+		{name: "runtime unreachable", clientErr: errLockTestRuntimeUnreachable, wantInUse: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -58,11 +64,14 @@ func TestSelfCommandsRefuseToStopAnEnvironmentOthersUse(t *testing.T) {
 				cfg: cfg,
 				out: ui.NewOutput(io.Discard, io.Discard, false),
 				containerClient: func(context.Context) (containerruntime.ContainerClient, error) {
+					if tc.clientErr != nil {
+						return nil, tc.clientErr
+					}
 					return tc.client, nil
 				},
 			}
 
-			lock, err := transition.LockUnlessEnvInUse(context.Background(), "self update", tc.force)
+			lock, err := transition.LockUnlessEnvInUse(context.Background(), "self update", tc.force, tc.deletesData)
 			if lock != nil {
 				if closeErr := lock.Close(); closeErr != nil {
 					t.Fatalf("Close() error = %v", closeErr)

@@ -192,7 +192,7 @@ func (c *SelfCommand) runInstall(ctx context.Context, args []string) error {
 	// Only studioctl's own locations go on PATH. A directory reused because studioctl is on PATH there may be one an
 	// earlier --path chose.
 	addToPath := !explicitPath && selfcmd.IsCandidateLocation(targetPath, candidates)
-	release, err := c.lockUnlessEnvInUse(ctx, "self install", force)
+	release, err := c.lockUnlessEnvInUse(ctx, "self install", force, false)
 	if err != nil {
 		return err
 	}
@@ -452,7 +452,7 @@ func (c *SelfCommand) installUpdate(
 	target string,
 	force bool,
 ) error {
-	release, err := c.lockUnlessEnvInUse(ctx, command, force)
+	release, err := c.lockUnlessEnvInUse(ctx, command, force, false)
 	if err != nil {
 		if resolved.Cleanup != nil {
 			err = errors.Join(err, resolved.Cleanup())
@@ -682,7 +682,7 @@ func (c *SelfCommand) runUninstall(ctx context.Context, args []string) error {
 	} else if !proceed {
 		return nil
 	}
-	release, err := c.lockUnlessEnvInUse(ctx, "self uninstall", flags.force)
+	release, err := c.lockUnlessEnvInUse(ctx, "self uninstall", flags.force, true)
 	if err != nil {
 		return err
 	}
@@ -704,8 +704,13 @@ func (c *SelfCommand) runUninstall(ctx context.Context, args []string) error {
 
 // lockUnlessEnvInUse refuses a self command, which stops the environment, while others use it, unless force is set.
 // The returned func releases the environment lock.
-func (c *SelfCommand) lockUnlessEnvInUse(ctx context.Context, command string, force bool) (func(), error) {
-	lock, err := c.transition.LockUnlessEnvInUse(ctx, command, force)
+func (c *SelfCommand) lockUnlessEnvInUse(
+	ctx context.Context,
+	command string,
+	force bool,
+	deletesData bool,
+) (func(), error) {
+	lock, err := c.transition.LockUnlessEnvInUse(ctx, command, force, deletesData)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}

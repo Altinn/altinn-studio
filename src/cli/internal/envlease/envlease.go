@@ -49,6 +49,9 @@ func NewStore(cfg *config.Config) *Store {
 // Lock takes the lock that commands hold while they decide whether to change the environment, and while they change
 // it, so that a process cannot start using the environment while another stops it.
 func (s *Store) Lock(ctx context.Context) (*osutil.FileLock, error) {
+	if err := os.MkdirAll(filepath.Dir(s.lockPath), osutil.DirPermOwnerOnly); err != nil {
+		return nil, fmt.Errorf("create environment lease directory: %w", err)
+	}
 	lock, err := osutil.AcquireFileLock(ctx, s.lockPath)
 	if err != nil {
 		return nil, fmt.Errorf("lock environment: %w", err)
@@ -59,7 +62,7 @@ func (s *Store) Lock(ctx context.Context) (*osutil.FileLock, error) {
 // Take records a lease for pid.
 func (s *Store) Take(pid int, dir string) (Lease, error) {
 	lease := Lease{Started: time.Now().UTC(), Dir: dir, PID: pid}
-	if err := os.MkdirAll(s.dir, osutil.DirPermDefault); err != nil {
+	if err := os.MkdirAll(s.dir, osutil.DirPermOwnerOnly); err != nil {
 		return Lease{}, fmt.Errorf("create environment lease directory: %w", err)
 	}
 	data, err := json.Marshal(lease)

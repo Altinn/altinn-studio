@@ -74,13 +74,13 @@ func TestEnvDownOnAStoppedEnvironmentGoesAheadWhileOthersUseIt(t *testing.T) {
 	}
 
 	stopped := envlocaltest.NewEnv(command.cfg, command.out, mock.New())
-	if err := command.refuseIfExistingInUse(context.Background(), stopped, "down", false); err != nil {
-		t.Fatalf("refuseIfExistingInUse() on a stopped environment error = %v", err)
+	if err := command.refuseIfRunningInUse(context.Background(), stopped, "down", false); err != nil {
+		t.Fatalf("refuseIfRunningInUse() on a stopped environment error = %v", err)
 	}
 	running := envlocaltest.NewEnv(command.cfg, command.out, runningLocaltestClient())
-	err := command.refuseIfExistingInUse(context.Background(), running, "down", false)
+	err := command.refuseIfRunningInUse(context.Background(), running, "down", false)
 	if !errors.Is(err, errEnvironmentInUse) {
-		t.Fatalf("refuseIfExistingInUse() on a running environment error = %v, want %v", err, errEnvironmentInUse)
+		t.Fatalf("refuseIfRunningInUse() on a running environment error = %v, want %v", err, errEnvironmentInUse)
 	}
 }
 

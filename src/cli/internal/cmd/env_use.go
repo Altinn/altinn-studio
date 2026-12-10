@@ -11,7 +11,10 @@ import (
 	"altinn.studio/studioctl/internal/ui"
 )
 
-var errEnvironmentInUse = envlease.ErrInUse
+var (
+	errEnvironmentInUse = envlease.ErrInUse
+	errCallerExited     = errors.New("the process that ran env use has exited")
+)
 
 func (c *EnvCommand) envUseUsage() string {
 	return joinLines(
@@ -36,13 +39,17 @@ func (c *EnvCommand) runUse(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("get working directory: %w", err)
 	}
+	caller := os.Getppid()
 	store := envlease.NewStore(c.cfg)
 	lock, err := store.Lock(ctx)
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}
 	defer closeLock(c.out, lock)
-	lease, err := store.Take(os.Getppid(), dir)
+	if os.Getppid() != caller {
+		return fmt.Errorf("%w: process %d exited before it could be marked", errCallerExited, caller)
+	}
+	lease, err := store.Take(caller, dir)
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}

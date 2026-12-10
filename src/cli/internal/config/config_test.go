@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"altinn.studio/studioctl/internal/config"
@@ -156,9 +157,10 @@ func TestInstallationsWithDifferentHomesShareTheEnvironmentLeases(t *testing.T) 
 		t.Fatalf("New() error = %v", err)
 	}
 
-	if user.EnvLeasesDir() != dev.EnvLeasesDir() || user.EnvLockPath() != dev.EnvLockPath() {
-		t.Fatalf("leases %q and %q, locks %q and %q; want each shared", user.EnvLeasesDir(), dev.EnvLeasesDir(),
-			user.EnvLockPath(), dev.EnvLockPath())
+	if user.EnvLeasesDir() != dev.EnvLeasesDir() || user.EnvLockPath() != dev.EnvLockPath() ||
+		strings.HasPrefix(user.EnvLockPath(), tempDir) {
+		t.Fatalf("leases %q and %q, locks %q and %q; want each shared and outside both homes",
+			user.EnvLeasesDir(), dev.EnvLeasesDir(), user.EnvLockPath(), dev.EnvLockPath())
 	}
 }
 
@@ -168,12 +170,8 @@ func TestNewWithAHomeFlagWorksWithoutAUserConfigDirectory(t *testing.T) {
 	t.Setenv("APPDATA", "")
 	home := filepath.Join(t.TempDir(), "home")
 
-	cfg, err := config.New(newTestFlags(home), "1.0.0")
-	if err != nil {
+	if _, err := config.New(newTestFlags(home), "1.0.0"); err != nil {
 		t.Fatalf("New() error = %v", err)
-	}
-	if want := filepath.Join(home, "env", "leases"); cfg.EnvLeasesDir() != want {
-		t.Fatalf("EnvLeasesDir() = %q, want %q", cfg.EnvLeasesDir(), want)
 	}
 	if _, err := config.NewDoctorFallback(newTestFlags(home), "1.0.0"); err != nil {
 		t.Fatalf("NewDoctorFallback() error = %v", err)

@@ -448,8 +448,8 @@ func (c *EnvCommand) runLocaltestUp(
 }
 
 // lockAndPreflight takes the environment lock, which env up holds until its containers run, and runs the preflight
-// checks. A preflight that would reset the workflow-engine data of an environment that exists first checks that no
-// one else uses it.
+// checks. A preflight that would reset the workflow-engine data of a running environment first checks that no one
+// else uses it.
 func (c *EnvCommand) lockAndPreflight(
 	ctx context.Context,
 	env *envlocaltest.Env,
@@ -464,7 +464,7 @@ func (c *EnvCommand) lockAndPreflight(
 
 	resetPending, err := env.WorkflowEngineResetPending()
 	if err == nil && resetPending {
-		err = c.refuseIfExistingInUse(ctx, env, "up", force)
+		err = c.refuseIfRunningInUse(ctx, env, "up", force)
 	}
 	if err == nil {
 		err = env.Preflight(ctx, upOpts)
@@ -523,7 +523,7 @@ func (c *EnvCommand) runDown(ctx context.Context, args []string) error {
 			return fmt.Errorf("%w", err)
 		}
 		defer closeLock(c.out, lock)
-		if err := c.refuseIfExistingInUse(ctx, env, "down", flags.force); err != nil {
+		if err := c.refuseIfRunningInUse(ctx, env, "down", flags.force); err != nil {
 			return err
 		}
 		if err := env.Down(ctx); err != nil {
@@ -546,9 +546,9 @@ func (c *EnvCommand) runDown(ctx context.Context, args []string) error {
 	})
 }
 
-// refuseIfExistingInUse refuses while others use the environment, unless it has no containers, which nothing can
-// pull away from them.
-func (c *EnvCommand) refuseIfExistingInUse(
+// refuseIfRunningInUse refuses while others use the environment, unless none of its containers runs, so there is
+// nothing to pull away from them.
+func (c *EnvCommand) refuseIfRunningInUse(
 	ctx context.Context,
 	env envtypes.Env,
 	subcommand string,
@@ -559,11 +559,11 @@ func (c *EnvCommand) refuseIfExistingInUse(
 	if !errors.Is(err, errEnvironmentInUse) || !ok {
 		return err
 	}
-	hasResources, checkErr := localtest.HasResources(ctx)
-	if checkErr != nil {
-		return fmt.Errorf("%w", checkErr)
+	status, statusErr := localtest.Status(ctx)
+	if statusErr != nil {
+		return fmt.Errorf("%w", statusErr)
 	}
-	if hasResources {
+	if status.AnyRunning {
 		return err
 	}
 	return nil

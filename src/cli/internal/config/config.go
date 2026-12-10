@@ -76,7 +76,7 @@ type Config struct {
 	LogDir    string       // Directory for log files
 	DataDir   string       // Directory for container volumes
 	BinDir    string       // Directory for binaries and installed payloads
-	EnvDir    string       // Directory that every installation on the machine shares, since they share one environment
+	EnvDir    string       // Directory where the user's processes agree on who uses the environment
 	Version   Version      // Build version (embedded at build time)
 	Images    ImagesConfig // Container image configuration
 	Verbose   bool         // Verbose output (-v)
@@ -134,15 +134,10 @@ func newResolvedConfig(
 		LogDir:    filepath.Join(home, "logs"),
 		DataDir:   filepath.Join(home, "data"),
 		BinDir:    filepath.Join(home, "bin"),
-		EnvDir:    "",
+		EnvDir:    sharedEnvDir(),
 		Images:    images,
 		Version:   NewVersion(version),
 		Verbose:   flags.Verbose,
-	}
-
-	// Without a user config directory, such as with HOME unset, leases stay in this installation's home.
-	if defaultHome, err := resolveDefaultHome(); err == nil {
-		cfg.EnvDir = filepath.Join(defaultHome, "env")
 	}
 
 	if ensureDirs {
@@ -176,10 +171,6 @@ func resolveHome(flagValue string) (string, error) {
 		return absPath, nil
 	}
 
-	return resolveDefaultHome()
-}
-
-func resolveDefaultHome() (string, error) {
 	configDir, err := os.UserConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("get user config directory: %w", err)
@@ -326,8 +317,16 @@ func (c *Config) Validate() error {
 }
 
 // ensureDirectories creates all required directories if they don't exist.
-// envDir is shared by installations with another STUDIOCTL_HOME, such as a development build, because the
-// containers they start have the same names.
+// sharedEnvDir is the same for every installation of one user, whatever its home or config directory, because the
+// containers they start have the same names. It lies outside every home, so installing or uninstalling one leaves it
+// alone, and it is cleared on reboot like the processes it records.
+func sharedEnvDir() string {
+	if runtime.GOOS == osutil.OSWindows {
+		return filepath.Join(os.TempDir(), AppName+"-env")
+	}
+	return filepath.Join("/tmp", fmt.Sprintf("%s-env-%d", AppName, os.Getuid()))
+}
+
 func (c *Config) envDir() string {
 	if c.EnvDir != "" {
 		return c.EnvDir
