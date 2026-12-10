@@ -311,8 +311,11 @@ environmentVariables:
       value: "90"
     - name: SchedulingSettings__RepositoryCleanup__MaxRepositoriesPerRun
       value: "200"
+    # Raised until the backlog of leftovers and clones to repack is worked through.
     - name: SchedulingSettings__RepositoryCleanup__MaxLeftoversPerRun
-      value: "1500"
+      value: "3000"
+    - name: SchedulingSettings__RepositoryCleanup__MaxRepacksPerRun
+      value: "200"
     - name: SchedulingSettings__RepositoryCleanup__LeftoverGracePeriodHours
       value: "24"
     - name: SchedulingSettings__RepositoryCleanup__DeletionRetryAttempts

@@ -18,18 +18,11 @@ on:
 permissions:
   contents: read
 
-# A newer push must not cancel a run between its build and publish jobs.
-concurrency:
-  group: deploy-runtime-app-base-images
-  cancel-in-progress: false
-
 jobs:
   # Each architecture builds and runs its images on a native runner. The publish job joins them.
   build:
     name: Build and smoke-test (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    # A person approves each publish, from main only. The publish job runs only after this one.
-    environment: prod
     timeout-minutes: 30
     permissions:
       contents: read
@@ -90,9 +83,12 @@ jobs:
 
   # Tags each multi-platform image only once both architectures have built and passed the smoke test.
   publish:
-    name: Publish
+    # The deployer tool (src/tools/deployer) finds the environment from the name.
+    name: Publish (prod_ring2)
     needs: build
     runs-on: ubuntu-latest
+    # A person approves each publish, from main only, once both architectures have passed the smoke test.
+    environment: runtime_prod_ring2
     timeout-minutes: 15
     permissions:
       contents: read
@@ -107,17 +103,10 @@ jobs:
       - name: Tag the images
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SOURCE: https://github.com/${{ github.repository }}
         run: |
           set -euo pipefail
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          # The annotations are on the index, which app images do not inherit, unlike labels.
           jq -r '.[] | "\(.immutable) \(.moving)"' "$RUNNER_TEMP/images.json" | while read -r immutable moving; do
-            docker buildx imagetools create \
-              --annotation "index:org.opencontainers.image.source=$SOURCE" \
-              --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" \
-              --annotation "index:org.opencontainers.image.description=A base image for forms apps. See src/App/base-images." \
-              --tag "$immutable" --tag "$moving" \
-              "$immutable-amd64" "$immutable-arm64"
+            docker buildx imagetools create --tag "$immutable" --tag "$moving" "$immutable-amd64" "$immutable-arm64"
             docker buildx imagetools inspect "$moving"
           done
