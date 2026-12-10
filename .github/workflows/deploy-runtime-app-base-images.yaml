@@ -24,8 +24,7 @@ jobs:
     # Job names name the environment, which the deployer tool (src/tools/deployer) reads.
     name: Build and smoke-test (prod, ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    # A person approves each publish, from main only. The publish job runs only after this one. A run that waits
-    # for approval holds no concurrency group, so it does not block a later run.
+    # A person approves each publish, from main only. The publish job runs only after this one.
     environment: prod
     timeout-minutes: 30
     permissions:
@@ -89,12 +88,6 @@ jobs:
   publish:
     name: Publish (prod)
     needs: build
-    # One run publishes at a time. Every approved run publishes its immutable tags, since a newer push neither
-    # cancels nor replaces a waiting publish.
-    concurrency:
-      group: deploy-runtime-app-base-images-publish
-      cancel-in-progress: false
-      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -111,34 +104,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE: https://github.com/${{ github.repository }}
-          # Named in src/common/app-contract.
-          REVISION_LABEL: studio.altinn.forms-app.base-image.revision
         run: |
           set -euo pipefail
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          jq -r '.[] | "\(.immutable) \(.moving) \(.revision)"' "$RUNNER_TEMP/images.json" | while read -r immutable moving revision; do
-            # The moving tag stays on a newer revision, so a run approved after a newer one has published does not
-            # move it back.
-            tags=(--tag "$immutable")
-            if inspected=$(docker buildx imagetools inspect "$moving" --format '{{json .Image}}' 2>"$RUNNER_TEMP/inspect-error"); then
-              published=$(jq -r --arg label "$REVISION_LABEL" '[.. | .config?.Labels?[$label]? // empty] | max // ""' <<<"$inspected")
-            elif grep -q ': not found$' "$RUNNER_TEMP/inspect-error"; then
-              published=""
-            else
-              cat "$RUNNER_TEMP/inspect-error" >&2
-              exit 1
-            fi
-            if [[ "$published" > "$revision" ]]; then
-              echo "::notice::$moving stays on revision $published, which is newer than $revision."
-            else
-              tags+=(--tag "$moving")
-            fi
-            # The annotations are on the index, which app images do not inherit, unlike labels.
+          # The annotations are on the index, which app images do not inherit, unlike labels.
+          jq -r '.[] | "\(.immutable) \(.moving)"' "$RUNNER_TEMP/images.json" | while read -r immutable moving; do
             docker buildx imagetools create \
               --annotation "index:org.opencontainers.image.source=$SOURCE" \
               --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" \
               --annotation "index:org.opencontainers.image.description=A base image for forms apps. See src/App/base-images." \
-              "${tags[@]}" \
+              --tag "$immutable" --tag "$moving" \
               "$immutable-amd64" "$immutable-arm64"
             docker buildx imagetools inspect "$moving"
           done
