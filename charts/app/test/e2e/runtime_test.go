@@ -370,7 +370,22 @@ func TestRuntimeVersion9RunsBothKindsOfImage(t *testing.T) {
 			c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
 			c.waitForPods(t, release)
 			c.reportsWhatItGot(t, release)
+			c.listensWithoutWarning(t, release)
 		})
+	}
+}
+
+// listensWithoutWarning fails the test if Kestrel warned about the address at the app's start. Microsoft's images set
+// ASPNETCORE_HTTP_PORTS to 8080, and the startup values replace it with Kestrel's endpoint for the contract's port.
+func (c *cluster) listensWithoutWarning(t *testing.T, release string) {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "kubectl", "--context", c.context, "-n", namespace, "logs",
+		c.runningPod(t, release), "-c", "deployment").Output()
+	if err != nil {
+		t.Fatalf("get the app's log: %v", err)
+	}
+	if strings.Contains(string(out), "Overriding") {
+		t.Errorf("Kestrel warned about the address it listens on:\n%s", out)
 	}
 }
 
@@ -431,9 +446,11 @@ func (c *cluster) reportsWhatItGot(t *testing.T, release string) {
 		values[value.Name] = *value.Value
 	}
 	for name, want := range map[string]string{
-		"ALTINN_ENVIRONMENT":       "at22",
-		"ALTINN_RUNTIME_DIRECTORY": "/mnt/altinn-runtime",
-		"ALTINN_KEYS_DIRECTORY":    "/mnt/keys",
+		"ALTINN_ENVIRONMENT":            "at22",
+		"ALTINN_RUNTIME_DIRECTORY":      "/mnt/altinn-runtime",
+		"ALTINN_KEYS_DIRECTORY":         "/mnt/keys",
+		"ASPNETCORE_HTTP_PORTS":         "",
+		"Kestrel__EndPoints__Http__Url": "http://*:5005",
 	} {
 		if values[name] != want {
 			t.Errorf("the startup value %s is %q, not %q", name, values[name], want)

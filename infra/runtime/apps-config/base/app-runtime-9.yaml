@@ -8,6 +8,8 @@ metadata:
   namespace: default
 data:
   ASPNETCORE_ENVIRONMENT: Staging
+  ASPNETCORE_HTTP_PORTS: ""
+  Kestrel__EndPoints__Http__Url: http://*:5005
   ALTINN_RUNTIME_DIRECTORY: /mnt/altinn-runtime
   ALTINN_KEYS_DIRECTORY: /mnt/keys
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-router.runtime-obs.svc.cluster.local:4317
