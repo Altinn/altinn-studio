@@ -249,7 +249,7 @@ internal static class V8Tov9Upgrade
         returnCode = CombineExitCodes(returnCode, await CheckAppSettingsRemovedKeys(projectFile));
 
         options.CancellationToken.ThrowIfCancellationRequested();
-        returnCode = CombineExitCodes(returnCode, await RemoveGeneralSettingsHostName(projectFile));
+        returnCode = CombineExitCodes(returnCode, await RemoveRuntimeConfigurationKeys(projectFile));
 
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await RemoveJsonObjectInDataResponseFlag(projectFile));
@@ -1465,25 +1465,25 @@ internal static class V8Tov9Upgrade
     }
 
     /// <summary>
-    /// Removes GeneralSettings:HostName from the appsettings files: the platform and studioctl set it for a v9 app,
-    /// so a value in the file only goes stale.
+    /// Removes the keys of runtime configuration from the appsettings files: the runtime and studioctl supply them for
+    /// a v9 app, and override the files.
     /// </summary>
-    static async Task<int> RemoveGeneralSettingsHostName(string projectFile)
+    static async Task<int> RemoveRuntimeConfigurationKeys(string projectFile)
     {
-        UpgradeConsole.BeginStep("GeneralSettings host name");
+        UpgradeConsole.BeginStep("Runtime configuration keys");
         try
         {
             var appFolder = Path.GetDirectoryName(projectFile) ?? projectFile;
-            var result = await GeneralSettingsHostNameMigration.Migrate(appFolder);
+            var result = await RuntimeConfigurationKeysMigration.Migrate(appFolder);
             return ReportMigrationResult(
                 result,
-                cleanText: "No GeneralSettings:HostName in the appsettings files",
+                cleanText: "No keys of runtime configuration in the appsettings files",
                 cleanStatus: UpgradeMessageStatus.Skip
             );
         }
         catch (Exception ex)
         {
-            return Fail("Error removing GeneralSettings:HostName from the appsettings files", ex);
+            return Fail("Error removing the keys of runtime configuration from the appsettings files", ex);
         }
     }
 

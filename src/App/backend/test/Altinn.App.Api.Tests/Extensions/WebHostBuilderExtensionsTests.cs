@@ -77,7 +77,7 @@ public sealed class WebHostBuilderExtensionsTests
 
         Assert.Equal("studioctl", startInfo.FileName);
         Assert.Equal(
-            new[] { "app", "env", "--json", "--project", "/apps/test/App/App.csproj" },
+            new[] { "app", "env", "--json", "--project", "/apps/test/App/App.csproj", "--runtime-version", "9" },
             startInfo.ArgumentList
         );
         Assert.DoesNotContain("--random-host-port=false", startInfo.ArgumentList);
@@ -115,7 +115,7 @@ public sealed class WebHostBuilderExtensionsTests
         // The Maskinporten startup check logs, and a container built without a host has no logging of its own.
         services.AddLogging();
         services.Configure<GeneralSettings>(configuration.GetSection("GeneralSettings"));
-        services.Configure<PlatformSettings>(_ => { });
+        services.Configure<PlatformSettings>(settings => TestRuntimeConfiguration.Fill(settings));
         services.AddMaskinportenSettings();
         using ServiceProvider serviceProvider = services.BuildStrictServiceProvider();
 

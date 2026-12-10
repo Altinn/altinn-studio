@@ -173,8 +173,12 @@ public sealed class ValidationServiceTests : IDisposable
         _serviceCollection.AddSingleton<IValidatorFactory, ValidatorFactory>();
         _serviceCollection.AddSingleton(_dataElementAccessCheckerMock.Object);
         _serviceCollection.AddSingleton(_hostEnvironmentMock.Object);
-        _serviceCollection.AddSingleton(Microsoft.Extensions.Options.Options.Create(new GeneralSettings()));
-        _serviceCollection.AddSingleton(Microsoft.Extensions.Options.Options.Create(new AppSettings()));
+        _serviceCollection.AddSingleton(
+            Microsoft.Extensions.Options.Options.Create(TestRuntimeConfiguration.GeneralSettings())
+        );
+        _serviceCollection.AddSingleton(
+            Microsoft.Extensions.Options.Options.Create(TestRuntimeConfiguration.AppSettings())
+        );
 
         // NeverUsedValidators
         _serviceCollection.AddSingleton(_taskValidatorNeverMock.Object);

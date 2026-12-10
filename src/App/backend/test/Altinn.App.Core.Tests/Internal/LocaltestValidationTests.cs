@@ -57,7 +57,7 @@ public class LocaltestValidationTests
             {
                 services.AddSingleton(_ => server);
 
-                services.Configure<PlatformSettings>(settings =>
+                services.PostConfigure<PlatformSettings>(settings =>
                 {
                     var testUrl = server.Url ?? throw new Exception("Missing server URL");
                     settings.ApiStorageEndpoint = $"{testUrl}{new Uri(settings.ApiStorageEndpoint).PathAndQuery}";
@@ -280,7 +280,7 @@ public class LocaltestValidationTests
     public async Task Test_Dns_Failure()
     {
         await using var fixture = Fixture.Create(registerCustomAppServices: services =>
-            services.Configure<PlatformSettings>(settings =>
+            services.PostConfigure<PlatformSettings>(settings =>
                 settings.ApiStorageEndpoint = ReplaceHost(
                     settings.ApiStorageEndpoint,
                     "provoke-dns-fail.local.not-altinn-at-all.cloud"

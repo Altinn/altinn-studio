@@ -43,9 +43,9 @@ public sealed class MockedServiceCollection
     public const string Org = "ttd";
     public const string App = "mocked-app";
 
-    public PlatformSettings PlatformSettings { get; } = new PlatformSettings();
-    public AppSettings AppSettings { get; } = new AppSettings();
-    public GeneralSettings GeneralSettings { get; } = new GeneralSettings();
+    public PlatformSettings PlatformSettings { get; } = TestRuntimeConfiguration.PlatformSettings();
+    public AppSettings AppSettings { get; } = TestRuntimeConfiguration.AppSettings();
+    public GeneralSettings GeneralSettings { get; } = TestRuntimeConfiguration.GeneralSettings();
 
     public ApplicationMetadata AppMetadata => Storage.AppMetadata;
 

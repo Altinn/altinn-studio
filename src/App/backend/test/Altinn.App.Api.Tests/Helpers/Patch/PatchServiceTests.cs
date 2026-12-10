@@ -142,7 +142,7 @@ public sealed class PatchServiceTests : IDisposable
         services.AddSingleton(_patchLoggerMock.Object);
         _modelSerializationService = new ModelSerializationService(_appModelMock.Object);
         services.AddSingleton(_modelSerializationService);
-        services.Configure<GeneralSettings>(_ => { });
+        services.Configure<GeneralSettings>(settings => TestRuntimeConfiguration.Fill(settings));
         services.AddSingleton(_hostEnvironment.Object);
 
         _serviceProvider = services.BuildStrictServiceProvider();

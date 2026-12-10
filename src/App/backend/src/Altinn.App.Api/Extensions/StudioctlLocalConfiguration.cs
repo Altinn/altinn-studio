@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using Altinn.App.Core.Internal;
+using Altinn.App.Core.Internal.Runtime;
 using Microsoft.Extensions.Configuration.Memory;
 
 namespace Altinn.App.Api.Extensions;
@@ -164,6 +166,10 @@ internal static class StudioctlLocalConfiguration
         startInfo.ArgumentList.Add("--json");
         startInfo.ArgumentList.Add("--project");
         startInfo.ArgumentList.Add(projectOrRootPath);
+        // The libraries that run are what talks to the runtime, so they name their runtime version, and studioctl gives its
+        // setup without asking Studio's rules, which can't place an app that references the libraries from a checkout.
+        startInfo.ArgumentList.Add("--runtime-version");
+        startInfo.ArgumentList.Add(RuntimeContract.Version.ToString(CultureInfo.InvariantCulture));
 
         return startInfo;
     }

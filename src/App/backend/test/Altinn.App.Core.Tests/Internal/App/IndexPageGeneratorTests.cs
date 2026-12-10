@@ -50,7 +50,7 @@ public sealed class IndexPageGeneratorTests : IDisposable
             ApplicationMetadata = new ApplicationMetadata("ttd/app"),
             Ui = new UiConfiguration { Folders = [] },
             AvailableLanguages = [],
-            PlatformFrontendSettings = new PlatformFrontendSettings(),
+            PlatformFrontendSettings = TestRuntimeConfiguration.PlatformFrontendSettings(),
         };
 
         var html = await generator.Generate("ttd", "app", globalState);
@@ -79,7 +79,9 @@ public sealed class IndexPageGeneratorTests : IDisposable
             ApplicationMetadata = new ApplicationMetadata("ttd/app"),
             Ui = new UiConfiguration { Folders = [] },
             AvailableLanguages = [],
-            PlatformFrontendSettings = new PlatformFrontendSettings { Development = development },
+            PlatformFrontendSettings = TestRuntimeConfiguration.Fill(
+                new PlatformFrontendSettings { Development = development }
+            ),
         };
 
         var html = await generator.Generate("ttd", "app", globalState);

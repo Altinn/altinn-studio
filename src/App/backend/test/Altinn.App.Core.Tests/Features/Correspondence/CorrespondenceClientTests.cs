@@ -498,7 +498,7 @@ public class CorrespondenceClientTests
                 services.AddSingleton(mockHttpClientFactory.Object);
                 services.AddSingleton(mockMaskinportenClient.Object);
                 services.AddSingleton(authenticationContextMock.Object);
-                services.Configure<PlatformSettings>(_ => { });
+                services.Configure<PlatformSettings>(settings => TestRuntimeConfiguration.Fill(settings));
                 services.Configure<GeneralSettings>(options =>
                 {
                     // NOTE: This must be set to tt02/prod to avoid localhost token generation in AuthenticationTokenResolver
