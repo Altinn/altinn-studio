@@ -16,17 +16,22 @@ import type { AnyComponent } from 'src/layout/LayoutComponent';
 export function RequiredFieldsBanner({ pageKey }: { pageKey: string }) {
   const style = usePageSettings().requiredIndicatorStyle;
   const lookups = FormStore.bootstrap.useLayoutLookups();
+  if (style !== 'asterisk') {
+    return null;
+  }
+
   const hasRequired =
     lookups.allPerPage[pageKey]?.some((id) => {
       const layout = lookups.allComponents[id];
       if (!layout) {
         return false;
       }
-      const def: Pick<AnyComponent<CompTypes>, 'canBeRequired'> = getComponentDef(layout.type);
-      return def.canBeRequired(layout);
+      // Undefined for unknown types, which layout validation reports while the page still renders.
+      const def = getComponentDef(layout.type) as Pick<AnyComponent<CompTypes>, 'canBeRequired'> | undefined;
+      return def?.canBeRequired(layout) ?? false;
     }) ?? false;
 
-  if (style !== 'asterisk' || !hasRequired) {
+  if (!hasRequired) {
     return null;
   }
 
