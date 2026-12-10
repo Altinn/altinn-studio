@@ -7,6 +7,14 @@ namespace WorkflowEngine.Data.Migrations
     /// <inheritdoc />
     public partial class MarkStepOfWorkerLostWorkflows : Migration
     {
+        internal const string CompleteWorkflowsSql = """
+            UPDATE engine.workflows w
+            SET status = 3
+            WHERE w.status = 4
+              AND EXISTS (SELECT 1 FROM engine.steps c WHERE c.job_id = w.id)
+              AND NOT EXISTS (SELECT 1 FROM engine.steps c WHERE c.job_id = w.id AND c.status <> 3);
+            """;
+
         internal const string MarkStepsSql = """
             UPDATE engine.steps s
             SET status = 4,
@@ -23,7 +31,7 @@ namespace WorkflowEngine.Data.Migrations
                                     )
                                 )
             FROM (
-                SELECT DISTINCT ON (c.job_id) c.id, w.updated_at AS failed_at
+                SELECT DISTINCT ON (c.job_id) c.id, COALESCE(w.updated_at, w.created_at) AS failed_at
                 FROM engine.workflows w
                 JOIN engine.steps c ON c.job_id = w.id
                 WHERE w.status = 4
@@ -41,10 +49,17 @@ namespace WorkflowEngine.Data.Migrations
         {
             // Until now the sweep that fails a workflow whose worker keeps going silent left its steps as they
             // were, so the workflow was Failed with no failed step, and the failure groups and a collection's
-            // latest failure did not see it. The sweep now fails the step the workflow was on. This does the same
-            // for the workflows it failed before: the first step that has not completed, since steps run in order.
-            // The entry carries the time the workflow failed. Statuses are 4 for Failed and 3 for Completed.
-            // The message and the error type are the ones DbMaintenanceService writes.
+            // latest failure did not see it. The sweep now settles the workflow on what its steps say, and this
+            // does the same for the workflows it failed before. Statuses are 4 for Failed and 3 for Completed.
+            //
+            // A workflow whose steps all completed had finished its work when its worker stopped, before the
+            // workflow's own status was saved. It becomes Completed and keeps the time it was failed, which is
+            // when it finished. The dependency recovery sweep then releases the workflows that waited for it.
+            migrationBuilder.Sql(CompleteWorkflowsSql);
+
+            // Any other gets the step it was on failed: the first step that has not completed, since steps run in
+            // order. The entry carries the time the workflow failed. The message and the error type are the ones
+            // DbMaintenanceService writes.
             migrationBuilder.Sql(MarkStepsSql);
         }
 
@@ -52,7 +67,7 @@ namespace WorkflowEngine.Data.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             // Nothing to take back: the steps stay failed with their entry, which the older engine reads as any
-            // other failed step.
+            // other failed step, and a workflow whose steps all completed stays Completed.
         }
     }
 }

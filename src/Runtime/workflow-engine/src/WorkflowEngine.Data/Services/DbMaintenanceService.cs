@@ -6,6 +6,7 @@ using Npgsql;
 using NpgsqlTypes;
 using WorkflowEngine.Data.Constants;
 using WorkflowEngine.Models;
+using WorkflowEngine.Models.Extensions;
 using WorkflowEngine.Resilience;
 using WorkflowEngine.Resilience.Extensions;
 using WorkflowEngine.Telemetry;
@@ -443,11 +444,14 @@ internal sealed class DbMaintenanceService(
 
     /// <summary>
     /// Finalizes poisoned workflows — rows that have exceeded <see cref="EngineSettings.MaxReclaimCount"/>
-    /// and whose heartbeat is stale — by marking them as <see cref="PersistentItemStatus.Failed"/>
-    /// and clearing LeaseToken. The step the workflow was on is marked Failed with it, and its error says
-    /// that the engine gave the workflow up. Idempotent across concurrent sweeps from multiple pods:
-    /// a zombie worker that completes the row before this sweep lands will transition it out
-    /// of Processing, causing the WHERE clause to skip it.
+    /// and whose heartbeat is stale — and clears LeaseToken. A worker saves a step's result before the
+    /// workflow's, so a workflow whose worker stopped between the two is settled on what its steps say:
+    /// <see cref="PersistentItemStatus.Completed"/> when every step completed, and
+    /// <see cref="PersistentItemStatus.Failed"/> with the step's own error when a step had failed. Any other
+    /// workflow is marked <see cref="PersistentItemStatus.Failed"/>, and the step it was on is marked Failed
+    /// with it, with an error that says the engine gave the workflow up. Idempotent across concurrent sweeps
+    /// from multiple pods: a zombie worker that completes the row before this sweep lands will transition it
+    /// out of Processing, causing the WHERE clause to skip it.
     /// </summary>
     internal async Task FailPoisonedWorkflows(DateTimeOffset now, EngineSettings settings, CancellationToken ct)
     {
@@ -458,8 +462,10 @@ internal sealed class DbMaintenanceService(
         // Bucketed by namespace and head directive so poisoned finalization feeds the same
         // dimensions as the execution failure paths: an auxiliary (is_head = false) workflow that dies
         // poisoned gates nothing and is otherwise silent, so it must reach the "false" failure alert.
-        var failedByTags = new Dictionary<(string Namespace, string IsHead), int>();
+        var failedByTags = new Dictionary<(string Namespace, string IsHead, string Reason), int>();
         int failed = 0;
+        int completed = 0;
+        int failedOnSavedStep = 0;
         using (await concurrencyLimiter.AcquireDbSlot(cancellationToken: ct))
         {
             await using var cmd = dataSource.CreateCommand(Sql.FailPoisonedWorkflows);
@@ -471,33 +477,42 @@ internal sealed class DbMaintenanceService(
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
             {
+                if ((PersistentItemStatus)reader.GetInt32(2) == PersistentItemStatus.Completed)
+                {
+                    completed++;
+                    continue;
+                }
+
                 string ns = reader.GetString(0);
                 bool? isHead = await reader.IsDBNullAsync(1, ct) ? null : reader.GetBoolean(1);
-                string isHeadTag = isHead switch
-                {
-                    true => "true",
-                    false => "false",
-                    null => "unset",
-                };
-                failedByTags[(ns, isHeadTag)] = failedByTags.GetValueOrDefault((ns, isHeadTag)) + 1;
-                failed++;
+                bool stepHadFailed = reader.GetBoolean(3);
+                var tags = (ns, WorkflowExtensions.IsHeadTagValue(isHead), stepHadFailed ? "execution" : "poisoned");
+                failedByTags[tags] = failedByTags.GetValueOrDefault(tags) + 1;
+                if (stepHadFailed)
+                    failedOnSavedStep++;
+                else
+                    failed++;
             }
         }
+
+        foreach (((string ns, string isHeadTag, string reason), int count) in failedByTags)
+        {
+            Metrics.WorkflowsFailed.Add(
+                count,
+                (TelemetryAttributes.Reason, reason),
+                (TelemetryAttributes.WorkflowIsHead, isHeadTag),
+                (TelemetryAttributes.Namespace, ns)
+            );
+        }
+
+        if (completed > 0)
+            Metrics.WorkflowsSucceeded.Add(completed);
 
         if (failed > 0)
-        {
-            foreach (((string ns, string isHeadTag), int count) in failedByTags)
-            {
-                Metrics.WorkflowsFailed.Add(
-                    count,
-                    (TelemetryAttributes.Reason, "poisoned"),
-                    (TelemetryAttributes.WorkflowIsHead, isHeadTag),
-                    (TelemetryAttributes.Namespace, ns)
-                );
-            }
-
             logger.FailedPoisonedWorkflows(failed);
-        }
+
+        if (completed > 0 || failedOnSavedStep > 0)
+            logger.SettledPoisonedWorkflowsOnSavedSteps(completed, failedOnSavedStep);
     }
 
     /// <summary>
@@ -699,22 +714,37 @@ internal sealed class DbMaintenanceService(
               )
             """;
 
-        // The step the workflow was on fails with it, with an error that says why, as when a parked workflow is
-        // failed by hand. A Failed workflow is then always one with a failed step, which is what the failure groups,
-        // the bulk resume and a collection's latest failure read. Steps run in order, so the step it was on is the
-        // first that has not completed. A step that never wrote back holds JSON null in error_history.
+        // A worker saves a step's result in one write and the workflow's status in the next. A workflow whose worker
+        // stopped between the two holds its outcome in its steps, and gets the status its worker would have given it:
+        // Completed when every step completed, Failed when a step failed, with that step and its error left as they
+        // are. The subqueries read the steps as they were before this statement.
+        //
+        // In any other workflow the step it was on fails with it, with an error that says why, as when a parked
+        // workflow is failed by hand. A Failed workflow is then always one with a failed step, which is what the
+        // failure groups, the bulk resume and a collection's latest failure read. Steps run in order, so the step it
+        // was on is the first that has not completed. A step that never wrote back holds JSON null in error_history.
         internal static readonly string FailPoisonedWorkflows = $"""
             WITH poisoned AS (
-                UPDATE engine.workflows
-                SET status = {(int)PersistentItemStatus.Failed},
+                UPDATE engine.workflows w
+                SET status = CASE
+                                 WHEN EXISTS (
+                                     SELECT 1 FROM engine.steps c
+                                     WHERE c.job_id = w.id AND c.status <> {(int)PersistentItemStatus.Completed}
+                                 ) THEN {(int)PersistentItemStatus.Failed}
+                                 ELSE {(int)PersistentItemStatus.Completed}
+                             END,
                     updated_at = @now,
                     heartbeat_at = NULL,
                     lease_token = NULL
-                WHERE status = {(int)PersistentItemStatus.Processing}
-                  AND heartbeat_at IS NOT NULL
-                  AND heartbeat_at < @staleDeadline
-                  AND reclaim_count >= @maxReclaimCount
-                RETURNING id, namespace, is_head
+                WHERE w.status = {(int)PersistentItemStatus.Processing}
+                  AND w.heartbeat_at IS NOT NULL
+                  AND w.heartbeat_at < @staleDeadline
+                  AND w.reclaim_count >= @maxReclaimCount
+                RETURNING w.id, w.namespace, w.is_head, w.status,
+                          EXISTS (
+                              SELECT 1 FROM engine.steps f
+                              WHERE f.job_id = w.id AND f.status = {(int)PersistentItemStatus.Failed}
+                          ) AS step_had_failed
             ),
             failed_steps AS (
                 UPDATE engine.steps s
@@ -729,10 +759,11 @@ internal sealed class DbMaintenanceService(
                     FROM engine.steps c
                     JOIN poisoned p ON p.id = c.job_id
                     WHERE c.status <> {(int)PersistentItemStatus.Completed}
+                      AND NOT p.step_had_failed
                     ORDER BY c.job_id, c.processing_order
                 )
             )
-            SELECT namespace, is_head FROM poisoned
+            SELECT namespace, is_head, status, step_had_failed FROM poisoned
             """;
 
         // execution_started_at is cleared with the lease: the dead attempt is over, and a workflow
@@ -828,4 +859,14 @@ internal static partial class DbMaintenanceServiceLogs
         "Failed {Count} poisoned workflow(s) that exceeded the reclaim limit with a stale heartbeat"
     )]
     internal static partial void FailedPoisonedWorkflows(this ILogger<DbMaintenanceService> logger, int count);
+
+    [LoggerMessage(
+        LogLevel.Warning,
+        "Settled poisoned workflow(s) on the step results their workers had saved: {Completed} completed, {Failed} failed on their step's own error"
+    )]
+    internal static partial void SettledPoisonedWorkflowsOnSavedSteps(
+        this ILogger<DbMaintenanceService> logger,
+        int completed,
+        int failed
+    );
 }

@@ -218,8 +218,19 @@ A workflow that fails this way fails on the step it was on. The engine marks tha
 of type `WorkflowEngine.WorkerLost`, so the workflow has a failed step like any other failed workflow and falls in a
 [failure group](#resuming-a-failure-group) of its own.
 
+A worker saves a step's result before the workflow's status. When the last worker stopped between the two, the
+workflow's outcome is already in its steps, and the engine settles the workflow on it instead. It becomes `Completed`
+when every step completed. When a step had failed, it becomes `Failed` and the step keeps its own error, so the
+workflow stays in the failure group of that error. The failure metric then carries the reason `execution`, not
+`poisoned`.
+
 The engine recovers a workflow whose write-back the database refused in the same way. Its worker lets go of it
 without changing its status, so the row stays `Processing` until the reclaim takes it.
+
+A claim stamps a new lease token on each row, and the processor loads the rows in a second statement. If an instance
+stalls between the two for longer than `StaleWorkflowThreshold`, the sweep may have reclaimed a row in between, and
+another instance may have claimed it. The instance then runs only the rows that still hold the token its own claim
+stamped, and counts the others as lease lost.
 
 ## Cancellation
 
@@ -282,6 +293,8 @@ Three rules keep a bulk resume from doing harm:
   and that fails again fails after the cutoff, so repeating the request never resumes it twice. Failures with another
   cause that arrive later are left alone for the same reason. The group list returns `evaluatedAt` for this: the
   instant its counts go up to, which is the engine's clock, or the list's own `failedBefore` when that is earlier.
+  A resume with that cutoff can still take more workflows than the group counted. A failure gets its time before it
+  is saved, so one that was being saved while the list was read failed before the cutoff and is not in the count.
 - **It takes a limit.** A caller resumes a few workflows first and watches how they end. If the fix is not in place,
   a few workflows fail again instead of all of them.
 - **It queues behind new work.** The processor takes workflows without a `backoff_until` first, oldest first. A
@@ -1024,7 +1037,8 @@ reader with no use for them, such as Studio's admin panel, passes `false`.
 
 `GET /api/v1/{namespace}/workflows/failures` returns the [failure groups](#resuming-a-failure-group) of the
 namespace, largest first. `failedFrom` and `failedBefore` limit the count to the workflows that failed in that window.
-`evaluatedAt` is the instant the counts go up to: the engine's clock, or `failedBefore` when that is earlier.
+`evaluatedAt` is the instant the counts go up to: the engine's clock, or `failedBefore` when that is earlier. A
+failure that was being saved while the list was read is not counted, although it failed before `evaluatedAt`.
 A group with a null `httpStatusCode` or `errorType` holds the failures that recorded none, and one with empty
 `stepLabels` the steps without labels. `sampleMessage`, `sampleWorkflowId` and `sampleCollectionKey` come from the
 newest failure in the group. `204 No Content` means no workflow is `Failed`.

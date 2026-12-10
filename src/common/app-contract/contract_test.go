@@ -1,7 +1,9 @@
 package appcontract_test
 
 import (
+	"net/url"
 	"reflect"
+	"strconv"
 	"testing"
 
 	appcontract "altinn.studio/app-contract"
@@ -50,6 +52,33 @@ func TestParseContractReadsRuntimeVersionNine(t *testing.T) {
 		if value.Name == "" || !isOne(value.Deployed) {
 			t.Errorf("startup value %q does not have one source in a deploy: %+v", value.Name, value.Deployed)
 		}
+	}
+}
+
+// An app listens where Kestrel__EndPoints__Http__Url says, which has to be the port the routes and the health checks
+// lead to. ASPNETCORE_HTTP_PORTS is empty, so that a port the app's image sets doesn't make Kestrel warn at every start.
+func TestRuntimeVersionNineListensOnItsPort(t *testing.T) {
+	nine, _ := load(t).Find(9)
+	deployed := map[string]app.ValueSource{}
+	for _, value := range nine.StartupValues {
+		deployed[value.Name] = value.Deployed
+	}
+	endpoint := deployed["Kestrel__EndPoints__Http__Url"].Value
+	if endpoint == nil {
+		t.Fatal("Kestrel__EndPoints__Http__Url has no value")
+	}
+	address, err := url.Parse(*endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, port := range nine.Ports {
+		if port.Name == nine.Routes[0].Port &&
+			(address.Scheme != "http" || address.Port() != strconv.Itoa(port.Number)) {
+			t.Errorf("the app listens on %s, but the routes lead to %s, port %d", *endpoint, port.Name, port.Number)
+		}
+	}
+	if ports := deployed["ASPNETCORE_HTTP_PORTS"].Value; ports == nil || *ports != "" {
+		t.Error("ASPNETCORE_HTTP_PORTS is not empty")
 	}
 }
 

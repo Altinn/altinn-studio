@@ -1,5 +1,5 @@
 # The build stage of a forms app's image: Microsoft's .NET SDK image on the Ubuntu release of the last stage.
-FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute@sha256:df45bb838cf806ad4436aac1bf2246187824dd6b87c7c6d08b35238a33a57112
+FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d
 
 # Builds on our infrastructure send no usage data to Microsoft.
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1

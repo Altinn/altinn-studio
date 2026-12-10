@@ -132,6 +132,16 @@ internal static partial class EngineRepositoryLogs
     );
 
     [LoggerMessage(
+        LogLevel.Warning,
+        "Lease lost on {LostCount} of {TotalCount} claimed workflows before they were loaded — the stale sweep reclaimed them in between; they are not run here"
+    )]
+    internal static partial void ClaimLeaseLostBeforeLoad(
+        this ILogger<EngineRepository> logger,
+        int lostCount,
+        int totalCount
+    );
+
+    [LoggerMessage(
         LogLevel.Error,
         "Failed to {Operation} mailbox {MailboxId} after all retries exhausted. Database down? Error: {Message}"
     )]
