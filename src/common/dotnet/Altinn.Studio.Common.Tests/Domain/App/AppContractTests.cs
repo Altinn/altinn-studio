@@ -216,8 +216,24 @@ public sealed class AppContractTests
         Assert.Equal("c", contract.ImageLabels.AppSpec);
     }
 
+    [Fact]
+    public void Parse_ReadsAnEmptyValue()
+    {
+        AppContract contract = Parse(
+            Contract,
+            StartupValues("""{ "name": "A", "deployed": { "value": "" }, "localRun": { "value": "" } }""")
+        );
+
+        Assert.Equal(
+            new StartupValue("A", new StartupValueSource.Fixed(""), new StartupValueSource.Fixed("")),
+            Assert.Single(Assert.Single(contract.RuntimeVersions).StartupValues)
+        );
+    }
+
     [Theory]
     [InlineData("""{ "name": "A", "deployed": { "value": "x" }, "description": "prose" }""", "description")]
+    [InlineData("""{ "name": "", "deployed": { "value": "x" } }""", "has text")]
+    [InlineData("""{ "name": "A", "deployed": { "format": "" } }""", "has text")]
     [InlineData("""{ "name": "A", "deployed": { "value": "x", "format": "{app}" } }""", "Set one of")]
     [InlineData("""{ "name": "A", "deployed": { "format": "{namespace}" } }""", "placeholder")]
     [InlineData(
