@@ -369,6 +369,27 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
                 }
         """;
 
+    /// <summary>
+    /// <paramref name="prefilled"/> with the accessor's field, declared as <paramref name="field"/>, its parameter and
+    /// its assignment kept before those of the new dependency.
+    /// </summary>
+    private static string WithTheAccessorKept(string prefilled, string field) =>
+        Replace(
+            Replace(
+                Replace(
+                    prefilled,
+                    "private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _authenticationContext;",
+                    field
+                        + "\n        private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _authenticationContext;"
+                ),
+                "(global::Altinn.App.Core.Features.Auth.IAuthenticationContext authenticationContext,",
+                "(IHttpContextAccessor httpContextAccessor, global::Altinn.App.Core.Features.Auth.IAuthenticationContext authenticationContext,"
+            ),
+            "            _authenticationContext = authenticationContext;",
+            "            _httpContextAccessor = httpContextAccessor;\n"
+                + "            _authenticationContext = authenticationContext;"
+        );
+
     [Fact]
     public void AnAccessorUsedElsewhere_IsKept_AndTheAuthenticationContextAddedNextToIt()
     {
@@ -377,23 +398,23 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
         AssertRewritten(
             Sdk.V8,
             source,
-            Replace(
-                Replace(
-                    Replace(
-                        Replace(Prefilled, Constructor, Constructor + "\n" + TraceMethod),
-                        "private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _authenticationContext;",
-                        "private readonly IHttpContextAccessor _httpContextAccessor;\n"
-                            + "        private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _authenticationContext;"
-                    ),
-                    "(global::Altinn.App.Core.Features.Auth.IAuthenticationContext authenticationContext,",
-                    "(IHttpContextAccessor httpContextAccessor, global::Altinn.App.Core.Features.Auth.IAuthenticationContext authenticationContext,"
-                ),
-                "            _authenticationContext = authenticationContext;",
-                "            _httpContextAccessor = httpContextAccessor;\n"
-                    + "            _authenticationContext = authenticationContext;"
+            WithTheAccessorKept(
+                Replace(Prefilled, Constructor, Constructor + "\n" + TraceMethod),
+                "private readonly IHttpContextAccessor _httpContextAccessor;"
             ),
             Warning(source, Read, Added)
         );
+    }
+
+    [Theory]
+    [InlineData("protected")]
+    [InlineData("internal")]
+    public void AnAccessorOtherCodeCanReach_IsKept_AndTheAuthenticationContextAddedNextToIt(string accessibility)
+    {
+        var field = $"{accessibility} readonly IHttpContextAccessor _httpContextAccessor;";
+        var source = Replace(Prefill, "private readonly IHttpContextAccessor _httpContextAccessor;", field);
+
+        AssertRewritten(Sdk.V8, source, WithTheAccessorKept(Prefilled, field), Warning(source, Read, Added));
     }
 
     [Fact]
@@ -728,6 +749,22 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
         );
     }
 
+    [Fact]
+    public void AStaticAuthenticationContext_IsNotUsed()
+    {
+        const string profileClient = "private readonly IProfileClient _profileClient;";
+        const string shared =
+            "\n        private static readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext Shared = null;";
+        var source = Replace(Prefill, profileClient, profileClient + shared);
+
+        AssertRewritten(
+            Sdk.V8WithAuthenticationContext,
+            source,
+            Replace(Prefilled, profileClient, profileClient + shared),
+            Warning(source, Read, Replaced)
+        );
+    }
+
     [Theory]
     [InlineData("_httpContextAccessor.HttpContext.User.GetUserIdAsInt()")]
     [InlineData("_httpContextAccessor.HttpContext!.User.GetUserIdAsInt()")]
@@ -803,18 +840,20 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
         );
     }
 
-    [Fact]
-    public void TheSwitchVariables_TakeNamesTheMethodDoesNotUse()
+    [Theory]
+    [InlineData("user", "Authenticated.User user => user.UserId", "Authenticated.User user2 => user2.UserId")]
+    [InlineData("app", "Authenticated.App app => (app.OnBehalfOf", "Authenticated.App app2 => (app2.OnBehalfOf")]
+    public void TheSwitchVariables_TakeNamesTheMethodDoesNotUse(string name, string arm, string renamed)
     {
         var source = Replace(
-            Replace(Prefill, "UserProfile profile", "UserProfile user"),
+            Replace(Prefill, "UserProfile profile", $"UserProfile {name}"),
             "profile.Email",
-            "user.Email"
+            $"{name}.Email"
         );
         var expected = Replace(
-            Replace(Replace(Prefilled, "UserProfile profile", "UserProfile user"), "profile.Email", "user.Email"),
-            "Authenticated.User user => user.UserId",
-            "Authenticated.User user2 => user2.UserId"
+            Replace(Replace(Prefilled, "UserProfile profile", $"UserProfile {name}"), "profile.Email", $"{name}.Email"),
+            arm,
+            renamed
         );
 
         AssertRewritten(Sdk.V8, source, expected, Warning(source, Read, Replaced));
@@ -922,6 +961,67 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
                     """
             )
         );
+    }
+
+    [Fact]
+    public void APrimaryConstructorWithAnotherConstructor_IsLeftAlone()
+    {
+        AssertLeftAlone(
+            Sdk.V8,
+            Replace(
+                PrimaryPrefill,
+                "{\n    public async Task",
+                "{\n    public InstantiationProcessor(IHttpContextAccessor httpContextAccessor)\n"
+                    + "        : this(httpContextAccessor, null) { }\n\n    public async Task"
+            )
+        );
+    }
+
+    [Fact]
+    public void ReadsThroughTwoAccessors_AreLeftAlone()
+    {
+        var source = Replace(
+            Replace(
+                Replace(
+                    Prefill,
+                    "private readonly IProfileClient _profileClient;",
+                    "private readonly IProfileClient _profileClient;\n        private readonly IHttpContextAccessor _fallback;"
+                ),
+                "(IHttpContextAccessor httpContextAccessor, IProfileClient profileClient)",
+                "(IHttpContextAccessor httpContextAccessor, IProfileClient profileClient, IHttpContextAccessor fallback)"
+            ),
+            Constructor,
+            "            _profileClient = profileClient;\n            _fallback = fallback;\n        }\n\n"
+                + "        private int? FallbackUserId() => _fallback.HttpContext?.User.GetUserIdAsInt();"
+        );
+
+        AssertLeftAlone(Sdk.V8, source);
+    }
+
+    [Theory]
+    [InlineData($"int? userId = {Read};", $"var _auth = prefill;\n                int? userId = {Read};")]
+    [InlineData("Dictionary<string, string> prefill)", "Dictionary<string, string> _auth)")]
+    public void AnAuthenticationContextHiddenWhereTheReadIs_IsLeftAlone(string old, string replacement)
+    {
+        AssertLeftAlone(Sdk.V8WithAuthenticationContext, Replace(WithAuthenticationContext, old, replacement));
+    }
+
+    [Theory]
+    [InlineData(
+        false,
+        "private readonly IProfileClient _profileClient;",
+        "private readonly IProfileClient _profileClient;\n        private readonly string _authenticationContext = \"\";"
+    )]
+    [InlineData(
+        false,
+        "    public class InstantiationProcessor : IInstantiationProcessor",
+        "    public class Base\n    {\n        protected string _authenticationContext;\n    }\n\n"
+            + "    public class InstantiationProcessor : Base, IInstantiationProcessor"
+    )]
+    [InlineData(true, "if (data is Form form", "var authenticationContext = prefill;\n        if (data is Form form")]
+    public void AClassThatUsesTheNamesOfTheNewFieldOrParameter_IsLeftAlone(bool primary, string old, string replacement)
+    {
+        AssertLeftAlone(Sdk.V8, Replace(primary ? PrimaryPrefill : Prefill, old, replacement));
     }
 
     [Fact]
@@ -1041,6 +1141,17 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
         _app.Write(
             "Program.cs",
             "namespace Altinn.App { public static class Factory { public static object Create() => new Altinn.App.logic.InstantiationProcessor(null, null); } }"
+        );
+
+        AssertLeftAlone(Sdk.V8, Prefill);
+    }
+
+    [Fact]
+    public void AClassTheAppDerivesFrom_IsLeftAlone()
+    {
+        _app.Write(
+            "Program.cs",
+            "namespace Altinn.App { public class Derived : Altinn.App.logic.InstantiationProcessor { public Derived() : base(null, null) { } } }"
         );
 
         AssertLeftAlone(Sdk.V8, Prefill);
