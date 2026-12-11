@@ -13,7 +13,6 @@ Each tool is a class with a name, a description, a Pydantic input schema and a `
 | `discard_file_changes`   | Reset one file to HEAD, or delete a new file        | No       | Yes              |
 | `verify_changes`         | Validate all changed files                          | Yes      | Yes              |
 | `commit_session_branch`  | Commit and push to the session branch               | No       | Yes              |
-| `preview_render_check`   | Render each page in a headless browser, if on       | No       | Yes              |
 | `skill`                  | Load the full text of one skill                     | Yes      | No               |
 | `altinn_layout_props`    | Get the allowed properties of a component type      | Yes      | No               |
 | `altinn_policy_subjects` | Look up the access packages and roles Studio offers | Yes      | No               |
@@ -24,19 +23,16 @@ The loop cuts every tool result at a fixed size, and the model cannot get the cu
 
 `web_fetch` lists each page in the chat with its browser URL, also when the model read it as Markdown. If the model searched the docs index in the session and the index lists the page, the title comes from the index. The index itself is not a source.
 
-There is no automatic rollback. The model undoes a change with `discard_file_changes`, one file at a time. The file tools refuse absolute paths and `..`, so the model cannot leave the repository. `edit_file` and `write_file` refuse to change an existing file that the model did not read first. They save a valid `.json` file in the format that Studio uses, with two-space indentation. `altinn_datamodel_sync` gets the files from the Designer API at `DESIGNER_BASE_URL`. The model must read a file that this tool wrote again before it changes the file. `altinn_policy_subjects` gets the lists of Studio's policy editor from the same API, without an API key.
-
-`preview_render_check` works only with the local Designer stack, so it is off by default (`PREVIEW_CHECK_ENABLED=false`). When it is off, the loop node does not register it, and the system prompt does not mention it. A model that is told to run a check that cannot run tells the user about it, and the user cannot act on that.
+There is no automatic rollback. The model undoes a change with `discard_file_changes`, one file at a time. The file tools refuse absolute paths and `..`, so the model cannot leave the repository. They also refuse paths in the `.git` folder, as Designer's file APIs do. `edit_file` and `write_file` refuse to change an existing file that the model did not read first. They save a valid `.json` file in the format that Studio uses, with two-space indentation. `altinn_datamodel_sync` gets the files from the Designer API at `DESIGNER_BASE_URL`. The model must read a file that this tool wrote again before it changes the file. `altinn_policy_subjects` gets the lists of Studio's policy editor from the same API, without an API key.
 
 ```mermaid
 flowchart LR
   R["read_file"] --> W["edit_file or write_file"]
   W --> V["verify_changes"]
   V --> C["commit_session_branch"]
-  C -.-> P["preview_render_check"]
 ```
 
-_The usual write path. The system prompt tells the model to follow it. The last step is only there when `PREVIEW_CHECK_ENABLED=true`._
+_The usual write path. The system prompt tells the model to follow it._
 
 ```mermaid
 flowchart TD

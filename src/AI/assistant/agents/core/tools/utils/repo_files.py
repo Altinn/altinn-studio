@@ -19,12 +19,7 @@ class PathError(Exception):
 
 
 def resolve_repo_path(repo_path: str, rel_path: str) -> Path:
-    """Resolve `rel_path` under `repo_path`, refusing escapes.
-
-    The model only ever names repo-relative paths.  We reject absolute
-    paths and any `..` segments outright so a confused or adversarial
-    model can't reach the host filesystem.
-    """
+    """Resolve `rel_path` under `repo_path`, and refuse a path outside the repo or in its git folder."""
     if not rel_path:
         raise PathError("path is required.")
     candidate = Path(rel_path)
@@ -35,9 +30,11 @@ def resolve_repo_path(repo_path: str, rel_path: str) -> Path:
     full = (Path(repo_path) / candidate).resolve()
     repo_root = Path(repo_path).resolve()
     try:
-        full.relative_to(repo_root)
+        relative = full.relative_to(repo_root)
     except ValueError as exc:
         raise PathError(f"Path escapes the repo: {rel_path!r}.") from exc
+    if any(part.lower() == ".git" for part in relative.parts):
+        raise PathError(f"Paths in the git folder are not allowed: {rel_path!r}.")
     return full
 
 

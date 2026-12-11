@@ -55,18 +55,15 @@ Only the model saves edits, with `commit_session_branch`. The node does not save
 
 An edit is saved when it is on the remote session branch, because the user cannot see an edit that stays in the container. After the loop, the node asks git which edits are not saved. It names these files in the answer and removes them from `filesChanged`. The run is then not a success. The next turn does not keep these edits, as [Git and repo](git-and-repo.md) describes.
 
-If all edits are saved and a push in this turn succeeded, the node runs the render check. If a page does not render, the node gives the error to the model for one more loop run.
-
 ```mermaid
 flowchart TD
   A["Find app version, build prompt and tools"] --> B["run_loop"]
-  B --> D["Render check, max 1 repair round"]
-  D --> U{"Are some edits not saved?"}
+  B --> U{"Are some edits not saved?"}
   U -->|"Yes: name the files in the answer"| E["Send assistant_message and done"]
   U -->|No| E
 ```
 
-_The node steps. The render check runs only in a session that can write, and only when `PREVIEW_CHECK_ENABLED=true`._
+_The node steps._
 
 An event bridge changes loop events into events for the user. It sends model text at most once each 100 ms. It changes tool calls into Norwegian status lines with a phase: reading, writing, verifying, committing or thinking.
 

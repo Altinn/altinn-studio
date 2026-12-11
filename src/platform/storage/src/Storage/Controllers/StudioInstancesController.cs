@@ -22,7 +22,7 @@ namespace Altinn.Platform.Storage.Controllers;
 /// </summary>
 [Route("storage/api/v1/studio/instances")]
 [ApiController]
-public class StudioInstancesController : ControllerBase
+public class StudioInstancesController : StorageControllerBase
 {
     private readonly IInstanceRepository _instanceRepository;
     private readonly ILogger _logger;
@@ -186,16 +186,12 @@ public class StudioInstancesController : ControllerBase
 
         instance.Status ??= new InstanceStatus();
 
-        (Application appInfo, ServiceError appInfoError) =
+        (Application appInfo, ProblemDetails appInfoProblem) =
             await _applicationService.GetApplicationOrErrorAsync(instance.AppId);
 
-        if (appInfoError != null)
+        if (appInfoProblem is not null)
         {
-            return appInfoError.ErrorCode switch
-            {
-                404 => NotFound(appInfoError.ErrorMessage),
-                _ => StatusCode(appInfoError.ErrorCode, appInfoError.ErrorMessage),
-            };
+            return Problem(appInfoProblem);
         }
 
         if (InstanceHelper.IsPreventedFromDeletion(instance.Status, appInfo))

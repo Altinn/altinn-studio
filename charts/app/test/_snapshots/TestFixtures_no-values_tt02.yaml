@@ -28,6 +28,19 @@ metadata:
     release: ttd-no-values-app
     heritage: Helm
 ---
+# Source: deployment/templates/platformProxySecret.yaml
+# The app's APIM subscription key, which the platform proxy (src/Runtime/platform-proxy) reads by the release's
+# name and adds to the app's requests to Altinn Platform. It lives in the proxy's namespace, so the app's own pods never
+# hold it. The namespace has to exist: a ring gets the proxy before apps that rely on it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ttd-no-values-app
+  namespace: runtime-platform-proxy
+type: Opaque
+stringData:
+  apim-subscription-key: "subscription-key"
+---
 # Source: deployment/templates/secret.yaml
 apiVersion: v1
 kind: Secret

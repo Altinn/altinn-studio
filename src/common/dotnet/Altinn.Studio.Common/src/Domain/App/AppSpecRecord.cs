@@ -1,6 +1,4 @@
-using System.IO;
-using System.Text;
-using System.Text.Json;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
 
@@ -11,56 +9,50 @@ internal static class AppSpecRecord
     /// <summary>Writes the record without spaces or line breaks.</summary>
     public static string Write(AppSpec spec)
     {
-        using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream))
+        var writer = new NanoJsonWriter();
+        writer.WriteStartObject();
+        writer.WriteString("apiVersion", AppSpec.ApiVersion);
+        writer.WriteString("kind", AppSpec.Kind);
+        writer.WriteStartObject("spec");
+        if (spec.RuntimeVersion is { } version)
         {
-            writer.WriteStartObject();
-            writer.WriteString("apiVersion", AppSpec.ApiVersion);
-            writer.WriteString("kind", AppSpec.Kind);
-            writer.WriteStartObject("spec");
-            if (spec.RuntimeVersion is { } version)
-            {
-                writer.WriteNumber("runtimeVersion", version.Number);
-            }
+            writer.WriteNumber("runtimeVersion", version.Number);
+        }
 
-            Settings(writer, spec.Settings.Scaling.Horizontal, spec.Settings.Scaling.Vertical, spec.Settings.Secrets);
-            if (spec.Environments.Count > 0)
+        Settings(writer, spec.Settings.Scaling.Horizontal, spec.Settings.Scaling.Vertical, spec.Settings.Secrets);
+        if (spec.Environments.Count > 0)
+        {
+            writer.WriteStartObject("environments");
+            foreach (EnvironmentSettings environment in spec.Environments)
             {
-                writer.WriteStartObject("environments");
-                foreach (EnvironmentSettings environment in spec.Environments)
-                {
-                    writer.WriteStartObject(environment.Environment.RegistryName);
-                    Settings(writer, environment.Horizontal, environment.Vertical, environment.Secrets);
-                    writer.WriteEndObject();
-                }
-
+                writer.WriteStartObject(environment.Environment.RegistryName);
+                Settings(writer, environment.Horizontal, environment.Vertical, environment.Secrets);
                 writer.WriteEndObject();
             }
 
             writer.WriteEndObject();
-            writer.WriteEndObject();
         }
 
-        return Encoding.UTF8.GetString(stream.ToArray());
+        writer.WriteEndObject();
+        writer.WriteEndObject();
+
+        return writer.ToString();
     }
 
     // The settings in one environment, in the form the record has them, for the tests to compare with the fixtures.
     // It is never written on an image.
     internal static string WriteSettings(DeploymentSettings settings)
     {
-        using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream))
-        {
-            writer.WriteStartObject();
-            Settings(writer, settings.Scaling.Horizontal, settings.Scaling.Vertical, settings.Secrets);
-            writer.WriteEndObject();
-        }
+        var writer = new NanoJsonWriter();
+        writer.WriteStartObject();
+        Settings(writer, settings.Scaling.Horizontal, settings.Scaling.Vertical, settings.Secrets);
+        writer.WriteEndObject();
 
-        return Encoding.UTF8.GetString(stream.ToArray());
+        return writer.ToString();
     }
 
     private static void Settings(
-        Utf8JsonWriter writer,
+        NanoJsonWriter writer,
         HorizontalScaling? horizontal,
         VerticalScaling? vertical,
         SecretAccess? secrets
@@ -101,7 +93,7 @@ internal static class AppSpecRecord
         }
     }
 
-    private static void Horizontal(Utf8JsonWriter writer, HorizontalScaling? horizontal)
+    private static void Horizontal(NanoJsonWriter writer, HorizontalScaling? horizontal)
     {
         switch (horizontal)
         {
@@ -134,7 +126,7 @@ internal static class AppSpecRecord
         }
     }
 
-    private static void Vertical(Utf8JsonWriter writer, VerticalScaling? vertical)
+    private static void Vertical(NanoJsonWriter writer, VerticalScaling? vertical)
     {
         if (vertical is not VerticalScaling.Fixed fixedResources)
         {
@@ -149,7 +141,7 @@ internal static class AppSpecRecord
         writer.WriteEndObject();
     }
 
-    private static void Resources(Utf8JsonWriter writer, string name, ComputeResources? resources)
+    private static void Resources(NanoJsonWriter writer, string name, ComputeResources? resources)
     {
         if (resources is null)
         {

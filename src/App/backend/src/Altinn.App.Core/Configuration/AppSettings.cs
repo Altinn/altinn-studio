@@ -109,6 +109,27 @@ public class AppSettings
     public bool XsdValidation { get; set; }
 
     /// <summary>
+    /// Whether the state the app hands the workflow engine carries the instance's data models. When off, each
+    /// workflow callback reads them from Storage instead, at the blob versions the instance metadata in the state
+    /// lists. Off keeps the data models out of the engine's database at the cost of Storage reads per callback.
+    /// When not set, it is on only in development, where the workflow engine's dashboard can show what each step did to
+    /// the data models. Staging environments such as TT02 and production leave them out, as does any environment name
+    /// the app does not recognize.
+    /// </summary>
+    public bool? CacheFormDataInWorkflowState { get; set; }
+
+    /// <summary>
+    /// Whether the app encrypts the callback state, command payloads and forwarded mailbox messages it hands the
+    /// workflow engine, so the engine's database does not hold them in readable form. The request context, including
+    /// the acting user, stays readable. The key is derived from the app's <c>WorkflowEngineCallback</c> codes: the
+    /// newest one issued at least an hour ago, so every pod has loaded it. Only writing follows this setting: the app
+    /// reads both encrypted and plain values, so changing it does not break running workflows. When not set, it is off
+    /// in development, such as localtest, and on in every other environment, TT02 included, and in one whose name the
+    /// app does not recognize.
+    /// </summary>
+    public bool? EncryptWorkflowEngineData { get; set; }
+
+    /// <summary>
     /// Enables OpenTelemetry as a substitute for Application Insights SDK
     /// Improves instrumentation throughout the Altinn app libraries.
     /// </summary>

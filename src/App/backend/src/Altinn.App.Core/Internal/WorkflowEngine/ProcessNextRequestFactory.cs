@@ -122,6 +122,7 @@ internal sealed class ProcessNextRequestFactory
     private readonly AppSettings _appSettings;
     private readonly IWorkflowCallbackTokenGenerator _callbackTokenGenerator;
     private readonly ProcessStepOptionsResolver _stepOptionsResolver;
+    private readonly WorkflowDataEncryptor _encryptor;
     private readonly IAppMetadata _appMetadata;
 
     public ProcessNextRequestFactory(
@@ -131,6 +132,7 @@ internal sealed class ProcessNextRequestFactory
         IOptions<AppSettings> appSettings,
         IWorkflowCallbackTokenGenerator callbackTokenGenerator,
         ProcessStepOptionsResolver stepOptionsResolver,
+        WorkflowDataEncryptor encryptor,
         IAppMetadata appMetadata
     )
     {
@@ -140,6 +142,7 @@ internal sealed class ProcessNextRequestFactory
         _appSettings = appSettings.Value;
         _callbackTokenGenerator = callbackTokenGenerator;
         _stepOptionsResolver = stepOptionsResolver;
+        _encryptor = encryptor;
         _appMetadata = appMetadata;
     }
 
@@ -194,7 +197,11 @@ internal sealed class ProcessNextRequestFactory
                 OperationId = $"{PrimaryOperationIdPrefix} Mark instance as processing",
                 Steps =
                 [
-                    CreateStep(ProcessingStatusAcquirer.Key, new AcquireProcessingStatusPayload(processStateChange)),
+                    CreateStep(
+                        instanceId.InstanceGuid,
+                        ProcessingStatusAcquirer.Key,
+                        new AcquireProcessingStatusPayload(processStateChange)
+                    ),
                 ],
                 State = state,
             },
@@ -266,7 +273,9 @@ internal sealed class ProcessNextRequestFactory
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
 
+        InstanceIdentifier instanceId = new(instance);
         AssembledSteps assembled = AssembleSteps(
+            instanceId.InstanceGuid,
             processStateChange,
             acquireProcessingStatus,
             isInstantiation,
@@ -283,7 +292,6 @@ internal sealed class ProcessNextRequestFactory
             ?? "End event";
 
         Actor resolvedActor = actor ?? await ExtractActor(language);
-        InstanceIdentifier instanceId = new(instance);
 
         string ns = $"{_appIdentifier.Org}/{_appIdentifier.App}";
         string? collectionKey = CreateCollectionKey(instanceId);
@@ -324,7 +332,10 @@ internal sealed class ProcessNextRequestFactory
                     })
                     .ToList(),
             };
-            StepRequest enqueueAuxiliary = CreateEnqueueAuxiliaryWorkflowsStep(auxiliaryEnqueueRequest);
+            StepRequest enqueueAuxiliary = CreateEnqueueAuxiliaryWorkflowsStep(
+                instanceId.InstanceGuid,
+                auxiliaryEnqueueRequest
+            );
             auxiliary.Add(isInstantiation ? WithInstantiationRetryBudget(enqueueAuxiliary) : enqueueAuxiliary);
         }
 
@@ -412,6 +423,7 @@ internal sealed class ProcessNextRequestFactory
     );
 
     private AssembledSteps AssembleSteps(
+        Guid instanceGuid,
         ProcessStateChange processStateChange,
         bool acquireProcessingStatus,
         bool isInstantiation,
@@ -471,7 +483,7 @@ internal sealed class ProcessNextRequestFactory
                 {
                     taskEndSteps.AddRange(
                         eventSteps
-                            .LifecycleSteps.ToStepRequests(_stepOptionsResolver)
+                            .LifecycleSteps.ToStepRequests(_stepOptionsResolver, _encryptor, instanceGuid)
                             .WithProcessElement(eventElementId)
                     );
                 }
@@ -479,28 +491,32 @@ internal sealed class ProcessNextRequestFactory
                 {
                     taskStartSteps.AddRange(
                         eventSteps
-                            .LifecycleSteps.ToStepRequests(_stepOptionsResolver)
+                            .LifecycleSteps.ToStepRequests(_stepOptionsResolver, _encryptor, instanceGuid)
                             .WithProcessElement(eventElementId)
                     );
                 }
 
-                primaryPostCommitSteps.AddRange(eventSteps.PrimaryPostCommitSteps.ToStepRequests(_stepOptionsResolver));
-                auxiliarySteps.AddRange(eventSteps.AuxiliarySteps.ToStepRequests(_stepOptionsResolver));
+                primaryPostCommitSteps.AddRange(
+                    eventSteps.PrimaryPostCommitSteps.ToStepRequests(_stepOptionsResolver, _encryptor, instanceGuid)
+                );
+                auxiliarySteps.AddRange(
+                    eventSteps.AuxiliarySteps.ToStepRequests(_stepOptionsResolver, _encryptor, instanceGuid)
+                );
             }
         }
 
         var throughTaskStart = new List<StepRequest>();
         if (acquireProcessingStatus)
         {
-            throughTaskStart.Add(CreateStep(ProcessingStatusAcquirer.Key));
+            throughTaskStart.Add(CreateStep(instanceGuid, ProcessingStatusAcquirer.Key));
         }
         throughTaskStart.AddRange(taskEndSteps);
-        throughTaskStart.Add(CreateCommitProcessStateStep(processStateChange));
+        throughTaskStart.Add(CreateCommitProcessStateStep(instanceGuid, processStateChange));
         throughTaskStart.AddRange(taskStartSteps);
 
         // The last step releases the instance, unless a service task follows: its continuation workflow
         // carries on the transition and releases when it finishes.
-        StepRequest? release = serviceTaskFollowsCommit ? null : CreateStep(ReleaseProcessingStatus.Key);
+        StepRequest? release = serviceTaskFollowsCommit ? null : CreateStep(instanceGuid, ReleaseProcessingStatus.Key);
 
         // A service task's steps keep their own retries: the instance exists once its first task has started, and
         // the task may take as long as any other.
@@ -701,21 +717,28 @@ internal sealed class ProcessNextRequestFactory
         return step with { RetryStrategy = strategy with { MaxDuration = budget } };
     }
 
-    private StepRequest CreateCommitProcessStateStep(ProcessStateChange processStateChange) =>
-        CreateStep(CommitProcessState.Key, new ProcessStateChangePayload(processStateChange));
+    private StepRequest CreateCommitProcessStateStep(Guid instanceGuid, ProcessStateChange processStateChange) =>
+        CreateStep(instanceGuid, CommitProcessState.Key, new ProcessStateChangePayload(processStateChange));
 
-    private StepRequest CreateEnqueueAuxiliaryWorkflowsStep(WorkflowEnqueueRequest auxiliaryEnqueueRequest) =>
-        CreateStep(EnqueueAuxiliaryWorkflows.Key, new EnqueueAuxiliaryWorkflowsPayload(auxiliaryEnqueueRequest));
+    private StepRequest CreateEnqueueAuxiliaryWorkflowsStep(
+        Guid instanceGuid,
+        WorkflowEnqueueRequest auxiliaryEnqueueRequest
+    ) =>
+        CreateStep(
+            instanceGuid,
+            EnqueueAuxiliaryWorkflows.Key,
+            new EnqueueAuxiliaryWorkflowsPayload(auxiliaryEnqueueRequest)
+        );
 
     /// <summary>
     /// A step of the transition's own, which runs for no task and declares no options, so it gets the command's
     /// default options and otherwise the engine's.
     /// </summary>
-    private StepRequest CreateStep(string commandKey, CommandRequestPayload? payload = null) =>
+    private StepRequest CreateStep(Guid instanceGuid, string commandKey, CommandRequestPayload? payload = null) =>
         new PlannedStep
         {
             CommandKey = commandKey,
             OperationId = commandKey,
             Payload = payload,
-        }.ToStepRequest(_stepOptionsResolver);
+        }.ToStepRequest(_stepOptionsResolver, _encryptor, instanceGuid);
 }

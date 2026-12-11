@@ -1,5 +1,9 @@
 // Own the watchdog outside Cypress. A blocked renderer cannot prevent recovery.
 // Keep Cypress and Percy alive so they can finish reporting the interrupted spec.
+// #21628 traced the renderer stalls to a Chromium raster worker that yields without waking
+// the work it has just unblocked. We have proposed a fix, still unmerged on 2026-12-08:
+// https://chromium-review.googlesource.com/c/chromium/src/+/8691447
+// Hopefully we can remove this watchdog once the runner's Chrome contains it.
 import { execFile, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

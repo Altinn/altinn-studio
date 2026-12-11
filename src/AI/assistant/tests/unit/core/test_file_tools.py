@@ -303,6 +303,19 @@ class TestWriteFile:
         assert not result.is_error
         assert (tmp_path / "f.txt").read_text() == "new"
 
+    @pytest.mark.parametrize("path", [".git/config", ".GIT/config", ".git/hooks/pre-commit", "linked/config"])
+    async def test_refuses_the_git_folder(self, tmp_path: Path, path: str):
+        repo = create_committed_repo(tmp_path, {"App/a.json": "{}\n"})
+        (repo / "linked").symlink_to(repo / ".git")
+        config = (repo / ".git" / "config").read_text(encoding="utf-8")
+        tool = WriteFileTool()
+
+        result = await tool.run(tool.input_schema.model_validate({"path": path, "content": "x"}), _ctx(repo))
+
+        assert result.is_error
+        assert "not allowed" in result.content
+        assert (repo / ".git" / "config").read_text(encoding="utf-8") == config
+
     async def test_refuses_to_replace_a_file_read_only_in_part(self, tmp_path: Path):
         text = _text_resource_file(2_000)
         (tmp_path / "resource.nn.json").write_text(text, encoding="utf-8")

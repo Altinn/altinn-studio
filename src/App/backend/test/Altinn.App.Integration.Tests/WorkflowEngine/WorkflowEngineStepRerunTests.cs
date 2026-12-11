@@ -10,22 +10,31 @@ namespace Altinn.App.Integration.Tests.WorkflowEngine;
 
 /// <summary>
 /// A step whose answer is lost after its save, through a real engine and Storage. The second start stage of the
-/// task reads two files, replaces one and removes the other. The scenario answers the engine with a 500 for that
+/// task reads two files and a data model, replaces one file, removes the other and changes the data model. The scenario answers the engine with a 500 for that
 /// stage's first run, after the save. The engine runs the stage again with the state the first run got, and the
 /// transition must still complete.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection(WorkflowEngineTestCollection.Name)]
-public class WorkflowEngineStepRerunTests(ITestOutputHelper output, AppFixtureClassFixture classFixture)
-    : IClassFixture<AppFixtureClassFixture>
+public class WorkflowEngineStepRerunTests(ITestOutputHelper output)
 {
     private const string Scenario = "workflow-engine-step-rerun";
 
-    [Fact]
-    public async Task ProcessNext_StageThatReplacedAndRemovedFilesRunsAgainAfterItsSave_Completes()
+    /// <summary>
+    /// Without the data models in the callback state, the rerun reads them from Storage at the versions the state
+    /// lists, so it sees what the first run saw either way.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProcessNext_StageThatChangedFilesAndADataModelRunsAgainAfterItsSave_Completes(bool cacheFormData)
     {
-        await using var fixtureScope = await classFixture.Get(output, TestApps.Basic, scenario: Scenario);
-        var fixture = fixtureScope.Fixture;
+        await using var fixture = await AppFixture.Create(
+            output,
+            TestApps.Basic,
+            scenario: Scenario,
+            environmentVariables: WorkflowEngineTestCollection.CacheFormData(cacheFormData)
+        );
         using (var reset = await fixture.GetDirectAppClient().PostAsync($"/test/{Scenario}/reset", null))
         {
             reset.EnsureSuccessStatusCode();
@@ -46,11 +55,11 @@ public class WorkflowEngineStepRerunTests(ITestOutputHelper output, AppFixtureCl
         AssertInOrder(
             logs,
             "StepRerun.StoreFiles.Run1.Completed",
-            "StepRerun.ReplaceAndRemove.Run1.Read:replaced-v1+removed-v1",
+            "StepRerun.ReplaceAndRemove.Run1.Read:replaced-v1+removed-v1+model-v1",
             "StepRerun.AnswerLost",
-            // The second run reads what the first run read, although Storage has replaced one file and removed the
-            // other since.
-            "StepRerun.ReplaceAndRemove.Run2.Read:replaced-v1+removed-v1"
+            // The second run reads what the first run read, although Storage has replaced one file, removed the
+            // other and saved the changed data model since.
+            "StepRerun.ReplaceAndRemove.Run2.Read:replaced-v1+removed-v1+model-v1"
         );
         Assert.DoesNotContain("StepRerun.StoreFiles.Run2", logs);
         Assert.DoesNotContain("StepRerun.ReplaceAndRemove.Run3", logs);
@@ -61,6 +70,13 @@ public class WorkflowEngineStepRerunTests(ITestOutputHelper output, AppFixtureCl
         Assert.Equal("replaced.txt", attachment.Filename);
         var content = Assert.Single(download.Data.OfType<InstanceDataDownload.Binary>());
         Assert.Equal("replaced-v2", Encoding.UTF8.GetString(Assert.IsType<byte[]>(content.Data.Data.Model)));
+        // The change is stored once: a second application would have appended to it again.
+        var rerunModel = Assert.IsType<InstanceDataDownload.Form>(
+            Assert.Single(download.Data, d => d.DataType == "rerun-model")
+        );
+        Argon.JToken? storedModel = rerunModel.Data.Data.Model;
+        Assert.NotNull(storedModel);
+        Assert.Equal("model-v1+changed", (string?)storedModel["property3"]);
     }
 
     private static async Task<AppFixture.ReadApiResponse<Instance>> CreateInstance(AppFixture fixture, string token)
@@ -132,14 +148,23 @@ public class WorkflowEngineStepRerunTests(ITestOutputHelper output, AppFixtureCl
         Assert.Fail($"The transition did not settle within the deadline (last seen status: {lastSeenStatus}).");
     }
 
+    /// <summary>
+    /// Asserts that each message is a whole log line, after the ones before it. Whole lines, so that an expected
+    /// value does not also match a longer one that starts with it.
+    /// </summary>
     private static void AssertInOrder(string logs, params string[] messages)
     {
-        int previousIndex = -1;
+        string[] lines = logs.Split('\n', StringSplitOptions.TrimEntries);
+        int previousLine = -1;
         foreach (string message in messages)
         {
-            int index = logs.IndexOf(message, previousIndex + 1, StringComparison.Ordinal);
-            Assert.True(index >= 0, $"Could not find '{message}' after index {previousIndex} in logs:\n{logs}");
-            previousIndex = index;
+            int line = Array.FindIndex(
+                lines,
+                previousLine + 1,
+                candidate => candidate.EndsWith($"] {message}", StringComparison.Ordinal)
+            );
+            Assert.True(line >= 0, $"Could not find '{message}' after line {previousLine} in logs:\n{logs}");
+            previousLine = line;
         }
     }
 }

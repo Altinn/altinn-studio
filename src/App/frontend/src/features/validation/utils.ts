@@ -1,4 +1,4 @@
-import { ValidationMask } from 'src/features/validation';
+import { isSubformValidation, ValidationMask } from 'src/features/validation';
 import type {
   AnyValidation,
   BaseValidation,
@@ -45,6 +45,15 @@ export function validationsOfSeverity<I extends BaseValidation, S extends Valida
 
 export function hasValidationErrors<V extends BaseValidation>(validations: V[] | undefined): boolean {
   return validations?.some((validation) => validation.severity === 'error') ?? false;
+}
+
+/**
+ * Errors from validators that do not run on save stay as they are until the next submit checks them again. Subform
+ * errors always set noIncrementalUpdates so that the frontend still sends the submit and lets the backend check them,
+ * so they depend on the errors inside.
+ */
+export function isCheckedOnlyOnSubmit(validation: BaseValidation): boolean {
+  return isSubformValidation(validation) ? validation.checkedOnlyOnSubmit : !!validation.noIncrementalUpdates;
 }
 
 export function isValidationVisible<T extends AnyValidation>(validation: T, mask: number): boolean {
