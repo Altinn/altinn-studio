@@ -437,8 +437,7 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
         /// whose declaration the rewrite would replace or remove as a whole.
         /// </summary>
         private static bool IsDeclaredWithOthers(ISymbol accessor) =>
-            accessor.DeclaringSyntaxReferences is [var reference]
-            && reference.GetSyntax().Parent is VariableDeclarationSyntax { Variables.Count: > 1 };
+            Declaration(accessor)?.Parent is VariableDeclarationSyntax { Variables.Count: > 1 };
 
         private static bool ImplementsInstantiationProcessor(INamedTypeSymbol type) =>
             type.AllInterfaces.Any(static contract =>
@@ -668,9 +667,6 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
                 : null;
         }
 
-        private static SyntaxNode? Declaration(ISymbol symbol) =>
-            symbol.DeclaringSyntaxReferences is [var reference] ? reference.GetSyntax() : null;
-
         private static IEnumerable<IdentifierNameSyntax> References(
             SemanticModel model,
             ClassDeclarationSyntax declaration,
@@ -883,15 +879,13 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
                 IPropertySymbol property => !property.IsStatic
                     && Equal(property.ContainingType, type)
                     && Is(property.Type, AccessorTypeName)
-                    && property.DeclaringSyntaxReferences is [var reference]
-                    && reference.GetSyntax() is PropertyDeclarationSyntax { ExpressionBody: null } declaration
+                    && Declaration(property) is PropertyDeclarationSyntax { ExpressionBody: null } declaration
                     && declaration.AccessorList is { } accessors
                     && accessors.Accessors.All(static accessor => accessor is { Body: null, ExpressionBody: null }),
                 IParameterSymbol parameter => parameter.ContainingSymbol
                     is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor
                     && Equal(constructor.ContainingType, type)
-                    && constructor.DeclaringSyntaxReferences is [var declaration]
-                    && declaration.GetSyntax() is ClassDeclarationSyntax
+                    && Declaration(constructor) is ClassDeclarationSyntax
                     && Is(parameter.Type, AccessorTypeName),
                 _ => false,
             };
@@ -960,6 +954,12 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
                     .WithTriviaFrom(original)
         );
     }
+
+    /// <summary>
+    /// The syntax that declares <paramref name="symbol"/>, when it is declared in one place.
+    /// </summary>
+    private static SyntaxNode? Declaration(ISymbol symbol) =>
+        symbol.DeclaringSyntaxReferences is [var reference] ? reference.GetSyntax() : null;
 
     private static bool Is(ITypeSymbol type, string name) =>
         type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString() == name;
