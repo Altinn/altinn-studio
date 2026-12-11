@@ -141,7 +141,12 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "The kind fixture takes patches on its own, as the runtime clusters do. Its Kubernetes and Flux minor versions change when the runtime clusters' do, by hand",
+      "description": "The kind fixture takes patches of its Kubernetes and Flux minor versions, as the runtime clusters do",
+      "matchFileNames": ["src/Runtime/devenv/pkg/runtimecluster/runtime-cluster.json"],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "The kind fixture's Kubernetes and Flux minor versions change when the runtime clusters' do, by hand",
       "matchFileNames": ["src/Runtime/devenv/pkg/runtimecluster/runtime-cluster.json"],
       "matchUpdateTypes": ["minor", "major"],
       "enabled": false
