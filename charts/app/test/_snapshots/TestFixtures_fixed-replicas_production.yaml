@@ -37,7 +37,6 @@ metadata:
     heritage: Helm
 type: Opaque
 immutable: false
-data: {}
 ---
 # Source: deployment/templates/service.yaml
 apiVersion: v1

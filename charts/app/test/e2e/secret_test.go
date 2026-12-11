@@ -4,12 +4,11 @@ package e2e
 
 import (
 	"encoding/base64"
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
+	"sync"
 	"testing"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -18,12 +17,64 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// operatorFiles stand for the files the runtime operator writes into an app's Secret <release>-deployment-secrets.
+// The runtime operator writes files into an app's Secret <release>-deployment-secrets, and every app needs them. A
+// release's stored manifest declares the Secret's data empty, or has no data. These tests start from each, apply the
+// release client-side and server-side, and check that the Secret is the same object with the operator's files after
+// every upgrade, rollback and reinstall.
+
+const (
+	keepAnnotation         = "helm.sh/resource-policy"
+	declaresDataAnnotation = "altinn.studio/declares-data"
+	// The OCIRepository of the chart before the Secret could declare its data.
+	beforeSource = "app-chart-before-secret-data"
+)
+
+// operatorFiles stand for the files the operator writes. The stand-in app only answers the probes, so their content is
+// made up.
 var operatorFiles = map[string]string{
-	"app-codes.json":             `{"made-up":"app codes"}`,
+	"app-codes.json":             `{"AppCodes":{}}`,
 	"maskinporten-settings.json": `{"made-up":"maskinporten settings"}`,
 	"postgresql.json":            `{"made-up":"postgresql"}`,
 }
+
+// stored is the shape of a release's stored manifest, and the chart that installs a release with it.
+type stored struct {
+	name string
+	// key goes into the release's name.
+	key string
+	// declaresData is whether the stored manifest declares the Secret's data empty.
+	declaresData bool
+	from         func(*unstructured.Unstructured)
+	// chartVersion is the version the release has on the chart.
+	chartVersion func(before published) string
+}
+
+var storedShapes = []stored{
+	{
+		name: "data declared empty, chart 3.10.0", key: "310", declaresData: true,
+		from:         func(h *unstructured.Unstructured) { fromLegacySource(h, "3.10.0") },
+		chartVersion: func(published) string { return "3.10.0" },
+	},
+	{
+		name: "no data, chart 3.13.0", key: "313",
+		from:         func(h *unstructured.Unstructured) { fromLegacySource(h, "3.13.0") },
+		chartVersion: func(published) string { return "3.13.0" },
+	},
+	{
+		name: "no data, the app chart before", key: "pre",
+		from: func(h *unstructured.Unstructured) {
+			fromRing(h)
+			h.Object["spec"].(map[string]any)["chartRef"].(map[string]any)["name"] = beforeSource
+		},
+		chartVersion: func(before published) string { return before.installedVersion() },
+	},
+}
+
+// applyModes are helm-controller's two ways to apply a release, by whether it installed the release server-side.
+var applyModes = []struct {
+	name, key  string
+	serverSide bool
+}{{"client-side", "c", false}, {"server-side", "s", true}}
 
 // writeOperatorFiles writes the files into the release's Secret as the operator does, by updating the Secret, and
 // returns the Secret's UID.
@@ -51,122 +102,257 @@ func (c *cluster) writeOperatorFiles(t *testing.T, release string) types.UID {
 	return object.GetUID()
 }
 
-// keepsOperatorFiles fails the test unless the release's Secret is the one with the UID and has the operator's files
-// and nothing else.
-func (c *cluster) keepsOperatorFiles(t *testing.T, release string, uid types.UID) {
+// keepsOperatorFiles fails the test unless the release's Secret is the one with the UID, has the operator's files and
+// nothing else, and has the annotations of a Secret that declares its data or of one that does not.
+func (c *cluster) keepsOperatorFiles(t *testing.T, step, release string, uid types.UID, declaresData, keep bool) {
 	t.Helper()
 	object := c.get(t, secrets, release+"-deployment-secrets")
 	if object.GetUID() != uid {
-		t.Errorf("the Secret was replaced")
+		t.Errorf("%s: the Secret was replaced", step)
 	}
 	data, _, _ := unstructured.NestedStringMap(object.Object, "data")
 	for file, content := range operatorFiles {
 		if data[file] != base64.StdEncoding.EncodeToString([]byte(content)) {
-			t.Errorf("the Secret lost or changed %s", file)
+			t.Errorf("%s: the Secret lost or changed %s", step, file)
 		}
 	}
 	if files := slices.Sorted(maps.Keys(data)); len(files) != len(operatorFiles) {
-		t.Errorf("the Secret has the files %v", files)
+		t.Errorf("%s: the Secret has the files %v", step, files)
+	}
+	annotations := object.GetAnnotations()
+	if _, ok := annotations[declaresDataAnnotation]; ok != declaresData {
+		t.Errorf("%s: the Secret has %s: %v, not %v", step, declaresDataAnnotation, ok, declaresData)
+	}
+	if (annotations[keepAnnotation] == "keep") != keep {
+		t.Errorf("%s: the Secret has the keep annotation: %v, not %v", step, !keep, keep)
 	}
 }
 
-// chartWithoutSecretData is the chart as it was before the Secret declared its data.
-func chartWithoutSecretData(t *testing.T, root string) string {
+// chartBefore is this checkout's chart with the Secret as the chart had it before the Secret could declare its data:
+// without data.
+func chartBefore(t *testing.T, root string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "app")
 	if err := os.CopyFS(dir, os.DirFS(filepath.Join(root, "charts/app"))); err != nil {
 		t.Fatalf("copy the chart: %v", err)
 	}
-	template := filepath.Join(dir, "templates", "secret.yaml")
-	data, err := os.ReadFile(template)
+	secret, err := os.ReadFile(filepath.Join(root, "charts/app/test/e2e/testdata/secret-without-data.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	without := strings.Replace(string(data), "data: {}\n", "", 1)
-	if len(without) == len(data) {
-		t.Fatal("the chart's Secret declares no data to remove")
-	}
-	if err := os.WriteFile(template, []byte(without), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "templates", "secret.yaml"), secret, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return dir
 }
 
-// withApp is the fixture under another app name, so that each case has a release of its own.
-func (c *cluster) withApp(fixture, app string) string {
+// withApp is the fixture under another app name, so that each case has a release of its own. An app's name has at
+// most 30 characters. Call it before the cases run in parallel.
+func (c *cluster) withApp(fixture, suffix string) string {
 	found := c.fixtures[fixture]
-	found.App = app
-	c.fixtures[app] = found
-	return app
+	found.App += "-" + suffix
+	c.fixtures[found.App] = found
+	return found.App
 }
 
-// The Secret keeps the operator's files when a release moves to the ring's chart, whether its stored manifest declares
-// the Secret's data empty, as charts 3.7.0 to 3.10.0 did, or does not declare it, as 3.10.1 to 3.13.0 and the app chart
-// before 3.16.0 did. That holds for releases Helm applies client-side, as it does for a release that a Helm 3
-// helm-controller installed, and for releases it applies server-side.
-func TestUpgradesKeepTheSecretsData(t *testing.T) {
-	c, chart := alongside(t, "secret")
-	c.legacySource(t)
-	before := c.publishChart(t, chartWithoutSecretData(t, c.root), version(t, "3.15.0"), "secret_data_before")
-	c.followRingAs(t, "app-chart-before-secret-data", "secret_data_before", before)
+// sharedBefore is the chart before, published once for the tests that run at the same time.
+var sharedBefore struct {
+	chart *published
+	sync.Mutex
+}
 
-	type from struct {
-		name  string
-		chart func(*unstructured.Unstructured)
-		at    string
+// secretCases gives each stored shape and apply mode a release of the fixture.
+func (c *cluster) secretCases(t *testing.T, fixture string) (cases []secretCase) {
+	t.Helper()
+	c.legacySource(t)
+	sharedBefore.Lock()
+	if sharedBefore.chart == nil {
+		chart := c.publishChart(t, chartBefore(t, c.root), version(t, "3.16.1"), "secret_data_before")
+		c.followRingAs(t, beforeSource, "secret_data_before", chart)
+		sharedBefore.chart = &chart
 	}
-	froms := []from{
-		{"3.10.0", func(h *unstructured.Unstructured) { fromLegacySource(h, "3.10.0") }, "3.10.0"},
-		{"3.13.0", func(h *unstructured.Unstructured) { fromLegacySource(h, "3.13.0") }, "3.13.0"},
-		{"app chart without data", func(h *unstructured.Unstructured) {
-			fromRing(h)
-			h.Object["spec"].(map[string]any)["chartRef"].(map[string]any)["name"] = "app-chart-before-secret-data"
-		}, before.installedVersion()},
-	}
-	type testCase struct {
-		from       from
-		serverSide bool
-		fixture    string
-	}
-	var cases []testCase
-	for index, from := range froms {
-		for _, serverSide := range []bool{false, true} {
-			app := fmt.Sprintf("secret-%d-%v", index, serverSide)
-			cases = append(cases, testCase{from, serverSide, c.withApp("template", c.fixtures["template"].App+"-"+app)})
+	before := *sharedBefore.chart
+	sharedBefore.Unlock()
+	for _, shape := range storedShapes {
+		for _, mode := range applyModes {
+			cases = append(cases, secretCase{
+				name: shape.name + ", " + mode.name, shape: shape, serverSide: mode.serverSide, before: before,
+				fixture: c.withApp(fixture, shape.key+"-"+mode.key),
+			})
 		}
 	}
-	for _, tc := range cases {
-		t.Run(fmt.Sprintf("from %s, server-side %v", tc.from.name, tc.serverSide), func(t *testing.T) {
+	return cases
+}
+
+type secretCase struct {
+	name       string
+	shape      stored
+	serverSide bool
+	before     published
+	fixture    string
+}
+
+// install installs the case's release from its stored shape's chart, writes the operator's files and returns the
+// HelmRelease, the release and the Secret's UID.
+func (c *cluster) install(t *testing.T, tc secretCase) (*unstructured.Unstructured, string, types.UID) {
+	t.Helper()
+	release := c.release(tc.fixture)
+	helmRelease := c.helmRelease(t, tc.fixture, "at22")
+	tc.shape.from(helmRelease)
+	helmRelease.Object["spec"].(map[string]any)["install"].(map[string]any)["serverSideApply"] = tc.serverSide
+	c.apply(t, helmReleases, helmRelease)
+	t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
+	c.waitForRelease(t, helmRelease.GetName(), tc.shape.chartVersion(tc.before))
+	uid := c.writeOperatorFiles(t, release)
+	c.keepsOperatorFiles(t, "installed", release, uid, false, !tc.shape.declaresData)
+	return helmRelease, release, uid
+}
+
+// revision is the newest Helm revision of the HelmRelease.
+func (c *cluster) revision(t *testing.T, name string) int64 {
+	t.Helper()
+	history, _, _ := unstructured.NestedSlice(c.get(t, helmReleases, name).Object, "status", "history")
+	if len(history) == 0 {
+		t.Fatalf("the HelmRelease %s has no history", name)
+	}
+	revision, _, _ := unstructured.NestedInt64(history[0].(map[string]any), "version")
+	return revision
+}
+
+// upgrade applies the HelmRelease and waits until Helm has upgraded it, from the revision it had.
+func (c *cluster) upgrade(t *testing.T, helmRelease *unstructured.Unstructured) {
+	t.Helper()
+	revision := c.revision(t, helmRelease.GetName())
+	c.apply(t, helmReleases, helmRelease)
+	c.waitForRevision(t, helmRelease.GetName(), revision+1)
+}
+
+// failingUpgrade applies the HelmRelease with an image that does not exist, and waits until helm-controller has rolled
+// the failed upgrade back to the chart version, whether the rollback's pods then become ready or not. Then it restores
+// the image.
+func (c *cluster) failingUpgrade(t *testing.T, helmRelease *unstructured.Unstructured, rollbackTo string) {
+	t.Helper()
+	// The failed upgrade is the next revision, and a rollback any revision after it.
+	firstRollback := c.revision(t, helmRelease.GetName()) + 2
+	spec := helmRelease.Object["spec"].(map[string]any)
+	image := spec["values"].(map[string]any)["image"].(map[string]any)
+	tag := image["tag"]
+	image["tag"] = "missing"
+	upgrade := spec["upgrade"].(map[string]any)
+	upgrade["timeout"] = "30s"
+	spec["rollback"] = map[string]any{"timeout": "90s"}
+	c.apply(t, helmReleases, helmRelease)
+	var history []any
+	defer func() {
+		if t.Failed() {
+			t.Logf("the HelmRelease %s: %v", helmRelease.GetName(), history)
+		}
+	}()
+	c.waitFor(t, "helm-controller to roll back "+helmRelease.GetName()+" to "+rollbackTo, func() (bool, error) {
+		history, _, _ = unstructured.NestedSlice(c.get(t, helmReleases, helmRelease.GetName()).Object,
+			"status", "history")
+		for _, entry := range history {
+			fields := entry.(map[string]any)
+			revision, _, _ := unstructured.NestedInt64(fields, "version")
+			finished := fields["status"] == "deployed" || fields["status"] == "failed"
+			if revision >= firstRollback && finished && fields["chartVersion"] == rollbackTo {
+				return true, nil
+			}
+		}
+		return false, nil
+	})
+	image["tag"] = tag
+	delete(upgrade, "timeout")
+	delete(spec, "rollback")
+}
+
+// A release moves to this chart, and then upgrades again.
+func TestUpgradesKeepTheSecretsData(t *testing.T) {
+	c, chart := alongside(t, "upgrade")
+	for _, tc := range c.secretCases(t, "template") {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			release := c.release(tc.fixture)
-			helmRelease := c.helmRelease(t, tc.fixture, "at22")
-			tc.from.chart(helmRelease)
-			helmRelease.Object["spec"].(map[string]any)["install"].(map[string]any)["serverSideApply"] = tc.serverSide
-			c.apply(t, helmReleases, helmRelease)
-			t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
-			c.waitForRelease(t, helmRelease.GetName(), tc.from.at)
-			uid := c.writeOperatorFiles(t, release)
+			helmRelease, release, uid := c.install(t, tc)
+			declares := tc.shape.declaresData
 
 			fromRing(helmRelease)
 			c.apply(t, helmReleases, helmRelease)
 			c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
-			c.keepsOperatorFiles(t, release, uid)
+			c.keepsOperatorFiles(t, "moved to this chart", release, uid, declares, true)
+
+			c.upgrade(t, withDeploymentID(helmRelease, "second"))
+			c.keepsOperatorFiles(t, "upgraded again", release, uid, declares, true)
 		})
 	}
 }
 
-// An install that fails is uninstalled and installed again, and the Secret keeps the operator's files throughout.
+// An upgrade to this chart fails and helm-controller rolls it back, as the pipeline's HelmRelease asks. Then the
+// release moves to this chart, and an upgrade from it fails and is rolled back too.
+func TestRolledBackUpgradesKeepTheSecretsData(t *testing.T) {
+	c, chart := alongside(t, "rollback")
+	for _, tc := range c.secretCases(t, "template") {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			helmRelease, release, uid := c.install(t, tc)
+			declares := tc.shape.declaresData
+
+			fromRing(helmRelease)
+			c.failingUpgrade(t, helmRelease, tc.shape.chartVersion(tc.before))
+			c.keepsOperatorFiles(t, "rolled back from this chart", release, uid, false, !declares)
+
+			c.apply(t, helmReleases, helmRelease)
+			c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
+			c.keepsOperatorFiles(t, "moved to this chart", release, uid, declares, true)
+
+			c.failingUpgrade(t, withDeploymentID(helmRelease, "failing"), chart.installedVersion())
+			c.keepsOperatorFiles(t, "rolled back on this chart", release, uid, declares, true)
+
+			c.upgrade(t, withDeploymentID(helmRelease, "second"))
+			c.keepsOperatorFiles(t, "upgraded again", release, uid, declares, true)
+		})
+	}
+}
+
+// A release on this chart moves from the v8 setup to version 9's, which mounts the operator's files, and back.
+func TestMoveBetweenSetupsKeepsTheSecretsData(t *testing.T) {
+	c, chart := alongside(t, "setup")
+	for _, tc := range c.secretCases(t, "runtime-version-9") {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			helmRelease, release, uid := c.install(t, tc)
+			declares := tc.shape.declaresData
+			// Writes the app codes the operator's files already have, and the app's other Secret.
+			c.runtimeVersion9(t, release)
+
+			fromRing(helmRelease)
+			c.apply(t, helmReleases, helmRelease)
+			c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
+			c.keepsOperatorFiles(t, "moved to this chart", release, uid, declares, true)
+
+			c.upgrade(t, c.runtimeHelmRelease(t, tc.fixture, "at22"))
+			c.waitForPods(t, release)
+			c.keepsOperatorFiles(t, "moved to version 9's setup", release, uid, declares, true)
+
+			c.upgrade(t, helmRelease)
+			c.waitForPods(t, release)
+			c.keepsOperatorFiles(t, "moved back to the v8 setup", release, uid, declares, true)
+		})
+	}
+}
+
+// An install fails, helm-controller uninstalls the release and installs it again, until the image is fixed. The
+// Secret keeps the operator's files throughout, and a new release's Secret does not declare its data.
 func TestFailedInstallKeepsTheSecretsData(t *testing.T) {
 	c, chart := alongside(t, "retry")
-	for _, serverSide := range []bool{false, true} {
-		fixture := c.withApp("template", fmt.Sprintf("%s-%v", c.fixtures["template"].App, serverSide))
-		t.Run(fmt.Sprintf("server-side %v", serverSide), func(t *testing.T) {
+	for _, mode := range applyModes {
+		fixture := c.withApp("template", mode.key)
+		t.Run(mode.name, func(t *testing.T) {
 			t.Parallel()
 			release := c.release(fixture)
 			helmRelease := c.helmRelease(t, fixture, "at22")
 			fromRing(helmRelease)
 			spec := helmRelease.Object["spec"].(map[string]any)
-			spec["install"].(map[string]any)["serverSideApply"] = serverSide
+			spec["install"].(map[string]any)["serverSideApply"] = mode.serverSide
 			spec["timeout"] = "20s"
 			image := spec["values"].(map[string]any)["image"].(map[string]any)
 			tag := image["tag"]
@@ -181,13 +367,16 @@ func TestFailedInstallKeepsTheSecretsData(t *testing.T) {
 					"status", "installFailures")
 				return failures >= 2, nil
 			})
-			c.keepsOperatorFiles(t, release, uid)
+			c.keepsOperatorFiles(t, "uninstalled", release, uid, false, true)
 
 			image["tag"] = tag
 			delete(spec, "timeout")
 			c.apply(t, helmReleases, helmRelease)
 			c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
-			c.keepsOperatorFiles(t, release, uid)
+			c.keepsOperatorFiles(t, "installed", release, uid, false, true)
+
+			c.upgrade(t, withDeploymentID(helmRelease, "second"))
+			c.keepsOperatorFiles(t, "upgraded", release, uid, false, true)
 		})
 	}
 }
