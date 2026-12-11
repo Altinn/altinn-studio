@@ -1591,7 +1591,7 @@ internal sealed partial class EngineRepository
                         ),
                         beat AS (
                             UPDATE engine.workflows w
-                            SET heartbeat_at = @now
+                            SET heartbeat_at = GREATEST(w.heartbeat_at, @now)
                             FROM leases i
                             WHERE w.id = i.id
                               AND w.lease_token = i.lease_token
@@ -1699,6 +1699,9 @@ internal sealed partial class EngineRepository
                     // Lease-token CAS: mismatched rows are silently skipped; RETURNING yields the
                     // accepted ids, any input id not in that set is lease-lost.
                     //
+                    // @now is read before retries and the wait for a connection. A write that stays Processing keeps a
+                    // newer heartbeat that landed meanwhile, since moving it back would let the sweep reclaim early.
+                    //
                     // Writes leaving Processing clear LeaseToken, preserving the invariant
                     // "LeaseToken IS NOT NULL iff Status = Processing". Without this, a frozen
                     // worker's later CAS could match a row that has since moved on under the
@@ -1710,7 +1713,7 @@ internal sealed partial class EngineRepository
                             backoff_until        = v.backoff_until,
                             throttled_until      = v.throttled_until,
                             execution_started_at = v.execution_started_at,
-                            heartbeat_at         = CASE WHEN v.status = @processing THEN @now ELSE NULL END,
+                            heartbeat_at         = CASE WHEN v.status = @processing THEN GREATEST(w.heartbeat_at, @now) ELSE NULL END,
                             lease_token          = CASE WHEN v.status = @processing THEN w.lease_token ELSE NULL END,
                             engine_trace_context = v.engine_trace_context
                         FROM (

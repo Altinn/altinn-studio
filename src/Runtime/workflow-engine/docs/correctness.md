@@ -29,14 +29,14 @@ The second promise does not depend on clocks. It holds even when a worker is pau
 claim and the load that follows: the worker runs only the rows that still hold the token its own claim stamped.
 
 What a lease does **not** promise is that only one worker runs a step. A worker starts a step's command without waiting
-for the write that marks the step started. Nothing waits on that write, so a refusal there tells the worker nothing.
-It learns that it lost its lease from the next heartbeat or awaited write-back that matches nothing. It then cancels
-the command and discards its result, without writing. So a worker that lost its lease cancels its command at its first
-heartbeat that reaches the database. A heartbeat starts one `HeartbeatInterval`
-after the previous one finished, so the one that finds the loss can start up to an interval plus one slow heartbeat
-later, and the stop also waits for the database to answer it. A worker that cannot reach the database, but can still
-reach the app, runs on until it can. A command that ignores cancellation runs to its end, but its result is still
-discarded. Whether two workers ever hold the same workflow at once depends on [time](#clocks-and-pauses).
+for the write that marks the step started. Nothing waits on that write, so a refusal there tells the worker nothing. A
+heartbeat that matches nothing cancels the running command. A write-back that matches nothing comes after the command
+has returned, so the worker discards its result without writing. So a worker that lost its lease cancels its command at
+its first heartbeat that reaches the database. A heartbeat starts one `HeartbeatInterval` after the previous one
+finished, so the one that finds the loss can start up to an interval plus one slow heartbeat later, and the stop also
+waits for the database to answer it. A worker that cannot reach the database, but can still reach the app, runs on until
+it can. A command that ignores cancellation runs to its end, but its result is still discarded. Whether two workers ever
+hold the same workflow at once depends on [time](#clocks-and-pauses).
 
 ### Steps
 
@@ -111,8 +111,9 @@ A heartbeat skips its write when the row was written within the last interval, b
 the heartbeat too. When such a write lands just after a heartbeat, the next heartbeat skips, and the one after it writes
 almost two intervals after that stamp. A heartbeat also stamps its time before it waits for a database connection, and
 keeps that time through retries, and the next one starts an interval after the previous one returns, so the longest
-heartbeat counts twice. A pause is anything else that stops heartbeats from landing while the worker keeps running: a
-long garbage collection, a starved CPU, or a lost database connection.
+heartbeat counts twice. A write-back stamps its time just as early, but no write moves `heartbeat_at` back, so a
+write-back that lands late does not undo a newer heartbeat. A pause is anything else that stops heartbeats from landing
+while the worker keeps running: a long garbage collection, a starved CPU, or a lost database connection.
 
 The engine only checks that the threshold is greater than the interval. With the defaults, 10 and 30 seconds, the
 inequality leaves about 10 seconds for slow heartbeats, pauses and skew.
