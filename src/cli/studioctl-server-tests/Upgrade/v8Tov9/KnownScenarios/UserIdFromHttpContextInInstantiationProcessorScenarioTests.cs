@@ -962,6 +962,30 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
         );
     }
 
+    [Theory]
+    [InlineData("from form in forms where form.UserId == {0} select form")]
+    [InlineData("from form in forms let id = {0} where form.UserId == id select form")]
+    [InlineData("from form in forms orderby form.UserId == {0} select form")]
+    public void AReadInAQueryOverAnIQueryable_LeavesCodeThatCompiles(string query)
+    {
+        var read = "_httpContextAccessor.HttpContext.User.GetUserIdAsInt()";
+        AssertCompilesAfterTheRewrite(
+            Replace(
+                Replace(
+                    Prefill,
+                    "using System.Collections.Generic;",
+                    "using System.Collections.Generic;\nusing System.Linq;"
+                ),
+                Constructor,
+                Constructor
+                    + "\n\n        private IQueryable<Form> Submitted(IQueryable<Form> forms) =>"
+                    + "\n            "
+                    + string.Format(System.Globalization.CultureInfo.InvariantCulture, query, read)
+                    + ";"
+            )
+        );
+    }
+
     // --- B3: left alone -------------------------------------------------------------------------
 
     [Fact]
