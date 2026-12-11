@@ -27,7 +27,8 @@ namespace Designer.Tests.StudioOidcGiteaIntegrationTests;
 public class ReleaseAcceptorStudioOidcTests : StudioOidcGiteaIntegrationTestsBase<ReleaseAcceptorStudioOidcTests>
 {
     private const string Project =
-        "<Project><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"9.0.0\" /></ItemGroup></Project>";
+        "<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>"
+        + "<ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"9.0.0\" /></ItemGroup></Project>";
 
     private static readonly AppContract _contract = Altinn.Studio.Common.AppContractResources.Read(
         typeof(ReleaseAcceptor).Assembly

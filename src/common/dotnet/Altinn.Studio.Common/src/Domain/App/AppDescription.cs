@@ -49,6 +49,12 @@ abstract record AppDescription
     /// </summary>
     public ValueList<ExportAttributeUse> ExportAttributes { get; internal init; } = [];
 
+    /// <summary>
+    /// The Dockerfile the build builds the app with: <c>Dockerfile</c>, or else <c>App/Dockerfile</c>, as the names are
+    /// written. It is <c>null</c> for an app with neither, which a release on a runtime version may be.
+    /// </summary>
+    public AppFilePath? Dockerfile { get; internal init; }
+
     /// <summary>The first target framework of <see cref="AppProject"/>, such as <c>net8.0</c>.</summary>
     public string? TargetFramework =>
         AppProject is ProjectDescription.WellFormed { TargetFrameworks.Count: > 0 } project

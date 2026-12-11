@@ -35,6 +35,9 @@ sealed class AppDescriptionReader : IAppSourceReader
     private const string PackagesPropsName = "Directory.Packages.props";
     private const int LastV8Major = 8;
 
+    // Where the build looks for the app's Dockerfile, in its order. The build's file system tells case apart.
+    private static readonly string[] DockerfilePaths = ["Dockerfile", "App/Dockerfile"];
+
     // What describing one app may cost: an element applied to a project costs one, and so does each character of a
     // property's value and of the names an item lists. The project files of an app need a few thousand. Projects
     // past the limit are not read, so that a repository made to cost more does not.
@@ -49,6 +52,7 @@ sealed class AppDescriptionReader : IAppSourceReader
     private readonly V9DescriptionReader _v9 = new();
     private readonly SortedDictionary<string, (AppFilePath Path, List<ExportAttributeKind> Found)> _exportAttributes =
         new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AppFilePath> _dockerfiles = new(StringComparer.Ordinal);
     private AppFrontendVersion? _frontendVersion;
     private AppSpecFile _specFile = new AppSpecFile.Absent();
 
@@ -62,7 +66,8 @@ sealed class AppDescriptionReader : IAppSourceReader
 
     /// <inheritdoc />
     public bool Needs(AppFilePath path) =>
-        IsSpecFile(path)
+        IsDockerfile(path)
+        || IsSpecFile(path)
         || IsAttributesFile(path)
         || Kind(path) != FileKind.Other
         || path.Is(AppFrontendVersionReader.IndexPath)
@@ -71,7 +76,11 @@ sealed class AppDescriptionReader : IAppSourceReader
     /// <inheritdoc />
     public void Read(AppFilePath path, ReadOnlyMemory<byte> content)
     {
-        if (IsAttributesFile(path))
+        if (IsDockerfile(path))
+        {
+            _dockerfiles[path.Value] = path;
+        }
+        else if (IsAttributesFile(path))
         {
             Read(path, System.Text.Encoding.UTF8.GetString(content.ToArray()));
         }
@@ -96,7 +105,11 @@ sealed class AppDescriptionReader : IAppSourceReader
     /// <inheritdoc />
     public void Read(AppFilePath path, string content)
     {
-        if (IsAttributesFile(path))
+        if (IsDockerfile(path))
+        {
+            _dockerfiles[path.Value] = path;
+        }
+        else if (IsAttributesFile(path))
         {
             _exportAttributes[path.Value] = (path, ExportAttributeUse.Read(content));
         }
@@ -122,6 +135,9 @@ sealed class AppDescriptionReader : IAppSourceReader
     public AppDescription Build() =>
         Describe() with
         {
+            Dockerfile = DockerfilePaths
+                .Select(name => _dockerfiles.TryGetValue(name, out AppFilePath? path) ? path : null)
+                .FirstOrDefault(path => path is not null),
             ExportAttributes =
             [
                 .. _exportAttributes.Values.SelectMany(file =>
@@ -230,6 +246,8 @@ sealed class AppDescriptionReader : IAppSourceReader
 
     private static bool IsAttributesFile(AppFilePath path) =>
         string.Equals(path.FileName, ExportAttributeUse.FileName, StringComparison.Ordinal);
+
+    private static bool IsDockerfile(AppFilePath path) => Array.IndexOf(DockerfilePaths, path.Value) >= 0;
 
     private static bool IsSpecFile(AppFilePath path) =>
         string.Equals(path.Value, AppSpec.FilePath, StringComparison.Ordinal);

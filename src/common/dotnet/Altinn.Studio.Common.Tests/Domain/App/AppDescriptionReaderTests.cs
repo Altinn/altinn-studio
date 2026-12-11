@@ -807,7 +807,6 @@ public sealed class AppDescriptionReaderTests
     public void Build_DescribesAnAppWithOnlyASpecFileAsACustomApp()
     {
         var reader = new AppDescriptionReader();
-        Assert.False(reader.Needs(TestAppSource.Path("Dockerfile")));
         Read(reader, AppSpec.FilePath, SpecFile);
 
         var custom = Assert.IsType<AppDescription.CustomApp>(reader.Build());

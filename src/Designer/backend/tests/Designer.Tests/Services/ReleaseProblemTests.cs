@@ -23,6 +23,7 @@ public class ReleaseProblemTests
         [
             .. typeof(AppSpecProblem).GetNestedTypes().Select(t => t.Name),
             .. typeof(RuntimeVersionRefusal).GetNestedTypes().Select(t => t.Name),
+            .. typeof(DefaultPackagingRefusal).GetNestedTypes().Select(t => t.Name),
             nameof(ReleaseProblem.FileTooLarge),
             nameof(ReleaseProblem.NotAFile),
             nameof(ReleaseProblem.TooManyFiles),
@@ -100,7 +101,19 @@ public class ReleaseProblemTests
             refusals.Select(r => r.GetType().Name).Distinct().Order()
         );
 
-        return [.. own, .. spec, .. refusals.Select(ReleaseProblem.Of)];
+        DefaultPackagingRefusal[] packaging =
+        [
+            new DefaultPackagingRefusal.NotOnRuntimeVersion(),
+            new DefaultPackagingRefusal.NotFormsApp(),
+            new DefaultPackagingRefusal.NotAppProject(),
+            new DefaultPackagingRefusal.NoDotnetVersion(),
+        ];
+        Assert.Equal(
+            typeof(DefaultPackagingRefusal).GetNestedTypes().Select(t => t.Name).Order(),
+            packaging.Select(r => r.GetType().Name).Order()
+        );
+
+        return [.. own, .. spec, .. refusals.Select(ReleaseProblem.Of), .. packaging.Select(ReleaseProblem.Of)];
     }
 
     private static object Value(Type type) =>

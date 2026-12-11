@@ -122,8 +122,8 @@ public class ReleaseService : IReleaseService
             AppFormsAppLibraryVersion = Label(record, _contract.ImageLabels.FormsAppLibraryVersion),
             AppSpec = Label(record, _contract.ImageLabels.AppSpec),
             AppFormsAppBaseImageLine = accepted
-                is AcceptedRelease.OnRuntimeVersion { BaseImageLine: BaseImageLine.Known line }
-                ? line.Name
+                is AcceptedRelease.OnRuntimeVersion { Packaging: AppPackaging.DefaultDockerfile packaging }
+                ? packaging.Line.Name
                 : string.Empty,
         };
 

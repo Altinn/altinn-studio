@@ -465,6 +465,23 @@ describe('CreateRelease', () => {
     expect(buildButton()).toBeEnabled();
   });
 
+  it('shows why an app without a Dockerfile is refused', async () => {
+    const user = userEvent.setup();
+    const problem: ApiProblem = { kind: 'NoDotnetVersion', values: {} };
+    renderCreateRelease({
+      getBranchStatus: vi.fn().mockResolvedValue({ commit: { id: '123' } }),
+      createRelease: vi
+        .fn()
+        .mockRejectedValue(createApiErrorMock(400, 'DockerfileMissing', undefined, [problem])),
+    });
+
+    await buildVersion(user);
+    expect(
+      await screen.findByRole('heading', { name: textMock('api_errors.DockerfileMissing') }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(problemText('NoDotnetVersion', {}))).toBeInTheDocument();
+  });
+
   it('shows a refused runtime version until the next attempt', async () => {
     const user = userEvent.setup();
     const problem: ApiProblem = {

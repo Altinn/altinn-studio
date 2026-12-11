@@ -90,7 +90,7 @@ public class ReleaseServiceTest
         };
         _releaseAcceptor
             .Setup(r => r.Accept(_org, _app, releaseEntity.TargetCommitish, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new AcceptedCommit(Sha, AcceptedReleases.Of("9.0.0")));
+            .ReturnsAsync(new AcceptedCommit(Sha, AcceptedReleases.Of("9.0.0", dockerfile: false)));
         _releaseRepository
             .Setup(r =>
                 r.Get(
@@ -177,7 +177,10 @@ public class ReleaseServiceTest
         _azureDevOpsBuildClient.Verify(
             b =>
                 b.QueueAsync(
-                    It.Is<QueueBuildParameters>(p => p.AppCommitId == Sha),
+                    // The app has its own Dockerfile, so the build gets no line.
+                    It.Is<QueueBuildParameters>(p =>
+                        p.AppCommitId == Sha && p.AppFormsAppBaseImageLine == string.Empty
+                    ),
                     It.IsAny<int>(),
                     It.IsAny<CancellationToken>()
                 ),

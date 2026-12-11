@@ -15,8 +15,8 @@ abstract record ReleaseDecision
     private ReleaseDecision() { }
 
     // What refuses a release is this list, in this order: an export attribute, since then the files were not read as
-    // the commit has them, then an invalid deployment/app.yaml, then a runtime version that is not clear. Nothing else
-    // that the description holds refuses one.
+    // the commit has them, then an invalid deployment/app.yaml, then a runtime version that is not clear, then no
+    // Dockerfile where Studio's default does not fit. Nothing else that the description holds refuses one.
     internal static ReleaseDecision Accept(AppDescription app, AppContract contract)
     {
         if (app.ExportAttributes.Count > 0)
@@ -34,16 +34,24 @@ abstract record ReleaseDecision
         return RuntimeVersionDecision.Decide(app, contract) switch
         {
             RuntimeVersionDecision.Refused refused => new RefusedRuntimeVersion(refused.Refusal),
-            RuntimeVersionDecision.OnRuntimeVersion decided => new Accepted(
-                new AcceptedRelease.OnRuntimeVersion(
-                    contract.ImageLabels,
-                    decided.Version,
-                    decided.Spec,
-                    library,
-                    BaseImageLine.Of(app)
+            RuntimeVersionDecision.OnRuntimeVersion decided => AppPackaging.TryOf(
+                app,
+                out AppPackaging? packaging,
+                out DefaultPackagingRefusal? refusal
+            )
+                ? new Accepted(
+                    new AcceptedRelease.OnRuntimeVersion(
+                        contract.ImageLabels,
+                        decided.Version,
+                        decided.Spec,
+                        library,
+                        packaging
+                    )
                 )
-            ),
-            _ => new Accepted(new AcceptedRelease.WithoutRuntimeVersion(contract.ImageLabels, library)),
+                : new RefusedDefaultPackaging(refusal),
+            _ => app.Dockerfile is null
+                ? new RefusedDefaultPackaging(new DefaultPackagingRefusal.NotOnRuntimeVersion())
+                : new Accepted(new AcceptedRelease.WithoutRuntimeVersion(contract.ImageLabels, library)),
         };
     }
 
@@ -73,6 +81,10 @@ abstract record ReleaseDecision
     /// <summary>The release is refused, since its runtime version is not clear.</summary>
     /// <param name="Refusal">Why, with what explains it.</param>
     public sealed record RefusedRuntimeVersion(RuntimeVersionRefusal Refusal) : ReleaseDecision;
+
+    /// <summary>The release is refused, since the app has no Dockerfile, and Studio's default does not fit it.</summary>
+    /// <param name="Refusal">Why the default does not fit.</param>
+    public sealed record RefusedDefaultPackaging(DefaultPackagingRefusal Refusal) : ReleaseDecision;
 }
 
 /// <summary>
@@ -116,7 +128,10 @@ abstract record AcceptedRelease
         return labels;
     }
 
-    /// <summary>A release without a runtime version, which gets the setup v8 apps have and has no app spec.</summary>
+    /// <summary>
+    /// A release without a runtime version, which gets the setup v8 apps have and has no app spec. The build builds it
+    /// with the app's Dockerfile.
+    /// </summary>
     public sealed record WithoutRuntimeVersion : AcceptedRelease
     {
         internal WithoutRuntimeVersion(ImageLabels labels, SemanticVersion? libraryVersion)
@@ -131,13 +146,13 @@ abstract record AcceptedRelease
             RuntimeVersion runtimeVersion,
             AppSpec spec,
             SemanticVersion? libraryVersion,
-            BaseImageLine baseImageLine
+            AppPackaging packaging
         )
             : base(labels, libraryVersion)
         {
             RuntimeVersion = runtimeVersion;
             Spec = spec;
-            BaseImageLine = baseImageLine;
+            Packaging = packaging;
         }
 
         /// <summary>The runtime version.</summary>
@@ -146,10 +161,7 @@ abstract record AcceptedRelease
         /// <summary>The app spec, which is <see cref="AppSpec.Default"/> for an app without the file.</summary>
         public AppSpec Spec { get; }
 
-        /// <summary>
-        /// The line of base images that Studio's default Dockerfile builds the app on when it has no Dockerfile. Only a
-        /// release on a runtime version may leave the Dockerfile out.
-        /// </summary>
-        public BaseImageLine BaseImageLine { get; }
+        /// <summary>What the build builds the app with.</summary>
+        public AppPackaging Packaging { get; }
     }
 }
