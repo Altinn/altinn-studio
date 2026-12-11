@@ -29,9 +29,51 @@ internal static class Utf8TextFile
     }
 
     /// <summary>Writes <paramref name="text"/> as UTF-8, with a BOM iff <paramref name="withBom"/>.</summary>
-    public static async Task Write(string path, string text, bool withBom)
+    public static Task Write(string path, string text, bool withBom) => WriteBytes(path, Encode(text, withBom));
+
+    /// <summary><paramref name="text"/> as UTF-8, with a BOM iff <paramref name="withBom"/>.</summary>
+    public static byte[] Encode(string text, bool withBom)
     {
         var bytes = Encoding.UTF8.GetBytes(text);
-        await File.WriteAllBytesAsync(path, withBom ? [0xEF, 0xBB, 0xBF, .. bytes] : bytes);
+        return withBom ? [0xEF, 0xBB, 0xBF, .. bytes] : bytes;
+    }
+
+    /// <summary>
+    /// Replaces what the file holds with <paramref name="bytes"/>. The bytes are written to a file beside it,
+    /// which is then moved into its place, so a write that fails leaves the file as it was. The new file has the
+    /// mode of the one it replaces, and nothing else of it, such as an access control list.
+    /// </summary>
+    public static async Task WriteBytes(string path, byte[] bytes)
+    {
+        // A link stays a link: what it points to is replaced.
+        var exists = File.Exists(path);
+        var target = exists ? File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path : path;
+        if (exists)
+        {
+            // Moving a file into the place of one that cannot be written works on some systems.
+            await using var writable = new FileStream(target, FileMode.Open, FileAccess.Write, FileShare.Read);
+        }
+
+        var beside = $"{target}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await File.WriteAllBytesAsync(beside, bytes);
+            if (exists && !OperatingSystem.IsWindows())
+                File.SetUnixFileMode(beside, File.GetUnixFileMode(target));
+            File.Move(beside, target, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                File.Delete(beside);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The failure that brought us here is the one to report.
+            }
+
+            throw;
+        }
     }
 }

@@ -361,6 +361,11 @@ internal static class V8Tov9Upgrade
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateAllowedContributors(projectFolder));
 
+        // After the taskIds step, since it reads a data type's tasks from taskIds as v9 does, and after the
+        // allowedContributors rename, so it sets the list under the spelling that step leaves.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, await MigrateSigningSetup(projectFolder));
+
         // After the PDF service task migration, so the PDF service tasks it adds are included.
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateGeneratedFileContentTypes(projectFolder));
@@ -2468,6 +2473,29 @@ internal static class V8Tov9Upgrade
         catch (Exception ex)
         {
             return Fail("Error renaming allowedContributers", ex);
+        }
+    }
+
+    /// <summary>
+    /// Makes the data types a signing task keeps its signatures and signee states in app-owned and restricted by
+    /// an action, as the v9 build requires, grants the service owner the actions in policy.xml, and makes a
+    /// signing task require a signature.
+    /// </summary>
+    static async Task<int> MigrateSigningSetup(string projectFolder)
+    {
+        UpgradeConsole.BeginStep("Signing tasks");
+        try
+        {
+            var result = await SigningSetupMigration.Migrate(projectFolder);
+            return ReportMigrationResult(
+                result,
+                cleanText: "No signing task needs changes",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error setting up the data types of signing tasks", ex);
         }
     }
 
