@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -51,6 +52,11 @@ type stored struct {
 }
 
 var storedShapes = []stored{
+	{
+		name: "data declared empty, chart 3.7.0", key: "37", declaresData: true,
+		from:         func(h *unstructured.Unstructured) { fromLegacySource(h, "3.7.0") },
+		chartVersion: func(published) string { return "3.7.0" },
+	},
 	{
 		name: "data declared empty, chart 3.10.0", key: "310", declaresData: true,
 		from:         func(h *unstructured.Unstructured) { fromLegacySource(h, "3.10.0") },
@@ -184,18 +190,24 @@ var sharedBefore struct {
 	sync.Mutex
 }
 
-// secretCases gives each stored shape and apply mode a release of the fixture.
-func (c *cluster) secretCases(t *testing.T, fixture string) (cases []secretCase) {
+// beforeChart publishes the chart before, once for the tests that run at the same time.
+func (c *cluster) beforeChart(t *testing.T) published {
 	t.Helper()
-	c.legacySource(t)
 	sharedBefore.Lock()
+	defer sharedBefore.Unlock()
 	if sharedBefore.chart == nil {
 		chart := c.publishChart(t, chartBefore(t, c.root), version(t, "3.16.1"), "secret_data_before")
 		c.followRingAs(t, beforeSource, "secret_data_before", chart)
 		sharedBefore.chart = &chart
 	}
-	before := *sharedBefore.chart
-	sharedBefore.Unlock()
+	return *sharedBefore.chart
+}
+
+// secretCases gives each stored shape and apply mode a release of the fixture.
+func (c *cluster) secretCases(t *testing.T, fixture string) (cases []secretCase) {
+	t.Helper()
+	c.legacySource(t)
+	before := c.beforeChart(t)
 	for _, shape := range storedShapes {
 		for _, mode := range applyModes {
 			cases = append(cases, secretCase{
@@ -232,14 +244,20 @@ func (c *cluster) install(t *testing.T, tc secretCase) (*unstructured.Unstructur
 	return helmRelease, release, uid
 }
 
-// revision is the newest Helm revision of the HelmRelease.
-func (c *cluster) revision(t *testing.T, name string) int64 {
+// newestHistory is the HelmRelease's entry for its newest Helm revision.
+func (c *cluster) newestHistory(t *testing.T, name string) map[string]any {
 	t.Helper()
 	history, _, _ := unstructured.NestedSlice(c.get(t, helmReleases, name).Object, "status", "history")
 	if len(history) == 0 {
 		t.Fatalf("the HelmRelease %s has no history", name)
 	}
-	revision, _, _ := unstructured.NestedInt64(history[0].(map[string]any), "version")
+	return history[0].(map[string]any)
+}
+
+// revision is the newest Helm revision of the HelmRelease.
+func (c *cluster) revision(t *testing.T, name string) int64 {
+	t.Helper()
+	revision, _, _ := unstructured.NestedInt64(c.newestHistory(t, name), "version")
 	return revision
 }
 
@@ -252,12 +270,14 @@ func (c *cluster) upgrade(t *testing.T, helmRelease *unstructured.Unstructured) 
 }
 
 // failingUpgrade applies the HelmRelease with an image that does not exist, and waits until helm-controller has rolled
-// the failed upgrade back to the chart version, whether the rollback's pods then become ready or not. Then it restores
-// the image.
+// the failed upgrade back to the revision it had, on the chart version, whether the rollback's pods then become ready
+// or not, and the Secret has that chart's label again. Then it restores the image.
 func (c *cluster) failingUpgrade(t *testing.T, helmRelease *unstructured.Unstructured, rollbackTo string) {
 	t.Helper()
-	// The failed upgrade is the next revision, and a rollback any revision after it.
+	// The failed upgrade is the next revision, and a rollback any revision after it, with the configuration of the
+	// revision it rolls back to.
 	firstRollback := c.revision(t, helmRelease.GetName()) + 2
+	target := c.newestHistory(t, helmRelease.GetName())["configDigest"]
 	spec := helmRelease.Object["spec"].(map[string]any)
 	image := spec["values"].(map[string]any)["image"].(map[string]any)
 	tag := image["tag"]
@@ -279,12 +299,18 @@ func (c *cluster) failingUpgrade(t *testing.T, helmRelease *unstructured.Unstruc
 			fields := entry.(map[string]any)
 			revision, _, _ := unstructured.NestedInt64(fields, "version")
 			finished := fields["status"] == "deployed" || fields["status"] == "failed"
-			if revision >= firstRollback && finished && fields["chartVersion"] == rollbackTo {
+			if revision >= firstRollback && finished && fields["chartVersion"] == rollbackTo &&
+				fields["configDigest"] == target {
 				return true, nil
 			}
 		}
 		return false, nil
 	})
+	label := "deployment-" + strings.ReplaceAll(rollbackTo, "+", "_")
+	release, _, _ := unstructured.NestedString(helmRelease.Object, "spec", "releaseName")
+	if got := c.get(t, secrets, release+"-deployment-secrets").GetLabels()["chart"]; got != label {
+		t.Errorf("the rollback to %s left the Secret with the chart label %s", rollbackTo, got)
+	}
 	image["tag"] = tag
 	delete(upgrade, "timeout")
 	delete(spec, "rollback")
