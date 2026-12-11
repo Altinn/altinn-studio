@@ -34,6 +34,13 @@ func TestDecodeRejectsAnEmptyVersion(t *testing.T) {
 	}
 }
 
+func TestDecodeRejectsAVerifiedThatIsNotADay(t *testing.T) {
+	data := strings.Replace(string(file), `"verified": "`+Current().Flux.Verified+`"`, `"verified": "december"`, 1)
+	if _, err := decode([]byte(data)); !errors.Is(err, errNotADay) {
+		t.Fatalf("decode() error = %v, want errNotADay", err)
+	}
+}
+
 func TestEncodeWritesTheFileAsItIs(t *testing.T) {
 	encoded, err := Encode(Current())
 	if err != nil {
