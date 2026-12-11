@@ -852,6 +852,7 @@ steps:
 
         # The upstream installer queries GitHub's API even for a pinned version. Download the
         # release directly to avoid exhausting the shared API quota on the custom agent pool.
+        # renovate: datasource=github-releases depName=fluxcd/flux2
         FLUX_VERSION="2.6.4"
         case "$(uname -s)/$(uname -m)" in
           Linux/x86_64)

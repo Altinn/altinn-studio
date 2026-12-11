@@ -64,6 +64,19 @@
     },
     {
       "customType": "regex",
+      "description": "Update the kubectl, kind, helm and flux releases that Dockerfiles, workflows and the app deployment pipeline pin below a renovate comment, as customManagers:makefileVersions does for Makefiles",
+      "managerFilePatterns": [
+        "/(^|/)Dockerfile$/",
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/",
+        "/^src/App/azure-pipelines/deploy-app\\.yaml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+(?:ARG\\s+)?\\w+_VERSION\\s*[=:]\\s*\"?v?(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
       "description": "The Kubernetes node image of the kind fixture, which follows the runtime clusters",
       "managerFilePatterns": ["/^src/Runtime/devenv/pkg/runtimecluster/runtime-cluster\\.json$/"],
       "matchStrings": [
@@ -114,30 +127,89 @@
       "groupSlug": "{{manager}}-minor-patch"
     },
     {
-      "description": "Group Kubernetes, Flux, and cluster tooling Go dependency patches so related release trains move together",
+      "description": "Offer the patches of the Kubernetes and Flux client libraries' minor version apart from the next minor version, which waits for approval",
       "matchManagers": ["gomod", "custom.regex"],
       "matchPackageNames": [
         "/^k8s\\.io\\//",
-        "/^sigs\\.k8s\\.io\\/(controller-runtime|controller-tools|gateway-api|kind)$/",
-        "/^sigs\\.k8s\\.io\\/(kustomize|structured-merge-diff)\\//",
-        "/^github\\.com\\/fluxcd\\/(.*-controller\\/api|pkg\\/.*)$/",
-        "fluxcd/flux2"
+        "/^sigs\\.k8s\\.io\\/(controller-runtime|controller-tools|gateway-api)$/",
+        "/^sigs\\.k8s\\.io\\/structured-merge-diff\\//",
+        "/^github\\.com\\/fluxcd\\/(.*-controller\\/api|pkg\\/.*)$/"
+      ],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "Kubernetes and Flux client libraries take patches together, so that the modules of one release stay on one version",
+      "matchManagers": ["gomod", "custom.regex"],
+      "matchPackageNames": [
+        "/^k8s\\.io\\//",
+        "/^sigs\\.k8s\\.io\\/(controller-runtime|controller-tools|gateway-api)$/",
+        "/^sigs\\.k8s\\.io\\/structured-merge-diff\\//",
+        "/^github\\.com\\/fluxcd\\/(.*-controller\\/api|pkg\\/.*)$/"
       ],
       "matchUpdateTypes": ["patch"],
-      "groupName": "Kubernetes, Flux, and cluster tooling Go dependency patches",
+      "groupName": "Kubernetes and Flux client library patches",
       "groupSlug": "k8s-flux-runtime-go-patches"
     },
     {
-      "description": "Require explicit approval for Kubernetes, Flux, and cluster tooling Go dependency minor/major updates after checking target cluster compatibility",
+      "description": "A new minor version of the Kubernetes client libraries is one pull request of its own, created after approval: it has to stay within one minor version of the runtime clusters' Kubernetes (src/Runtime/devenv/pkg/runtimecluster)",
       "matchManagers": ["gomod", "custom.regex"],
       "matchPackageNames": [
         "/^k8s\\.io\\//",
-        "/^sigs\\.k8s\\.io\\/(controller-runtime|controller-tools|gateway-api|kind)$/",
-        "/^sigs\\.k8s\\.io\\/(kustomize|structured-merge-diff)\\//",
-        "/^github\\.com\\/fluxcd\\/(.*-controller\\/api|pkg\\/.*)$/",
-        "fluxcd/flux2"
+        "/^sigs\\.k8s\\.io\\/(controller-runtime|controller-tools|gateway-api)$/",
+        "/^sigs\\.k8s\\.io\\/structured-merge-diff\\//"
       ],
       "matchUpdateTypes": ["minor", "major"],
+      "groupName": "Kubernetes client libraries",
+      "groupSlug": "kubernetes-client-libraries",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "A new minor version of the Flux API modules is one pull request of its own, created after approval: the runtime clusters' Flux has to know the fields it adds",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["/^github\\.com\\/fluxcd\\/(.*-controller\\/api|pkg\\/.*)$/"],
+      "matchUpdateTypes": ["minor", "major"],
+      "groupName": "Flux API modules",
+      "groupSlug": "flux-api-modules",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "A major version of the Kubernetes client for .NET follows a Kubernetes minor version, so it is created after approval, as the Go client libraries are",
+      "matchManagers": ["nuget"],
+      "matchPackageNames": ["KubernetesClient", "KubernetesClient.Aot"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "Kubernetes client for .NET",
+      "groupSlug": "kubernetes-client-dotnet",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The kubectl, kind, helm and flux binaries of the Agent image, the runner image and the workflows update together. They are tools, which do not have to match the runtime clusters",
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": ["agents/Dockerfile", "src/ci/github-runner/Dockerfile", ".github/workflows/**"],
+      "matchPackageNames": ["kubernetes/kubernetes", "kubernetes-sigs/kind", "helm/helm", "fluxcd/flux2"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Kubernetes tools",
+      "groupSlug": "kubernetes-tools"
+    },
+    {
+      "description": "kubectl takes the patches of its minor version",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["kubernetes/kubernetes"],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "kubectl supports clusters within one minor version of its own, so its minor version changes with the runtime clusters', by hand",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["kubernetes/kubernetes"],
+      "matchUpdateTypes": ["minor", "major"],
+      "enabled": false
+    },
+    {
+      "description": "The flux CLI that publishes every app's deployment gets a pull request of its own, created after approval",
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": ["src/App/azure-pipelines/deploy-app.yaml"],
+      "matchPackageNames": ["fluxcd/flux2"],
+      "groupName": "flux CLI in the app deployment pipeline",
+      "groupSlug": "app-deploy-flux-cli",
       "dependencyDashboardApproval": true
     },
     {

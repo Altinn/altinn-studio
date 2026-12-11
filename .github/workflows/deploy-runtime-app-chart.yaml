@@ -53,6 +53,7 @@ permissions:
 env:
   CHART_REPOSITORY: altinncr.azurecr.io/studio-apps/app-chart
   RENDERER_REPOSITORY: ghcr.io/altinn/altinn-studio/runtime-apprelease
+  # renovate: datasource=github-releases depName=helm/helm
   HELM_VERSION: v3.22.1
 
 jobs:

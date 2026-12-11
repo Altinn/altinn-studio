@@ -17,6 +17,7 @@ var (
 	nodeImageMinor = regexp.MustCompile(`^kindest/node:v(1\.\d+)\.\d+@sha256:[a-f0-9]{64}$`)
 	// The modules Kubernetes publishes from its own repository share its minor version, as v0.<minor>.<patch>.
 	kubernetesModule = regexp.MustCompile(`(?m)^\s*(?:require\s+)?(k8s\.io/[a-z-]+) (v0\.([1-9]\d*)\.\d+)\b`)
+	kubectlVersion   = regexp.MustCompile(`(?m)^ARG KUBECTL_VERSION=(1\.(\d+)\.\d+)$`)
 )
 
 func TestDecodeRejectsAnUnknownField(t *testing.T) {
@@ -76,6 +77,36 @@ func TestKubernetesClientsAreWithinOneMinorOfTheCluster(t *testing.T) {
 	}
 	if clients == 0 {
 		t.Fatalf("found no Kubernetes module in a go.mod under %s", root)
+	}
+}
+
+// The images with kubectl take its patches from Renovate. Its minor version changes by hand, with the cluster's.
+func TestKubectlIsWithinOneMinorOfTheCluster(t *testing.T) {
+	cluster := clusterMinor(t)
+	root, err := projectroot.Find(projectroot.RepositoryMarker)
+	if err != nil {
+		t.Fatalf("find the repository root: %v", err)
+	}
+
+	for _, dockerfile := range []string{"agents/Dockerfile", "src/ci/github-runner/Dockerfile"} {
+		data, readErr := os.ReadFile(filepath.Join(root, filepath.FromSlash(dockerfile)))
+		if readErr != nil {
+			t.Fatalf("read %s: %v", dockerfile, readErr)
+		}
+		match := kubectlVersion.FindStringSubmatch(string(data))
+		if match == nil {
+			t.Fatalf("%s has no ARG KUBECTL_VERSION", dockerfile)
+		}
+		minor, convErr := strconv.Atoi(match[2])
+		if convErr != nil {
+			t.Fatalf("minor version of kubectl %s: %v", match[1], convErr)
+		}
+		if minor < cluster-1 || minor > cluster+1 {
+			t.Errorf(
+				"%s has kubectl %s, more than one minor version from Kubernetes %s in runtime-cluster.json",
+				dockerfile, match[1], Current().Kubernetes.Version,
+			)
+		}
 	}
 }
 

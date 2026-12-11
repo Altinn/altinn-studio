@@ -352,9 +352,13 @@ RUN case "${TARGETARCH}" in \
     && rm -rf /tmp/cargo-machete.tar.gz "/tmp/${CARGO_MACHETE_NAME}" \
     && test "$(cargo-machete --version)" = "${CARGO_MACHETE_VERSION}"
 
+# renovate: datasource=github-releases depName=fluxcd/flux2
 ARG FLUX_VERSION=2.9.6
+# renovate: datasource=github-releases depName=helm/helm
 ARG HELM_VERSION=3.22.1
+# renovate: datasource=github-releases depName=kubernetes-sigs/kind
 ARG KIND_VERSION=0.33.0
+# renovate: datasource=github-releases depName=kubernetes/kubernetes
 ARG KUBECTL_VERSION=1.35.9
 
 RUN case "${TARGETARCH}" in \
