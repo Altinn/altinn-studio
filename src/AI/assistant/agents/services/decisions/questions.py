@@ -19,7 +19,7 @@ CONTEXT = (
 )
 
 RELEVANCE_QUESTION = (
-    "The request asks for help with developing this Altinn app or with Altinn Studio: building or changing "
+    "The request asks for help with developing Altinn apps or with Altinn Studio: building or changing "
     "the app (layouts, components, fields, data model, texts, expressions, validation, process, policy, "
     "deployment, integrations), a question about how Altinn Studio, Altinn apps or the services an app uses "
     "work (such as ID-porten, Maskinporten, the registers or access packages), or a general programming "
