@@ -582,6 +582,86 @@ public class CallbackUserAnalyzerTests
     }
 
     [Fact]
+    public async Task Reports_What_Runs_While_The_Callback_Type_Is_Built_But_Not_What_It_Hands_Out()
+    {
+        var diagnostics = await Analyze(
+            Usings
+                + """
+                public sealed class Hook : IOnTaskStartingHandler
+                {
+                    private readonly ClaimsPrincipal? _eager = new HttpContextAccessor().HttpContext?.User;
+                    private readonly ClaimsPrincipal? _fromLocalFunction;
+                    private readonly Func<ClaimsPrincipal?> _lambda;
+                    private readonly Func<ClaimsPrincipal?> _methodGroup;
+
+                    public Hook(IHttpContextAccessor accessor)
+                    {
+                        _fromLocalFunction = Read();
+                        _lambda = () => accessor.HttpContext?.User;
+                        _methodGroup = HandedOut;
+
+                        ClaimsPrincipal? Read() => accessor.HttpContext?.User;
+                    }
+
+                    public Task<HandlerResult> Execute(OnTaskStartingContext context) =>
+                        Task.FromResult(HandlerResult.Success());
+
+                    public bool ShouldRunForTask(string taskId) => true;
+
+                    private static ClaimsPrincipal? HandedOut() => new HttpContextAccessor().HttpContext?.User;
+                }
+                """
+        );
+
+        Assert.Equal(
+            [
+                (_callbackRead, "'Hook._eager'"),
+                (_read, "'Hook.Hook'"),
+                (_callbackRead, "'Hook.Hook'"),
+                (_read, "'Hook.HandedOut'"),
+            ],
+            diagnostics.Select(d => (d.Id, d.GetMessage().Substring(0, d.GetMessage().IndexOf(' ')))).ToList()
+        );
+    }
+
+    [Fact]
+    public async Task Reports_A_Read_In_A_Partial_Method_Implemented_In_Another_File()
+    {
+        var diagnostics = await Analyze([
+            Usings
+                + """
+                public sealed partial class Prefill(IHttpContextAccessor accessor) : IInstantiationProcessor
+                {
+                    private readonly IHttpContextAccessor _accessor = accessor;
+
+                    public Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill)
+                    {
+                        Read();
+                        return Task.CompletedTask;
+                    }
+
+                    private partial void Read();
+                }
+                """,
+            Usings
+                + """
+                public sealed partial class Prefill
+                {
+                    private partial void Read()
+                    {
+                        var user = _accessor.HttpContext?.User;
+                    }
+                }
+                """,
+        ]);
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal(_callbackRead, diagnostic.Id);
+        Assert.Equal("/repo/App/Processor1.cs", diagnostic.Location.SourceTree?.FilePath);
+        Assert.StartsWith("'Prefill.Read' reads HttpContext.User", diagnostic.GetMessage());
+    }
+
+    [Fact]
     public async Task Warns_About_A_Read_The_Constructor_Defers_To_Code_No_Entry_Point_Reaches()
     {
         var diagnostics = await Analyze(
@@ -925,7 +1005,7 @@ public class CallbackUserAnalyzerTests
 
                 public sealed class Middleware : IMiddleware
                 {
-                    public Task InvokeAsync(HttpContext context, RequestDelegate next)
+                    Task IMiddleware.InvokeAsync(HttpContext context, RequestDelegate next)
                     {
                         var user = context.User;
                         return next(context);

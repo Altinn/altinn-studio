@@ -111,16 +111,11 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// The member that code belongs to: the method a lambda or local function is in, and the declaring part of a
-    /// partial method.
+    /// The member that code belongs to, as declared: an operation's containing symbol is the member a lambda or local
+    /// function is written in, and a partial method is named by its declaring part.
     /// </summary>
     private static ISymbol Member(ISymbol symbol)
     {
-        while (symbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction })
-        {
-            symbol = symbol.ContainingSymbol;
-        }
-
         if (symbol is IMethodSymbol method)
             return method.PartialDefinitionPart ?? method.OriginalDefinition;
 
@@ -133,6 +128,9 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
 
     private static string Name(ISymbol member)
     {
+        if (member.ContainingType is null)
+            return member.Name;
+
         var type = member.ContainingType.Name;
         if (member is IMethodSymbol method)
         {
@@ -163,8 +161,14 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
         Callers callers
     )
     {
-        private readonly ConcurrentBag<(ISymbol Member, Location Location, UserRead Read)> _reads = [];
-        private readonly ConcurrentBag<(ISymbol Member, Location Location, string Description)> _userTests = [];
+        // Node is the code the read is in, for reachability: its member, or a lambda in a constructor or initializer.
+        private readonly ConcurrentBag<(ISymbol Node, ISymbol Member, Location Location, UserRead Read)> _reads = [];
+        private readonly ConcurrentBag<(
+            ISymbol Node,
+            ISymbol Member,
+            Location Location,
+            string Description
+        )> _userTests = [];
         private readonly ConcurrentDictionary<ISymbol, bool> _testsForApp = new(_comparer);
         private readonly ConcurrentBag<(ISymbol From, ISymbol To)> _calls = [];
 
@@ -172,25 +176,51 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
         {
             var member = Member(context.ContainingSymbol);
             var operation = context.Operation;
-            if (reads.Describe(operation) is { } read)
-                _reads.Add((member, operation.Syntax.GetLocation(), read));
 
-            if (Callee(operation) is { } callee && IsIn(callee, type))
-                _calls.Add((member, callee));
+            // A lambda or local function in a constructor or initializer does not run while the type is built, but
+            // whenever something calls it, which the analysis does not follow: it is code of its own that nothing
+            // reaches. So is a method group handed out there.
+            var node = member;
+            if (IsConstruction(member) && Function(operation) is { } function)
+                node = function;
+
+            if (reads.Describe(operation) is { } read)
+                _reads.Add((node, member, operation.Syntax.GetLocation(), read));
+
+            var deferred = IsConstruction(node) && operation is IMethodReferenceOperation;
+            if (!deferred && Callee(operation) is { } callee && IsIn(callee, type))
+                _calls.Add((node, callee));
 
             if (callers.TestForUser(operation) is { } description)
-                _userTests.Add((member, operation.Syntax.GetLocation(), description));
+                _userTests.Add((node, member, operation.Syntax.GetLocation(), description));
             else if (callers.TestsForApp(operation))
-                _testsForApp.TryAdd(member, true);
+                _testsForApp.TryAdd(node, true);
+        }
+
+        // The outermost lambda or local function the operation is in, within its member.
+        private static ISymbol? Function(IOperation operation)
+        {
+            ISymbol? function = null;
+            for (var current = operation.Parent; current is not null; current = current.Parent)
+            {
+                function = current switch
+                {
+                    IAnonymousFunctionOperation lambda => lambda.Symbol,
+                    ILocalFunctionOperation local => local.Symbol.OriginalDefinition,
+                    _ => function,
+                };
+            }
+
+            return function;
         }
 
         internal void Report(SymbolAnalysisContext context)
         {
             var callbackCode = CallbackCode();
 
-            foreach (var (member, location, read) in _reads)
+            foreach (var (node, member, location, read) in _reads)
             {
-                if (callbackCode.TryGetValue(member, out var entryPoint))
+                if (callbackCode.TryGetValue(node, out var entryPoint))
                 {
                     context.ReportDiagnostic(
                         Diagnostic.Create(
@@ -215,10 +245,10 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                 }
             }
 
-            foreach (var (member, location, description) in _userTests)
+            foreach (var (node, member, location, description) in _userTests)
             {
                 // Testing for Authenticated.App too is the shape that works in a request and in a callback.
-                if (callbackCode.TryGetValue(member, out var entryPoint) && !_testsForApp.ContainsKey(member))
+                if (callbackCode.TryGetValue(node, out var entryPoint) && !_testsForApp.ContainsKey(node))
                 {
                     context.ReportDiagnostic(
                         Diagnostic.Create(
@@ -247,8 +277,8 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                 .ThenBy(entry => entry.Member.Locations.FirstOrDefault()?.SourceSpan.Start)
                 .ToList();
             var construction = _reads
-                .Select(read => read.Member)
-                .Concat(_userTests.Select(test => test.Member))
+                .Select(read => read.Node)
+                .Concat(_userTests.Select(test => test.Node))
                 .Concat(_calls.Select(call => call.From))
                 .Where(IsConstruction)
                 .Distinct(_comparer)
@@ -300,8 +330,13 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                     : reference.Property.GetMethod,
                 _ => null,
             };
-            if (method is null || method.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction)
+            if (method is null || method.MethodKind is MethodKind.AnonymousFunction)
                 return null;
+
+            // A local function is part of the member it is in, except in a constructor or initializer, where it is
+            // code of its own that runs when called.
+            if (method.MethodKind is MethodKind.LocalFunction)
+                return operation is IInvocationOperation ? method.OriginalDefinition : null;
 
             return Member(method.ReducedFrom ?? method);
         }
@@ -447,6 +482,9 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
         /// </summary>
         internal UserRead? Describe(IOperation operation)
         {
+            if (IsInNameOf(operation))
+                return null;
+
             switch (operation)
             {
                 case IInvocationOperation invocation:
@@ -482,6 +520,17 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                 default:
                     return null;
             }
+        }
+
+        private static bool IsInNameOf(IOperation operation)
+        {
+            for (var current = operation.Parent; current is not null; current = current.Parent)
+            {
+                if (current is INameOfOperation)
+                    return true;
+            }
+
+            return false;
         }
 
         private bool IsHttpContextUser(IPropertySymbol property)
