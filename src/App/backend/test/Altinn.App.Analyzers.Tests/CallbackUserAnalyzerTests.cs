@@ -361,6 +361,32 @@ public class CallbackUserAnalyzerTests
     }
 
     [Fact]
+    public async Task Reports_A_Type_Whose_Attribute_Names_A_Read()
+    {
+        var diagnostics = await Analyze(
+            Usings
+                + """
+                [System.Diagnostics.DebuggerDisplay(nameof(HttpContext.User))]
+                public sealed class Prefill(IHttpContextAccessor accessor) : IInstantiationProcessor
+                {
+                    public Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill)
+                    {
+                        var user = accessor.HttpContext?.User;
+                        return Task.CompletedTask;
+                    }
+                }
+
+                [System.Diagnostics.DebuggerDisplay(nameof(HttpContext.User))]
+                public sealed class Service { }
+                """
+        );
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal(_callbackRead, diagnostic.Id);
+        Assert.Equal(".User", Text(diagnostic));
+    }
+
+    [Fact]
     public async Task Reports_Reads_In_Code_The_Entry_Point_Reaches()
     {
         var diagnostics = await Analyze(
