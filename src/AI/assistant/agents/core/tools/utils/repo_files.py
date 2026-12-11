@@ -19,14 +19,7 @@ class PathError(Exception):
 
 
 def resolve_repo_path(repo_path: str, rel_path: str) -> Path:
-    """Resolve `rel_path` under `repo_path`, refusing escapes and the git folder.
-
-    The model only ever names repo-relative paths.  We reject absolute
-    paths and any `..` segments outright so a confused or adversarial
-    model can't reach the host filesystem.  The git folder belongs to git,
-    as in Designer's file APIs.  We check the resolved path, so a link
-    into the git folder is refused too.
-    """
+    """Resolve `rel_path` under `repo_path`, and refuse a path outside the repo or in its git folder."""
     if not rel_path:
         raise PathError("path is required.")
     candidate = Path(rel_path)
