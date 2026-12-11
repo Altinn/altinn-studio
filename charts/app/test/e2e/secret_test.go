@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"context"
 	"encoding/base64"
 	"maps"
 	"os"
@@ -106,6 +107,19 @@ func (c *cluster) writeOperatorFiles(t *testing.T, release string) types.UID {
 // nothing else, and has the annotations of a Secret that declares its data or of one that does not.
 func (c *cluster) keepsOperatorFiles(t *testing.T, step, release string, uid types.UID, declaresData, keep bool) {
 	t.Helper()
+	annotations := c.hasOperatorFiles(t, step, release, uid).GetAnnotations()
+	if _, ok := annotations[declaresDataAnnotation]; ok != declaresData {
+		t.Errorf("%s: the Secret has %s: %v, not %v", step, declaresDataAnnotation, ok, declaresData)
+	}
+	if (annotations[keepAnnotation] == "keep") != keep {
+		t.Errorf("%s: the Secret has the keep annotation: %v, not %v", step, !keep, keep)
+	}
+}
+
+// hasOperatorFiles fails the test unless the release's Secret is the one with the UID and has the operator's files and
+// nothing else, and returns the Secret.
+func (c *cluster) hasOperatorFiles(t *testing.T, step, release string, uid types.UID) *unstructured.Unstructured {
+	t.Helper()
 	object := c.get(t, secrets, release+"-deployment-secrets")
 	if object.GetUID() != uid {
 		t.Errorf("%s: the Secret was replaced", step)
@@ -119,13 +133,22 @@ func (c *cluster) keepsOperatorFiles(t *testing.T, step, release string, uid typ
 	if files := slices.Sorted(maps.Keys(data)); len(files) != len(operatorFiles) {
 		t.Errorf("%s: the Secret has the files %v", step, files)
 	}
-	annotations := object.GetAnnotations()
-	if _, ok := annotations[declaresDataAnnotation]; ok != declaresData {
-		t.Errorf("%s: the Secret has %s: %v, not %v", step, declaresDataAnnotation, ok, declaresData)
+	return object
+}
+
+// withoutSecret deletes the release's Secret, which Helm keeps when it uninstalls the release, now and when the test
+// ends, so that each test starts without one.
+func (c *cluster) withoutSecret(t *testing.T, release string) {
+	t.Helper()
+	remove := func() {
+		err := c.client.Resource(secrets).Namespace(namespace).Delete(context.Background(),
+			release+"-deployment-secrets", metav1.DeleteOptions{})
+		if err != nil && !apierrors.IsNotFound(err) {
+			t.Errorf("delete the Secret of %s: %v", release, err)
+		}
 	}
-	if (annotations[keepAnnotation] == "keep") != keep {
-		t.Errorf("%s: the Secret has the keep annotation: %v, not %v", step, !keep, keep)
-	}
+	remove()
+	t.Cleanup(remove)
 }
 
 // chartBefore is this checkout's chart with the Secret as the chart had it before the Secret could declare its data:
@@ -200,6 +223,7 @@ func (c *cluster) install(t *testing.T, tc secretCase) (*unstructured.Unstructur
 	helmRelease := c.helmRelease(t, tc.fixture, "at22")
 	tc.shape.from(helmRelease)
 	helmRelease.Object["spec"].(map[string]any)["install"].(map[string]any)["serverSideApply"] = tc.serverSide
+	c.withoutSecret(t, release)
 	c.apply(t, helmReleases, helmRelease)
 	t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
 	c.waitForRelease(t, helmRelease.GetName(), tc.shape.chartVersion(tc.before))
@@ -357,6 +381,7 @@ func TestFailedInstallKeepsTheSecretsData(t *testing.T) {
 			image := spec["values"].(map[string]any)["image"].(map[string]any)
 			tag := image["tag"]
 			image["tag"] = "missing"
+			c.withoutSecret(t, release)
 			c.apply(t, helmReleases, helmRelease)
 			t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
 			uid := c.writeOperatorFiles(t, release)
@@ -377,6 +402,42 @@ func TestFailedInstallKeepsTheSecretsData(t *testing.T) {
 
 			c.upgrade(t, withDeploymentID(helmRelease, "second"))
 			c.keepsOperatorFiles(t, "upgraded", release, uid, false, true)
+		})
+	}
+}
+
+// A release that the chart before installed is uninstalled, and Helm keeps its Secret. Chart 3.10.0 installs it again
+// and takes over the Secret, which keeps the keep annotation when Helm applies it client-side. Then the release moves to
+// this chart.
+func TestReinstallFromAnOldChartKeepsTheSecretsData(t *testing.T) {
+	c, chart := alongside(t, "reinstall")
+	var cases []secretCase
+	for _, tc := range c.secretCases(t, "template") {
+		if tc.shape.key == "pre" {
+			cases = append(cases, tc)
+		}
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			helmRelease, release, uid := c.install(t, tc)
+			c.uninstall(t, helmRelease.GetName())
+			c.hasOperatorFiles(t, "uninstalled", release, uid)
+
+			fromLegacySource(helmRelease, "3.10.0")
+			c.apply(t, helmReleases, helmRelease)
+			c.waitForRelease(t, helmRelease.GetName(), "3.10.0")
+			if c.hasOperatorFiles(t, "installed from 3.10.0", release, uid).GetAnnotations()[declaresDataAnnotation] != "" {
+				t.Errorf("installed from 3.10.0: the Secret has %s", declaresDataAnnotation)
+			}
+
+			fromRing(helmRelease)
+			c.apply(t, helmReleases, helmRelease)
+			c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
+			c.keepsOperatorFiles(t, "moved to this chart", release, uid, true, true)
+
+			c.upgrade(t, withDeploymentID(helmRelease, "second"))
+			c.keepsOperatorFiles(t, "upgraded again", release, uid, true, true)
 		})
 	}
 }
