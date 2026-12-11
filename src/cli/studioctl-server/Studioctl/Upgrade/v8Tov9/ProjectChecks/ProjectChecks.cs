@@ -43,7 +43,7 @@ internal sealed class ProjectChecks
 
         // Altinn.App.Api is required; it pulls in a compatible Altinn.App.Core transitively.
         var altinnAppApiElements = GetAltinnAppApiElement();
-        if (altinnAppApiElements is null || altinnAppApiElements.Count == 0)
+        if (altinnAppApiElements.Count == 0)
         {
             return false;
         }
@@ -51,7 +51,7 @@ internal sealed class ProjectChecks
         // Check all Altinn.App.Api versions
         if (
             altinnAppApiElements
-                .Select(apiElement => apiElement.Attribute("Version")?.Value)
+                .Select(ProjectFileRewriter.VersionOf)
                 .Any(altinnAppApiVersion => !SupportedSourceVersion(altinnAppApiVersion))
         )
         {
@@ -61,13 +61,13 @@ internal sealed class ProjectChecks
         // Altinn.App.Core is only validated if explicitly declared; otherwise it's obtained
         // transitively via Altinn.App.Api and there's nothing explicit to check.
         var altinnAppCoreElements = GetAltinnAppCoreElement();
-        if (altinnAppCoreElements is null || altinnAppCoreElements.Count == 0)
+        if (altinnAppCoreElements.Count == 0)
         {
             return true;
         }
 
         return altinnAppCoreElements
-            .Select(coreElement => coreElement.Attribute("Version")?.Value)
+            .Select(ProjectFileRewriter.VersionOf)
             .All(altinnAppCoreVersion => SupportedSourceVersion(altinnAppCoreVersion));
     }
 
@@ -79,26 +79,36 @@ internal sealed class ProjectChecks
     public bool IsTargetVersion()
     {
         var apiElements = GetAltinnAppApiElement();
-        if (apiElements is null || apiElements.Count == 0)
+        if (apiElements.Count == 0)
             return false;
 
-        var packageElements = apiElements.Concat(GetAltinnAppCoreElement() ?? []).ToList();
-        return packageElements
-            .Select(element => element.Attribute("Version")?.Value)
-            .All(version => HasMajorVersion(version, 9));
+        var packageElements = apiElements.Concat(GetAltinnAppCoreElement()).ToList();
+        return packageElements.Select(ProjectFileRewriter.VersionOf).All(version => HasMajorVersion(version, 9));
     }
 
+    /// <summary>Whether the project references Altinn.App.Clients.Fiks, which is released with Altinn.App.Api.</summary>
+    public bool ReferencesFiksClient() =>
+        PackageReferences(_doc, "Altinn.App.Clients.Fiks")
+            .Concat(PackageReferences(_directoryBuildProps, "Altinn.App.Clients.Fiks"))
+            .Any();
+
     public bool HasAmbiguousPackageVersions() =>
-        (GetAltinnAppApiElement() ?? [])
-            .Concat(GetAltinnAppCoreElement() ?? [])
-            .Any(package => IsAmbiguousVersion(package.Attribute("Version")?.Value));
+        GetAltinnAppApiElement()
+            .Concat(GetAltinnAppCoreElement())
+            .Any(package => IsAmbiguousVersion(ProjectFileRewriter.VersionOf(package)));
 
     public bool HasUnsupportedInheritedPackageVersions(string minimumVersion)
     {
         var minimum = NuGetVersion.Parse(minimumVersion);
         return AltinnPackageReferences(_directoryBuildProps)
             .Any(package =>
-                PinnedPackageVersion.Parse(package.Attribute("Version")?.Value) is not { } version
+                // The project file upgrade moves a pull request build to the released package only in the app's project.
+                !string.Equals(
+                    package.Attribute("Include")?.Value,
+                    ProjectFileRewriter.AppPackageName(package.Attribute("Include")?.Value),
+                    StringComparison.OrdinalIgnoreCase
+                )
+                || PinnedPackageVersion.Parse(ProjectFileRewriter.VersionOf(package)) is not { } version
                 || version.Major != minimum.Major
                 || version < minimum
             );
@@ -112,8 +122,8 @@ internal sealed class ProjectChecks
     /// <summary>A retained range or differing conditional pins cannot select one app-dist schema version.</summary>
     public string? AppPackageVersion()
     {
-        var versions = (GetAltinnAppApiElement() ?? [])
-            .Select(package => package.Attribute("Version")?.Value)
+        var versions = GetAltinnAppApiElement()
+            .Select(ProjectFileRewriter.VersionOf)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         return versions.Count == 1 ? PinnedPackageVersion.Parse(versions[0])?.ToNormalizedString() : null;
@@ -149,12 +159,18 @@ internal sealed class ProjectChecks
         AltinnPackageReferences(_doc).Any() || HasInheritedAltinnPackageReferences();
 
     private static IEnumerable<XElement> AltinnPackageReferences(XDocument? document) =>
+        ProjectFileRewriter.AppPackages.SelectMany(packageId => PackageReferences(document, packageId));
+
+    /// <summary>
+    /// The references to an Altinn.App package, including those to its pull request builds
+    /// (<c>Altinn.App.Api.Experimental</c>), which the project file upgrade moves to the released package.
+    /// </summary>
+    private static IEnumerable<XElement> PackageReferences(XDocument? document, string packageId) =>
         (document?.Root?.Elements("ItemGroup").Elements("PackageReference") ?? []).Where(reference =>
-            string.Equals(reference.Attribute("Include")?.Value, "Altinn.App.Api", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(
-                reference.Attribute("Include")?.Value,
-                "Altinn.App.Core",
-                StringComparison.OrdinalIgnoreCase
+            string.Equals(
+                ProjectFileRewriter.AppPackageName(reference.Attribute("Include")?.Value),
+                packageId,
+                StringComparison.Ordinal
             )
         );
 
@@ -174,23 +190,9 @@ internal sealed class ProjectChecks
         return null;
     }
 
-    private List<XElement>? GetAltinnAppCoreElement()
-    {
-        return _doc
-            .Root?.Elements("ItemGroup")
-            .Elements("PackageReference")
-            .Where(x => x.Attribute("Include")?.Value == "Altinn.App.Core")
-            .ToList();
-    }
+    private List<XElement> GetAltinnAppCoreElement() => PackageReferences(_doc, "Altinn.App.Core").ToList();
 
-    private List<XElement>? GetAltinnAppApiElement()
-    {
-        return _doc
-            .Root?.Elements("ItemGroup")
-            .Elements("PackageReference")
-            .Where(x => x.Attribute("Include")?.Value == "Altinn.App.Api")
-            .ToList();
-    }
+    private List<XElement> GetAltinnAppApiElement() => PackageReferences(_doc, "Altinn.App.Api").ToList();
 
     /// <summary>
     /// Check that version is &gt;= 8.0.0 and &lt; 9.0.0

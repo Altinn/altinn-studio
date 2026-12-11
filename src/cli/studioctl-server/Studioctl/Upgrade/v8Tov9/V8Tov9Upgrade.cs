@@ -11,6 +11,7 @@ using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
+using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -170,6 +171,10 @@ internal static class V8Tov9Upgrade
             if (downgradeResult == ExitSuccess)
                 appPackageVersion = new ProjectChecks.ProjectChecks(projectFile).AppPackageVersion();
         }
+
+        // Before the IServiceTask namespace rewrite, while the v8 compilation still binds the service task types.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, MigrateServiceTaskExecute(scanner, options.CancellationToken));
 
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateServiceTaskNamespace(scanner));
@@ -549,7 +554,7 @@ internal static class V8Tov9Upgrade
         )
         {
             UpgradeConsole.Todo(
-                $"Altinn.App references in Directory.Build.props have incompatible or unknown versions. Set compatible exact v9 versions at least {MinimumPackageVersion} there manually before updating the app's target framework, Dockerfile, and dependent projects."
+                $"Altinn.App references in Directory.Build.props have incompatible or unknown versions, or are pull request builds (.Experimental). Set the released packages at compatible exact v9 versions at least {MinimumPackageVersion} there manually before updating the app's target framework, Dockerfile, and dependent projects."
             );
             return ExitManualActionRequired;
         }
@@ -576,6 +581,7 @@ internal static class V8Tov9Upgrade
                     options.ProjectFolder,
                     options.TargetMajorVersion,
                     MinimumPackageVersion,
+                    projectChecks.ReferencesFiksClient(),
                     options.CancellationToken
                 );
             }
@@ -587,12 +593,54 @@ internal static class V8Tov9Upgrade
             );
             if (sourceRoot is not null)
             {
-                await rewriter.ConvertToProjectReferences(sourceRoot, options.CancellationToken);
+                var leftOut = await rewriter.ConvertToProjectReferences(sourceRoot, options.CancellationToken);
+                if (leftOut.Count > 0)
+                {
+                    UpgradeConsole.Warning(
+                        $"Left out {string.Join(", ", leftOut)}: the project reference that took the place of both "
+                            + "package references sets that to another value. Set it there if the app needs it."
+                    );
+                }
                 UpgradeConsole.Ok($"Altinn.App package references replaced with project references into {sourceRoot}");
             }
             else if (targetVersion is not null)
             {
-                await rewriter.Upgrade(preserveNewerPackageVersions: true, options.CancellationToken);
+                if (rewriter.PullRequestBuildsOverlappingReleasedReferences() is { Count: > 0 } overlapping)
+                {
+                    UpgradeConsole.Todo(
+                        $"{string.Join(", ", overlapping)} can apply together with a reference to the released package. "
+                            + "The upgrade moves a pull request build to the released package, and restore refuses two "
+                            + "references to one package. Remove one of them, or set conditions that cannot hold at once, "
+                            + "and run the upgrade again."
+                    );
+                    return ExitManualActionRequired;
+                }
+
+                var released = await rewriter.Upgrade(preserveNewerPackageVersions: true, options.CancellationToken);
+                var target = NuGetVersion.Parse(targetVersion);
+                foreach (var build in released)
+                {
+                    var name = ProjectFileRewriter.AppPackageName(build.Package);
+                    var releasedVersion = build.ReleasedVersion ?? targetVersion;
+                    var releasedPin = PinnedPackageVersion.Parse(releasedVersion) ?? target;
+                    var after = PinnedPackageVersion.Parse(build.Version) is { } version && version > releasedPin;
+                    var replacedText = after
+                        ? $"{build.Package} {build.Version} is a pull request build of a version after {releasedVersion}. "
+                            + $"Replaced it with the released {name} {releasedVersion}, which does not have that pull "
+                            + "request's changes. Set a release that has them, if the app needs them."
+                        : $"{build.Package} {build.Version} is a pull request build. Replaced it with the released "
+                            + $"{name} {releasedVersion}, which has that pull request's changes only if it was merged "
+                            + "before that release.";
+                    if (build.LeftOut.Count > 0)
+                    {
+                        replacedText +=
+                            $" Its {string.Join(", ", build.LeftOut)} was left out, as the {name} reference sets that "
+                            + "to another value. Set it there if the app needs it.";
+                    }
+
+                    UpgradeConsole.Warning(replacedText);
+                }
+
                 UpgradeConsole.Ok(
                     $"Altinn.App packages are at least {targetVersion}, target framework {frameworkPlan.TargetFramework}"
                 );
@@ -849,6 +897,31 @@ internal static class V8Tov9Upgrade
         catch (Exception ex)
         {
             return Fail("Error migrating eFormidling client namespaces", ex);
+        }
+    }
+
+    /// <summary>
+    /// Ports each v8 <c>IServiceTask.Execute(ServiceTaskContext)</c> to a v9 pipeline of one stage.
+    /// </summary>
+    static int MigrateServiceTaskExecute(CSharpSourceScanner scanner, CancellationToken cancellationToken)
+    {
+        UpgradeConsole.BeginStep("IServiceTask Execute");
+        try
+        {
+            var result = new ServiceTaskExecuteMigration(scanner).Migrate(cancellationToken);
+            return ReportMigrationResult(
+                result,
+                cleanText: "No v8 service tasks to port",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error porting v8 service tasks", ex);
         }
     }
 
@@ -1303,7 +1376,7 @@ internal static class V8Tov9Upgrade
                 new RemovedProcessEndInterfaceDetector(scanner).Detect(),
                 new RemovedPdfFormatterDetector(scanner).Detect(),
                 new RemovedEventsReceiveStackDetector(scanner).Detect(),
-                new ServiceTaskResultApiDetector(pristineView).Detect(),
+                new ServiceTaskResultApiDetector(pristineView, liveView: scanner).Detect(),
                 new LegacyEFormidlingCodeDetector(pristineView).Detect(),
                 new RemovedEFormidlingClientApiDetector(scanner).Detect(),
                 new RemovedInternalProcessTypeDetector(scanner).Detect(),

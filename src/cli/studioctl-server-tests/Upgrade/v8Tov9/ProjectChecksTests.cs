@@ -222,6 +222,33 @@ public sealed class ProjectChecksTests : IDisposable
         Assert.True(checks.HasInheritedAltinnPackageReferences());
     }
 
+    [Fact]
+    public void HasUnsupportedInheritedPackageVersions_FindsAPullRequestBuild()
+    {
+        var path = CreateTempProject("9.0.0-preview.16");
+        _app.Write(
+            "../Directory.Build.props",
+            """<Project><ItemGroup><PackageReference Include="Altinn.App.Clients.Fiks.Experimental" Version="9.0.0-preview.16-pr.1" /></ItemGroup></Project>"""
+        );
+
+        Assert.True(new ProjectChecks(path).HasUnsupportedInheritedPackageVersions("9.0.0-preview.8"));
+    }
+
+    [Fact]
+    public void ChecksAFiksReferenceInDirectoryBuildProps()
+    {
+        var path = CreateTempProject("8.12.18");
+        _app.Write(
+            "../Directory.Build.props",
+            """<Project><ItemGroup><PackageReference Include="Altinn.App.Clients.Fiks" Version="8.12.18" /></ItemGroup></Project>"""
+        );
+        var checks = new ProjectChecks(path);
+
+        Assert.True(checks.ReferencesFiksClient());
+        Assert.True(checks.HasInheritedAltinnPackageReferences());
+        Assert.True(checks.HasUnsupportedInheritedPackageVersions("9.0.0-preview.8"));
+    }
+
     [Theory]
     [InlineData(
         "<ProjectReference Include=\"../Library/Altinn.App.Api.csproj\" Condition=\"'$(UseLocalAltinn)' == 'true'\" />",
@@ -267,5 +294,40 @@ public sealed class ProjectChecksTests : IDisposable
 
         Assert.True(checks.HasConditionalAltinnProjectReferences());
         Assert.False(checks.HasMixedAltinnReferences());
+    }
+
+    [Fact]
+    public void SupportedSourceVersion_AcceptsPullRequestBuildsOfTheAppPackages()
+    {
+        var path = CreateTempFile(
+            """
+            <Project><ItemGroup>
+              <PackageReference Include="Altinn.App.Api.Experimental" Version="8.12.15-pr.6845.pdf-preview-v8.e2930d84" />
+              <PackageReference Include="Altinn.App.Core.Experimental" Version="8.12.15-pr.6845.pdf-preview-v8.e2930d84" />
+            </ItemGroup></Project>
+            """
+        );
+        var checks = new ProjectChecks(path);
+
+        Assert.True(checks.SupportedSourceVersion());
+        Assert.False(checks.IsTargetVersion());
+    }
+
+    [Theory]
+    [InlineData("Altinn.App.Clients.Fiks", true)]
+    [InlineData("Altinn.App.Clients.Fiks.Experimental", true)]
+    [InlineData("Other.Package", false)]
+    public void ReferencesFiksClient_FindsTheReleasedPackageAndItsPullRequestBuilds(string package, bool expected)
+    {
+        var path = CreateTempFile(
+            $"""
+            <Project><ItemGroup>
+              <PackageReference Include="Altinn.App.Api" Version="8.12.18" />
+              <PackageReference Include="{package}" Version="8.12.18" />
+            </ItemGroup></Project>
+            """
+        );
+
+        Assert.Equal(expected, new ProjectChecks(path).ReferencesFiksClient());
     }
 }
