@@ -114,7 +114,7 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
     // An explicit interface implementation is named after the interface member.
     private static string SimpleName(ISymbol member) => member.Name.Substring(member.Name.LastIndexOf('.') + 1);
 
-    // nameof(HttpContext.User) neither reads nor calls anything.
+    // nameof(HttpContext.User) neither reads nor calls anything, and cannot test the caller.
     private static bool IsInNameOf(IOperation operation)
     {
         for (var current = operation.Parent; current is not null; current = current.Parent)
@@ -155,8 +155,11 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
 
         internal void Record(OperationAnalysisContext context)
         {
-            var member = Member(context.ContainingSymbol);
             var operation = context.Operation;
+            if (IsInNameOf(operation))
+                return;
+
+            var member = Member(context.ContainingSymbol);
 
             // A lambda or local function in a constructor or initializer runs when it is called, not while the type
             // is built, so it is code of its own, reached only when the constructor calls it. A method group handed out
@@ -169,7 +172,7 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                 _reads.Add((node, member, operation.Syntax.GetLocation(), read));
 
             var deferred = IsConstruction(node) && operation is IMethodReferenceOperation;
-            if (!deferred && !IsInNameOf(operation) && Callee(operation) is { } callee && IsIn(callee, type))
+            if (!deferred && Callee(operation) is { } callee && IsIn(callee, type))
                 _calls.Add((node, callee));
 
             // The exemption for testing for Authenticated.App too is per member, whichever code in it runs when.
@@ -460,9 +463,6 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
         /// </summary>
         internal UserRead? Describe(IOperation operation)
         {
-            if (IsInNameOf(operation))
-                return null;
-
             switch (operation)
             {
                 case IInvocationOperation invocation:
