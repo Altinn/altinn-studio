@@ -926,4 +926,83 @@ public sealed class NotificationClientMigrationTests : IDisposable
         var lines = migrated.Split('\n');
         Assert.Contains("catch (", lines[line - 1]);
     }
+
+    /// <summary>
+    /// The documented order, with the client kept in a field initialized from a primary constructor parameter.
+    /// </summary>
+    [Fact]
+    public void Migration_RewritesAFieldInitializedFromThePrimaryConstructor()
+    {
+        var (result, _) = Migrate(
+            "logic/Mailer.cs",
+            """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Mailer(IEmailNotificationClient emailNotificationClient)
+            {
+                private readonly IEmailNotificationClient _emailNotificationClient = emailNotificationClient;
+
+                public async Task Send(string to)
+                {
+                    var order = new EmailNotification
+                    {
+                        Subject = "Hei",
+                        Body = "Hei",
+                        SendersReference = "ref",
+                        Recipients = [new(to)],
+                    };
+                    await _emailNotificationClient.Order(order, default);
+                }
+            }
+            """
+        );
+
+        Assert.Empty(result.Todos);
+        AssertCompilesAgainstV9();
+    }
+
+    /// <summary>
+    /// The documented order, with the constructor guarding the injected client against null.
+    /// </summary>
+    [Fact]
+    public void Migration_RewritesAClientAssignedWithANullGuard()
+    {
+        var (result, _) = Migrate(
+            "logic/Mailer.cs",
+            """
+            using System;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Mailer
+            {
+                private readonly IEmailNotificationClient _emailNotificationClient;
+
+                public Mailer(IEmailNotificationClient emailNotificationClient)
+                {
+                    _emailNotificationClient =
+                        emailNotificationClient ?? throw new ArgumentNullException(nameof(emailNotificationClient));
+                }
+
+                public async Task Send(string to)
+                {
+                    var order = new EmailNotification
+                    {
+                        Subject = "Hei",
+                        Body = "Hei",
+                        SendersReference = "ref",
+                        Recipients = [new(to)],
+                    };
+                    await _emailNotificationClient.Order(order, default);
+                }
+            }
+            """
+        );
+
+        Assert.Empty(result.Todos);
+        AssertCompilesAgainstV9();
+    }
 }
