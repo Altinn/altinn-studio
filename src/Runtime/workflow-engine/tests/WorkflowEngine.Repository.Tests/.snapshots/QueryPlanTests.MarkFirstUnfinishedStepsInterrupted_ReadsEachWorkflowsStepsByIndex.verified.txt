@@ -1,0 +1,124 @@
+﻿[
+  {
+    Plan: {
+      Node Type: ModifyTable,
+      Operation: Update,
+      Parallel Aware: {Scrubbed},
+      Async Capable: {Scrubbed},
+      Relation Name: steps,
+      Alias: s,
+      Startup Cost: {Scrubbed},
+      Total Cost: {Scrubbed},
+      Plan Rows: {Scrubbed},
+      Plan Width: {Scrubbed},
+      Disabled: false,
+      Plans: [
+        {
+          Node Type: Nested Loop,
+          Parent Relationship: Outer,
+          Parallel Aware: {Scrubbed},
+          Async Capable: {Scrubbed},
+          Join Type: Inner,
+          Startup Cost: {Scrubbed},
+          Total Cost: {Scrubbed},
+          Plan Rows: {Scrubbed},
+          Plan Width: {Scrubbed},
+          Disabled: false,
+          Inner Unique: true,
+          Plans: [
+            {
+              Node Type: Subquery Scan,
+              Parent Relationship: Outer,
+              Parallel Aware: {Scrubbed},
+              Async Capable: {Scrubbed},
+              Alias: in_flight,
+              Startup Cost: {Scrubbed},
+              Total Cost: {Scrubbed},
+              Plan Rows: {Scrubbed},
+              Plan Width: {Scrubbed},
+              Disabled: false,
+              Plans: [
+                {
+                  Node Type: Unique,
+                  Parent Relationship: Subquery,
+                  Parallel Aware: {Scrubbed},
+                  Async Capable: {Scrubbed},
+                  Startup Cost: {Scrubbed},
+                  Total Cost: {Scrubbed},
+                  Plan Rows: {Scrubbed},
+                  Plan Width: {Scrubbed},
+                  Disabled: false,
+                  Plans: [
+                    {
+                      Node Type: Sort,
+                      Parent Relationship: Outer,
+                      Parallel Aware: {Scrubbed},
+                      Async Capable: {Scrubbed},
+                      Startup Cost: {Scrubbed},
+                      Total Cost: {Scrubbed},
+                      Plan Rows: {Scrubbed},
+                      Plan Width: {Scrubbed},
+                      Disabled: false,
+                      Sort Key: [
+                        u.job_id,
+                        u.processing_order
+                      ],
+                      Plans: [
+                        {
+                          Node Type: Bitmap Heap Scan,
+                          Parent Relationship: Outer,
+                          Parallel Aware: {Scrubbed},
+                          Async Capable: {Scrubbed},
+                          Relation Name: steps,
+                          Alias: u,
+                          Startup Cost: {Scrubbed},
+                          Total Cost: {Scrubbed},
+                          Plan Rows: {Scrubbed},
+                          Plan Width: {Scrubbed},
+                          Disabled: false,
+                          Recheck Cond: (job_id = ANY ('{0197a4f0-0000-7000-8000-000000000001,0197a4f0-0000-7000-8000-000000000002,0197a4f0-0000-7000-8000-000000000003,0197a4f0-0000-7000-8000-000000000004,0197a4f0-0000-7000-8000-000000000005,0197a4f0-0000-7000-8000-000000000006,0197a4f0-0000-7000-8000-000000000007,0197a4f0-0000-7000-8000-000000000008,0197a4f0-0000-7000-8000-000000000009,0197a4f0-0000-7000-8000-000000000010,0197a4f0-0000-7000-8000-000000000011,0197a4f0-0000-7000-8000-000000000012,0197a4f0-0000-7000-8000-000000000013,0197a4f0-0000-7000-8000-000000000014,0197a4f0-0000-7000-8000-000000000015,0197a4f0-0000-7000-8000-000000000016,0197a4f0-0000-7000-8000-000000000017,0197a4f0-0000-7000-8000-000000000018,0197a4f0-0000-7000-8000-000000000019,0197a4f0-0000-7000-8000-000000000020}'::uuid[])),
+                          Filter: (status <> ALL ('{3,4,5,6,7}'::integer[])),
+                          Plans: [
+                            {
+                              Node Type: Bitmap Index Scan,
+                              Parent Relationship: Outer,
+                              Parallel Aware: {Scrubbed},
+                              Async Capable: {Scrubbed},
+                              Index Name: ix_steps_job_id_status,
+                              Startup Cost: {Scrubbed},
+                              Total Cost: {Scrubbed},
+                              Plan Rows: {Scrubbed},
+                              Plan Width: {Scrubbed},
+                              Disabled: false,
+                              Index Cond: (job_id = ANY ('{0197a4f0-0000-7000-8000-000000000001,0197a4f0-0000-7000-8000-000000000002,0197a4f0-0000-7000-8000-000000000003,0197a4f0-0000-7000-8000-000000000004,0197a4f0-0000-7000-8000-000000000005,0197a4f0-0000-7000-8000-000000000006,0197a4f0-0000-7000-8000-000000000007,0197a4f0-0000-7000-8000-000000000008,0197a4f0-0000-7000-8000-000000000009,0197a4f0-0000-7000-8000-000000000010,0197a4f0-0000-7000-8000-000000000011,0197a4f0-0000-7000-8000-000000000012,0197a4f0-0000-7000-8000-000000000013,0197a4f0-0000-7000-8000-000000000014,0197a4f0-0000-7000-8000-000000000015,0197a4f0-0000-7000-8000-000000000016,0197a4f0-0000-7000-8000-000000000017,0197a4f0-0000-7000-8000-000000000018,0197a4f0-0000-7000-8000-000000000019,0197a4f0-0000-7000-8000-000000000020}'::uuid[]))
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              Node Type: Index Scan,
+              Parent Relationship: Inner,
+              Parallel Aware: {Scrubbed},
+              Async Capable: {Scrubbed},
+              Scan Direction: Forward,
+              Index Name: pk_steps,
+              Relation Name: steps,
+              Alias: s,
+              Startup Cost: {Scrubbed},
+              Total Cost: {Scrubbed},
+              Plan Rows: {Scrubbed},
+              Plan Width: {Scrubbed},
+              Disabled: false,
+              Index Cond: (id = in_flight.id)
+            }
+          ]
+        }
+      ]
+    }
+  }
+]
