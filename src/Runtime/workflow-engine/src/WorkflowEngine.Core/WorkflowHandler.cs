@@ -396,15 +396,10 @@ internal sealed class WorkflowHandler(
         var initialStartTime = currentStep.ResolveRetryAnchor(previousStep, workflow.ResumedAt);
 
         var retryBackoff = timeProvider.GetUtcNow().Add(retryStrategy.CalculateDelay(currentStep.RequeueCount + 1));
-        var retryMissesDeadline = IsAtOrPastDeadline(workflow, retryBackoff);
-        if (retryMissesDeadline)
-        {
-            workflow.FailureReason = "deadline";
-        }
+        var canRetry = retryStrategy.CanRetry(currentStep.RequeueCount + 1, initialStartTime, timeProvider);
+        var retryMissesDeadline = canRetry && IsAtOrPastDeadline(workflow, retryBackoff);
 
-        if (
-            !retryMissesDeadline && retryStrategy.CanRetry(currentStep.RequeueCount + 1, initialStartTime, timeProvider)
-        )
+        if (canRetry && !retryMissesDeadline)
         {
             // PostgreSQL keeps FirstFailedAt to the microsecond, while the error history's JSON keeps every
             // tick. Cut to the microsecond here, so the two read as the same instant after a round trip.
@@ -428,16 +423,28 @@ internal sealed class WorkflowHandler(
         }
 
         // No more retries
+        var now = timeProvider.GetUtcNow();
+        var message = result.Message ?? "Unknown error";
+        if (retryMissesDeadline && !IsAtOrPastDeadline(workflow, now))
+        {
+            message += $" The workflow's deadline {workflow.Deadline:O} comes before the next attempt.";
+        }
+
         currentStep.Status = PersistentItemStatus.Failed;
-        currentStep.ErrorHistory.Add(
-            new ErrorEntry(
-                timeProvider.GetUtcNow(),
-                result.Message ?? "Unknown error",
-                result.HttpStatusCode,
-                WasRetryable: false
-            )
-        );
+        currentStep.ErrorHistory.Add(new ErrorEntry(now, message, result.HttpStatusCode, WasRetryable: false));
         workflow.BackoffUntil = null;
+
+        if (retryMissesDeadline)
+        {
+            workflow.FailureReason = "deadline";
+            Metrics.StepsFailed.Add(
+                1,
+                (TelemetryAttributes.Reason, "deadline"),
+                (TelemetryAttributes.Namespace, workflow.Namespace)
+            );
+            logger.FailingStepDeadline(currentStep, workflow.Deadline);
+            return;
+        }
 
         Metrics.StepsFailed.Add(1, (TelemetryAttributes.Namespace, workflow.Namespace));
         logger.FailingStepRetries(currentStep, currentStep.RequeueCount);
@@ -596,6 +603,15 @@ internal sealed class WorkflowHandler(
 
     private RetryStrategy GetRetryStrategy(Step step) => step.RetryStrategy ?? _settings.DefaultStepRetryStrategy;
 
+    /// <summary>
+    /// The message with the step's last recorded error after it, so that a failure at the deadline still names what
+    /// went wrong before.
+    /// </summary>
+    internal static string WithLastAttemptError(string message, Step step) =>
+        step.ErrorHistory.Count > 0
+            ? $"{message} The step's last attempt failed: {step.ErrorHistory[^1].Message}"
+            : message;
+
     private static bool IsAtOrPastDeadline(Workflow workflow, DateTimeOffset instant) =>
         workflow.Deadline is { } deadline && instant >= deadline;
 
@@ -610,7 +626,10 @@ internal sealed class WorkflowHandler(
         step.ErrorHistory.Add(
             new ErrorEntry(
                 now,
-                $"The workflow's deadline {workflow.Deadline:O} passed before the step could run.",
+                WithLastAttemptError(
+                    $"The workflow's deadline {workflow.Deadline:O} passed before the step could run.",
+                    step
+                ),
                 null,
                 WasRetryable: false
             )

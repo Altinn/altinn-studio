@@ -1,4 +1,5 @@
 using WorkflowEngine.Data.Entities;
+using WorkflowEngine.Data.Extensions;
 using WorkflowEngine.Models;
 
 namespace WorkflowEngine.Data.Tests.Entities;
@@ -59,6 +60,32 @@ public class WorkflowEntityTests
         Assert.Equal(entity.Status, roundTripped.Status);
         Assert.Equal(entity.DistributedTraceContext, roundTripped.DistributedTraceContext);
         Assert.Equal(entity.Steps.Count, roundTripped.Steps.Count);
+    }
+
+    [Fact]
+    public void FromDomainModel_DeadlineWithAnOffset_IsStoredAsTheSameInstantInUtc()
+    {
+        var deadline = new DateTimeOffset(2026, 6, 15, 12, 30, 0, TimeSpan.FromHours(2));
+        var request = new WorkflowRequest
+        {
+            OperationId = "next",
+            Steps =
+            [
+                new StepRequest
+                {
+                    OperationId = "notify",
+                    Command = CommandDefinition.Create("webhook", new { uri = "https://example.com/hook" }),
+                },
+            ],
+            Deadline = deadline,
+        };
+        var metadata = new WorkflowRequestMetadata("test-tenant", "wf-key", null, deadline.AddMinutes(-1), null);
+        var enqueue = new WorkflowEnqueueRequest { Workflows = [request] };
+
+        var entity = WorkflowEntity.FromDomainModel(request.ToWorkflow(metadata, enqueue));
+
+        Assert.Equal(deadline, entity.Deadline);
+        Assert.Equal(TimeSpan.Zero, entity.Deadline?.Offset);
     }
 
     [Fact]
