@@ -101,7 +101,7 @@ workflow `Failed`, and marks the workflows that depend on it `DependencyFailed`.
 A workflow may have a `deadline`, a time by which it must be done. It bounds the whole workflow, where `MaxDuration`
 bounds one step. At the deadline the engine fails the step the workflow is on, just as for exhausted retries:
 
-- An attempt's timeout ends at the deadline at the latest.
+- An attempt's timeout ends at the deadline at the latest, and a command is not called at or after it.
 - A failed attempt is not retried, and a deferral does not wait, when the next attempt or check would start at or after
   the deadline. The step fails at once instead of waiting for a run it may not have.
 - No step starts at or after the deadline, also when the workflow is picked up late.

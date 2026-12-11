@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using WorkflowEngine.Core.Tests.Fixtures;
 using WorkflowEngine.Data.Repository;
@@ -103,6 +104,43 @@ public class WorkflowExecutorMailboxTests
         Assert.True((await executor.Execute(workflow, step, TestContext.Current.CancellationToken)).IsSuccess());
 
         Assert.Same(receipt, Assert.Single(command.Captured));
+    }
+
+    [Fact]
+    public async Task Execute_WhenTheDeadlinePassesDuringTheReceiptRead_DoesNotCallTheCommand()
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var time = new FakeTimeProvider(start);
+        var command = new ReceiptCapturingCommand();
+        using var fixture = WorkflowEngineTestFixture.Create(services =>
+        {
+            services.AddSingleton<TimeProvider>(time);
+            services.AddSingleton<ICommand>(command);
+        });
+        var executor = fixture.ServiceProvider.GetRequiredService<IWorkflowExecutor>();
+        var step = CreateStep(0);
+        var workflow = new Workflow
+        {
+            OperationId = "receive",
+            IdempotencyKey = "receiver",
+            Namespace = "test-namespace",
+            MailboxId = _mailboxId,
+            Deadline = start.AddSeconds(10),
+            Steps = [step],
+        };
+        workflow.DatabaseId = Guid.CreateVersion7();
+        fixture
+            .RepositoryMock.Setup(r => r.ReadMailboxReceipt(workflow.DatabaseId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                time.Advance(TimeSpan.FromSeconds(11));
+                return new MailboxReceiptResult.Resolved(Delivered);
+            });
+
+        var result = await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+
+        Assert.Empty(command.Captured);
+        Assert.Equal(ExecutionStatus.RetryableError, result.Status);
     }
 
     [Fact]
