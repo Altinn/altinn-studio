@@ -201,6 +201,9 @@ internal static class V8Tov9Upgrade
         returnCode = CombineExitCodes(returnCode, await MigratePlatformHttpExceptionApis(scanner));
 
         options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, MigrateNotificationClients(scanner));
+
+        options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, MigrateExclusiveGatewaySignature(scanner, options.CancellationToken));
 
         // Before the lifecycle step, so that it counts a DefineStart, DefineEnd or DefineAbandon this one moved to the
@@ -1010,6 +1013,28 @@ internal static class V8Tov9Upgrade
     }
 
     /// <summary>
+    /// Moves email and SMS orders from the obsolete notification clients to <c>INotificationOrderClient</c>, and
+    /// reports every order and reference it leaves behind.
+    /// </summary>
+    static int MigrateNotificationClients(CSharpSourceScanner scanner)
+    {
+        UpgradeConsole.BeginStep("Notification clients");
+        try
+        {
+            var result = new NotificationClientMigration(scanner).Migrate();
+            return ReportMigrationResult(
+                result,
+                cleanText: "No obsolete email or SMS notification clients in use",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error migrating notification clients", ex);
+        }
+    }
+
+    /// <summary>
     /// Moves app implementations of <c>IProcessExclusiveGateway</c> off the three-parameter <c>FilterAsync</c> that v9
     /// removed: adds the <c>IInstanceDataAccessor</c> parameter where it was the app's only implementation, and deletes
     /// it where the app already implements the four-parameter one. Runs before <see cref="MigrateAsyncSuffixApis"/>,
@@ -1306,6 +1331,7 @@ internal static class V8Tov9Upgrade
             var result = WarnOnlyDetector.Combine(
                 new RemovedTaskEventInterfaceDetector(scanner).Detect(),
                 new RemovedProcessEndInterfaceDetector(scanner).Detect(),
+                new RemovedAppEventsInterfaceDetector(pristineView).Detect(),
                 new RemovedPdfFormatterDetector(scanner).Detect(),
                 new RemovedEventsReceiveStackDetector(scanner).Detect(),
                 new ServiceTaskResultApiDetector(pristineView).Detect(),

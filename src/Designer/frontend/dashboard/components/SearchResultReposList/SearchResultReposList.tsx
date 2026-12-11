@@ -6,8 +6,9 @@ import { useStarredReposQuery } from 'dashboard/hooks/queries';
 
 type SearchResultReposList = {
   searchValue: string;
+  includeArchived: boolean;
 };
-export const SearchResultReposList = ({ searchValue }: SearchResultReposList) => {
+export const SearchResultReposList = ({ searchValue, includeArchived }: SearchResultReposList) => {
   const { data: starredRepos = [], isPending: hasPendingStarredRepos } = useStarredReposQuery();
   const { t } = useTranslation();
   const {
@@ -18,7 +19,7 @@ export const SearchResultReposList = ({ searchValue }: SearchResultReposList) =>
     pageSize,
     setPageSize,
     onSortClick,
-  } = useReposSearch({ keyword: searchValue });
+  } = useReposSearch({ keyword: searchValue, includeArchived });
 
   const reposIncludingStarredData = useAugmentReposWithStarred({
     repos: searchResults?.data,

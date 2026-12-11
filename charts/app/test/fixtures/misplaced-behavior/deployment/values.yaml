@@ -1,0 +1,14 @@
+deployment:
+  autoscaling:
+    enabled: true
+    behavior:
+      stabilizationWindowSeconds:
+        scaleUp: 0
+        scaleDown: 120
+      scaleUp:
+        stabilisationWindowSeconds: 30
+        policies:
+          - type: Pods
+            value: 3
+            periodSeconds: 15
+            periodMinutes: 1

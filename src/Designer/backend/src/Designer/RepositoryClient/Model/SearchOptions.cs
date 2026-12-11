@@ -44,4 +44,10 @@ public class SearchOptions
     /// </summary>
     [JsonProperty("limit")]
     public int Limit { get; set; }
+
+    /// <summary>
+    /// Whether to include archived repositories, which the search leaves out by default.
+    /// </summary>
+    [JsonProperty("includeArchived")]
+    public bool IncludeArchived { get; set; }
 }

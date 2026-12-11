@@ -62,7 +62,10 @@ public class GiteaContentLibraryServiceTests
 
         // Assert
         Assert.True(result);
-        _giteaClientMock.Verify(service => service.SearchRepo(It.IsAny<SearchOptions>()), Times.Once);
+        _giteaClientMock.Verify(
+            service => service.SearchRepo(It.Is<SearchOptions>(options => options.IncludeArchived)),
+            Times.Once
+        );
     }
 
     [Fact]

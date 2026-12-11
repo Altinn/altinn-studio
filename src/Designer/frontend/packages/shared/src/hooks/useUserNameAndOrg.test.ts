@@ -14,6 +14,7 @@ const mockUser: User = {
 };
 
 const mockRepository: Repository = {
+  archived: false,
   clone_url: '',
   created_at: '',
   default_branch: 'test',

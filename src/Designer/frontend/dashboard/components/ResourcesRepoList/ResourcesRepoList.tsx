@@ -16,11 +16,13 @@ import { getUidFilter } from 'dashboard/utils/filterUtils';
 type ResourcesRepoListProps = {
   user: User;
   organizations: Organization[];
+  includeArchived?: boolean;
 };
 
 export const ResourcesRepoList = ({
   user,
   organizations,
+  includeArchived = false,
 }: ResourcesRepoListProps): React.ReactNode => {
   const { t } = useTranslation();
   const selectedContext = useSelectedContext();
@@ -35,17 +37,19 @@ export const ResourcesRepoList = ({
   // check if the -resources repo exists before attempting to load resources and render <ResourceTable>
   const { data: resourcesRepos } = useSearchReposQuery({
     uid: uid as number,
-    keyword: '-resources',
+    keyword: repo,
     page: 1,
+    includeArchived,
   });
+  const hasResourcesRepo = !!resourcesRepos?.data.some((repository) => repository.name === repo);
 
   const {
     data: resourceListData,
     isLoading: isLoadingResourceList,
     isError: isResourceListError,
-  } = useGetResourceListQuery(selectedContext, !resourcesRepos?.data.length);
+  } = useGetResourceListQuery(selectedContext, !hasResourcesRepo);
 
-  if (!resourcesRepos?.data.length) {
+  if (!hasResourcesRepo) {
     return null;
   }
 
