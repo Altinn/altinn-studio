@@ -1,0 +1,219 @@
+name: Publish - app experimental packages
+
+# Publishes the experimental packages that app-experimental-packages.yaml packed for a pull request, once someone with
+# write access has labeled it. See docs/releasing.md.
+#
+# This runs from main and runs none of the pull request's code. It treats the packages as untrusted: it names the
+# version itself, and lets NuGet read each package before it pushes it. nuget.org's trusted publishing policy for this
+# file and the libraries environment allows only Altinn.App.*.Experimental.
+
+on:
+  workflow_run:
+    workflows: ['App - experimental packages']
+    types: [completed]
+
+permissions: {}
+
+env:
+  LABEL: publish/app-experimental
+  PACKAGE_IDS: Altinn.App.Api.Experimental Altinn.App.Clients.Fiks.Experimental Altinn.App.Core.Experimental
+
+jobs:
+  resolve:
+    name: Resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The packing workflow runs for every label, and builds only for this one.
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'skipped'
+    permissions:
+      # the build run's jobs
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      pull-request: ${{ steps.asked.outputs.pull-request }}
+      version: ${{ steps.version.outputs.version }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Find the build
+        id: build
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          conclusion="$(gh api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/jobs" \
+            --jq '.jobs[] | select(.name == "Build packages") | .conclusion')"
+          if [[ "$conclusion" == "success" || "$conclusion" == "failure" ]]; then
+            echo "conclusion=${conclusion}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Find the pull request
+        id: pull-request
+        if: steps.build.outputs.conclusion
+        env:
+          HEAD: ${{ github.event.workflow_run.head_repository.owner.login }}:${{ github.event.workflow_run.head_branch }}
+        run: |
+          mapfile -t numbers < <(gh api -X GET "repos/${REPOSITORY}/pulls" -f state=open -f head="$HEAD" |
+            jq -r --arg commit "$COMMIT" '.[] | select(.head.sha == $commit) | .number')
+          if (( ${#numbers[@]} != 1 )); then
+            echo "::notice::${#numbers[@]} open pull requests from ${HEAD} have ${COMMIT} as their head. Nothing to publish."
+            exit 0
+          fi
+          echo "number=${numbers[0]}" >> "$GITHUB_OUTPUT"
+
+      # The pull request's own run decides what starts it, so the packing workflow may have run for another event, by
+      # someone who did not ask. Only the label's latest adder asks, by starting the run when they add it.
+      - name: Check that the label asks for this run
+        id: asked
+        if: steps.pull-request.outputs.number
+        env:
+          PULL_REQUEST: ${{ steps.pull-request.outputs.number }}
+          ACTOR: ${{ github.event.workflow_run.triggering_actor.login }}
+        run: |
+          labeler="$(gh api --paginate --slurp "repos/${REPOSITORY}/issues/${PULL_REQUEST}/events" |
+            jq -r --arg label "$LABEL" 'add | map(select(.event == "labeled" and .label.name == $label)) | last | .actor.login // empty')"
+          labeled="$(gh api "repos/${REPOSITORY}/issues/${PULL_REQUEST}/labels" |
+            jq -r --arg label "$LABEL" 'any(.[]; .name == $label)')"
+          if [[ "$labeled" != "true" || "$labeler" != "$ACTOR" ]]; then
+            echo "::notice::${ACTOR} started the run, and pull request ${PULL_REQUEST} is not labeled ${LABEL} by them. Nothing to publish."
+            exit 0
+          fi
+          echo "pull-request=${PULL_REQUEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Check that the labeler has write access
+        if: steps.asked.outputs.pull-request
+        env:
+          LABELER: ${{ github.event.workflow_run.triggering_actor.login }}
+        run: |
+          permission="$(gh api "repos/${REPOSITORY}/collaborators/${LABELER}/permission" --jq .permission)"
+          if [[ "$permission" != "admin" && "$permission" != "write" ]]; then
+            echo "::error::${LABELER} has ${permission} access. Publishing needs write access."
+            exit 1
+          fi
+
+      # main's script, with the history and tags it reads, but not the pull request's files
+      - name: Checkout main
+        if: steps.asked.outputs.pull-request && steps.build.outputs.conclusion == 'success'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: tree:0
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            .node-version
+
+      - name: Fetch the pull request's history
+        if: steps.asked.outputs.pull-request && steps.build.outputs.conclusion == 'success'
+        run: git fetch --no-tags --filter=tree:0 "https://github.com/${REPOSITORY}.git" "$COMMIT"
+
+      - name: Setup Node
+        if: steps.asked.outputs.pull-request && steps.build.outputs.conclusion == 'success'
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Resolve version
+        id: version
+        if: steps.asked.outputs.pull-request && steps.build.outputs.conclusion == 'success'
+        env:
+          PULL_REQUEST: ${{ steps.asked.outputs.pull-request }}
+        run: |
+          version="$(node .github/scripts/app-pull-request-version.mjs --pull-request "$PULL_REQUEST" --commit "$COMMIT")"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: resolve
+    if: needs.resolve.outputs.version
+    environment: libraries
+    permissions:
+      # the build run's artifact
+      actions: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.resolve.outputs.version }}
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: app-experimental-packages
+          path: ${{ runner.temp }}/packages
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: 10.0.x
+
+      # NuGet files each package in a folder feed by the ID and version it reads from it, as nuget.org will read them.
+      - name: Check packages
+        run: |
+          expected="$(for id in $PACKAGE_IDS; do echo "${id}.${VERSION}.nupkg"; done | sort)"
+          mkdir "${RUNNER_TEMP}/feed"
+          for package in "${RUNNER_TEMP}"/packages/*.nupkg; do
+            dotnet nuget push "$package" --source "${RUNNER_TEMP}/feed" --no-symbols
+          done
+          for folder in packages feed; do
+            found="$(find "${RUNNER_TEMP}/${folder}" -mindepth 1 -printf '%f\n' | sort)"
+            if [[ "$found" != "$expected" ]]; then
+              echo "::error::The ${folder} folder has ${found//$'\n'/ }, expected ${expected//$'\n'/ }."
+              exit 1
+            fi
+          done
+
+      - name: NuGet login
+        id: nuget-login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_TRUSTED_PUBLISHING_USER }}
+
+      - name: Publish packages to NuGet
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: |
+          for package in "${RUNNER_TEMP}"/feed/*.nupkg; do
+            dotnet nuget push "$package" \
+              --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json \
+              --no-symbols \
+              --skip-duplicate
+          done
+
+  # Comments the outcome and removes the label, so that labeling again publishes again.
+  report:
+    name: Report
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [resolve, publish]
+    if: always() && needs.resolve.outputs.pull-request
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment and remove the label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PULL_REQUEST: ${{ needs.resolve.outputs.pull-request }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          PUBLISHED: ${{ needs.publish.result == 'success' }}
+          BUILD_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [[ "$PUBLISHED" == "true" ]]; then
+            body="Published the app libraries from ${COMMIT} as \`${VERSION}\`. An app tries them by referencing these at that version, in place of the packages without .Experimental:"
+            for id in $PACKAGE_IDS; do
+              body+=$'\n'"- [${id}](https://www.nuget.org/packages/${id}/${VERSION})"
+            done
+          else
+            body="Publishing the app libraries from ${COMMIT} failed. [Build](${BUILD_URL}), [publish](${RUN_URL})."
+          fi
+          gh api "repos/${REPOSITORY}/issues/${PULL_REQUEST}/comments" -f body="$body" > /dev/null
+          gh api -X DELETE "repos/${REPOSITORY}/issues/${PULL_REQUEST}/labels/${LABEL//\//%2F}" > /dev/null || true

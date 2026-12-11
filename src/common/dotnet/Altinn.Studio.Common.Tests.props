@@ -34,6 +34,11 @@
       LinkBase="DomainTests"
       CopyToOutputDirectory="PreserveNewest"
     />
+    <Content
+      Include="$(MSBuildThisFileDirectory)../../../.github/scripts/app-pull-request-version.mjs"
+      LinkBase="Scripts"
+      CopyToOutputDirectory="PreserveNewest"
+    />
   </ItemGroup>
   <Import Project="$(MSBuildThisFileDirectory)../app-contract/app-contract.props" />
 </Project>

@@ -27,6 +27,26 @@ the `libraries` environment. Pull request runs cannot use that environment, so t
 - Finish a failed prerelease before you create its release branch. The releaser stops publishing a line's prereleases
   once the branch exists.
 
+## Pull request builds of the app libraries
+
+The label `publish/app-experimental` on a pull request publishes its app libraries to nuget.org as experimental
+packages, such as `Altinn.App.Api.Experimental`, so that an app can try the pull request in a real environment before
+a release. The pull request's own run packs them with
+[app-experimental-packages.yaml](../.github/workflows/app-experimental-packages.yaml). Then
+[publish-app-experimental.yaml](../.github/workflows/publish-app-experimental.yaml) publishes them if whoever added the
+label has write access. It comments the version and links to the packages on the pull request, and removes the label,
+so labeling it again publishes the pull request's latest commit.
+
+- An app tries them by referencing `Altinn.App.Api.Experimental` and `Altinn.App.Core.Experimental`, and
+  `Altinn.App.Clients.Fiks.Experimental` if it uses Fiks, at that version, in place of the packages without the suffix.
+- The version names the pull request and the commit, and sorts after the last app release before the commit, so that
+  Designer gives the app the runtime version of the libraries it is built from.
+  [app-pull-request-version.mjs](../.github/scripts/app-pull-request-version.mjs) names it.
+- The pull request needs the packing workflow on its branch, since its own run packs.
+- The publishing workflow runs from `main`, which the `libraries` environment accepts, and runs none of the pull
+  request's code. It names the version itself, and lets NuGet read the packages' IDs and versions before it pushes
+  them. nuget.org's trusted publishing policy for it allows only `Altinn.App.*.Experimental`.
+
 ## Prereleases
 
 1. Merge pull requests with entries under `[Unreleased]` in the component's `CHANGELOG.md`.
