@@ -125,7 +125,10 @@ internal class WorkflowExecutor : IWorkflowExecutor
             if (workflow.Deadline is { } deadline && _timeProvider.GetUtcNow() >= deadline)
             {
                 return ExecutionResult.RetryableError(
-                    $"The workflow's deadline {deadline:O} passed before the command was called."
+                    WorkflowHandler.WithLastAttemptError(
+                        $"The workflow's deadline {deadline:O} passed before the command was called.",
+                        step
+                    )
                 );
             }
 

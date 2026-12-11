@@ -1049,6 +1049,41 @@ public class WorkflowHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WorkflowDeadlinePassedBeforeARetry_KeepsTheStepsLastErrorInItsOwn()
+    {
+        var executor = MockExecutor();
+        var handler = CreateHandler(executor.Object, timeProvider: new FakeTimeProvider(_t0));
+        var step = CreateStep();
+        step.ErrorHistory.Add(new ErrorEntry(_t0.AddSeconds(-10), "Scenario task start keeps failing.", 500, true));
+        var workflow = CreateWorkflowWithDeadline(_t0, step);
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        Assert.Equal(PersistentItemStatus.Failed, step.Status);
+        Assert.Contains("deadline", step.ErrorHistory[^1].Message, StringComparison.Ordinal);
+        Assert.Contains("Scenario task start keeps failing.", step.ErrorHistory[^1].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Handle_RetriesUsedUpBeforeTheDeadline_FailsAsExhaustedRetries()
+    {
+        var executor = MockExecutor(ExecutionResult.RetryableError("transient"));
+        var settings = _defaultSettings with
+        {
+            DefaultStepRetryStrategy = RetryStrategy.Constant(TimeSpan.FromSeconds(10), maxRetries: 0),
+        };
+        var handler = CreateHandler(executor.Object, settings, timeProvider: new FakeTimeProvider(_t0));
+        var step = CreateStep();
+        var workflow = CreateWorkflowWithDeadline(_t0.AddSeconds(5), step);
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        Assert.Equal(PersistentItemStatus.Failed, step.Status);
+        Assert.NotEqual("deadline", workflow.FailureReason);
+        Assert.Equal("transient", Assert.Single(step.ErrorHistory).Message);
+    }
+
+    [Fact]
     public async Task Handle_WorkflowDeadlinePassedDuringAStep_DoesNotStartTheNext()
     {
         var time = new FakeTimeProvider(_t0);
@@ -1097,7 +1132,14 @@ public class WorkflowHandlerTests
 
         Assert.Equal(expected, workflow.Status);
         Assert.Equal(expected, step.Status);
-        Assert.Equal(expected == PersistentItemStatus.Requeued, Assert.Single(step.ErrorHistory).WasRetryable);
+        var error = Assert.Single(step.ErrorHistory);
+        Assert.Equal(expected == PersistentItemStatus.Requeued, error.WasRetryable);
+        Assert.StartsWith("transient", error.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            expected == PersistentItemStatus.Failed,
+            error.Message.Contains("comes before the next attempt", StringComparison.Ordinal)
+        );
+        Assert.Equal(expected == PersistentItemStatus.Failed ? "deadline" : null, workflow.FailureReason);
     }
 
     [Theory]

@@ -106,8 +106,11 @@ bounds one step. At the deadline the engine fails the step the workflow is on, j
   the deadline. The step fails at once instead of waiting for a run it may not have.
 - No step starts at or after the deadline, also when the workflow is picked up late.
 
-A caller that waits for a workflow sets the deadline inside its own wait, so the workflow has failed or completed by the
-time the caller gives up. The deadline is left out of the idempotency fingerprint, so a replay that computed it again
+The step's error names the deadline and keeps the step's last error, so a caller can still tell what went wrong.
+
+A caller that waits for a workflow sets the deadline inside its own wait, so a workflow the engine can run has failed or
+completed by the time the caller gives up. A workflow that waits for a dependency, a later `startAt` or a mailbox message
+does not run until then, so the deadline fails it only when the engine picks it up after that. The deadline is left out of the idempotency fingerprint, so a replay that computed it again
 still gets the original workflows.
 
 ### An earlier attempt the engine did not settle
