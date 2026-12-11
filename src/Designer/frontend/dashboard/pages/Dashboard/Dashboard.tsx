@@ -33,8 +33,12 @@ export const Dashboard = ({ user, organizations, disableDebounce }: DashboardPro
   const subroute = useSubroute();
   const [searchText, setSearchText] = useState('');
   const [debouncedSearchText, setDebouncedSearchText] = useState('');
-  const [contextShowingArchived, setContextShowingArchived] = useState<string | null>(null);
-  const includeArchived = contextShowingArchived === selectedContext;
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [archivedSwitchContext, setArchivedSwitchContext] = useState(selectedContext);
+  if (archivedSwitchContext !== selectedContext) {
+    setArchivedSwitchContext(selectedContext);
+    setIncludeArchived(false);
+  }
   const { debounce } = useDebounce({ debounceTimeInMs: disableDebounce ? 1 : 500 });
   debounce(() => setDebouncedSearchText(searchText));
 
@@ -44,7 +48,7 @@ export const Dashboard = ({ user, organizations, disableDebounce }: DashboardPro
   const handleKeyDown = (event: KeyboardEvent) => event.code === 'Escape' && setSearchText('');
 
   const handleChangeShowArchived = (event: ChangeEvent<HTMLInputElement>) =>
-    setContextShowingArchived(event.target.checked ? selectedContext : null);
+    setIncludeArchived(event.target.checked);
 
   const shouldDisplayResources =
     selectedContext !== SelectedContextType.All && selectedContext !== SelectedContextType.Self;

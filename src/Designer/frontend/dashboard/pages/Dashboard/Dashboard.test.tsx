@@ -81,7 +81,10 @@ describe('Dashboard', () => {
 
     mockParams.selectedContext = 'testorg';
     rerender(<Dashboard organizations={[]} user={{} as User} />);
+    expect(showArchivedSwitch()).not.toBeChecked();
 
+    mockParams.selectedContext = SelectedContextType.Self;
+    rerender(<Dashboard organizations={[]} user={{} as User} />);
     expect(showArchivedSwitch()).not.toBeChecked();
   });
 

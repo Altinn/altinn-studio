@@ -37,18 +37,19 @@ export const ResourcesRepoList = ({
   // check if the -resources repo exists before attempting to load resources and render <ResourceTable>
   const { data: resourcesRepos } = useSearchReposQuery({
     uid: uid as number,
-    keyword: '-resources',
+    keyword: repo,
     page: 1,
     includeArchived,
   });
+  const hasResourcesRepo = !!resourcesRepos?.data.some((repository) => repository.name === repo);
 
   const {
     data: resourceListData,
     isLoading: isLoadingResourceList,
     isError: isResourceListError,
-  } = useGetResourceListQuery(selectedContext, !resourcesRepos?.data.length);
+  } = useGetResourceListQuery(selectedContext, !hasResourcesRepo);
 
-  if (!resourcesRepos?.data.length) {
+  if (!hasResourcesRepo) {
     return null;
   }
 
