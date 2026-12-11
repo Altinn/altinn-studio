@@ -100,4 +100,10 @@ public sealed class PublishedAppsDay
     /// The apps that were taken down that day: in a service owner's previous count and gone the night after.
     /// </summary>
     public required int RemovedCount { get; init; }
+
+    /// <summary>
+    /// The service owners with apps that were not counted the night after this day, because their environment
+    /// did not answer. Their latest earlier count stands in for them in <see cref="AppCount"/>.
+    /// </summary>
+    public IReadOnlyList<string> NotCounted { get; init; } = [];
 }

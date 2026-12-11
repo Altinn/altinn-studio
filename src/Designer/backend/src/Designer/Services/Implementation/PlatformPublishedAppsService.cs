@@ -81,6 +81,7 @@ public sealed class PlatformPublishedAppsService : IPlatformPublishedAppsService
         for (var day = periodStart; day <= latest.Value; day = day.AddDays(1))
         {
             var total = 0;
+            var notCounted = new List<string>();
             foreach (var (org, orgCounts) in countsByOrg)
             {
                 var position = positions[org];
@@ -97,6 +98,12 @@ public sealed class PlatformPublishedAppsService : IPlatformPublishedAppsService
 
                 var current = orgCounts[position];
                 total += current.AppCount;
+                // Without apps there is nothing borrowed in the total, and it is most often a service owner that
+                // has left the environment.
+                if (current.CountedOn < day && current.AppCount > 0)
+                {
+                    notCounted.Add(org);
+                }
                 if (day == periodStart)
                 {
                     atPeriodStart[org] = current;
@@ -117,6 +124,7 @@ public sealed class PlatformPublishedAppsService : IPlatformPublishedAppsService
                     AppCount = total,
                     AddedCount = changes.Added,
                     RemovedCount = changes.Removed,
+                    NotCounted = notCounted.Order(StringComparer.Ordinal).ToList(),
                 }
             );
         }

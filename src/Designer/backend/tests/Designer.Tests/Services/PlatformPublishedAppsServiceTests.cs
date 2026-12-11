@@ -73,6 +73,9 @@ public class PlatformPublishedAppsServiceTests
         var result = await CreateService().GetPublishedApps(Environment, 6);
 
         Assert.Equal([144, 144, 145], result.History.Select(day => day.AppCount));
+        Assert.Empty(result.History[0].NotCounted);
+        Assert.Equal(["ssb"], result.History[1].NotCounted);
+        Assert.Equal(["ssb"], result.History[2].NotCounted);
         var ssb = Assert.Single(result.ServiceOwners, owner => owner.Org == "ssb");
         Assert.Equal(140, ssb.AppCount);
         Assert.Equal(s_latest.AddDays(-2), ssb.CountedOn);
@@ -145,6 +148,7 @@ public class PlatformPublishedAppsServiceTests
         Assert.Equal(["empty", "skd"], result.ServiceOwners.Select(owner => owner.Org));
         Assert.Equal([7, 4, 4], result.History.Select(day => day.AppCount));
         Assert.Equal(3, result.History[1].RemovedCount);
+        Assert.All(result.History, day => Assert.Empty(day.NotCounted));
     }
 
     private void SetupCounts(params PublishedAppsDailyCount[] counts)
