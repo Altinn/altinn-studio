@@ -3,6 +3,8 @@ using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using WorkflowEngine.Data.Context;
+using WorkflowEngine.Data.Migrations;
+using WorkflowEngine.Data.Services;
 using WorkflowEngine.Models;
 using WorkflowEngine.Repository.Tests.Fixtures;
 using WorkflowEngine.Telemetry;
@@ -249,6 +251,341 @@ public sealed class StaleSweepTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.Equal(PersistentItemStatus.Failed, dbWf.Status);
         Assert.Null(dbWf.HeartbeatAt);
         Assert.Null(dbWf.LeaseToken);
+    }
+
+    [Fact]
+    public async Task PoisonedFailure_FailsTheStepTheWorkflowWasOn_SoItFallsInAFailureGroup()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var maintenance = fixture.CreateMaintenanceService();
+        var now = DateTimeOffset.UtcNow;
+        var (request, metadata, ns, labels) = WorkflowTestHelper.CreateRequest();
+        var retried = new ErrorEntry(now.AddMinutes(-5), "Archive answered 503", 503, WasRetryable: true);
+        var wf = await WorkflowTestHelper.EnqueueWorkflow(
+            repo,
+            context,
+            request with
+            {
+                Steps =
+                [
+                    new StepRequest
+                    {
+                        OperationId = "done",
+                        Command = new CommandDefinition { Type = "app" },
+                    },
+                    new StepRequest
+                    {
+                        OperationId = "running",
+                        Command = new CommandDefinition { Type = "app" },
+                    },
+                    new StepRequest
+                    {
+                        OperationId = "not-started",
+                        Command = new CommandDefinition { Type = "app" },
+                    },
+                ],
+            },
+            metadata,
+            ns: ns,
+            labels: labels
+        );
+        var completed = (int)PersistentItemStatus.Completed;
+        var history = System.Text.Json.JsonSerializer.Serialize(
+            new[] { retried },
+            WorkflowEngine.Data.Constants.JsonOptions.Default
+        );
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.steps SET status = {completed} WHERE job_id = {wf.DatabaseId} AND operation_id = 'done'",
+            ct
+        );
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.steps SET error_history = {history}::jsonb WHERE job_id = {wf.DatabaseId} AND operation_id = 'running'",
+            ct
+        );
+        await context.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE engine.workflows
+            SET status = {(int)PersistentItemStatus.Processing},
+                lease_token = {Guid.NewGuid()},
+                heartbeat_at = {now.AddSeconds(-30)},
+                reclaim_count = {fixture.Settings.MaxReclaimCount}
+            WHERE id = {wf.DatabaseId}
+            """,
+            ct
+        );
+
+        await maintenance.FailPoisonedWorkflows(now, fixture.Settings, ct);
+
+        var steps = (await fixture.GetWorkflow(wf.DatabaseId))!.Steps.ToDictionary(step => step.OperationId);
+        Assert.Equal(PersistentItemStatus.Completed, steps["done"].Status);
+        Assert.Equal(PersistentItemStatus.Enqueued, steps["not-started"].Status);
+        Assert.Equal(PersistentItemStatus.Failed, steps["running"].Status);
+        Assert.Equal(2, steps["running"].ErrorHistory.Count);
+        var entry = steps["running"].ErrorHistory[^1];
+        Assert.Equal(ErrorEntry.WorkerLostErrorType, entry.ErrorType);
+        Assert.Equal(DbMaintenanceService.WorkerLostMessage, entry.Message);
+        Assert.False(entry.WasRetryable);
+
+        var group = Assert.Single(await repo.GetFailureGroups(ns, null, null, 100, 20, ct));
+        Assert.Equal("running", group.StepOperationId);
+        Assert.Equal(ErrorEntry.WorkerLostErrorType, group.ErrorType);
+        Assert.Null(group.HttpStatusCode);
+        Assert.Equal(wf.DatabaseId, group.SampleWorkflowId);
+    }
+
+    [Fact]
+    public async Task PoisonedFailure_StepThatNeverWroteBack_GetsTheErrorAsItsOnlyEntry()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var maintenance = fixture.CreateMaintenanceService();
+        var wf = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
+        await context.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE engine.workflows
+            SET heartbeat_at = {DateTimeOffset.UtcNow.AddSeconds(
+                -30
+            )}, reclaim_count = {fixture.Settings.MaxReclaimCount}
+            WHERE id = {wf.DatabaseId}
+            """,
+            ct
+        );
+
+        await maintenance.FailPoisonedWorkflows(DateTimeOffset.UtcNow, fixture.Settings, ct);
+
+        var step = Assert.Single((await fixture.GetWorkflow(wf.DatabaseId))!.Steps);
+        Assert.Equal(PersistentItemStatus.Failed, step.Status);
+        Assert.Equal(ErrorEntry.WorkerLostErrorType, Assert.Single(step.ErrorHistory).ErrorType);
+    }
+
+    [Fact]
+    public async Task PoisonedFailure_EveryStepSavedAsCompleted_CompletesTheWorkflow()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var maintenance = fixture.CreateMaintenanceService();
+        using var failures = new FailedWorkflowMetricCollector();
+        var wf = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.steps SET status = {(int)PersistentItemStatus.Completed} WHERE job_id = {wf.DatabaseId}",
+            ct
+        );
+        await context.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE engine.workflows
+            SET heartbeat_at = {DateTimeOffset.UtcNow.AddSeconds(
+                -30
+            )}, reclaim_count = {fixture.Settings.MaxReclaimCount}
+            WHERE id = {wf.DatabaseId}
+            """,
+            ct
+        );
+
+        await maintenance.FailPoisonedWorkflows(DateTimeOffset.UtcNow, fixture.Settings, ct);
+
+        var saved = (await fixture.GetWorkflow(wf.DatabaseId))!;
+        Assert.Equal(PersistentItemStatus.Completed, saved.Status);
+        Assert.Null(saved.HeartbeatAt);
+        Assert.Null(saved.LeaseToken);
+        var step = Assert.Single(saved.Steps);
+        Assert.Equal(PersistentItemStatus.Completed, step.Status);
+        Assert.Empty(step.ErrorHistory);
+        Assert.Empty(failures.Measurements);
+    }
+
+    [Fact]
+    public async Task PoisonedFailure_WaitingOnAWriteBackThatCompletesTheLastStep_CompletesTheWorkflow()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var maintenance = fixture.CreateMaintenanceService();
+        var wf = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
+        await context.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE engine.workflows
+            SET heartbeat_at = {DateTimeOffset.UtcNow.AddSeconds(
+                -30
+            )}, reclaim_count = {fixture.Settings.MaxReclaimCount}
+            WHERE id = {wf.DatabaseId}
+            """,
+            ct
+        );
+
+        // The step's result commits while the sweep waits for the workflow row, so the sweep's first statement, which
+        // started before the commit, cannot see it.
+        await using var dataSource = NpgsqlDataSource.Create(fixture.ConnectionString);
+        await using var writeBack = await dataSource.OpenConnectionAsync(ct);
+        await using var writeBackTx = await writeBack.BeginTransactionAsync(ct);
+        await using (var cmd = new NpgsqlCommand("SELECT pg_backend_pid()", writeBack, writeBackTx))
+        {
+            int writeBackPid = (int)(await cmd.ExecuteScalarAsync(ct))!;
+            cmd.CommandText = """
+                UPDATE engine.workflows SET updated_at = now() WHERE id = @id;
+                UPDATE engine.steps SET status = @completed WHERE job_id = @id;
+                """;
+            cmd.Parameters.AddWithValue("id", wf.DatabaseId);
+            cmd.Parameters.AddWithValue("completed", (int)PersistentItemStatus.Completed);
+            await cmd.ExecuteNonQueryAsync(ct);
+
+            var sweep = maintenance.FailPoisonedWorkflows(DateTimeOffset.UtcNow, fixture.Settings, ct);
+            await WaitUntilBlockedBy(dataSource, writeBackPid, sweep, ct);
+            await writeBackTx.CommitAsync(ct);
+            await sweep;
+        }
+
+        var saved = (await fixture.GetWorkflow(wf.DatabaseId))!;
+        Assert.Equal(PersistentItemStatus.Completed, saved.Status);
+        Assert.Null(saved.LeaseToken);
+        var step = Assert.Single(saved.Steps);
+        Assert.Equal(PersistentItemStatus.Completed, step.Status);
+        Assert.Empty(step.ErrorHistory);
+    }
+
+    [Fact]
+    public async Task PoisonedFailure_StepSavedAsFailed_KeepsTheStepsOwnErrorAndItsFailureGroup()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var maintenance = fixture.CreateMaintenanceService();
+        using var failures = new FailedWorkflowMetricCollector();
+        var now = DateTimeOffset.UtcNow;
+        var (request, metadata, ns, labels) = WorkflowTestHelper.CreateRequest();
+        var wf = await WorkflowTestHelper.EnqueueWorkflow(
+            repo,
+            context,
+            request with
+            {
+                Steps =
+                [
+                    new StepRequest
+                    {
+                        OperationId = "archive",
+                        Command = new CommandDefinition { Type = "app" },
+                    },
+                    new StepRequest
+                    {
+                        OperationId = "not-started",
+                        Command = new CommandDefinition { Type = "app" },
+                    },
+                ],
+            },
+            metadata,
+            ns: ns,
+            labels: labels
+        );
+        var history = System.Text.Json.JsonSerializer.Serialize(
+            new[] { new ErrorEntry(now.AddMinutes(-5), "Archive rejected the request", 422, false, "ArchiveRejected") },
+            WorkflowEngine.Data.Constants.JsonOptions.Default
+        );
+        await context.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE engine.steps
+            SET status = {(int)PersistentItemStatus.Failed}, error_history = {history}::jsonb
+            WHERE job_id = {wf.DatabaseId} AND operation_id = 'archive'
+            """,
+            ct
+        );
+        await context.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE engine.workflows
+            SET status = {(int)PersistentItemStatus.Processing},
+                lease_token = {Guid.NewGuid()},
+                heartbeat_at = {now.AddSeconds(-30)},
+                reclaim_count = {fixture.Settings.MaxReclaimCount}
+            WHERE id = {wf.DatabaseId}
+            """,
+            ct
+        );
+
+        await maintenance.FailPoisonedWorkflows(now, fixture.Settings, ct);
+
+        var saved = (await fixture.GetWorkflow(wf.DatabaseId))!;
+        Assert.Equal(PersistentItemStatus.Failed, saved.Status);
+        var steps = saved.Steps.ToDictionary(step => step.OperationId);
+        Assert.Equal(PersistentItemStatus.Enqueued, steps["not-started"].Status);
+        Assert.Empty(steps["not-started"].ErrorHistory);
+        Assert.Equal("ArchiveRejected", Assert.Single(steps["archive"].ErrorHistory).ErrorType);
+
+        var group = Assert.Single(await repo.GetFailureGroups(ns, null, null, 100, 20, ct));
+        Assert.Equal("archive", group.StepOperationId);
+        Assert.Equal("ArchiveRejected", group.ErrorType);
+        Assert.Equal(422, group.HttpStatusCode);
+
+        var (_, tags) = Assert.Single(failures.Measurements);
+        Assert.Equal("execution", tags["altinn.workflow_engine.reason"]);
+    }
+
+    [Fact]
+    public async Task Migration_CompletesAFailedWorkflowWhoseStepsAllCompleted_AndLeavesTheOthers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var failedAt = new DateTimeOffset(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
+        var completed = (int)PersistentItemStatus.Completed;
+        var finished = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Failed);
+        var stopped = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Failed);
+        var canceled = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Canceled);
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.steps SET status = {completed} WHERE job_id IN ({finished.DatabaseId}, {canceled.DatabaseId})",
+            ct
+        );
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.workflows SET updated_at = {failedAt} WHERE id = {finished.DatabaseId}",
+            ct
+        );
+
+        await context.Database.ExecuteSqlRawAsync(MarkStepOfWorkerLostWorkflows.CompleteWorkflowsSql, ct);
+        await context.Database.ExecuteSqlRawAsync(MarkStepOfWorkerLostWorkflows.MarkStepsSql, ct);
+
+        var saved = (await fixture.GetWorkflow(finished.DatabaseId))!;
+        Assert.Equal(PersistentItemStatus.Completed, saved.Status);
+        Assert.Equal(failedAt, saved.UpdatedAt);
+        Assert.Empty(Assert.Single(saved.Steps).ErrorHistory);
+        Assert.Equal(PersistentItemStatus.Failed, (await fixture.GetWorkflow(stopped.DatabaseId))!.Status);
+        Assert.Equal(PersistentItemStatus.Canceled, (await fixture.GetWorkflow(canceled.DatabaseId))!.Status);
+    }
+
+    [Fact]
+    public async Task Migration_FailsTheStepOfAWorkflowThatFailedWithoutOne_AndLeavesTheOthers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var failedAt = new DateTimeOffset(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
+        var failed = (int)PersistentItemStatus.Failed;
+        var withoutFailedStep = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Failed);
+        var withFailedStep = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Failed);
+        var running = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.workflows SET updated_at = {failedAt} WHERE id = {withoutFailedStep.DatabaseId}",
+            ct
+        );
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.steps SET status = {failed} WHERE job_id = {withFailedStep.DatabaseId}",
+            ct
+        );
+
+        await context.Database.ExecuteSqlRawAsync(MarkStepOfWorkerLostWorkflows.MarkStepsSql, ct);
+
+        var marked = Assert.Single((await fixture.GetWorkflow(withoutFailedStep.DatabaseId))!.Steps);
+        Assert.Equal(PersistentItemStatus.Failed, marked.Status);
+        var entry = Assert.Single(marked.ErrorHistory);
+        Assert.Equal(ErrorEntry.WorkerLostErrorType, entry.ErrorType);
+        Assert.Equal(DbMaintenanceService.WorkerLostMessage, entry.Message);
+        Assert.Equal(failedAt, entry.Timestamp);
+        Assert.Null(entry.HttpStatusCode);
+        Assert.False(entry.WasRetryable);
+        Assert.Empty(Assert.Single((await fixture.GetWorkflow(withFailedStep.DatabaseId))!.Steps).ErrorHistory);
+        var untouched = Assert.Single((await fixture.GetWorkflow(running.DatabaseId))!.Steps);
+        Assert.Equal(PersistentItemStatus.Enqueued, untouched.Status);
+        Assert.Empty(untouched.ErrorHistory);
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using NpgsqlTypes;
@@ -108,6 +109,13 @@ internal sealed partial class EngineRepository
                 cancellationToken
             );
 
+            var latestFailures = await GetCollectionLatestFailures(
+                context,
+                normalizedNs,
+                entities.Select(e => e.Key).ToArray(),
+                cancellationToken
+            );
+
             var collections = entities
                 .Select(e => new WorkflowCollectionResponse
                 {
@@ -121,6 +129,7 @@ internal sealed partial class EngineRepository
                     // rollup is indistinguishable from "everything settled cleanly" to a caller.
                     // The field is optional precisely so absence can mean "no data".
                     WorkflowCounts = counts.GetValueOrDefault(e.Key),
+                    LatestFailure = latestFailures.GetValueOrDefault(e.Key),
                 })
                 .ToList();
 
@@ -219,6 +228,70 @@ internal sealed partial class EngineRepository
                     Waiting = c.AuxiliaryWaiting,
                     Held = c.AuxiliaryHeld,
                 },
+            };
+        }
+
+        return result;
+    }
+
+    // The failed step and its last error are read as GroupFailuresSql reads them, so a collection's latest failure
+    // falls in the failure group that counts it. The partial index on failed workflows carries the namespace and
+    // the collection key, so only the page's failed rows are visited.
+    private const string CollectionLatestFailuresSql = $"""
+        SELECT DISTINCT ON (w.collection_key)
+               w.collection_key,
+               w.id,
+               w.updated_at,
+               s.operation_id,
+               {StepLabelsSql}::text,
+               (s.error_history -> -1 ->> 'httpStatusCode')::int,
+               s.error_history -> -1 ->> 'errorType',
+               left(s.error_history -> -1 ->> 'message', @sample_length)
+        FROM engine.workflows w
+        JOIN engine.steps s
+          ON s.job_id = w.id AND s.status = {PersistentItemStatusMap.FailedSqlLiteral}
+        WHERE w.namespace = @ns
+          AND w.collection_key = ANY(@keys)
+          AND w.status = {PersistentItemStatusMap.FailedSqlLiteral}
+        ORDER BY w.collection_key, w.updated_at DESC, w.id
+        """;
+
+    /// <summary>
+    /// Reads the newest failed workflow of each collection in a page, with the step it stopped on and that
+    /// step's last error. Runs on the context's connection, inside the caller's transaction, so it describes the
+    /// same moment as the page and its counts.
+    /// </summary>
+    private static async Task<Dictionary<string, CollectionLatestFailure>> GetCollectionLatestFailures(
+        Context.EngineDbContext context,
+        string normalizedNs,
+        string[] collectionKeys,
+        CancellationToken cancellationToken
+    )
+    {
+        if (collectionKeys.Length == 0)
+            return [];
+
+        var conn = (NpgsqlConnection)context.Database.GetDbConnection();
+        await using var cmd = new NpgsqlCommand(CollectionLatestFailuresSql, conn);
+        cmd.Parameters.Add(new NpgsqlParameter<string>("ns", normalizedNs));
+        cmd.Parameters.Add(new NpgsqlParameter<string[]>("keys", collectionKeys));
+        cmd.Parameters.Add(new NpgsqlParameter<int>("sample_length", SampleMessageLength));
+
+        var result = new Dictionary<string, CollectionLatestFailure>(StringComparer.Ordinal);
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            result[reader.GetString(0)] = new CollectionLatestFailure
+            {
+                WorkflowId = reader.GetGuid(1),
+                FailedAt = await reader.GetFieldValueAsync<DateTimeOffset>(2, cancellationToken),
+                StepOperationId = reader.GetString(3),
+                StepLabels =
+                    JsonSerializer.Deserialize<Dictionary<string, string>>(reader.GetString(4), JsonOptions.Default)
+                    ?? [],
+                HttpStatusCode = await reader.IsDBNullAsync(5, cancellationToken) ? null : reader.GetInt32(5),
+                ErrorType = await reader.IsDBNullAsync(6, cancellationToken) ? null : reader.GetString(6),
+                Message = await reader.IsDBNullAsync(7, cancellationToken) ? null : reader.GetString(7),
             };
         }
 

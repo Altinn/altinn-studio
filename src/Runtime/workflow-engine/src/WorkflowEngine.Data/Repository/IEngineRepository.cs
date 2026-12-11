@@ -263,6 +263,40 @@ internal interface IEngineRepository
     );
 
     /// <summary>
+    /// Groups the namespace's Failed workflows by how they failed: the failed step, and the HTTP status and error
+    /// type of its last error. Largest group first, at most <paramref name="maxGroups"/> of them. Each group
+    /// carries the newest failure's message and workflow as a sample, and its largest message variants, at most
+    /// <paramref name="maxVariants"/> of them.
+    /// </summary>
+    Task<IReadOnlyList<WorkflowFailureGroup>> GetFailureGroups(
+        string ns,
+        DateTimeOffset? failedFrom,
+        DateTimeOffset? failedBefore,
+        int maxGroups,
+        int maxVariants,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Resumes up to <paramref name="limit"/> of the Failed workflows <paramref name="selection"/> picks, oldest
+    /// failure first, and the dependents they left in DependencyFailed. Resets them as
+    /// <see cref="ResumeWorkflow"/> does, except that each selected workflow becomes runnable at its own instant:
+    /// the first at <paramref name="releaseFrom"/>, and each next one <paramref name="releaseInterval"/> later.
+    /// Their dependents become runnable at <paramref name="resumedAt"/>, which puts them behind new work when what
+    /// they depend on has finished. A workflow another transaction holds is skipped and stays in the remaining
+    /// count. With a <paramref name="limit"/> of zero nothing is resumed and the matching workflows are counted.
+    /// </summary>
+    Task<BulkResumeResult> ResumeFailedWorkflows(
+        string ns,
+        WorkflowFailureSelection selection,
+        int limit,
+        DateTimeOffset resumedAt,
+        DateTimeOffset releaseFrom,
+        TimeSpan releaseInterval,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Marks an unsuccessful terminal workflow (Failed, Canceled, DependencyFailed) as Abandoned —
     /// its failure is written off and it no longer condemns dependents evaluated after the marking.
     /// Compare-and-set: returns <c>true</c> only when the workflow was in one of the three source

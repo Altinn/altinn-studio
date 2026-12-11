@@ -1,10 +1,13 @@
 using System.Data;
+using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using NpgsqlTypes;
 using WorkflowEngine.Data.Constants;
 using WorkflowEngine.Models;
+using WorkflowEngine.Models.Extensions;
 using WorkflowEngine.Resilience;
 using WorkflowEngine.Resilience.Extensions;
 using WorkflowEngine.Telemetry;
@@ -412,11 +415,44 @@ internal sealed class DbMaintenanceService(
     }
 
     /// <summary>
+    /// What the step of a poisoned workflow is told when the engine fails it.
+    /// </summary>
+    internal const string WorkerLostMessage =
+        "The engine failed the workflow: the worker that ran this step stopped responding on every attempt the "
+        + "engine allows. The step may have run in part.";
+
+    /// <summary>
+    /// The error the step a poisoned workflow was on gets, as the one-entry array the sweep appends to the step's
+    /// error history.
+    /// </summary>
+    internal static NpgsqlParameter WorkerLostErrorEntry(DateTimeOffset failedAt) =>
+        new("errorEntry", NpgsqlDbType.Jsonb)
+        {
+            Value = JsonSerializer.Serialize(
+                new[]
+                {
+                    new ErrorEntry(
+                        failedAt,
+                        WorkerLostMessage,
+                        HttpStatusCode: null,
+                        WasRetryable: false,
+                        ErrorEntry.WorkerLostErrorType
+                    ),
+                },
+                JsonOptions.Default
+            ),
+        };
+
+    /// <summary>
     /// Finalizes poisoned workflows — rows that have exceeded <see cref="EngineSettings.MaxReclaimCount"/>
-    /// and whose heartbeat is stale — by marking them as <see cref="PersistentItemStatus.Failed"/>
-    /// and clearing LeaseToken. Idempotent across concurrent sweeps from multiple pods:
-    /// a zombie worker that completes the row before this sweep lands will transition it out
-    /// of Processing, causing the WHERE clause to skip it.
+    /// and whose heartbeat is stale — and clears LeaseToken. A worker saves a step's result before the
+    /// workflow's, so a workflow whose worker stopped between the two is settled on what its steps say:
+    /// <see cref="PersistentItemStatus.Completed"/> when every step completed, and
+    /// <see cref="PersistentItemStatus.Failed"/> with the step's own error when a step had failed. Any other
+    /// workflow is marked <see cref="PersistentItemStatus.Failed"/>, and the step it was on is marked Failed
+    /// with it, with an error that says the engine gave the workflow up. Idempotent across concurrent sweeps
+    /// from multiple pods: a zombie worker that completes the row before this sweep lands will transition it
+    /// out of Processing, causing the WHERE clause to skip it.
     /// </summary>
     internal async Task FailPoisonedWorkflows(DateTimeOffset now, EngineSettings settings, CancellationToken ct)
     {
@@ -427,13 +463,15 @@ internal sealed class DbMaintenanceService(
         // Bucketed by namespace and head directive so poisoned finalization feeds the same
         // dimensions as the execution failure paths: an auxiliary (is_head = false) workflow that dies
         // poisoned gates nothing and is otherwise silent, so it must reach the "false" failure alert.
-        var failedByTags = new Dictionary<(string Namespace, string IsHead), int>();
+        var failedByTags = new Dictionary<(string Namespace, string IsHead, string Reason), int>();
         int failed = 0;
+        int completed = 0;
+        int failedOnSavedStep = 0;
         using (await concurrencyLimiter.AcquireDbSlot(cancellationToken: ct))
         {
             await using var conn = await dataSource.OpenConnectionAsync(ct);
             await using var tx = await conn.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-            List<Guid> failedIds = [];
+            Dictionary<Guid, (string Namespace, string IsHead)> poisoned = [];
             await using (var cmd = new NpgsqlCommand(Sql.FailPoisonedWorkflows, conn, tx))
             {
                 cmd.Parameters.AddWithValue("now", now);
@@ -443,38 +481,63 @@ internal sealed class DbMaintenanceService(
                 await using var reader = await cmd.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct))
                 {
-                    failedIds.Add(reader.GetGuid(0));
                     string ns = reader.GetString(1);
                     bool? isHead = await reader.IsDBNullAsync(2, ct) ? null : reader.GetBoolean(2);
-                    string isHeadTag = isHead switch
-                    {
-                        true => "true",
-                        false => "false",
-                        null => "unset",
-                    };
-                    failedByTags[(ns, isHeadTag)] = failedByTags.GetValueOrDefault((ns, isHeadTag)) + 1;
-                    failed++;
+                    poisoned[reader.GetGuid(0)] = (ns, WorkflowExtensions.IsHeadTagValue(isHead));
                 }
             }
 
-            await MarkFirstUnfinishedStepsInterrupted(conn, tx, failedIds, now, ct);
+            // Before the settling below, which fails the step this marks: a failed step no longer counts as unfinished.
+            await MarkFirstUnfinishedStepsInterrupted(conn, tx, [.. poisoned.Keys], now, ct);
+
+            if (poisoned.Count > 0)
+            {
+                await using var cmd = new NpgsqlCommand(Sql.SettlePoisonedWorkflowsCommand, conn, tx);
+                cmd.Parameters.AddWithValue("workflowIds", poisoned.Keys.ToArray());
+                cmd.Parameters.AddWithValue("now", now);
+                cmd.Parameters.Add(WorkerLostErrorEntry(now));
+
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    if (reader.GetBoolean(1))
+                    {
+                        completed++;
+                        continue;
+                    }
+
+                    (string ns, string isHeadTag) = poisoned[reader.GetGuid(0)];
+                    bool stepHadFailed = reader.GetBoolean(2);
+                    var tags = (ns, isHeadTag, stepHadFailed ? "execution" : "poisoned");
+                    failedByTags[tags] = failedByTags.GetValueOrDefault(tags) + 1;
+                    if (stepHadFailed)
+                        failedOnSavedStep++;
+                    else
+                        failed++;
+                }
+            }
+
             await tx.CommitAsync(ct);
         }
 
-        if (failed > 0)
+        foreach (((string ns, string isHeadTag, string reason), int count) in failedByTags)
         {
-            foreach (((string ns, string isHeadTag), int count) in failedByTags)
-            {
-                Metrics.WorkflowsFailed.Add(
-                    count,
-                    (TelemetryAttributes.Reason, "poisoned"),
-                    (TelemetryAttributes.WorkflowIsHead, isHeadTag),
-                    (TelemetryAttributes.Namespace, ns)
-                );
-            }
-
-            logger.FailedPoisonedWorkflows(failed);
+            Metrics.WorkflowsFailed.Add(
+                count,
+                (TelemetryAttributes.Reason, reason),
+                (TelemetryAttributes.WorkflowIsHead, isHeadTag),
+                (TelemetryAttributes.Namespace, ns)
+            );
         }
+
+        if (completed > 0)
+            Metrics.WorkflowsSucceeded.Add(completed);
+
+        if (failed > 0)
+            logger.FailedPoisonedWorkflows(failed);
+
+        if (completed > 0 || failedOnSavedStep > 0)
+            logger.SettledPoisonedWorkflowsOnSavedSteps(completed, failedOnSavedStep);
     }
 
     /// <summary>
@@ -721,6 +784,56 @@ internal sealed class DbMaintenanceService(
             RETURNING id, namespace, is_head
             """;
 
+        // A worker saves a step's result in one write and the workflow's status in the next. A workflow whose worker
+        // stopped between the two holds its outcome in its steps, and gets the status its worker would have given it:
+        // Completed when every step completed, Failed when a step failed, with that step and its error left as they
+        // are. This runs as its own statement after FailPoisonedWorkflows locked the rows, in the same transaction, so
+        // under read committed it sees every step result that committed before them; a later one fails its lease check.
+        //
+        // In any other workflow the step it was on fails with it, with an error that says why, as when a parked
+        // workflow is failed by hand. A Failed workflow is then always one with a failed step, which is what the
+        // failure groups, the bulk resume and a collection's latest failure read. Steps run in order, so the step it
+        // was on is the first that has not completed. A step that never wrote back holds JSON null in error_history.
+        internal const string SettlePoisonedWorkflowsCommand = $"""
+            WITH poisoned AS MATERIALIZED (
+                SELECT w.id,
+                       NOT EXISTS (
+                           SELECT 1 FROM engine.steps c
+                           WHERE c.job_id = w.id AND c.status <> {PersistentItemStatusMap.CompletedSqlLiteral}
+                       ) AS all_completed,
+                       EXISTS (
+                           SELECT 1 FROM engine.steps f
+                           WHERE f.job_id = w.id AND f.status = {PersistentItemStatusMap.FailedSqlLiteral}
+                       ) AS step_had_failed
+                FROM engine.workflows w
+                WHERE w.id = ANY(@workflowIds)
+            ),
+            completed_workflows AS (
+                UPDATE engine.workflows w
+                SET status = {PersistentItemStatusMap.CompletedSqlLiteral}
+                FROM poisoned p
+                WHERE w.id = p.id AND p.all_completed
+            ),
+            failed_steps AS (
+                UPDATE engine.steps s
+                SET status = {PersistentItemStatusMap.FailedSqlLiteral},
+                    error_history = CASE
+                                        WHEN jsonb_typeof(s.error_history) = 'array' THEN s.error_history
+                                        ELSE '[]'::jsonb
+                                    END || @errorEntry,
+                    updated_at = @now
+                WHERE s.id IN (
+                    SELECT DISTINCT ON (c.job_id) c.id
+                    FROM engine.steps c
+                    JOIN poisoned p ON p.id = c.job_id
+                    WHERE c.status <> {PersistentItemStatusMap.CompletedSqlLiteral}
+                      AND NOT p.step_had_failed
+                    ORDER BY c.job_id, c.processing_order
+                )
+            )
+            SELECT id, all_completed, step_had_failed FROM poisoned
+            """;
+
         // execution_started_at is cleared with the lease: the dead attempt is over, and a workflow
         // back in Enqueued never carries a stamp (same rule as resume and dependency recovery).
         internal const string ReclaimStaleWorkflows = $"""
@@ -833,4 +946,14 @@ internal static partial class DbMaintenanceServiceLogs
         "Failed {Count} poisoned workflow(s) that exceeded the reclaim limit with a stale heartbeat"
     )]
     internal static partial void FailedPoisonedWorkflows(this ILogger<DbMaintenanceService> logger, int count);
+
+    [LoggerMessage(
+        LogLevel.Warning,
+        "Settled poisoned workflow(s) on the step results their workers had saved: {Completed} completed, {Failed} failed on their step's own error"
+    )]
+    internal static partial void SettledPoisonedWorkflowsOnSavedSteps(
+        this ILogger<DbMaintenanceService> logger,
+        int completed,
+        int failed
+    );
 }

@@ -186,6 +186,65 @@ public sealed class CollectionNotificationTests(PostgresFixture fixture) : IAsyn
     }
 
     [Fact]
+    public async Task BulkResume_NotifiesTheCollectionOfEveryResumedWorkflow_CascadedOnesIncluded()
+    {
+        // Arrange
+        var repo = fixture.CreateRepository();
+        var failed = await EnqueueWithStatus(repo, "k-failed", PersistentItemStatus.Failed);
+        await EnqueueWithStatus(repo, "k-also-failed", PersistentItemStatus.Failed);
+        await EnqueueWithStatus(repo, "k-left-failed", PersistentItemStatus.Failed);
+        await EnqueueWithStatus(
+            repo,
+            "k-dependent",
+            PersistentItemStatus.DependencyFailed,
+            dependsOn: failed.DatabaseId
+        );
+        var resumedAt = DateTimeOffset.UtcNow.AddMinutes(1);
+        await using (var context = fixture.CreateDbContext())
+        {
+            var failedLast = resumedAt.AddSeconds(-1);
+            var failedFirst = resumedAt.AddSeconds(-2);
+            await context.Database.ExecuteSqlAsync(
+                $"UPDATE engine.workflows SET updated_at = CASE WHEN collection_key = 'k-left-failed' THEN {failedLast} ELSE {failedFirst} END WHERE namespace = {Ns}",
+                TestContext.Current.CancellationToken
+            );
+        }
+        await using var listener = await Listener.Start(fixture.ConnectionString);
+
+        // Act
+        var result = await repo.ResumeFailedWorkflows(
+            Ns,
+            new WorkflowFailureSelection(
+                StepOperationId: "step",
+                StepLabels: new Dictionary<string, string>(),
+                HttpStatusCode: null,
+                ErrorType: null,
+                MessageContains: null,
+                NormalizedMessage: null,
+                FailedFrom: null,
+                FailedBefore: resumedAt
+            ),
+            limit: 2,
+            resumedAt,
+            releaseFrom: resumedAt,
+            releaseInterval: TimeSpan.Zero,
+            TestContext.Current.CancellationToken
+        );
+
+        // Assert
+        Assert.Equal(2, result.Resumed.Count);
+        Assert.Single(result.CascadeResumed);
+        Assert.Equal(
+            [
+                new CollectionId(Ns, "k-also-failed"),
+                new CollectionId(Ns, "k-dependent"),
+                new CollectionId(Ns, "k-failed"),
+            ],
+            (await listener.Drain()).OrderBy(c => c.Key, StringComparer.Ordinal)
+        );
+    }
+
+    [Fact]
     public async Task Fail_NotifiesTheFailedWorkflowsCollection()
     {
         // Arrange

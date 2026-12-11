@@ -15,7 +15,10 @@ namespace WorkflowEngine.Repository.Tests.Fixtures;
 
 public sealed class PostgresFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:18").Build();
+    // The notification queue is the smallest PostgreSQL allows, so that a test can fill it.
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:18")
+        .WithCommand("-c", "max_notify_queue_pages=64")
+        .Build();
     private readonly ConcurrencyLimiter _limiter = new(50, 50, 5);
     private readonly List<IDisposable> _disposables = [];
     private NpgsqlDataSource? _dataSource;

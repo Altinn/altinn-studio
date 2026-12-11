@@ -1,6 +1,9 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using WorkflowEngine.Data;
+using WorkflowEngine.Data.Constants;
+using WorkflowEngine.Data.Context;
 using WorkflowEngine.Data.Repository;
 using WorkflowEngine.Models;
 using WorkflowEngine.Repository.Tests.Fixtures;
@@ -66,6 +69,37 @@ public sealed class WorkflowCollectionTests(PostgresFixture fixture) : IAsyncLif
         );
 
         return await repository.BatchEnqueueWorkflows([buffered], TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Fails the workflow with the given operation id on its step, as a worker that got a last error would.
+    /// </summary>
+    private static async Task FailWorkflow(
+        EngineDbContext context,
+        string workflowOperationId,
+        DateTimeOffset failedAt,
+        string message,
+        string? stepLabels = null
+    )
+    {
+        var failed = (int)PersistentItemStatus.Failed;
+        var history = JsonSerializer.Serialize(
+            new[] { new ErrorEntry(failedAt, message, 503, WasRetryable: false, "System.TimeoutException") },
+            JsonOptions.Default
+        );
+        await context.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE engine.steps s
+            SET status = {failed}, error_history = {history}::jsonb, labels = {stepLabels}::jsonb
+            FROM engine.workflows w
+            WHERE s.job_id = w.id AND w.operation_id = {workflowOperationId}
+            """,
+            TestContext.Current.CancellationToken
+        );
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.workflows SET status = {failed}, updated_at = {failedAt} WHERE operation_id = {workflowOperationId}",
+            TestContext.Current.CancellationToken
+        );
     }
 
     #endregion
@@ -654,6 +688,74 @@ public sealed class WorkflowCollectionTests(PostgresFixture fixture) : IAsyncLif
         var collection = Assert.Single(collections);
         Assert.Equal("pruned", collection.Key);
         Assert.Null(collection.WorkflowCounts);
+    }
+
+    [Fact]
+    public async Task GetCollections_ReportsTheNewestFailureOfEachCollection()
+    {
+        var failedAt = new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+        var repo = fixture.CreateRepository();
+        await EnqueueWithCollection(repo, "failing", [CreateWorkflowRequest("older")]);
+        await EnqueueWithCollection(repo, "failing", [CreateWorkflowRequest("newer")]);
+        await EnqueueWithCollection(repo, "healthy", [CreateWorkflowRequest("fine")]);
+        await using (var context = fixture.CreateDbContext())
+        {
+            await FailWorkflow(context, "op-older", failedAt, "Archive answered 503");
+            await FailWorkflow(
+                context,
+                "op-newer",
+                failedAt.AddMinutes(5),
+                "Registry timed out",
+                stepLabels: """{"task":"Form"}"""
+            );
+        }
+
+        var collections = (
+            await repo.GetCollections(
+                "test-ns",
+                pageSize: 100,
+                cancellationToken: TestContext.Current.CancellationToken
+            )
+        ).Collections;
+
+        var failure = collections.Single(c => c.Key == "failing").LatestFailure;
+        Assert.NotNull(failure);
+        Assert.Equal(failedAt.AddMinutes(5), failure.FailedAt);
+        Assert.Equal("step", failure.StepOperationId);
+        Assert.Equal("Form", Assert.Single(failure.StepLabels).Value);
+        Assert.Equal(503, failure.HttpStatusCode);
+        Assert.Equal("System.TimeoutException", failure.ErrorType);
+        Assert.Equal("Registry timed out", failure.Message);
+        Assert.Null(collections.Single(c => c.Key == "healthy").LatestFailure);
+    }
+
+    [Fact]
+    public async Task GetCollections_WorkflowThatLeftFailed_IsNoLongerTheLatestFailure()
+    {
+        // A resumed workflow keeps its failed step's error history until the step runs again. The collection
+        // must not go on reporting it as failing.
+        var repo = fixture.CreateRepository();
+        await EnqueueWithCollection(repo, "resumed", [CreateWorkflowRequest("a")]);
+        await using (var context = fixture.CreateDbContext())
+        {
+            await FailWorkflow(context, "op-a", DateTimeOffset.UtcNow, "Archive answered 503");
+            await context
+                .Workflows.Where(w => w.CollectionKey == "resumed")
+                .ExecuteUpdateAsync(
+                    s => s.SetProperty(w => w.Status, PersistentItemStatus.Enqueued),
+                    TestContext.Current.CancellationToken
+                );
+        }
+
+        var collections = (
+            await repo.GetCollections(
+                "test-ns",
+                pageSize: 100,
+                cancellationToken: TestContext.Current.CancellationToken
+            )
+        ).Collections;
+
+        Assert.Null(Assert.Single(collections).LatestFailure);
     }
 
     [Fact]

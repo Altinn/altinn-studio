@@ -352,6 +352,28 @@ every entry carries a `workflowCounts` rollup across
 successful, abandoned, and any future status appear as the remainder of `total` after both roles'
 `active` and `failed`, so a new status can never be silently misfiled.
 
+An entry with a workflow in `Failed` also carries `latestFailure`: the newest such workflow, and the
+last error of the step it failed on.
+
+```json
+"latestFailure": {
+    "workflowId": "0f2f7f0b-5b0c-4c58-8a52-2f0c7f6f1a10",
+    "failedAt": "2026-12-01T09:05:00Z",
+    "stepOperationId": "SavePdf",
+    "stepLabels": { "task": "Form" },
+    "httpStatusCode": 503,
+    "errorType": "System.TimeoutException",
+    "message": "Registry timed out"
+}
+```
+
+The step is identified as in a [failure group](technical-guide.md#list-failure-groups), so a reader can
+tell which group a collection belongs to. `httpStatusCode`, `errorType` and `message` are left out when
+the error recorded none, and a long message is cut off. A `Canceled` or `DependencyFailed` workflow
+counts in `failed` but has no failed step of its own, so it gives no `latestFailure`. A workflow the
+engine failed because its worker stopped responding has one: the step it was on, with the error type
+`WorkflowEngine.WorkerLost`.
+
 Three mutually exclusive modes:
 
 | Mode     | Parameters                                   | Use                                               |

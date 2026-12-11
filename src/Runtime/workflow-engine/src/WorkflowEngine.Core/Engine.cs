@@ -47,6 +47,16 @@ internal interface IEngine
     );
 
     /// <summary>
+    /// Resumes the failed workflows the request selects, up to its limit, with the dependents they left in
+    /// DependencyFailed. Each selected workflow becomes runnable at its own instant when the request sets a pace.
+    /// </summary>
+    Task<ResumeFailedWorkflowsResult> ResumeFailedWorkflows(
+        string ns,
+        ResumeFailedWorkflowsRequest request,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Marks an unsuccessful terminal workflow as Abandoned, writing off its failure so it
     /// no longer condemns dependents evaluated after the marking.
     /// </summary>
@@ -385,6 +395,168 @@ internal sealed class Engine(
             return new ResumeWorkflowResult.NotFound();
 
         return new ResumeWorkflowResult.NotResumable(status.Value);
+    }
+
+    /// <inheritdoc/>
+    public async Task<ResumeFailedWorkflowsResult> ResumeFailedWorkflows(
+        string ns,
+        ResumeFailedWorkflowsRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var now = timeProvider.GetUtcNow();
+
+        var (selection, limit, problem) = ReadResumeFailedWorkflows(request, now);
+        if (selection is null)
+            return new ResumeFailedWorkflowsResult.Invalid(problem ?? "The request is invalid.");
+
+        var interval = request.PerMinute is { } perMinute ? TimeSpan.FromMinutes(1) / perMinute : TimeSpan.Zero;
+        var releaseFrom =
+            request.ReleaseAfter is { } releaseAfter && releaseAfter + interval > now ? releaseAfter + interval : now;
+
+        // No release is set further ahead than a releaseAfter may be, so the lastReleaseAt of one request is always
+        // a releaseAfter the next one accepts.
+        var withinHorizon = ReleasesWithinHorizon(limit, releaseFrom, interval, now);
+
+        var result = await repository.ResumeFailedWorkflows(
+            ns,
+            selection,
+            withinHorizon,
+            resumedAt: now,
+            releaseFrom,
+            interval,
+            cancellationToken
+        );
+
+        var resumedCount = result.Resumed.Count + result.CascadeResumed.Count;
+        if (resumedCount > 0)
+        {
+            Metrics.WorkflowsResumed.Add(resumedCount);
+            workflowSignal.Signal();
+        }
+
+        var stoppedAtHorizon = withinHorizon < limit && result.Resumed.Count == withinHorizon && result.Remaining > 0;
+
+        return new ResumeFailedWorkflowsResult.Resumed(
+            now,
+            result.Resumed,
+            result.CascadeResumed,
+            result.LastReleaseAt,
+            result.Remaining,
+            ContinueAt: stoppedAtHorizon
+                ? releaseFrom + withinHorizon * interval - ResumeFailedWorkflowsRequest.MaxReleaseDelay
+                : null
+        );
+    }
+
+    /// <summary>
+    /// How many of <paramref name="limit"/> workflows a paced request can release without setting a release more
+    /// than <see cref="ResumeFailedWorkflowsRequest.MaxReleaseDelay"/> ahead. All of them when no pace is set.
+    /// </summary>
+    private static int ReleasesWithinHorizon(
+        int limit,
+        DateTimeOffset releaseFrom,
+        TimeSpan interval,
+        DateTimeOffset now
+    )
+    {
+        if (interval <= TimeSpan.Zero)
+            return limit;
+
+        var horizon = now + ResumeFailedWorkflowsRequest.MaxReleaseDelay;
+        if (releaseFrom > horizon)
+            return 0;
+
+        var releases = (horizon - releaseFrom).Ticks / interval.Ticks + 1;
+        return (int)Math.Min(limit, releases);
+    }
+
+    // PostgreSQL counts a text's length in characters and .NET in UTF-16 code units, where a character outside the
+    // basic plane is two. A length the database cut a text to is therefore measured in characters here too.
+    private static bool IsLongerThan(string text, int characters)
+    {
+        if (text.Length <= characters)
+            return false;
+
+        var count = 0;
+        foreach (var _ in text.EnumerateRunes())
+            count++;
+
+        return count > characters;
+    }
+
+    /// <summary>
+    /// Reads the selection and limit out of a bulk resume request. Without a selection, the problem says what is
+    /// wrong with the request.
+    /// </summary>
+    private static (WorkflowFailureSelection? Selection, int Limit, string? Problem) ReadResumeFailedWorkflows(
+        ResumeFailedWorkflowsRequest request,
+        DateTimeOffset now
+    )
+    {
+        static (WorkflowFailureSelection?, int, string?) Refuse(string problem) => (null, 0, problem);
+
+        if (string.IsNullOrWhiteSpace(request.StepOperationId))
+            return Refuse("stepOperationId is required.");
+
+        if (request.ErrorType is { Length: > ErrorEntry.MaxErrorTypeLength })
+            return Refuse($"errorType is longer than {ErrorEntry.MaxErrorTypeLength} characters.");
+
+        if (request.MessageContains is { Length: 0 or > ResumeFailedWorkflowsRequest.MaxMessageContainsLength })
+            return Refuse(
+                $"messageContains must be 1 to {ResumeFailedWorkflowsRequest.MaxMessageContainsLength} characters."
+            );
+
+        if (
+            request.NormalizedMessage is { } normalizedMessage
+            && IsLongerThan(normalizedMessage, ResumeFailedWorkflowsRequest.MaxNormalizedMessageLength)
+        )
+            return Refuse(
+                $"normalizedMessage is longer than {ResumeFailedWorkflowsRequest.MaxNormalizedMessageLength} characters."
+            );
+
+        if (request.FailedBefore is not { } failedBefore)
+            return Refuse("failedBefore is required.");
+
+        if (failedBefore > now)
+            return Refuse(
+                $"failedBefore ({failedBefore:O}) is after the engine's clock ({now:O}). It must not be in the future."
+            );
+
+        if (request.FailedFrom >= failedBefore)
+            return Refuse("failedFrom must be before failedBefore.");
+
+        if (request.Limit is not { } limit || limit < 1 || limit > ResumeFailedWorkflowsRequest.MaxLimit)
+            return Refuse($"limit is required and must be from 1 to {ResumeFailedWorkflowsRequest.MaxLimit}.");
+
+        if (request.PerMinute is < 1)
+            return Refuse("perMinute must be at least 1.");
+
+        if (request.ReleaseAfter is { } releaseAfter)
+        {
+            if (request.PerMinute is null)
+                return Refuse("releaseAfter needs perMinute.");
+
+            if (releaseAfter > now + ResumeFailedWorkflowsRequest.MaxReleaseDelay)
+                return Refuse(
+                    $"releaseAfter is more than {ResumeFailedWorkflowsRequest.MaxReleaseDelay.TotalHours:0} hours ahead."
+                );
+        }
+
+        return (
+            new WorkflowFailureSelection(
+                request.StepOperationId,
+                request.StepLabels ?? [],
+                request.HttpStatusCode,
+                request.ErrorType,
+                request.MessageContains,
+                request.NormalizedMessage,
+                request.FailedFrom,
+                failedBefore
+            ),
+            limit,
+            null
+        );
     }
 
     /// <inheritdoc/>

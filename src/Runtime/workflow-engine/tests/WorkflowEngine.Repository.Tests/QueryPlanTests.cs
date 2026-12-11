@@ -208,6 +208,29 @@ public sealed class QueryPlanTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SettlePoisonedWorkflows_ReadsEachWorkflowsStepsByIndex()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var dataSource = NpgsqlDataSource.Create(fixture.ConnectionString);
+        var workflowIds = Enumerable.Range(1, 20).Select(i => new Guid($"0197a4f0-0000-7000-8000-{i:D12}")).ToArray();
+
+        var plan = await QueryPlanHelper.ExplainAsync(
+            dataSource,
+            DbMaintenanceService.Sql.SettlePoisonedWorkflowsCommand,
+            [
+                new NpgsqlParameter<Guid[]>("workflowIds", workflowIds),
+                new NpgsqlParameter<DateTimeOffset>("now", _now),
+                DbMaintenanceService.WorkerLostErrorEntry(_now),
+            ],
+            ct
+        );
+
+        QueryPlanHelper.AssertNoSeqScan(plan, "workflows");
+        QueryPlanHelper.AssertNoSeqScan(plan, "steps");
+        await VerifyJson(plan.GetRawText());
+    }
+
+    [Fact]
     public async Task ReclaimStaleWorkflows_UsesIndexScans()
     {
         var ct = TestContext.Current.CancellationToken;
