@@ -104,8 +104,8 @@ internal static class MetadataFile
         value.TryGetString(out var action) && !string.IsNullOrWhiteSpace(action) ? action : null;
 
     /// <summary>
-    /// <c>minCount</c> as the runtime's <c>int</c> holds it: 0 when it is absent, and null for a value the analyzers
-    /// cannot tell the count from.
+    /// <c>minCount</c> as the runtime's <c>int</c> holds it: 0 when it is absent, and null for a value the app cannot
+    /// read as one, such as <c>1.0</c>, <c>1e0</c> or a string.
     /// </summary>
     private static int? ReadMinCount(NanoJsonValue value)
     {
@@ -114,13 +114,7 @@ internal static class MetadataFile
             return 0;
         }
 
-        if (!value.TryGetDouble(out var number))
-        {
-            return null;
-        }
-
-        var isWhole = number >= int.MinValue && number <= int.MaxValue && Math.Floor(number) >= number;
-        return isWhole ? (int)number : null;
+        return value.TryGetInt32(out var count) ? count : null;
     }
 
     /// <summary>
@@ -209,7 +203,7 @@ internal sealed record MetadataDataTypes(List<MetadataDataType> All)
 /// data type to no task.
 /// </param>
 /// <param name="MinCount">
-/// <c>minCount</c>: 0 when it is absent, and null when it is not a whole number.
+/// <c>minCount</c>: 0 when it is absent, and null when it is not written as a whole number.
 /// </param>
 /// <param name="ActionRequiredToRead">
 /// <c>actionRequiredToRead</c>, or null when it is absent, blank or not a string.

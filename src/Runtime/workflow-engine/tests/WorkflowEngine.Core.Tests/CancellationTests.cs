@@ -208,6 +208,29 @@ public class CancellationTests
         Assert.Equal(PersistentItemStatus.Requeued, step.Status);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Handle_ShutdownOrCancellationDuringStep_MarksOnlyThatStepInterruptedWithoutRecordingAFailure(
+        bool cancellationRequested
+    )
+    {
+        using var cts = new CancellationTokenSource();
+        var step = CreateStep("step-0", processingOrder: 0);
+        var later = CreateStep("step-1", processingOrder: 1);
+        var workflow = CreateWorkflow(step, later);
+        var executor = MockExecutorWithCancellation(cts, cancellationRequested ? workflow : null, cancelAtStepIndex: 0);
+        var handler = CreateHandler(executor.Object);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => handler.Handle(workflow, cts.Token));
+
+        Assert.NotNull(step.InterruptedAt);
+        Assert.Empty(step.ErrorHistory);
+        Assert.Equal(0, step.RequeueCount);
+        Assert.Null(step.FirstFailedAt);
+        Assert.Null(later.InterruptedAt);
+    }
+
     [Fact]
     public async Task Handle_CancellationDuringSecondStep_FirstCompleted_SecondCanceled()
     {

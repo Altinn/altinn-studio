@@ -1934,6 +1934,7 @@ public sealed partial class ProcessEngineTest
             services.TryAddSingleton<IWorkflowCallbackSecretProvider>(_ => secretProviderMock.Object);
 
             services.TryAddTransient<WorkflowStateSigner>();
+            services.TryAddSingleton<WorkflowDataEncryptor>();
             services.TryAddTransient<WorkflowCallbackStateService>();
 
             services.TryAddTransient<ModelSerializationService>();
