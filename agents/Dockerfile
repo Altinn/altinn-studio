@@ -157,9 +157,9 @@ RUN case "${TARGETARCH}" in \
     && HOME="${scratch}" typst --version | grep -qF "typst ${TYPST_VERSION} " \
     && rm -rf "${scratch}"
 
-# Hugo builds altinn-studio-docs. Its CI pins this version of the extended edition in the
-# hugo-verifications.yml and hugo.yml workflows, so the version moves together with them, and the
-# digests are pinned here per architecture.
+# Hugo builds altinn-studio-docs. Its CI pins this version in the hugo-verifications.yml and
+# hugo.yml workflows, so the version moves together with them, and the digests are pinned here per
+# architecture. Since 0.170.0 Hugo ships one edition, with everything the extended one had but LibSass.
 ARG HUGO_VERSION=0.171.0
 
 RUN case "${TARGETARCH}" in \
@@ -170,14 +170,13 @@ RUN case "${TARGETARCH}" in \
         *) echo "unsupported target architecture: ${TARGETARCH}" >&2; exit 1 ;; \
     esac \
     && curl -fsSL \
-        "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-${PORTABLE_ARCH}.tar.gz" \
+        "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_${HUGO_VERSION}_linux-${PORTABLE_ARCH}.tar.gz" \
         -o /tmp/hugo.tar.gz \
     && echo "${HUGO_SHA256}  /tmp/hugo.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/hugo.tar.gz -C /tmp hugo \
     && install -m 0755 /tmp/hugo /usr/local/bin/hugo \
     && rm -f /tmp/hugo.tar.gz /tmp/hugo \
-    && hugo version | grep -qF "hugo v${HUGO_VERSION}-" \
-    && hugo version | grep -qF "+extended "
+    && hugo version | grep -qF "hugo v${HUGO_VERSION}-"
 
 # Installs the .NET tools listed in dotnet-tools.json, kept in the .NET tool manifest format so
 # Renovate updates it, to a shared path because the host resynchronizes the Agent's home directory.
