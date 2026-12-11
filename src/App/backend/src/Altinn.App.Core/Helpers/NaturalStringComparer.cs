@@ -1,23 +1,21 @@
-#if !NET10_0_OR_GREATER
 using System.Globalization;
 
 namespace Altinn.App.Core.Helpers;
 
 /// <summary>
-/// Provides a custom string comparer that performs natural sorting, comparing numeric substrings as numbers rather than strings.
+/// Compares strings with numbers in them by the value of the numbers, so that <c>group[2]</c> comes before
+/// <c>group[10]</c>. Other characters are compared ordinally.
 /// </summary>
 /// <remarks>
-/// This comparer is used to ensure that strings containing numeric values are ordered logically (e.g., "item2" &lt; "item10").
+/// Don't replace this with <see cref="CompareOptions.NumericOrdering"/>. That option needs ICU, and in globalization
+/// invariant mode (<c>DOTNET_SYSTEM_GLOBALIZATION_INVARIANT</c>) it is ignored without an error, so <c>group[1]</c>
+/// would sort between <c>group[2]</c> and <c>group[10]</c>.
 /// </remarks>
-/// <example>
-/// This class is marked as obsolete and is planned for removal when upgrading to .NET 10, as it will include built-in support for natural string comparison.
-/// </example>
-// [Obsolete("This utility can be removed in .NET 10")]
-internal sealed class NaturalStringComparerPolyfill : IComparer<string>
+internal sealed class NaturalStringComparer : IComparer<string>
 {
     private static readonly CompareInfo _compareInfo = CultureInfo.InvariantCulture.CompareInfo;
 
-    internal static readonly NaturalStringComparerPolyfill Instance = new();
+    internal static readonly NaturalStringComparer Instance = new();
 
     /// <inheritdoc />
     public int Compare(string? x, string? y)
@@ -81,7 +79,7 @@ internal sealed class NaturalStringComparerPolyfill : IComparer<string>
             }
             else
             {
-                // ordnal for non digit chars
+                // Ordinal for other characters
                 int cmp = _compareInfo.Compare(x, i, 1, y, j, 1, CompareOptions.Ordinal);
                 if (cmp != 0)
                     return cmp;
@@ -96,4 +94,3 @@ internal sealed class NaturalStringComparerPolyfill : IComparer<string>
 
     private static bool IsAsciiDigit(char c) => c >= '0' && c <= '9';
 }
-#endif
