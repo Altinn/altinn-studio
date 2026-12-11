@@ -27,6 +27,24 @@ the `libraries` environment. Pull request runs cannot use that environment, so t
 - Finish a failed prerelease before you create its release branch. The releaser stops publishing a line's prereleases
   once the branch exists.
 
+## Pull request builds of the app libraries
+
+The label `publish/app-experimental` on a pull request publishes the app libraries of its head commit to nuget.org as
+experimental packages, such as `Altinn.App.Api.Experimental`, so that an app can try the pull request in a real
+environment. The commit's `publish/app-experimental` status links to the packages when they are published.
+
+- An app references `Altinn.App.Api.Experimental` and `Altinn.App.Core.Experimental`, and
+  `Altinn.App.Clients.Fiks.Experimental` if it uses Fiks, at that version, in place of the packages without the suffix.
+- [PackageVersioning.props](../src/App/PackageVersioning.props) names the version after the pull request and the
+  commit. Designer gives experimental packages of the v9 libraries runtime version 9, also before the first v9 release.
+- Only a person with the maintain or admin role can ask, since agents have write.
+  [A workflow from `main`](../.github/workflows/app-experimental-request.yaml) records the request as a pending status
+  on the commit and removes the label, so adding it again asks again.
+- [The pull request's own run](../.github/workflows/app-experimental-packages.yaml) packs the packages, so its branch
+  needs that workflow. Its workflow files are the pull request's to change, so
+  [the publishing workflow](../.github/workflows/publish-app-experimental.yaml), from `main` in the `libraries`
+  environment, publishes only a commit with a pending request, and lets NuGet read the packages' IDs and version first.
+
 ## Prereleases
 
 1. Merge pull requests with entries under `[Unreleased]` in the component's `CHANGELOG.md`.

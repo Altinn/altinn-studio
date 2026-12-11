@@ -436,7 +436,8 @@ sealed record FormsAppLibrary
 
     /// <summary>
     /// What a build of a pull request adds to the name of each package it publishes, as in
-    /// <c>Altinn.App.Api.Experimental</c>. Its versions name the pull request, such as <c>8.7.0-pr.1973.name.hash</c>.
+    /// <c>Altinn.App.Api.Experimental</c>. Its versions name the pull request, such as <c>8.7.0-pr.1973.name.hash</c>
+    /// or <c>9.0.0-preview.17.pr.22471.g4918d52e</c>. See <see cref="RuntimeVersionSupport.ExperimentalFrom"/>.
     /// </summary>
     public const string ExperimentalSuffix = ".Experimental";
 

@@ -1,0 +1,129 @@
+name: Publish - app experimental packages
+
+# Publishes what app-experimental-packages.yaml packed for a pull request's commit, if app-experimental-request.yaml
+# recorded a request on that commit, and settles the request. See docs/releasing.md.
+#
+# This runs from main and runs none of the pull request's code. The pull request's workflow files decide when its run
+# starts and what it uploads, so this trusts only the pending request, which a fork cannot set, and lets NuGet read the
+# packages before it pushes them. nuget.org's trusted publishing policy for this file and the libraries environment
+# allows only Altinn.App.*.Experimental.
+
+on:
+  workflow_run:
+    workflows: ['App - experimental packages']
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  request:
+    name: Find the request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The packing workflow runs for every label, and builds only for this one.
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'skipped'
+    permissions:
+      statuses: read
+    outputs:
+      requested: ${{ steps.request.outputs.requested }}
+    steps:
+      # The latest status in the context is the request while it is pending. Settling it answers the request, so a
+      # re-run of the build publishes nothing.
+      - name: Find the request
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          gh api "repos/${REPOSITORY}/commits/${COMMIT}/statuses" --jq '
+            map(select(.context == "publish/app-experimental")) | first
+            | select(.state == "pending" and .creator.login == "github-actions[bot]")
+            | "requested=true"' >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: request
+    if: needs.request.outputs.requested
+    environment: libraries
+    permissions:
+      # the build run's artifact
+      actions: read
+      id-token: write
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+      BUILT: ${{ github.event.workflow_run.conclusion == 'success' }}
+    steps:
+      - name: Download packages
+        if: env.BUILT == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: app-experimental-packages
+          path: ${{ runner.temp }}/packages
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      # NuGet files each package in a folder feed by the ID and version it reads from it, as nuget.org will. The three
+      # packages must share a version that names the commit.
+      - name: Check packages
+        id: check
+        if: env.BUILT == 'true'
+        run: |
+          mkdir "${RUNNER_TEMP}/feed"
+          for package in "${RUNNER_TEMP}"/packages/*.nupkg; do
+            dotnet nuget push "$package" --source "${RUNNER_TEMP}/feed" --no-symbols > /dev/null
+          done
+          found="$(find "${RUNNER_TEMP}/feed" -mindepth 1 -printf '%f\n' | sort)"
+          version="$(sed -n 's/^Altinn\.App\.Api\.Experimental\.\(.*\)\.nupkg$/\1/p' <<< "$found")"
+          expected="$(for id in Api Clients.Fiks Core; do echo "Altinn.App.${id}.Experimental.${version}.nupkg"; done)"
+          count="$(find "${RUNNER_TEMP}/packages" -mindepth 1 | wc -l)"
+          if [[ "$count" != 3 || "$found" != "$expected" || "$version" != *pr.[1-9]*.g"${COMMIT:0:8}" ]]; then
+            echo "::error::Expected Api, Clients.Fiks and Core at a version that names ${COMMIT}, found ${found//$'\n'/ }."
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: NuGet login
+        id: nuget-login
+        if: env.BUILT == 'true'
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_TRUSTED_PUBLISHING_USER }}
+
+      - name: Publish packages to NuGet
+        id: publish
+        if: env.BUILT == 'true'
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: |
+          for package in "${RUNNER_TEMP}"/feed/*.nupkg; do
+            dotnet nuget push "$package" \
+              --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json \
+              --no-symbols \
+              --skip-duplicate
+          done
+
+      - name: Settle the request
+        if: always()
+        env:
+          PUBLISHED: ${{ steps.publish.outcome }}
+          VERSION: ${{ steps.check.outputs.version }}
+          BUILD: ${{ github.event.workflow_run.conclusion }}
+          BUILD_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [[ "$PUBLISHED" == "success" ]]; then
+            set -- success "Published ${VERSION}" "https://www.nuget.org/packages/Altinn.App.Api.Experimental/${VERSION}"
+          elif [[ "$BUILD" != "success" ]]; then
+            set -- failure "The build ended: ${BUILD}" "$BUILD_URL"
+          else
+            set -- failure "Publishing failed" "$RUN_URL"
+          fi
+          gh api "repos/${REPOSITORY}/statuses/${COMMIT}" -f context=publish/app-experimental \
+            -f state="$1" -f description="$2" -f target_url="$3" > /dev/null
