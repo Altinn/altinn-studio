@@ -79,8 +79,10 @@ The app sends messages to the Altinn inbox through the built-in `ICorrespondence
   authenticates with its own platform token, so it needs no Maskinporten scope and no settings.
 - Do not use `IEmailNotificationClient` or `ISmsNotificationClient`. They call order endpoints that Altinn
   Notifications is removing, and v9 does not have them. Move code that uses them to `INotificationOrderClient`.
-- Order the notification after everything else in the code has succeeded. Give the order an `IdempotencyId` that is
-  the same each time the code runs for the instance, so a hook that fails and runs again does not order it twice.
+- Order the notification after everything else in the code has succeeded. Give each order its own `IdempotencyId`,
+  the same each time the code runs again, so a hook that fails and runs again does not order it twice. Altinn
+  Notifications answers a repeated id with the first order, so two orders that share an id send once. The version
+  files say what to build the id from.
 - A system that creates an instance through the API can ask the app to notify the instance owner, with the
   `notification` field of the instantiation request.
 - A correspondence carries its own notification. Use `WithNotification` on the request instead.
