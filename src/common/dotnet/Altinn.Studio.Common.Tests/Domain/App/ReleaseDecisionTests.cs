@@ -100,7 +100,10 @@ public sealed class ReleaseDecisionTests
     [Theory]
     [InlineData("<TargetFramework>net11.0</TargetFramework>", "9-11.0")]
     [InlineData("<V>11.0</V><TargetFramework>net$(V)</TargetFramework>", "9-11.0")]
-    [InlineData("<TargetFrameworks>net11.0</TargetFrameworks>", "9-11.0")]
+    [InlineData(
+        "<TargetFrameworks>net10.0;net11.0</TargetFrameworks><TargetFramework>net11.0</TargetFramework>",
+        "9-11.0"
+    )]
     [InlineData("<TargetFramework>NET12.1</TargetFramework>", "9-12.1")]
     public void Accept_GivesTheLineOfBaseImagesFromTheLibraryAndTheTargetFramework(string properties, string line)
     {
@@ -133,6 +136,7 @@ public sealed class ReleaseDecisionTests
     [InlineData("")]
     [InlineData("<TargetFramework>$(Missing)</TargetFramework>")]
     [InlineData("<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    [InlineData("<TargetFrameworks>net11.0</TargetFrameworks>")]
     [InlineData("<TargetFramework>net11.0-windows</TargetFramework>")]
     [InlineData("<TargetFramework>netstandard2.0</TargetFramework>")]
     public void Accept_GivesNoLineToAProjectWithoutOneDotnetVersion(string properties)

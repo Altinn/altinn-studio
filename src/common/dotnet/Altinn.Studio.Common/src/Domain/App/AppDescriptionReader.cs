@@ -357,6 +357,7 @@ sealed class AppDescriptionReader : IAppSourceReader
             : new ProjectDescription.WellFormed(
                 path,
                 [.. TargetFrameworks(properties)],
+                properties.TryGetValue("TargetFramework", out string? single) ? NullIfEmpty(single?.Trim()) : null,
                 [.. references],
                 [.. projectReferences]
             );

@@ -342,18 +342,28 @@ abstract record ProjectDescription
         internal WellFormed(
             AppFilePath path,
             ValueList<string> targetFrameworks,
+            string? singleTargetFramework,
             ValueList<PackageReference> packageReferences,
             ValueList<AppFilePath> projectReferences
         )
             : base(path)
         {
             TargetFrameworks = targetFrameworks;
+            SingleTargetFramework = singleTargetFramework;
             PackageReferences = packageReferences;
             ProjectReferences = projectReferences;
         }
 
         /// <summary>From <c>TargetFramework</c> or <c>TargetFrameworks</c>.</summary>
         public ValueList<string> TargetFrameworks { get; }
+
+        /// <summary>
+        /// The framework of <c>TargetFramework</c>, or <c>null</c> when the project sets none. MSBuild then builds the
+        /// project for that framework alone, also when <c>TargetFrameworks</c> is set. Without it, the project
+        /// targets several frameworks, even when <c>TargetFrameworks</c> names one, and building it for one takes
+        /// <c>-f</c>.
+        /// </summary>
+        public string? SingleTargetFramework { get; }
 
         /// <summary>The packages the project references, in the order they are first included.</summary>
         public ValueList<PackageReference> PackageReferences { get; }

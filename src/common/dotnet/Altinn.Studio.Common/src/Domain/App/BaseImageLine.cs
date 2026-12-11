@@ -25,8 +25,8 @@ abstract record BaseImageLine
         }
 
         return
-            app.AppProject is ProjectDescription.WellFormed { TargetFrameworks.Count: 1 } project
-            && DotnetTargetFramework.TryParse(project.TargetFrameworks[0], out DotnetTargetFramework? dotnet)
+            app.AppProject is ProjectDescription.WellFormed project
+            && DotnetTargetFramework.TryParse(project.SingleTargetFramework, out DotnetTargetFramework? dotnet)
             ? new Known(library.Major, dotnet)
             : new NoDotnetVersion();
     }
@@ -49,9 +49,9 @@ abstract record BaseImageLine
     public sealed record NoLibraryVersion : BaseImageLine;
 
     /// <summary>
-    /// The app's project does not target exactly one <see cref="DotnetTargetFramework"/>: it targets none the reader
-    /// can read, several, or one of .NET Framework, .NET Standard or a platform. Or the repository does not show which
-    /// project the app is built from.
+    /// The app's project does not set <c>TargetFramework</c> to a <see cref="DotnetTargetFramework"/>: it sets none
+    /// the reader can read, sets only <c>TargetFrameworks</c>, which needs <c>-f</c> to publish, or sets one of .NET
+    /// Framework, .NET Standard or a platform. Or the repository does not show which project the app is built from.
     /// </summary>
     public sealed record NoDotnetVersion : BaseImageLine;
 }
