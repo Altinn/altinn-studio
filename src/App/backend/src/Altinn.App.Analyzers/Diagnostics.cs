@@ -468,6 +468,18 @@ public static class Diagnostics
                 + "the data as the service owner. The data holds national identity numbers. If users are to read "
                 + "it, set actionRequiredToRead to another action and grant that one to them and the service owner."
         );
+
+        // Shadow fields are data to remove when the task ends (CommonTaskFinalization), and data the task has signed
+        // must stay as it was signed.
+        public static readonly DiagnosticDescriptor SignedFormDataHasShadowFields = Error(
+            "ALTINNAPP1033",
+            Category.Process,
+            "Task signs its own form data, which has shadow fields",
+            "Task '{0}' signs the data type '{1}', which is a data model bound to the task and has "
+                + "appLogic.shadowFields. The task cannot remove shadow fields from data it has signed without "
+                + "breaking the signature. Remove the shadow fields and appLogic.shadowFields from the data type, and "
+                + "keep throwaway data in a separate data model that the task does not sign."
+        );
     }
 
     internal static class Deprecations

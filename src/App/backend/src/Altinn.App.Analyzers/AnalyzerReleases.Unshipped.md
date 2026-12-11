@@ -53,3 +53,4 @@ ALTINNAPP1026 | Process | Error | PDF service task's pdfLayoutName names a layou
 ALTINNAPP1030 | Process | Error | Exclusive gateway routes on gatewayAction right after a service task that returns no action
 ALTINNAPP1031 | Process | Error | Signing task can be completed without a signature
 ALTINNAPP1032 | Process | Error | Signing data type must require an action to read and write
+ALTINNAPP1033 | Process | Error | Task signs its own form data, which has shadow fields
