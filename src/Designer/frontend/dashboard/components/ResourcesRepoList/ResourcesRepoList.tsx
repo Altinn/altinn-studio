@@ -16,11 +16,13 @@ import { getUidFilter } from 'dashboard/utils/filterUtils';
 type ResourcesRepoListProps = {
   user: User;
   organizations: Organization[];
+  includeArchived?: boolean;
 };
 
 export const ResourcesRepoList = ({
   user,
   organizations,
+  includeArchived = false,
 }: ResourcesRepoListProps): React.ReactNode => {
   const { t } = useTranslation();
   const selectedContext = useSelectedContext();
@@ -37,6 +39,7 @@ export const ResourcesRepoList = ({
     uid: uid as number,
     keyword: '-resources',
     page: 1,
+    includeArchived,
   });
 
   const {

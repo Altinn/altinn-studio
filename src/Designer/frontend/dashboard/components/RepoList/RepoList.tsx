@@ -49,6 +49,9 @@ export const RepoList = ({
   sortColumn,
 }: RepoListProps): React.ReactElement => {
   const { t } = useTranslation();
+  const archivedRepoNames = new Set(
+    repos.filter((repo) => repo.archived).map((repo) => repo.full_name),
+  );
 
   const columns: Columns = [
     {
@@ -62,7 +65,12 @@ export const RepoList = ({
       heading: t('dashboard.name'),
       sortable: true,
       headerCellClass: classes.nameHeaderCell,
-      bodyCellFormatter: (repoFullName: string) => <RepoNameWithLink repoFullName={repoFullName} />,
+      bodyCellFormatter: (repoFullName: string) => (
+        <RepoNameWithLink
+          repoFullName={repoFullName}
+          isArchived={archivedRepoNames.has(repoFullName)}
+        />
+      ),
     },
     {
       accessor: 'createdBy',

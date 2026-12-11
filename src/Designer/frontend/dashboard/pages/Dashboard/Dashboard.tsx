@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import classes from './Dashboard.module.css';
 import type { ChangeEvent, KeyboardEvent } from 'react';
-import { StudioLink, StudioSearch } from '@designer/components';
+import { StudioLink, StudioSearch, StudioSwitch } from '@designer/components';
 import { PlusCircleIcon, PlusCircleFillIcon } from '@designer/icons';
 import { useDebounce } from '@designer/hooks';
 import { CenterContainer } from '../../components/CenterContainer';
@@ -33,6 +33,8 @@ export const Dashboard = ({ user, organizations, disableDebounce }: DashboardPro
   const subroute = useSubroute();
   const [searchText, setSearchText] = useState('');
   const [debouncedSearchText, setDebouncedSearchText] = useState('');
+  const [contextShowingArchived, setContextShowingArchived] = useState<string | null>(null);
+  const includeArchived = contextShowingArchived === selectedContext;
   const { debounce } = useDebounce({ debounceTimeInMs: disableDebounce ? 1 : 500 });
   debounce(() => setDebouncedSearchText(searchText));
 
@@ -40,6 +42,9 @@ export const Dashboard = ({ user, organizations, disableDebounce }: DashboardPro
     setSearchText(event.target.value);
 
   const handleKeyDown = (event: KeyboardEvent) => event.code === 'Escape' && setSearchText('');
+
+  const handleChangeShowArchived = (event: ChangeEvent<HTMLInputElement>) =>
+    setContextShowingArchived(event.target.checked ? selectedContext : null);
 
   const shouldDisplayResources =
     selectedContext !== SelectedContextType.All && selectedContext !== SelectedContextType.Self;
@@ -49,14 +54,22 @@ export const Dashboard = ({ user, organizations, disableDebounce }: DashboardPro
       <CenterContainer>
         <div className={classes.createServiceContainer}>
           <div className={classes.topBar}>
-            <StudioSearch
-              label={t('dashboard.search')}
-              value={searchText}
-              onChange={handleChangeSearch}
-              onKeyDown={handleKeyDown}
-              clearButtonLabel={t('general.search_clear_button_title')}
-              className={classes.search}
-            />
+            <div className={classes.searchGroup}>
+              <StudioSearch
+                label={t('dashboard.search')}
+                value={searchText}
+                onChange={handleChangeSearch}
+                onKeyDown={handleKeyDown}
+                clearButtonLabel={t('general.search_clear_button_title')}
+                className={classes.search}
+              />
+              <StudioSwitch
+                data-size='sm'
+                label={t('dashboard.show_archived')}
+                checked={includeArchived}
+                onChange={handleChangeShowArchived}
+              />
+            </div>
             <StudioLink
               href={`${DASHBOARD_BASENAME}/${subroute}/${selectedContext}/new`}
               className={classes.newLink}
@@ -68,7 +81,10 @@ export const Dashboard = ({ user, organizations, disableDebounce }: DashboardPro
           </div>
 
           {debouncedSearchText ? (
-            <SearchResultReposList searchValue={debouncedSearchText} />
+            <SearchResultReposList
+              searchValue={debouncedSearchText}
+              includeArchived={includeArchived}
+            />
           ) : (
             <>
               <ErrorBoundary
@@ -106,7 +122,11 @@ export const Dashboard = ({ user, organizations, disableDebounce }: DashboardPro
                     />
                   }
                 >
-                  <OrgReposList user={user} organizations={organizations} />
+                  <OrgReposList
+                    user={user}
+                    organizations={organizations}
+                    includeArchived={includeArchived}
+                  />
                 </ErrorBoundary>
               </div>
               <ErrorBoundary
@@ -125,7 +145,11 @@ export const Dashboard = ({ user, organizations, disableDebounce }: DashboardPro
                   />
                 }
               >
-                <DataModelsReposList user={user} organizations={organizations} />
+                <DataModelsReposList
+                  user={user}
+                  organizations={organizations}
+                  includeArchived={includeArchived}
+                />
               </ErrorBoundary>
               {shouldDisplayResources && (
                 <ErrorBoundary
@@ -144,7 +168,11 @@ export const Dashboard = ({ user, organizations, disableDebounce }: DashboardPro
                     />
                   }
                 >
-                  <ResourcesRepoList user={user} organizations={organizations} />
+                  <ResourcesRepoList
+                    user={user}
+                    organizations={organizations}
+                    includeArchived={includeArchived}
+                  />
                 </ErrorBoundary>
               )}
             </>
