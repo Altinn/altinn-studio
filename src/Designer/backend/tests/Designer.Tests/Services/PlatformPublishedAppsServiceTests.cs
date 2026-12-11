@@ -49,6 +49,7 @@ public class PlatformPublishedAppsServiceTests
         Assert.Equal(146, result.AppCount);
         // A count describes the day before the night it was made.
         Assert.Equal(s_latest.AddDays(-2), result.PeriodStart);
+        Assert.False(result.CoversPeriod);
         Assert.Equal([s_latest.AddDays(-2), s_latest.AddDays(-1)], result.History.Select(day => day.Date));
         Assert.Equal(new DateTimeOffset(2026, 12, 10, 4, 0, 0, TimeSpan.Zero), result.CountedAt);
         Assert.Equal([144, 146], result.History.Select(day => day.AppCount));
@@ -111,6 +112,7 @@ public class PlatformPublishedAppsServiceTests
             )
         );
         Assert.Equal(requestedStart.AddDays(-1), result.PeriodStart);
+        Assert.True(result.CoversPeriod);
         Assert.Equal([3, 4], result.History.Take(2).Select(day => day.AppCount));
         Assert.Equal(3, Assert.Single(result.ServiceOwners).AppCountAtPeriodStart);
     }

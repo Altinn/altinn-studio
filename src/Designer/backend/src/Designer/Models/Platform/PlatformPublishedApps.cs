@@ -25,6 +25,12 @@ public sealed class PlatformPublishedApps
     public DateOnly? PeriodStart { get; init; }
 
     /// <summary>
+    /// Whether the counts reach back to the start of the requested period. When false, the totals and changes
+    /// are for the time from <see cref="PeriodStart"/> only.
+    /// </summary>
+    public bool CoversPeriod { get; init; }
+
+    /// <summary>
     /// The number of published apps of all service owners at the latest count.
     /// </summary>
     public required int AppCount { get; init; }

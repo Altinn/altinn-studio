@@ -126,6 +126,7 @@ public sealed class PlatformPublishedAppsService : IPlatformPublishedAppsService
             Environment = environment,
             CountedAt = counts.Where(c => c.CountedOn == latest.Value).Max(c => c.CountedAt),
             PeriodStart = DayTheCountDescribes(periodStart),
+            CoversPeriod = firstCountedOn <= requestedStart,
             AppCount = history[^1].AppCount,
             ServiceOwners = atLatest
                 .OrderBy(entry => entry.Key, StringComparer.Ordinal)
