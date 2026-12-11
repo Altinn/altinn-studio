@@ -833,6 +833,35 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
         );
     }
 
+    // --- Red team: constructor shapes the output must compile in --------------------------------
+
+    /// <summary>Asserts that the app compiles against v9 once the scenario has run on <paramref name="source"/>.</summary>
+    private void AssertCompilesAfterTheRewrite(string source)
+    {
+        Apply(Scanner(Sdk.V8, ProcessorPath, source));
+
+        var errors = SemanticScannerFactory.CompileErrors(AppFolder, Stub(Sdk.V9));
+        Assert.True(errors.Count == 0, "The rewritten app does not compile against v9:\n" + string.Join("\n", errors));
+    }
+
+    [Theory]
+    [InlineData("(IProfileClient profileClient, IHttpContextAccessor httpContextAccessor = null)", true)]
+    [InlineData("(IProfileClient profileClient = null, IHttpContextAccessor httpContextAccessor = null)", false)]
+    public void AnOptionalAccessorParameter_LeavesAConstructorThatCompiles(string parameters, bool usedElsewhere)
+    {
+        var source = Replace(
+            Prefill,
+            "(IHttpContextAccessor httpContextAccessor, IProfileClient profileClient)",
+            parameters
+        );
+        if (usedElsewhere)
+        {
+            source = Replace(source, Constructor, Constructor + "\n" + TraceMethod);
+        }
+
+        AssertCompilesAfterTheRewrite(source);
+    }
+
     // --- B3: left alone -------------------------------------------------------------------------
 
     [Fact]
