@@ -339,7 +339,7 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
         new UserIdFromHttpContextInInstantiationProcessorScenario().Apply(scanner);
 
     /// <summary>
-    /// Asserts that the scenario turns <paramref name="source"/> into <paramref name="expected"/>, which parses, with
+    /// Asserts that the scenario turns <paramref name="source"/> into <paramref name="expected"/>, with
     /// <paramref name="messages"/>, and that the app then compiles against v9.
     /// </summary>
     private void AssertRewritten(Sdk sdk, string source, string expected, params UpgradeMessage[] messages)
@@ -348,9 +348,7 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
 
         var result = Apply(scanner);
 
-        var migrated = _app.Read(ProcessorPath);
-        Assert.Equal(expected, migrated);
-        Assert.Empty(CSharpSyntaxTree.ParseText(migrated).GetDiagnostics());
+        Assert.Equal(expected, _app.Read(ProcessorPath));
         Assert.Equal(messages, result.Messages);
         var errors = SemanticScannerFactory.CompileErrors(AppFolder, Stub(Sdk.V9));
         Assert.True(errors.Count == 0, "The rewritten app does not compile against v9:\n" + string.Join("\n", errors));
