@@ -33,7 +33,7 @@ STAND_IN := test/dotnet-app
 sync-test-app:
 	@test -d "$(APP)/.git" || (echo "Set APP to a checkout of the app repository" >&2; exit 1)
 	mkdir -p "$(APP)/App"
-	cp $(STAND_IN)/App/App.csproj $(STAND_IN)/App/appsettings.json $(STAND_IN)/App/*.cs "$(APP)/App/"
+	cp $(STAND_IN)/App/App.csproj $(STAND_IN)/App/*.cs "$(APP)/App/"
 	cp $(STAND_IN)/.dockerignore "$(APP)/.dockerignore"
 	cp $(STAND_IN)/alpine.Dockerfile "$(APP)/Dockerfile"
 	@echo "Copied the stand-in of $$(git rev-parse --short=10 HEAD)$$(git diff --quiet HEAD -- $(STAND_IN) || echo ' with uncommitted changes') to $(APP)"

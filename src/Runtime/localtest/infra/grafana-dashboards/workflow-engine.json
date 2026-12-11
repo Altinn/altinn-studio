@@ -8460,7 +8460,7 @@
             "type": "prometheus",
             "uid": "altinn-studio-metrics"
           },
-          "description": "Rate of in-flight workflows abandoned because the row's lease token no longer matches at write-back. Non-zero indicates heartbeat lag or aggressive maintenance reclaim — workflows self-heal via reclaim, but downstream side effects may have been duplicated. Reads 0 rather than No data while the engine reports and this has not happened.",
+          "description": "Rate of claimed workflows abandoned because the stale sweep reclaimed their lease: at write-back, when the row's lease token no longer matches (downstream side effects may have been duplicated), or at fetch, when the row was reclaimed before the engine loaded it (nothing ran). Non-zero indicates heartbeat lag or aggressive maintenance reclaim — workflows self-heal via reclaim. Reads 0 rather than No data while the engine reports and this has not happened.",
           "fieldConfig": {
             "defaults": {
               "color": {
