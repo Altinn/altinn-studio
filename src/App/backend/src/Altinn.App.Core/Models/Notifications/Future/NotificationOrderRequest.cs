@@ -37,12 +37,13 @@ public sealed record NotificationOrderRequest
     public required string SendersReference { get; init; }
 
     /// <summary>
-    /// Gets or sets the earliest time the notification should be sent.
+    /// Gets or sets the earliest time the notification should be sent, as a UTC or local time.
     /// </summary>
     /// <remarks>
-    /// Defaults to the current UTC time, meaning the notification will be sent as soon as possible.
+    /// Leave it unset, or set a time that is not in the future, to send the notification now.
     /// </remarks>
     [JsonPropertyName("requestedSendTime")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public DateTime RequestedSendTime { get; init; }
 
     /// <summary>
@@ -476,16 +477,15 @@ public enum EmailContentType
 }
 
 /// <summary>
-/// Defines when a notification may be delivered.
-/// NOTE!:This enum is not zero-indexed to match the implementation in Notifications
+/// Defines when a notification may be delivered. The values are the ones Altinn Notifications reads.
 /// </summary>
 public enum SendingTimePolicy : uint
 {
     /// <summary>The notification may be sent at any time of day.</summary>
     [JsonStringEnumMemberName("Anytime")]
-    Anytime,
+    Anytime = 1,
 
     /// <summary>The notification will only be sent during daytime hours.</summary>
     [JsonStringEnumMemberName("Daytime")]
-    Daytime,
+    Daytime = 2,
 }

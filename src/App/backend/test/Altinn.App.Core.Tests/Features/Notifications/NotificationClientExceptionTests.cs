@@ -4,6 +4,7 @@ using System.Text.Json;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features.Notifications.Future;
 using Altinn.App.Core.Features.Notifications.Order;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Notifications.Future;
@@ -28,7 +29,7 @@ public class NotificationClientExceptionTests
         {
             {
                 Order,
-                "Something went wrong when processing the notification order: StatusCode=400 Reason=Bad Request BodyLength=7"
+                "Something went wrong when processing the notification order: StatusCode=400 Reason=Bad Request Body=problem"
             },
             {
                 Cancel,
@@ -41,14 +42,14 @@ public class NotificationClientExceptionTests
         {
             {
                 Order,
-                "Something went wrong when processing the notification order: StatusCode=200 Reason=OK BodyLength=8"
+                "Something went wrong when processing the notification order: StatusCode=200 Reason=OK Body=not json"
             },
         };
 
     public static TheoryData<string, string> TransportFailureCases =>
         new()
         {
-            { Order, "Something went wrong when processing the notification order: StatusCode= Reason= BodyLength=0" },
+            { Order, "Something went wrong when processing the notification order: StatusCode= Reason= Body=" },
             {
                 Cancel,
                 $"Something went wrong when cancelling notification order {_orderId}: StatusCode=\nReason=\nBody=\n"
@@ -71,6 +72,20 @@ public class NotificationClientExceptionTests
         Assert.Equal(expectedMessage, exception.Message);
         Assert.IsType<HttpRequestException>(exception.InnerException);
         Assert.True(response.Disposed);
+    }
+
+    [Fact]
+    public async Task ErrorStatus_LargeBody_IsTruncatedInOrderMessage()
+    {
+        string body = new('x', PlatformHttpResponse.MaxCapturedContentLength + 1);
+        var response = new TrackingResponse(HttpStatusCode.BadGateway, body);
+
+        var exception = await Assert.ThrowsAsync<NotificationOrderException>(() => Invoke(Order, response));
+
+        Assert.EndsWith(
+            $"Body={body[..PlatformHttpResponse.MaxCapturedContentLength]}… [truncated]",
+            exception.Message
+        );
     }
 
     [Theory]
