@@ -63,9 +63,9 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
     )
     {
         var type = (INamedTypeSymbol)context.Symbol;
-        var callbackType = new CallbackType(type, entryPoints.Find(type), pipeline.Contains(type), reads, callers);
+        var analysis = new TypeAnalysis(type, entryPoints.Find(type), pipeline.Contains(type), reads, callers);
         context.RegisterOperationAction(
-            callbackType.Record,
+            analysis.Record,
             OperationKind.Invocation,
             OperationKind.PropertyReference,
             OperationKind.MethodReference,
@@ -75,7 +75,7 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
             OperationKind.TypePattern,
             OperationKind.RecursivePattern
         );
-        context.RegisterSymbolEndAction(callbackType.Report);
+        context.RegisterSymbolEndAction(analysis.Report);
     }
 
     /// <summary>
@@ -133,7 +133,7 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
     /// The code of one type: what it reads, what it tests the caller for, and which members of the type it calls. At
     /// the end of the type, the members reachable from its entry points are callback code.
     /// </summary>
-    private sealed class CallbackType(
+    private sealed class TypeAnalysis(
         INamedTypeSymbol type,
         List<(IMethodSymbol Method, string EntryPoint)> entryPoints,
         bool inPipeline,
