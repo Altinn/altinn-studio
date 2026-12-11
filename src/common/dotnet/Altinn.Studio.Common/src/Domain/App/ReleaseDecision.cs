@@ -35,7 +35,13 @@ abstract record ReleaseDecision
         {
             RuntimeVersionDecision.Refused refused => new RefusedRuntimeVersion(refused.Refusal),
             RuntimeVersionDecision.OnRuntimeVersion decided => new Accepted(
-                new AcceptedRelease.OnRuntimeVersion(contract.ImageLabels, decided.Version, decided.Spec, library)
+                new AcceptedRelease.OnRuntimeVersion(
+                    contract.ImageLabels,
+                    decided.Version,
+                    decided.Spec,
+                    library,
+                    BaseImageLine.Of(app)
+                )
             ),
             _ => new Accepted(new AcceptedRelease.WithoutRuntimeVersion(contract.ImageLabels, library)),
         };
@@ -124,12 +130,14 @@ abstract record AcceptedRelease
             ImageLabels labels,
             RuntimeVersion runtimeVersion,
             AppSpec spec,
-            SemanticVersion? libraryVersion
+            SemanticVersion? libraryVersion,
+            BaseImageLine baseImageLine
         )
             : base(labels, libraryVersion)
         {
             RuntimeVersion = runtimeVersion;
             Spec = spec;
+            BaseImageLine = baseImageLine;
         }
 
         /// <summary>The runtime version.</summary>
@@ -137,5 +145,11 @@ abstract record AcceptedRelease
 
         /// <summary>The app spec, which is <see cref="AppSpec.Default"/> for an app without the file.</summary>
         public AppSpec Spec { get; }
+
+        /// <summary>
+        /// The line of base images that Studio's default Dockerfile builds the app on when it has no Dockerfile. Only a
+        /// release on a runtime version may leave the Dockerfile out.
+        /// </summary>
+        public BaseImageLine BaseImageLine { get; }
     }
 }

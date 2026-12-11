@@ -98,6 +98,71 @@ public sealed class ReleaseDecisionTests
     }
 
     [Theory]
+    [InlineData("<TargetFramework>net11.0</TargetFramework>", "9-11.0")]
+    [InlineData("<V>11.0</V><TargetFramework>net$(V)</TargetFramework>", "9-11.0")]
+    [InlineData("<TargetFrameworks>net11.0</TargetFrameworks>", "9-11.0")]
+    [InlineData("<TargetFramework>NET12.1</TargetFramework>", "9-12.1")]
+    public void Accept_GivesTheLineOfBaseImagesFromTheLibraryAndTheTargetFramework(string properties, string line)
+    {
+        var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(
+            Accepted(Files(("App/App.csproj", Project("9.0.0", properties))))
+        );
+
+        Assert.Equal(new BaseImageLine.Known(line), release.BaseImageLine);
+    }
+
+    [Fact]
+    public void Accept_ReadsTheTargetFrameworkFromDirectoryBuildProps()
+    {
+        var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(
+            Accepted(
+                Files(
+                    ("App/App.csproj", Project("9.1.0")),
+                    (
+                        "Directory.Build.props",
+                        "<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>"
+                    )
+                )
+            )
+        );
+
+        Assert.Equal(new BaseImageLine.Known("9-11.0"), release.BaseImageLine);
+    }
+
+    [Theory]
+    [InlineData("", typeof(BaseImageLine.NoTargetFramework))]
+    [InlineData("<TargetFramework>$(Missing)</TargetFramework>", typeof(BaseImageLine.NoTargetFramework))]
+    [InlineData("<TargetFrameworks>net10.0;net11.0</TargetFrameworks>", typeof(BaseImageLine.SeveralTargetFrameworks))]
+    [InlineData("<TargetFramework>net11.0-windows</TargetFramework>", typeof(BaseImageLine.NotDotnet))]
+    [InlineData("<TargetFramework>netstandard2.0</TargetFramework>", typeof(BaseImageLine.NotDotnet))]
+    public void Accept_SaysWhatTheProjectLacksForALine(string properties, Type lacks)
+    {
+        var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(
+            Accepted(Files(("App/App.csproj", Project("9.0.0", properties))))
+        );
+
+        Assert.IsType(lacks, release.BaseImageLine);
+    }
+
+    [Fact]
+    public void Accept_GivesNoLineToAnAppWithoutTheLibrary()
+    {
+        var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(
+            Accepted(
+                Files(
+                    (
+                        "App/App.csproj",
+                        "<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>"
+                    ),
+                    ("deployment/app.yaml", SpecHeader + "spec:\n  runtimeVersion: 9\n")
+                )
+            )
+        );
+
+        Assert.IsType<BaseImageLine.NoLibraryVersion>(release.BaseImageLine);
+    }
+
+    [Theory]
     [InlineData("deployment/app.yaml", true)]
     [InlineData("App/App.csproj", true)]
     [InlineData("deployment/App.yaml", false)]
@@ -113,6 +178,7 @@ public sealed class ReleaseDecisionTests
 
     private static AppDescription Files(params (string Path, string Content)[] files) => TestAppSource.Describe(files);
 
-    private static string Project(string version) =>
-        $"<Project><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{version}\" /></ItemGroup></Project>";
+    private static string Project(string version, string properties = "") =>
+        $"<Project><PropertyGroup>{properties}</PropertyGroup>"
+        + $"<ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{version}\" /></ItemGroup></Project>";
 }

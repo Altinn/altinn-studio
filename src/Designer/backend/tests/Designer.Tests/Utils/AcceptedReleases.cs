@@ -12,11 +12,12 @@ internal static class AcceptedReleases
     /// <summary>The contract Designer reads.</summary>
     public static AppContract Contract { get; } = AppContractResources.Read(typeof(ReleaseAcceptor).Assembly);
 
-    /// <summary>The accepted release of a forms app on a version of the library.</summary>
+    /// <summary>The accepted release of a forms app on a version of the library and .NET 11.</summary>
     public static AcceptedRelease Of(string libraryVersion, bool includeUtf8Bom = false)
     {
         byte[] project = Encoding.UTF8.GetBytes(
-            $"<Project><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{libraryVersion}\" /></ItemGroup></Project>"
+            "<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>"
+                + $"<ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{libraryVersion}\" /></ItemGroup></Project>"
         );
         if (includeUtf8Bom)
         {

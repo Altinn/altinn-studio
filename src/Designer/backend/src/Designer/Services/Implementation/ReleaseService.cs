@@ -121,6 +121,10 @@ public class ReleaseService : IReleaseService
             AppRuntimeVersion = Label(record, _contract.ImageLabels.RuntimeVersion),
             AppFormsAppLibraryVersion = Label(record, _contract.ImageLabels.FormsAppLibraryVersion),
             AppSpec = Label(record, _contract.ImageLabels.AppSpec),
+            AppFormsAppBaseImageLine = accepted
+                is AcceptedRelease.OnRuntimeVersion { BaseImageLine: BaseImageLine.Known line }
+                ? line.Name
+                : string.Empty,
         };
 
         // NOTE: these codepaths are sensitive to leaving partial state/progress if the user/caller

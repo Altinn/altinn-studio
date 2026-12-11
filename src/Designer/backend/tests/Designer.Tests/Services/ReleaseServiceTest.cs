@@ -77,7 +77,7 @@ public class ReleaseServiceTest
     }
 
     [Fact]
-    public async Task CreateAsync_PassesTheRuntimeVersionToTheBuildAndRecordsIt()
+    public async Task CreateAsync_PassesTheRuntimeVersionAndBaseImageLineToTheBuildAndRecordsThem()
     {
         ReleaseEntity releaseEntity = new()
         {
@@ -115,7 +115,10 @@ public class ReleaseServiceTest
             b =>
                 b.QueueAsync(
                     It.Is<QueueBuildParameters>(p =>
-                        p.AppRuntimeVersion == "9" && p.AppFormsAppLibraryVersion == "9.0.0" && p.AppSpec == Spec
+                        p.AppRuntimeVersion == "9"
+                        && p.AppFormsAppLibraryVersion == "9.0.0"
+                        && p.AppSpec == Spec
+                        && p.AppFormsAppBaseImageLine == "9-11.0"
                     ),
                     It.IsAny<int>(),
                     It.IsAny<CancellationToken>()
@@ -224,6 +227,7 @@ public class ReleaseServiceTest
                         p.AppRuntimeVersion == string.Empty
                         && p.AppFormsAppLibraryVersion == "8.11.0"
                         && p.AppSpec == string.Empty
+                        && p.AppFormsAppBaseImageLine == string.Empty
                     ),
                     It.IsAny<int>(),
                     It.IsAny<CancellationToken>()

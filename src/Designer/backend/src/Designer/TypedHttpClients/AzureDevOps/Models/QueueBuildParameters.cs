@@ -113,6 +113,13 @@ public class QueueBuildParameters
     public string AppSpec { get; set; }
 
     /// <summary>
+    /// The line of forms app base images that Studio's default Dockerfile builds the app on when it has no Dockerfile,
+    /// such as 9-11.0, for a release on a runtime version whose files give one, or empty
+    /// </summary>
+    [JsonPropertyName("APP_FORMS_APP_BASE_IMAGE_LINE")]
+    public string AppFormsAppBaseImageLine { get; set; }
+
+    /// <summary>
     /// W3C traceparent propagated from the request that queued the deployment.
     /// </summary>
     [JsonPropertyName("TRACEPARENT")]
