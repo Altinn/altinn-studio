@@ -868,6 +868,52 @@ public class CallbackUserAnalyzerTests
     }
 
     [Fact]
+    public async Task A_Test_For_The_App_In_A_Constructor_Allows_A_Test_For_A_User_In_Its_Local_Functions()
+    {
+        var diagnostics = await Analyze(
+            Usings
+                + """
+                public sealed class Prefill : IInstantiationProcessor
+                {
+                    private readonly int? _userId;
+
+                    public Prefill(IAuthenticationContext auth)
+                    {
+                        _userId = auth.Current is Authenticated.User user ? user.UserId : OnBehalfOf();
+
+                        int? OnBehalfOf() =>
+                            auth.Current is Authenticated.App { OnBehalfOf: InitiatingClient.User onBehalfOf }
+                                ? onBehalfOf.UserId
+                                : null;
+                    }
+
+                    public Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill) =>
+                        Task.CompletedTask;
+                }
+
+                public sealed class Guarded : IInstantiationProcessor
+                {
+                    private readonly int? _userId;
+
+                    public Guarded(IAuthenticationContext auth)
+                    {
+                        if (auth.Current is Authenticated.App)
+                            return;
+                        _userId = UserId();
+
+                        int UserId() => ((Authenticated.User)auth.Current).UserId;
+                    }
+
+                    public Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill) =>
+                        Task.CompletedTask;
+                }
+                """
+        );
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
     public async Task Warns_About_Reads_Outside_Callback_Code()
     {
         var diagnostics = await Analyze(
