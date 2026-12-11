@@ -753,4 +753,55 @@ public sealed class NotificationClientMigrationTests : IDisposable
 
         Assert.Empty(result.Messages);
     }
+
+    /// <summary>
+    /// In v8 the catch saw only email failures, and a failed SMS propagated. Renamed, it catches both.
+    /// </summary>
+    [Fact]
+    public void Migration_ReportsACatchThatWouldAlsoCatchTheOtherChannel()
+    {
+        const string source = """
+            using System;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+            using Altinn.App.Core.Models.Notifications.Sms;
+
+            public class Notifier(IEmailNotificationClient email, ISmsNotificationClient sms)
+            {
+                public async Task Send(string address, string number)
+                {
+                    try
+                    {
+                        var mail = new EmailNotification
+                        {
+                            Subject = "Hei",
+                            Body = "Hei",
+                            SendersReference = "ref",
+                            Recipients = [new(address)],
+                        };
+                        await email.Order(mail, default);
+                        var text = new SmsNotification
+                        {
+                            SenderNumber = "Altinn",
+                            Body = "Hei",
+                            SendersReference = "ref",
+                            Recipients = [new(number)],
+                        };
+                        await sms.Order(text, default);
+                    }
+                    catch (EmailNotificationException e)
+                    {
+                        Console.WriteLine("Email failed: " + e);
+                    }
+                }
+            }
+            """;
+        var (result, migrated) = Migrate("logic/Notifier.cs", source);
+
+        Assert.True(
+            migrated == source || result.Todos.Count > 0,
+            "The email catch now also swallows SMS failures, without a to-do:\n" + migrated
+        );
+    }
 }
