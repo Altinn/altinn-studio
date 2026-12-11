@@ -54,9 +54,9 @@ func (r *KindContainerRuntime) addApps(graph *resource.Graph, baseInfra *resourc
 }
 
 // appsResources gives the cluster what a runtime cluster gives apps. From the checkout at root: the app chart in the
-// registry, followed by the syncroot's OCIRepository, the syncroot's startup values of runtime version 9 and platform
-// proxy's namespace, the environment's apps-config, and the stand-in app's image. Besides, what the platform team's
-// cluster configuration gives apps (manifests.BuildAppPlatform).
+// registry, followed by the syncroot's OCIRepository and platform proxy's namespace, the environment's apps-config, with
+// the startup values of runtime version 9, and the stand-in app's image. Besides, what the platform team's cluster
+// configuration gives apps (manifests.BuildAppPlatform).
 func appsResources(
 	root string,
 	cluster resource.ResourceRef,
@@ -121,15 +121,11 @@ func appsResources(
 	return []resource.Resource{chart, standIn, standInPublished, appsConfig, platform, runtime}, nil
 }
 
-// appsRuntimeManifest gives the syncroot's objects for apps: the startup values of runtime version 9, the app chart's
-// OCIRepository, pointed at the chart in the cluster's registry, and the platform proxy's namespace, which the chart
-// writes the app's subscription key into.
+// appsRuntimeManifest gives the syncroot's objects for apps: the app chart's OCIRepository, pointed at the chart in the
+// cluster's registry, and the platform proxy's namespace, which the chart writes the app's subscription key into.
+// apps-config gives the rest, such as the startup values of runtime version 9.
 func appsRuntimeManifest(root, chartVersion string) (string, error) {
 	syncroot := filepath.Join(root, "infra", "runtime", "syncroot", "base")
-	startupValues, err := os.ReadFile(filepath.Clean(filepath.Join(syncroot, "app-runtime-9.yaml")))
-	if err != nil {
-		return "", fmt.Errorf("read the startup values of runtime version 9: %w", err)
-	}
 	data, err := os.ReadFile(filepath.Clean(filepath.Join(syncroot, "app-chart.yaml")))
 	if err != nil {
 		return "", fmt.Errorf("read the app chart's OCIRepository: %w", err)
@@ -155,7 +151,7 @@ func appsRuntimeManifest(root, chartVersion string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return strings.Join([]string{string(startupValues), string(chartRepository), proxyNamespace}, "\n---\n"), nil
+	return strings.Join([]string{string(chartRepository), proxyNamespace}, "\n---\n"), nil
 }
 
 // syncrootObject gives the document of the kind in the syncroot's file, which can hold several.

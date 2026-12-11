@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	fluxSystemNamespace = "flux-system"
-	interval1h          = time.Hour
+	fluxSystemNamespace   = "flux-system"
+	interval1h            = time.Hour
+	traefikInstallRetries = 5
 )
 
 // BuildBaseInfrastructure creates all base infrastructure resources.
@@ -365,13 +366,17 @@ func buildTraefikRelease(includeLinkerd bool) *helmv2.HelmRelease {
 		},
 		Spec: helmv2.HelmReleaseSpec{
 			Interval: metav1.Duration{Duration: interval1h},
+			// Traefik's Service goes through Linkerd's injector, which can refuse connections for a moment after
+			// Linkerd's release is ready. Flux tries again, as it does in the runtime clusters.
 			Install: &helmv2.Install{
 				DisableWait: true,
 				CRDs:        helmv2.Skip,
+				Remediation: &helmv2.InstallRemediation{Retries: traefikInstallRetries},
 			},
 			Upgrade: &helmv2.Upgrade{
 				DisableWait: true,
 				CRDs:        helmv2.Skip,
+				Remediation: &helmv2.UpgradeRemediation{Retries: traefikInstallRetries},
 			},
 			DependsOn: dependsOn,
 			Chart: &helmv2.HelmChartTemplate{

@@ -115,6 +115,11 @@ try {
       `${secrets}:/mnt/app-secrets:ro,z`,
       '--env',
       'ALTINN_KEYS_DIRECTORY=/mnt/keys',
+      // Where the app listens: the runtime clears the port Microsoft's image sets, and gives Kestrel's endpoint.
+      '--env',
+      'ASPNETCORE_HTTP_PORTS=',
+      '--env',
+      'Kestrel__EndPoints__Http__Url=http://*:5005',
       '--env',
       'RUNTIME_APP_SECRETS_DIR=/mnt/app-secrets',
       '--env',
@@ -132,7 +137,12 @@ try {
     run(['logs', app], { check: false });
     throw new Error('The template app did not answer /health.');
   }
-  console.log('The template app answers /health on the base images.');
+  const log = run(['logs', app], { capture: true });
+  if (log.includes('Overriding'))
+    throw new Error(`Kestrel warned about the address the template app listens on:\n${log}`);
+  console.log(
+    'The template app answers /health on the base images, without a warning from Kestrel.',
+  );
 } finally {
   run(['rm', '--force', app], { capture: true, check: false });
   run(['rmi', '--force', check, app], { capture: true, check: false });

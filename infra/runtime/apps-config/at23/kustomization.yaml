@@ -77,7 +77,7 @@ patches:
           }
   - target:
       kind: ConfigMap
-      name: app-runtime-9-config
+      name: runtime-version-9-runtime-configuration
     patch: |-
       - op: add
         path: /data/20-environment.json

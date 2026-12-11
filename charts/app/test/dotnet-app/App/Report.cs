@@ -25,6 +25,8 @@ public sealed record Report(
     private static readonly string[] StartupValueNames =
     [
         "ASPNETCORE_ENVIRONMENT",
+        "ASPNETCORE_HTTP_PORTS",
+        "Kestrel__EndPoints__Http__Url",
         "ALTINN_ENVIRONMENT",
         "ALTINN_APP_VERSION",
         "ALTINN_RUNTIME_DIRECTORY",

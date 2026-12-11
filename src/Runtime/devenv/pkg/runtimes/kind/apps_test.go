@@ -27,7 +27,7 @@ func TestAppsRuntimeManifest(t *testing.T) {
 	}
 
 	kinds := manifestObjects(t, manifest)
-	for _, want := range []string{"ConfigMap/app-runtime-9", "OCIRepository/app-chart", "Namespace/runtime-platform-proxy"} {
+	for _, want := range []string{"OCIRepository/app-chart", "Namespace/runtime-platform-proxy"} {
 		if kinds[want] == nil {
 			t.Errorf("no %s", want)
 		}
