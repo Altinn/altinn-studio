@@ -11,6 +11,18 @@ what you changed.
 
 [studioctl](../../cli/README.md) uses devenv's container and resource packages to run the local environment.
 
+## Versions
+
+[runtime-cluster.json](pkg/runtimecluster/runtime-cluster.json) holds the versions the fixture takes from the runtime
+clusters: Kubernetes, Flux and the platform team's charts. Change them when the clusters change, not when upstream
+releases.
+
+- The charts are in the platform team's packages in
+  [dis-way/gitops-manifests](https://github.com/dis-way/gitops-manifests), where `oci/releaseconfig.json` has each
+  package's version per ring.
+- Kubernetes and Flux have no such source. Read them from the clusters with [health](../../tools/health/README.md),
+  such as `exec at22 kubectl version` and `exec at22 flux version`.
+
 ## Monitoring
 
 With `IncludeMonitoring` (`--monitoring` on the fixture and on the pdf3, operator and gateway testers), the fixture

@@ -3,11 +3,11 @@ package manifests
 
 import (
 	"sigs.k8s.io/kind/pkg/apis/config/v1alpha4"
+
+	"altinn.studio/devenv/pkg/runtimecluster"
 )
 
 const (
-	nodeImage = "kindest/node:v1.35.0@sha256:4613778f3cfcd10e615029370f5786704559103cf27bef934597ba562b269661"
-
 	// containerdConfigPatch configures containerd to use the local registry.
 	containerdConfigPatch = `[plugins."io.containerd.grpc.v1.cri".registry]
   config_path = "/etc/containerd/certs.d"`
@@ -28,7 +28,7 @@ func BuildStandardConfig(clusterName string) *v1alpha4.Cluster {
 	for _, zone := range zones {
 		cluster.Nodes = append(cluster.Nodes, v1alpha4.Node{
 			Role:  v1alpha4.WorkerRole,
-			Image: nodeImage,
+			Image: runtimecluster.Current().Kubernetes.NodeImage,
 			Labels: map[string]string{
 				"topology.kubernetes.io/zone": zone,
 			},
@@ -45,7 +45,7 @@ func BuildMinimalConfig(clusterName string) *v1alpha4.Cluster {
 	// Add 1 worker node
 	cluster.Nodes = append(cluster.Nodes, v1alpha4.Node{
 		Role:  v1alpha4.WorkerRole,
-		Image: nodeImage,
+		Image: runtimecluster.Current().Kubernetes.NodeImage,
 		Labels: map[string]string{
 			"topology.kubernetes.io/zone": "zone-1",
 		},
@@ -66,7 +66,7 @@ func buildBaseConfig(clusterName string) *v1alpha4.Cluster {
 		Nodes: []v1alpha4.Node{
 			{
 				Role:                 v1alpha4.ControlPlaneRole,
-				Image:                nodeImage,
+				Image:                runtimecluster.Current().Kubernetes.NodeImage,
 				KubeadmConfigPatches: []string{kubeadmConfigPatch},
 				ExtraPortMappings: []v1alpha4.PortMapping{
 					{ContainerPort: 30000, HostPort: 80},

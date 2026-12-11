@@ -16,6 +16,7 @@ import (
 	"altinn.studio/devenv/pkg/kubernetes"
 	"altinn.studio/devenv/pkg/projectroot"
 	"altinn.studio/devenv/pkg/resource"
+	"altinn.studio/devenv/pkg/runtimecluster"
 	"altinn.studio/devenv/pkg/runtimes/kind"
 )
 
@@ -51,6 +52,8 @@ func run() int {
 		return runStop()
 	case "test":
 		return runUnitTest()
+	case "setup-envtest":
+		return runSetupEnvtest()
 	case "test-e2e":
 		return runE2ETest()
 	default:
@@ -67,14 +70,12 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, "  start            Start the runtime fixture/cluster")
 	fmt.Fprintln(os.Stderr, "  stop             Stop the runtime fixture/cluster")
 	fmt.Fprintln(os.Stderr, "  test             Run unit tests (with docker-compose and envtest)")
+	fmt.Fprintln(os.Stderr, "  setup-envtest    Download the envtest binaries and print their path")
 	fmt.Fprintln(os.Stderr, "  test-e2e         Run e2e tests (with Kind cluster)")
 	fmt.Fprintln(os.Stderr, "")
 	fmt.Fprintln(os.Stderr, "start arguments:")
 	fmt.Fprintln(os.Stderr, "  minimal          Use minimal variant (fewer resources)")
 	fmt.Fprintln(os.Stderr, "  standard         Use standard variant (more nodes)")
-	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintln(os.Stderr, "test flags:")
-	fmt.Fprintln(os.Stderr, "  --envtest-k8s-version  Kubernetes version for envtest (required)")
 	fmt.Fprintln(os.Stderr, "")
 	fmt.Fprintln(os.Stderr, "test-e2e flags:")
 	fmt.Fprintln(os.Stderr, "  --keep-running, --kr  Keep cluster running after tests complete")
@@ -109,16 +110,19 @@ func closeRuntime(runtime *kind.KindContainerRuntime) {
 	}
 }
 
-func envtestAssetsPath(ctx context.Context, projectRoot, envtestK8sVersion string) (string, error) {
+// envtestAssetsPath downloads the envtest binaries of the runtime clusters' Kubernetes version, which is the kind
+// fixture's too, and returns where they are.
+func envtestAssetsPath(ctx context.Context, projectRoot string) (string, error) {
 	localBin := filepath.Join(projectRoot, "bin")
 	envtestBin := filepath.Join(localBin, "setup-envtest")
 	if _, err := os.Stat(envtestBin); os.IsNotExist(err) {
 		return "", fmt.Errorf("%w: %s", errSetupEnvtestNotFound, envtestBin)
 	}
 
+	kubernetesVersion := runtimecluster.Current().Kubernetes.Version
 	// The binary is the locally built project tool under projectRoot/bin.
 	//nolint:gosec // The path is fixed to the local project root, not user-supplied.
-	setupCmd := exec.CommandContext(ctx, envtestBin, "use", envtestK8sVersion, "--bin-dir", localBin, "-p", "path")
+	setupCmd := exec.CommandContext(ctx, envtestBin, "use", kubernetesVersion, "--bin-dir", localBin, "-p", "path")
 	setupCmd.Dir = projectRoot
 	assetsPath, err := setupCmd.Output()
 	if err != nil {
@@ -162,20 +166,22 @@ func startCompose(ctx context.Context, projectRoot string) error {
 	return nil
 }
 
-func runUnitTest() int {
-	testFlags := flag.NewFlagSet("test", flag.ExitOnError)
-	envtestK8sVersion := testFlags.String("envtest-k8s-version", "", "Kubernetes version for envtest (required)")
-	err := testFlags.Parse(os.Args[2:])
+func runSetupEnvtest() int {
+	projectRoot, err := projectroot.Find(projectroot.Marker)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error parsing flags: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Failed to find project root: %v\n", err)
 		return 1
 	}
-
-	if *envtestK8sVersion == "" {
-		fmt.Fprintln(os.Stderr, "Error: --envtest-k8s-version is required")
+	kubebuilderAssets, err := envtestAssetsPath(context.Background(), projectRoot)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to setup envtest: %v\n", err)
 		return 1
 	}
+	stdoutln(kubebuilderAssets)
+	return 0
+}
 
+func runUnitTest() int {
 	ctx := context.Background()
 	stdoutln("=== Unit Tests ===")
 
@@ -192,7 +198,7 @@ func runUnitTest() int {
 	}
 
 	stdoutln("Setting up envtest binaries...")
-	kubebuilderAssets, err := envtestAssetsPath(ctx, projectRoot, *envtestK8sVersion)
+	kubebuilderAssets, err := envtestAssetsPath(ctx, projectRoot)
 	if err != nil {
 		if strings.Contains(err.Error(), "setup-envtest not found") {
 			fmt.Fprintln(os.Stderr, err)

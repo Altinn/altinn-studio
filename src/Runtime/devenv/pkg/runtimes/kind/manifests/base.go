@@ -13,6 +13,8 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+
+	"altinn.studio/devenv/pkg/runtimecluster"
 )
 
 const (
@@ -171,12 +173,6 @@ func buildTraefikCRDsRelease() *helmv2.HelmRelease {
 	}
 }
 
-// linkerdChartVersion is the linkerd-crds and linkerd-control-plane chart version. Keep it, and
-// the control-plane values below that change behavior, in step with the runtime clusters' Linkerd
-// (dis-way/gitops-manifests, oci/linkerd). From 2026.7.2 the chart injects the proxy as a native
-// sidecar by default.
-const linkerdChartVersion = "2026.7.2"
-
 func buildLinkerdCRDsRelease() *helmv2.HelmRelease {
 	values := map[string]any{
 		"installGatewayAPI": true,
@@ -196,7 +192,7 @@ func buildLinkerdCRDsRelease() *helmv2.HelmRelease {
 			Chart: &helmv2.HelmChartTemplate{
 				Spec: helmv2.HelmChartTemplateSpec{
 					Chart:   "linkerd-crds",
-					Version: linkerdChartVersion,
+					Version: runtimecluster.Current().Packages.Linkerd.Chart,
 					SourceRef: helmv2.CrossNamespaceObjectReference{
 						Kind:      "HelmRepository",
 						Name:      "linkerd-edge",
@@ -209,6 +205,8 @@ func buildLinkerdCRDsRelease() *helmv2.HelmRelease {
 	}
 }
 
+// buildLinkerdControlPlaneRelease keeps the values that change behavior in step with the runtime clusters' Linkerd
+// (dis-way/gitops-manifests, oci/linkerd). From 2026.7.2 the chart injects the proxy as a native sidecar by default.
 func buildLinkerdControlPlaneRelease() *helmv2.HelmRelease {
 	values := map[string]any{
 		"policyController": map[string]any{
@@ -261,7 +259,7 @@ func buildLinkerdControlPlaneRelease() *helmv2.HelmRelease {
 			Chart: &helmv2.HelmChartTemplate{
 				Spec: helmv2.HelmChartTemplateSpec{
 					Chart:   "linkerd-control-plane",
-					Version: linkerdChartVersion,
+					Version: runtimecluster.Current().Packages.Linkerd.Chart,
 					SourceRef: helmv2.CrossNamespaceObjectReference{
 						Kind:      "HelmRepository",
 						Name:      "linkerd-edge",
@@ -382,7 +380,7 @@ func buildTraefikRelease(includeLinkerd bool) *helmv2.HelmRelease {
 			Chart: &helmv2.HelmChartTemplate{
 				Spec: helmv2.HelmChartTemplateSpec{
 					Chart:   "traefik",
-					Version: "39.0.8",
+					Version: runtimecluster.Current().Packages.Traefik.Chart,
 					SourceRef: helmv2.CrossNamespaceObjectReference{
 						Kind:      "HelmRepository",
 						Name:      "traefik",
