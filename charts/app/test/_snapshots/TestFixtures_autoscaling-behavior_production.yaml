@@ -1,0 +1,297 @@
+---
+# Source: deployment/templates/podDisruptionBudget.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ttd-autoscaling-behavior-deployment
+  labels:
+    app: ttd-autoscaling-behavior-deployment
+    chart: deployment-3.16.1
+    release: ttd-autoscaling-behavior
+    heritage: Helm
+spec:
+  # Lets drains evict pods that are not ready, so one broken replica cannot block a node drain.
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: ttd-autoscaling-behavior-deployment
+---
+# Source: deployment/templates/serviceAccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ttd-autoscaling-behavior-deployment
+  labels:
+    app: ttd-autoscaling-behavior-deployment
+    chart: deployment-3.16.1
+    release: ttd-autoscaling-behavior
+    heritage: Helm
+---
+# Source: deployment/templates/platformProxySecret.yaml
+# The app's APIM subscription key, which the platform proxy (src/Runtime/platform-proxy) reads by the release's
+# name and adds to the app's requests to Altinn Platform. It lives in the proxy's namespace, so the app's own pods never
+# hold it. The namespace has to exist: a ring gets the proxy before apps that rely on it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ttd-autoscaling-behavior
+  namespace: runtime-platform-proxy
+type: Opaque
+stringData:
+  apim-subscription-key: "subscription-key"
+---
+# Source: deployment/templates/secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ttd-autoscaling-behavior-deployment-secrets
+  annotations:
+    "helm.sh/resource-policy": keep
+  labels:
+    app: ttd-autoscaling-behavior-deployment
+    chart: deployment-3.16.1
+    release: ttd-autoscaling-behavior
+    heritage: Helm
+type: Opaque
+immutable: false
+---
+# Source: deployment/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: ttd-autoscaling-behavior-deployment
+  labels:
+    app: ttd-autoscaling-behavior-deployment
+    chart: deployment-3.16.1
+    release: ttd-autoscaling-behavior
+    heritage: Helm
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 5005
+      protocol: TCP
+      appProtocol: http
+      name: http
+  selector:
+    app: ttd-autoscaling-behavior-deployment
+    release: ttd-autoscaling-behavior
+  ipFamilyPolicy: PreferDualStack
+  ipFamilies:
+    - IPv4
+    - IPv6
+---
+# Source: deployment/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ttd-autoscaling-behavior-deployment-v2
+  labels:
+    app: ttd-autoscaling-behavior-deployment
+    chart: deployment-3.16.1
+    release: ttd-autoscaling-behavior
+    heritage: Helm
+spec:
+  # The API server's defaults. The chart sets them so that a release can become a single instance in place.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+  selector:
+    matchLabels:
+      app: ttd-autoscaling-behavior-deployment
+  template:
+    metadata:
+      labels:
+        app: ttd-autoscaling-behavior-deployment
+        release: ttd-autoscaling-behavior
+      annotations:
+        altinn.studio/build-id: "1"
+        altinn.studio/deployment-id: deployment-id
+        altinn.studio/source-environment: prod
+        linkerd.io/inject: enabled
+        cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
+        config.linkerd.io/skip-outbound-ports: "443"
+        config.alpha.linkerd.io/proxy-wait-before-exit-seconds: "5"
+        config.linkerd.io/shutdown-grace-period: "20s"
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - ttd-autoscaling-behavior-deployment
+              topologyKey: kubernetes.io/hostname
+            weight: 100
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: deployment
+          image: "ttdaltinnregistry01.azurecr.io/ttd-autoscaling-behavior:release-tag"
+          imagePullPolicy: Always
+          env:
+            - name: PlatformSettings__SubscriptionKey
+              value: "subscription-key"
+            - name: AppSettings__AppInsightsRoleName
+              value: "autoscaling-behavior"
+            - name: AppSettings__AppVersion
+              value: "release-tag"
+            - name: ALTINN_KEYS_DIRECTORY
+              value: "/mnt/keys"
+            - name: POD_UID
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: metadata.uid
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "k8s.pod.uid=$(POD_UID)"
+          envFrom:
+            - configMapRef:
+                name: apps-runtime-common-config-env
+            - secretRef:
+                name: apps-runtime-common-secrets-env
+            - secretRef:
+                name: apps-runtime-telemetry-env
+                optional: true
+          ports:
+            - containerPort: 5005
+              name: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 3000
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: datakeys
+              mountPath: /mnt/keys
+            - name: accesstoken
+              mountPath: /accesstoken
+            - name: app-secrets-volume
+              mountPath: /mnt/app-secrets
+              readOnly: true
+      serviceAccountName: ttd-autoscaling-behavior-deployment
+      automountServiceAccountToken: false
+      volumes:
+        - name: datakeys
+          persistentVolumeClaim:
+            claimName: keys
+        - name: accesstoken
+          secret:
+            secretName: accesstoken
+        - name: app-secrets-volume
+          projected:
+            sources:
+              - secret:
+                  name: ttd-autoscaling-behavior-deployment-secrets
+---
+# Source: deployment/templates/horizontalPodAutoscaler.yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ttd-autoscaling-behavior-deployment
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ttd-autoscaling-behavior-deployment-v2
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 75
+  behavior:
+    scaleDown:
+      policies:
+      - periodSeconds: 60
+        type: Percent
+        value: 10
+      selectPolicy: Min
+      stabilizationWindowSeconds: 600
+    scaleUp:
+      policies:
+      - periodSeconds: 15
+        type: Percent
+        value: 100
+      - periodSeconds: 15
+        type: Pods
+        value: 4
+      selectPolicy: Max
+      stabilizationWindowSeconds: 30
+      tolerance: "0.05"
+---
+# Source: deployment/templates/ingressRoute.yaml
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: ttd-autoscaling-behavior-ingress-route
+spec:
+  entryPoints:
+  - http
+  - https
+  routes:
+  - match: Host(`ttd.apps.altinn.no`)&&PathPrefix(`/ttd/autoscaling-behavior/`)||Host(`ttd.apps.altinn.no`)&&Path(`/ttd/autoscaling-behavior`)
+    kind: Rule
+    services:
+    - name: ttd-autoscaling-behavior-deployment
+      port: 80
+    middlewares:
+      - name: hsts-header
+      - name: ttd-autoscaling-behavior-deployment
+---
+# Source: deployment/templates/middleware.yaml
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: ttd-autoscaling-behavior-deployment
+spec:
+  headers:
+    customRequestHeaders:
+      l5d-dst-override: ttd-autoscaling-behavior-deployment.default.svc.cluster.local:80
+---
+# Source: deployment/templates/linkerd.yaml
+apiVersion: policy.linkerd.io/v1beta3
+kind: Server
+metadata:
+  name: ttd-autoscaling-behavior-deployment
+  labels:
+    app: ttd-autoscaling-behavior-deployment
+    chart: deployment-3.16.1
+    release: ttd-autoscaling-behavior
+    heritage: Helm
+spec:
+  podSelector:
+    matchLabels:
+      app: ttd-autoscaling-behavior-deployment
+  port: http
+  proxyProtocol: HTTP/1
+  accessPolicy: all-unauthenticated
+---
+# Source: deployment/templates/linkerd.yaml
+apiVersion: policy.linkerd.io/v1beta1
+kind: ServerAuthorization
+metadata:
+  name: ttd-autoscaling-behavior-deployment
+  labels:
+    app: ttd-autoscaling-behavior-deployment
+    chart: deployment-3.16.1
+    release: ttd-autoscaling-behavior
+    heritage: Helm
+spec:
+  server:
+    name: ttd-autoscaling-behavior-deployment
+  client:
+    meshTLS:
+      identities:
+        - "*"
