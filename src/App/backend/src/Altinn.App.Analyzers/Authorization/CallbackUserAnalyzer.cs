@@ -235,7 +235,8 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
 
         /// <summary>
         /// The members reachable from the entry points, each with the entry point it runs for. A member reached from
-        /// several entry points gets the first one declared.
+        /// several entry points gets the first one declared. The instance constructors and initializers count as
+        /// entry points for the first one: the app builds the type in the callback to run it.
         /// </summary>
         private Dictionary<ISymbol, string> CallbackCode()
         {
@@ -245,11 +246,21 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                 .OrderBy(entry => entry.Member.Locations.FirstOrDefault()?.SourceTree?.FilePath, StringComparer.Ordinal)
                 .ThenBy(entry => entry.Member.Locations.FirstOrDefault()?.SourceSpan.Start)
                 .ToList();
+            var construction = _reads
+                .Select(read => read.Member)
+                .Concat(_userTests.Select(test => test.Member))
+                .Concat(_calls.Select(call => call.From))
+                .Where(IsConstruction)
+                .Distinct(_comparer)
+                .Select(member => (Member: member, ordered[0].EntryPoint))
+                .ToList();
+            ordered.AddRange(construction);
 
             var callbackCode = new Dictionary<ISymbol, string>(_comparer);
             foreach (var (member, entryPoint) in ordered)
             {
-                callbackCode[member] = entryPoint;
+                if (!callbackCode.ContainsKey(member))
+                    callbackCode[member] = entryPoint;
             }
 
             foreach (var (member, entryPoint) in ordered)
@@ -269,6 +280,12 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
 
             return callbackCode;
         }
+
+        // An instance constructor, or the field or property whose initializer the code is in.
+        private bool IsConstruction(ISymbol member) =>
+            !member.IsStatic
+            && IsIn(member, type)
+            && member is IMethodSymbol { MethodKind: MethodKind.Constructor } or IFieldSymbol or IPropertySymbol;
 
         // The member that an invocation, method group or property reference runs; a property's setter only when it
         // is assigned.

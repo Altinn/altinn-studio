@@ -53,9 +53,9 @@ public class CallbackUserAnalyzerTests
         Assert.Equal(".User", Text(diagnostic));
         Assert.Equal(
             "'Prefill.DataCreation' reads HttpContext.User, and v9 runs it in a workflow-engine callback for "
-                + "IInstantiationProcessor.DataCreation. The HTTP context there holds no user, so the read finds none "
-                + "or fails. Inject IAuthenticationContext and read Current instead: in a callback it is "
-                + "Authenticated.App, whose OnBehalfOf says who started the work.",
+                + "IInstantiationProcessor.DataCreation. That HTTP context is the workflow engine's request, with no "
+                + "user and no user token, so the read finds none or fails. Inject IAuthenticationContext and read "
+                + "Current instead: in a callback it is Authenticated.App, whose OnBehalfOf says who started the work.",
             diagnostic.GetMessage()
         );
         Assert.Equal(
@@ -490,6 +490,52 @@ public class CallbackUserAnalyzerTests
         Assert.Equal(_read, diagnostics[1].Id);
         Assert.Equal(DiagnosticSeverity.Warning, diagnostics[1].Severity);
         Assert.StartsWith("'Processor.ProcessDataWrite'", diagnostics[1].GetMessage());
+    }
+
+    [Fact]
+    public async Task Reports_Reads_While_The_Callback_Type_Is_Built()
+    {
+        var diagnostics = await Analyze(
+            Usings
+                + """
+                public sealed class Hook : IOnTaskStartingHandler
+                {
+                    private static readonly ClaimsPrincipal? _static = Static();
+                    private readonly ClaimsPrincipal? _fromInitializer;
+                    private readonly ClaimsPrincipal? _fromConstructor;
+                    private readonly ClaimsPrincipal? _fromHelper;
+
+                    public Hook(IHttpContextAccessor accessor)
+                    {
+                        _fromConstructor = accessor.HttpContext?.User;
+                        _fromHelper = Helper(accessor);
+                    }
+
+                    public ClaimsPrincipal? FromProperty { get; } = new HttpContextAccessor().HttpContext?.User;
+
+                    public Task<HandlerResult> Execute(OnTaskStartingContext context) =>
+                        Task.FromResult(HandlerResult.Success());
+
+                    public bool ShouldRunForTask(string taskId) => true;
+
+                    private static ClaimsPrincipal? Helper(IHttpContextAccessor accessor) => accessor.HttpContext?.User;
+
+                    private static ClaimsPrincipal? Static() => new HttpContextAccessor().HttpContext?.User;
+                }
+                """
+        );
+
+        Assert.Equal(4, diagnostics.Count);
+        Assert.Equal(
+            [
+                (_callbackRead, "'Hook.Hook'"),
+                (_callbackRead, "'Hook.FromProperty'"),
+                (_callbackRead, "'Hook.Helper'"),
+                (_read, "'Hook.Static'"),
+            ],
+            diagnostics.Select(d => (d.Id, d.GetMessage().Substring(0, d.GetMessage().IndexOf(' ')))).ToList()
+        );
+        Assert.Contains("for IOnTaskStartingHandler.Execute", diagnostics[0].GetMessage());
     }
 
     [Fact]

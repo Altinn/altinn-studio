@@ -123,9 +123,10 @@ public static class Diagnostics
             "ALTINNAPP0805",
             Category.Authorization,
             "Code that runs in a workflow callback reads the user from the HTTP context",
-            "'{0}' {1}, and v9 runs it in a workflow-engine callback for {2}. The HTTP context there holds no user, "
-                + "so the read finds none or fails. Inject IAuthenticationContext and read Current instead: in a "
-                + "callback it is Authenticated.App, whose OnBehalfOf says who started the work."
+            "'{0}' {1}, and v9 runs it in a workflow-engine callback for {2}. That HTTP context is the workflow "
+                + "engine's request, with no user and no user token, so the read finds none or fails. Inject "
+                + "IAuthenticationContext and read Current instead: in a callback it is Authenticated.App, whose "
+                + "OnBehalfOf says who started the work."
         );
 
         // '{0}' is the member, as Type.Member; '{1}' "tests whether the caller is Authenticated.User" or "casts the
