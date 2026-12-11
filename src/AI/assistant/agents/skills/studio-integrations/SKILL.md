@@ -83,6 +83,8 @@ The app sends messages to the Altinn inbox through the built-in `ICorrespondence
   the same each time the code runs again, so a hook that fails and runs again does not order it twice. Altinn
   Notifications answers a repeated id with the first order, so two orders that share an id send once. The version
   files say what to build the id from.
+- Set `RequestedSendTime` to `DateTime.UtcNow.AddMinutes(1)`. Altinn Notifications refuses a time earlier than when
+  the order arrives, which the app's own `DateTime.UtcNow` always is. An order without it is refused too.
 - A system that creates an instance through the API can ask the app to notify the instance owner, with the
   `notification` field of the instantiation request.
 - A correspondence carries its own notification. Use `WithNotification` on the request instead.
