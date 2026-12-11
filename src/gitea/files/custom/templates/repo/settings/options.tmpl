@@ -872,6 +872,17 @@
 						</div>
 					</div>
 				{{end}}
+				{{if not $.Repository.Owner.IsOrganization}}
+					<div class="item">
+						<div class="item-main">
+							<div class="item-title">{{ctx.Locale.Tr "repo.settings.delete"}}</div>
+							<div class="item-body">{{ctx.Locale.Tr "repo.settings.delete_desc"}}</div>
+						</div>
+						<div class="item-trailing">
+							<button type="button" class="ui basic red show-modal button" data-modal="#delete-repo-modal">{{ctx.Locale.Tr "repo.settings.delete"}}</button>
+						</div>
+					</div>
+				{{end}}
 				{{if not .Repository.IsMirror}}
 					<div class="item tw-items-center">
 						<div class="item-main">
@@ -955,6 +966,29 @@
 			)}}
 		</div>
 	</div>
+
+	{{if not $.Repository.Owner.IsOrganization}}
+		<div class="ui small modal" id="delete-repo-modal">
+			<div class="header">
+				{{ctx.Locale.Tr "repo.settings.delete"}}
+			</div>
+			<div class="content">
+				<div class="ui warning message">
+					{{ctx.Locale.Tr "repo.settings.delete_notices_1"}}<br>
+					{{ctx.Locale.Tr "repo.settings.delete_notices_2" .Repository.FullName}}
+					{{if .Repository.NumForks}}<br>
+					{{ctx.Locale.Tr "repo.settings.delete_notices_fork_1"}}
+					{{end}}
+				</div>
+				{{template "repo/settings/dangerous_operation_form" (dict
+					"RepoFullName" .Repository.FullName
+					"RepoOperationLink" .Link
+					"RepoOperationAction" "delete"
+					"RepoOperationText" (ctx.Locale.Tr "repo.settings.confirm_delete")
+				)}}
+			</div>
+		</div>
+	{{end}}
 
 	{{if not .Repository.IsFork}}
 		<div class="ui small modal" id="visibility-repo-modal">

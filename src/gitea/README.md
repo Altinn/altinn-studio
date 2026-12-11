@@ -13,11 +13,13 @@ Token authentication remains available for other permitted Git and API operation
 
 ## Deleting repositories
 
-A repository's settings page has no button for deleting it, so that a repository that is no longer needed gets
-archived instead, and an app deployed from it keeps its source. Gitea has no setting for this:
-[options.tmpl](files/custom/templates/repo/settings/options.tmpl) is Gitea's template without the button and its
-confirmation dialog. It only hides the button. Deleting through the API, or by sending the settings form by hand,
-still works with the same permissions as before, and site administrators can still delete from Gitea's admin pages.
+The settings page of an organization's repository has no button for deleting it, so that a repository that is no
+longer needed gets archived instead, and an app deployed from it keeps its source. Users' own repositories keep the
+button, since apps are only deployed from organizations. Gitea has no setting for this:
+[options.tmpl](files/custom/templates/repo/settings/options.tmpl) is Gitea's template with the button and its
+confirmation dialog shown only when a user owns the repository. It only hides the button. Deleting through the API, or
+by sending the settings form by hand, still works with the same permissions as before, and site administrators can
+still delete from Gitea's admin pages.
 
 ## Git hooks
 
