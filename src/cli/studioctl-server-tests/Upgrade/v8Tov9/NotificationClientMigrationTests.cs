@@ -17,7 +17,10 @@ public sealed class NotificationClientMigrationTests : IDisposable
 
     private string AppFolder => Path.Combine(_app.Root, "App");
 
-    /// <summary>The v9 surface the migrated code binds to. The old clients are still there, obsolete.</summary>
+    /// <summary>
+    /// The v9 surface the migrated code binds to. As in v9, the old clients, their models and their namespaces
+    /// are gone, so anything the migration leaves behind fails to compile here.
+    /// </summary>
     private static readonly Lazy<MetadataReference> _v9Sdk = new(static () =>
         SemanticScannerFactory.EmitStubAssembly(
             "Altinn.App.Core",
@@ -26,63 +29,14 @@ public sealed class NotificationClientMigrationTests : IDisposable
             using System.Collections.Generic;
             using System.Threading;
             using System.Threading.Tasks;
-            using Altinn.App.Core.Models.Notifications.Email;
             using Altinn.App.Core.Models.Notifications.Future;
-            using Altinn.App.Core.Models.Notifications.Sms;
 
             namespace Altinn.App.Core.Features
             {
-                public interface IEmailNotificationClient
-                {
-                    Task<EmailOrderResponse> Order(EmailNotification emailNotification, CancellationToken cancellationToken);
-                }
-
-                public interface ISmsNotificationClient
-                {
-                    Task<SmsOrderResponse> Order(SmsNotification smsNotification, CancellationToken cancellationToken);
-                }
-
                 public interface INotificationOrderClient
                 {
                     Task<NotificationOrderResponse> Order(NotificationOrderRequest request, CancellationToken cancellationToken);
                 }
-            }
-
-            namespace Altinn.App.Core.Models.Notifications.Email
-            {
-                public sealed record EmailNotification
-                {
-                    public required string Subject { get; init; }
-                    public required string Body { get; init; }
-                    public required string SendersReference { get; init; }
-                    public required IReadOnlyList<EmailRecipient> Recipients { get; init; }
-                    public string ContentType { get; init; } = "Plain";
-                    public DateTime? RequestedSendTime { get; init; }
-                }
-
-                public sealed record EmailRecipient(string EmailAddress);
-
-                public sealed record EmailOrderResponse(string OrderId);
-
-                public sealed class EmailNotificationException : Exception { }
-            }
-
-            namespace Altinn.App.Core.Models.Notifications.Sms
-            {
-                public sealed record SmsNotification
-                {
-                    public required string SenderNumber { get; init; }
-                    public required string Body { get; init; }
-                    public required string SendersReference { get; init; }
-                    public required IReadOnlyList<SmsRecipient> Recipients { get; init; }
-                    public DateTime? RequestedSendTime { get; init; }
-                }
-
-                public sealed record SmsRecipient(string MobileNumber, string? OrganizationNumber = null, string? NationalIdentityNumber = null);
-
-                public sealed record SmsOrderResponse(string OrderId);
-
-                public sealed class SmsNotificationException : Exception { }
             }
 
             namespace Altinn.App.Core.Models.Notifications.Future
@@ -234,10 +188,14 @@ public sealed class NotificationClientMigrationTests : IDisposable
         Assert.Contains("order.Recipient.RecipientSms!.PhoneNumber", migrated);
         Assert.Contains("orderResult.OrderChainId.ToString()", migrated);
         Assert.Contains("emailNotificationClient.Order(order, cts.Token)", migrated);
+        Assert.DoesNotContain("Notifications.Email", migrated);
+        Assert.DoesNotContain("Notifications.Sms", migrated);
         AssertCompilesAgainstV9();
     }
 
-    /// <summary>staf: a field set in the constructor, a List initializer, and a catch for the old exception.</summary>
+    /// <summary>
+    /// staf: a field set in the constructor, a List initializer, and a catch for the old exception.
+    /// </summary>
     [Fact]
     public void Migration_RewritesFieldsListInitializersAndCatches()
     {
@@ -353,7 +311,9 @@ public sealed class NotificationClientMigrationTests : IDisposable
         AssertCompilesAgainstV9();
     }
 
-    /// <summary>dpa: the catch filters on the message, whose wording changes. Rewritten, but reported.</summary>
+    /// <summary>
+    /// dpa: the catch filters on the message, whose wording changes. Rewritten, but reported.
+    /// </summary>
     [Fact]
     public void Migration_ReportsCatchesThatReadTheMessage()
     {
@@ -407,7 +367,9 @@ public sealed class NotificationClientMigrationTests : IDisposable
         AssertCompilesAgainstV9();
     }
 
-    /// <summary>brg/virksomhetsregistrering: the order is built by a helper with a recipient per signee.</summary>
+    /// <summary>
+    /// brg/virksomhetsregistrering: the order is built by a helper with a recipient per signee.
+    /// </summary>
     [Fact]
     public void Migration_LeavesOrdersBuiltElsewhereAndReportsThem()
     {
@@ -448,7 +410,9 @@ public sealed class NotificationClientMigrationTests : IDisposable
         );
     }
 
-    /// <summary>digdir/tilgangsoknad-svv: two recipients need two orders. The file is left whole.</summary>
+    /// <summary>
+    /// digdir/tilgangsoknad-svv: two recipients need two orders. The file is left whole.
+    /// </summary>
     [Fact]
     public void Migration_LeavesTheWholeFileWhenOneOrderHasSeveralRecipients()
     {
@@ -509,7 +473,9 @@ public sealed class NotificationClientMigrationTests : IDisposable
         Assert.Contains(Locations(result), w => w.Contains("Sender.cs:7") && w.Contains("other than to order"));
     }
 
-    /// <summary>A catch in the caller would stop seeing the failures without a word.</summary>
+    /// <summary>
+    /// A catch in the caller would stop seeing the failures without a word.
+    /// </summary>
     [Fact]
     public void Migration_ReportsReferencesLeftInOtherFiles()
     {
@@ -558,8 +524,218 @@ public sealed class NotificationClientMigrationTests : IDisposable
             """
         );
 
+        Assert.Contains(
+            Locations(result),
+            w => w.Contains("Caller.cs:2") && w.Contains("using Altinn.App.Core.Models.Notifications.Email")
+        );
         Assert.Contains(Locations(result), w => w.Contains("Caller.cs:12") && w.Contains("EmailNotificationException"));
+
+        // The leftovers are the developer's to remove, so they are the only code that does not compile.
+        var errors = SemanticScannerFactory.CompileErrors(AppFolder, _v9Sdk.Value);
+        Assert.NotEmpty(errors);
+        Assert.All(errors, error => Assert.EndsWith("Caller.cs", error.Location.SourceTree?.FilePath));
+    }
+
+    [Fact]
+    public void Migration_RenamesNamedArguments()
+    {
+        var (result, migrated) = Migrate(
+            "logic/Mailer.cs",
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Mailer(IEmailNotificationClient client)
+            {
+                public async Task Send(string to, CancellationToken token)
+                {
+                    var order = new EmailNotification
+                    {
+                        Subject = "Hei",
+                        Body = "Hei",
+                        SendersReference = "ref",
+                        Recipients = [new(to)],
+                    };
+                    await client.Order(ct: token, emailNotification: order);
+                }
+            }
+            """
+        );
+
+        Assert.Empty(result.Todos);
+        Assert.Contains("client.Order(cancellationToken: token, request: order)", migrated);
         AssertCompilesAgainstV9();
+    }
+
+    [Fact]
+    public void Migration_ReplacesAQualifiedExceptionWhole()
+    {
+        var (result, migrated) = Migrate(
+            "logic/Mailer.cs",
+            """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Mailer(IEmailNotificationClient client)
+            {
+                public async Task Send(string to)
+                {
+                    try
+                    {
+                        var order = new EmailNotification
+                        {
+                            Subject = "Hei",
+                            Body = "Hei",
+                            SendersReference = "ref",
+                            Recipients = [new(to)],
+                        };
+                        await client.Order(order, default);
+                    }
+                    catch (Altinn.App.Core.Models.Notifications.Email.EmailNotificationException)
+                    {
+                    }
+                }
+            }
+            """
+        );
+
+        Assert.Empty(result.Todos);
+        Assert.Contains("catch (Altinn.App.Core.Models.Notifications.Future.NotificationOrderException)", migrated);
+        AssertCompilesAgainstV9();
+    }
+
+    /// <summary>
+    /// Both catches would become catch (NotificationOrderException), which C# refuses.
+    /// </summary>
+    [Fact]
+    public void Migration_LeavesTheFileWhenTwoCatchesWouldBecomeOne()
+    {
+        const string source = """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+            using Altinn.App.Core.Models.Notifications.Sms;
+
+            public class Notifier(IEmailNotificationClient email, ISmsNotificationClient sms)
+            {
+                public async Task Send(string address, string number)
+                {
+                    try
+                    {
+                        var mail = new EmailNotification
+                        {
+                            Subject = "Hei",
+                            Body = "Hei",
+                            SendersReference = "ref",
+                            Recipients = [new(address)],
+                        };
+                        await email.Order(mail, default);
+                        var text = new SmsNotification
+                        {
+                            SenderNumber = "Altinn",
+                            Body = "Hei",
+                            SendersReference = "ref",
+                            Recipients = [new(number)],
+                        };
+                        await sms.Order(text, default);
+                    }
+                    catch (EmailNotificationException)
+                    {
+                    }
+                    catch (SmsNotificationException)
+                    {
+                    }
+                }
+            }
+            """;
+        var (result, migrated) = Migrate("logic/Notifier.cs", source);
+
+        Assert.Contains(Locations(result), w => w.Contains("Notifier.cs:32") && w.Contains("an earlier catch"));
+        Assert.Equal(source, migrated);
+    }
+
+    [Fact]
+    public void Migration_LeavesRecipientListsThatStartFromOtherRecipients()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Mailer(IEmailNotificationClient client)
+            {
+                public async Task Send(List<EmailRecipient> copies, string to)
+                {
+                    var order = new EmailNotification
+                    {
+                        Subject = "Hei",
+                        Body = "Hei",
+                        SendersReference = "ref",
+                        Recipients = new List<EmailRecipient>(copies) { new EmailRecipient(to) },
+                    };
+                    await client.Order(order, default);
+                }
+            }
+            """;
+        var (result, migrated) = Migrate("logic/Mailer.cs", source);
+
+        Assert.Contains(Locations(result), w => w.Contains("Mailer.cs:17") && w.Contains("not written out"));
+        Assert.Equal(source, migrated);
+    }
+
+    /// <summary>
+    /// Other code could order through the property, with nothing in this file to show it.
+    /// </summary>
+    [Fact]
+    public void Migration_LeavesTheFileWhenAClientIsVisibleToOtherCode()
+    {
+        const string source = """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Sender(IEmailNotificationClient client)
+            {
+                public IEmailNotificationClient Client { get; } = client;
+            }
+            """;
+        var (result, migrated) = Migrate("logic/Sender.cs", source);
+
+        Assert.Contains(
+            Locations(result),
+            w => w.Contains("Sender.cs:7") && w.Contains("other code can reach the client")
+        );
+        Assert.Equal(source, migrated);
+    }
+
+    /// <summary>
+    /// A test double declares no client member, so only the leftover scan can find it.
+    /// </summary>
+    [Fact]
+    public void Migration_ReportsTypesThatImplementTheOldClients()
+    {
+        var (result, _) = Migrate(
+            "logic/FakeEmail.cs",
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class FakeEmail : IEmailNotificationClient
+            {
+                public Task<EmailOrderResponse> Order(EmailNotification notification, CancellationToken ct) =>
+                    Task.FromResult(new EmailOrderResponse("1"));
+            }
+            """
+        );
+
+        Assert.Contains(Locations(result), w => w.Contains("FakeEmail.cs:6") && w.Contains("IEmailNotificationClient"));
+        Assert.Contains(Locations(result), w => w.Contains("FakeEmail.cs:4") && w.Contains("using"));
     }
 
     [Fact]

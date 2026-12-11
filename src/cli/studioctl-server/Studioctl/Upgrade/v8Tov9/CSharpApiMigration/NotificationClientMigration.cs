@@ -25,8 +25,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// <c>EmailNotificationException</c> elsewhere would otherwise stop seeing failures without anyone noticing.
 /// </para>
 /// <para>
-/// Each request gets a new <c>IdempotencyId</c>, so every call sends, as the old clients did. An app that wants
-/// a retried hook to send only once can replace it with a stable id.
+/// Each request gets a new <c>IdempotencyId</c>, so every call sends, as the old clients did. The v8 hooks that
+/// order are ported to v9 by hand, and there the hook's <c>context.StepId</c> makes a retried hook send only once.
 /// </para>
 /// </remarks>
 internal sealed class NotificationClientMigration
@@ -39,13 +39,30 @@ internal sealed class NotificationClientMigration
     private const string NewException = "NotificationOrderException";
     private const string FutureNamespace = "Altinn.App.Core.Models.Notifications.Future";
 
-    /// <summary>The old API's names, reported wherever they are still referenced after the rewrite.</summary>
+    /// <summary>
+    /// The old API's types, reported wherever they are still referenced after the rewrite.
+    /// </summary>
     internal static readonly IReadOnlySet<string> ObsoleteNames = new HashSet<string>(StringComparer.Ordinal)
     {
         EmailClient,
         SmsClient,
         EmailException,
         SmsException,
+        "EmailNotification",
+        "EmailRecipient",
+        "EmailOrderResponse",
+        "SmsNotification",
+        "SmsRecipient",
+        "SmsOrderResponse",
+    };
+
+    /// <summary>
+    /// The namespaces of the old models. v9 has no types in them, so importing either does not compile.
+    /// </summary>
+    private static readonly IReadOnlySet<string> ObsoleteNamespaces = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "Altinn.App.Core.Models.Notifications.Email",
+        "Altinn.App.Core.Models.Notifications.Sms",
     };
 
     private readonly CSharpSourceScanner _scanner;
@@ -85,7 +102,12 @@ internal sealed class NotificationClientMigration
 
         var leftovers = _scanner
             .Files.Where(file => !unresolvedFiles.Contains(file.RelativePath))
-            .SelectMany(file => CSharpSyntaxQueries.TypeReferences(file, ObsoleteNames))
+            .SelectMany(file =>
+                CSharpSyntaxQueries
+                    .TypesImplementing(file, ObsoleteNames)
+                    .Concat(CSharpSyntaxQueries.TypeReferences(file, ObsoleteNames))
+                    .Concat(ObsoleteNamespaceImports(file))
+            )
             .Distinct()
             .OrderBy(static match => match.RelativePath, StringComparer.Ordinal)
             .ThenBy(static match => match.Line)
@@ -97,8 +119,9 @@ internal sealed class NotificationClientMigration
         {
             messages.Warn(
                 $"Moved email and SMS notifications from {EmailClient} and {SmsClient} to {NewClient}, which uses "
-                    + "POST /future/orders. Each order gets a new IdempotencyId, so every call sends, as before. To "
-                    + "send only once when a hook is retried, use a stable id instead. Rewrites:"
+                    + "POST /future/orders. Each order gets a new IdempotencyId, so every call sends, as before. When "
+                    + "you move the code to a v9 hook, use the hook's context.StepId instead, so a retried hook "
+                    + "sends only once. Rewrites:"
             );
             messages.WarnRange(rewrites);
         }
@@ -127,8 +150,9 @@ internal sealed class NotificationClientMigration
         if (leftovers.Count > 0)
         {
             messages.Todo(
-                "These references to the old notification clients or their exceptions remain. v9 does not have "
-                    + $"these types, so the code does not compile. Remove them; {NewClient} throws {NewException}:"
+                "These references to the old notification clients, their models or their exceptions remain. v9 "
+                    + $"does not have these types or their namespaces, so the code does not compile. Remove them; "
+                    + $"{NewClient} throws {NewException}:"
             );
             messages.WarnRange(leftovers);
         }
@@ -136,13 +160,34 @@ internal sealed class NotificationClientMigration
         return new MigrationResult(messages);
     }
 
+    /// <summary>
+    /// The using directives, global and alias ones included, that import an old model namespace.
+    /// </summary>
+    private static IEnumerable<CSharpApiMatch> ObsoleteNamespaceImports(ScannedCSharpFile file) =>
+        file
+            .Root.DescendantNodes()
+            .OfType<UsingDirectiveSyntax>()
+            .Where(ImportsObsoleteNamespace)
+            .Select(directive => new CSharpApiMatch(
+                file.RelativePath,
+                file.GetLine(directive),
+                $"using {directive.Name}"
+            ));
+
+    private static bool ImportsObsoleteNamespace(UsingDirectiveSyntax directive) =>
+        !directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword)
+        && directive.Name is { } name
+        && ObsoleteNamespaces.Contains(RedundantUsingDirectiveMigration.NormalizedName(name));
+
     private enum Channel
     {
         Email,
         Sms,
     }
 
-    /// <summary>Everything one file needs: the replacements, or why the file cannot be rewritten.</summary>
+    /// <summary>
+    /// Everything one file needs: the replacements, or why the file cannot be rewritten.
+    /// </summary>
     private sealed class FilePlan
     {
         private readonly ScannedCSharpFile _file;
@@ -150,6 +195,7 @@ internal sealed class NotificationClientMigration
         private readonly Dictionary<SyntaxNode, SyntaxNode> _replacements = [];
         private readonly HashSet<SyntaxNode> _accountedMemberReferences = [];
         private readonly HashSet<string> _rewrittenMethods = new(StringComparer.Ordinal);
+        private readonly HashSet<TryStatementSyntax> _plannedTries = [];
         private readonly string _newLine;
         private readonly bool _systemInScope;
 
@@ -176,7 +222,9 @@ internal sealed class NotificationClientMigration
 
         public List<string> MessageChecks { get; } = [];
 
-        /// <summary>A plan for <paramref name="file"/>, or <c>null</c> when it declares no old client.</summary>
+        /// <summary>
+        /// A plan for <paramref name="file"/>, or <c>null</c> when it declares no old client.
+        /// </summary>
         public static FilePlan? Create(ScannedCSharpFile file)
         {
             var members = ClientMembers(file.Root);
@@ -193,10 +241,29 @@ internal sealed class NotificationClientMigration
         public CompilationUnitSyntax Apply()
         {
             var root = _file.Root.ReplaceNodes(_replacements.Keys, (original, _) => _replacements[original]);
-            if (
-                !root.Usings.Any(static u => u.Alias is null && u.Name?.ToString() == FutureNamespace)
-                && Rewrites.Count > 0
-            )
+            var needsFutureImport =
+                Rewrites.Count > 0
+                && !root.Usings.Any(static u => u.Alias is null && u.Name?.ToString() == FutureNamespace);
+
+            // v9 has no types in the old model namespaces, so their imports go. The first one becomes the
+            // import of the new models when the file needs it, which keeps the directives in their order.
+            var firstOldImport = OldImports(root).FirstOrDefault(static u => u.Parent is CompilationUnitSyntax);
+            if (needsFutureImport && firstOldImport?.Name is { } oldName)
+            {
+                var futureImport = firstOldImport.WithName(
+                    SyntaxFactory.ParseName(FutureNamespace).WithTriviaFrom(oldName)
+                );
+                root = root.ReplaceNode(firstOldImport, futureImport);
+                needsFutureImport = false;
+            }
+
+            var oldImports = OldImports(root);
+            if (oldImports.Length > 0)
+            {
+                root = RedundantUsingDirectiveMigration.Remove(root, oldImports);
+            }
+
+            if (needsFutureImport)
             {
                 var directive = SyntaxFactory
                     .UsingDirective(SyntaxFactory.ParseName(FutureNamespace))
@@ -211,10 +278,24 @@ internal sealed class NotificationClientMigration
             return root;
         }
 
+        private static UsingDirectiveSyntax[] OldImports(CompilationUnitSyntax root) =>
+            [
+                .. root.DescendantNodes()
+                    .OfType<UsingDirectiveSyntax>()
+                    .Where(static u => u.Alias is null && ImportsObsoleteNamespace(u)),
+            ];
+
         private string Location(SyntaxNode node) => $"{_file.RelativePath}:{_file.GetLine(node)}";
 
         private void Build()
         {
+            // The rewrite changes a client's type, and code in other files that orders through a client it can
+            // reach would no longer compile, without anything there for this plan to find.
+            foreach (var member in ExposedClientMembers(_file.Root))
+            {
+                Unresolved.Add($"{Location(member)}: other code can reach the client and order through it");
+            }
+
             var calls = _file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>().ToList();
             foreach (var invocation in calls)
             {
@@ -292,7 +373,9 @@ internal sealed class NotificationClientMigration
                     )
                 );
 
-        /// <summary><c>_client = client;</c> in a constructor: both sides are clients whose type changes together.</summary>
+        /// <summary>
+        /// <c>_client = client;</c> in a constructor: both sides are clients whose type changes together.
+        /// </summary>
         private bool IsClientAssignment(IdentifierNameSyntax reference)
         {
             var node = reference.Parent is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } access
@@ -306,7 +389,9 @@ internal sealed class NotificationClientMigration
                 && _clientMembers.ContainsKey(right.Identifier.Text);
         }
 
-        /// <summary>Plans one <c>Order</c> call; returns why it cannot be rewritten, or <c>null</c>.</summary>
+        /// <summary>
+        /// Plans one <c>Order</c> call; returns why it cannot be rewritten, or <c>null</c>.
+        /// </summary>
         private string? PlanCall(InvocationExpressionSyntax invocation, Channel channel)
         {
             if (invocation.ArgumentList.Arguments.Count != 2)
@@ -343,7 +428,37 @@ internal sealed class NotificationClientMigration
                 return "the result is used in a way the migration does not follow";
             }
 
-            var argument = invocation.ArgumentList.Arguments[0].Expression;
+            // The new Order names its parameters request and cancellationToken, so named arguments are renamed.
+            var labelReplacements = new Dictionary<SyntaxNode, SyntaxNode>();
+            foreach (
+                var label in invocation
+                    .ArgumentList.Arguments.Select(static a => a.NameColon?.Name)
+                    .OfType<IdentifierNameSyntax>()
+            )
+            {
+                var newLabel = label.Identifier.Text switch
+                {
+                    "emailNotification" or "smsNotification" => "request",
+                    "ct" => "cancellationToken",
+                    _ => null,
+                };
+                if (newLabel is null)
+                {
+                    return $"the call names an argument {label.Identifier.Text} the migration does not translate";
+                }
+
+                labelReplacements[label] = SyntaxFactory.IdentifierName(newLabel).WithTriviaFrom(label);
+            }
+
+            var orderArgument = invocation.ArgumentList.Arguments.FirstOrDefault(static a =>
+                a.NameColon is null || a.NameColon.Name.Identifier.Text is "emailNotification" or "smsNotification"
+            );
+            if (orderArgument is null)
+            {
+                return "the call does not pass an order and a cancellation token";
+            }
+
+            var argument = orderArgument.Expression;
             var creation = argument as BaseObjectCreationExpressionSyntax;
             VariableDeclarationSyntax? orderDeclaration = null;
             if (argument is IdentifierNameSyntax orderName)
@@ -478,7 +593,11 @@ internal sealed class NotificationClientMigration
                     .WithTriviaFrom(orderDeclaration.Type);
             }
 
-            foreach (var (original, replacement) in recipientReplacements.Concat(resultReplacements))
+            foreach (
+                var (original, replacement) in recipientReplacements
+                    .Concat(resultReplacements)
+                    .Concat(labelReplacements)
+            )
             {
                 _replacements[original] = replacement;
             }
@@ -546,18 +665,43 @@ internal sealed class NotificationClientMigration
 
         private void PlanCatchClauses(TryStatementSyntax tryStatement)
         {
+            if (!_plannedTries.Add(tryStatement))
+            {
+                return;
+            }
+
+            // Both old exceptions become the new one, and C# refuses a catch that an earlier catch without a
+            // filter already covers, such as the one for SMS after the one for email in the same try.
+            var caughtWithoutFilter = false;
             foreach (var catchClause in tryStatement.Catches)
             {
                 if (
                     catchClause.Declaration?.Type is not { } type
-                    || TrailingName(type) is not (EmailException or SmsException)
-                    || _replacements.ContainsKey(type)
+                    || TrailingName(type) is not (EmailException or SmsException or NewException)
                 )
                 {
                     continue;
                 }
 
-                _replacements[type] = RenameType(type, NewException);
+                if (caughtWithoutFilter)
+                {
+                    Unresolved.Add(
+                        $"{Location(catchClause)}: an earlier catch in the same try also becomes catch ({NewException})"
+                    );
+                    continue;
+                }
+
+                caughtWithoutFilter = catchClause.Filter is null;
+                if (TrailingName(type) == NewException)
+                {
+                    continue;
+                }
+
+                // The new exception lives in another namespace, so a qualified name is replaced whole.
+                _replacements[type] =
+                    type is SimpleNameSyntax
+                        ? RenameType(type, NewException)
+                        : SyntaxFactory.ParseTypeName($"{FutureNamespace}.{NewException}").WithTriviaFrom(type);
                 var variable = catchClause.Declaration.Identifier.Text;
                 var readsMessage =
                     variable.Length > 0
@@ -576,7 +720,9 @@ internal sealed class NotificationClientMigration
             }
         }
 
-        /// <summary>Reads of a local after its declaration, within the block that declares it.</summary>
+        /// <summary>
+        /// Reads of a local after its declaration, within the block that declares it.
+        /// </summary>
         private static IEnumerable<IdentifierNameSyntax> IdentifierUses(
             string name,
             VariableDeclaratorSyntax declarator,
@@ -591,7 +737,9 @@ internal sealed class NotificationClientMigration
                     && id.SpanStart > declarator.Span.End
                 );
 
-        /// <summary><c>order.Recipients[0].EmailAddress</c> (or <c>.MobileNumber</c>), the outer access.</summary>
+        /// <summary>
+        /// <c>order.Recipients[0].EmailAddress</c> (or <c>.MobileNumber</c>), the outer access.
+        /// </summary>
         private static MemberAccessExpressionSyntax? RecipientAddressAccess(IdentifierNameSyntax use, Channel channel)
         {
             var address = channel == Channel.Email ? "EmailAddress" : "MobileNumber";
@@ -717,7 +865,9 @@ internal sealed class NotificationClientMigration
             expression is MemberAccessExpressionSyntax { Name.Identifier.Text: "Now" or "UtcNow" } access
             && access.Expression.ToString() is "DateTime" or "System.DateTime";
 
-        /// <summary>The single recipient's address expression, or <c>null</c> with the reason.</summary>
+        /// <summary>
+        /// The single recipient's address expression, or <c>null</c> with the reason.
+        /// </summary>
         private static string? SingleRecipient(ExpressionSyntax recipients, Channel channel, out string? reason)
         {
             reason = null;
@@ -728,8 +878,11 @@ internal sealed class NotificationClientMigration
                 [
                     .. collection.Elements.Cast<ExpressionElementSyntax>().Select(static e => e.Expression),
                 ],
-                BaseObjectCreationExpressionSyntax { Initializer: { } init }
-                    when init.IsKind(SyntaxKind.CollectionInitializerExpression) => [.. init.Expressions],
+                // A collection built from arguments, such as new List<EmailRecipient>(others) { ... }, can hold
+                // more recipients than its initializer shows.
+                BaseObjectCreationExpressionSyntax { Initializer: { } init } creation
+                    when init.IsKind(SyntaxKind.CollectionInitializerExpression)
+                        && creation.ArgumentList is not { Arguments.Count: > 0 } => [.. init.Expressions],
                 ArrayCreationExpressionSyntax { Initializer: { } init } => [.. init.Expressions],
                 ImplicitArrayCreationExpressionSyntax { Initializer: var init } => [.. init.Expressions],
                 _ => null,
@@ -811,7 +964,9 @@ internal sealed class NotificationClientMigration
             return builder.ToString();
         }
 
-        /// <summary>The leading whitespace of the line the statement holding <paramref name="node"/> starts on.</summary>
+        /// <summary>
+        /// The leading whitespace of the line the statement holding <paramref name="node"/> starts on.
+        /// </summary>
         private static string IndentationOf(SyntaxNode node)
         {
             var statement = node.FirstAncestorOrSelf<StatementSyntax>() ?? node;
@@ -849,6 +1004,26 @@ internal sealed class NotificationClientMigration
             return members;
         }
 
+        /// <summary>
+        /// Client fields and properties that are not private.
+        /// </summary>
+        private static IEnumerable<MemberDeclarationSyntax> ExposedClientMembers(CompilationUnitSyntax root) =>
+            root.DescendantNodes()
+                .OfType<MemberDeclarationSyntax>()
+                .Where(static member =>
+                    member switch
+                    {
+                        FieldDeclarationSyntax field => ChannelOf(field.Declaration.Type) is not null,
+                        PropertyDeclarationSyntax property => ChannelOf(property.Type) is not null,
+                        _ => false,
+                    }
+                    && member.Modifiers.Any(static modifier =>
+                        modifier.IsKind(SyntaxKind.PublicKeyword)
+                        || modifier.IsKind(SyntaxKind.InternalKeyword)
+                        || modifier.IsKind(SyntaxKind.ProtectedKeyword)
+                    )
+                );
+
         private static IEnumerable<TypeSyntax> ClientTypeSyntaxes(CompilationUnitSyntax root) =>
             root.DescendantNodes()
                 .Select(static node =>
@@ -880,7 +1055,9 @@ internal sealed class NotificationClientMigration
                 _ => null,
             };
 
-        /// <summary>Renames the type's own name, keeping any qualifier, nullability and trivia.</summary>
+        /// <summary>
+        /// Renames the type's own name, keeping any qualifier, nullability and trivia.
+        /// </summary>
         private static TypeSyntax RenameType(TypeSyntax type, string newName) =>
             type switch
             {
