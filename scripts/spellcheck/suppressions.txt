@@ -114,14 +114,6 @@ Organisation
 @paths libs/app-test/src/**
 organisation
 
-# Norwegian UI text of app-test-lab in JSX text nodes and template literals
-@paths libs/app-test-lab/src/ui/**
-alle
-Appen
-appens
-som
-Startet
-
 # MaskinportenSettings member name apps configure by key
 @identifiers ExhangeToAltinnToken
 Exhange

@@ -1,7 +1,6 @@
 export { test, expect, type AppTestOptions } from './adapters/fixture.ts';
 export { AppSession, type StartOptions } from './adapters/app-session.ts';
 export { appMap, readAppFiles } from './adapters/app-directory.ts';
-export { DEFAULT_LOCALTEST_URL } from './adapters/localtest.ts';
 export { runSmoke, type SmokeReport } from './adapters/smoke-runner.ts';
 export { buildAppMap, type AppMap, type LayoutSetMap } from './domain/app-map/app-map.ts';
 export { appMapToMarkdown } from './domain/app-map/markdown.ts';
