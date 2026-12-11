@@ -126,6 +126,7 @@ func applyCommandResults(instance *resourcesv1alpha1.MaskinportenClient, results
 				instance.Status.ClientId = result.ClientId
 				instance.Status.Authority = result.Authority
 				instance.Status.KeyIds = result.KeyIds
+				instance.Status.ActiveKeyExpiresAt = result.ActiveKeyExpiresAt
 				markRotationRestartPending(instance, result.RotationFingerprint, cmdResult.Timestamp.UTC())
 				apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
 					Type:               ConditionTypeSecretSynced,
@@ -139,6 +140,7 @@ func applyCommandResults(instance *resourcesv1alpha1.MaskinportenClient, results
 			if result.Err == nil {
 				instance.Status.Authority = ""
 				instance.Status.KeyIds = nil
+				instance.Status.ActiveKeyExpiresAt = nil
 				apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{
 					Type:               ConditionTypeSecretSynced,
 					Status:             metav1.ConditionFalse,

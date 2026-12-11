@@ -116,6 +116,10 @@ func (in *MaskinportenClientStatus) DeepCopyInto(out *MaskinportenClientStatus) 
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
+	if in.ActiveKeyExpiresAt != nil {
+		in, out := &in.ActiveKeyExpiresAt, &out.ActiveKeyExpiresAt
+		*out = (*in).DeepCopy()
+	}
 	if in.PendingSecretRotationDetectedAt != nil {
 		in, out := &in.PendingSecretRotationDetectedAt, &out.PendingSecretRotationDetectedAt
 		*out = (*in).DeepCopy()

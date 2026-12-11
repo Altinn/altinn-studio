@@ -137,6 +137,7 @@ func TestReconcileAfterAFailureDoesNotKeepEarlierCredentials(t *testing.T) {
 	oldClientId := w.crd.Status.ClientId
 	g.Expect(apimeta.IsStatusConditionTrue(w.crd.Status.Conditions, ConditionTypeSecretSynced)).To(BeTrue())
 	g.Expect(w.crd.Status.KeyIds).NotTo(BeEmpty())
+	g.Expect(w.crd.Status.ActiveKeyExpiresAt).NotTo(BeNil())
 
 	// The client is deleted in the portal, and its settings removed from the secret, as the runbook says.
 	// The recreated client's settings then fail to reach the secret.
@@ -150,6 +151,7 @@ func TestReconcileAfterAFailureDoesNotKeepEarlierCredentials(t *testing.T) {
 	g.Expect(isClientRegistered(w.crd)).To(BeTrue())
 	g.Expect(apimeta.IsStatusConditionTrue(w.crd.Status.Conditions, ConditionTypeSecretSynced)).To(BeFalse())
 	g.Expect(w.crd.Status.KeyIds).To(BeEmpty())
+	g.Expect(w.crd.Status.ActiveKeyExpiresAt).To(BeNil())
 	g.Expect(apimeta.IsStatusConditionTrue(w.crd.Status.Conditions, ConditionTypeReady)).To(BeFalse())
 }
 
