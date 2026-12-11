@@ -12,6 +12,7 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements;
@@ -1994,6 +1995,13 @@ public sealed partial class ProcessEngineTest
             services.TryAddTransient(_ => new Mock<IAuthorizationService>(MockBehavior.Strict).Object);
             services.TryAddSingleton<IHttpContextAccessor>(new HttpContextAccessor());
             services.TryAddTransient<InstanceCreationAborter>();
+            services.TryAddTransient<TaskFormDataCleaner>();
+            services.TryAddTransient<ILayoutEvaluatorStateInitializer>(_ =>
+                Moq.Mock.Of<ILayoutEvaluatorStateInitializer>(MockBehavior.Strict)
+            );
+            services.TryAddTransient<IDataElementAccessChecker>(_ =>
+                Moq.Mock.Of<IDataElementAccessChecker>(MockBehavior.Strict)
+            );
             services.TryAddTransient<IValidationService>(_ => validationServiceMock.Object);
             var workflowServiceMock = new Mock<IWorkflowEngineService>(MockBehavior.Strict);
             workflowServiceMock

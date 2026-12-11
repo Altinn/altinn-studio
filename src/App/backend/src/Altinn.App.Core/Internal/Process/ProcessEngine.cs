@@ -6,10 +6,13 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Features.Signing.Helpers;
 using Altinn.App.Core.Helpers;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process.Elements;
+using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Process.Elements.Base;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Validation;
@@ -47,6 +50,8 @@ internal class ProcessEngine : IProcessEngine
     private readonly IWorkflowEngineService _workflowEngineService;
     private readonly IInstanceClientWithStorageMetadata _instanceClient;
     private readonly InstanceCreationAborter _instanceCreationAborter;
+    private readonly IAppMetadata _appMetadata;
+    private readonly TaskFormDataCleaner _taskFormDataCleaner;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProcessEngine"/> class.
@@ -78,6 +83,8 @@ internal class ProcessEngine : IProcessEngine
         _instanceDataUnitOfWorkInitializer = serviceProvider.GetRequiredService<InstanceDataUnitOfWorkInitializer>();
         _instanceClient = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
         _instanceCreationAborter = serviceProvider.GetRequiredService<InstanceCreationAborter>();
+        _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
+        _taskFormDataCleaner = serviceProvider.GetRequiredService<TaskFormDataCleaner>();
     }
 
     /// <inheritdoc/>
@@ -476,7 +483,7 @@ internal class ProcessEngine : IProcessEngine
             if (request.Action is not null)
             {
                 (UserActionResult userActionResult, InstanceWithStorageMetadata? refreshedInstance) =
-                    await HandleUserAction(instance, request, versions, cancellationToken);
+                    await HandleUserAction(instance, currentTaskId, request, versions, cancellationToken);
 
                 if (userActionResult.ResultType is ResultType.Failure)
                 {
@@ -768,6 +775,7 @@ internal class ProcessEngine : IProcessEngine
 
     private async Task<(UserActionResult Result, InstanceWithStorageMetadata? RefreshedInstance)> HandleUserAction(
         Instance instance,
+        string currentTaskId,
         ProcessNextRequest request,
         StorageVersionMetadata versions,
         CancellationToken cancellationToken
@@ -788,6 +796,26 @@ internal class ProcessEngine : IProcessEngine
             request.Language
         );
 
+        AltinnSignatureConfiguration? signatureConfiguration = _processReader
+            .GetAltinnTaskExtension(currentTaskId)
+            ?.SignatureConfiguration;
+        if (
+            actionHandler is SigningUserAction
+            && SignatureConfigurationHelper.SignsOwnFormData(
+                signatureConfiguration,
+                _appMetadata.ApplicationMetadata,
+                currentTaskId
+            )
+        )
+        {
+            cachedDataMutator = await CleanFormDataBeforeSign(
+                cachedDataMutator,
+                currentTaskId,
+                signatureConfiguration,
+                request.Language
+            );
+        }
+
         int? userId = currentAuth switch
         {
             Authenticated.User auth => auth.UserId,
@@ -803,6 +831,9 @@ internal class ProcessEngine : IProcessEngine
                 onBehalfOf: request.ActionOnBehalfOf,
                 cancellationToken: cancellationToken
             )
+            {
+                RunsInProcessNext = true,
+            }
         );
 
         if (actionResult.ResultType == ResultType.Failure)
@@ -826,6 +857,43 @@ internal class ProcessEngine : IProcessEngine
         );
 
         return (actionResult, refreshedInstance);
+    }
+
+    /// <summary>
+    /// Storage hashes form data as it holds it when the user signs, and the end of the task leaves signed data alone.
+    /// So this cleans the task's own form data that the sign covers as the end of the task would, and saves it, before
+    /// the sign. The end of the task still cleans the rest. It returns a new unit of work for the sign, so the action's
+    /// save does not write the cleanup again.
+    /// </summary>
+    private async Task<InstanceDataUnitOfWork> CleanFormDataBeforeSign(
+        InstanceDataUnitOfWork dataMutator,
+        string taskId,
+        AltinnSignatureConfiguration? signatureConfiguration,
+        string? language
+    )
+    {
+        HashSet<string> signedDataTypes =
+        [
+            .. _appMetadata
+                .ApplicationMetadata.DataTypes.Where(dataType =>
+                    SignatureConfigurationHelper.IsSignedOwnFormData(signatureConfiguration, dataType, taskId)
+                )
+                .Select(dataType => dataType.Id),
+        ];
+        HashSet<DataElementIdentifier> notSigned =
+        [
+            .. dataMutator
+                .Instance.Data.Where(dataElement => !signedDataTypes.Contains(dataElement.DataType))
+                .Select(dataElement => (DataElementIdentifier)dataElement),
+        ];
+        await _taskFormDataCleaner.Clean(dataMutator, taskId, leaveUnchanged: notSigned, language);
+        await dataMutator.SaveChanges(dataMutator.GetDataElementChanges(initializeAltinnRowId: false));
+        return await _instanceDataUnitOfWorkInitializer.Init(
+            dataMutator.Instance,
+            dataMutator.StorageVersions,
+            taskId: null,
+            language
+        );
     }
 
     /// <summary>
