@@ -157,6 +157,13 @@ public interface IAuthorization
     public bool HasSyncAdapterScope();
 
     /// <summary>
+    /// Whether the caller is the app that owns <paramref name="instance"/>: its token's org is the instance's org.
+    /// The org writes the app's policy itself, so a check of a policy action protects nothing against it. Storage
+    /// cannot yet tell an app token from other service owner tokens, so any token for the org qualifies.
+    /// </summary>
+    public bool IsCalledByApp(InstanceInternal instance);
+
+    /// <summary>
     /// Sends in a request and get response with result of the request
     /// </summary>
     /// <param name="xacmlJsonRequest">The Xacml Json Request</param>

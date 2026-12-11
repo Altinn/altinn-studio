@@ -22,6 +22,7 @@ maskinporten_controller.requeue_after=24h
 maskinporten_controller.jwk_rotation_threshold=1d12h
 maskinporten_controller.jwk_expiry=30d
 keyvault_sync_controller.poll_interval=5m
+app_secret_sync_controller.poll_interval=1m
 `
 
 var validConfig = Config{
@@ -38,7 +39,8 @@ var validConfig = Config{
 		JwkRotationThreshold: 36 * time.Hour,
 		JwkExpiry:            30 * 24 * time.Hour,
 	},
-	KeyVaultSyncController: KeyVaultSyncControllerConfig{PollInterval: 5 * time.Minute},
+	KeyVaultSyncController:  KeyVaultSyncControllerConfig{PollInterval: 5 * time.Minute},
+	AppSecretSyncController: AppSecretSyncControllerConfig{PollInterval: time.Minute},
 }
 
 // writeConfigFile writes contents to a temporary .env file and returns its path.
@@ -119,7 +121,8 @@ func TestLoadDotenvSyntax(t *testing.T) {
 		"\tmaskinporten_controller.requeue_after=24h\n" +
 		"maskinporten_controller.jwk_rotation_threshold='1d12h'\n" +
 		"maskinporten_controller.jwk_expiry=30d\n" +
-		"keyvault_sync_controller.poll_interval=5m"
+		"keyvault_sync_controller.poll_interval=5m\n" +
+		"app_secret_sync_controller.poll_interval=1m"
 	cfg, err := loadLocal(t, contents)
 	g.Expect(err).NotTo(HaveOccurred())
 
@@ -195,7 +198,7 @@ func TestLoadMissingValues(t *testing.T) {
 		_, err := loadLocal(t, contents)
 		g.Expect(err).To(MatchError(validationError(
 			"MaskinportenApi required", "OrgRegistry required",
-			"MaskinportenController required", "KeyVaultSyncController required",
+			"MaskinportenController required", "KeyVaultSyncController required", "AppSecretSyncController required",
 		)))
 	}
 
@@ -204,7 +207,7 @@ func TestLoadMissingValues(t *testing.T) {
 	g.Expect(err).To(MatchError(validationError(
 		"MaskinportenApi.AuthorityUrl required", "MaskinportenApi.SelfServiceUrl required",
 		"MaskinportenApi.Jwk required", "MaskinportenApi.Scope required", "OrgRegistry required",
-		"MaskinportenController required", "KeyVaultSyncController required",
+		"MaskinportenController required", "KeyVaultSyncController required", "AppSecretSyncController required",
 	)))
 
 	for _, tt := range []struct{ key, field string }{
@@ -218,6 +221,7 @@ func TestLoadMissingValues(t *testing.T) {
 		{"maskinporten_controller.jwk_rotation_threshold", "MaskinportenController.JwkRotationThreshold"},
 		{"maskinporten_controller.jwk_expiry", "MaskinportenController.JwkExpiry"},
 		{"keyvault_sync_controller.poll_interval", "KeyVaultSyncController"},
+		{"app_secret_sync_controller.poll_interval", "AppSecretSyncController"},
 	} {
 		t.Run(tt.key, func(t *testing.T) {
 			g := NewWithT(t)
@@ -238,6 +242,7 @@ func TestLoadValidationRules(t *testing.T) {
 		threshold    = "maskinporten_controller.jwk_rotation_threshold"
 		expiry       = "maskinporten_controller.jwk_expiry"
 		pollInterval = "keyvault_sync_controller.poll_interval"
+		appSecrets   = "app_secret_sync_controller.poll_interval"
 	)
 	tests := []struct {
 		key   string
@@ -264,6 +269,11 @@ func TestLoadValidationRules(t *testing.T) {
 		{pollInterval, "59s", validationError("KeyVaultSyncController.PollInterval min")},
 		{pollInterval, "24h1s", validationError("KeyVaultSyncController.PollInterval max")},
 		{pollInterval, "0s", validationError("KeyVaultSyncController required")},
+		{appSecrets, "10s", ""},
+		{appSecrets, "1h", ""},
+		{appSecrets, "9s", validationError("AppSecretSyncController.PollInterval min")},
+		{appSecrets, "1h1s", validationError("AppSecretSyncController.PollInterval max")},
+		{appSecrets, "0s", validationError("AppSecretSyncController required")},
 		// The localtest environment relaxes the minimum threshold and expiry to 30 seconds.
 		{threshold, "30s", ""},
 		{
@@ -371,8 +381,8 @@ func TestLoadSyntaxErrors(t *testing.T) {
 			cfg, err := loadLocal(t, validConfigFile+contents)
 			g.Expect(cfg).To(BeNil())
 			g.Expect(err).To(Or(
-				MatchError("error loading config '<path>': line 11: "+errInvalidDotenvKey.Error()),
-				MatchError("error loading config '<path>': line 11: "+errUnsupportedDotenvValue.Error()),
+				MatchError("error loading config '<path>': line 12: "+errInvalidDotenvKey.Error()),
+				MatchError("error loading config '<path>': line 12: "+errUnsupportedDotenvValue.Error()),
 			))
 		})
 	}

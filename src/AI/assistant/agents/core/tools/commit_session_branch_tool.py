@@ -166,7 +166,7 @@ class CommitSessionBranchTool(WriteTool[CommitSessionBranchArgs]):
                 metadata={"commit": commit_hash, "branch": branch, "pushed": False},
             )
 
-        # The render check runs only if the remote branch has the latest commit.
+        # The final message calls the changes saved only if the remote branch has the latest commit.
         ctx.extras["session_pushed"] = True
         return ToolResult(
             content=f"Committed {commit_hash} to {branch} and pushed.",

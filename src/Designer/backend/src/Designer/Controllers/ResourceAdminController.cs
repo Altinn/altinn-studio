@@ -488,7 +488,12 @@ public class ResourceAdminController : ControllerBase
         }
         else
         {
-            resources = await MapToListviewResourcesWithHistory(org, repository, repositoryResourceList);
+            resources = await MapToListviewResourcesWithHistory(
+                org,
+                repository,
+                repositoryResourceList,
+                cancellationToken
+            );
         }
 
         foreach (ListviewServiceResource listviewResource in resources)
@@ -576,7 +581,8 @@ public class ResourceAdminController : ControllerBase
     private async Task<List<ListviewServiceResource>> MapToListviewResourcesWithHistory(
         string org,
         string repository,
-        List<ServiceResource> serviceResources
+        List<ServiceResource> serviceResources,
+        CancellationToken cancellationToken
     )
     {
         AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(
@@ -584,7 +590,10 @@ public class ResourceAdminController : ControllerBase
             repository,
             AuthenticationHelper.GetDeveloperUserName(HttpContext)
         );
-        Dictionary<string, FolderHistory> historyByFolder = _sourceControl.GetTopLevelFolderHistory(editingContext);
+        Dictionary<string, FolderHistory> historyByFolder = _sourceControl.GetTopLevelFolderHistory(
+            editingContext,
+            cancellationToken
+        );
 
         List<(ServiceResource Resource, FolderHistory? History)> resourcesWithHistory = serviceResources
             .Select(resource =>

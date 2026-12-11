@@ -1,7 +1,11 @@
+using System.Data.Common;
+using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using WorkflowEngine.Data;
 using WorkflowEngine.Models;
 using WorkflowEngine.Repository.Tests.Fixtures;
+using WorkflowEngine.Telemetry;
 
 namespace WorkflowEngine.Repository.Tests;
 
@@ -70,6 +74,97 @@ public sealed class LeaseTokenTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.NotNull(dbWf);
         Assert.Equal(reclaimed.LeaseToken, dbWf.LeaseToken);
         Assert.Equal(2, dbWf.ReclaimCount);
+    }
+
+    public enum AfterReclaim
+    {
+        ClaimedByAnotherHost,
+        NotClaimedYet,
+        FailedAsPoisoned,
+    }
+
+    [Theory]
+    [InlineData(AfterReclaim.ClaimedByAnotherHost)]
+    [InlineData(AfterReclaim.NotClaimedYet)]
+    [InlineData(AfterReclaim.FailedAsPoisoned)]
+    public async Task FetchAndLock_RowReclaimedBetweenClaimAndLoad_IsNotReturnedAndCountsAsLeaseLost(AfterReclaim after)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = fixture.CreateDbContext();
+        var otherHost = fixture.CreateRepository();
+        var wf = await WorkflowTestHelper.InsertAndSetStatus(otherHost, context, PersistentItemStatus.Enqueued);
+
+        var beforeLoad = new BeforeClaimLoad(async () =>
+        {
+            int reclaimCount = after == AfterReclaim.FailedAsPoisoned ? fixture.Settings.MaxReclaimCount : 0;
+            var staleHeartbeat = DateTimeOffset.UtcNow.AddMinutes(-1);
+            await using var stallContext = fixture.CreateDbContext();
+            await stallContext.Database.ExecuteSqlAsync(
+                $"UPDATE engine.workflows SET heartbeat_at = {staleHeartbeat}, reclaim_count = {reclaimCount} WHERE id = {wf.DatabaseId}",
+                ct
+            );
+            var maintenance = fixture.CreateMaintenanceService();
+            await maintenance.FailPoisonedWorkflows(DateTimeOffset.UtcNow, fixture.Settings, ct);
+            await maintenance.ReclaimStaleWorkflows(DateTimeOffset.UtcNow, fixture.Settings, ct);
+            if (after == AfterReclaim.ClaimedByAnotherHost)
+                Assert.Single(await otherHost.FetchAndLockWorkflows(10, ct));
+        });
+        var stalledHost = fixture.CreateRepositoryWithInterceptor(beforeLoad);
+        using var leaseLost = new LeaseLostCounter();
+
+        var fetched = await stalledHost.FetchAndLockWorkflows(10, ct);
+
+        Assert.True(beforeLoad.Fired);
+        Assert.Empty(fetched);
+        Assert.Equal(1, leaseLost.Total);
+    }
+
+    /// <summary>
+    /// Runs an action once, right before <c>FetchAndLockWorkflows</c> loads the rows its claim returned.
+    /// </summary>
+    private sealed class BeforeClaimLoad(Func<Task> action) : DbCommandInterceptor
+    {
+        private int _fired;
+
+        public bool Fired => Volatile.Read(ref _fired) == 1;
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            // The claim is the statement with SKIP LOCKED; the next reader is the load.
+            if (
+                !command.CommandText.Contains("SKIP LOCKED", StringComparison.Ordinal)
+                && Interlocked.Exchange(ref _fired, 1) == 0
+            )
+                await action();
+
+            return result;
+        }
+    }
+
+    private sealed class LeaseLostCounter : IDisposable
+    {
+        private readonly MeterListener _listener = new();
+        private long _total;
+
+        public long Total => Interlocked.Read(ref _total);
+
+        public LeaseLostCounter()
+        {
+            _listener.InstrumentPublished = (instrument, listener) =>
+            {
+                if (instrument.Meter.Name == Metrics.Meter.Name && instrument.Name == Metrics.WorkflowsLeaseLost.Name)
+                    listener.EnableMeasurementEvents(instrument);
+            };
+            _listener.SetMeasurementEventCallback<long>((_, value, _, _) => Interlocked.Add(ref _total, value));
+            _listener.Start();
+        }
+
+        public void Dispose() => _listener.Dispose();
     }
 
     // ----- Heartbeat honors lease token -----

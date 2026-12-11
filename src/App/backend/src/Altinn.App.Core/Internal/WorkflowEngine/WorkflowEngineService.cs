@@ -84,15 +84,16 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         EnqueueAndWaitForWorkflow(
             instance,
             () =>
-                CreateWorkflowEnqueueEnvelope(
+                _processNextRequestFactory.CreateChainInitiating(
                     instance,
                     processStateChange,
                     CreateProcessNextIdempotencyKey(instance, instanceVersions),
                     state,
-                    isInstantiation,
-                    prefill,
-                    notification,
-                    language
+                    isInstantiation: isInstantiation,
+                    prefill: prefill,
+                    notification: notification,
+                    language: language,
+                    deadline: isInstantiation ? _timeProvider.GetUtcNow().Add(InstantiationDeadline) : null
                 ),
             cancellationToken
         );
@@ -412,28 +413,6 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             throw;
         }
     }
-
-    private Task<WorkflowEnqueueEnvelope> CreateWorkflowEnqueueEnvelope(
-        Instance instance,
-        ProcessStateChange processStateChange,
-        string idempotencyKey,
-        string? state = null,
-        bool isInstantiation = false,
-        Dictionary<string, string>? prefill = null,
-        InstantiationNotification? notification = null,
-        string? language = null
-    ) =>
-        _processNextRequestFactory.CreateChainInitiating(
-            instance,
-            processStateChange,
-            idempotencyKey,
-            state,
-            isInstantiation: isInstantiation,
-            prefill: prefill,
-            notification: notification,
-            language: language,
-            deadline: isInstantiation ? _timeProvider.GetUtcNow().Add(InstantiationDeadline) : null
-        );
 
     private async Task<(Guid WorkflowId, string? CollectionKey)> EnqueueWorkflowEnvelope(
         WorkflowEnqueueEnvelope bundle,

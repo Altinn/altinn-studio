@@ -44,6 +44,7 @@ export function processLayoutSettings(settings: ILayoutSettings | null | undefin
     showLanguageSelector: settings.pages.showLanguageSelector,
     showProgress: settings.pages.showProgress,
     hideOptionalIndicator: settings.pages.hideOptionalIndicator,
+    requiredIndicatorStyle: settings.pages.requiredIndicatorStyle,
     taskNavigation: settings.pages.taskNavigation?.map((g) => ({ ...g, id: uuidv4() })),
     navigationTitle: settings.pages.navigationTitle,
     validationOnNavigation: settings.pages.validationOnNavigation,

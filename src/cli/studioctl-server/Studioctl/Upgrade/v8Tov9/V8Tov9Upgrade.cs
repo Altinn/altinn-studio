@@ -96,6 +96,11 @@ internal static class V8Tov9Upgrade
                 exitCode: ExitUnsupportedVersion
             );
 
+        // The assembly gets its new name before the C# source view below reads the app's files, so that the view, and
+        // every step that writes a file from it, has the renamed code.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        var returnCode = await MigrateAssemblyName(projectFolder, projectFile);
+
         // The C# source view is created — and, unless disabled, compiled — *before* the csproj bump:
         // the symbols the detectors look for are precisely the ones v9 removes, so only the current
         // (v8) dependency graph resolves them. The one scanner is shared by every C# step below;
@@ -109,7 +114,7 @@ internal static class V8Tov9Upgrade
         var projectResult = options.SkipCsprojUpgrade
             ? ExitSuccess
             : await UpgradeProject(options, projectFile, projectChecks);
-        var returnCode = projectResult;
+        returnCode = CombineExitCodes(returnCode, projectResult);
         string? appPackageVersion = null;
 
         // Runs on resumed upgrades too. A companion failure does not suppress package downgrade repair.
@@ -613,6 +618,19 @@ internal static class V8Tov9Upgrade
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Fail("Error upgrading project file", ex);
+        }
+    }
+
+    static async Task<int> MigrateAssemblyName(string projectFolder, string projectFile)
+    {
+        UpgradeConsole.BeginStep("Assembly name");
+        try
+        {
+            return await AssemblyNameMigration.Migrate(projectFolder, projectFile);
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error renaming the assembly", ex);
         }
     }
 
@@ -1550,23 +1568,9 @@ internal static class V8Tov9Upgrade
                 UpgradeConsole.Warning(warning);
             }
 
-            if (result.AsteriskOverridesRemoved > 0)
+            if (result.Warnings.Count == 0)
             {
-                UpgradeConsole.Ok(
-                    $"Removed {result.AsteriskOverridesRemoved} override(s) of form_filler.required_label that repeated the old '*' marker"
-                );
-            }
-
-            if (result.DescriptionOverridesRemoved > 0)
-            {
-                UpgradeConsole.Ok(
-                    $"Removed {result.DescriptionOverridesRemoved} override(s) of form_filler.required_description, which is no longer shown"
-                );
-            }
-
-            if (result.FilesChanged == 0 && result.Warnings.Count == 0)
-            {
-                UpgradeConsole.Skip("No overrides of the required field marker texts found");
+                UpgradeConsole.Skip("No overrides of form_filler.required_label found");
             }
 
             return ExitSuccess;
@@ -1606,7 +1610,8 @@ internal static class V8Tov9Upgrade
             UpgradeConsole.Info(
                 "Following Designsystemet, required fields are now marked with a 'Må fylles ut' tag instead of '*', "
                     + "and fields that are not required are marked 'Valgfritt' by default. Set "
-                    + "labelSettings.optionalIndicator to false on a component to hide the optional marker."
+                    + "labelSettings.optionalIndicator to false on a component to hide the optional marker, and "
+                    + "\"requiredIndicatorStyle\": \"asterisk\" in App/ui/Settings.json to mark required fields with '*'."
             );
 
             return ExitSuccess;

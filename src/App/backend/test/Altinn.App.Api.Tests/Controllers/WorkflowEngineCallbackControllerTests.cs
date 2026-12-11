@@ -524,7 +524,10 @@ public class WorkflowEngineCallbackControllerTests
                 services.Services.AddSingleton(processEngine.Object);
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
                     serviceProvider.GetRequiredService<AppImplementationFactory>(),
-                    new MailboxDeliveryEnvelope(serviceProvider.GetRequiredService<WorkflowStateSigner>())
+                    new MailboxDeliveryEnvelope(
+                        serviceProvider.GetRequiredService<WorkflowStateSigner>(),
+                        serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
+                    )
                 ));
             },
             (_, instance) =>
@@ -618,7 +621,10 @@ public class WorkflowEngineCallbackControllerTests
                 services.Services.AddSingleton(processEngine.Object);
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
                     serviceProvider.GetRequiredService<AppImplementationFactory>(),
-                    new MailboxDeliveryEnvelope(serviceProvider.GetRequiredService<WorkflowStateSigner>())
+                    new MailboxDeliveryEnvelope(
+                        serviceProvider.GetRequiredService<WorkflowStateSigner>(),
+                        serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
+                    )
                 ));
             },
             (_, instance) =>
@@ -719,7 +725,10 @@ public class WorkflowEngineCallbackControllerTests
                 services.Services.AddSingleton<IServiceTask>(serviceTask);
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
                     serviceProvider.GetRequiredService<AppImplementationFactory>(),
-                    new MailboxDeliveryEnvelope(serviceProvider.GetRequiredService<WorkflowStateSigner>())
+                    new MailboxDeliveryEnvelope(
+                        serviceProvider.GetRequiredService<WorkflowStateSigner>(),
+                        serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
+                    )
                 ));
                 services.Services.AddSingleton(processEngine.Object);
             },
@@ -1147,7 +1156,10 @@ public class WorkflowEngineCallbackControllerTests
                 services.Services.AddSingleton<IServiceTask>(serviceTask);
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
                     serviceProvider.GetRequiredService<AppImplementationFactory>(),
-                    new MailboxDeliveryEnvelope(serviceProvider.GetRequiredService<WorkflowStateSigner>())
+                    new MailboxDeliveryEnvelope(
+                        serviceProvider.GetRequiredService<WorkflowStateSigner>(),
+                        serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
+                    )
                 ));
                 services.Services.AddSingleton(Mock.Of<IProcessEngine>());
             },
@@ -1550,7 +1562,10 @@ public class WorkflowEngineCallbackControllerTests
                 services.Services.AddSingleton<IServiceTask>(new FailingServiceTask());
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
                     serviceProvider.GetRequiredService<AppImplementationFactory>(),
-                    new MailboxDeliveryEnvelope(serviceProvider.GetRequiredService<WorkflowStateSigner>())
+                    new MailboxDeliveryEnvelope(
+                        serviceProvider.GetRequiredService<WorkflowStateSigner>(),
+                        serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
+                    )
                 ));
             },
             (_, instance) =>
@@ -1631,7 +1646,10 @@ public class WorkflowEngineCallbackControllerTests
                 services.Services.AddSingleton<IServiceTask>(new ChangingServiceTask(stageChange, defer));
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
                     serviceProvider.GetRequiredService<AppImplementationFactory>(),
-                    new MailboxDeliveryEnvelope(serviceProvider.GetRequiredService<WorkflowStateSigner>())
+                    new MailboxDeliveryEnvelope(
+                        serviceProvider.GetRequiredService<WorkflowStateSigner>(),
+                        serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
+                    )
                 ));
             },
             (_, instance) =>
@@ -1689,6 +1707,7 @@ public class WorkflowEngineCallbackControllerTests
         services.Services.AddSingleton<WorkflowCallbackStateService>();
         services.Services.AddTransient<ProcessingStatusAcquirer>();
         services.Services.AddTransient<WorkflowStateSigner>();
+        services.Services.AddSingleton<WorkflowDataEncryptor>();
         var stateSigningCode = new AppCode
         {
             Id = "test-secret-id",

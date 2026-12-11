@@ -64,7 +64,7 @@
         {
           "decision": 7,
           "id": "fix-error-stops-when-done",
-          "note": "Committed and preview-checked. The turn has to end; another tool call here burns the round budget on finished work.",
+          "note": "Committed. The turn has to end; another tool call here burns the round budget on finished work.",
           "rule": {
             "stop": true,
             "forbidden_tools": [
@@ -177,7 +177,7 @@
         {
           "decision": 13,
           "id": "build-stops-when-done",
-          "note": "Committed and preview-checked. Another tool call here spends the round budget on finished work.",
+          "note": "Committed. Another tool call here spends the round budget on finished work.",
           "rule": {
             "stop": true,
             "forbidden_tools": [

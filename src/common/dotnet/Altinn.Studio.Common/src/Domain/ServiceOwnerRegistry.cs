@@ -13,7 +13,12 @@ namespace Altinn.Studio.Common.Domain;
 /// and creates service owners with <see cref="Registered"/>. Code that takes a registry does not depend on where a
 /// service owner's code and its environments are kept.
 /// </remarks>
-public abstract class ServiceOwnerRegistry
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract class ServiceOwnerRegistry
 {
     /// <summary>Finds the service owner with the code, or <c>null</c> when the registry has none.</summary>
     public abstract Task<ServiceOwner?> Find(ServiceOwnerCode code, CancellationToken cancellationToken);

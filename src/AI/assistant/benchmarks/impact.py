@@ -90,9 +90,9 @@ YARDSTICK: tuple[tuple[str, str, str], ...] = (
         "what counts as an output change rather than a rewording",
     ),
     (
-        "benchmarks/preview_check.py",
+        "benchmarks/build_check.py",
         "evaluators",
-        "what counts as a page that rendered",
+        "what counts as an app that builds",
     ),
     (
         "agents/prompts/*.md",

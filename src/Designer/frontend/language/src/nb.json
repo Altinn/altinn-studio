@@ -1085,6 +1085,7 @@
   "dashboard.rows_per_page": "Rader per side:",
   "dashboard.search": "Søk etter app",
   "dashboard.search_result": "Søkeresultat",
+  "dashboard.service_name_has_double_hyphen": "Navnet kan ikke ha to bindestreker etter hverandre.",
   "dashboard.service_name_has_illegal_characters": "Navnet er ugyldig. Det må ha minst tre tegn og kan bare ha små bokstaver (ikke æ, ø, og å), tall og bindestrek (-). Navnet må starte og slutte med en bokstav eller et tall.",
   "dashboard.service_name_is_too_long": "Navnet på repositoriet kan ikke ha mer enn 30 tegn",
   "dashboard.service_saved_name_description": "Appens unike ID. Brukes som navn på repositoriet og i  alle URL-er og i Altinn sine API-er. Det bør være både kort og beskrivende, for eksempel \"sykemelding\" eller \"skattemelding-2019\".",
