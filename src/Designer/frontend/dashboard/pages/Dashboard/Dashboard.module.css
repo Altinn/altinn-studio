@@ -12,8 +12,9 @@
 .searchGroup {
   display: flex;
   flex: 1;
-  align-items: center;
-  gap: var(--ds-size-6);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ds-size-3);
 }
 
 .search {
