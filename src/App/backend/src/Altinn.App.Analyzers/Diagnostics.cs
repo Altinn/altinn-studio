@@ -136,8 +136,8 @@ public static class Diagnostics
             Category.Authorization,
             "Code that runs in a workflow callback expects the caller to be a user",
             "'{0}' {1}, and v9 runs it in a workflow-engine callback for {2}, where IAuthenticationContext.Current "
-                + "is Authenticated.App, never Authenticated.User. Handle Authenticated.App too: its OnBehalfOf says "
-                + "who started the work, such as InitiatingClient.User."
+                + "is Authenticated.App, never Authenticated.User. Handle Authenticated.App, whose OnBehalfOf says who "
+                + "started the work, such as InitiatingClient.User."
         );
 
         // '{0}' is the member that reads, as Type.Member; '{1}' what it does, such as "reads HttpContext.User".

@@ -820,7 +820,7 @@ public class CallbackUserAnalyzerTests
         Assert.Equal(
             "'Hook.Execute' casts the caller to Authenticated.User, and v9 runs it in a workflow-engine callback for "
                 + "IOnTaskEndingHandler.Execute, where IAuthenticationContext.Current is Authenticated.App, never "
-                + "Authenticated.User. Handle Authenticated.App too: its OnBehalfOf says who started the work, such as "
+                + "Authenticated.User. Handle Authenticated.App, whose OnBehalfOf says who started the work, such as "
                 + "InitiatingClient.User.",
             diagnostics[0].GetMessage()
         );
