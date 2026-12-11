@@ -57,6 +57,7 @@ public class WorkflowCallbackStateTests
             null!,
             null!,
             stateSigner,
+            TestWorkflowDataEncryptor.Create(),
             Options.Create(new AppSettings()),
             Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
@@ -103,6 +104,7 @@ public class WorkflowCallbackStateTests
             appMetadata.Object,
             Mock.Of<IAppModel>(),
             stateSigner,
+            TestWorkflowDataEncryptor.Create(),
             Options.Create(new AppSettings()),
             Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
@@ -156,6 +158,7 @@ public class WorkflowCallbackStateTests
             null!,
             null!,
             new WorkflowStateSigner(secretProviderMock.Object),
+            TestWorkflowDataEncryptor.Create(),
             Options.Create(new AppSettings()),
             Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
@@ -214,6 +217,7 @@ public class WorkflowCallbackStateTests
             appMetadataMock.Object,
             Mock.Of<IAppModel>(),
             stateSigner,
+            TestWorkflowDataEncryptor.Create(),
             Options.Create(new AppSettings()),
             Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
@@ -297,6 +301,7 @@ public class WorkflowCallbackStateTests
             null!,
             null!,
             stateSigner,
+            TestWorkflowDataEncryptor.Create(),
             Options.Create(new AppSettings()),
             Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
@@ -414,6 +419,7 @@ public class WorkflowCallbackStateTests
             appMetadataMock.Object,
             appModelMock.Object,
             stateSigner,
+            TestWorkflowDataEncryptor.Create(),
             Options.Create(new AppSettings()),
             Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
@@ -625,6 +631,7 @@ public class WorkflowCallbackStateTests
             null!,
             null!,
             stateSigner,
+            TestWorkflowDataEncryptor.Create(),
             Options.Create(new AppSettings { CacheFormDataInWorkflowState = setting }),
             Mock.Of<IHostEnvironment>(x => x.EnvironmentName == environmentName)
         );
@@ -712,6 +719,7 @@ public class WorkflowCallbackStateTests
             null!,
             null!,
             stateSigner,
+            TestWorkflowDataEncryptor.Create(),
             Options.Create(new AppSettings { CacheFormDataInWorkflowState = false }),
             Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
@@ -727,11 +735,14 @@ public class WorkflowCallbackStateTests
         Assert.Equal("versionless", entry.Data.GetProperty("status").GetString());
     }
 
-    [Fact]
-    public async Task RestoreState_WithoutCachedFormData_ReadsTheDataModelAtTheBlobVersionTheStateLists()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RestoreState_WithoutCachedFormData_ReadsTheDataModelAtTheBlobVersionTheStateLists(bool encrypt)
     {
         (InstanceDataUnitOfWork unitOfWork, DataElement formDataElement) = await RestoreStateWithoutCachedFormData(
-            JsonSerializer.SerializeToUtf8Bytes(new CallbackForm { Status = "stored", Amount = 7 })
+            JsonSerializer.SerializeToUtf8Bytes(new CallbackForm { Status = "stored", Amount = 7 }),
+            encrypt
         );
 
         var formData = Assert.IsType<CallbackForm>(await unitOfWork.GetFormData(formDataElement));
@@ -739,14 +750,19 @@ public class WorkflowCallbackStateTests
         Assert.Equal(7, formData.Amount);
     }
 
-    [Fact]
-    public async Task RestoreState_WithoutCachedFormData_ADataModelStoredInAnotherFormatIsNotChangedByReadingIt()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RestoreState_WithoutCachedFormData_ADataModelStoredInAnotherFormatIsNotChangedByReadingIt(
+        bool encrypt
+    )
     {
         (InstanceDataUnitOfWork unitOfWork, DataElement formDataElement) = await RestoreStateWithoutCachedFormData(
             JsonSerializer.SerializeToUtf8Bytes(
                 new CallbackForm { Status = "stored", Amount = 7 },
                 new JsonSerializerOptions { WriteIndented = true }
-            )
+            ),
+            encrypt
         );
 
         var formData = Assert.IsType<CallbackForm>(await unitOfWork.GetFormData(formDataElement));
@@ -795,8 +811,8 @@ public class WorkflowCallbackStateTests
         );
         (InstanceDataUnitOfWork unitOfWork, DataElement formDataElement) = await RestoreStateWithoutCachedFormData(
             storedBytes,
-            typeof(CallbackXmlForm),
-            "application/xml"
+            modelType: typeof(CallbackXmlForm),
+            contentType: "application/xml"
         );
 
         if (readBytesFirst)
@@ -813,6 +829,7 @@ public class WorkflowCallbackStateTests
         DataElement FormDataElement
     )> RestoreStateWithoutCachedFormData(
         byte[] storedBytes,
+        bool encrypt = false,
         Type? modelType = null,
         string contentType = "application/json"
     )
@@ -848,18 +865,6 @@ public class WorkflowCallbackStateTests
             Data = [formDataElement],
         };
         WorkflowStateSigner stateSigner = CreateStateSigner();
-        string state = stateSigner.Sign(
-            JsonSerializer.Serialize(
-                new WorkflowCallbackState
-                {
-                    Instance = instance,
-                    InstanceVersion = 5,
-                    ProcessStateVersion = 4,
-                    FormData = [],
-                }
-            ),
-            SigningDomain.CallbackState
-        );
         var appMetadataMock = new Mock<IAppMetadata>(MockBehavior.Strict);
         appMetadataMock
             .Setup(x => x.ApplicationMetadata)
@@ -886,8 +891,22 @@ public class WorkflowCallbackStateTests
             appMetadataMock.Object,
             appModelMock.Object,
             stateSigner,
+            TestWorkflowDataEncryptor.Create(encrypt),
             Options.Create(new AppSettings { CacheFormDataInWorkflowState = false }),
             Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
+        );
+        string state = service.SealState(
+            new WorkflowCallbackState
+            {
+                Instance = instance,
+                InstanceVersion = 5,
+                ProcessStateVersion = 4,
+                FormData = [],
+            }
+        );
+        Assert.Equal(
+            encrypt,
+            WorkflowDataEncryptor.IsEncrypted(stateSigner.Verify(state, SigningDomain.CallbackState))
         );
 
         (InstanceDataUnitOfWork unitOfWork, _) = await service.RestoreState(
@@ -1036,6 +1055,7 @@ public class WorkflowCallbackStateTests
             appMetadataMock.Object,
             Mock.Of<IAppModel>(),
             stateSigner,
+            TestWorkflowDataEncryptor.Create(),
             Options.Create(new AppSettings()),
             Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
@@ -1048,6 +1068,81 @@ public class WorkflowCallbackStateTests
 
         return new RestoredAttachment(unitOfWork, attachment, metadataClientMock, instanceOwnerPartyId, instanceGuid);
     }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void ReadState_ReadsStateSealedWithOrWithoutEncryption(bool writerEncrypts, bool readerEncrypts)
+    {
+        Guid instanceGuid = Guid.NewGuid();
+        var instance = new Instance
+        {
+            Id = $"1337/{instanceGuid}",
+            Org = "ttd",
+            AppId = "ttd/test-app",
+            InstanceOwner = new InstanceOwner { PartyId = "1337", PersonNumber = "01017012345" },
+            Data = [],
+        };
+        WorkflowStateSigner stateSigner = CreateStateSigner();
+        WorkflowCallbackStateService writer = CreateStateService(stateSigner, writerEncrypts);
+        WorkflowCallbackStateService reader = CreateStateService(stateSigner, readerEncrypts);
+
+        string state = writer.SealState(
+            new WorkflowCallbackState
+            {
+                Instance = instance,
+                InstanceVersion = 3,
+                ProcessStateVersion = 2,
+                FormData = [],
+            }
+        );
+        WorkflowCallbackState read = reader.ReadState(new InstanceIdentifier(1337, instanceGuid), state);
+
+        string signedPayload = stateSigner.Verify(state, SigningDomain.CallbackState);
+        Assert.Equal(writerEncrypts, WorkflowDataEncryptor.IsEncrypted(signedPayload));
+        if (writerEncrypts)
+        {
+            Assert.DoesNotContain("01017012345", state, StringComparison.Ordinal);
+            Assert.DoesNotContain(instanceGuid.ToString(), state, StringComparison.Ordinal);
+        }
+        Assert.Equal(instance.Id, read.Instance.Id);
+        Assert.Equal("01017012345", read.Instance.InstanceOwner.PersonNumber);
+        Assert.Equal(3, read.InstanceVersion);
+        Assert.Equal(2, read.ProcessStateVersion);
+    }
+
+    [Fact]
+    public void ReadState_WhenTheEncryptedStateCannotBeDecrypted_Rejects()
+    {
+        WorkflowStateSigner stateSigner = CreateStateSigner();
+        WorkflowCallbackStateService service = CreateStateService(stateSigner, encrypt: true);
+        string state = stateSigner.Sign(
+            WorkflowDataEncryptor.Marker + "dGVzdC1zZWNyZXQ.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            SigningDomain.CallbackState
+        );
+
+        Assert.Throws<WorkflowCallbackStateException>(() =>
+            service.ReadState(new InstanceIdentifier(1337, Guid.NewGuid()), state)
+        );
+    }
+
+    private static WorkflowCallbackStateService CreateStateService(WorkflowStateSigner stateSigner, bool encrypt) =>
+        new(
+            null!,
+            new ModelSerializationService(null!),
+            null!,
+            null!,
+            stateSigner,
+            TestWorkflowDataEncryptor.Create(
+                encrypt,
+                secretId: "test-secret",
+                code: "test-secret-code-long-enough-for-hmac"
+            ),
+            Options.Create(new AppSettings()),
+            Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
+        );
 
     [Fact]
     public void WorkflowCallbackState_SerializeDeserialize_PreservesInstance()
