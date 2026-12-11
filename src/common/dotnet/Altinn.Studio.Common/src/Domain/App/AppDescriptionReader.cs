@@ -30,10 +30,12 @@ internal
 sealed class AppDescriptionReader : IAppSourceReader
 {
     private const string AppFolder = "App";
-    private const string AppProjectPath = "App/App.csproj";
     private const string BuildPropsName = "Directory.Build.props";
     private const string PackagesPropsName = "Directory.Packages.props";
     private const int LastV8Major = 8;
+
+    // Where the build looks for the app's Dockerfile, in its order. The build's file system tells case apart.
+    private static readonly string[] DockerfilePaths = ["Dockerfile", "App/Dockerfile"];
 
     // What describing one app may cost: an element applied to a project costs one, and so does each character of a
     // property's value and of the names an item lists. The project files of an app need a few thousand. Projects
@@ -49,6 +51,7 @@ sealed class AppDescriptionReader : IAppSourceReader
     private readonly V9DescriptionReader _v9 = new();
     private readonly SortedDictionary<string, (AppFilePath Path, List<ExportAttributeKind> Found)> _exportAttributes =
         new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AppFilePath> _dockerfiles = new(StringComparer.Ordinal);
     private AppFrontendVersion? _frontendVersion;
     private AppSpecFile _specFile = new AppSpecFile.Absent();
 
@@ -62,7 +65,8 @@ sealed class AppDescriptionReader : IAppSourceReader
 
     /// <inheritdoc />
     public bool Needs(AppFilePath path) =>
-        IsSpecFile(path)
+        IsDockerfile(path)
+        || IsSpecFile(path)
         || IsAttributesFile(path)
         || Kind(path) != FileKind.Other
         || path.Is(AppFrontendVersionReader.IndexPath)
@@ -71,7 +75,11 @@ sealed class AppDescriptionReader : IAppSourceReader
     /// <inheritdoc />
     public void Read(AppFilePath path, ReadOnlyMemory<byte> content)
     {
-        if (IsAttributesFile(path))
+        if (IsDockerfile(path))
+        {
+            _dockerfiles[path.Value] = path;
+        }
+        else if (IsAttributesFile(path))
         {
             Read(path, System.Text.Encoding.UTF8.GetString(content.ToArray()));
         }
@@ -96,7 +104,11 @@ sealed class AppDescriptionReader : IAppSourceReader
     /// <inheritdoc />
     public void Read(AppFilePath path, string content)
     {
-        if (IsAttributesFile(path))
+        if (IsDockerfile(path))
+        {
+            _dockerfiles[path.Value] = path;
+        }
+        else if (IsAttributesFile(path))
         {
             _exportAttributes[path.Value] = (path, ExportAttributeUse.Read(content));
         }
@@ -122,6 +134,9 @@ sealed class AppDescriptionReader : IAppSourceReader
     public AppDescription Build() =>
         Describe() with
         {
+            Dockerfile = DockerfilePaths
+                .Select(name => _dockerfiles.TryGetValue(name, out AppFilePath? path) ? path : null)
+                .FirstOrDefault(path => path is not null),
             ExportAttributes =
             [
                 .. _exportAttributes.Values.SelectMany(file =>
@@ -230,6 +245,8 @@ sealed class AppDescriptionReader : IAppSourceReader
 
     private static bool IsAttributesFile(AppFilePath path) =>
         string.Equals(path.FileName, ExportAttributeUse.FileName, StringComparison.Ordinal);
+
+    private static bool IsDockerfile(AppFilePath path) => Array.IndexOf(DockerfilePaths, path.Value) >= 0;
 
     private static bool IsSpecFile(AppFilePath path) =>
         string.Equals(path.Value, AppSpec.FilePath, StringComparison.Ordinal);
@@ -356,7 +373,10 @@ sealed class AppDescriptionReader : IAppSourceReader
             ? new ProjectDescription.NotRead(path)
             : new ProjectDescription.WellFormed(
                 path,
-                [.. TargetFrameworks(properties)],
+                ProjectTargetFramework.Read(
+                    properties.TryGetValue("TargetFramework", out string? single) ? single : null,
+                    properties.TryGetValue("TargetFrameworks", out string? several) ? several : null
+                ),
                 [.. references],
                 [.. projectReferences]
             );
@@ -432,30 +452,6 @@ sealed class AppDescriptionReader : IAppSourceReader
         }
 
         return string.Join("/", segments);
-    }
-
-    private static List<string> TargetFrameworks(Dictionary<string, string?> properties)
-    {
-        var frameworks = new List<string>();
-        if (!properties.TryGetValue("TargetFrameworks", out string? value) || value?.Trim().Length == 0)
-        {
-            properties.TryGetValue("TargetFramework", out value);
-        }
-
-        if (value is null)
-        {
-            return frameworks;
-        }
-
-        foreach (string framework in value.Split(';'))
-        {
-            if (framework.Trim().Length > 0)
-            {
-                frameworks.Add(framework.Trim());
-            }
-        }
-
-        return frameworks;
     }
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
@@ -570,7 +566,7 @@ sealed class AppDescriptionReader : IAppSourceReader
         int inAppFolder = 0;
         foreach (AppFilePath project in projects)
         {
-            if (project.Is(AppProjectPath))
+            if (project.Is(AppDescription.TemplateProjectPath))
             {
                 return project;
             }

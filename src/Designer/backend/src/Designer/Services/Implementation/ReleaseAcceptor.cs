@@ -183,6 +183,10 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
                 [.. refused.Problems.Select(ReleaseProblem.Of)]
             ),
             ReleaseDecision.RefusedRuntimeVersion refused => throw Refused([ReleaseProblem.Of(refused.Refusal)]),
+            ReleaseDecision.RefusedDockerfile refused => throw new ReleaseRefusedException(
+                ReleaseErrorCodes.DockerfileMissing,
+                [ReleaseProblem.Of(refused.Refusal)]
+            ),
             _ => throw new InvalidOperationException("A release is accepted or refused."),
         };
 

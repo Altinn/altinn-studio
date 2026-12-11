@@ -5,6 +5,7 @@ on:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
     paths:
       - 'src/App/azure-pipelines/build-app.*'
+      - 'src/App/base-images/*/app.Dockerfile'
       - 'src/common/app-contract/app-contract.json'
       - '.github/workflows/app-build-pipeline-test.yaml'
   workflow_dispatch:

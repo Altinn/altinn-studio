@@ -284,10 +284,11 @@ public sealed class RuntimeVersionDecisionTests
     private static AcceptedRelease.OnRuntimeVersion OnRuntimeVersion(ReleaseDecision decision) =>
         Assert.IsType<AcceptedRelease.OnRuntimeVersion>(Assert.IsType<ReleaseDecision.Accepted>(decision).Release);
 
-    // Accepts a release of an app with these files, and with this deployment/app.yaml unless it is null.
+    // Accepts a release of an app with these files and a Dockerfile, and with this deployment/app.yaml unless it is
+    // null.
     private static ReleaseDecision Accept(string? spec, params (string Path, string Content)[] files) =>
         TestAppSource
-            .Describe(spec is null ? files : [.. files, (AppSpec.FilePath, spec)])
+            .Describe([.. files, OtherApp(), .. spec is null ? [] : new[] { (AppSpec.FilePath, spec) }])
             .AcceptRelease(TestContract.Value);
 
     private static RuntimeVersion Version(int number) =>

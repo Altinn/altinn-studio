@@ -48,7 +48,7 @@ public sealed class ReleaseDecisionTests
     public void Accept_GivesAnAppFromBeforeRuntimeVersionsAReleaseWithoutRuntimeVersion(string library)
     {
         var release = Assert.IsType<AcceptedRelease.WithoutRuntimeVersion>(
-            Accepted(Files(("App/App.csproj", Project(library))))
+            Accepted(Files(("App/App.csproj", Project(library)), Dockerfile))
         );
 
         Assert.Equal(library, release.LibraryVersion?.Value);
@@ -57,7 +57,7 @@ public sealed class ReleaseDecisionTests
     [Fact]
     public void Accept_GivesNoLibraryVersionForAFloatingReference()
     {
-        Assert.Null(Accepted(Files(("App/App.csproj", Project("8.*")))).LibraryVersion);
+        Assert.Null(Accepted(Files(("App/App.csproj", Project("8.*")), Dockerfile)).LibraryVersion);
     }
 
     [Fact]
@@ -98,11 +98,133 @@ public sealed class ReleaseDecisionTests
     }
 
     [Theory]
+    [InlineData("Dockerfile")]
+    [InlineData("App/Dockerfile")]
+    public void Accept_BuildsAnAppWithItsOwnDockerfile(string dockerfile)
+    {
+        var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(
+            Accepted(Files(("App/App.csproj", Project("9.0.0")), (dockerfile, "FROM scratch")))
+        );
+
+        Assert.Equal(dockerfile, Assert.IsType<ReleaseDockerfile.Own>(release.Dockerfile).Path.Value);
+    }
+
+    [Fact]
+    public void Accept_BuildsWithTheDockerfileAtTheRootBeforeTheOneInApp()
+    {
+        var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(
+            Accepted(Files(("App/App.csproj", Project("9.0.0")), ("App/Dockerfile", "FROM scratch"), Dockerfile))
+        );
+
+        Assert.Equal("Dockerfile", Assert.IsType<ReleaseDockerfile.Own>(release.Dockerfile).Path.Value);
+    }
+
+    [Theory]
+    [InlineData("<TargetFramework>net11.0</TargetFramework>", "9-11.0")]
+    [InlineData("<V>11.0</V><TargetFramework>net$(V)</TargetFramework>", "9-11.0")]
+    [InlineData(
+        "<TargetFrameworks>net10.0;net11.0</TargetFrameworks><TargetFramework>net11.0</TargetFramework>",
+        "9-11.0"
+    )]
+    [InlineData("<TargetFramework>NET12.1</TargetFramework>", "9-12.1")]
+    public void Accept_BuildsAnAppWithoutADockerfileWithTheDefaultOfItsLine(string properties, string line)
+    {
+        var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(
+            Accepted(Files(("App/App.csproj", Project("9.0.0", properties))))
+        );
+
+        Assert.Equal(line, Assert.IsType<ReleaseDockerfile.FormsAppDefault>(release.Dockerfile).Line.Name);
+    }
+
+    // The default copies the repository, so the build reads the same Directory.Build.props.
+    [Fact]
+    public void Accept_ReadsTheTargetFrameworkFromDirectoryBuildProps()
+    {
+        var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(
+            Accepted(
+                Files(
+                    ("App/App.csproj", Project("9.1.0", properties: "")),
+                    (
+                        "Directory.Build.props",
+                        "<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>"
+                    )
+                )
+            )
+        );
+
+        Assert.Equal("9-11.0", Assert.IsType<ReleaseDockerfile.FormsAppDefault>(release.Dockerfile).Line.Name);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<TargetFramework>$(Missing)</TargetFramework>")]
+    [InlineData("<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    [InlineData("<TargetFrameworks>net11.0</TargetFrameworks>")]
+    [InlineData("<TargetFramework>net11.0-windows</TargetFramework>")]
+    [InlineData("<TargetFramework>netstandard2.0</TargetFramework>")]
+    public void Accept_RefusesAFormsAppWithoutADockerfileWhoseProjectBuildsForNoOneDotnet(string properties)
+    {
+        Assert.IsType<DockerfileRefusal.NoBaseImageLine>(
+            Refused(Files(("App/App.csproj", Project("9.0.0", properties))))
+        );
+    }
+
+    [Fact]
+    public void Accept_RefusesAFormsAppWithoutADockerfileThatIsNotBuiltFromTheTemplatesProject()
+    {
+        Assert.IsType<DockerfileRefusal.NoBaseImageLine>(Refused(Files(("App/Application.csproj", Project("9.0.0")))));
+    }
+
+    // An app of another kind on a runtime version is built with its own Dockerfile, as forms apps are.
+    [Theory]
+    [InlineData("Dockerfile")]
+    [InlineData("App/Dockerfile")]
+    public void Accept_BuildsAnAppOfAnotherKindWithItsOwnDockerfile(string dockerfile)
+    {
+        var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(
+            Accepted(
+                Files(
+                    ("deployment/app.yaml", SpecHeader + "spec:\n  runtimeVersion: 9\n"),
+                    (dockerfile, "FROM scratch")
+                )
+            )
+        );
+
+        Assert.Equal(dockerfile, Assert.IsType<ReleaseDockerfile.Own>(release.Dockerfile).Path.Value);
+    }
+
+    [Fact]
+    public void Accept_RefusesAnAppOfAnotherKindWithoutADockerfile()
+    {
+        Assert.IsType<DockerfileRefusal.OtherKindOfApp>(
+            Refused(
+                Files(
+                    (
+                        "App/App.csproj",
+                        "<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>"
+                    ),
+                    ("deployment/app.yaml", SpecHeader + "spec:\n  runtimeVersion: 9\n")
+                )
+            )
+        );
+    }
+
+    [Fact]
+    public void Accept_RefusesAnAppWithoutADockerfileOrARuntimeVersion()
+    {
+        Assert.IsType<DockerfileRefusal.NotOnRuntimeVersion>(Refused(Files(("App/App.csproj", Project("8.11.0")))));
+    }
+
+    [Theory]
     [InlineData("deployment/app.yaml", true)]
     [InlineData("App/App.csproj", true)]
     [InlineData("deployment/App.yaml", false)]
     [InlineData("App/deployment/app.yaml", false)]
     [InlineData("App/models/model.cs", false)]
+    [InlineData("Dockerfile", true)]
+    [InlineData("App/Dockerfile", true)]
+    [InlineData("dockerfile", false)]
+    [InlineData("App/Dockerfile.dev", false)]
     public void Reader_NeedsWhatAcceptingReads(string path, bool needed)
     {
         Assert.Equal(needed, new AppDescriptionReader().Needs(TestAppSource.Path(path)));
@@ -111,8 +233,14 @@ public sealed class ReleaseDecisionTests
     private static AcceptedRelease Accepted(AppDescription app) =>
         Assert.IsType<ReleaseDecision.Accepted>(app.AcceptRelease(TestContract.Value)).Release;
 
+    private static DockerfileRefusal Refused(AppDescription app) =>
+        Assert.IsType<ReleaseDecision.RefusedDockerfile>(app.AcceptRelease(TestContract.Value)).Refusal;
+
     private static AppDescription Files(params (string Path, string Content)[] files) => TestAppSource.Describe(files);
 
-    private static string Project(string version) =>
-        $"<Project><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{version}\" /></ItemGroup></Project>";
+    private static (string Path, string Content) Dockerfile => ("Dockerfile", "FROM scratch");
+
+    private static string Project(string version, string properties = "<TargetFramework>net11.0</TargetFramework>") =>
+        $"<Project><PropertyGroup>{properties}</PropertyGroup>"
+        + $"<ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{version}\" /></ItemGroup></Project>";
 }

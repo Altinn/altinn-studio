@@ -123,6 +123,23 @@ public sealed record ReleaseProblem(string Kind, string? Path, IReadOnlyDictiona
             _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
         };
 
+    /// <summary>Why the app, which has no Dockerfile, cannot be built with Studio's default one.</summary>
+    public static ReleaseProblem Of(DockerfileRefusal refusal) =>
+        refusal switch
+        {
+            DockerfileRefusal.NotOnRuntimeVersion or DockerfileRefusal.OtherKindOfApp => new(
+                refusal.GetType().Name,
+                null,
+                _none
+            ),
+            DockerfileRefusal.NoBaseImageLine => new(
+                refusal.GetType().Name,
+                null,
+                ValuesOf(("project", AppDescription.TemplateProjectPath))
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
+        };
+
     private static ReleaseProblem At(AppSpecProblem problem, params (string Name, object Value)[] values) =>
         new(problem.GetType().Name, problem.Path, ValuesOf(values));
 
