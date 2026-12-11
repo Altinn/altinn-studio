@@ -124,16 +124,18 @@ public sealed record ReleaseProblem(string Kind, string? Path, IReadOnlyDictiona
         };
 
     /// <summary>Why the app, which has no Dockerfile, cannot be built with Studio's default one.</summary>
-    public static ReleaseProblem Of(DefaultPackagingRefusal refusal) =>
+    public static ReleaseProblem Of(DockerfileRefusal refusal) =>
         refusal switch
         {
-            DefaultPackagingRefusal.NotOnRuntimeVersion
-            or DefaultPackagingRefusal.NotFormsApp
-            or DefaultPackagingRefusal.NoDotnetVersion => new(refusal.GetType().Name, null, _none),
-            DefaultPackagingRefusal.NotAppProject => new(
+            DockerfileRefusal.NotOnRuntimeVersion or DockerfileRefusal.OtherKindOfApp => new(
                 refusal.GetType().Name,
                 null,
-                ValuesOf(("project", AppPackaging.AppProjectPath))
+                _none
+            ),
+            DockerfileRefusal.NoBaseImageLine => new(
+                refusal.GetType().Name,
+                null,
+                ValuesOf(("project", AppDescription.TemplateProjectPath))
             ),
             _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
         };

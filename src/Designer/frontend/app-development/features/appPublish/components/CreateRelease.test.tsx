@@ -467,7 +467,7 @@ describe('CreateRelease', () => {
 
   it('shows why an app without a Dockerfile is refused', async () => {
     const user = userEvent.setup();
-    const problem: ApiProblem = { kind: 'NoDotnetVersion', values: {} };
+    const problem: ApiProblem = { kind: 'NoBaseImageLine', values: { project: 'App/App.csproj' } };
     renderCreateRelease({
       getBranchStatus: vi.fn().mockResolvedValue({ commit: { id: '123' } }),
       createRelease: vi
@@ -479,7 +479,9 @@ describe('CreateRelease', () => {
     expect(
       await screen.findByRole('heading', { name: textMock('api_errors.DockerfileMissing') }),
     ).toBeInTheDocument();
-    expect(screen.getByText(problemText('NoDotnetVersion', {}))).toBeInTheDocument();
+    expect(
+      screen.getByText(problemText('NoBaseImageLine', { project: 'App/App.csproj' })),
+    ).toBeInTheDocument();
   });
 
   it('shows a refused runtime version until the next attempt', async () => {

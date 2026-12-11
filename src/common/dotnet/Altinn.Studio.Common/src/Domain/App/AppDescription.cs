@@ -19,6 +19,9 @@ internal
 #endif
 abstract record AppDescription
 {
+    /// <summary>The project the app template creates, which its Dockerfile and Studio's default publish.</summary>
+    public const string TemplateProjectPath = "App/App.csproj";
+
     private AppDescription(ProjectDescription? appProject, ValueList<ProjectDescription> projects)
     {
         AppProject = appProject;
@@ -56,10 +59,7 @@ abstract record AppDescription
     public AppFilePath? Dockerfile { get; internal init; }
 
     /// <summary>The first target framework of <see cref="AppProject"/>, such as <c>net8.0</c>.</summary>
-    public string? TargetFramework =>
-        AppProject is ProjectDescription.WellFormed { TargetFrameworks.Count: > 0 } project
-            ? project.TargetFrameworks[0]
-            : null;
+    public string? TargetFramework => (AppProject as ProjectDescription.WellFormed)?.TargetFramework.First;
 
     /// <summary>
     /// Accepts a release of the app, or refuses it. Only an export attribute in <c>.gitattributes</c>, an invalid
@@ -194,6 +194,20 @@ abstract record AppDescription
 
             /// <summary>What only this generation has.</summary>
             public V9Description V9 { get; }
+
+            /// <summary>
+            /// The line of forms app base images the files give: the major of <see cref="Library"/> and the .NET
+            /// version <see cref="TemplateProjectPath"/> builds for. It is <c>null</c> when the app's project is
+            /// another, does not build for one <see cref="DotnetTargetFramework"/>, or the library's version is not
+            /// one version. Studio's default Dockerfile builds the app on it.
+            /// </summary>
+            public BaseImageLine? BaseImageLine =>
+                AppProject
+                    is ProjectDescription.WellFormed { TargetFramework: ProjectTargetFramework.Dotnet dotnet } project
+                && string.Equals(project.Path.Value, TemplateProjectPath, StringComparison.Ordinal)
+                && Library.SemanticVersion is { } version
+                    ? new BaseImageLine(version.Major, dotnet.Framework)
+                    : null;
         }
 
         /// <summary>
@@ -347,29 +361,19 @@ abstract record ProjectDescription
     {
         internal WellFormed(
             AppFilePath path,
-            ValueList<string> targetFrameworks,
-            string? singleTargetFramework,
+            ProjectTargetFramework targetFramework,
             ValueList<PackageReference> packageReferences,
             ValueList<AppFilePath> projectReferences
         )
             : base(path)
         {
-            TargetFrameworks = targetFrameworks;
-            SingleTargetFramework = singleTargetFramework;
+            TargetFramework = targetFramework;
             PackageReferences = packageReferences;
             ProjectReferences = projectReferences;
         }
 
-        /// <summary>From <c>TargetFramework</c> or <c>TargetFrameworks</c>.</summary>
-        public ValueList<string> TargetFrameworks { get; }
-
-        /// <summary>
-        /// The framework of <c>TargetFramework</c>, or <c>null</c> when the project sets none. MSBuild then builds the
-        /// project for that framework alone, also when <c>TargetFrameworks</c> is set. Without it, the project
-        /// targets several frameworks, even when <c>TargetFrameworks</c> names one, and building it for one takes
-        /// <c>-f</c>.
-        /// </summary>
-        public string? SingleTargetFramework { get; }
+        /// <summary>What the project builds for.</summary>
+        public ProjectTargetFramework TargetFramework { get; }
 
         /// <summary>The packages the project references, in the order they are first included.</summary>
         public ValueList<PackageReference> PackageReferences { get; }

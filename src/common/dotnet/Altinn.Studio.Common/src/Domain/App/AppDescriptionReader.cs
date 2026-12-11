@@ -30,7 +30,6 @@ internal
 sealed class AppDescriptionReader : IAppSourceReader
 {
     private const string AppFolder = "App";
-    private const string AppProjectPath = "App/App.csproj";
     private const string BuildPropsName = "Directory.Build.props";
     private const string PackagesPropsName = "Directory.Packages.props";
     private const int LastV8Major = 8;
@@ -374,8 +373,10 @@ sealed class AppDescriptionReader : IAppSourceReader
             ? new ProjectDescription.NotRead(path)
             : new ProjectDescription.WellFormed(
                 path,
-                [.. TargetFrameworks(properties)],
-                properties.TryGetValue("TargetFramework", out string? single) ? NullIfEmpty(single?.Trim()) : null,
+                ProjectTargetFramework.Read(
+                    properties.TryGetValue("TargetFramework", out string? single) ? single : null,
+                    properties.TryGetValue("TargetFrameworks", out string? several) ? several : null
+                ),
                 [.. references],
                 [.. projectReferences]
             );
@@ -451,30 +452,6 @@ sealed class AppDescriptionReader : IAppSourceReader
         }
 
         return string.Join("/", segments);
-    }
-
-    private static List<string> TargetFrameworks(Dictionary<string, string?> properties)
-    {
-        var frameworks = new List<string>();
-        if (!properties.TryGetValue("TargetFrameworks", out string? value) || value?.Trim().Length == 0)
-        {
-            properties.TryGetValue("TargetFramework", out value);
-        }
-
-        if (value is null)
-        {
-            return frameworks;
-        }
-
-        foreach (string framework in value.Split(';'))
-        {
-            if (framework.Trim().Length > 0)
-            {
-                frameworks.Add(framework.Trim());
-            }
-        }
-
-        return frameworks;
     }
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
@@ -589,7 +566,7 @@ sealed class AppDescriptionReader : IAppSourceReader
         int inAppFolder = 0;
         foreach (AppFilePath project in projects)
         {
-            if (project.Is(AppProjectPath))
+            if (project.Is(AppDescription.TemplateProjectPath))
             {
                 return project;
             }

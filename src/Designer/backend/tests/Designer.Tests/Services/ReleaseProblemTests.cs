@@ -23,7 +23,7 @@ public class ReleaseProblemTests
         [
             .. typeof(AppSpecProblem).GetNestedTypes().Select(t => t.Name),
             .. typeof(RuntimeVersionRefusal).GetNestedTypes().Select(t => t.Name),
-            .. typeof(DefaultPackagingRefusal).GetNestedTypes().Select(t => t.Name),
+            .. typeof(DockerfileRefusal).GetNestedTypes().Select(t => t.Name),
             nameof(ReleaseProblem.FileTooLarge),
             nameof(ReleaseProblem.NotAFile),
             nameof(ReleaseProblem.TooManyFiles),
@@ -101,15 +101,14 @@ public class ReleaseProblemTests
             refusals.Select(r => r.GetType().Name).Distinct().Order()
         );
 
-        DefaultPackagingRefusal[] packaging =
+        DockerfileRefusal[] packaging =
         [
-            new DefaultPackagingRefusal.NotOnRuntimeVersion(),
-            new DefaultPackagingRefusal.NotFormsApp(),
-            new DefaultPackagingRefusal.NotAppProject(),
-            new DefaultPackagingRefusal.NoDotnetVersion(),
+            new DockerfileRefusal.NotOnRuntimeVersion(),
+            new DockerfileRefusal.OtherKindOfApp(),
+            new DockerfileRefusal.NoBaseImageLine(),
         ];
         Assert.Equal(
-            typeof(DefaultPackagingRefusal).GetNestedTypes().Select(t => t.Name).Order(),
+            typeof(DockerfileRefusal).GetNestedTypes().Select(t => t.Name).Order(),
             packaging.Select(r => r.GetType().Name).Order()
         );
 

@@ -401,11 +401,11 @@ public class ReleaseAcceptorTests
 
         var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(await Accept());
 
-        Assert.Equal("9-11.0", Assert.IsType<AppPackaging.DefaultDockerfile>(release.Packaging).Line.Name);
+        Assert.Equal("9-11.0", Assert.IsType<ReleaseDockerfile.FormsAppDefault>(release.Dockerfile).Line.Name);
     }
 
     [Theory]
-    [InlineData("9.0.0", "", "NoDotnetVersion")]
+    [InlineData("9.0.0", "", "NoBaseImageLine")]
     [InlineData("8.11.0", "<TargetFramework>net8.0</TargetFramework>", "NotOnRuntimeVersion")]
     public async Task Accept_RefusesAnAppWithoutADockerfileThatTheDefaultDoesNotFit(
         string libraryVersion,

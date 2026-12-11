@@ -34,26 +34,38 @@ abstract record ReleaseDecision
         return RuntimeVersionDecision.Decide(app, contract) switch
         {
             RuntimeVersionDecision.Refused refused => new RefusedRuntimeVersion(refused.Refusal),
-            RuntimeVersionDecision.OnRuntimeVersion decided => AppPackaging.TryOf(
-                app,
-                out AppPackaging? packaging,
-                out DefaultPackagingRefusal? refusal
-            )
-                ? new Accepted(
+            RuntimeVersionDecision.OnRuntimeVersion decided => DockerfileOf(app) switch
+            {
+                ReleaseDockerfile dockerfile => new Accepted(
                     new AcceptedRelease.OnRuntimeVersion(
                         contract.ImageLabels,
                         decided.Version,
                         decided.Spec,
                         library,
-                        packaging
+                        dockerfile
                     )
-                )
-                : new RefusedDefaultPackaging(refusal),
+                ),
+                _ => new RefusedDockerfile(
+                    app is AppDescription.FormsApp.LibraryV9OrLater
+                        ? new DockerfileRefusal.NoBaseImageLine()
+                        : new DockerfileRefusal.OtherKindOfApp()
+                ),
+            },
             _ => app.Dockerfile is null
-                ? new RefusedDefaultPackaging(new DefaultPackagingRefusal.NotOnRuntimeVersion())
+                ? new RefusedDockerfile(new DockerfileRefusal.NotOnRuntimeVersion())
                 : new Accepted(new AcceptedRelease.WithoutRuntimeVersion(contract.ImageLabels, library)),
         };
     }
+
+    // The app's own Dockerfile, or else Studio's default for the line a forms app on v9 or later gives, or null.
+    private static ReleaseDockerfile? DockerfileOf(AppDescription app) =>
+        app switch
+        {
+            { Dockerfile: { } own } => new ReleaseDockerfile.Own(own),
+            AppDescription.FormsApp.LibraryV9OrLater { BaseImageLine: { } line } =>
+                new ReleaseDockerfile.FormsAppDefault(line),
+            _ => null,
+        };
 
     /// <summary>The release is accepted.</summary>
     /// <param name="Release">What was accepted.</param>
@@ -84,7 +96,7 @@ abstract record ReleaseDecision
 
     /// <summary>The release is refused, since the app has no Dockerfile, and Studio's default does not fit it.</summary>
     /// <param name="Refusal">Why the default does not fit.</param>
-    public sealed record RefusedDefaultPackaging(DefaultPackagingRefusal Refusal) : ReleaseDecision;
+    public sealed record RefusedDockerfile(DockerfileRefusal Refusal) : ReleaseDecision;
 }
 
 /// <summary>
@@ -146,13 +158,13 @@ abstract record AcceptedRelease
             RuntimeVersion runtimeVersion,
             AppSpec spec,
             SemanticVersion? libraryVersion,
-            AppPackaging packaging
+            ReleaseDockerfile dockerfile
         )
             : base(labels, libraryVersion)
         {
             RuntimeVersion = runtimeVersion;
             Spec = spec;
-            Packaging = packaging;
+            Dockerfile = dockerfile;
         }
 
         /// <summary>The runtime version.</summary>
@@ -161,7 +173,7 @@ abstract record AcceptedRelease
         /// <summary>The app spec, which is <see cref="AppSpec.Default"/> for an app without the file.</summary>
         public AppSpec Spec { get; }
 
-        /// <summary>What the build builds the app with.</summary>
-        public AppPackaging Packaging { get; }
+        /// <summary>The Dockerfile the build builds the app with.</summary>
+        public ReleaseDockerfile Dockerfile { get; }
     }
 }

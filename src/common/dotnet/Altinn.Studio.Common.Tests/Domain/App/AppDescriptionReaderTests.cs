@@ -41,7 +41,10 @@ public sealed class AppDescriptionReaderTests
         ProjectDescription.WellFormed project = WellFormed(Assert.Single(description.Projects));
         Assert.Same(project, description.AppProject);
         Assert.Equal("App/App.csproj", project.Path.Value);
-        Assert.Equal(["net8.0"], project.TargetFrameworks);
+        Assert.Equal(
+            "net8.0",
+            Assert.IsType<ProjectTargetFramework.Dotnet>(project.TargetFramework).Framework.ToString()
+        );
         Assert.Equal("net8.0", description.TargetFramework);
         Assert.Equal(
             [
@@ -604,7 +607,10 @@ public sealed class AppDescriptionReaderTests
         );
         Assert.Equal("App/App.csproj", description.AppProject?.Path.Value);
         Assert.Equal(("Altinn.App.Core", "8.0.0", 8), Package(description));
-        Assert.Equal(["net8.0", "net9.0"], WellFormed(description.Projects[0]).TargetFrameworks);
+        Assert.Equal(
+            ["net8.0", "net9.0"],
+            Assert.IsType<ProjectTargetFramework.Several>(WellFormed(description.Projects[0]).TargetFramework).Monikers
+        );
         Assert.Null(description.TargetFramework);
     }
 
