@@ -141,7 +141,8 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
         Callers callers
     )
     {
-        // Node is the code the read is in, for reachability: its member, or a lambda in a constructor or initializer.
+        // Node is the code an operation is in, for reachability: its member, or a lambda or local function in a
+        // constructor or initializer.
         private readonly ConcurrentBag<(ISymbol Node, ISymbol Member, Location Location, UserRead Read)> _reads = [];
         private readonly ConcurrentBag<(
             ISymbol Node,
@@ -157,9 +158,9 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
             var member = Member(context.ContainingSymbol);
             var operation = context.Operation;
 
-            // A lambda or local function in a constructor or initializer does not run while the type is built, but
-            // whenever something calls it, which the analysis does not follow: it is code of its own that nothing
-            // reaches. So is a method group handed out there.
+            // A lambda or local function in a constructor or initializer runs when it is called, not while the type
+            // is built, so it is code of its own, reached only when the constructor calls it. A method group handed out
+            // there is not followed.
             var node = member;
             if (IsConstruction(member) && Function(operation) is { } function)
                 node = function;
