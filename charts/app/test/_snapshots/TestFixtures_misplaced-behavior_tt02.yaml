@@ -222,7 +222,7 @@ spec:
       policies:
       - periodSeconds: 15
         type: Pods
-        value: 1
+        value: 3
       stabilizationWindowSeconds: 0
 ---
 # Source: deployment/templates/ingressRoute.yaml

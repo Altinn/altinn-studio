@@ -9,6 +9,6 @@ deployment:
         stabilisationWindowSeconds: 30
         policies:
           - type: Pods
-            value: 1
+            value: 3
             periodSeconds: 15
             periodMinutes: 1
