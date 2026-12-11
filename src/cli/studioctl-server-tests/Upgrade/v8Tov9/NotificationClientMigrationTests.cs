@@ -1050,4 +1050,44 @@ public sealed class NotificationClientMigrationTests : IDisposable
             "The migration reports nothing, and the app does not compile:\n" + string.Join("\n", errors)
         );
     }
+
+    /// <summary>
+    /// A using inside a namespace block may name the old namespace relative to it.
+    /// </summary>
+    [Fact]
+    public void Migration_RemovesARelativeImportOfAnOldNamespace()
+    {
+        var (result, _) = Migrate(
+            "logic/Mailer.cs",
+            """
+            namespace Altinn.App
+            {
+                using System.Threading.Tasks;
+                using Core.Features;
+                using Core.Models.Notifications.Email;
+
+                public class Mailer(IEmailNotificationClient client)
+                {
+                    public async Task Send(string to)
+                    {
+                        var order = new EmailNotification
+                        {
+                            Subject = "Hei",
+                            Body = "Hei",
+                            SendersReference = "ref",
+                            Recipients = [new(to)],
+                        };
+                        await client.Order(order, default);
+                    }
+                }
+            }
+            """
+        );
+
+        var errors = SemanticScannerFactory.CompileErrors(AppFolder, _v9Sdk.Value);
+        Assert.True(
+            errors.Count == 0 || result.Todos.Count > 0,
+            "The migration reports nothing, and the app does not compile:\n" + string.Join("\n", errors)
+        );
+    }
 }
