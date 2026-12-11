@@ -302,7 +302,8 @@ internal sealed class ExecuteServiceTask(
                 + "before it are handled, so a long wait can outlive the code that sealed one of its "
                 + "messages. "
                 + ex.Message,
-            "MailboxDeliveryEnvelopeInvalid"
+            "MailboxDeliveryEnvelopeInvalid",
+            exception: ex
         );
 
     /// <summary>
