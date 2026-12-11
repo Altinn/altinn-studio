@@ -25,7 +25,7 @@ public class AppTemplateCatalogTests : IDisposable
     public void GetAppTemplates_SeveralTemplatesOnDisk_ReturnsThemOrderedById()
     {
         // Arrange
-        WriteTemplate("v9", displayName: "Altinn App v9 (preview)");
+        WriteTemplate("v9", displayName: "Altinn App v9 (release candidate)");
         WriteTemplate("v8", displayName: "Altinn App v8");
         var sut = CreateCatalog();
 

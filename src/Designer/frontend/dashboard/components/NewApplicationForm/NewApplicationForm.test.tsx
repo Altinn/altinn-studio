@@ -137,7 +137,9 @@ describe('NewApplicationForm', () => {
         name: textMock('dashboard.new_application_form.select_app_template'),
       }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Altinn App v9 (preview)' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('option', { name: 'Altinn App v9 (release candidate)' }),
+    ).toBeInTheDocument();
   });
 
   it('should not offer the v9 template when the v9 feature is disabled', async () => {
@@ -327,7 +329,7 @@ describe('NewApplicationForm', () => {
 
 const mockAppTemplates: AppTemplate[] = [
   { id: 'v8', displayName: 'Altinn App v8', description: 'Stabil versjon.' },
-  { id: 'v9', displayName: 'Altinn App v9 (preview)', description: 'Under utvikling.' },
+  { id: 'v9', displayName: 'Altinn App v9 (release candidate)', description: 'Under utvikling.' },
 ];
 
 function renderNewApplicationForm(
