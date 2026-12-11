@@ -7,6 +7,7 @@ import classNames from 'classnames';
 import { AppLanguageTranslatorProvider } from 'src/AppLanguageTranslatorProvider';
 import { useDevToolsStore } from 'src/features/devtools/data/DevToolsStore';
 import { FormStore } from 'src/features/form/FormContext';
+import { AppRequiredIndicatorStyleProvider } from 'src/features/form/layoutSettings/AppRequiredIndicatorStyleProvider';
 import { Lang } from 'src/features/language/Lang';
 import { useHandleFocusComponent } from 'src/layout/focusComponent';
 import { FormComponentContextProvider } from 'src/layout/FormComponentContext';
@@ -172,10 +173,12 @@ function ActualGenericComponent<Type extends CompTypes = CompTypes>({
   if (overrideDisplay?.directRender || layoutComponent.directRender()) {
     return (
       <AppLanguageTranslatorProvider>
-        <RenderComponent
-          {...componentProps}
-          ref={focusContainerRef}
-        />
+        <AppRequiredIndicatorStyleProvider>
+          <RenderComponent
+            {...componentProps}
+            ref={focusContainerRef}
+          />
+        </AppRequiredIndicatorStyleProvider>
       </AppLanguageTranslatorProvider>
     );
   }
@@ -192,7 +195,9 @@ function ActualGenericComponent<Type extends CompTypes = CompTypes>({
       className={classNames(pageBreakStyles(pageBreak))}
     >
       <AppLanguageTranslatorProvider>
-        <RenderComponent {...componentProps} />
+        <AppRequiredIndicatorStyleProvider>
+          <RenderComponent {...componentProps} />
+        </AppRequiredIndicatorStyleProvider>
       </AppLanguageTranslatorProvider>
     </ComponentGridItem>
   );

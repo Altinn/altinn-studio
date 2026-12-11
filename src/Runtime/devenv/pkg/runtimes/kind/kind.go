@@ -116,8 +116,8 @@ type KindContainerRuntimeOptions struct {
 
 	// IncludeApps controls whether the cluster gives apps what a runtime cluster does, so that tests deploy apps on
 	// this checkout's app chart. When true, the chart is in the cluster's registry and the syncroot's OCIRepository
-	// follows it, and the cluster has the syncroot's startup values of runtime version 9, AppsEnvironment's
-	// apps-config, the volumes apps mount, the platform proxy's namespace and AppStandInImage. It needs the Altinn
+	// follows it, and the cluster has AppsEnvironment's apps-config, with the startup values of runtime version 9,
+	// the volumes apps mount, the platform proxy's namespace and AppStandInImage. It needs the Altinn
 	// Studio repository, which it finds from the working directory. An app's HelmRelease depends on AppsRef.
 	IncludeApps bool
 
