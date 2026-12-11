@@ -848,4 +848,40 @@ public sealed class NotificationClientMigrationTests : IDisposable
         AssertCompilesAgainstV9();
         Assert.Empty(result.Todos);
     }
+
+    /// <summary>
+    /// The documented shape with the result's type written out instead of var.
+    /// </summary>
+    [Fact]
+    public void Migration_RewritesAResultDeclaredWithItsType()
+    {
+        var (result, _) = Migrate(
+            "logic/Mailer.cs",
+            """
+            using System;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Mailer(IEmailNotificationClient client)
+            {
+                public async Task Send(string to)
+                {
+                    var order = new EmailNotification
+                    {
+                        Subject = "Hei",
+                        Body = "Hei",
+                        SendersReference = "ref",
+                        Recipients = [new(to)],
+                    };
+                    EmailOrderResponse orderResult = await client.Order(order, default);
+                    Console.WriteLine(orderResult.OrderId);
+                }
+            }
+            """
+        );
+
+        AssertCompilesAgainstV9();
+        Assert.Empty(result.Todos);
+    }
 }
