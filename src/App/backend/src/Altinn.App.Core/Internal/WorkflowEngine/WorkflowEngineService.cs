@@ -658,6 +658,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     /// <see cref="ProcessNextRequestFactory.AuxiliaryOperationIdPrefix"/> OperationId marker is purely a
     /// human-readable naming convention for ops queries and logs, not load-bearing for identification.
     /// </summary>
+    /// <remarks>An unknown role counts as primary, so the process waits on the workflow.</remarks>
     internal static bool IsAuxiliaryWorkflow(WorkflowStatusResponse workflow) =>
         workflow.Role == WorkflowRole.Auxiliary;
 
@@ -668,14 +669,16 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     // wait return success on an uncommitted transition and let the next action start on top of it.
     // Held counts for the same reason, and is the stronger case: a parked receiver is the whole of what
     // remains of its transition, so reading it as settled is exactly the early execution the frontier
-    // convention prevents.
+    // convention prevents. Unknown, a status a newer engine added, counts for the same reason: the app cannot
+    // tell that the workflow is done, so it must not act as if it were.
     private static bool IsActiveWorkflowStatus(WorkflowStatusResponse workflow) =>
         workflow.OverallStatus
             is PersistentItemStatus.Enqueued
                 or PersistentItemStatus.Processing
                 or PersistentItemStatus.Requeued
                 or PersistentItemStatus.Waiting
-                or PersistentItemStatus.Held;
+                or PersistentItemStatus.Held
+                or PersistentItemStatus.Unknown;
 
     private static bool IsActiveCollectionHeadStatus(CollectionHeadStatus workflow) =>
         workflow.Status
@@ -683,9 +686,12 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                 or PersistentItemStatus.Processing
                 or PersistentItemStatus.Requeued
                 or PersistentItemStatus.Waiting
-                or PersistentItemStatus.Held;
+                or PersistentItemStatus.Held
+                or PersistentItemStatus.Unknown;
 
-    // Parked: active with nothing running and nothing scheduled — waiting on the outside world.
+    // Parked: active with nothing running and nothing scheduled — waiting on the outside world. Unknown is not
+    // parked: a chain the app cannot read keeps the wait going until it settles or times out, rather than being
+    // released early.
     private static bool IsParkedCollectionHeadStatus(CollectionHeadStatus workflow) =>
         workflow.Status is PersistentItemStatus.Waiting or PersistentItemStatus.Held;
 
