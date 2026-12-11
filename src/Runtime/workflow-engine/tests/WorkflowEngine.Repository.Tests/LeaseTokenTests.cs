@@ -187,12 +187,13 @@ public sealed class LeaseTokenTests(PostgresFixture fixture) : IAsyncLifetime
             TestContext.Current.CancellationToken
         );
 
-        await repo.BatchUpdateHeartbeats(
+        var lost = await repo.BatchUpdateHeartbeats(
             [(wf.DatabaseId, Guid.NewGuid())],
             TimeSpan.FromSeconds(10),
             TestContext.Current.CancellationToken
         );
 
+        Assert.Equal([wf.DatabaseId], lost);
         var dbWf = await fixture.GetWorkflow(wf.DatabaseId);
         Assert.NotNull(dbWf);
         Assert.Equal(pastTime.ToUnixTimeSeconds(), dbWf.HeartbeatAt!.Value.ToUnixTimeSeconds());
@@ -216,15 +217,61 @@ public sealed class LeaseTokenTests(PostgresFixture fixture) : IAsyncLifetime
             TestContext.Current.CancellationToken
         );
 
-        await repo.BatchUpdateHeartbeats(
+        var lost = await repo.BatchUpdateHeartbeats(
             [(wf.DatabaseId, wf.LeaseToken!.Value)],
             TimeSpan.FromSeconds(10),
             TestContext.Current.CancellationToken
         );
 
+        Assert.Empty(lost);
         var dbWf = await fixture.GetWorkflow(wf.DatabaseId);
         Assert.NotNull(dbWf);
         Assert.True(dbWf.HeartbeatAt > pastTime);
+    }
+
+    [Fact]
+    public async Task BatchUpdateHeartbeats_RecentWriteSkipsTheHeartbeat_DoesNotReportTheLeaseLost()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+
+        var wf = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
+
+        var lost = await repo.BatchUpdateHeartbeats(
+            [(wf.DatabaseId, wf.LeaseToken!.Value)],
+            TimeSpan.FromMinutes(10),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Empty(lost);
+    }
+
+    [Fact]
+    public async Task BatchUpdateHeartbeats_RowNoLongerProcessing_ReportsTheLeaseLost()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+
+        var reclaimed = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
+        var held = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
+
+        // The stale sweep has put it back in the queue, without a lease.
+        await context.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE engine.workflows
+            SET status = {(int)PersistentItemStatus.Enqueued}, lease_token = NULL, heartbeat_at = NULL
+            WHERE id = {reclaimed.DatabaseId}
+            """,
+            TestContext.Current.CancellationToken
+        );
+
+        var lost = await repo.BatchUpdateHeartbeats(
+            [(reclaimed.DatabaseId, reclaimed.LeaseToken!.Value), (held.DatabaseId, held.LeaseToken!.Value)],
+            TimeSpan.FromSeconds(10),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal([reclaimed.DatabaseId], lost);
     }
 
     // ----- Write-back honors lease token -----
@@ -237,9 +284,11 @@ public sealed class LeaseTokenTests(PostgresFixture fixture) : IAsyncLifetime
 
         var wf = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
         wf.Status = PersistentItemStatus.Completed;
+        foreach (var s in wf.Steps)
+            s.Status = PersistentItemStatus.Completed;
 
         var result = await repo.BatchUpdateWorkflowsAndSteps(
-            [new BatchWorkflowStatusUpdate(wf, [])],
+            [new BatchWorkflowStatusUpdate(wf, wf.Steps)],
             TestContext.Current.CancellationToken
         );
 
@@ -250,6 +299,61 @@ public sealed class LeaseTokenTests(PostgresFixture fixture) : IAsyncLifetime
         var dbWf = await fixture.GetWorkflow(wf.DatabaseId);
         Assert.NotNull(dbWf);
         Assert.Equal(PersistentItemStatus.Completed, dbWf.Status);
+    }
+
+    [Fact]
+    public async Task BatchUpdateWorkflowsAndSteps_StaysProcessing_KeepsANewerHeartbeat()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+
+        var wf = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
+        wf.Status = PersistentItemStatus.Processing;
+        var newerHeartbeat = DateTimeOffset.UtcNow.AddMinutes(5);
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.workflows SET heartbeat_at = {newerHeartbeat} WHERE id = {wf.DatabaseId}",
+            TestContext.Current.CancellationToken
+        );
+
+        var result = await repo.BatchUpdateWorkflowsAndSteps(
+            [new BatchWorkflowStatusUpdate(wf, wf.Steps)],
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal([wf.DatabaseId], result.Accepted);
+        var dbWf = await fixture.GetWorkflow(wf.DatabaseId);
+        Assert.NotNull(dbWf);
+        Assert.Equal(newerHeartbeat.ToUnixTimeSeconds(), dbWf.HeartbeatAt!.Value.ToUnixTimeSeconds());
+    }
+
+    [Fact]
+    public async Task BatchUpdateHeartbeats_KeepsANewerHeartbeat()
+    {
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+
+        var wf = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
+        var pastTime = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var newerHeartbeat = DateTimeOffset.UtcNow.AddMinutes(5);
+        await context.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE engine.workflows
+            SET heartbeat_at = {newerHeartbeat}, updated_at = {pastTime}
+            WHERE id = {wf.DatabaseId}
+            """,
+            TestContext.Current.CancellationToken
+        );
+
+        var lost = await repo.BatchUpdateHeartbeats(
+            [(wf.DatabaseId, wf.LeaseToken!.Value)],
+            TimeSpan.FromSeconds(10),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Empty(lost);
+        var dbWf = await fixture.GetWorkflow(wf.DatabaseId);
+        Assert.NotNull(dbWf);
+        Assert.Equal(newerHeartbeat.ToUnixTimeSeconds(), dbWf.HeartbeatAt!.Value.ToUnixTimeSeconds());
     }
 
     [Fact]
@@ -289,11 +393,13 @@ public sealed class LeaseTokenTests(PostgresFixture fixture) : IAsyncLifetime
         var stale = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
 
         good.Status = PersistentItemStatus.Completed;
+        foreach (var s in good.Steps)
+            s.Status = PersistentItemStatus.Completed;
         stale.LeaseToken = Guid.NewGuid();
         stale.Status = PersistentItemStatus.Completed;
 
         var result = await repo.BatchUpdateWorkflowsAndSteps(
-            [new BatchWorkflowStatusUpdate(good, []), new BatchWorkflowStatusUpdate(stale, [])],
+            [new BatchWorkflowStatusUpdate(good, good.Steps), new BatchWorkflowStatusUpdate(stale, stale.Steps)],
             TestContext.Current.CancellationToken
         );
 

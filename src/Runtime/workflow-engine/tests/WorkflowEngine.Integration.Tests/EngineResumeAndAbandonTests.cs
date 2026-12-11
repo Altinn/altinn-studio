@@ -21,13 +21,15 @@ namespace WorkflowEngine.Integration.Tests;
 /// Each test creates its own <see cref="EngineWebApplicationFactory{TProgram}"/> because their
 /// timing is sensitive and tests must not share in-flight state.
 /// </summary>
-public sealed class EngineResumeAndAbandonTests : IAsyncLifetime
+public sealed class EngineResumeAndAbandonTests : IAsyncLifetime, IEngineDatabaseFixture
 {
     private const string TestNamespace = "ttd:resume-tests";
 
     private static string WorkflowsPath => $"/api/v1/{Uri.EscapeDataString(TestNamespace)}/workflows";
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18").Build();
+
+    public string EngineConnectionString => _postgres.GetConnectionString();
     private WireMockServer _wireMock = null!;
 
     public async ValueTask InitializeAsync()

@@ -1,6 +1,7 @@
 # Workflow Engine docs
 
 - [Technical guide](technical-guide.md): how the engine behaves, its API and its configuration.
+- [Correctness](correctness.md): what the engine promises, the assumptions behind each promise, and how we check it.
 - [Workflow collections](workflow-collections.md): chaining batches of workflows over time.
 - [Dashboard](dashboard.md): how the dashboard is built and how it behaves.
 - [Docker Compose stack](docker.md): the local stack and monitoring.

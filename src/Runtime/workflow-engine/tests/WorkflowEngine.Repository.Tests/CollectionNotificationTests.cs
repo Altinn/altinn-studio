@@ -72,7 +72,11 @@ public sealed class CollectionNotificationTests(PostgresFixture fixture) : IAsyn
             await Enqueue(fixture.CreateRepository(), Ns, "k1", [Request("continuation")]);
             await using var context = fixture.CreateDbContext();
             await context.Database.ExecuteSqlAsync(
-                $"UPDATE engine.workflows SET status = {(int)PersistentItemStatus.Completed} WHERE id = {replaced.DatabaseId}",
+                $"UPDATE engine.workflows SET status = {(int)PersistentItemStatus.Completed}, lease_token = NULL, heartbeat_at = NULL WHERE id = {replaced.DatabaseId}",
+                TestContext.Current.CancellationToken
+            );
+            await context.Database.ExecuteSqlAsync(
+                $"UPDATE engine.steps SET status = {(int)PersistentItemStatus.Completed} WHERE job_id = {replaced.DatabaseId}",
                 TestContext.Current.CancellationToken
             );
         });
@@ -116,13 +120,16 @@ public sealed class CollectionNotificationTests(PostgresFixture fixture) : IAsyn
         var accepted = await EnqueueWithStatus(repo, "k-accepted", PersistentItemStatus.Processing);
         var leaseLost = await EnqueueWithStatus(repo, "k-lease-lost", PersistentItemStatus.Processing);
         leaseLost.LeaseToken = Guid.NewGuid();
-        accepted.Status = PersistentItemStatus.Completed;
-        leaseLost.Status = PersistentItemStatus.Completed;
+        Complete(accepted);
+        Complete(leaseLost);
         await using var listener = await Listener.Start(fixture.ConnectionString);
 
         // Act
         await repo.BatchUpdateWorkflowsAndSteps(
-            [new BatchWorkflowStatusUpdate(accepted, []), new BatchWorkflowStatusUpdate(leaseLost, [])],
+            [
+                new BatchWorkflowStatusUpdate(accepted, accepted.Steps),
+                new BatchWorkflowStatusUpdate(leaseLost, leaseLost.Steps),
+            ],
             TestContext.Current.CancellationToken
         );
 
@@ -142,11 +149,13 @@ public sealed class CollectionNotificationTests(PostgresFixture fixture) : IAsyn
         var repo = fixture.CreateRepository();
         var workflow = await EnqueueWithStatus(repo, "k1", PersistentItemStatus.Processing);
         workflow.Status = written;
+        foreach (var step in workflow.Steps)
+            step.Status = written;
         await using var listener = await Listener.Start(fixture.ConnectionString);
 
         // Act
         await repo.BatchUpdateWorkflowsAndSteps(
-            [new BatchWorkflowStatusUpdate(workflow, [])],
+            [new BatchWorkflowStatusUpdate(workflow, workflow.Steps)],
             TestContext.Current.CancellationToken
         );
 
@@ -366,7 +375,7 @@ public sealed class CollectionNotificationTests(PostgresFixture fixture) : IAsyn
         await using (var context = fixture.CreateDbContext())
         {
             await context.Database.ExecuteSqlAsync(
-                $"UPDATE engine.workflows SET status = {(int)PersistentItemStatus.Processing} WHERE id = {parked.DatabaseId}",
+                $"UPDATE engine.workflows SET status = {(int)PersistentItemStatus.Processing}, lease_token = {Guid.NewGuid()}, heartbeat_at = {DateTimeOffset.UtcNow} WHERE id = {parked.DatabaseId}",
                 TestContext.Current.CancellationToken
             );
         }
@@ -532,9 +541,17 @@ public sealed class CollectionNotificationTests(PostgresFixture fixture) : IAsyn
         return Assert.Single(results).WorkflowIds!;
     }
 
+    private static void Complete(Workflow workflow)
+    {
+        workflow.Status = PersistentItemStatus.Completed;
+        foreach (var step in workflow.Steps)
+            step.Status = PersistentItemStatus.Completed;
+    }
+
     /// <summary>
-    /// Enqueues one workflow into <paramref name="collectionKey"/> and sets its row to <paramref name="status"/>,
-    /// with a lease token as a fetched row would carry.
+    /// Enqueues one workflow into <paramref name="collectionKey"/> and sets its row and steps to
+    /// <paramref name="status"/>. Only a <c>Processing</c> row gets a lease token and a heartbeat, as a fetched row
+    /// would carry.
     /// </summary>
     private async Task<Workflow> EnqueueWithStatus(
         EngineRepository repo,
@@ -554,9 +571,10 @@ public sealed class CollectionNotificationTests(PostgresFixture fixture) : IAsyn
         );
 
         await using var context = fixture.CreateDbContext();
-        var leaseToken = Guid.NewGuid();
+        Guid? leaseToken = status == PersistentItemStatus.Processing ? Guid.NewGuid() : null;
+        DateTimeOffset? heartbeatAt = leaseToken is null ? null : DateTimeOffset.UtcNow;
         await context.Database.ExecuteSqlAsync(
-            $"UPDATE engine.workflows SET status = {(int)status}, lease_token = {leaseToken} WHERE id = {id}",
+            $"UPDATE engine.workflows SET status = {(int)status}, lease_token = {leaseToken}, heartbeat_at = {heartbeatAt} WHERE id = {id}",
             TestContext.Current.CancellationToken
         );
         await context.Database.ExecuteSqlAsync(

@@ -219,7 +219,7 @@ public sealed class ExecutionStartedAtPersistenceTests(PostgresFixture fixture) 
         var dependent = await WorkflowTestHelper.InsertAndSetStatus(
             repo,
             context,
-            PersistentItemStatus.DependencyFailed,
+            PersistentItemStatus.Processing,
             ns: ns,
             dependencies: [primary.DatabaseId]
         );
@@ -303,7 +303,7 @@ public sealed class ExecutionStartedAtPersistenceTests(PostgresFixture fixture) 
         var child = await WorkflowTestHelper.InsertAndSetStatus(
             repo,
             context,
-            PersistentItemStatus.DependencyFailed,
+            PersistentItemStatus.Processing,
             ns: ns,
             dependencies: [parent.DatabaseId]
         );

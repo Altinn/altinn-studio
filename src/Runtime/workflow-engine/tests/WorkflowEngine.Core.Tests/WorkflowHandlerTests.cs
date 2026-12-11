@@ -198,6 +198,42 @@ public class WorkflowHandlerTests
     }
 
     [Fact]
+    public async Task Handle_HeartbeatFindsTheLeaseLostMidCommand_StopsWithoutWritingBack()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        var executor = new Mock<IWorkflowExecutor>();
+        executor
+            .Setup(e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()))
+            .Returns<Workflow, Step, CancellationToken>(
+                async (w, _, ct) =>
+                {
+                    // What InFlightTracker.CancelLostLeases does while the command runs
+                    w.LeaseLost = true;
+                    await cts.CancelAsync();
+                    ct.ThrowIfCancellationRequested();
+                    return ExecutionResult.Success();
+                }
+            );
+        var submitted = new List<PersistentItemStatus>();
+        var buffer = MockBuffer(
+            (w, _) =>
+            {
+                submitted.Add(w.Status);
+                return Task.CompletedTask;
+            }
+        );
+        var handler = CreateHandler(executor.Object, buffer: buffer.Object);
+        var workflow = CreateWorkflow(CreateStep("step-0", processingOrder: 0));
+
+        // Act
+        await handler.Handle(workflow, cts.Token);
+
+        // Assert
+        Assert.Empty(submitted);
+    }
+
+    [Fact]
     public async Task Handle_OwnTokenCancelsFinalSubmit_RethrowsWithoutReportingAnError()
     {
         using var listener = ListenToEngineSpans();
@@ -228,6 +264,37 @@ public class WorkflowHandlerTests
         Assert.True(workflowSpan.IsStopped);
         Assert.Equal(ActivityStatusCode.Ok, workflowSpan.Status);
         Assert.Null(workflowSpan.GetTagItem("error.type"));
+    }
+
+    [Fact]
+    public async Task Handle_HeartbeatFindsTheLeaseLostDuringFinalSubmit_ReportsTheLeaseLost()
+    {
+        using var listener = ListenToEngineSpans();
+        using var cts = new CancellationTokenSource();
+        var spans = new CapturedSpans();
+        var buffer = MockBuffer(
+            async (w, ct) =>
+            {
+                if (w.Status == PersistentItemStatus.Completed)
+                {
+                    // What InFlightTracker.CancelLostLeases does when it read the status just before the handler set it
+                    w.LeaseLost = true;
+                    await cts.CancelAsync();
+                    ct.ThrowIfCancellationRequested();
+                }
+            }
+        );
+        var handler = CreateHandler(
+            MockExecutorCapturingSpans(spans, ExecutionResult.Success()).Object,
+            buffer: buffer.Object
+        );
+        var workflow = CreateWorkflow(CreateStep("step-0", processingOrder: 0));
+
+        await handler.Handle(workflow, cts.Token);
+
+        var workflowSpan = Assert.IsType<Activity>(spans.Workflow);
+        Assert.True(workflowSpan.IsStopped);
+        Assert.Equal("lease_lost", workflowSpan.GetTagItem("error.type"));
     }
 
     [Fact]

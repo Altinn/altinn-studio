@@ -9,7 +9,9 @@ The engine queues workflows in PostgreSQL and runs each workflow's steps in orde
 that fails is retried, and a workflow that cannot finish is left in an explicit error state, never lost.
 
 - **The database is the only queue.** The processor claims work with `FOR UPDATE SKIP LOCKED`, so several engine
-  instances can run against one database without processing a workflow twice.
+  instances can run against one database without two of them claiming the same workflow. A claim lasts only while
+  heartbeats keep landing, so a paused worker can lose a workflow it is still running. [Correctness](correctness.md)
+  says what that costs and what it rests on.
 - **Commands are pluggable.** The engine knows nothing about what a step does. A host registers commands, and the
   engine looks them up by type string.
 
@@ -245,8 +247,11 @@ more pooled connection without a slot.
 ## Heartbeat & stale recovery
 
 A worker updates `HeartbeatAt` on its in-flight workflows at every `HeartbeatInterval`. When a heartbeat is older than
-`StaleWorkflowThreshold`, the processor reclaims the workflow: it resets it to `Enqueued` and runs it again. After
-`MaxReclaimCount` reclaims the workflow fails. If one engine instance crashes, another reclaims its work.
+`StaleWorkflowThreshold`, the maintenance sweep reclaims the workflow: it resets it to `Enqueued` and runs it again.
+After `MaxReclaimCount` reclaims the workflow fails. If one engine instance crashes, another reclaims its work. The
+sweep cannot tell a crashed worker from a paused one, so the threshold must cover pauses and clock skew as well as
+the heartbeat interval (see [Clocks and pauses](correctness.md#clocks-and-pauses)). A heartbeat that finds a
+workflow's lease gone cancels that workflow's command, and the worker lets go of it without writing.
 
 The engine recovers a workflow whose write-back the database refused in the same way. Its worker lets go of it
 without changing its status, so the row stays `Processing` until the reclaim takes it.

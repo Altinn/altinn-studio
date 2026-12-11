@@ -9,9 +9,11 @@ using WorkflowEngine.TestKit;
 
 namespace WorkflowEngine.Integration.Tests;
 
-public sealed class EngineWebApplicationFactoryTests : IAsyncLifetime
+public sealed class EngineWebApplicationFactoryTests : IAsyncLifetime, IEngineDatabaseFixture
 {
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18").Build();
+
+    public string EngineConnectionString => _postgres.GetConnectionString();
 
     public async ValueTask InitializeAsync()
     {

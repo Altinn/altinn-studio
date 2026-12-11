@@ -6,6 +6,7 @@ using WorkflowEngine.Data.Context;
 using WorkflowEngine.Models;
 using WorkflowEngine.Repository.Tests.Fixtures;
 using WorkflowEngine.Telemetry;
+using WorkflowEngine.TestKit;
 
 namespace WorkflowEngine.Repository.Tests;
 
@@ -168,14 +169,21 @@ public sealed class StaleSweepTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    [BreaksEngineInvariants(
+        "The engine never writes a Processing row without a heartbeat; the sweep must still skip one."
+    )]
     public async Task Reclaim_ProcessingWithNullHeartbeat_IsNotTouched()
     {
         await using var context = fixture.CreateDbContext();
         var repo = fixture.CreateRepository();
         var maintenance = fixture.CreateMaintenanceService();
 
-        await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
-        // HeartbeatAt remains NULL after InsertAndSetStatus
+        var wf = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.workflows SET heartbeat_at = NULL WHERE id = {wf.DatabaseId}",
+            TestContext.Current.CancellationToken
+        );
+        Assert.Null((await fixture.GetWorkflow(wf.DatabaseId))?.HeartbeatAt);
 
         await maintenance.ReclaimStaleWorkflows(
             DateTimeOffset.UtcNow,
