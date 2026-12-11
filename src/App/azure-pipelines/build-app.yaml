@@ -9,6 +9,7 @@
   # APP_RUNTIME_VERSION: '' # Empty for a release without a runtime version
   # APP_FORMS_APP_LIBRARY_VERSION: ''
   # APP_SPEC: '' # The app spec as JSON, with a runtime version
+  # APP_FORMS_APP_BASE_IMAGE_LINE: '' # The line of base images that the default Dockerfile builds the app on, with a runtime version
   # APP_OWNER: ''
   # APP_REPO: ''
   # GITEA_ENVIRONMENT: ''
@@ -25,12 +26,7 @@ jobs:
   pool:
     vmImage: 'ubuntu-latest'
   steps:
-  # Only the default Dockerfiles, at the pipeline's own commit, for an app without one.
-  - checkout: self
-    path: studio
-    fetchDepth: 1
-    fetchTags: false
-    sparseCheckoutDirectories: src/App/base-images
+  - checkout: none
 
   - task: CmdLine@2
     displayName: Update build status
@@ -83,18 +79,28 @@ jobs:
         elif [ -f "$(APP_COMMIT_ID)/App/Dockerfile" ]; then
           echo "Found Dockerfile in App folder. Navigating to: $(APP_COMMIT_ID)/App"
           cd "$(APP_COMMIT_ID)/App"
-        elif [ -n "${APP_RUNTIME_VERSION:-}" ] && [ -n "${APP_FORMS_APP_LIBRARY_VERSION:-}" ]; then
-          # A forms app on a runtime version may leave out its Dockerfile. It gets the default for its app libraries'
-          # major and .NET version, from src/App/base-images.
-          cd "$(APP_COMMIT_ID)"
-          LINE="${APP_FORMS_APP_LIBRARY_VERSION%%.*}-$(sed -n 's|.*<TargetFramework>net\([0-9.]*\)</TargetFramework>.*|\1|p' App/App.csproj 2>/dev/null | head -n 1)"
-          DEFAULT="$(Pipeline.Workspace)/studio/src/App/base-images/$LINE/app.Dockerfile"
-          if [ ! -f "$DEFAULT" ]; then
+        elif [ -n "${APP_RUNTIME_VERSION:-}" ]; then
+          # An app on a runtime version may leave out its Dockerfile. It gets the default Dockerfile of the line of base
+          # images that Studio read from its files, from src/App/base-images at the pipeline's own commit. Only this
+          # path fetches it, and outside the job's working directory.
+          LINE="${APP_FORMS_APP_BASE_IMAGE_LINE:-}"
+          if [ -z "$LINE" ]; then
+            echo "##[error]The app has no Dockerfile, and Studio can't tell which default Dockerfile fits it. App/App.csproj must reference one version of the app libraries and target one .NET version, such as net11.0. Or add a Dockerfile to the app."
+            exit 1
+          fi
+          STUDIO="$(Agent.TempDirectory)/studio"
+          DEFAULT="src/App/base-images/$LINE/app.Dockerfile"
+          git init -q "$STUDIO" \
+            && git -C "$STUDIO" remote add origin "$(Build.Repository.Uri)" \
+            && git -C "$STUDIO" fetch -q --depth 1 --filter=blob:none origin "$(Build.SourceVersion)" || exit 1
+          if [ -z "$(git -C "$STUDIO" ls-tree FETCH_HEAD -- "$DEFAULT")" ]; then
             echo "##[error]The app has no Dockerfile, and Studio has no default one for $LINE (the app libraries' major, then the .NET version). Add a Dockerfile to the app."
             exit 1
           fi
+          git -C "$STUDIO" checkout -q FETCH_HEAD -- "$DEFAULT" "$DEFAULT.dockerignore" || exit 1
           echo "The app has no Dockerfile. Building it with Studio's default for $LINE."
-          DOCKERFILE=(--file "$DEFAULT")
+          cd "$(APP_COMMIT_ID)"
+          DOCKERFILE=(--file "$STUDIO/$DEFAULT")
           # The app's files are in /App on the base image, started as the default starts them. No Dockerfile of an
           # app's own can say so, since the check below refuses the label then.
           PACKAGING=default
