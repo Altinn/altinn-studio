@@ -889,6 +889,20 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
         AssertCompilesAfterTheRewrite(source);
     }
 
+    [Fact]
+    public void AReadInAnExpressionTree_LeavesCodeThatCompiles()
+    {
+        AssertCompilesAfterTheRewrite(
+            Replace(
+                Prefill,
+                Constructor,
+                Constructor
+                    + "\n\n        private System.Linq.Expressions.Expression<System.Func<Form, bool>> IsSubmitter() =>"
+                    + "\n            form => form.UserId == _httpContextAccessor.HttpContext.User.GetUserIdAsInt();"
+            )
+        );
+    }
+
     // --- B3: left alone -------------------------------------------------------------------------
 
     [Fact]
