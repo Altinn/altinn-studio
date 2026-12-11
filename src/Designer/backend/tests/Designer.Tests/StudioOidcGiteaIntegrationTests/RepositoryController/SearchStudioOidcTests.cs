@@ -50,6 +50,27 @@ public class SearchStudioOidcTests : StudioOidcGiteaIntegrationTestsBase<SearchS
         Assert.Equal([$"{org}-resources-old"], Names(pages[2]));
     }
 
+    [Fact]
+    public async Task Search_LeavesOutArchivedRepositories()
+    {
+        string org = $"search-{Guid.NewGuid():N}"[..20];
+        int orgId = await CreateOrg(org);
+        foreach (string repository in new[] { "app-1", "app-2", $"{org}-content", $"{org}-datamodels" })
+        {
+            await CreateRepository(org, repository);
+        }
+        await ArchiveRepository(org, "app-2");
+        await ArchiveRepository(org, $"{org}-datamodels");
+
+        SearchResults allRepositories = await Search($"uId={orgId}&page=1&limit={PageSize}&sortBy=alpha");
+        SearchResults apps = await Search($"uId={orgId}&page=1&limit={PageSize}&sortBy=alpha&excludeNonAppRepos=true");
+
+        Assert.Equal(2, allRepositories.TotalCount);
+        Assert.Equal(["app-1", $"{org}-content"], Names(allRepositories));
+        Assert.Equal(1, apps.TotalCount);
+        Assert.Equal(["app-1"], Names(apps));
+    }
+
     private async Task<SearchResults> Search(string query)
     {
         using HttpResponseMessage response = await HttpClient.GetAsync($"designer/api/repos/search?{query}");
@@ -75,6 +96,15 @@ public class SearchStudioOidcTests : StudioOidcGiteaIntegrationTestsBase<SearchS
             new { name = repository, @private = false }
         );
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    private async Task ArchiveRepository(string org, string repository)
+    {
+        using HttpResponseMessage response = await GiteaFixture.GiteaClient.Value.PatchAsJsonAsync(
+            $"repos/{org}/{repository}",
+            new { archived = true }
+        );
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     private static List<string> Names(SearchResults page) => page.Data.Select(repository => repository.Name).ToList();
