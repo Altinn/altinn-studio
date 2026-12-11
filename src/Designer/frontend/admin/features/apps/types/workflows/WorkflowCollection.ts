@@ -39,6 +39,22 @@ export type CollectionWorkflowCounts = {
   auxiliary: WorkflowRoleCounts;
 };
 
+/**
+ * The newest failed workflow of a collection, with the last error of the step it failed on. A
+ * collection can hold more failed workflows than this one.
+ */
+export type CollectionLatestFailure = {
+  workflowId: string;
+  failedAt: string;
+  stepOperationId: string;
+  /** Empty for a step without labels. */
+  stepLabels: Record<string, string>;
+  httpStatusCode?: number;
+  errorType?: string;
+  /** Cut off by the engine when it is very long. */
+  message?: string;
+};
+
 export type WorkflowCollection = {
   /** The bare instance GUID. */
   key: string;
@@ -51,6 +67,8 @@ export type WorkflowCollection = {
    * rather than "healthy" — see `deriveWorkflowHealth`.
    */
   workflowCounts?: CollectionWorkflowCounts;
+  /** Absent when no workflow of the collection is failed, and on an engine that does not report it. */
+  latestFailure?: CollectionLatestFailure;
 };
 
 export type WorkflowCollectionListResponse = {

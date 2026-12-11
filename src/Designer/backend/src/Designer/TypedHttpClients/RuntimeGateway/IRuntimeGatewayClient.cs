@@ -179,6 +179,35 @@ public interface IRuntimeGatewayClient
     );
 
     /// <summary>
+    /// Lists an app's failed workflows grouped by cause through the runtime gateway's workflow
+    /// pass-through, optionally only those that failed in a window.
+    /// The gateway/engine response is returned unmodified, whatever its status code; the caller
+    /// owns the returned <see cref="HttpResponseMessage"/> and must dispose it.
+    /// </summary>
+    Task<HttpResponseMessage> GetWorkflowFailureGroupsAsync(
+        string org,
+        string app,
+        AltinnEnvironment environment,
+        DateTimeOffset? failedFrom,
+        DateTimeOffset? failedBefore,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>
+    /// Resumes the failed workflows of one failure group through the runtime gateway's workflow
+    /// pass-through.
+    /// The gateway/engine response is returned unmodified, whatever its status code; the caller
+    /// owns the returned <see cref="HttpResponseMessage"/> and must dispose it.
+    /// </summary>
+    Task<HttpResponseMessage> ResumeFailedWorkflowsAsync(
+        string org,
+        string app,
+        AltinnEnvironment environment,
+        ResumeFailedWorkflowsRequest request,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>
     /// Nudges a parked (<c>Requeued</c>/<c>Waiting</c>) workflow through the runtime gateway's workflow
     /// pass-through, so the engine re-executes it on its next fetch instead of when the backoff elapses.
     /// The gateway/engine response is returned unmodified, whatever its status code; the caller

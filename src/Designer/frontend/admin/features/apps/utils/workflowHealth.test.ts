@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { workflowCounts } from 'admin/testing/workflowCounts';
 import {
+  collectionProblemStates,
   deriveWorkflowHealth,
   extractInstanceGuid,
   isEngineUnavailableError,
@@ -12,6 +13,60 @@ import { createHttpErrorMock } from 'app-shared/mocks/httpErrorMock';
 
 const guid = '3a0e0f6e-4b1d-4a2a-9d31-6f8e2b7c1d55';
 const otherGuid = '8b1d4f2c-9e77-4a55-b0aa-1c2d3e4f5061';
+
+describe('collectionProblemStates', () => {
+  it('keeps a stuck process, lost auxiliary work and work in flight apart, worst first', () => {
+    const counts = workflowCounts({
+      total: 7,
+      primary: { failed: 2, active: 1, requeued: 1 },
+      auxiliary: { failed: 1, active: 2 },
+    });
+
+    expect(collectionProblemStates(counts)).toEqual([
+      { health: WorkflowHealth.Failed, count: 2 },
+      { health: WorkflowHealth.AuxiliaryWorkflowFailed, count: 1 },
+      { health: WorkflowHealth.Retrying, count: 1 },
+      { health: WorkflowHealth.Active, count: 2 },
+    ]);
+  });
+
+  it('counts the workflows a verdict about work in flight names, and no others', () => {
+    expect(
+      collectionProblemStates(
+        workflowCounts({ primary: { failed: 1, active: 2, waiting: 2 }, auxiliary: { active: 3 } }),
+      ),
+    ).toEqual([
+      { health: WorkflowHealth.Failed, count: 1 },
+      { health: WorkflowHealth.Waiting, count: 2 },
+      { health: WorkflowHealth.Active, count: 3 },
+    ]);
+    expect(
+      collectionProblemStates(
+        workflowCounts({ primary: { active: 1, held: 1 }, auxiliary: { failed: 1 } }),
+      ),
+    ).toEqual([
+      { health: WorkflowHealth.AuxiliaryWorkflowFailed, count: 1 },
+      { health: WorkflowHealth.Held, count: 1 },
+    ]);
+  });
+
+  it('counts all work in flight when none of it has a verdict of its own', () => {
+    expect(
+      collectionProblemStates(
+        workflowCounts({ primary: { failed: 1, active: 1 }, auxiliary: { active: 2 } }),
+      ),
+    ).toEqual([
+      { health: WorkflowHealth.Failed, count: 1 },
+      { health: WorkflowHealth.Active, count: 3 },
+    ]);
+  });
+
+  it('says nothing about work in flight when there is none', () => {
+    expect(collectionProblemStates(workflowCounts({ primary: { failed: 1 } }))).toEqual([
+      { health: WorkflowHealth.Failed, count: 1 },
+    ]);
+  });
+});
 
 describe('deriveWorkflowHealth', () => {
   it('reports a failed primary workflow as failed', () => {

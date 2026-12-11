@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -57,15 +57,61 @@ describe('WorkflowProblems', () => {
 
     const link = await screen.findByRole('link', { name: firstPageKey });
     expect(link).toHaveAttribute('href', expect.stringContaining(`instances/${firstPageKey}`));
-    expect(screen.getByRole('cell', { name: '2' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: '3' })).toBeInTheDocument();
+    const row = screen.getByRole('row', { name: new RegExp(firstPageKey) });
+    const states = within(row).getAllByRole('listitem');
+    expect(states.map((state) => state.textContent)).toEqual([
+      textMock('admin.workflows.health.failed') +
+        textMock('admin.workflows.problems.status.workflows', { count: 2 }),
+      textMock('admin.workflows.health.auxiliary_workflow_failed') +
+        textMock('admin.workflows.problems.status.workflows', { count: 3 }),
+      textMock('admin.workflows.health.active'),
+    ]);
     expect(
       screen.getByText(textMock('admin.workflows.problems.total', { total: 2 })),
     ).toBeInTheDocument();
 
-    const requestedUrl = vi.mocked(get).mock.calls[0][0] as string;
-    expect(requestedUrl).toContain('failures=Any');
-    expect(requestedUrl).toContain('/collections');
+    const requestedUrls = vi.mocked(get).mock.calls.map(([url]) => url as string);
+    expect(requestedUrls.find((url) => url.includes('/collections'))).toContain('failures=Any');
+  });
+
+  it('says what the newest failure of each instance is, as the failure groups say it', async () => {
+    const detail = "Service task 'archive' failed: the archive is closed";
+    respondWith(() => ({
+      ...page(firstPageKey, null),
+      data: [
+        {
+          ...collection(firstPageKey),
+          latestFailure: {
+            workflowId: '0f2f7f0b-5b0c-4c58-8a52-2f0c7f6f1a10',
+            failedAt: '2026-08-02T11:00:00Z',
+            stepOperationId: 'SavePdf',
+            stepLabels: {},
+            httpStatusCode: 422,
+            errorType: 'ServiceTaskFailedException',
+            message: `AppCommand failed with client error UnprocessableEntity: ${JSON.stringify({ title: 'ServiceTaskFailedException', status: 422, detail })}`,
+          },
+        },
+        collection(secondPageKey),
+      ],
+    }));
+    renderWorkflowProblems();
+
+    await screen.findByRole('link', { name: firstPageKey });
+    const failing = screen.getByRole('row', { name: new RegExp(firstPageKey) });
+    expect(
+      screen.getByText(textMock('admin.workflows.problems.latest_failure')),
+    ).toBeInTheDocument();
+    expect(within(failing).getByText('ServiceTaskFailedException')).toBeInTheDocument();
+    expect(
+      within(failing).getByText(textMock('admin.workflows.error.http_status', { status: 422 }), {
+        exact: false,
+      }),
+    ).toBeInTheDocument();
+    expect(within(failing).getByText(detail)).toBeInTheDocument();
+    expect(within(failing).queryByText(/AppCommand failed/)).not.toBeInTheDocument();
+
+    const withoutFailure = screen.getByRole('row', { name: new RegExp(secondPageKey) });
+    expect(within(withoutFailure).getAllByRole('cell')[1]).toHaveTextContent(/^-$/);
   });
 
   it('pages with the engine cursor, which is separate from the instance list pager', async () => {
