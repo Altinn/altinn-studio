@@ -69,6 +69,8 @@
             "Text",
             "TextArea",
             "TimePicker",
+            "UnstableStaticLikert",
+            "UnstableStaticLikertItem",
             "Video"
           ]
         }
@@ -786,6 +788,30 @@
           "if": {
             "properties": {
               "type": {
+                "const": "UnstableStaticLikert"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/definitions/CompUnstableStaticLikert"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "UnstableStaticLikertItem"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/definitions/CompUnstableStaticLikertItem"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "Video"
               }
             }
@@ -972,6 +998,12 @@
     },
     "CompTimePicker": {
       "$ref": "#/definitions/CompTimePickerExternal"
+    },
+    "CompUnstableStaticLikert": {
+      "$ref": "#/definitions/CompUnstableStaticLikertExternal"
+    },
+    "CompUnstableStaticLikertItem": {
+      "$ref": "#/definitions/CompUnstableStaticLikertItemExternal"
     },
     "CompVideo": {
       "$ref": "#/definitions/CompVideoExternal"
@@ -8225,6 +8257,211 @@
         }
       ]
     },
+    "CompUnstableStaticLikertExternal": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/ComponentBase"
+        },
+        {
+          "title": "CompUnstableStaticLikertExternal",
+          "type": "object",
+          "properties": {
+            "type": {
+              "title": "Component type",
+              "description": "Identifies which component type this configuration represents.",
+              "const": "UnstableStaticLikert"
+            },
+            "required": {
+              "title": "Required?",
+              "description": "Boolean value or expression indicating if the component should be required. Defaults to false.",
+              "default": false,
+              "$ref": "expression.schema.v1.json#/definitions/boolean"
+            },
+            "readOnly": {
+              "title": "Read only/disabled?",
+              "description": "Boolean value or expression indicating if the component should be read only/disabled. Defaults to false. <br /> <i>Please note that even with read-only fields in components, it may currently be possible to update the field by modifying the request sent to the API or through a direct API call.<i/>",
+              "default": false,
+              "$ref": "expression.schema.v1.json#/definitions/boolean"
+            },
+            "textResourceBindings": {
+              "title": "Text resources",
+              "description": "Connects component texts to text resources or expressions.",
+              "type": "object",
+              "properties": {
+                "title": {
+                  "title": "Title",
+                  "description": "The title of the table",
+                  "$ref": "expression.schema.v1.json#/definitions/string"
+                },
+                "description": {
+                  "title": "Description",
+                  "description": "The description of the table",
+                  "$ref": "expression.schema.v1.json#/definitions/string"
+                },
+                "help": {
+                  "title": "Help text",
+                  "description": "Help text shown in a tooltip when clicking the help button",
+                  "$ref": "expression.schema.v1.json#/definitions/string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "removeWhenHidden": {
+              "title": "Remove fields from component dataModelBindings when hidden expression is true",
+              "description": "Override the logic cleaning data for hidden components at task end, if you want to keep data referenced in hidden components. Currently only has effect if AppSettings.RemoveHiddenData is enabled.",
+              "default": true,
+              "$ref": "expression.schema.v1.json#/definitions/boolean"
+            },
+            "dataModelBindings": {
+              "$ref": "#/definitions/IDataModelBindingsUnstableStaticLikert"
+            },
+            "category": {
+              "title": "Category",
+              "description": "Tells this table apart from the others in the list",
+              "type": "string"
+            },
+            "options": {
+              "title": "Options",
+              "description": "The answers every question has",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/IRawOption"
+              }
+            },
+            "columns": {
+              "title": "Columns",
+              "description": "Dividers between the option columns",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "title": "Value",
+                    "description": "An option value",
+                    "type": "string"
+                  },
+                  "divider": {
+                    "title": "Divider",
+                    "description": "Where the column has a divider",
+                    "enum": [
+                      "before",
+                      "after",
+                      "both"
+                    ]
+                  }
+                },
+                "required": [
+                  "value",
+                  "divider"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "children": {
+              "title": "Questions",
+              "description": "The ids of the UnstableStaticLikertItem questions",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "type",
+            "dataModelBindings",
+            "category",
+            "options",
+            "children"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": true,
+            "hidden": true,
+            "grid": true,
+            "pageBreak": true,
+            "type": true,
+            "required": true,
+            "readOnly": true,
+            "textResourceBindings": true,
+            "removeWhenHidden": true,
+            "dataModelBindings": true,
+            "category": true,
+            "options": true,
+            "columns": true,
+            "children": true
+          },
+          "required": [
+            "id",
+            "type",
+            "dataModelBindings",
+            "category",
+            "options",
+            "children"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "CompUnstableStaticLikertItemExternal": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/ComponentBase"
+        },
+        {
+          "title": "CompUnstableStaticLikertItemExternal",
+          "type": "object",
+          "properties": {
+            "type": {
+              "title": "Component type",
+              "description": "Identifies which component type this configuration represents.",
+              "const": "UnstableStaticLikertItem"
+            },
+            "textResourceBindings": {
+              "title": "Text resources",
+              "description": "Connects component texts to text resources or expressions.",
+              "type": "object",
+              "properties": {
+                "title": {
+                  "title": "Question",
+                  "description": "The question",
+                  "$ref": "expression.schema.v1.json#/definitions/string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "key": {
+              "title": "Key",
+              "description": "Identifies the question in the saved data, also when its text is reworded. Unique in the table.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "key"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": true,
+            "hidden": true,
+            "grid": true,
+            "pageBreak": true,
+            "type": true,
+            "textResourceBindings": true,
+            "key": true
+          },
+          "required": [
+            "id",
+            "type",
+            "key"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
     "CompVideoExternal": {
       "allOf": [
         {
@@ -9603,6 +9840,20 @@
       },
       "required": [
         "simpleBinding"
+      ],
+      "additionalProperties": false
+    },
+    "IDataModelBindingsUnstableStaticLikert": {
+      "title": "Data model bindings",
+      "description": "Connects component values to fields in the data model.",
+      "type": "object",
+      "properties": {
+        "group": {
+          "$ref": "#/definitions/IRawDataModelBinding"
+        }
+      },
+      "required": [
+        "group"
       ],
       "additionalProperties": false
     },

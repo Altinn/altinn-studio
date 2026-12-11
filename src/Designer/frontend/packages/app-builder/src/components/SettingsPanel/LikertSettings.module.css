@@ -1,0 +1,79 @@
+/* Closed sections say what they hold, so the user sees the scale without opening it. */
+.collapsible {
+  border-top: 1px solid var(--ds-color-neutral-border-subtle);
+  padding: var(--ds-size-4) var(--ds-size-6);
+}
+
+/* Kept as a list item, so the browser's own open/closed marker stays. */
+.collapsible > summary {
+  cursor: pointer;
+}
+
+.collapsibleTitle {
+  font-weight: 500;
+  font-size: var(--ds-body-md-font-size, 1rem);
+}
+
+.collapsibleSummary {
+  display: block;
+  margin-top: 2px;
+  padding-left: var(--ds-size-4);
+  font-size: var(--ds-body-sm-font-size, 0.875rem);
+  color: var(--ds-color-neutral-text-subtle);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.collapsibleBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-3);
+  padding-top: var(--ds-size-3);
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-2);
+}
+
+/* Compact rows: the text and the row's tools, drawn at full strength only for the row in use. */
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(3 * 2.25rem);
+  align-items: center;
+  gap: var(--ds-size-2);
+}
+
+.rowActions {
+  display: flex;
+  opacity: 0.45;
+}
+
+.row:hover .rowActions,
+.row:focus-within .rowActions {
+  opacity: 1;
+}
+
+.addQuestions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ds-size-2);
+}
+
+/* The data itself, so the receiver's view is shown, not described. */
+.example {
+  margin: 0;
+  padding: var(--ds-size-2) var(--ds-size-3);
+  font-family: var(--ds-font-family-mono, ui-monospace, monospace);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  background: var(--ds-color-neutral-background-tinted);
+  border-radius: 4px;
+  overflow-x: auto;
+  white-space: pre;
+}

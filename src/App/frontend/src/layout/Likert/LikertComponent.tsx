@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import {
   BaseTable,
   Description,
@@ -32,9 +34,11 @@ interface LikertTitleProps {
   help?: string;
   componentId: string;
   labelId: string;
+  /** Shown after the title, such as whether the table must be answered. */
+  indicator?: ReactNode;
 }
 
-function LikertTitle({ title, description, help, componentId, labelId }: LikertTitleProps) {
+export function LikertTitle({ title, description, help, componentId, labelId, indicator }: LikertTitleProps) {
   return (
     <>
       <div className={classes.likertTitleAndHelp}>
@@ -44,6 +48,7 @@ function LikertTitle({ title, description, help, componentId, labelId }: LikertT
           data-size='sm'
         >
           <Lang id={title} />
+          {indicator}
         </Heading>
         {help && (
           <HelpTextContainer

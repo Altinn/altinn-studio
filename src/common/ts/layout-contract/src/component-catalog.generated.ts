@@ -5261,6 +5261,30 @@ const HTMLAutoCompleteValues = {
   },
 } as const;
 
+const IDataModelBindingsUnstableStaticLikert = {
+  type: 'object',
+  properties: {
+    group: {
+      type: 'object',
+      properties: IDataModelReference['properties'],
+      additionalProperties: false,
+      title: { en: 'List', nb: 'Liste' },
+      description: {
+        en: 'The list every Likert table saves to: [{ category, language, questions: [{ id, text, answer, answerText }] }]',
+        nb: 'Lista alle Likert-tabeller lagrer i: [{ category, language, questions: [{ id, text, answer, answerText }] }]',
+      },
+      semanticType: 'dataModelBinding',
+      required: true,
+    },
+  },
+  additionalProperties: false,
+  title: { en: 'Data model bindings', nb: 'Datamodellbindinger' },
+  description: {
+    en: 'Connects component values to fields in the data model.',
+    nb: 'Kobler verdiene i komponenten til felter i datamodellen.',
+  },
+} as const;
+
 const VideoSrc = {
   type: 'object',
   properties: {
@@ -12609,6 +12633,265 @@ const generatedContract = {
           },
           examples: ['17:00', '23:30'],
           required: false,
+        },
+      },
+    },
+    UnstableStaticLikert: {
+      kind: 'container',
+      category: 'Container',
+      capabilities: {
+        renderInTable: false,
+        renderInButtonGroup: false,
+        renderInAccordion: false,
+        renderInAccordionGroup: false,
+        renderInCards: false,
+        renderInCardsMedia: false,
+        renderInTabs: false,
+      },
+      behaviors: {
+        isSummarizable: true,
+        canHaveLabel: false,
+        canHaveOptions: false,
+        canHaveAttachments: false,
+      },
+      metadata: {
+        name: { nb: 'Likert-skala (ustabil)', en: 'Likert (unstable)' },
+        lifecycle: { status: 'beta' },
+      },
+      properties: {
+        id: ComponentBase['properties']['id'],
+        hidden: ComponentBase['properties']['hidden'],
+        grid: ComponentBase['properties']['grid'],
+        pageBreak: ComponentBase['properties']['pageBreak'],
+        type: {
+          type: 'constant',
+          value: 'UnstableStaticLikert',
+          title: { en: 'Component type', nb: 'Komponenttype' },
+          description: {
+            en: 'Identifies which component type this configuration represents.',
+            nb: 'Angir hvilken komponenttype konfigurasjonen gjelder.',
+          },
+          required: true,
+        },
+        required: {
+          type: 'boolean',
+          expression: true,
+          title: { en: 'Required?', nb: 'Påkrevd' },
+          description: {
+            en: 'Boolean value or expression indicating if the component should be required. Defaults to false.',
+            nb: 'Boolsk verdi eller uttrykk som angir om komponenten skal være påkrevd.',
+          },
+          default: false,
+          required: false,
+        },
+        readOnly: {
+          type: 'boolean',
+          expression: true,
+          title: { en: 'Read only/disabled?', nb: 'Skrivebeskyttet/deaktivert' },
+          description: {
+            en: 'Boolean value or expression indicating if the component should be read only/disabled. Defaults to false. <br /> <i>Please note that even with read-only fields in components, it may currently be possible to update the field by modifying the request sent to the API or through a direct API call.<i/>',
+            nb: 'Boolsk verdi eller uttrykk som angir om komponenten skal være skrivebeskyttet eller deaktivert. Selv skrivebeskyttede felt kan foreløpig endres ved å manipulere API-kallet.',
+          },
+          default: false,
+          required: false,
+        },
+        textResourceBindings: {
+          type: 'object',
+          properties: {
+            title: {
+              type: 'string',
+              expression: true,
+              title: { en: 'Title', nb: 'Ledetekst' },
+              description: { en: 'The title of the table', nb: 'Ledeteksten til tabellen.' },
+              required: false,
+            },
+            description: {
+              type: 'string',
+              expression: true,
+              title: { en: 'Description', nb: 'Beskrivelse' },
+              description: { en: 'The description of the table', nb: 'Beskrivelsen av tabellen.' },
+              required: false,
+            },
+            help: {
+              type: 'string',
+              expression: true,
+              title: { en: 'Help text', nb: 'Hjelpetekst' },
+              description: {
+                en: 'Help text shown in a tooltip when clicking the help button',
+                nb: 'Hjelpetekst som vises når brukeren klikker på hjelpeknappen.',
+              },
+              required: false,
+            },
+          },
+          additionalProperties: false,
+          title: { en: 'Text resources', nb: 'Tekstressurser' },
+          description: {
+            en: 'Connects component texts to text resources or expressions.',
+            nb: 'Kobler tekstene i komponenten til tekstressurser eller uttrykk.',
+          },
+          required: false,
+        },
+        removeWhenHidden: {
+          type: 'boolean',
+          expression: true,
+          title: {
+            en: 'Remove fields from component dataModelBindings when hidden expression is true',
+            nb: 'Behold datamodellfelter når komponenten skjules',
+          },
+          description: {
+            en: 'Override the logic cleaning data for hidden components at task end, if you want to keep data referenced in hidden components. Currently only has effect if AppSettings.RemoveHiddenData is enabled.',
+            nb: 'Overstyrer oppryddingen av data for skjulte komponenter ved slutten av oppgaven.',
+          },
+          default: true,
+          required: false,
+        },
+        dataModelBindings: {
+          type: 'object',
+          properties: IDataModelBindingsUnstableStaticLikert['properties'],
+          additionalProperties: false,
+          title: IDataModelBindingsUnstableStaticLikert['title'],
+          description: IDataModelBindingsUnstableStaticLikert['description'],
+          required: true,
+        },
+        category: {
+          type: 'string',
+          title: { en: 'Category', nb: 'Kategori' },
+          description: {
+            en: 'Tells this table apart from the others in the list',
+            nb: 'Skiller denne tabellen fra de andre i lista.',
+          },
+          required: true,
+        },
+        options: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: IRawOption['properties'],
+            additionalProperties: false,
+            title: IRawOption['title'],
+            description: IRawOption['description'],
+            examples: IRawOption['examples'],
+          },
+          minItems: undefined,
+          maxItems: undefined,
+          title: { en: 'Options', nb: 'Svaralternativer' },
+          description: {
+            en: 'The answers every question has',
+            nb: 'Svarene alle spørsmålene har.',
+          },
+          required: true,
+        },
+        columns: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              value: {
+                type: 'string',
+                title: { en: 'Value', nb: 'Verdi' },
+                description: { en: 'An option value', nb: 'En svarverdi.' },
+                required: true,
+              },
+              divider: {
+                type: 'string',
+                allowedValues: ['before', 'after', 'both'],
+                title: { en: 'Divider', nb: 'Skillelinje' },
+                description: {
+                  en: 'Where the column has a divider',
+                  nb: 'Hvor kolonnen har en skillelinje.',
+                },
+                required: true,
+              },
+            },
+            additionalProperties: false,
+          },
+          minItems: undefined,
+          maxItems: undefined,
+          title: { en: 'Columns', nb: 'Kolonner' },
+          description: {
+            en: 'Dividers between the option columns',
+            nb: 'Skillelinjer mellom svarkolonnene.',
+          },
+          required: false,
+        },
+        children: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: undefined,
+          maxItems: undefined,
+          title: { en: 'Questions', nb: 'Spørsmål' },
+          description: {
+            en: 'The ids of the UnstableStaticLikertItem questions',
+            nb: 'ID-ene til UnstableStaticLikertItem-spørsmålene.',
+          },
+          required: true,
+        },
+      },
+    },
+    UnstableStaticLikertItem: {
+      kind: 'component',
+      category: 'Presentation',
+      capabilities: {
+        renderInTable: false,
+        renderInButtonGroup: false,
+        renderInAccordion: false,
+        renderInAccordionGroup: false,
+        renderInCards: false,
+        renderInCardsMedia: false,
+        renderInTabs: false,
+      },
+      behaviors: {
+        isSummarizable: false,
+        canHaveLabel: false,
+        canHaveOptions: false,
+        canHaveAttachments: false,
+      },
+      metadata: {
+        name: { nb: 'Likert-spørsmål (ustabil)', en: 'Likert question (unstable)' },
+        lifecycle: { status: 'beta' },
+      },
+      properties: {
+        id: ComponentBase['properties']['id'],
+        hidden: ComponentBase['properties']['hidden'],
+        grid: ComponentBase['properties']['grid'],
+        pageBreak: ComponentBase['properties']['pageBreak'],
+        type: {
+          type: 'constant',
+          value: 'UnstableStaticLikertItem',
+          title: { en: 'Component type', nb: 'Komponenttype' },
+          description: {
+            en: 'Identifies which component type this configuration represents.',
+            nb: 'Angir hvilken komponenttype konfigurasjonen gjelder.',
+          },
+          required: true,
+        },
+        textResourceBindings: {
+          type: 'object',
+          properties: {
+            title: {
+              type: 'string',
+              expression: true,
+              title: { en: 'Question', nb: 'Spørsmål' },
+              description: { en: 'The question', nb: 'Spørsmålet.' },
+              required: false,
+            },
+          },
+          additionalProperties: false,
+          title: { en: 'Text resources', nb: 'Tekstressurser' },
+          description: {
+            en: 'Connects component texts to text resources or expressions.',
+            nb: 'Kobler tekstene i komponenten til tekstressurser eller uttrykk.',
+          },
+          required: false,
+        },
+        key: {
+          type: 'string',
+          title: { en: 'Key', nb: 'Nøkkel' },
+          description: {
+            en: 'Identifies the question in the saved data, also when its text is reworded. Unique in the table.',
+            nb: 'Kjenner igjen spørsmålet i dataene som lagres, også når teksten skrives om. Unik i tabellen.',
+          },
+          required: true,
         },
       },
     },
