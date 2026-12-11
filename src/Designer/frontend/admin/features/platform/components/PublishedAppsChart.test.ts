@@ -1,3 +1,4 @@
+import { describe, expect, it, vi } from 'vitest';
 import type { TFunction } from 'i18next';
 import { textMock } from '@designer/testing/mocks/i18nMock';
 import type { PublishedAppsDay } from 'admin/features/platform/types/PlatformPublishedApps';
@@ -5,7 +6,8 @@ import { tooltipDetails } from './PublishedAppsChart';
 
 vi.mock('react-chartjs-2');
 
-const t = ((key: string, params?: Record<string, unknown>) => textMock(key, params)) as TFunction;
+const t = ((key: string, params?: Record<string, unknown>) =>
+  textMock(key, params)) as unknown as TFunction;
 
 const day: PublishedAppsDay = {
   date: '2026-12-02',
