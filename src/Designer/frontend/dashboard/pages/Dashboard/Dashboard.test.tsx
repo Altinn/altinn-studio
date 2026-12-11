@@ -30,7 +30,7 @@ const renderWithMockServices = (services?: Partial<ServicesContextProps>) => {
     ],
   );
 
-  return renderWithProviders(<Dashboard organizations={[]} user={{} as User} />, {
+  return renderWithProviders(<Dashboard organizations={[]} user={{} as User} disableDebounce />, {
     queries: services,
     queryClient,
   });
@@ -65,6 +65,20 @@ describe('Dashboard', () => {
     );
     expect(searchRepos).toHaveBeenCalledWith(
       expect.objectContaining({ keyword: DATA_MODEL_REPO_IDENTIFIER, includeArchived: true }),
+    );
+  });
+
+  it('includes archived repositories in search results when the user shows them', async () => {
+    const user = userEvent.setup();
+    const searchRepos = vi.fn().mockResolvedValue(searchRepositoryResponse);
+    renderWithMockServices({ searchRepos });
+
+    await user.type(screen.getByRole('searchbox', { name: textMock('dashboard.search') }), 'app');
+    await screen.findByRole('heading', { name: textMock('dashboard.search_result') });
+    await user.click(screen.getByRole('switch', { name: textMock('dashboard.show_archived') }));
+
+    expect(searchRepos).toHaveBeenCalledWith(
+      expect.objectContaining({ keyword: 'app', includeArchived: true }),
     );
   });
 

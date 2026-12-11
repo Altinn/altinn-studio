@@ -6,12 +6,9 @@ import { useStarredReposQuery } from 'dashboard/hooks/queries';
 
 type SearchResultReposList = {
   searchValue: string;
-  includeArchived?: boolean;
+  includeArchived: boolean;
 };
-export const SearchResultReposList = ({
-  searchValue,
-  includeArchived = false,
-}: SearchResultReposList) => {
+export const SearchResultReposList = ({ searchValue, includeArchived }: SearchResultReposList) => {
   const { data: starredRepos = [], isPending: hasPendingStarredRepos } = useStarredReposQuery();
   const { t } = useTranslation();
   const {
