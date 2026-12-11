@@ -1,0 +1,5 @@
+{
+  "modelName": "melding",
+  "useNullableReferenceTypes": false,
+  "dataTypes": [{ "id": "ref-data-as-pdf", "classRef": null }]
+}

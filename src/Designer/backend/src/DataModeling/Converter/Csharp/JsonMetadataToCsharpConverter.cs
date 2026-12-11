@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using Altinn.Studio.DataModeling.Converter.Interfaces;
 using Altinn.Studio.DataModeling.Metamodel;
 using static Altinn.Studio.DataModeling.Utils.RestrictionsHelper;
@@ -47,7 +46,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             useNullableReferenceTypes
         );
 
-        StringBuilder writer = new StringBuilder();
+        CsharpWriter writer = new();
 
         // The auto-generated header marks the file as generated code, which code-style analyzers and
         // IDEs leave alone. Without it, an app with implicit usings enabled sees every using directive
@@ -102,7 +101,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             return;
         }
 
-        StringBuilder classBuilder = new StringBuilder();
+        CsharpWriter classBuilder = new();
         if (parentElement.ParentElement == null && string.IsNullOrWhiteSpace(targetNamespace))
         {
             classBuilder.AppendLine(Indent() + "[XmlRoot(ElementName=\"" + parentElement.Name + "\")]");
@@ -178,7 +177,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
 
     private void ParseFieldProperty(
         ElementMetadata element,
-        StringBuilder classBuilder,
+        CsharpWriter classBuilder,
         ref int elementOrder,
         bool required,
         bool useNullableReferenceTypes
@@ -269,7 +268,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
 
     private void ParseGroupProperty(
         ElementMetadata element,
-        StringBuilder classBuilder,
+        CsharpWriter classBuilder,
         ModelMetadata modelMetadata,
         List<ElementMetadata> referredTypes,
         ref int elementOrder,
@@ -327,7 +326,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
 
     private void AddXmlElementAnnotation(
         ElementMetadata element,
-        StringBuilder classBuilder,
+        CsharpWriter classBuilder,
         int elementOrder,
         bool addNillableAttribute = false
     )
@@ -348,7 +347,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
 
     private void AddShouldSerializeForTagContent(
         ElementMetadata element,
-        StringBuilder classBuilder,
+        CsharpWriter classBuilder,
         ModelMetadata modelMetadata
     )
     {
@@ -375,7 +374,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
 
     private void ParseAttributeProperty(
         ElementMetadata element,
-        StringBuilder classBuilder,
+        CsharpWriter classBuilder,
         bool required,
         bool useNullableReferenceTypes
     )
@@ -426,7 +425,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         }
     }
 
-    private void WriteRestrictionAnnotations(StringBuilder classBuilder, ElementMetadata element)
+    private void WriteRestrictionAnnotations(CsharpWriter classBuilder, ElementMetadata element)
     {
         string errorMessage = string.Empty;
 
@@ -451,7 +450,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
     }
 
     private void WriteRestrictions(
-        StringBuilder classBuilder,
+        CsharpWriter classBuilder,
         ElementMetadata element,
         string errorMessage,
         out bool hasRange
@@ -477,7 +476,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         WritePatternRestrictions(classBuilder, element, errorMessage);
     }
 
-    private void WritePatternRestrictions(StringBuilder classBuilder, ElementMetadata element, string errorMessage)
+    private void WritePatternRestrictions(CsharpWriter classBuilder, ElementMetadata element, string errorMessage)
     {
         var patterns = new List<string>();
         var integerPattern = IntegerValuePattern;
@@ -517,7 +516,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
     }
 
     private void WriteRangeRestriction(
-        StringBuilder classBuilder,
+        CsharpWriter classBuilder,
         ElementMetadata element,
         string errorMessage,
         string leftRestrictionName,
@@ -568,7 +567,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         return value;
     }
 
-    private void WriteTypeRestrictions(StringBuilder classBuilder, BaseValueType type, string errorMessage)
+    private void WriteTypeRestrictions(CsharpWriter classBuilder, BaseValueType type, string errorMessage)
     {
         switch (type)
         {
@@ -692,7 +691,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
     /// <summary>
     /// When nillable is set in xsd and minOccurs set to 0 nil attribute should not be set when serializing. Xml serializer by default sets attribute as true for nullable types.
     /// </summary>
-    private void WriteShouldSerializeMethod(StringBuilder classBuilder, string propName)
+    private void WriteShouldSerializeMethod(CsharpWriter classBuilder, string propName)
     {
         classBuilder.AppendLine(Indent(2) + $"public bool ShouldSerialize{propName}() => {propName}.HasValue;");
         classBuilder.AppendLine();
@@ -701,7 +700,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
     private bool ShouldWriteAltinnRowId(ElementMetadata element, List<ElementMetadata> allElements) =>
         allElements.Any(e => e.TypeName == element.TypeName && e.MaxOccurs > 1);
 
-    private void WriteAltinnRowId(StringBuilder classBuilder)
+    private void WriteAltinnRowId(CsharpWriter classBuilder)
     {
         classBuilder.AppendLine(Indent(2) + "[XmlAttribute(\"altinnRowId\")]");
         classBuilder.AppendLine(Indent(2) + "[JsonPropertyName(\"altinnRowId\")]");

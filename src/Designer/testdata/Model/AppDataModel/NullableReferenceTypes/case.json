@@ -1,0 +1,5 @@
+{
+  "modelName": "model",
+  "useNullableReferenceTypes": true,
+  "dataTypes": [{ "id": "ref-data-as-pdf", "classRef": null }]
+}
