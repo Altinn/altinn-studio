@@ -20,6 +20,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # Saves the build when the labeler cannot ask. app-experimental-request.yaml is what decides.
+      - name: Check that the labeler maintains the repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          LABELER: ${{ github.event.sender.login }}
+        run: |
+          role="$(gh api "repos/${REPOSITORY}/collaborators/${LABELER}/permission" --jq .role_name)"
+          if [[ "$role" != "admin" && "$role" != "maintain" ]]; then
+            echo "::error::${LABELER} has the ${role} role. Publishing needs maintain or admin."
+            exit 1
+          fi
+
       # The commit that was labeled, with the history and tags its version is named from
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
