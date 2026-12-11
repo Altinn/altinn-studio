@@ -38,11 +38,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
 /// </para>
 /// <para>
 /// The switch works anywhere in the class: in a user's request it gives the id the v8 read gave, except for an
-/// enterprise user, who is an <c>Authenticated.Org</c> in v9 and gets <c>null</c>, never in <c>DataCreation</c>, as an
-/// organisation cannot start a process step. In v9, <c>IProfileClient.GetUserProfile</c> uses the service owner's token
-/// in a callback, so the profile lookup that usually follows keeps working. <c>Authenticated.App</c> and
-/// <c>InitiatingClient</c> are new in v9, and <c>IAuthenticationContext</c> in 8.6, so they are named in full until the
-/// upgrade finalizes the names.
+/// enterprise user, who is an <c>Authenticated.Org</c> in v9 and gets <c>null</c>. In v9,
+/// <c>IProfileClient.GetUserProfile</c> uses the service owner's token in a callback, so the profile lookup that usually
+/// follows keeps working. <c>Authenticated.App</c> and <c>InitiatingClient</c> are new in v9, and
+/// <c>IAuthenticationContext</c> in 8.6, so they are named in full until the upgrade finalizes the names.
 /// </para>
 /// <para>
 /// Each rewrite is reported at the line of the read in the file before the rewrite. The first in a class also says how
