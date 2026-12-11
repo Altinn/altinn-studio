@@ -41,6 +41,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - In local runs, service tasks and other code that acts as the service owner use the app org's organization number instead of Digdir's. Update localtest with `studioctl env down` and `studioctl env up`. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
 - Signing no longer fails in a task with `uniqueFromSignaturesInDataTypes` when a signature data type it names has `actionRequiredToRead`. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 - The signature hash check no longer fails for the archived data of a task whose `dataTypesToSign` names form data bound to the task itself. Row ids and hidden data are removed from that data when the user signs, also when validation then stops the submit. ([#22484](https://github.com/Altinn/altinn-studio/pull/22484))
+- In apps with more than one pod, notification condition checks and Nets payment webhooks no longer fail shortly after the platform rotates the app's callback codes. Apps start using a new notification or payment code an hour after it is issued. ([#21897](https://github.com/Altinn/altinn-studio/pull/21897))
 
 ### Removed
 
