@@ -128,7 +128,8 @@ internal sealed class NotificationClientMigration
                 $"Moved email and SMS notifications from {EmailClient} and {SmsClient} to {NewClient}, which uses "
                     + "POST /future/orders. Each order gets a new IdempotencyId, so every call sends, as before. When "
                     + "you move the code to a v9 hook, use the hook's context.StepId instead, so a retried hook "
-                    + "sends only once. Rewrites:"
+                    + "sends only once. Each order asks to be sent a minute after the call, because Altinn "
+                    + "Notifications refuses a send time that has passed. Rewrites:"
             );
             messages.WarnRange(rewrites);
         }
