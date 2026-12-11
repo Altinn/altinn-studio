@@ -77,6 +77,7 @@ internal static class ProjectGlobalUsings
     /// <summary>
     /// The <c>Using</c> items that name one of <paramref name="fullNames"/>, each with the line it is on.
     /// An aliased or static item reaches a type in every source file without any of them spelling its name.
+    /// Conditions are not evaluated, so an item in any <c>Choose</c> branch counts.
     /// </summary>
     public static IReadOnlyList<(string Name, int Line)> ItemsNaming(string projectFile, IReadOnlySet<string> fullNames)
     {
@@ -86,7 +87,7 @@ internal static class ProjectGlobalUsings
 
         return
         [
-            .. root.Elements("ItemGroup")
+            .. root.Descendants("ItemGroup")
                 .Elements("Using")
                 .SelectMany(static item =>
                     Names(item.Attribute("Include")).Select(name => (name, ((IXmlLineInfo)item).LineNumber))

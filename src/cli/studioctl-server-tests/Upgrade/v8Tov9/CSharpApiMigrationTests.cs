@@ -246,6 +246,41 @@ public sealed class CSharpApiMigrationTests : IDisposable
     }
 
     [Fact]
+    public void AppEventsDetector_FlagsAUsingItemInAChooseBranch()
+    {
+        _app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <Choose>
+                <When Condition="'$(Configuration)' == 'Debug'">
+                  <ItemGroup>
+                    <Using Include="Altinn.App.Core.Internal.App.IAppEvents" Alias="AppEvents" />
+                  </ItemGroup>
+                </When>
+                <Otherwise>
+                  <ItemGroup>
+                    <Using Include="Altinn.App.Core.Implementation.DefaultAppEvents" Alias="AppEvents" />
+                  </ItemGroup>
+                </Otherwise>
+              </Choose>
+            </Project>
+            """
+        );
+        var projectFile = Path.Combine(_app.Root, "App", "App.csproj");
+
+        var result = new RemovedAppEventsInterfaceDetector(Scanner(), projectFile).Detect();
+
+        Assert.Equal(
+            [
+                "App.csproj:5: Altinn.App.Core.Internal.App.IAppEvents",
+                "App.csproj:10: Altinn.App.Core.Implementation.DefaultAppEvents",
+            ],
+            result.Warnings.Where(static w => w.Contains("App.csproj:", StringComparison.Ordinal))
+        );
+    }
+
+    [Fact]
     public void AppEventsDetector_IgnoresTheV9Handlers()
     {
         _app.Write(
