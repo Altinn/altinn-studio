@@ -48,6 +48,45 @@ public sealed class RuntimeVersionDecisionTests
         AssertWithoutRuntimeVersion(Accept(spec: null, FormsApp(library)));
     }
 
+    // A build of a pull request carries the libraries being made for the runtime version, whichever prerelease it builds
+    // on, so its experimental packages count from the first prerelease of the range's first release.
+    [Theory]
+    [InlineData("9.0.0-preview.17.pr.22471.g4918d52e")]
+    [InlineData("9.0.0-preview.4.pr.1.gabcdef12")]
+    [InlineData("9.0.0-pr.1973.branch.bffb1113")]
+    [InlineData("9.0.0-0")]
+    [InlineData("9.0.1-pr.22471.g4918d52e")]
+    [InlineData("9.4.3-pr.22471.g4918d52e")]
+    public void Accept_GivesAnExperimentalPackageOfTheLibrariesItsRuntimeVersion(string library)
+    {
+        Assert.Equal(_nine, OnRuntimeVersion(Accept(spec: null, ExperimentalFormsApp(library))).RuntimeVersion);
+    }
+
+    // The published packages still start at the range's first version.
+    [Theory]
+    [InlineData("9.0.0-preview.17.pr.22471.g4918d52e")]
+    [InlineData("9.0.0-0")]
+    public void Accept_GivesThePublishedPackagesNoRuntimeVersionBeforeTheFirstVersion(string library)
+    {
+        AssertWithoutRuntimeVersion(Accept(spec: null, FormsApp(library)));
+    }
+
+    [Theory]
+    [InlineData("8.12.17-pr.6918.publish-smoke.b6083bfe")]
+    [InlineData("8.99.0-pr.1.gabcdef12")]
+    public void Accept_GivesNoRuntimeVersionToAnExperimentalPackageOfEarlierLibraries(string library)
+    {
+        AssertWithoutRuntimeVersion(Accept(spec: null, ExperimentalFormsApp(library)));
+    }
+
+    [Fact]
+    public void Accept_RefusesAnExperimentalPackageAfterTheLastRuntimeVersion()
+    {
+        Refused<RuntimeVersionRefusal.UnknownForLibrary>(
+            Accept(spec: null, ExperimentalFormsApp("10.0.0-preview.1.pr.1.gabcdef12"))
+        );
+    }
+
     // NuGet reads all of these, so a v8 app that wrote its version so was accepted before, and still is.
     [Theory]
     [InlineData("8.11", "8.11.0")]
@@ -300,6 +339,9 @@ public sealed class RuntimeVersionDecisionTests
 
     private static (string Path, string Content) FormsApp(string library) =>
         ("App/App.csproj", Project("Altinn.App.Api", library));
+
+    private static (string Path, string Content) ExperimentalFormsApp(string library) =>
+        ("App/App.csproj", Project("Altinn.App.Api.Experimental", library));
 
     private static string Project(string package, string version) =>
         $"<Project><ItemGroup><PackageReference Include=\"{package}\" Version=\"{version}\" /></ItemGroup></Project>";

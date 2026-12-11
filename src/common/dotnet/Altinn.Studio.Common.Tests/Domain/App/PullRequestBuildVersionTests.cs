@@ -20,8 +20,8 @@ public sealed class PullRequestBuildVersionTests
         "app-pull-request-version.mjs"
     );
 
-    // A build sorts after the release it builds on and before the next, so it gets the runtime version of that
-    // release, wherever the contract's ranges start.
+    // A build sorts after the release it builds on and before the next. Its experimental packages get runtime version 9
+    // from any release of the v9 libraries, also one before the contract's first v9 release.
     [Theory]
     [InlineData("9.0.0-preview.17", "9.0.0-preview.17.pr.22471", "9.0.0-preview.18")]
     [InlineData("9.0.0-rc.1", "9.0.0-rc.1.pr.22471", "9.0.0-rc.2")]
@@ -46,10 +46,7 @@ public sealed class PullRequestBuildVersionTests
                 $"NuGet does not read {version}."
             );
             Assert.True(NuGetVersion.Parse(lastRelease) < parsed && parsed < NuGetVersion.Parse(nextRelease));
-            Assert.Equal(
-                RuntimeVersionOf("Altinn.App.Api", lastRelease),
-                RuntimeVersionOf("Altinn.App.Api.Experimental", version)
-            );
+            Assert.Equal(9, RuntimeVersionOf(version));
         }
         finally
         {
@@ -57,14 +54,14 @@ public sealed class PullRequestBuildVersionTests
         }
     }
 
-    // The runtime version that accepting a release of an app on this version of the libraries gives it, if any.
-    private static int? RuntimeVersionOf(string package, string version)
+    // The runtime version that accepting a release of an app on these experimental packages gives it, if any.
+    private static int? RuntimeVersionOf(string version)
     {
         ReleaseDecision decision = TestAppSource
             .Describe(
                 (
                     "App/App.csproj",
-                    $"""<Project><ItemGroup><PackageReference Include="{package}" Version="{version}" /></ItemGroup></Project>"""
+                    $"""<Project><ItemGroup><PackageReference Include="Altinn.App.Api.Experimental" Version="{version}" /></ItemGroup></Project>"""
                 )
             )
             .AcceptRelease(TestContract.Value);

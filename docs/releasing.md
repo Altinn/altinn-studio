@@ -40,7 +40,8 @@ so labeling it again publishes the pull request's latest commit.
 - An app tries them by referencing `Altinn.App.Api.Experimental` and `Altinn.App.Core.Experimental`, and
   `Altinn.App.Clients.Fiks.Experimental` if it uses Fiks, at that version, in place of the packages without the suffix.
 - The version names the pull request and the commit, and sorts between the last app release before the commit and
-  the next release, so that Designer gives the app the runtime version of the release it builds on.
+  the next release. Designer gives experimental packages of the v9 libraries runtime version 9 from any prerelease,
+  also one before the first v9 release that the contract names.
   [app-pull-request-version.mjs](../.github/scripts/app-pull-request-version.mjs) names it.
 - The pull request needs the packing workflow on its branch, since its own run packs.
 - The publishing workflow runs from `main`, which the `libraries` environment accepts, and runs none of the pull
