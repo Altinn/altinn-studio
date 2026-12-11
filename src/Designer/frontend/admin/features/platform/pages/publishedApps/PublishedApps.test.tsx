@@ -159,7 +159,7 @@ describe('PublishedApps', () => {
     expect(await screen.findByText('150')).toBeInTheDocument();
     expect(screen.getByText('12')).toBeInTheDocument();
     expect(
-      screen.getByText(textMock('admin.platform.summary.removed', { count: 2 })),
+      screen.getByText(textMock('admin.platform.summary.removed', { formatted: '2' })),
     ).toBeInTheDocument();
   });
 

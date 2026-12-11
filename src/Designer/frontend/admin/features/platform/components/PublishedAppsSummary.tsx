@@ -31,7 +31,9 @@ export const PublishedAppsSummary = ({ summary, periodStart }: PublishedAppsSumm
     {
       label: t('admin.platform.summary.added'),
       value: formatNumber(summary.addedCount),
-      detail: t('admin.platform.summary.removed', { count: summary.removedCount }),
+      detail: t('admin.platform.summary.removed', {
+        formatted: formatNumber(summary.removedCount),
+      }),
     },
   ];
   return (
