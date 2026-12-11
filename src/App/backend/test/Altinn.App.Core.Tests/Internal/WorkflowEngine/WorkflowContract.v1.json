@@ -1638,6 +1638,7 @@
       }
     }
   },
+  "encryptedValueMarker": "enc.v1.",
   "builtInServiceTaskPipelines": {
     "eFormidling": [
       {

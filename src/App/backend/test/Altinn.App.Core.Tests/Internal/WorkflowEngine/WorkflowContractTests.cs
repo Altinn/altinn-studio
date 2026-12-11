@@ -20,7 +20,8 @@ public class WorkflowContractTests
 
     /// <summary>
     /// Fails when the commands this library can plan, their payloads, the callback state, the actor in the callback
-    /// token or the pipelines of the built-in service tasks change shape, also in the Storage types they carry. An
+    /// token, the format marker of encrypted values or the pipelines of the built-in service tasks change shape, also
+    /// in the Storage types they carry. An
     /// older pod reads none of the code that changed, so the snapshot is where the change gets a decision.
     /// </summary>
     [Fact]
@@ -191,6 +192,7 @@ public class WorkflowContractTests
             ["signedEnvelope"] = Schema(typeof(SignedWorkflowState), JsonSerializerOptions.Default),
             ["callbackState"] = Schema(typeof(WorkflowCallbackState), JsonSerializerOptions.Default),
             ["callbackTokenActor"] = Schema(typeof(Actor), JsonSerializerOptions.Default),
+            ["encryptedValueMarker"] = WorkflowDataEncryptor.Marker,
             ["builtInServiceTaskPipelines"] = BuiltInServiceTaskPipelines(),
         };
         return description.ToJsonString(_indented) + "\n";

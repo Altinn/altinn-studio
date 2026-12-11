@@ -383,11 +383,11 @@ same check.
   version cannot run or would drop. A release that changes none of them keeps the version, so a rollback across it
   continues every workflow.
 - `WorkflowContractTests` keeps a snapshot for each version, and fails when a shape in it changes: the command keys,
-  the command payloads, the callback state with the Storage types it carries, the actor in the callback token, and the
-  stages of the built-in service tasks by kind and method name. `FiksArkivServiceTaskTest` guards the stages of the
-  Fiks arkiv service task. They do not capture which steps a transition plans or in what order, nor a change of
-  meaning under the same shape, such as a command that does something else with the same payload. Those still need
-  someone to decide whether to raise the version.
+  the command payloads, the callback state with the Storage types it carries, the actor in the callback token, the
+  format marker of encrypted values, and the stages of the built-in service tasks by kind and method name.
+  `FiksArkivServiceTaskTest` guards the stages of the Fiks arkiv service task. They do not capture which steps a
+  transition plans or in what order, nor a change of meaning under the same shape, such as a command that does
+  something else with the same payload. Those still need someone to decide whether to raise the version.
 - A step hands on its state under the version of the pod that ran it, also when it defers. A workflow therefore never
   returns to a pod older than one that has planned or run a part of it.
 - A rolling deploy heals by itself, since a later attempt reaches a pod on the new version.
