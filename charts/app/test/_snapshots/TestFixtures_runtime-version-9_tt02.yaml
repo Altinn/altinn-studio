@@ -133,7 +133,7 @@ spec:
               value: "k8s.pod.uid=$(POD_UID),altinn.service_owner=ttd,altinn.app=runtime-version-9,service.version=release-tag,altinn.app_runtime.version=9"
           envFrom:
             - configMapRef:
-                name: app-runtime-9
+                name: runtime-version-9-startup-values
           ports:
             - containerPort: 5005
               name: http
@@ -201,7 +201,7 @@ spec:
               # Runtime version 9's runtime configuration, from infra/runtime/apps-config. Not optional, so an app
               # whose cluster lacks it does not start.
               - configMap:
-                  name: app-runtime-9-config
+                  name: runtime-version-9-runtime-configuration
                   items:
                     - key: 10-common.json
                       path: runtime-config/10-common.json

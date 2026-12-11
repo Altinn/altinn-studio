@@ -9,8 +9,8 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 internal interface IWorkflowCallbackSecretProvider
 {
     /// <summary>
-    /// Gets the secret used for signing JWT tokens and callback state for workflow engine callbacks: the code
-    /// <see cref="AppCodeRotation.SelectSigningCode"/> picks, so that every pod knows it before any pod signs with it.
+    /// Gets the code that signs callback tokens and state and that encrypts workflow data: the code
+    /// <see cref="AppCodeRotation.SelectSigningCode"/> picks, so that every pod knows it before any pod uses it.
     /// </summary>
     AppCode GetSigningSecret();
 

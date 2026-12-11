@@ -74,6 +74,38 @@ public class AppResourcesSITests
     }
 
     [Fact]
+    public void GetUiConfiguration_reads_the_required_indicator_style_for_the_app_and_each_task()
+    {
+        var tempDir = Directory.CreateTempSubdirectory("AppResourcesSI-RequiredIndicatorStyle-");
+        try
+        {
+            var uiDir = Path.Join(tempDir.FullName, "ui");
+            Directory.CreateDirectory(Path.Join(uiDir, "Task_1"));
+            Directory.CreateDirectory(Path.Join(uiDir, "Task_2"));
+
+            File.WriteAllText(
+                Path.Join(uiDir, "Task_1", "Settings.json"),
+                """{ "pages": { "order": ["page1"], "requiredIndicatorStyle": "tag" } }"""
+            );
+            File.WriteAllText(Path.Join(uiDir, "Task_2", "Settings.json"), """{ "pages": { "order": ["page1"] } }""");
+            File.WriteAllText(Path.Join(uiDir, "Settings.json"), """{ "requiredIndicatorStyle": "asterisk" }""");
+
+            UiConfiguration ui =
+                CreateAppResources(tempDir).GetUiConfiguration()
+                ?? throw new InvalidOperationException("Expected UI configuration to be loaded");
+
+            ui.Settings!.RequiredIndicatorStyle.Should().Be(RequiredIndicatorStyle.Asterisk);
+            ui.Folders["Task_1"].Pages!.RequiredIndicatorStyle.Should().Be(RequiredIndicatorStyle.Tag);
+            ui.Folders["Task_2"].Pages!.RequiredIndicatorStyle.Should().BeNull();
+            JsonSerializer.Serialize(ui.Settings).Should().Contain("\"requiredIndicatorStyle\":\"asterisk\"");
+        }
+        finally
+        {
+            Directory.Delete(tempDir.FullName, true);
+        }
+    }
+
+    [Fact]
     public void GetLayoutModelForFolder_returns_null_when_folder_does_not_exist()
     {
         var tempDir = Directory.CreateTempSubdirectory("AppResourcesSI-LayoutModel-");

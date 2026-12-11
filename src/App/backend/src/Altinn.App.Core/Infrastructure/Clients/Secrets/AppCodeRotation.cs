@@ -8,6 +8,9 @@ namespace Altinn.App.Core.Infrastructure.Clients.Secrets;
 /// Service hands a callback to any of them. A pod that signed with a code as soon as it read it would have its
 /// callbacks rejected by the pods that have not read it yet. So a pod waits <see cref="SigningGracePeriod"/> after
 /// a code was issued before it signs with it, and by then every pod has known the code for a long time.</para>
+/// <para>The wait counts from when the operator issued the code, not from when a pod read it, so all pods switch to
+/// a new code at the same moment. <c>WorkflowDataEncryptor</c> relies on that: a retried enqueue encrypts its
+/// payloads with the same code on any pod.</para>
 /// </summary>
 internal static class AppCodeRotation
 {

@@ -9,6 +9,8 @@ at its next build, without a change in the app.
 - The [app chart](../../../charts/app/README.md) runs a v9 app as the user these images have.
 - Each folder is a tag apps name: the app libraries' major, then the .NET version. A new .NET version gets a folder of
   its own, so the old one keeps getting fixes while apps move.
+- An app's image inherits their labels: the immutable tag, the tag apps name and when the images' source was committed,
+  which sorts. The deploy reads them, with the names in [the app contract](../../common/app-contract/app-contract.json).
 
 ## Updates
 

@@ -34,10 +34,10 @@ public interface IDataRepository
     /// <summary>
     /// Reads a data element metadata object. Not the actual data.
     /// </summary>
-    /// <param name="instanceGuid">the instance guid as partitionKey</param>
+    /// <param name="instanceGuid">The instance the data element belongs to.</param>
     /// <param name="dataElementId">The data element guid</param>
     /// <param name="cancellationToken">A cancellation token to pass to async operations</param>
-    /// <returns>The identified data element.</returns>
+    /// <returns>The identified data element, or null when it doesn't exist or belongs to another instance.</returns>
     Task<DataElementInternal> Read(
         Guid instanceGuid,
         Guid dataElementId,

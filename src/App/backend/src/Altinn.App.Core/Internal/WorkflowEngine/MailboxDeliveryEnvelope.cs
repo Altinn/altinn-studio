@@ -6,15 +6,20 @@ namespace Altinn.App.Core.Internal.WorkflowEngine;
 /// The tamper-evident envelope a forwarded message travels in: the forwarder wraps, the receive step
 /// unwraps, the engine stores it opaquely. The domain (<see cref="SigningPurpose.MailboxDeliveryV1"/>) binds
 /// the mailbox id, service task type and idempotency key — each closing a distinct replay move. It proves
-/// round-tripping, not trustworthiness: the body remains untrusted input.
+/// round-tripping, not trustworthiness: the body remains untrusted input. The body is encrypted inside the envelope
+/// when the app encrypts what it hands the engine, as <see cref="WorkflowDataEncryptor"/> describes, bound to the same
+/// delivery: a retry encrypts the same way, and equal bodies for other deliveries do not.
 /// </summary>
-internal sealed class MailboxDeliveryEnvelope(WorkflowStateSigner signer)
+internal sealed class MailboxDeliveryEnvelope(WorkflowStateSigner signer, WorkflowDataEncryptor encryptor)
 {
     /// <exception cref="Authentication.WorkflowCallbackSecretNotFoundException">
     /// The app has no usable <c>WorkflowEngineCallback</c> code to sign with.
     /// </exception>
-    public string Wrap(string payload, Guid mailboxId, string serviceTaskType, string idempotencyKey) =>
-        signer.Sign(payload, SigningDomain.MailboxDelivery(mailboxId, serviceTaskType, idempotencyKey));
+    public string Wrap(string payload, Guid mailboxId, string serviceTaskType, string idempotencyKey)
+    {
+        SigningDomain domain = SigningDomain.MailboxDelivery(mailboxId, serviceTaskType, idempotencyKey);
+        return signer.Sign(encryptor.Protect(payload, WorkflowDataKind.MailboxDelivery, domain.Tag), domain);
+    }
 
     /// <summary>
     /// Every argument is read from the <em>delivered</em> callback and covered by the signature, so verification
@@ -28,7 +33,8 @@ internal sealed class MailboxDeliveryEnvelope(WorkflowStateSigner signer)
     {
         try
         {
-            return signer.Verify(payload, SigningDomain.MailboxDelivery(mailboxId, serviceTaskType, idempotencyKey));
+            SigningDomain domain = SigningDomain.MailboxDelivery(mailboxId, serviceTaskType, idempotencyKey);
+            return encryptor.Unprotect(signer.Verify(payload, domain), WorkflowDataKind.MailboxDelivery, domain.Tag);
         }
         catch (WorkflowCallbackStateException ex)
         {
