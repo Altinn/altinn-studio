@@ -1,16 +1,23 @@
 package maskinporten
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
 
+	. "github.com/onsi/gomega"
+	"go.opentelemetry.io/otel/metric"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	resourcesv1alpha1 "altinn.studio/operator/api/v1alpha1"
 	opclock "altinn.studio/operator/internal/clock"
+	"altinn.studio/operator/internal/config"
 	"altinn.studio/operator/internal/crypto"
 	"altinn.studio/operator/internal/maskinporten"
+	"altinn.studio/operator/internal/telemetry"
 	"altinn.studio/operator/internal/testutils"
 )
 
@@ -145,4 +152,89 @@ func TestCredentialsExpiry(t *testing.T) {
 	if _, _, err := credentialsExpiry("not json"); err == nil {
 		t.Error("invalid JSON: credentialsExpiry() returned no error")
 	}
+}
+
+// metricsTestRuntime gives the gauges a meter to register with and the operator's configured JWK.
+type metricsTestRuntime struct {
+	*rotationRolloutTestRuntime
+
+	meter metric.Meter
+	cfg   *config.ConfigMonitor
+}
+
+func (r metricsTestRuntime) Meter() metric.Meter                     { return r.meter }
+func (r metricsTestRuntime) GetConfigMonitor() *config.ConfigMonitor { return r.cfg }
+
+// The expiry gauges that the alerts use are collected with their names, unit and values, and only from the leader.
+// Not parallel: it makes this process the leader, which can't be undone.
+func TestExpiryGaugesAreCollected(t *testing.T) {
+	g := NewWithT(t)
+	clock := opclock.NewFakeClockAt(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))
+	credentialsNotAfter := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	jwks, err := crypto.NewDefaultService(clock, testutils.NewDeterministicRand()).
+		CreateJwks(crypto.CertSubject{Organization: "Digdir", CommonName: "operator"}, credentialsNotAfter)
+	g.Expect(err).NotTo(HaveOccurred())
+	jwk, err := json.Marshal(jwks.Keys[0])
+	g.Expect(err).NotTo(HaveOccurred())
+	cfg := &config.Config{}
+	cfg.MaskinportenApi.Jwk = string(jwk)
+
+	earliest := time.Date(2024, 1, 20, 0, 0, 0, 0, time.UTC)
+	withExpiry := func(name string, expiresAt time.Time) *resourcesv1alpha1.MaskinportenClient {
+		c := &resourcesv1alpha1.MaskinportenClient{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"}}
+		at := metav1.NewTime(expiresAt)
+		c.Status.ActiveKeyExpiresAt = &at
+		return c
+	}
+	reconciler := newFakeReconcilerForRotationRollout(t,
+		withExpiry("ttd-a", earliest.Add(48*time.Hour)),
+		withExpiry("ttd-b", earliest),
+	)
+	reader := sdkmetric.NewManualReader()
+	reconciler.runtime = metricsTestRuntime{
+		rotationRolloutTestRuntime: &rotationRolloutTestRuntime{},
+		meter:                      sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"),
+		cfg:                        config.NewConfigMonitorForTesting(cfg),
+	}
+	g.Expect(reconciler.registerEarliestKeyExpiryMetric()).To(Succeed())
+	g.Expect(reconciler.registerCredentialsExpiryMetric()).To(Succeed())
+
+	collect := func() map[string]metricdata.Metrics {
+		var data metricdata.ResourceMetrics
+		g.Expect(reader.Collect(context.Background(), &data)).To(Succeed())
+		byName := map[string]metricdata.Metrics{}
+		for _, scope := range data.ScopeMetrics {
+			for _, m := range scope.Metrics {
+				if gauge, ok := m.Data.(metricdata.Gauge[int64]); ok && len(gauge.DataPoints) > 0 {
+					byName[m.Name] = m
+				}
+			}
+		}
+		return byName
+	}
+
+	g.Expect(telemetry.IsLeader()).To(BeFalse())
+	g.Expect(collect()).To(BeEmpty(), "a process that isn't the leader reports nothing")
+
+	elected := make(chan struct{})
+	close(elected)
+	g.Expect(telemetry.RegisterLeader(elected)).To(Succeed())
+	g.Eventually(telemetry.IsLeader).Should(BeTrue())
+
+	got := collect()
+	for name, want := range map[string]time.Time{
+		EarliestKeyExpiryMetric: earliest,
+		CredentialsExpiryMetric: credentialsNotAfter,
+	} {
+		m, ok := got[name]
+		g.Expect(ok).To(BeTrue(), "%s not collected", name)
+		g.Expect(m.Unit).To(Equal("s"), name)
+		gauge, ok := m.Data.(metricdata.Gauge[int64])
+		g.Expect(ok).To(BeTrue(), "%s is not an integer gauge", name)
+		g.Expect(gauge.DataPoints).To(HaveLen(1), name)
+		g.Expect(gauge.DataPoints[0].Value).To(Equal(want.Unix()), name)
+	}
+
+	cfg.MaskinportenApi.Jwk = `{"kty":"oct","k":"c2VjcmV0"}`
+	g.Expect(collect()).NotTo(HaveKey(CredentialsExpiryMetric), "a key without an expiry reports nothing")
 }
