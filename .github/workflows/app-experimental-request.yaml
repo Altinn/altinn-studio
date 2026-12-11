@@ -35,11 +35,12 @@ jobs:
       - name: Remove the label
         run: gh api -X DELETE "repos/${REPOSITORY}/issues/${PULL_REQUEST}/labels/publish%2Fapp-experimental" > /dev/null
 
-      - name: Check that the requester has write access
+      # Agents have write, so only a person can ask. permission reports maintain as write, role_name does not.
+      - name: Check that the requester maintains the repository
         run: |
-          permission="$(gh api "repos/${REPOSITORY}/collaborators/${REQUESTER}/permission" --jq .permission)"
-          if [[ "$permission" != "admin" && "$permission" != "write" ]]; then
-            echo "::error::${REQUESTER} has ${permission} access. Publishing needs write access."
+          role="$(gh api "repos/${REPOSITORY}/collaborators/${REQUESTER}/permission" --jq .role_name)"
+          if [[ "$role" != "admin" && "$role" != "maintain" ]]; then
+            echo "::error::${REQUESTER} has the ${role} role. Publishing needs maintain or admin."
             exit 1
           fi
 

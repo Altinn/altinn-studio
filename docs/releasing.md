@@ -37,8 +37,9 @@ environment. The commit's `publish/app-experimental` status links to the package
   `Altinn.App.Clients.Fiks.Experimental` if it uses Fiks, at that version, in place of the packages without the suffix.
 - [PackageVersioning.props](../src/App/PackageVersioning.props) names the version after the pull request and the
   commit. Designer gives experimental packages of the v9 libraries runtime version 9, also before the first v9 release.
-- Only someone with write access can ask. [A workflow from `main`](../.github/workflows/app-experimental-request.yaml)
-  records the request as a pending status on the commit and removes the label, so adding it again asks again.
+- Only a person with the maintain or admin role can ask, since agents have write.
+  [A workflow from `main`](../.github/workflows/app-experimental-request.yaml) records the request as a pending status
+  on the commit and removes the label, so adding it again asks again.
 - [The pull request's own run](../.github/workflows/app-experimental-packages.yaml) packs the packages, so its branch
   needs that workflow. Its workflow files are the pull request's to change, so
   [the publishing workflow](../.github/workflows/publish-app-experimental.yaml), from `main` in the `libraries`
