@@ -361,6 +361,38 @@ public class CallbackUserAnalyzerTests
     }
 
     [Fact]
+    public async Task Does_Not_Reach_A_Member_The_Entry_Point_Only_Names()
+    {
+        var diagnostics = await Analyze(
+            Usings
+                + """
+                public sealed class Processor(IHttpContextAccessor accessor) : IInstantiationProcessor, IDataProcessor
+                {
+                    private int? UserId => accessor.HttpContext?.User.GetUserIdAsInt();
+
+                    public Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill)
+                    {
+                        prefill?.Add("source", nameof(UserId));
+                        return Task.CompletedTask;
+                    }
+
+                    public Task ProcessDataRead(Instance instance, Guid? dataId, object data, string? language) =>
+                        Task.CompletedTask;
+
+                    public Task ProcessDataWrite(Instance instance, Guid? dataId, object data, object? previousData, string? language)
+                    {
+                        var userId = UserId;
+                        return Task.CompletedTask;
+                    }
+                }
+                """
+        );
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal(_read, diagnostic.Id);
+    }
+
+    [Fact]
     public async Task Reports_A_Type_Whose_Attribute_Names_A_Read()
     {
         var diagnostics = await Analyze(
