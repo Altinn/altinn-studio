@@ -1005,4 +1005,49 @@ public sealed class NotificationClientMigrationTests : IDisposable
         Assert.Empty(result.Todos);
         AssertCompilesAgainstV9();
     }
+
+    /// <summary>
+    /// The other half of a partial class orders through the private field, with a target-typed order that names
+    /// none of the old types.
+    /// </summary>
+    [Fact]
+    public void Migration_ReportsOrdersInAnotherPartOfAPartialClass()
+    {
+        _app.Write(
+            "logic/Mailer.Send.cs",
+            """
+            using System.Threading.Tasks;
+
+            public partial class Mailer
+            {
+                public async Task Send(string to)
+                {
+                    await _client.Order(new() { Subject = "Hei", Body = "Hei", SendersReference = "ref", Recipients = [new(to)] }, default);
+                }
+            }
+            """
+        );
+        var (result, _) = Migrate(
+            "logic/Mailer.cs",
+            """
+            using Altinn.App.Core.Features;
+
+            public partial class Mailer
+            {
+                private readonly IEmailNotificationClient _client;
+
+                public Mailer(IEmailNotificationClient client)
+                {
+                    _client = client;
+                }
+            }
+            """
+        );
+
+        var errors = SemanticScannerFactory.CompileErrors(AppFolder, _v9Sdk.Value);
+        Assert.True(
+            errors.Count == 0 || result.Todos.Count > 0,
+            "The migration reports nothing, and the app does not compile:\n" + string.Join("\n", errors)
+        );
+    }
 }
