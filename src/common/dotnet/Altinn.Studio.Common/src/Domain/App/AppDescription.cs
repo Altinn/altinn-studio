@@ -12,7 +12,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// Only <see cref="AppDescriptionReader"/> creates one, so a case holds what the reader found and nothing that
 /// contradicts it.
 /// </remarks>
-public abstract record AppDescription
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record AppDescription
 {
     private AppDescription(ProjectDescription? appProject, ValueList<ProjectDescription> projects)
     {
@@ -280,7 +285,12 @@ public abstract record AppDescription
 }
 
 /// <summary>Why an app's files do not show which generation of the library a forms app is written for.</summary>
-public enum UnknownGenerationReason
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+enum UnknownGenerationReason
 {
     /// <summary>The version of the Altinn.App reference cannot be resolved.</summary>
     VersionNotResolved,
@@ -311,7 +321,12 @@ public enum UnknownGenerationReason
 }
 
 /// <summary>A project file of an app.</summary>
-public abstract record ProjectDescription
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record ProjectDescription
 {
     private ProjectDescription(AppFilePath path)
     {
@@ -376,10 +391,20 @@ public abstract record ProjectDescription
 /// property or a central version only when no file it is read from imports another. What an update, a removal, a
 /// second include, a condition or an import leaves is for MSBuild and NuGet to say, so it is <c>null</c> here.
 /// </param>
-public sealed record PackageReference(string Name, string? Version);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record PackageReference(string Name, string? Version);
 
 /// <summary>An Altinn.App package that a project references, with a version NuGet reads.</summary>
-public sealed record FormsAppLibrary
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record FormsAppLibrary
 {
     private FormsAppLibrary(string name, string version, PackageVersionRange versions)
     {

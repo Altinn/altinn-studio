@@ -106,6 +106,13 @@ step that runs again after its save was committed gets the state its first attem
 elements as they were before the save, so an element the step deleted or replaced is no longer in Storage as the state
 lists it. The step still reads what its first attempt read, and its save reaches the replay.
 
+The state carries the instance's data models unless `AppSettings.CacheFormDataInWorkflowState` is off. When not set, it
+is on only in development, where the engine's dashboard can then show what each step did to the data models. Staging
+environments such as TT02 leave them out, as production does. Without them, a callback reads each data model it needs the same way,
+by the blob version the state lists, which keeps the data models out of the engine's database. A data model without a
+blob version stays in the state, since a step that runs again after its save was committed would otherwise read what
+that save wrote.
+
 Every callback reads this way, not only a step that runs again. If something else replaced the element, the callback's
 save is refused as stale, so it cannot overwrite that change. When Storage does not have the version or refuses to
 serve it, the callback reads the element as it is now and fails if its content has changed.
@@ -179,6 +186,33 @@ same version reuses the key and joins the workflow if it exists.
 
 The engine stores the callback state and passes it to each callback, so a callback never reads the process from
 Storage. The app signs the state with an HMAC.
+
+With `AppSettings.EncryptWorkflowEngineData` on, the app also encrypts the state, each step's command payload and
+each message it forwards into a mailbox with AES-GCM, under a key derived from the same app code. When not set, it is
+off in development, such as localtest, and on in every other environment, TT02 included, so TT02 runs what production
+runs. An environment whose name the app does not recognize encrypts too. The engine's database and dashboard then show
+none of them in readable form. What the engine reads stays readable: the request context, labels, defer reasons and
+error details. The request context holds the callback token, which carries the acting user, so a person's national
+identity number stays readable there. A forwarded message counts against the engine's mailbox size limit encrypted,
+which makes it about a third larger.
+
+The same plaintext encrypts to the same value under the same app code, so a retried enqueue still matches the
+fingerprint the engine stored for its idempotency key. The app signs and encrypts with the newest app code only once
+it has been issued for an hour, so every pod has loaded it and all pods switch at the same moment. A retry that crosses
+that switch, or a deploy that changes the setting, sends different bytes, and the engine refuses it as a conflict, as
+it refuses a different transition at the same instance version. The user sees the transition already happened when
+they reload. A service task step that enqueues its successor treats a workflow under its own step id, which is the
+idempotency key, as its earlier attempt, so a conflict there is not a failure; that also covers a redeploy that
+reshapes the pipeline. A process-next a callback enqueues finds its earlier attempt by its idempotency key, labels and
+the workflow it depends on.
+
+Only writing follows the setting. The app recognizes an encrypted value by its `enc.v1.` prefix and reads plain ones
+too, so turning it on or off does not break workflows in flight. A plain value that already starts with `enc.v1.` is
+encrypted even with the setting off, so it reads back unchanged. An encrypted command payload is bound to its instance
+and command key, not to one step, and a forwarded message to its delivery, so neither decrypts on another instance or
+delivery. Because plain values are still read, encryption keeps the data confidential across instances but does not
+show that it is intact. This protects data at rest in the engine, not from someone in the cluster, since app pods can
+read Storage.
 
 A callback token, signed with the newest `WorkflowEngineCallback` app code from the
 [operator](../../../Runtime/operator/README.md), names the instance, the actor and the commands of the workflows in
@@ -398,7 +432,8 @@ stage does.
 ## Known gaps
 
 - A retried step that reads a binary data element again, after the lost attempt deleted or replaced it, depends on
-  Storage still having the version the state lists. See [saving to Storage](#saving-to-storage). Once Storage has
+  Storage still having the version the state lists. So does one that reads a data model the lost attempt changed or
+  deleted, when the state does not carry the data models. See [saving to Storage](#saving-to-storage). Once Storage has
   cleaned the version up, the read fails: a 409 for replaced content, and a 500 that the engine retries for a deleted
   element. A workflow resumed more than seven days after the lost attempt meets this. One resumed more than 48 hours
   after it reads the version, but Storage no longer replays the committed save and refuses the new one as stale, which

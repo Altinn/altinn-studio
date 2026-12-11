@@ -10,7 +10,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// This project reads no files. An implementation lists the files of its source, creates their paths with
 /// <see cref="TryCreatePath"/>, and gives the files to an <see cref="IAppSourceReader"/>.
 /// </remarks>
-public abstract class AppSource
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract class AppSource
 {
     /// <summary>
     /// Creates the path of a file this source has, from its path relative to the app's root with <c>/</c> between the

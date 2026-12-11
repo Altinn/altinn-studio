@@ -338,7 +338,7 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
             var callbackResponse = JsonSerializer.Deserialize<AppCallbackResponse>(body, JsonSerializerOptions);
             Assert.NotNull(callbackResponse?.State);
             returned = JsonSerializer.Deserialize<WorkflowCallbackState>(
-                signer.Verify(callbackResponse.State, SigningDomain.CallbackState)
+                Services.OpenCallbackState(callbackResponse.State)
             );
         }
 
@@ -638,10 +638,7 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
         Assert.Null(outcome.Returned.Mailboxes);
 
         string afterWorkflowState = Assert.Single(outcome.Recorder.AfterWorkflowState);
-        var signer = Services.GetRequiredService<WorkflowStateSigner>();
-        var carried = JsonSerializer.Deserialize<WorkflowCallbackState>(
-            signer.Verify(afterWorkflowState, SigningDomain.CallbackState)
-        );
+        var carried = JsonSerializer.Deserialize<WorkflowCallbackState>(Services.OpenCallbackState(afterWorkflowState));
         Assert.NotNull(carried);
         Assert.Null(carried.Mailboxes);
     }
@@ -674,10 +671,7 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
         Assert.NotNull(outcome.Returned);
         Assert.Null(outcome.Returned.Mailboxes);
         Assert.NotNull(continuation.State);
-        var signer = Services.GetRequiredService<WorkflowStateSigner>();
-        var carried = JsonSerializer.Deserialize<WorkflowCallbackState>(
-            signer.Verify(continuation.State, SigningDomain.CallbackState)
-        );
+        var carried = JsonSerializer.Deserialize<WorkflowCallbackState>(Services.OpenCallbackState(continuation.State));
         Assert.NotNull(carried);
         Assert.Null(carried.Mailboxes);
     }

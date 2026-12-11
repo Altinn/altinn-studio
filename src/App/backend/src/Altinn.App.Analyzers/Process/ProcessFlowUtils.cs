@@ -1,6 +1,6 @@
 using System.Xml.Linq;
 using Altinn.App.Analyzers.Utils;
-using NanoJsonReader;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.App.Analyzers.Process;
 
@@ -516,45 +516,78 @@ internal static class ProcessFlowUtils
     /// Whether the condition calls <c>["gatewayAction"]</c> anywhere. An expression is a JSON array whose first item
     /// names the function, and the runtime parses the name as an enum, ignoring surrounding whitespace
     /// (<c>ExpressionConverter</c>). A condition that is not valid JSON fails at runtime whatever it reads, so it is
-    /// not counted; the whole condition is read before answering, since the reader finds a syntax error only when it
-    /// gets there.
+    /// not counted.
     /// </summary>
     internal static bool ReadsGatewayAction(string condition)
     {
-        try
-        {
-            return CallsGatewayAction(JsonValue.Parse(condition));
-        }
-        catch (NanoJsonException)
-        {
-            return false;
-        }
+        using var reader = new NanoJsonReader(allowTrailingCommas: true, allowDuplicateKeys: true);
+        return reader.TryRead(condition, out var root, out _) && CallsGatewayAction(root);
 
-        static bool CallsGatewayAction(JsonValue value)
+        static bool CallsGatewayAction(NanoJsonValue value)
         {
-            if (value.Type != JsonType.Array)
-            {
-                return false;
-            }
-
-            var calls = false;
             var first = true;
-            foreach (var item in value.GetArrayValues())
+            foreach (var item in value.EnumerateArray())
             {
-                if (first && item.Type == JsonType.String && item.GetString().Trim() == "gatewayAction")
+                if (first && item.TryGetString(out var name) && name.Trim() == "gatewayAction")
                 {
-                    calls = true;
+                    return true;
                 }
 
                 first = false;
                 if (CallsGatewayAction(item))
                 {
-                    calls = true;
+                    return true;
                 }
             }
 
-            return calls;
+            return false;
         }
+    }
+
+    /// <summary>
+    /// Whether the condition is <c>["equals", ["gatewayAction"], action]</c>, with the arguments in either order, so
+    /// that it holds for that action alone. So does <c>["not", ...]</c> around the <c>notEquals</c> of the two. A
+    /// condition of any other shape is not counted, whatever it holds for.
+    /// </summary>
+    internal static bool HoldsOnlyForAction(string condition, string action) =>
+        ComparesGatewayAction(condition, equal: true, action);
+
+    /// <summary>
+    /// Whether the condition is <c>["notEquals", ["gatewayAction"], action]</c>, with the arguments in either order,
+    /// so that it holds for every action but that one, and for none. So does <c>["not", ...]</c> around the
+    /// <c>equals</c> of the two. A condition of any other shape is not counted.
+    /// </summary>
+    internal static bool HoldsForEveryActionBut(string condition, string action) =>
+        ComparesGatewayAction(condition, equal: false, action);
+
+    private static bool ComparesGatewayAction(string condition, bool equal, string action)
+    {
+        using var reader = new NanoJsonReader(allowTrailingCommas: true, allowDuplicateKeys: true);
+        return reader.TryRead(condition, out var root, out _) && Compares(root, equal);
+
+        bool Compares(NanoJsonValue value, bool equal)
+        {
+            var items = value.EnumerateArray().ToList();
+            if (items.Count == 2 && IsFunction(items[0], "not"))
+            {
+                return Compares(items[1], !equal);
+            }
+
+            return items.Count == 3
+                && IsFunction(items[0], equal ? "equals" : "notEquals")
+                && (
+                    (IsGatewayAction(items[1]) && IsString(items[2], action))
+                    || (IsGatewayAction(items[2]) && IsString(items[1], action))
+                );
+        }
+
+        static bool IsGatewayAction(NanoJsonValue item) =>
+            item.EnumerateArray().ToList() is { Count: 1 } call && IsFunction(call[0], "gatewayAction");
+
+        static bool IsFunction(NanoJsonValue item, string name) =>
+            item.TryGetString(out var function) && function.Trim() == name;
+
+        static bool IsString(NanoJsonValue item, string text) => item.StringEquals(text);
     }
 
     private static string FlowName(XElement flow) =>
