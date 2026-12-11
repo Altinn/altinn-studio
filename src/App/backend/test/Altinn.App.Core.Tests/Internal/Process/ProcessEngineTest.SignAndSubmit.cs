@@ -39,10 +39,11 @@ public sealed partial class ProcessEngineTest
 
     /// <summary>
     /// Storage hashes the form data as it holds it when the user signs, so the cleanup that the end of the task would do
-    /// is saved before the sign, once, and stays when validation then refuses the transition.
+    /// is saved before the sign, once, and stays when validation then refuses the transition. Only the data the sign
+    /// covers is cleaned then: the task's other form data waits for the end of the task.
     /// </summary>
     [Fact]
-    public async Task Next_SignOfTheTasksOwnFormData_SavesTheCleanedDataOnceBeforeTheSign()
+    public async Task Next_SignOfTheTasksOwnFormData_SavesOnlyTheSignedDataCleanedOnceBeforeTheSign()
     {
         // Arrange
         Guid dataGuid = Guid.NewGuid();
@@ -53,13 +54,29 @@ public sealed partial class ProcessEngineTest
             DataType = "Model",
             ContentType = "application/xml",
         };
+        Guid unsignedGuid = Guid.NewGuid();
+        DataElement unsignedElement = new()
+        {
+            Id = unsignedGuid.ToString(),
+            InstanceGuid = _instanceGuid.ToString(),
+            DataType = "Helpers",
+            ContentType = "application/xml",
+        };
         Instance instance = CreateTask2Instance();
         instance.Process.CurrentTask.ElementId = "Task2";
         instance.Process.CurrentTask.AltinnTaskType = "signing";
-        instance.Data = [dataElement];
+        instance.Data = [dataElement, unsignedElement];
         DataType modelType = new()
         {
             Id = "Model",
+            TaskIds = ["Task2"],
+            AllowedContentTypes = ["application/xml"],
+            AppLogic = new ApplicationLogic { ClassRef = typeof(SignedModel).FullName },
+        };
+        // Form data of the same task that the task does not sign
+        DataType unsignedType = new()
+        {
+            Id = "Helpers",
             TaskIds = ["Task2"],
             AllowedContentTypes = ["application/xml"],
             AppLogic = new ApplicationLogic { ClassRef = typeof(SignedModel).FullName },
@@ -93,7 +110,7 @@ public sealed partial class ProcessEngineTest
                 Path.Join("Features", "Action", "TestData")
             )
         );
-        var appMetadata = new ApplicationMetadata("org/app") { DataTypes = [modelType] };
+        var appMetadata = new ApplicationMetadata("org/app") { DataTypes = [modelType, unsignedType] };
         services.AddSingleton(Mock.Of<IAppMetadata>(m => m.ApplicationMetadata == appMetadata));
         services.AddSingleton(
             Mock.Of<IAppModel>(m => m.GetModelType(typeof(SignedModel).FullName!) == typeof(SignedModel))
@@ -127,7 +144,7 @@ public sealed partial class ProcessEngineTest
                 c.GetDataBytesWithExpectedBlobVersionId(
                     _instanceOwnerPartyId,
                     _instanceGuid,
-                    dataGuid,
+                    It.Is<Guid>(id => id == dataGuid || id == unsignedGuid),
                     It.IsAny<StorageAuthenticationMethod?>(),
                     It.IsAny<string?>(),
                     It.IsAny<CancellationToken>()
@@ -167,7 +184,7 @@ public sealed partial class ProcessEngineTest
             {
                 Instance committed = CreateTask2Instance();
                 committed.Process = instance.Process;
-                committed.Data = [dataElement];
+                committed.Data = [dataElement, unsignedElement];
                 return new InstanceMutationWithStorageMetadata(committed, _storageVersions);
             });
         fixture

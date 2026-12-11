@@ -12,6 +12,7 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process.Elements;
+using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Process.Elements.Base;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Validation;
@@ -765,16 +766,24 @@ internal class ProcessEngine : IProcessEngine
             request.Language
         );
 
+        AltinnSignatureConfiguration? signatureConfiguration = _processReader
+            .GetAltinnTaskExtension(currentTaskId)
+            ?.SignatureConfiguration;
         if (
             actionHandler is SigningUserAction
             && SignatureConfigurationHelper.SignsOwnFormData(
-                _processReader.GetAltinnTaskExtension(currentTaskId)?.SignatureConfiguration,
+                signatureConfiguration,
                 _appMetadata.ApplicationMetadata,
                 currentTaskId
             )
         )
         {
-            cachedDataMutator = await CleanFormDataBeforeSign(cachedDataMutator, currentTaskId, request.Language);
+            cachedDataMutator = await CleanFormDataBeforeSign(
+                cachedDataMutator,
+                currentTaskId,
+                signatureConfiguration,
+                request.Language
+            );
         }
 
         int? userId = currentAuth switch
@@ -822,16 +831,32 @@ internal class ProcessEngine : IProcessEngine
 
     /// <summary>
     /// Storage hashes form data as it holds it when the user signs, and the end of the task leaves signed data alone.
-    /// So this cleans the task's own form data as the end of the task would, and saves it, before the sign. It returns a
-    /// new unit of work for the sign, so the action's save does not write the cleanup again.
+    /// So this cleans the task's own form data that the sign covers as the end of the task would, and saves it, before
+    /// the sign. The end of the task still cleans the rest. It returns a new unit of work for the sign, so the action's
+    /// save does not write the cleanup again.
     /// </summary>
     private async Task<InstanceDataUnitOfWork> CleanFormDataBeforeSign(
         InstanceDataUnitOfWork dataMutator,
         string taskId,
+        AltinnSignatureConfiguration? signatureConfiguration,
         string? language
     )
     {
-        await _taskFormDataCleaner.Clean(dataMutator, taskId, language: language);
+        HashSet<string> signedDataTypes =
+        [
+            .. _appMetadata
+                .ApplicationMetadata.DataTypes.Where(dataType =>
+                    SignatureConfigurationHelper.IsSignedOwnFormData(signatureConfiguration, dataType, taskId)
+                )
+                .Select(dataType => dataType.Id),
+        ];
+        HashSet<DataElementIdentifier> notSigned =
+        [
+            .. dataMutator
+                .Instance.Data.Where(dataElement => !signedDataTypes.Contains(dataElement.DataType))
+                .Select(dataElement => (DataElementIdentifier)dataElement),
+        ];
+        await _taskFormDataCleaner.Clean(dataMutator, taskId, leaveUnchanged: notSigned, language);
         await dataMutator.SaveChanges(dataMutator.GetDataElementChanges(initializeAltinnRowId: false));
         return await _instanceDataUnitOfWorkInitializer.Init(
             dataMutator.Instance,
