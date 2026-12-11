@@ -201,6 +201,9 @@ internal static class V8Tov9Upgrade
         returnCode = CombineExitCodes(returnCode, await MigratePlatformHttpExceptionApis(scanner));
 
         options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, MigrateNotificationClients(scanner));
+
+        options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, MigrateExclusiveGatewaySignature(scanner, options.CancellationToken));
 
         // Before the lifecycle step, so that it counts a DefineStart, DefineEnd or DefineAbandon this one moved to the
@@ -1001,6 +1004,28 @@ internal static class V8Tov9Upgrade
         catch (Exception ex)
         {
             return Fail("Error migrating PlatformHttpException APIs", ex);
+        }
+    }
+
+    /// <summary>
+    /// Moves email and SMS orders from the obsolete notification clients to <c>INotificationOrderClient</c>, and
+    /// reports every order and reference it leaves behind.
+    /// </summary>
+    static int MigrateNotificationClients(CSharpSourceScanner scanner)
+    {
+        UpgradeConsole.BeginStep("Notification clients");
+        try
+        {
+            var result = new NotificationClientMigration(scanner).Migrate();
+            return ReportMigrationResult(
+                result,
+                cleanText: "No obsolete email or SMS notification clients in use",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error migrating notification clients", ex);
         }
     }
 

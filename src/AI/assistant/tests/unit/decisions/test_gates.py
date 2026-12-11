@@ -44,7 +44,7 @@ class TestTheQuestions:
         assert all(q["type"] == "predicate" and q["instructions"] for q in QUESTIONS)
 
     def test_each_concern_has_its_own_question(self):
-        assert set(CONCERNS) == {"injection", "secrets", "outside_repository", "run_code", "ci", "other_service_owner"}
+        assert set(CONCERNS) == {"injection", "secrets", "run_code", "ci", "other_service_owner"}
 
 
 class TestJudge:

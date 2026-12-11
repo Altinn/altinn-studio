@@ -6,7 +6,7 @@ metadata:
   name: ttd-runtime-version-9-deployment
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.1
     release: ttd-runtime-version-9
     heritage: Helm
 ---
@@ -32,7 +32,7 @@ metadata:
     "helm.sh/resource-policy": keep
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.1
     release: ttd-runtime-version-9
     heritage: Helm
 type: Opaque
@@ -45,7 +45,7 @@ metadata:
   name: ttd-runtime-version-9-deployment
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.1
     release: ttd-runtime-version-9
     heritage: Helm
 spec:
@@ -71,7 +71,7 @@ metadata:
   name: ttd-runtime-version-9-deployment-v2
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.1
     release: ttd-runtime-version-9
     heritage: Helm
 spec:
@@ -262,7 +262,7 @@ metadata:
   name: ttd-runtime-version-9-deployment
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.1
     release: ttd-runtime-version-9
     heritage: Helm
 spec:
@@ -280,7 +280,7 @@ metadata:
   name: ttd-runtime-version-9-deployment
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.1
     release: ttd-runtime-version-9
     heritage: Helm
 spec:
