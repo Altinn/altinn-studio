@@ -103,6 +103,7 @@ public static class ServiceRegistration
         services.AddScoped<IAppScopesRepository, AppScopesRepository>();
         services.AddScoped<IAppSettingsRepository, AppSettingsRepository>();
         services.AddScoped<IAppActivityRepository, AppActivityRepository>();
+        services.AddScoped<IPublishedAppsRepository, PublishedAppsRepository>();
         services.AddScoped<IChatRepository, ChatRepository>();
         services.AddScoped<IResourceRegistryRepository, ResourceRegistryRepository>();
         services.AddScoped<IApiKeyRepository, ApiKeyRepository>();
@@ -197,6 +198,8 @@ public static class ServiceRegistration
         services.RegisterSettings<CSharpGenerationSettings>(configuration);
         services.AddTransient<IJsonSchemaValidator, AltinnJsonSchemaValidator>();
         services.AddTransient<IModelNameValidator, ModelNameValidator>();
+        services.AddTransient<IPlatformPublishedAppsService, PlatformPublishedAppsService>();
+        services.AddTransient<IStudioPlatformAccessService, StudioPlatformAccessService>();
         RegisterXsdKeywords();
         return services;
     }
