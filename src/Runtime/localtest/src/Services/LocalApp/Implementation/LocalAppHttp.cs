@@ -188,16 +188,16 @@ namespace LocalTest.Services.LocalApp.Implementation
 
         private record FetchResult(AppTestDataModel? MergedData, bool AppWasReachable, bool AppHadData);
 
-        public async Task<ILocalApp.TestDataResult> GetTestDataWithMetadata(CancellationToken cancellationToken = default)
+        public async Task<ILocalApp.TestDataResult> GetTestDataWithMetadata(string? appId, CancellationToken cancellationToken = default)
         {
-            var result = await _cache.GetOrCreateAsync(TEST_DATA_CACHE_KEY, async (cacheEntry) =>
+            var result = await _cache.GetOrCreateAsync(TEST_DATA_CACHE_KEY + appId, async (cacheEntry) =>
             {
                 cacheEntry.SetSlidingExpiration(TimeSpan.FromSeconds(5));
                 AppTestDataModel? merged = null;
                 int reachableApps = 0;
                 int appsWithData = 0;
 
-                foreach (var appRoute in GetBoundAppRoutes())
+                foreach (var appRoute in GetBoundAppRoutes(appId))
                 {
                     var result = await FetchAndMergeTestData(appRoute.AppId, merged, cancellationToken);
                     if (result.AppWasReachable)
@@ -301,6 +301,16 @@ namespace LocalTest.Services.LocalApp.Implementation
         private IReadOnlyList<BoundTopologyAppRoute> GetBoundAppRoutes()
         {
             return _boundTopologyIndex.Current.Apps;
+        }
+
+        private IReadOnlyList<BoundTopologyAppRoute> GetBoundAppRoutes(string? appId)
+        {
+            if (appId is null)
+            {
+                return GetBoundAppRoutes();
+            }
+
+            return _boundTopologyIndex.Current.TryGetApp(appId) is { } appRoute ? [appRoute] : [];
         }
 
         private BoundTopologyAppRoute? ResolveAppRoute(string? appId)

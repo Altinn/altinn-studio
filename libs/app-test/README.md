@@ -40,9 +40,9 @@ test('ektefelle vises bare for gifte', async ({ app }) => {
   working directory. `localtestUrl` defaults to `APP_TEST_LOCALTEST_URL`, then `http://local.altinn.cloud:8000`.
 - `start` logs in through localtest and opens the app, which creates an instance. When the app asks the user to pick
   an instance or a party first, `start` creates the instance through the app's API. Without `party`, it picks a test
-  user and party that the app's allowed party types and `policy.xml` accept, from localtest's test users. `party` is
-  `person`, `org` or a party id. `data` is merged into the form data, which `start` saves through the app's API
-  before the first page shows.
+  user and party that the app's allowed party types and `policy.xml` accept, from the test users localtest has for
+  the app. `party` is `person`, `org` or a party id. `data` is merged into the form data, which `start` saves through
+  the app's API before the first page shows.
 - `fill` finds the component bound to the field, on the current page first, and uses it the way a user does. It
   supports Input, TextArea, RadioButtons, Checkboxes, Dropdown and Datepicker. Give a Datepicker an ISO date and
   Checkboxes a list. It returns when the app has saved the value.

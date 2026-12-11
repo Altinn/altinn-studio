@@ -24,9 +24,10 @@ namespace LocalTest.Services.LocalApp.Interface
         public record TestDataResult(AppTestDataModel? Data, bool AllAppsHaveData);
 
         /// <summary>
-        /// Gets test data along with metadata about whether all apps provided data
+        /// Gets the test data of the running app <paramref name="appId"/>, or of all running apps merged when it is
+        /// null, along with whether all of them provided data
         /// </summary>
-        Task<TestDataResult> GetTestDataWithMetadata(CancellationToken cancellationToken = default);
+        Task<TestDataResult> GetTestDataWithMetadata(string? appId, CancellationToken cancellationToken = default);
 
         void InvalidateTestDataCache();
     }

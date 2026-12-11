@@ -97,7 +97,8 @@ internal sealed class AccessPackageHarness : IDisposable
     private readonly DecisionController _decisionController;
     private readonly AuthorizedPartiesController _authorizedPartiesController;
 
-    public AccessPackageHarness(string requiredPackage = "lonn", string testData = TestData)
+    /// <param name="testDataApp">The only app with the test data, when not every request is to see it.</param>
+    public AccessPackageHarness(string requiredPackage = "lonn", string testData = TestData, string? testDataApp = null)
     {
         var settings = Options.Create(
             new LocalPlatformSettings
@@ -131,15 +132,24 @@ internal sealed class AccessPackageHarness : IDisposable
 
         var appData = System.Text.Json.JsonSerializer.Deserialize<AppTestDataModel>(testData, LocalAppHttp.JSON_OPTIONS)!;
         var localApp = new Mock<ILocalApp>();
+        var noData = new AppTestDataModel { Persons = [], Orgs = [], Systems = [] };
         localApp
-            .Setup(app => app.GetTestDataWithMetadata(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ILocalApp.TestDataResult(appData, AllAppsHaveData: true));
+            .Setup(app => app.GetTestDataWithMetadata(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                (string? appId, CancellationToken _) =>
+                    new ILocalApp.TestDataResult(
+                        testDataApp is null || appId == testDataApp ? appData : noData,
+                        AllAppsHaveData: true
+                    )
+            );
+        var httpContext = new DefaultHttpContext();
         var testDataService = new TestDataService(
             localApp.Object,
             new TenorDataRepository(settings),
             settings,
             new MemoryCache(new MemoryCacheOptions()),
             LocalTest.Tests.TestData.FakeAltinnOrgs.Client(),
+            new HttpContextAccessor { HttpContext = httpContext },
             NullLogger<TestDataService>.Instance
         );
 
@@ -170,7 +180,7 @@ internal sealed class AccessPackageHarness : IDisposable
             Mock.Of<IInstanceRepository>()
         )
         {
-            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+            ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
         _decisionController.HttpContext.Request.ContentType = "application/json";
 

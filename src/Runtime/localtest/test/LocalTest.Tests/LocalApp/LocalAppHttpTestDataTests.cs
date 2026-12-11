@@ -33,7 +33,7 @@ public sealed class LocalAppHttpTestDataTests
             return (200, TestData(userId: 1337, lastName: "Nordmann"));
         });
 
-        var result = await CreateLocalApp(topology, host).GetTestDataWithMetadata();
+        var result = await CreateLocalApp(topology, host).GetTestDataWithMetadata(appId: null);
 
         Assert.Equal(new[] { "ttd/app-a/testData.json" }, host.RequestedPaths);
         Assert.Equal(new[] { 1337 }, result.Data!.Persons.Select(person => person.UserId));
@@ -55,7 +55,7 @@ public sealed class LocalAppHttpTestDataTests
             return (200, """{"persons": [""");
         });
 
-        var result = await CreateLocalApp(topology, host).GetTestDataWithMetadata();
+        var result = await CreateLocalApp(topology, host).GetTestDataWithMetadata(appId: null);
 
         Assert.Equal(new[] { 1337 }, result.Data!.Persons.Select(person => person.UserId));
         Assert.True(result.AllAppsHaveData);
@@ -76,7 +76,7 @@ public sealed class LocalAppHttpTestDataTests
             topology.Accessor
         );
 
-        var result = await localApp.GetTestDataWithMetadata();
+        var result = await localApp.GetTestDataWithMetadata(appId: null);
 
         Assert.Null(result.Data);
         Assert.False(result.AllAppsHaveData);
@@ -88,7 +88,7 @@ public sealed class LocalAppHttpTestDataTests
         var topology = new TopologyMonitor(AppA);
         await using var host = new FakeHost(_ => (200, """{"persons": ["""));
 
-        await Assert.ThrowsAnyAsync<JsonException>(() => CreateLocalApp(topology, host).GetTestDataWithMetadata());
+        await Assert.ThrowsAnyAsync<JsonException>(() => CreateLocalApp(topology, host).GetTestDataWithMetadata(appId: null));
     }
 
     [Fact]
@@ -100,10 +100,37 @@ public sealed class LocalAppHttpTestDataTests
         );
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            CreateLocalApp(topology, host).GetTestDataWithMetadata()
+            CreateLocalApp(topology, host).GetTestDataWithMetadata(appId: null)
         );
 
         Assert.Contains("Test data conflict detected in ttd/app-b", exception.Message);
+    }
+
+    [Fact]
+    public async Task GetTestDataWithMetadata_OneOfConflictingApps_ReadsOnlyThatApp()
+    {
+        var topology = new TopologyMonitor(AppA, AppB);
+        await using var host = new FakeHost(request =>
+            (200, TestData(userId: 1337, lastName: request.PathAndQuery.StartsWith(AppA) ? "Nordmann" : "Salt"))
+        );
+
+        var result = await CreateLocalApp(topology, host).GetTestDataWithMetadata(AppB);
+
+        Assert.Equal(new[] { "ttd/app-b/testData.json" }, host.RequestedPaths);
+        Assert.Equal(new[] { "Salt" }, result.Data!.Persons.Select(person => person.LastName));
+        Assert.True(result.AllAppsHaveData);
+    }
+
+    [Fact]
+    public async Task GetTestDataWithMetadata_AppNotRunning_HasNoData()
+    {
+        var topology = new TopologyMonitor(AppA);
+        await using var host = new FakeHost(_ => (200, TestData(userId: 1337, lastName: "Nordmann")));
+
+        var result = await CreateLocalApp(topology, host).GetTestDataWithMetadata(AppB);
+
+        Assert.Empty(host.RequestedPaths);
+        Assert.Null(result.Data);
     }
 
     [Fact]
@@ -120,9 +147,9 @@ public sealed class LocalAppHttpTestDataTests
         var localApp = CreateLocalApp(topology, host);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            localApp.GetTestDataWithMetadata(cancellation.Token)
+            localApp.GetTestDataWithMetadata(appId: null, cancellation.Token)
         );
-        var result = await localApp.GetTestDataWithMetadata();
+        var result = await localApp.GetTestDataWithMetadata(appId: null);
 
         Assert.Equal(new[] { 1337, 1338 }, result.Data!.Persons.Select(person => person.UserId).Order());
         Assert.True(result.AllAppsHaveData);

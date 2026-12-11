@@ -11,12 +11,15 @@ interface LocalTestUsers {
   orgs: { partyId: number }[];
 }
 
-/** Every user and party localtest has test data for, with the user's roles for the party. */
+/** Every user and party localtest has test data for in the app, with the user's roles for the party. */
 export async function testParties(
   request: APIRequestContext,
   localtestUrl: string,
+  appId: string,
 ): Promise<TestParty[]> {
-  const response = await request.get(`${localtestUrl}/Home/DebugUsers/LocalTestUsers`);
+  const response = await request.get(`${localtestUrl}/Home/DebugUsers/LocalTestUsers`, {
+    params: { app: appId },
+  });
   if (!response.ok()) {
     throw new Error(
       `localtest did not list its test users: ${response.status()} ${response.url()}`,

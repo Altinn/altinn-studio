@@ -1,3 +1,4 @@
+using LocalTest.Services.TestData;
 using Xunit;
 
 namespace LocalTest.Tests.Authorization;
@@ -15,6 +16,21 @@ public sealed class AccessPackageDecisionTests
 
         // Given as a URN in upper case, and second of the user's packages for the party
         Assert.Equal("Permit", await harness.DecideForUser(1001, 500000));
+    }
+
+    [Fact]
+    public async Task User_LoggedInToTheAppWithTheTestData_IsDecidedOnThatAppsTestData()
+    {
+        // Only the app has the test data, so without the app the user holds no packages
+        using var harness = new AccessPackageHarness(testDataApp: "ttd/app-with-packages");
+
+        Assert.Equal(
+            "Permit",
+            await harness.Decide(
+                [("urn:altinn:userid", "1001"), (TestDataApp.ClaimType, "ttd/app-with-packages")],
+                500000
+            )
+        );
     }
 
     [Fact]

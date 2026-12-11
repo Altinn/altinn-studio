@@ -1,9 +1,11 @@
+using System.Security.Claims;
 using System.Text.Json;
 using LocalTest.Clients.CdnAltinnOrgs;
 using LocalTest.Configuration;
 using LocalTest.Services.LocalApp.Implementation;
 using LocalTest.Services.LocalApp.Interface;
 using LocalTest.Services.TestData;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -31,9 +33,9 @@ public sealed class TestDataServiceTests : IDisposable
         );
         var localApp = new Mock<ILocalApp>();
         localApp
-            .Setup(app => app.GetTestDataWithMetadata(It.IsAny<CancellationToken>()))
+            .Setup(app => app.GetTestDataWithMetadata(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Returns(
-                (CancellationToken token) =>
+                (string? _, CancellationToken token) =>
                     token.IsCancellationRequested
                         ? Task.FromCanceled<ILocalApp.TestDataResult>(token)
                         : Task.FromResult(new ILocalApp.TestDataResult(appData, AllAppsHaveData: true))
@@ -98,17 +100,74 @@ public sealed class TestDataServiceTests : IDisposable
         Assert.Empty(testData.Register.Party);
     }
 
+    [Fact]
+    public async Task GetTestData_RequestLoggedInToAnApp_SeesOnlyThatAppsTestData()
+    {
+        var localApp = new Mock<ILocalApp>();
+        localApp
+            .Setup(app => app.GetTestDataWithMetadata("ttd/app-a", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ILocalApp.TestDataResult(Person("Nordmann"), AllAppsHaveData: true));
+        localApp
+            .Setup(app => app.GetTestDataWithMetadata("ttd/app-b", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ILocalApp.TestDataResult(Person("Salt"), AllAppsHaveData: true));
+        var request = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
+        request.HttpContext.User = LoggedInTo("ttd/app-b");
+        var service = CreateService(localApp.Object, httpContextAccessor: request);
+
+        var testData = await service.GetTestData();
+
+        Assert.Equal("Salt", testData.Register.Person.Values.Single().LastName);
+    }
+
+    [Fact]
+    public async Task GetTestData_PageChoseNoApp_SeesAllApps()
+    {
+        var localApp = new Mock<ILocalApp>();
+        localApp
+            .Setup(app => app.GetTestDataWithMetadata(null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ILocalApp.TestDataResult(Person("Nordmann"), AllAppsHaveData: true));
+        var request = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
+        request.HttpContext.User = LoggedInTo("ttd/app-b");
+        var service = CreateService(localApp.Object, httpContextAccessor: request);
+
+        TestDataApp.Choose(request.HttpContext, appId: null);
+        var testData = await service.GetTestData();
+
+        Assert.Equal("Nordmann", testData.Register.Person.Values.Single().LastName);
+    }
+
+    private static ClaimsPrincipal LoggedInTo(string appId)
+    {
+        return new ClaimsPrincipal(new ClaimsIdentity([new Claim(TestDataApp.ClaimType, appId)], "test"));
+    }
+
+    private static AppTestDataModel Person(string lastName)
+    {
+        var json = $$"""
+            {
+              "persons": [{ "partyId": 501337, "ssn": "01017001337", "firstName": "Ola", "lastName": "{{lastName}}", "userId": 1337 }],
+              "orgs": [],
+              "systems": []
+            }
+            """;
+        return JsonSerializer.Deserialize<AppTestDataModel>(json, LocalAppHttp.JSON_OPTIONS)!;
+    }
+
     private static ILocalApp AppWithTestData(string json)
     {
         var appData = JsonSerializer.Deserialize<AppTestDataModel>(json, LocalAppHttp.JSON_OPTIONS);
         var localApp = new Mock<ILocalApp>();
         localApp
-            .Setup(app => app.GetTestDataWithMetadata(It.IsAny<CancellationToken>()))
+            .Setup(app => app.GetTestDataWithMetadata(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ILocalApp.TestDataResult(appData, AllAppsHaveData: true));
         return localApp.Object;
     }
 
-    private TestDataService CreateService(ILocalApp localApp, AltinnOrgsClient? orgsClient = null)
+    private TestDataService CreateService(
+        ILocalApp localApp,
+        AltinnOrgsClient? orgsClient = null,
+        IHttpContextAccessor? httpContextAccessor = null
+    )
     {
         orgsClient ??= FakeAltinnOrgs.Client();
         // The built-in test data, empty
@@ -143,6 +202,7 @@ public sealed class TestDataServiceTests : IDisposable
             settings,
             new MemoryCache(new MemoryCacheOptions()),
             orgsClient,
+            httpContextAccessor ?? new HttpContextAccessor(),
             NullLogger<TestDataService>.Instance
         );
     }

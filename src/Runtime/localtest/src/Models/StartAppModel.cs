@@ -101,7 +101,7 @@ namespace LocalTest.Models
         public void SelectRedirectApp()
         {
             var appId = GetAppIdFromRedirectUrl();
-            if (string.IsNullOrEmpty(appId))
+            if (string.IsNullOrEmpty(appId) || TestApps.Any(app => app.Selected))
             {
                 return;
             }

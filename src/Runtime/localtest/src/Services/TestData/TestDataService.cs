@@ -13,11 +13,13 @@ public class TestDataService
     private readonly IMemoryCache _cache;
     private readonly LocalPlatformSettings _settings;
     private readonly AltinnOrgsClient _orgsClient;
+    private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<TestDataService> _logger;
 
-    public TestDataService(ILocalApp localApp, TenorDataRepository tenorDataRepository, IOptions<LocalPlatformSettings> settings, IMemoryCache memoryCache, AltinnOrgsClient orgsClient, ILogger<TestDataService> logger)
+    public TestDataService(ILocalApp localApp, TenorDataRepository tenorDataRepository, IOptions<LocalPlatformSettings> settings, IMemoryCache memoryCache, AltinnOrgsClient orgsClient, IHttpContextAccessor httpContextAccessor, ILogger<TestDataService> logger)
     {
         _localApp = localApp;
+        _httpContextAccessor = httpContextAccessor;
         _orgsClient = orgsClient;
         _tenorDataRepository = tenorDataRepository;
         _cache = memoryCache;
@@ -25,15 +27,26 @@ public class TestDataService
         _logger = logger;
     }
 
-    public async Task<TestDataModel> GetTestData(CancellationToken cancellationToken = default)
+    /// <summary>
+    /// The test data of the app the current request is for, as <see cref="TestDataApp"/> finds it.
+    /// </summary>
+    public Task<TestDataModel> GetTestData(CancellationToken cancellationToken = default)
     {
-        return (await _cache.GetOrCreateAsync("TEST_DATA",
+        return GetTestData(TestDataApp.Of(_httpContextAccessor.HttpContext), cancellationToken);
+    }
+
+    /// <summary>
+    /// The test data <paramref name="appId"/> sees when it runs alone, or that of all running apps when it is null.
+    /// </summary>
+    public async Task<TestDataModel> GetTestData(string? appId, CancellationToken cancellationToken = default)
+    {
+        return (await _cache.GetOrCreateAsync(appId is null ? "TEST_DATA" : $"TEST_DATA:{appId}",
             async (entry) =>
             {
                 entry.SlidingExpiration = TimeSpan.FromSeconds(5);
                 entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(30);
 
-                var model = await ReadTestData(cancellationToken);
+                var model = await ReadTestData(appId, cancellationToken);
                 await AddServiceOwnerParties(model);
                 return model;
             }))!;
@@ -55,13 +68,13 @@ public class TestDataService
         }
     }
 
-    private async Task<TestDataModel> ReadTestData(CancellationToken cancellationToken)
+    private async Task<TestDataModel> ReadTestData(string? appId, CancellationToken cancellationToken)
     {
         var diskModel = await TestDataDiskReader.ReadFromDisk(_settings.LocalTestingStaticTestDataPath);
 
         try
         {
-            var appResult = await _localApp.GetTestDataWithMetadata(cancellationToken);
+            var appResult = await _localApp.GetTestDataWithMetadata(appId, cancellationToken);
             if (appResult.Data is not null)
             {
                 var appModel = appResult.Data.GetTestDataModel();

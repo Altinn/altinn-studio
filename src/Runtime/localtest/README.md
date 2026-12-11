@@ -39,6 +39,12 @@ the users their app needs in its
 Change `testdata/` only for what applies to everyone, then rebuild the image with
 `STUDIOCTL_INTERNAL_DEV=true studioctl env up` from your checkout.
 
+An app with a `testData.json` sees only its own users, and an app without one sees the built-in users. A login for
+an app puts the app in the token, so the app's calls to Register, Profile and Authorization with that token see the
+same test data as the login, also when other apps run with test data that conflicts with it. The home page lists the
+users of the app chosen there. A request that names no app, such as one with a token from the Tokens page, sees the
+test data of all running apps merged, and fails when two apps give the same identifier different values.
+
 ### Access packages
 
 Persons in `testData.json` can hold access packages ("tilgangspakker") for a party, under `accessPackages` keyed by

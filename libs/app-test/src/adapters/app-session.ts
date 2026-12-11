@@ -257,7 +257,11 @@ export class AppSession {
   }
 
   async #chooseParty(party: StartOptions['party']): Promise<TestParty> {
-    const candidates = await testParties(this.page.context().request, this.#options.localtestUrl);
+    const candidates = await testParties(
+      this.page.context().request,
+      this.#options.localtestUrl,
+      this.map.id,
+    );
     const chosen =
       party && !isPartyKind(party)
         ? candidates.find((candidate) => candidate.partyId === party)

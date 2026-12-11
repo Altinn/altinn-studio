@@ -14,13 +14,16 @@ public class DebugUsersController : Controller
 {
     private readonly LocalPlatformSettings _localPlatformSettings;
     private readonly TenorDataRepository _tenorDataRepository;
+    private readonly TestDataService _testDataService;
 
     public DebugUsersController(
         IOptions<LocalPlatformSettings> localPlatformSettings,
-        TenorDataRepository tenorDataRepository)
+        TenorDataRepository tenorDataRepository,
+        TestDataService testDataService)
     {
         _localPlatformSettings = localPlatformSettings.Value;
         _tenorDataRepository = tenorDataRepository;
+        _testDataService = testDataService;
     }
 
     // Debugging endpoint
@@ -32,11 +35,15 @@ public class DebugUsersController : Controller
         return Json(localData);
     }
 
-    //Debugging endpoint
+    /// <summary>
+    /// The built-in test users, or with <paramref name="app"/> the test users that app sees.
+    /// </summary>
     [AllowAnonymous]
-    public async Task<IActionResult> LocalTestUsers()
+    public async Task<IActionResult> LocalTestUsers([FromQuery] string? app = null, CancellationToken cancellationToken = default)
     {
-        var localData = await TestDataDiskReader.ReadFromDisk(_localPlatformSettings.LocalTestingStaticTestDataPath);
+        var localData = string.IsNullOrWhiteSpace(app)
+            ? await TestDataDiskReader.ReadFromDisk(_localPlatformSettings.LocalTestingStaticTestDataPath)
+            : await _testDataService.GetTestData(app, cancellationToken);
         var constructedAppData = AppTestDataModel.FromTestDataModel(localData);
 
         return Json(constructedAppData);

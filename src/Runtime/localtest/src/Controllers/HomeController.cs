@@ -77,7 +77,10 @@ namespace LocalTest.Controllers
         [HttpGet("/")]
         [HttpGet("/Home")]
         [HttpGet("/Home/Index")]
-        public async Task<IActionResult> Index([FromQuery(Name = "goto")] string goTo = null)
+        public async Task<IActionResult> Index(
+            [FromQuery(Name = "goto")] string goTo = null,
+            [FromQuery(Name = "app")] string chosenApp = null
+        )
         {
             StartAppModel model = new StartAppModel()
             {
@@ -94,14 +97,16 @@ namespace LocalTest.Controllers
                 using var timeoutCancellationTokenSource = new CancellationTokenSource(LocalAppViewTimeout);
                 var cancellationToken = timeoutCancellationTokenSource.Token;
                 model.TestApps = await GetAppSelectionOptions(cancellationToken);
-                model.TestUsers = await GetTestUsersAndPartiesSelectList(cancellationToken);
                 model.UserSelect = Request.Cookies["Localtest_User.Party_Select"];
+                model.SelectRememberedApp(chosenApp);
                 model.SelectRedirectApp();
                 model.SelectRememberedApp(Request.Cookies[AppSelectCookieName]);
                 var selectedApp =
                     model.TestApps.FirstOrDefault(app => app.Selected)
                     ?? (model.TestApps.Count == 1 ? model.TestApps.First() : null);
                 var selectedAppId = model.AppPathSelection ?? selectedApp?.Value;
+                TestDataApp.Choose(HttpContext, selectedAppId);
+                model.TestUsers = await GetTestUsersAndPartiesSelectList(cancellationToken);
                 model.ShowFrontendVersionSwitcher = selectedApp?.ShowFrontendVersionSwitcher ?? true;
                 var defaultAuthLevel = await GetAppAuthLevel(selectedAppId, cancellationToken);
                 model.AuthenticationLevels = GetAuthenticationLevels(defaultAuthLevel);
@@ -147,11 +152,13 @@ namespace LocalTest.Controllers
         [HttpPost]
         public async Task<ActionResult> LogInTestUser(string action, StartAppModel startAppModel)
         {
+            TestDataApp.Choose(HttpContext, startAppModel.AppPathSelection);
             if (startAppModel.AuthenticationLevel != "-1")
             {
                 int authenticationLevel = Convert.ToInt32(startAppModel.AuthenticationLevel);
 
-                string token = await _testAuthenticationService.GetUserToken(
+                string token = await _testAuthenticationService.GetUserTokenForApp(
+                    TestDataApp.Of(HttpContext),
                     startAppModel.UserId,
                     startAppModel.PartyId,
                     authenticationLevel
@@ -466,24 +473,6 @@ namespace LocalTest.Controllers
                 // Return default auth level if Single app auth level can't be found.
                 return TestAuthenticationService.DefaultUserAuthenticationLevel;
             }
-        }
-
-        /// <summary>
-        /// Get the authentication level for a specific app
-        /// </summary>
-        /// <param name="appId">The app identifier (e.g., "org/app")</param>
-        /// <returns>The authentication level as an integer</returns>
-        [AllowAnonymous]
-        [HttpGet("/Home/GetAppAuthenticationLevel")]
-        public async Task<IActionResult> GetAppAuthenticationLevel([FromQuery] string appId)
-        {
-            if (string.IsNullOrWhiteSpace(appId))
-            {
-                return BadRequest("AppId is required");
-            }
-
-            var authLevel = await GetAppAuthLevel(appId);
-            return Ok(authLevel);
         }
 
         private static List<SelectListItem> GetAuthenticationLevels(int defaultAuthLevel)

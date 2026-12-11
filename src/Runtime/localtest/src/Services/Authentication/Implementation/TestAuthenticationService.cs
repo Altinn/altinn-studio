@@ -71,6 +71,28 @@ public class TestAuthenticationService
         return _authenticationService.GenerateToken(payload);
     }
 
+    /// <summary>
+    /// A user token for a login to <paramref name="appId"/>, so that the requests made with it see the test data
+    /// of that app. Without an app, they see the test data of all running apps.
+    /// </summary>
+    public async Task<string> GetUserTokenForApp(
+        string? appId,
+        int userId,
+        int partyId,
+        int authenticationLevel
+    )
+    {
+        var testData = await _testDataService.GetTestData(appId);
+        var (actualUserId, actualPartyId) = ValidateAndResolveUserIds(testData, userId, partyId);
+
+        var payload = GetUserPayload(actualUserId, actualPartyId, authenticationLevel);
+        if (appId is not null)
+        {
+            payload.Add(TestDataApp.ClaimType, appId);
+        }
+        return _authenticationService.GenerateToken(payload);
+    }
+
     public static JwtPayload GetUserPayload(
         int userId,
         int partyId,

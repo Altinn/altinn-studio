@@ -220,6 +220,7 @@ namespace Altinn.Platform.Authorization.Controllers
 
         private async Task<XacmlContextResponse> Authorize(XacmlContextRequest decisionRequest)
         {
+            ChooseTestDataAppOfSubject(decisionRequest);
             decisionRequest = await this._contextHandler.Enrich(decisionRequest);
             XacmlPolicy policy = await this._prp.GetPolicyAsync(decisionRequest);
 
@@ -249,6 +250,24 @@ namespace Altinn.Platform.Authorization.Controllers
         }
 
         private static readonly Uri _subjectCategory = new Uri(XacmlConstants.MatchAttributeCategory.Subject);
+        private static readonly Uri _testDataAppAttributeId = new Uri(TestDataApp.ClaimType);
+
+        /// <summary>
+        /// A PEP sends the claims of the user's token as subject attributes, and need not send the token itself,
+        /// so the subject is where the decision finds the app the user logged in to.
+        /// </summary>
+        private void ChooseTestDataAppOfSubject(XacmlContextRequest decisionRequest)
+        {
+            var appId = decisionRequest.Attributes
+                .Where(category => category.Category == _subjectCategory)
+                .SelectMany(category => category.Attributes)
+                .FirstOrDefault(attribute => attribute.AttributeId == _testDataAppAttributeId)
+                ?.AttributeValues.FirstOrDefault()?.Value;
+            if (appId is not null)
+            {
+                TestDataApp.Choose(HttpContext, appId);
+            }
+        }
         private static readonly Uri _resourceCategory =  new Uri(XacmlConstants.MatchAttributeCategory.Resource);
 
         private async Task<XacmlContextResponse> AuthorizeUsingSystemUser(
