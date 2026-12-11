@@ -3,6 +3,7 @@ package maskinporten
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -37,6 +38,7 @@ import (
 	resourcesv1alpha1 "altinn.studio/operator/api/v1alpha1"
 	"altinn.studio/operator/internal/assert"
 	"altinn.studio/operator/internal/config"
+	"altinn.studio/operator/internal/crypto"
 	"altinn.studio/operator/internal/maskinporten"
 	rt "altinn.studio/operator/internal/runtime"
 )
@@ -338,7 +340,13 @@ func (r *MaskinportenClientReconciler) SetupWithManager(mgr ctrl.Manager) error 
 	if err := mgr.Add(newRotationRolloutProcessor(r)); err != nil {
 		return fmt.Errorf("add Maskinporten rotation rollout processor: %w", err)
 	}
-	return r.registerClientsMetric()
+	if err := r.registerClientsMetric(); err != nil {
+		return err
+	}
+	if err := r.registerEarliestKeyExpiryMetric(); err != nil {
+		return err
+	}
+	return r.registerCredentialsExpiryMetric()
 }
 
 // ClientsMetric is the gauge of MaskinportenClients in the cluster by their Ready condition:
@@ -377,6 +385,97 @@ func (r *MaskinportenClientReconciler) registerClientsMetric() error {
 		return fmt.Errorf("register %s: %w", ClientsMetric, err)
 	}
 	return nil
+}
+
+// EarliestKeyExpiryMetric is the gauge of when the first app's active Maskinporten key in the cluster
+// expires, in Unix seconds. The operator rotates keys well before they expire, so a key that comes close
+// means rotation stopped for that app, whose Maskinporten tokens stop working when the key expires.
+const EarliestKeyExpiryMetric = "altinn.operator.maskinporten.active_key.earliest_expiry"
+
+func (r *MaskinportenClientReconciler) registerEarliestKeyExpiryMetric() error {
+	_, err := r.runtime.Meter().Int64ObservableGauge(
+		EarliestKeyExpiryMetric,
+		metric.WithUnit("s"),
+		metric.WithDescription("When the first app's active Maskinporten key expires, in Unix seconds."),
+		metric.WithInt64Callback(func(ctx context.Context, observer metric.Int64Observer) error {
+			if !telemetry.IsLeader() {
+				return nil
+			}
+			list := &resourcesv1alpha1.MaskinportenClientList{}
+			if err := r.List(ctx, list); err != nil {
+				// Not returned, as in the clients metric.
+				otel.Handle(fmt.Errorf("observe %s: list MaskinportenClients: %w", EarliestKeyExpiryMetric, err))
+				return nil
+			}
+			if earliest, ok := earliestKeyExpiry(list.Items); ok {
+				observer.Observe(earliest.Unix())
+			}
+			return nil
+		}),
+	)
+	if err != nil {
+		return fmt.Errorf("register %s: %w", EarliestKeyExpiryMetric, err)
+	}
+	return nil
+}
+
+// CredentialsExpiryMetric is the gauge of when the operator's own Maskinporten key expires, in Unix seconds.
+// The key is shared by the environment's operators and renewed by hand (docs/maintenance.md). Once it expires,
+// no operator in the environment can create, update or rotate apps' clients.
+const CredentialsExpiryMetric = "altinn.operator.maskinporten.credentials.expiry"
+
+func (r *MaskinportenClientReconciler) registerCredentialsExpiryMetric() error {
+	_, err := r.runtime.Meter().Int64ObservableGauge(
+		CredentialsExpiryMetric,
+		metric.WithUnit("s"),
+		metric.WithDescription("When the operator's own Maskinporten key expires, in Unix seconds."),
+		metric.WithInt64Callback(func(_ context.Context, observer metric.Int64Observer) error {
+			if !telemetry.IsLeader() {
+				return nil
+			}
+			expiry, ok, err := credentialsExpiry(r.runtime.GetConfigMonitor().Get().MaskinportenApi.Jwk)
+			if err != nil {
+				// Not returned, as in the clients metric.
+				otel.Handle(fmt.Errorf("observe %s: %w", CredentialsExpiryMetric, err))
+				return nil
+			}
+			if ok {
+				observer.Observe(expiry.Unix())
+			}
+			return nil
+		}),
+	)
+	if err != nil {
+		return fmt.Errorf("register %s: %w", CredentialsExpiryMetric, err)
+	}
+	return nil
+}
+
+// credentialsExpiry is when the operator's configured JWK expires. A key without a certificate or exp field has
+// no known expiry.
+func credentialsExpiry(jwkJSON string) (time.Time, bool, error) {
+	jwk := crypto.Jwk{}
+	if err := json.Unmarshal([]byte(jwkJSON), &jwk); err != nil {
+		return time.Time{}, false, fmt.Errorf("parse the configured Maskinporten JWK: %w", err)
+	}
+	expiry, ok := jwk.Expiry()
+	return expiry, ok, nil
+}
+
+// earliestKeyExpiry is the earliest expiry of the clients' active keys. Clients being deleted, and clients
+// whose secret has no key yet, have no key to keep valid.
+func earliestKeyExpiry(clients []resourcesv1alpha1.MaskinportenClient) (time.Time, bool) {
+	var earliest time.Time
+	for i := range clients {
+		mpClient := &clients[i]
+		if !mpClient.DeletionTimestamp.IsZero() || mpClient.Status.ActiveKeyExpiresAt == nil {
+			continue
+		}
+		if expiresAt := mpClient.Status.ActiveKeyExpiresAt.Time; earliest.IsZero() || expiresAt.Before(earliest) {
+			earliest = expiresAt
+		}
+	}
+	return earliest, !earliest.IsZero()
 }
 
 func clientReadiness(instance *resourcesv1alpha1.MaskinportenClient) string {

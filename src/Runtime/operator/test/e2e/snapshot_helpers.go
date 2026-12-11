@@ -377,6 +377,9 @@ func SanitizeMaskinportenClientStatus(status map[string]any) {
 	if status["clientId"] != nil {
 		status["clientId"] = sanitizedClientId
 	}
+	if status["activeKeyExpiresAt"] != nil {
+		status["activeKeyExpiresAt"] = sanitizedTimestamp
+	}
 	sanitizeRotationRestartStatus(status)
 	sanitizeKeyIDs(status)
 	sanitizeActionHistory(status)
