@@ -3,6 +3,7 @@ using Altinn.Correspondence.Controllers;
 using OrderChannel = Altinn.Notifications.Core.Enums.NotificationChannel;
 using LocalTest.Configuration;
 using LocalTest.Models;
+using LocalTest.Notifications.LocalTestNotifications;
 using LocalTest.Services.Correspondence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -77,22 +78,16 @@ public class MessagesController(LocalCorrespondenceRepository repository, IOptio
 
     /// <summary>
     /// Deletes what this page shows: the stored correspondence with its attachments, and the notification orders.
-    /// Nothing else Localtest stores is touched, so a developer can start over without resetting the environment.
+    /// The order chains' shipments and idempotency records go with them, so an app that orders again gets a new
+    /// order. Nothing else Localtest stores is touched, so a developer can start over without resetting the
+    /// environment.
     /// </summary>
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Clear()
     {
         await repository.Clear();
-
-        var orders = NotificationOrdersDirectory();
-        if (orders.Exists)
-        {
-            foreach (var file in orders.GetFiles("*.json"))
-            {
-                file.Delete();
-            }
-        }
+        await LocalFutureOrdersController.ClearOrders(settings.Value);
 
         return RedirectToAction(nameof(Index));
     }
@@ -138,6 +133,11 @@ public class MessagesController(LocalCorrespondenceRepository repository, IOptio
         {
             try
             {
+                if (!await LocalFutureOrdersController.IsListed(settings.Value, file))
+                {
+                    continue;
+                }
+
                 using var document = JsonDocument.Parse(await System.IO.File.ReadAllTextAsync(file.FullName));
                 if (document.RootElement.ValueKind == JsonValueKind.Object)
                 {
@@ -176,7 +176,9 @@ public class MessagesController(LocalCorrespondenceRepository repository, IOptio
                 ? $"person {nationalIdentityNumber}"
                 : String(recipient, "organizationNumber") is { } org
                     ? $"organization {org}"
-                    : null;
+                    : String(recipient, "externalIdentity") is { } externalIdentity
+                        ? $"external identity {externalIdentity}"
+                        : null;
             var addresses = Array(recipient, "addressInfo")
                 .Select(address => String(address, "emailAddress") ?? String(address, "mobileNumber"))
                 .OfType<string>()
