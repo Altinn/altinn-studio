@@ -48,7 +48,7 @@ internal sealed class NotificationOrderClient : INotificationOrderClient
             var application = _appMetadata.ApplicationMetadata;
 
             var uri = _platformSettings.ApiNotificationEndpoint.TrimEnd('/') + "/future/orders";
-            var body = JsonSerializer.Serialize(request);
+            var body = JsonSerializer.Serialize(OmitSendTimeIfDue(request));
 
             using var httpRequestMessage = new HttpRequestMessage(HttpMethod.Post, uri)
             {
@@ -91,6 +91,24 @@ internal sealed class NotificationOrderClient : INotificationOrderClient
         {
             throw OrderFailed(e, statusCode: null, reasonPhrase: null, content: null);
         }
+    }
+
+    /// <summary>
+    /// Leaves out a send time that is not meaningfully in the future, so that Notifications sends now.
+    /// </summary>
+    private static NotificationOrderRequest OmitSendTimeIfDue(NotificationOrderRequest request)
+    {
+        DateTime sendTime = request.RequestedSendTime;
+        if (sendTime.Kind == DateTimeKind.Unspecified)
+        {
+            // Unset is left out anyway. Notifications refuses any other time without a time zone, and says why.
+            return request;
+        }
+
+        // Notifications refuses a send time earlier than its own now, read after the request arrives. A minute covers
+        // the trip and clock drift; an app that asks for a time within it means now.
+        DateTime sendNowUntil = DateTime.UtcNow.AddMinutes(1);
+        return sendTime.ToUniversalTime() <= sendNowUntil ? request with { RequestedSendTime = default } : request;
     }
 
     private NotificationOrderException OrderFailed(

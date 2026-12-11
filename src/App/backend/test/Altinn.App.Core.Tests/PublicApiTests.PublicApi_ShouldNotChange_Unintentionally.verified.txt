@@ -4935,6 +4935,7 @@ namespace Altinn.App.Core.Models.Notifications.Future
         public required Altinn.App.Core.Models.Notifications.Future.NotificationRecipient Recipient { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("reminders")]
         public System.Collections.Generic.List<Altinn.App.Core.Models.Notifications.Future.NotificationReminder>? Reminders { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         [System.Text.Json.Serialization.JsonPropertyName("requestedSendTime")]
         public System.DateTime RequestedSendTime { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("sendersReference")]
@@ -5067,9 +5068,9 @@ namespace Altinn.App.Core.Models.Notifications.Future
     public enum SendingTimePolicy : uint
     {
         [System.Text.Json.Serialization.JsonStringEnumMemberName("Anytime")]
-        Anytime = 0u,
+        Anytime = 1u,
         [System.Text.Json.Serialization.JsonStringEnumMemberName("Daytime")]
-        Daytime = 1u,
+        Daytime = 2u,
     }
     public sealed class SmsSendingOptions : System.IEquatable<Altinn.App.Core.Models.Notifications.Future.SmsSendingOptions>
     {
