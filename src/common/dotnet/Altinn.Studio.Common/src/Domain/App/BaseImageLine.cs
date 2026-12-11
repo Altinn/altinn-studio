@@ -1,4 +1,4 @@
-using System;
+using System.Globalization;
 
 namespace Altinn.Studio.Common.Domain.App;
 
@@ -35,42 +35,22 @@ abstract record BaseImageLine
         }
 
         string framework = project.TargetFrameworks[0];
-        return DotnetVersion(framework) is { } dotnet
-            ? new Known(library.Major.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" + dotnet)
+        return DotnetTargetFramework.TryParse(framework, out DotnetTargetFramework? dotnet)
+            ? new Known(library.Major, dotnet)
             : new NotDotnet(framework);
     }
 
-    // The version in a target framework of .NET 5 or later, such as 11.0 in net11.0. One for a platform, such as
-    // net11.0-windows, or of .NET Framework or .NET Standard has none.
-    private static string? DotnetVersion(string framework)
+    /// <summary>The line: the base images of a major of the app libraries, on a version of .NET.</summary>
+    /// <param name="LibraryMajor">The major of the app libraries the app references, such as 9.</param>
+    /// <param name="Framework">The app's target framework, whose .NET version the images have, such as net11.0.</param>
+    public sealed record Known(int LibraryMajor, DotnetTargetFramework Framework) : BaseImageLine
     {
-        const string prefix = "net";
-        if (!framework.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        string version = framework.Substring(prefix.Length);
-        int dot = version.AsSpan().IndexOf('.');
-        return dot >= 0 && IsNumber(version.Substring(0, dot)) && IsNumber(version.Substring(dot + 1)) ? version : null;
+        /// <summary>
+        /// The line's name, as its folder and the tag apps name have it: the library major, then the .NET version,
+        /// such as <c>9-11.0</c>.
+        /// </summary>
+        public string Name => string.Format(CultureInfo.InvariantCulture, "{0}-{1}", LibraryMajor, Framework.Version);
     }
-
-    private static bool IsNumber(string value)
-    {
-        foreach (char c in value)
-        {
-            if (c is < '0' or > '9')
-            {
-                return false;
-            }
-        }
-
-        return value.Length > 0;
-    }
-
-    /// <summary>The line.</summary>
-    /// <param name="Name">The line, as its folder is named, such as <c>9-11.0</c>.</param>
-    public sealed record Known(string Name) : BaseImageLine;
 
     /// <summary>
     /// The app references no forms app library, or a version that can be more than one, such as <c>9.*</c>.
@@ -88,7 +68,7 @@ abstract record BaseImageLine
     public sealed record SeveralTargetFrameworks(ValueList<string> TargetFrameworks) : BaseImageLine;
 
     /// <summary>
-    /// The app's project targets a framework that is not .NET 5 or later without a platform, such as
+    /// The app's project targets a framework that is not a <see cref="DotnetTargetFramework"/>, such as
     /// <c>net11.0-windows</c>.
     /// </summary>
     /// <param name="TargetFramework">The framework, as the project names it.</param>

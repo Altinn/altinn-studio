@@ -108,7 +108,7 @@ public sealed class ReleaseDecisionTests
             Accepted(Files(("App/App.csproj", Project("9.0.0", properties))))
         );
 
-        Assert.Equal(new BaseImageLine.Known(line), release.BaseImageLine);
+        Assert.Equal(line, Assert.IsType<BaseImageLine.Known>(release.BaseImageLine).Name);
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class ReleaseDecisionTests
             )
         );
 
-        Assert.Equal(new BaseImageLine.Known("9-11.0"), release.BaseImageLine);
+        Assert.Equal("9-11.0", Assert.IsType<BaseImageLine.Known>(release.BaseImageLine).Name);
     }
 
     [Theory]
