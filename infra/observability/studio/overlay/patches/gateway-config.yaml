@@ -110,10 +110,11 @@ spec:
           - name: http.response.status_code
           - name: error.type
           - name: url.scheme
-          # Set by the load balancer (src/load-balancer/k8s/ssl/ssl.conf), to show how much traffic uses TLS 1.2 or a
-          # key exchange without ML-KEM.
+          # Set by the load balancer (src/load-balancer/k8s/ssl/ssl.conf), to show how much traffic uses TLS 1.2, a
+          # key exchange without ML-KEM, or which cipher suite.
           - name: tls.protocol.version
           - name: tls.curve
+          - name: tls.cipher
         metrics_flush_interval: 30s
         # A load balancer pod's series stop 15 minutes after its last span, rather than staying with the gateway.
         metrics_expiration: 15m
