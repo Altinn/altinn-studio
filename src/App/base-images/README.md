@@ -11,7 +11,8 @@ at its next build, without a change in the app.
   its own, so the old one keeps getting fixes while apps move.
 - An app's image inherits their labels: the immutable tag, the tag apps name and when the images' source was committed,
   which sorts. The deploy reads them, with the names in [the app contract](../../common/app-contract/app-contract.json).
-- The deploy build builds an app without a Dockerfile with its folder's `app.Dockerfile`.
+- The deploy build builds an app without a Dockerfile with its folder's `app.Dockerfile`, which copies the app's
+  repository and publishes `App/App.csproj`.
 
 ## Updates
 

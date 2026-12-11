@@ -9,7 +9,7 @@
   # APP_RUNTIME_VERSION: '' # Empty for a release without a runtime version
   # APP_FORMS_APP_LIBRARY_VERSION: ''
   # APP_SPEC: '' # The app spec as JSON, with a runtime version
-  # APP_FORMS_APP_BASE_IMAGE_LINE: '' # The line of base images that the default Dockerfile builds the app on, with a runtime version
+  # APP_FORMS_APP_BASE_IMAGE_LINE: '' # For an app without a Dockerfile, the line of base images whose default builds it
   # APP_OWNER: ''
   # APP_REPO: ''
   # GITEA_ENVIRONMENT: ''
@@ -79,15 +79,11 @@ jobs:
         elif [ -f "$(APP_COMMIT_ID)/App/Dockerfile" ]; then
           echo "Found Dockerfile in App folder. Navigating to: $(APP_COMMIT_ID)/App"
           cd "$(APP_COMMIT_ID)/App"
-        elif [ -n "${APP_RUNTIME_VERSION:-}" ]; then
-          # An app on a runtime version may leave out its Dockerfile. It gets the default Dockerfile of the line of base
-          # images that Studio read from its files, from src/App/base-images at the pipeline's own commit. Only this
-          # path fetches it, and outside the job's working directory.
-          LINE="${APP_FORMS_APP_BASE_IMAGE_LINE:-}"
-          if [ -z "$LINE" ]; then
-            echo "##[error]The app has no Dockerfile, and Studio can't tell which default Dockerfile fits it. App/App.csproj must reference one version of the app libraries and target one .NET version, such as net11.0. Or add a Dockerfile to the app."
-            exit 1
-          fi
+        elif [ -n "${APP_FORMS_APP_BASE_IMAGE_LINE:-}" ]; then
+          # Designer gives the line of base images when it accepted a release without a Dockerfile, for Studio's
+          # default of that line. It is in src/App/base-images at the pipeline's own commit, and only this path fetches
+          # it, outside the job's working directory.
+          LINE="$APP_FORMS_APP_BASE_IMAGE_LINE"
           STUDIO="$(Agent.TempDirectory)/studio"
           DEFAULT="src/App/base-images/$LINE/app.Dockerfile"
           git init -q "$STUDIO" \

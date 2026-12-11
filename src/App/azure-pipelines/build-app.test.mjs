@@ -287,12 +287,13 @@ test('an app without a Dockerfile stops the build when Studio has no default for
   assert.match(result.output, /no default one for 9-99\.0/);
 });
 
-test('an app without a Dockerfile stops the build when Studio found no line for it', (t) => {
+// Designer refuses such a release. A Designer from before it gives no line.
+test('an app without a Dockerfile stops the build when Designer gives no line', (t) => {
   const result = run(t, { ...version9, APP_FORMS_APP_BASE_IMAGE_LINE: '' }, { dockerfile: null });
 
   assert.equal(result.status, 1);
   assert.equal(result.fetched, false);
-  assert.match(result.output, /can't tell which default Dockerfile fits it/);
+  assert.match(result.output, /The app has no Dockerfile\./);
 });
 
 test('an app without a runtime version and without a Dockerfile stops the build', (t) => {
