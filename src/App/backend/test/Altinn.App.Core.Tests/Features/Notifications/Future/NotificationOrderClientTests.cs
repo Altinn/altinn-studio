@@ -71,14 +71,16 @@ public class NotificationOrderClientTests
         Assert.Matches("(Z|[+-][0-9]{2}:[0-9]{2})$", body.GetProperty("requestedSendTime").GetString());
     }
 
-    [Fact]
-    public async Task RequestedSendTime_WithoutTimeZone_IsSentAsSet()
+    [Theory]
+    [InlineData(2020)]
+    [InlineData(2030)]
+    public async Task RequestedSendTime_WithoutTimeZone_IsSentAsSet(int year)
     {
-        var sendTime = new DateTime(2030, 1, 1, 12, 0, 0, DateTimeKind.Unspecified);
+        var sendTime = new DateTime(year, 1, 1, 12, 0, 0, DateTimeKind.Unspecified);
 
         JsonElement body = await PostedBody(Request() with { RequestedSendTime = sendTime });
 
-        Assert.Equal("2030-01-01T12:00:00", body.GetProperty("requestedSendTime").GetString());
+        Assert.Equal($"{year}-01-01T12:00:00", body.GetProperty("requestedSendTime").GetString());
     }
 
     private static DateTime Now(DateTimeKind kind) => kind == DateTimeKind.Local ? DateTime.Now : DateTime.UtcNow;
