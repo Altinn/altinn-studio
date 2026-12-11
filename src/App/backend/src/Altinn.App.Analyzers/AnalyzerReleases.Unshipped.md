@@ -22,6 +22,9 @@ ALTINNAPP0801 | Authorization | Warning | Service owner authorization could not 
 ALTINNAPP0802 | Authorization | Warning | PDF shows data that needs an action to read
 ALTINNAPP0803 | Authorization | Warning | PDF uses authContext
 ALTINNAPP0804 | Authorization | Warning | Code that runs for every reader requires a user
+ALTINNAPP0805 | Authorization | Error | Code that runs in a workflow callback reads the user from the HTTP context
+ALTINNAPP0806 | Authorization | Error | Code that runs in a workflow callback expects the caller to be a user
+ALTINNAPP0807 | Authorization | Warning | Code reads the user from the HTTP context
 ALTINNAPP0900 | Metadata | Error | Duplicate presentationFields/dataFields id
 ALTINNAPP0901 | Metadata | Error | presentationFields/dataFields entry references an unknown data type
 ALTINNAPP0902 | Metadata | Error | autoDeleteOnProcessEnd combined with preventInstanceDeletionForDays

@@ -116,6 +116,37 @@ public static class Diagnostics
                 + "fails if this code runs then. Check the caller first, for example with "
                 + "'authenticationContext.Current is Authenticated.User user'."
         );
+
+        // '{0}' is the member that reads, as Type.Member; '{1}' what it does, such as "reads HttpContext.User";
+        // '{2}' the entry point it runs for, as Interface.Member, or "a process stage".
+        public static readonly DiagnosticDescriptor CallbackReadsHttpContextUser = Error(
+            "ALTINNAPP0805",
+            Category.Authorization,
+            "Code that runs in a workflow callback reads the user from the HTTP context",
+            "'{0}' {1}, and v9 runs it in a workflow-engine callback for {2}. The HTTP context there holds no user, "
+                + "so the read finds none or fails. Inject IAuthenticationContext and read Current instead: in a "
+                + "callback it is Authenticated.App, whose OnBehalfOf says who started the work."
+        );
+
+        // '{0}' is the member, as Type.Member; '{1}' "tests whether the caller is Authenticated.User" or "casts the
+        // caller to Authenticated.User"; '{2}' the entry point it runs for, as Interface.Member, or "a process stage".
+        public static readonly DiagnosticDescriptor CallbackRequiresUser = Error(
+            "ALTINNAPP0806",
+            Category.Authorization,
+            "Code that runs in a workflow callback expects the caller to be a user",
+            "'{0}' {1}, and v9 runs it in a workflow-engine callback for {2}, where IAuthenticationContext.Current "
+                + "is Authenticated.App, never Authenticated.User. Handle Authenticated.App too: its OnBehalfOf says "
+                + "who started the work, such as InitiatingClient.User."
+        );
+
+        // '{0}' is the member that reads, as Type.Member; '{1}' what it does, such as "reads HttpContext.User".
+        public static readonly DiagnosticDescriptor ReadsHttpContextUser = Warning(
+            "ALTINNAPP0807",
+            Category.Authorization,
+            "Code reads the user from the HTTP context",
+            "'{0}' {1}. Inject IAuthenticationContext and read Current instead: v9 runs some app code in a "
+                + "workflow-engine callback, where the HTTP context holds no user."
+        );
     }
 
     internal static class Metadata
