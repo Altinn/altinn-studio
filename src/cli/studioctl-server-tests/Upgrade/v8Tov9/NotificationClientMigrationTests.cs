@@ -1300,4 +1300,54 @@ public sealed class NotificationClientMigrationTests : IDisposable
             "The SMS catch now also swallows email failures, without a to-do:\n" + migrated
         );
     }
+
+    /// <summary>
+    /// A receipt is ordered inside a lambda that builds the main order's body. Both orders have the documented
+    /// shape, and the inner call sits inside the outer order, which Apply replaces whole.
+    /// </summary>
+    [Fact]
+    public void Migration_HandlesAnOrderInsideAnotherOrdersInitializer()
+    {
+        var exception = Record.Exception(() =>
+            Migrate(
+                "logic/Mailer.cs",
+                """
+                using System;
+                using System.Threading.Tasks;
+                using Altinn.App.Core.Features;
+                using Altinn.App.Core.Models.Notifications.Email;
+
+                public class Mailer(IEmailNotificationClient client)
+                {
+                    public async Task Send(string to)
+                    {
+                        var order = new EmailNotification
+                        {
+                            Subject = "Hei",
+                            Body = await Compose(async () =>
+                            {
+                                var receipt = new EmailNotification
+                                {
+                                    Subject = "Kvittering",
+                                    Body = "Hei",
+                                    SendersReference = "receipt",
+                                    Recipients = [new(to)],
+                                };
+                                await client.Order(receipt, default);
+                                return "Hei";
+                            }),
+                            SendersReference = "ref",
+                            Recipients = [new(to)],
+                        };
+                        await client.Order(order, default);
+                    }
+
+                    private static Task<string> Compose(Func<Task<string>> body) => body();
+                }
+                """
+            )
+        );
+
+        Assert.Null(exception);
+    }
 }
