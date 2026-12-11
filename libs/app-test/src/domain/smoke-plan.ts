@@ -6,6 +6,7 @@ import { type ComponentInstance, componentTree, renderedId } from './layout/comp
 import { rulesOf } from './layout/components.ts';
 import { repeatingBindingKey } from './layout/layout.ts';
 import type { RuleFunctionRunner } from './oracle/legacy-rules.ts';
+import type { Step } from './scenario.ts';
 import { type Visible, visibilityOf } from './oracle/visibility.ts';
 
 export interface ComponentCheck {
@@ -59,3 +60,16 @@ export function planSmoke(
       })),
     }));
 }
+
+/** The smoke test as steps: open each page the oracle says is shown, and check each component it can decide. */
+export const smokeSteps = (checks: PageCheck[]): Step[] =>
+  checks
+    .filter((check) => check.visible === true)
+    .map((check) => ({
+      page: check.page,
+      components: Object.fromEntries(
+        check.components
+          .filter((component) => component.visible !== 'unknown')
+          .map((component) => [component.renderedId, component.visible === true]),
+      ),
+    }));

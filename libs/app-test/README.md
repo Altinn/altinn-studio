@@ -55,8 +55,42 @@ test('ektefelle vises bare for gifte', async ({ app }) => {
 
 [e2e](e2e) has tests against a v8 and a v9 app that show the API in use.
 
+### Tests written as data
+
+Most tests need no code: a test is the steps a user takes, written as data. `scenario` runs one in Playwright, and
+`app-test run` runs the same steps from JSON files.
+
+```ts
+import { scenario, test } from '@altinn-studio/app-test';
+
+test.use({ appDir: '../my-app' });
+
+scenario('ektefelle vises bare for gifte', {
+  party: 'person',
+  steps: [
+    { page: 'sivilstand', fill: { 'Person.Sivilstand': 'gift' }, visible: ['Ektefelle.Navn'] },
+    { page: 'oppsummering', next: true },
+    { submit: true },
+    { saved: { Person: { Sivilstand: 'gift' } } },
+  ],
+});
+```
+
+A test has `steps` and can have a `name`, a `party` and `data`, which `start` takes. A step does its parts in this
+order: it goes to `page`, fills in each field in `fill`, checks `visible`, `hidden`, `components` and `saved`, and
+then moves on with `next` or `submit`. To check what follows a move, write the check in the next step. `visible` and
+`hidden` name data model fields, `components` names components by the id app-frontend renders them with, and `saved`
+names the fields the saved form data must have. A test fails with every check that did not hold, one line each, and
+stops at the first part it cannot carry out, such as validation that stops Next.
+
+The smoke test is a test written as data too: for each page the oracle says is shown, a step that goes to the page and
+checks each component the oracle can decide.
+
 ## CLI
 
+- `app-test run <appDir> [<test.json>...] [--json <file>]` runs tests written as JSON against the app, by default
+  every file in `<appDir>/app-test`. A file that is not a valid test is reported with every problem in it.
+  [expression-validation-test](../../src/test/apps/expression-validation-test/app-test) has examples.
 - `app-test map <appDir> [--json]` prints the pages in their order, the components with their data bindings, the
   rules that hide them or make them required, and defects found in the app's configuration, such as a summary of a
   page that does not exist.
@@ -95,8 +129,11 @@ for the row being edited or the panel that is open.
 
 ## Code
 
-`src/domain` holds the oracle and everything it needs, and does no I/O. `src/adapters` drive the browser and call the
-app and localtest. Two files say what the library depends on:
+`src/domain` decides and does no I/O: what the app should show, which component a field is filled in with, and what
+a test written as data says. `src/adapters` carry it out: `AppSession` drives the browser and calls the app and
+localtest, and `scenario-runner.ts` runs steps on it, for tests written as data and for the smoke test alike.
+
+Two files say what the library depends on:
 
 - [components.ts](src/domain/layout/components.ts) lists every component type and what app-test knows about it: how
   `fill` fills it in, whether it has a display value and whether the smoke test checks its children.

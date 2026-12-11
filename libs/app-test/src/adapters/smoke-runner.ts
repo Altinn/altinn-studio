@@ -1,10 +1,10 @@
-import type { Browser, Page } from '@playwright/test';
+import type { Browser } from '@playwright/test';
 
 import type { Finding } from '../domain/app-map/findings.ts';
-import { type PageCheck, planSmoke } from '../domain/smoke-plan.ts';
-import { appFrontend } from './app-frontend.ts';
+import { type PageCheck, planSmoke, smokeSteps } from '../domain/smoke-plan.ts';
 import { appMap } from './app-directory.ts';
 import { AppSession, type SessionOptions } from './app-session.ts';
+import { runSteps, type StepResult } from './scenario-runner.ts';
 
 export interface PageResult {
   page: string;
@@ -33,41 +33,43 @@ export interface SmokeReport {
   fatal?: string;
 }
 
-const isRendered = async (page: Page, renderedId: string) =>
-  (await page.locator(appFrontend.component(renderedId)).count()) > 0;
-
-async function checkPage(
-  session: AppSession,
+function pageResult(
   check: PageCheck,
+  step: StepResult | undefined,
   findings: Finding[],
-): Promise<PageResult> {
+): PageResult {
+  if (check.visible !== true) {
+    const status = check.visible === false ? 'hidden' : 'undecided';
+    return {
+      page: check.page,
+      status,
+      checked: 0,
+      undecided: 0,
+      mismatches: [],
+      explainedByFindings: [],
+      problems: [],
+    };
+  }
+  const decided = check.components.filter((component) => component.visible !== 'unknown');
   const result: PageResult = {
     page: check.page,
     status: 'checked',
-    checked: 0,
-    undecided: 0,
+    checked: decided.length,
+    undecided: check.components.length - decided.length,
     mismatches: [],
     explainedByFindings: [],
-    problems: [],
+    problems: step?.problems ?? [],
   };
-  const hasFinding = (id: string) => findings.some((finding) => finding.componentId === id);
-  if (check.visible !== true) {
-    return { ...result, status: check.visible === false ? 'hidden' : 'undecided' };
+  for (const failure of step?.failures ?? []) {
+    const component = check.components.find(
+      (candidate) => candidate.renderedId === failure.component,
+    );
+    const explained = findings.some((finding) => finding.componentId === component?.id);
+    const line = component
+      ? `${component.renderedId} (${component.type}) should be ${component.visible ? 'shown' : 'hidden'}`
+      : failure.message;
+    (explained ? result.explainedByFindings : result.mismatches).push(line);
   }
-  const problemsBefore = session.problems.length;
-  await session.goToPage(check.page);
-  for (const component of check.components) {
-    if (component.visible === 'unknown') {
-      result.undecided += 1;
-      continue;
-    }
-    result.checked += 1;
-    if ((await isRendered(session.page, component.renderedId)) !== component.visible) {
-      const mismatch = `${component.renderedId} (${component.type}) should be ${component.visible ? 'shown' : 'hidden'}`;
-      (hasFinding(component.id) ? result.explainedByFindings : result.mismatches).push(mismatch);
-    }
-  }
-  result.problems = [...new Set(session.problems.slice(problemsBefore))];
   return result;
 }
 
@@ -75,7 +77,7 @@ const isClean = (page: PageResult) => page.mismatches.length === 0 && page.probl
 
 /**
  * Starts the app in its own browser context, opens every page the oracle says is shown, and checks that each
- * component is shown or hidden as the oracle expects.
+ * component is shown or hidden as the oracle expects. The checks run as steps, as a test written by hand does.
  */
 export async function runSmoke(
   browser: Browser,
@@ -99,10 +101,17 @@ export async function runSmoke(
     report.party = `${session.party!.userId}.${session.party!.partyId}`;
     report.instance = `${session.route.partyId}/${session.route.instanceGuid}`;
     const { set, facts, runLegacyRule } = await session.oracle();
-    for (const check of planSmoke(set, facts, runLegacyRule)) {
-      report.pages.push(await checkPage(session, check, map.findings));
-    }
-    report.ok = report.pages.every(isClean);
+    const checks = planSmoke(set, facts, runLegacyRule);
+    const { steps, fatal } = await runSteps(session, smokeSteps(checks));
+    report.pages = checks.map((check) =>
+      pageResult(
+        check,
+        steps.find((step) => step.page === check.page),
+        map.findings,
+      ),
+    );
+    report.fatal = fatal?.message;
+    report.ok = !fatal && report.pages.every(isClean);
   } catch (error) {
     report.fatal = error instanceof Error ? error.message.split('\n')[0] : String(error);
   } finally {

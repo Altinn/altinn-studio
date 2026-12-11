@@ -1,9 +1,8 @@
 import type { Locator } from '@playwright/test';
 
+import type { FieldValue } from '../domain/form-data.ts';
 import { components, type FillKind, rulesOf } from '../domain/layout/components.ts';
 import type { LayoutComponent } from '../domain/layout/layout.ts';
-
-export type FieldValue = string | number | boolean | string[];
 
 export interface FillContext {
   root: Locator;
@@ -78,8 +77,6 @@ const supportedTypes = () =>
     .filter(([, rules]) => rules.fill)
     .map(([type]) => type)
     .join(', ')}`;
-
-export const canFill = (type: string) => rulesOf(type).fill !== undefined;
 
 /** Fills a field the way a user does: types, checks or chooses in the component's own controls. */
 export async function fillComponent(context: FillContext): Promise<void> {

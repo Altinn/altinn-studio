@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildAppMap } from '../app-map/app-map.ts';
 import type { Facts } from '../expressions/facts.ts';
-import { planSmoke } from '../smoke-plan.ts';
+import { planSmoke, smokeSteps } from '../smoke-plan.ts';
 import { explain } from './explain.ts';
 import { visibilityOf } from './visibility.ts';
 
@@ -112,6 +112,12 @@ describe('the oracle', () => {
       income: 'unknown',
       legacy: true,
     });
+    expect(smokeSteps(plan)).toEqual([
+      {
+        page: 'person',
+        components: { status: true, spouse: true, spouseName: true, children: true, legacy: true },
+      },
+    ]);
   });
 
   it('says it cannot decide instead of guessing', () => {

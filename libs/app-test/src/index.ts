@@ -1,4 +1,6 @@
-export { test, expect, type AppTestOptions } from './adapters/fixture.ts';
+export { test, expect, scenario, type AppTestOptions } from './adapters/fixture.ts';
+export { runScenario, type ScenarioResult } from './adapters/scenario-runner.ts';
+export { parseScenario, type Scenario, type Step } from './domain/scenario.ts';
 export { AppSession, type StartOptions } from './adapters/app-session.ts';
 export { appMap, readAppFiles } from './adapters/app-directory.ts';
 export { runSmoke, type SmokeReport } from './adapters/smoke-runner.ts';

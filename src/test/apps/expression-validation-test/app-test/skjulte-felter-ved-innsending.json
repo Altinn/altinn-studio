@@ -1,0 +1,10 @@
+{
+  "name": "submitting removes the data of hidden fields",
+  "data": {
+    "root": { "etternavn": "Nordmann", "SF_skjul-felter": "fornavn,etternavn,alder,kjonn,epost,telefon,bosted" }
+  },
+  "steps": [
+    { "page": "CV", "hidden": ["root.etternavn"], "submit": true },
+    { "saved": { "root": { "etternavn": null } } }
+  ]
+}

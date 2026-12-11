@@ -2,16 +2,17 @@ import type { Locator, Page } from '@playwright/test';
 
 import { type AppMap, type LayoutSetMap, layoutSetForTask } from '../domain/app-map/app-map.ts';
 import type { Facts } from '../domain/expressions/facts.ts';
-import { resolveText } from '../domain/expressions/texts.ts';
+import { deepMerge, type FieldValue, isSavedAs } from '../domain/form-data.ts';
 import { readField } from '../domain/layout/data-reference.ts';
 import type { LayoutComponent } from '../domain/layout/layout.ts';
 import { componentsBoundTo, explain } from '../domain/oracle/explain.ts';
 import type { RuleFunctionRunner } from '../domain/oracle/legacy-rules.ts';
 import type { Oracle } from '../domain/oracle/visibility.ts';
 import { chooseParty, type PartyKind, policyRoleCodes, type TestParty } from '../domain/parties.ts';
+import { appText, fillableComponent, nextButton, submitButton } from '../domain/user-actions.ts';
 import { type AppApi, appApi } from './app-api.ts';
 import { appFrontend } from './app-frontend.ts';
-import { canFill, type FieldValue, fillComponent } from './form-filler.ts';
+import { fillComponent } from './form-filler.ts';
 import { logIn, testParties } from './localtest.ts';
 import { type InstanceRoute, pageUrl, parseInstanceRoute } from './routes.ts';
 import { ruleHandlerRunner } from './rule-handler-sandbox.ts';
@@ -35,34 +36,6 @@ const APP_DEFAULT_LANGUAGE = 'nb';
 const SAVE_POLL_INTERVAL = 250;
 
 const isPartyKind = (party: string): party is PartyKind => party === 'person' || party === 'org';
-
-function isMerged(target: unknown): target is Record<string, unknown> {
-  return typeof target === 'object' && target !== null && !Array.isArray(target);
-}
-
-function deepMerge(target: unknown, source: Record<string, unknown>): Record<string, unknown> {
-  const merged = isMerged(target) ? { ...target } : {};
-  for (const [key, value] of Object.entries(source)) {
-    merged[key] = isMerged(value) ? deepMerge(merged[key], value) : value;
-  }
-  return merged;
-}
-
-function sameValue(saved: unknown, wanted: FieldValue, component: LayoutComponent): boolean {
-  if (component.type === 'Checkboxes') {
-    const sorted = (value: unknown) =>
-      String(value ?? '')
-        .split(',')
-        .map((item) => item.trim())
-        .sort()
-        .join(',');
-    return sorted(saved) === sorted(Array.isArray(wanted) ? wanted.join(',') : wanted);
-  }
-  if (component.type === 'Datepicker') {
-    return String(saved ?? '').startsWith(String(wanted));
-  }
-  return String(saved ?? '') === String(wanted);
-}
 
 /** A running instance of an app, driven through the browser like a user, and checked against the oracle. */
 export class AppSession {
@@ -138,7 +111,7 @@ export class AppSession {
 
   async fill(field: string, value: FieldValue): Promise<void> {
     const facts = await this.facts();
-    const component = this.#fillableComponent(field, facts.currentPage);
+    const component = fillableComponent(this.#currentLayoutSet(), field, facts.currentPage);
     const options = await this.#optionsOf(component, facts);
     await fillComponent({
       root: this.page.locator(appFrontend.component(component.id)),
@@ -146,7 +119,7 @@ export class AppSession {
       value,
       optionLabel: (optionValue) => {
         const option = options.find((candidate) => String(candidate.value) === optionValue);
-        return option && (this.#text(option.label, facts) ?? option.label);
+        return option && (appText(option.label, facts) ?? option.label);
       },
     });
     await this.#waitUntilSaved(field, value, component);
@@ -170,17 +143,10 @@ export class AppSession {
   /** Clicks Next like a user. Throws with the app's validation messages when they stop it. */
   async next(): Promise<void> {
     const facts = await this.facts();
-    const navigation = this.#componentsOnPage(facts.currentPage, 'NavigationButtons')[0];
-    if (!navigation) {
-      throw new Error(`Page ${facts.currentPage} has no NavigationButtons`);
-    }
-    const label = this.#text(
-      (navigation.textResourceBindings as { next?: string } | undefined)?.next,
-      facts,
-    );
+    const { component, text } = nextButton(this.#currentLayoutSet(), facts);
     const button = this.page
-      .locator(appFrontend.component(navigation.id))
-      .getByRole('button', { name: label ?? appFrontend.nextButtonText });
+      .locator(appFrontend.component(component.id))
+      .getByRole('button', { name: text ?? appFrontend.nextButtonText });
     const before = this.page.url();
     await this.#clickAndExpectProgress(button, () =>
       this.page.waitForURL((url) => url.href !== before, { timeout: this.#timeout }),
@@ -190,10 +156,7 @@ export class AppSession {
   /** Clicks the submit button like a user, and waits until the process moves on. */
   async submit(): Promise<void> {
     const facts = await this.facts();
-    const button = this.#componentsOnPage(facts.currentPage, 'Button')[0];
-    if (!button) {
-      throw new Error(`Page ${facts.currentPage} has no submit Button`);
-    }
+    const button = submitButton(this.#currentLayoutSet(), facts);
     const before = await this.#api.instance(this.route);
     await this.#clickAndExpectProgress(
       this.page.locator(appFrontend.component(button.id)).getByRole('button').first(),
@@ -336,7 +299,7 @@ export class AppSession {
     component: LayoutComponent,
   ): Promise<void> {
     await this.#poll(
-      async () => sameValue(readField(await this.savedData(), field), value, component),
+      async () => isSavedAs(readField(await this.savedData(), field), value, component.type),
       `${field} to be saved as ${JSON.stringify(value)}`,
     );
   }
@@ -366,25 +329,6 @@ export class AppSession {
     await this.#waitUntilReady();
   }
 
-  #fillableComponent(field: string, currentPage: string | undefined): LayoutComponent {
-    const set = this.#currentLayoutSet();
-    const bound = componentsBoundTo(this.#currentLayoutSet(), field).filter((component) =>
-      canFill(component.type),
-    );
-    const onPage = bound.find((component) => set.layout.pageOf(component.id)?.name === currentPage);
-    const component = onPage ?? bound[0];
-    if (!component) {
-      throw new Error(`No component that can be filled is bound to ${field}`);
-    }
-    return component;
-  }
-
-  #componentsOnPage(pageName: string | undefined, type: string): LayoutComponent[] {
-    const page =
-      pageName === undefined ? undefined : this.#currentLayoutSet().layout.page(pageName);
-    return page?.components.filter((component) => component.type === type) ?? [];
-  }
-
   async #optionsOf(
     component: LayoutComponent,
     facts: Facts,
@@ -400,12 +344,6 @@ export class AppSession {
       this.map.codeLists[optionsId] ??
       this.#api.options(optionsId, facts.language ?? APP_DEFAULT_LANGUAGE)
     );
-  }
-
-  /** The app's text for a key. Undefined when the app has none and app-frontend would use its own. */
-  #text(key: string | undefined, facts: Facts): string | undefined {
-    const text = key === undefined ? undefined : resolveText(key, { ...facts, builtInTexts: {} });
-    return typeof text === 'string' && text !== key ? text : undefined;
   }
 
   /** The layout set of the current task, from the URL, for lookups that do not need the app's state. */
