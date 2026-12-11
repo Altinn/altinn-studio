@@ -122,13 +122,10 @@ internal class WorkflowExecutor : IWorkflowExecutor
             if (rendezvous.Failure is { } unresolved)
                 return unresolved;
 
-            if (workflow.Deadline is { } deadline && _timeProvider.GetUtcNow() >= deadline)
+            if (workflow.Deadline is { } workflowDeadlineNow && _timeProvider.GetUtcNow() >= workflowDeadlineNow)
             {
                 return ExecutionResult.RetryableError(
-                    WorkflowHandler.WithLastAttemptError(
-                        $"The workflow's deadline {deadline:O} passed before the command was called.",
-                        step
-                    )
+                    WorkflowHandler.WithLastAttemptError("The command was not called.", step)
                 );
             }
 

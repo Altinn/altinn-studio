@@ -1351,6 +1351,25 @@ public partial class WorkflowEngineServiceTests
         Assert.Equal("Service task 'fail' failed: Form data requested the service task to fail.", detail);
     }
 
+    [Theory]
+    [InlineData("The workflow's deadline 2026-12-11T15:40:37.0000000+00:00 comes before the next attempt. ")]
+    [InlineData(
+        "The workflow's deadline 2026-12-11T15:40:37.0000000+00:00 passed before the step could run. "
+            + "The step's last attempt failed: "
+    )]
+    public void ExtractCallbackErrorDetail_WhenTheDeadlineStoppedTheStep_ReturnsTheCallbacksDetail(string prefix)
+    {
+        string engineMessage =
+            prefix
+            + "AppCommand execution failed with status code InternalServerError: "
+            + "{\"title\":\"Internal Server Error\",\"status\":500,\"detail\":\"Scenario task start keeps failing.\"}";
+
+        Assert.Equal(
+            "Scenario task start keeps failing.",
+            WorkflowEngineService.ExtractCallbackErrorDetail(engineMessage)
+        );
+    }
+
     [Fact]
     public void ExtractCallbackErrorDetail_WhenMessageHasNoJson_ReturnsMessageUnchanged()
     {
