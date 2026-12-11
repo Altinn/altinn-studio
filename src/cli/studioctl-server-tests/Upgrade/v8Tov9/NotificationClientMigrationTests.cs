@@ -1250,4 +1250,54 @@ public sealed class NotificationClientMigrationTests : IDisposable
             "The email catch now also swallows SMS failures, without a to-do:\n" + migrated
         );
     }
+
+    /// <summary>
+    /// The try orders only email here, and the SMS catch is for the texter in another file. In v8 an email
+    /// failure went past it; renamed, the catch swallows it.
+    /// </summary>
+    [Fact]
+    public void Migration_ReportsACatchForTheChannelTheTryDoesNotOrder()
+    {
+        const string source = """
+            using System;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+            using Altinn.App.Core.Models.Notifications.Sms;
+
+            public class Mailer(IEmailNotificationClient email, ITexter texter)
+            {
+                public async Task Send(string address, string number)
+                {
+                    try
+                    {
+                        var mail = new EmailNotification
+                        {
+                            Subject = "Hei",
+                            Body = "Hei",
+                            SendersReference = "ref",
+                            Recipients = [new(address)],
+                        };
+                        await email.Order(mail, default);
+                        await texter.Send(number);
+                    }
+                    catch (SmsNotificationException e)
+                    {
+                        Console.WriteLine("SMS failed: " + e);
+                    }
+                }
+            }
+
+            public interface ITexter
+            {
+                Task Send(string number);
+            }
+            """;
+        var (result, migrated) = Migrate("logic/Mailer.cs", source);
+
+        Assert.True(
+            migrated == source || result.Todos.Count > 0,
+            "The SMS catch now also swallows email failures, without a to-do:\n" + migrated
+        );
+    }
 }
