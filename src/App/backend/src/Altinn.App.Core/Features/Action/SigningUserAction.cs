@@ -102,7 +102,7 @@ internal class SigningUserAction : IUserAction
         List<DataType>? dataTypesToSign =
             appMetadata.DataTypes?.Where(d => dataTypeIds.Contains(d.Id, StringComparer.OrdinalIgnoreCase)).ToList()
             ?? throw new ApplicationConfigException(
-                "Faulty configuration for signing task. Unable to data types to sign."
+                "Faulty configuration for signing task. Unable to get data types to sign."
             );
 
         string signatureDataType =
@@ -120,7 +120,7 @@ internal class SigningUserAction : IUserAction
                 error: new ActionError()
                 {
                     Code = "SignBySubmitting",
-                    Message = "This task signs its own form data, so it is signed by submitting it.",
+                    Message = "This task signs its own form data, so it must be signed by submitting it.",
                 },
                 errorType: ProcessErrorType.Conflict
             );

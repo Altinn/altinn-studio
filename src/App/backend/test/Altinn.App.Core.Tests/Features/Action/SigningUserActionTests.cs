@@ -492,7 +492,7 @@ public class SigningUserActionTests
                 error: new ActionError
                 {
                     Code = "SignBySubmitting",
-                    Message = "This task signs its own form data, so it is signed by submitting it.",
+                    Message = "This task signs its own form data, so it must be signed by submitting it.",
                 },
                 errorType: ProcessErrorType.Conflict
             );
