@@ -15,6 +15,7 @@ using Altinn.App.Core.Features.FileAnalysis;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Features.Validation;
 using Altinn.App.Core.Infrastructure.Clients.Storage;
+using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Pdf;
@@ -365,6 +366,44 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         var readDataElementResponseParsed = JsonSerializer.Deserialize<Skjema>(readDataElementResponseContent)!;
         Assert.NotNull(readDataElementResponseParsed.Melding);
         Assert.Equal("TestName", readDataElementResponseParsed.Melding.Name);
+        TestData.DeleteInstanceAndData(org, app, instanceId);
+    }
+
+    [Fact]
+    public async Task PostNewInstance_Simplified_CalculatesTheCreatedData_WhenTheDataTypeRequiresAnActionTheCallbackLacks()
+    {
+        string org = "tdd";
+        string app = "contributer-restriction";
+        int instanceOwnerPartyId = 501337;
+        OverrideServicesForThisTest = services =>
+        {
+            services.AddSingleton<IAuthorizationClient>(new CallbackRefusingAuthorizationClient());
+            services.AddSingleton(
+                AppFilesMutationHook.ApplicationMetadata(appMetadata =>
+                    appMetadata.DataTypes.Single(dt => dt.Id == "default").ActionRequiredToRead = "secretRead"
+                )
+            );
+        };
+        HttpClient client = GetRootedClient(org, app);
+        string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
+
+        var (createResponseParsed, _) = await InstancesControllerFixture.CreateInstanceSimplified(
+            org,
+            app,
+            instanceOwnerPartyId,
+            client,
+            token,
+            new Dictionary<string, string> { { "melding.name", "TestName" } }
+        );
+        var instanceId = createResponseParsed.Id;
+        var dataGuid = Assert.Single(createResponseParsed.Data).Id;
+
+        var readDataElementResponse = await client.GetAsync($"/{org}/{app}/instances/{instanceId}/data/{dataGuid}");
+        Assert.Equal(HttpStatusCode.OK, readDataElementResponse.StatusCode);
+        var readDataElementResponseParsed = JsonSerializer.Deserialize<Skjema>(
+            await readDataElementResponse.Content.ReadAsStringAsync()
+        )!;
+        Assert.Equal("Hello TestName", readDataElementResponseParsed.Melding!.CalculatedFixedValue);
         TestData.DeleteInstanceAndData(org, app, instanceId);
     }
 

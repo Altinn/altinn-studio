@@ -43,6 +43,10 @@ public class AuthorizationService(
     private const string XacmlResourceActionId = "urn:oasis:names:tc:xacml:1.0:action:action-id";
     private const string DefaultIssuer = "Altinn";
     private const string DefaultType = "string";
+
+    /// <inheritdoc />
+    public bool IsCalledByApp(Instance instance) =>
+        _claimsPrincipalProvider.GetUser().GetOrg() is { } org && org == instance.Org;
     private const string SubjectId = "s";
     private const string ActionId = "a";
     private const string ResourceId = "r";
