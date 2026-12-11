@@ -43,11 +43,7 @@ jobs:
             exit 1
           fi
 
-      # publish-app-experimental.yaml reads the pull request's number from the description.
       - name: Record the request on the commit
         run: |
-          gh api "repos/${REPOSITORY}/statuses/${COMMIT}" \
-            -f state=pending \
-            -f context=publish/app-experimental \
-            -f description="Pull request #${PULL_REQUEST}, requested by ${REQUESTER}" \
-            -f target_url="$RUN_URL" > /dev/null
+          gh api "repos/${REPOSITORY}/statuses/${COMMIT}" -f context=publish/app-experimental \
+            -f state=pending -f description="Requested by ${REQUESTER}" -f target_url="$RUN_URL" > /dev/null

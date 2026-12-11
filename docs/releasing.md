@@ -31,29 +31,18 @@ the `libraries` environment. Pull request runs cannot use that environment, so t
 
 The label `publish/app-experimental` on a pull request publishes the app libraries of its head commit to nuget.org as
 experimental packages, such as `Altinn.App.Api.Experimental`, so that an app can try the pull request in a real
-environment before a release. Three workflows do it:
+environment. The commit's `publish/app-experimental` status links to the packages when they are published.
 
-- [app-experimental-request.yaml](../.github/workflows/app-experimental-request.yaml) runs from `main`, checks that
-  whoever added the label has write access, records the request as a pending `publish/app-experimental` status on the
-  commit, and removes the label. Adding the label again asks again.
-- [app-experimental-packages.yaml](../.github/workflows/app-experimental-packages.yaml) packs them in the pull
-  request's own run, without secrets.
-- [publish-app-experimental.yaml](../.github/workflows/publish-app-experimental.yaml) runs from `main` once that run
-  ends. It publishes only a commit with a pending request, settles the status and comments the outcome on the pull
-  request.
-
-- An app tries them by referencing `Altinn.App.Api.Experimental` and `Altinn.App.Core.Experimental`, and
+- An app references `Altinn.App.Api.Experimental` and `Altinn.App.Core.Experimental`, and
   `Altinn.App.Clients.Fiks.Experimental` if it uses Fiks, at that version, in place of the packages without the suffix.
-- The version names the pull request and the commit, and sorts between the last app release before the commit and
-  the next release. Designer gives experimental packages of the v9 libraries runtime version 9 from any prerelease,
-  also one before the first v9 release that the contract names.
-  [app-pull-request-version.mjs](../.github/scripts/app-pull-request-version.mjs) names it.
-- The pull request needs the packing workflow on its branch, since its own run packs.
-- The pull request's workflow files decide when its run starts and what it uploads, so the publishing workflow trusts
-  only the request on the commit, which a fork cannot make. It runs none of the pull request's code, names the version
-  itself, and lets NuGet read the packages' IDs and versions before it pushes them. It runs from `main`, which the
-  `libraries` environment accepts, and nuget.org's trusted publishing policy for it allows only
-  `Altinn.App.*.Experimental`.
+- [PackageVersioning.props](../src/App/PackageVersioning.props) names the version after the pull request and the
+  commit. Designer gives experimental packages of the v9 libraries runtime version 9, also before the first v9 release.
+- Only someone with write access can ask. [A workflow from `main`](../.github/workflows/app-experimental-request.yaml)
+  records the request as a pending status on the commit and removes the label, so adding it again asks again.
+- [The pull request's own run](../.github/workflows/app-experimental-packages.yaml) packs the packages, so its branch
+  needs that workflow. Its workflow files are the pull request's to change, so
+  [the publishing workflow](../.github/workflows/publish-app-experimental.yaml), from `main` in the `libraries`
+  environment, publishes only a commit with a pending request, and lets NuGet read the packages' IDs and version first.
 
 ## Prereleases
 

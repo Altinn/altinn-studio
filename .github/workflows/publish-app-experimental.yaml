@@ -1,13 +1,12 @@
 name: Publish - app experimental packages
 
-# Publishes the experimental packages that app-experimental-packages.yaml packed for a pull request's commit, if
-# app-experimental-request.yaml recorded a request for that commit, and settles the request. See docs/releasing.md.
+# Publishes what app-experimental-packages.yaml packed for a pull request's commit, if app-experimental-request.yaml
+# recorded a request on that commit, and settles the request. See docs/releasing.md.
 #
-# This runs from main and runs none of the pull request's code. The pull request's own workflow files decide when its
-# run starts and what it uploads, so this acts only on the pending request on the commit, which a fork cannot make. It
-# treats the packages as untrusted: it names the version itself, and lets NuGet read each package before it pushes it.
-# nuget.org's trusted publishing policy for this file and the libraries environment allows only
-# Altinn.App.*.Experimental.
+# This runs from main and runs none of the pull request's code. The pull request's workflow files decide when its run
+# starts and what it uploads, so this trusts only the pending request, which a fork cannot set, and lets NuGet read the
+# packages before it pushes them. nuget.org's trusted publishing policy for this file and the libraries environment
+# allows only Altinn.App.*.Experimental.
 
 on:
   workflow_run:
@@ -16,111 +15,52 @@ on:
 
 permissions: {}
 
-env:
-  CONTEXT: publish/app-experimental
-  PACKAGE_IDS: Altinn.App.Api.Experimental Altinn.App.Clients.Fiks.Experimental Altinn.App.Core.Experimental
-
 jobs:
-  resolve:
-    name: Resolve
+  request:
+    name: Find the request
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     # The packing workflow runs for every label, and builds only for this one.
     if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'skipped'
     permissions:
-      # the build run's jobs
-      actions: read
-      # the request on the commit
       statuses: read
-      contents: read
     outputs:
-      build: ${{ steps.build.outputs.conclusion }}
-      pull-request: ${{ steps.request.outputs.pull-request }}
-      version: ${{ steps.version.outputs.version }}
-    env:
-      GH_TOKEN: ${{ github.token }}
-      REPOSITORY: ${{ github.repository }}
-      COMMIT: ${{ github.event.workflow_run.head_sha }}
+      requested: ${{ steps.request.outputs.requested }}
     steps:
-      - name: Find the build
-        id: build
-        env:
-          RUN_ID: ${{ github.event.workflow_run.id }}
-        run: |
-          conclusion="$(gh api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/jobs" \
-            --jq '.jobs[] | select(.name == "Build packages") | .conclusion')"
-          if [[ -n "$conclusion" && "$conclusion" != "skipped" ]]; then
-            echo "conclusion=${conclusion}" >> "$GITHUB_OUTPUT"
-          fi
-
-      # The latest status in the context is the request, while it is pending. Settling it answers the request, so a
-      # re-run of the build finds nothing to publish.
+      # The latest status in the context is the request while it is pending. Settling it answers the request, so a
+      # re-run of the build publishes nothing.
       - name: Find the request
         id: request
-        if: steps.build.outputs.conclusion
-        run: |
-          request="$(gh api "repos/${REPOSITORY}/commits/${COMMIT}/statuses" |
-            jq -c --arg context "$CONTEXT" 'map(select(.context == $context)) | first // empty')"
-          state="$(jq -r '.state // empty' <<< "$request")"
-          creator="$(jq -r '.creator.login // empty' <<< "$request")"
-          description="$(jq -r '.description // empty' <<< "$request")"
-          if [[ "$state" != "pending" || "$creator" != "github-actions[bot]" ]]; then
-            echo "::notice::${COMMIT} has no pending request to publish."
-            exit 0
-          fi
-          if [[ ! "$description" =~ ^Pull\ request\ \#([1-9][0-9]*), ]]; then
-            echo "::error::The request on ${COMMIT} names no pull request: ${description}"
-            exit 1
-          fi
-          echo "pull-request=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
-
-      # main's script, with the history and tags it reads, but not the pull request's files
-      - name: Checkout main
-        if: steps.request.outputs.pull-request && steps.build.outputs.conclusion == 'success'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          filter: tree:0
-          persist-credentials: false
-          sparse-checkout: |
-            .github/scripts
-            .node-version
-
-      - name: Fetch the pull request's history
-        if: steps.request.outputs.pull-request && steps.build.outputs.conclusion == 'success'
-        run: git fetch --no-tags --filter=tree:0 "https://github.com/${REPOSITORY}.git" "$COMMIT"
-
-      - name: Setup Node
-        if: steps.request.outputs.pull-request && steps.build.outputs.conclusion == 'success'
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-
-      - name: Resolve version
-        id: version
-        if: steps.request.outputs.pull-request && steps.build.outputs.conclusion == 'success'
         env:
-          PULL_REQUEST: ${{ steps.request.outputs.pull-request }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
         run: |
-          version="$(node .github/scripts/app-pull-request-version.mjs --pull-request "$PULL_REQUEST" --commit "$COMMIT")"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          gh api "repos/${REPOSITORY}/commits/${COMMIT}/statuses" --jq '
+            map(select(.context == "publish/app-experimental")) | first
+            | select(.state == "pending" and .creator.login == "github-actions[bot]")
+            | "requested=true"' >> "$GITHUB_OUTPUT"
 
   publish:
     name: Publish packages
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: resolve
-    if: needs.resolve.outputs.version
+    needs: request
+    if: needs.request.outputs.requested
     environment: libraries
     permissions:
       # the build run's artifact
       actions: read
       id-token: write
+      statuses: write
     env:
-      VERSION: ${{ needs.resolve.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+      BUILT: ${{ github.event.workflow_run.conclusion == 'success' }}
     steps:
       - name: Download packages
+        if: env.BUILT == 'true'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: app-experimental-packages
@@ -128,34 +68,36 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
-        with:
-          dotnet-version: 10.0.x
-
-      # NuGet files each package in a folder feed by the ID and version it reads from it, as nuget.org will read them.
+      # NuGet files each package in a folder feed by the ID and version it reads from it, as nuget.org will. The three
+      # packages must share a version that names the commit.
       - name: Check packages
+        id: check
+        if: env.BUILT == 'true'
         run: |
-          expected="$(for id in $PACKAGE_IDS; do echo "${id}.${VERSION}.nupkg"; done | sort)"
           mkdir "${RUNNER_TEMP}/feed"
           for package in "${RUNNER_TEMP}"/packages/*.nupkg; do
-            dotnet nuget push "$package" --source "${RUNNER_TEMP}/feed" --no-symbols
+            dotnet nuget push "$package" --source "${RUNNER_TEMP}/feed" --no-symbols > /dev/null
           done
-          for folder in packages feed; do
-            found="$(find "${RUNNER_TEMP}/${folder}" -mindepth 1 -printf '%f\n' | sort)"
-            if [[ "$found" != "$expected" ]]; then
-              echo "::error::The ${folder} folder has ${found//$'\n'/ }, expected ${expected//$'\n'/ }."
-              exit 1
-            fi
-          done
+          found="$(find "${RUNNER_TEMP}/feed" -mindepth 1 -printf '%f\n' | sort)"
+          version="$(sed -n 's/^Altinn\.App\.Api\.Experimental\.\(.*\)\.nupkg$/\1/p' <<< "$found")"
+          expected="$(for id in Api Clients.Fiks Core; do echo "Altinn.App.${id}.Experimental.${version}.nupkg"; done)"
+          count="$(find "${RUNNER_TEMP}/packages" -mindepth 1 | wc -l)"
+          if [[ "$count" != 3 || "$found" != "$expected" || "$version" != *pr.[1-9]*.g"${COMMIT:0:8}" ]]; then
+            echo "::error::Expected Api, Clients.Fiks and Core at a version that names ${COMMIT}, found ${found//$'\n'/ }."
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       - name: NuGet login
         id: nuget-login
+        if: env.BUILT == 'true'
         uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         with:
           user: ${{ vars.NUGET_TRUSTED_PUBLISHING_USER }}
 
       - name: Publish packages to NuGet
+        id: publish
+        if: env.BUILT == 'true'
         env:
           NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
@@ -167,45 +109,21 @@ jobs:
               --skip-duplicate
           done
 
-  # Settles the request and comments the outcome, whatever became of the build.
-  report:
-    name: Report
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    needs: [resolve, publish]
-    if: always() && needs.resolve.outputs.pull-request
-    permissions:
-      statuses: write
-      pull-requests: write
-    steps:
-      - name: Settle the request and comment
+      - name: Settle the request
+        if: always()
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          PULL_REQUEST: ${{ needs.resolve.outputs.pull-request }}
-          COMMIT: ${{ github.event.workflow_run.head_sha }}
-          VERSION: ${{ needs.resolve.outputs.version }}
-          BUILD: ${{ needs.resolve.outputs.build }}
-          PUBLISHED: ${{ needs.publish.result == 'success' }}
+          PUBLISHED: ${{ steps.publish.outcome }}
+          VERSION: ${{ steps.check.outputs.version }}
+          BUILD: ${{ github.event.workflow_run.conclusion }}
           BUILD_URL: ${{ github.event.workflow_run.html_url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [[ "$PUBLISHED" == "true" ]]; then
-            state=success
-            description="Published ${VERSION}"
-            body="Published the app libraries from ${COMMIT} as \`${VERSION}\`. An app tries them by referencing these at that version, in place of the packages without .Experimental:"
-            for id in $PACKAGE_IDS; do
-              body+=$'\n'"- [${id}](https://www.nuget.org/packages/${id}/${VERSION})"
-            done
+          if [[ "$PUBLISHED" == "success" ]]; then
+            set -- success "Published ${VERSION}" "https://www.nuget.org/packages/Altinn.App.Api.Experimental/${VERSION}"
           elif [[ "$BUILD" != "success" ]]; then
-            state=failure
-            description="The build ended: ${BUILD}"
-            body="Publishing the app libraries from ${COMMIT} failed: the [build](${BUILD_URL}) ended with ${BUILD}."
+            set -- failure "The build ended: ${BUILD}" "$BUILD_URL"
           else
-            state=failure
-            description="Publishing failed"
-            body="Publishing the app libraries from ${COMMIT} failed: [run](${RUN_URL})."
+            set -- failure "Publishing failed" "$RUN_URL"
           fi
-          gh api "repos/${REPOSITORY}/statuses/${COMMIT}" \
-            -f state="$state" -f context="$CONTEXT" -f description="$description" -f target_url="$RUN_URL" > /dev/null
-          gh api "repos/${REPOSITORY}/issues/${PULL_REQUEST}/comments" -f body="$body" > /dev/null
+          gh api "repos/${REPOSITORY}/statuses/${COMMIT}" -f context=publish/app-experimental \
+            -f state="$1" -f description="$2" -f target_url="$3" > /dev/null

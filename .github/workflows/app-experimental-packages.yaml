@@ -1,8 +1,8 @@
 name: App - experimental packages
 
 # The label publish/app-experimental on a pull request packs its app libraries as experimental packages, such as
-# Altinn.App.Api.Experimental. publish-app-experimental.yaml publishes them once this run completes. See
-# docs/releasing.md.
+# Altinn.App.Api.Experimental, at the version src/App/PackageVersioning.props gives a pull request.
+# publish-app-experimental.yaml publishes them once this run completes. See docs/releasing.md.
 #
 # This is the pull request's own run, so it has no secrets and saves caches only for the pull request.
 
@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      # The commit that was labeled, with the history and tags that name its version
+      # The commit that was labeled, with the history and tags its version is named from
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,15 +41,6 @@ jobs:
           cache: yarn
           cache-dependency-path: yarn.lock
 
-      - name: Resolve version
-        id: version
-        env:
-          PULL_REQUEST: ${{ github.event.pull_request.number }}
-          COMMIT: ${{ github.event.pull_request.head.sha }}
-        run: |
-          version="$(node .github/scripts/app-pull-request-version.mjs --pull-request "$PULL_REQUEST" --commit "$COMMIT")"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-
       # Altinn.App.Api carries the app frontend
       - name: Build app frontend
         working-directory: src/App/frontend
@@ -65,10 +56,10 @@ jobs:
       - name: Pack
         working-directory: src/App/backend
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
         run: |
           dotnet pack solutions/Src.slnx -c Release --output "${RUNNER_TEMP}/packages" \
-            -p:ReleasePackageVersion="$VERSION" \
+            -p:PackagePullRequest="$PULL_REQUEST" \
             -p:UseExperimentalPackageId=true
 
       - name: Upload packages
