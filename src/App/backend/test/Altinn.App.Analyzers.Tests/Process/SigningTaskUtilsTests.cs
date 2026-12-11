@@ -149,6 +149,11 @@ public class SigningTaskUtilsTests
     )]
     [InlineData("<altinn:signatureDataType>signatures</altinn:signatureDataType>", """ "minCount": "1" """)]
     [InlineData("<altinn:signatureDataType>signatures</altinn:signatureDataType>", """ "minCount": 1.5 """)]
+    [InlineData("<altinn:signatureDataType>signatures</altinn:signatureDataType>", """ "minCount": 1.0 """)]
+    [InlineData("<altinn:signatureDataType>signatures</altinn:signatureDataType>", """ "minCount": 0.0 """)]
+    [InlineData("<altinn:signatureDataType>signatures</altinn:signatureDataType>", """ "minCount": 1e0 """)]
+    [InlineData("<altinn:signatureDataType>signatures</altinn:signatureDataType>", """ "minCount": 3000000000 """)]
+    [InlineData("<altinn:signatureDataType>signatures</altinn:signatureDataType>", """ "minCount": null """)]
     public void A_Configuration_The_App_Cannot_Use_Is_Left_To_The_Rules_That_Report_It(string config, string dataType)
     {
         var process = Process(
