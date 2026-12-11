@@ -31,19 +31,24 @@ internal sealed class TaskFormDataCleaner(
         string? language = null
     )
     {
-        List<(DataElement DataElement, DataType DataType)> elements = [];
-        foreach (var (dataType, dataElement) in dataMutator.GetDataElementsWithFormDataForTask(taskId))
-        {
-            if (
-                leaveUnchanged?.Contains(dataElement) is true
-                || await dataElementAccessChecker.CanRead(dataMutator.Instance, dataType) is false
-            )
-            {
-                continue;
-            }
+        List<(DataType DataType, DataElement DataElement)> candidates =
+        [
+            .. dataMutator
+                .GetDataElementsWithFormDataForTask(taskId)
+                .Where(element => leaveUnchanged?.Contains(element.dataElement) is not true),
+        ];
 
-            elements.Add((dataElement, dataType));
-        }
+        // Read access depends on the data type alone, so each data type is checked once.
+        DataType[] dataTypes = [.. candidates.Select(c => c.DataType).DistinctBy(dataType => dataType.Id)];
+        bool[] canRead = await Task.WhenAll(
+            dataTypes.Select(dataType => dataElementAccessChecker.CanRead(dataMutator.Instance, dataType))
+        );
+        HashSet<string> readable = [.. dataTypes.Where((_, i) => canRead[i]).Select(dataType => dataType.Id)];
+
+        List<(DataElement DataElement, DataType DataType)> elements =
+        [
+            .. candidates.Where(c => readable.Contains(c.DataType.Id)).Select(c => (c.DataElement, c.DataType)),
+        ];
 
         if (elements.Count == 0)
         {

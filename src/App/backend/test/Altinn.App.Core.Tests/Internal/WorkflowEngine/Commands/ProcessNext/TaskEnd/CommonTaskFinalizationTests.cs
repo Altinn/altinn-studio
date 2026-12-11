@@ -265,6 +265,50 @@ public class CommonTaskFinalizationTests
     }
 
     [Fact]
+    public async Task Execute_SeveralElementsOfOneDataType_ChecksReadAccessOnce()
+    {
+        // Arrange
+        var instance = CreateInstance("Task_1");
+        var first = new DataElement { Id = Guid.NewGuid().ToString(), DataType = "model" };
+        var second = new DataElement { Id = Guid.NewGuid().ToString(), DataType = "model" };
+        instance.Data = [first, second];
+
+        var accessCheckerMock = new Mock<IDataElementAccessChecker>();
+        accessCheckerMock.Setup(x => x.CanRead(It.IsAny<Instance>(), It.IsAny<DataType>())).ReturnsAsync(true);
+
+        var appMetadata = new ApplicationMetadata("ttd/test-app")
+        {
+            DataTypes =
+            [
+                new DataType
+                {
+                    Id = "model",
+                    TaskIds = ["Task_1"],
+                    AppLogic = new ApplicationLogic { ClassRef = "App.Models.TestModel" },
+                },
+            ],
+        };
+
+        var command = CreateCommand(appMetadata, accessCheckerMock: accessCheckerMock);
+        var (context, mutatorMock) = CreateContextWithMutator(instance, appMetadata.DataTypes);
+        var firstWrapper = new Mock<IFormDataWrapper>();
+        var secondWrapper = new Mock<IFormDataWrapper>();
+        firstWrapper.Setup(x => x.BackingData<object>()).Returns(new object());
+        secondWrapper.Setup(x => x.BackingData<object>()).Returns(new object());
+        mutatorMock.Setup(x => x.GetFormDataWrapper(first)).ReturnsAsync(firstWrapper.Object);
+        mutatorMock.Setup(x => x.GetFormDataWrapper(second)).ReturnsAsync(secondWrapper.Object);
+
+        // Act
+        var result = await command.Execute(context);
+
+        // Assert
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        accessCheckerMock.Verify(x => x.CanRead(It.IsAny<Instance>(), It.IsAny<DataType>()), Times.Once);
+        firstWrapper.Verify(x => x.RemoveAltinnRowIds(), Times.Once);
+        secondWrapper.Verify(x => x.RemoveAltinnRowIds(), Times.Once);
+    }
+
+    [Fact]
     public async Task Execute_NoMatchingDataTypes_ReturnsSuccessWithNoSideEffects()
     {
         // Arrange
