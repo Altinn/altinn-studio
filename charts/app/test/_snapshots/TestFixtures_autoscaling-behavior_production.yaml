@@ -6,7 +6,7 @@ metadata:
   name: ttd-autoscaling-behavior-deployment
   labels:
     app: ttd-autoscaling-behavior-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: ttd-autoscaling-behavior
     heritage: Helm
 spec:
@@ -24,7 +24,7 @@ metadata:
   name: ttd-autoscaling-behavior-deployment
   labels:
     app: ttd-autoscaling-behavior-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: ttd-autoscaling-behavior
     heritage: Helm
 ---
@@ -50,7 +50,7 @@ metadata:
     "helm.sh/resource-policy": keep
   labels:
     app: ttd-autoscaling-behavior-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: ttd-autoscaling-behavior
     heritage: Helm
 type: Opaque
@@ -63,7 +63,7 @@ metadata:
   name: ttd-autoscaling-behavior-deployment
   labels:
     app: ttd-autoscaling-behavior-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: ttd-autoscaling-behavior
     heritage: Helm
 spec:
@@ -89,7 +89,7 @@ metadata:
   name: ttd-autoscaling-behavior-deployment-v2
   labels:
     app: ttd-autoscaling-behavior-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: ttd-autoscaling-behavior
     heritage: Helm
 spec:
@@ -267,7 +267,7 @@ metadata:
   name: ttd-autoscaling-behavior-deployment
   labels:
     app: ttd-autoscaling-behavior-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: ttd-autoscaling-behavior
     heritage: Helm
 spec:
@@ -285,7 +285,7 @@ metadata:
   name: ttd-autoscaling-behavior-deployment
   labels:
     app: ttd-autoscaling-behavior-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: ttd-autoscaling-behavior
     heritage: Helm
 spec:

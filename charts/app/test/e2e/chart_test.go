@@ -44,7 +44,7 @@ func TestMoveToTheRingsChartInPlace(t *testing.T) {
 		t.Run(fixture, func(t *testing.T) {
 			t.Parallel()
 			helmRelease := c.helmRelease(t, fixture, "at22")
-			fromLegacySource(helmRelease)
+			fromLegacySource(helmRelease, "3.13.0")
 			c.apply(t, helmReleases, helmRelease)
 			t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
 			c.waitForRelease(t, helmRelease.GetName(), "3.13.0")
