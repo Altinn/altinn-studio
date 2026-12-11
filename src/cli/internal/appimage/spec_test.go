@@ -245,7 +245,6 @@ func TestBuildSpecForApp_StandaloneAppUsesAppDockerfile(t *testing.T) {
 	t.Parallel()
 
 	appRoot := t.TempDir()
-	writeTestAppDockerfile(t, appRoot, "Altinn.Application.dll")
 	spec, err := appimage.BuildSpecForApp(repocontext.Detection{
 		AppRoot:   appRoot,
 		InAppRepo: true,
@@ -263,70 +262,6 @@ func TestBuildSpecForApp_StandaloneAppUsesAppDockerfile(t *testing.T) {
 	}
 	if spec.DockerfileContent != "" {
 		t.Fatalf("DockerfileContent = %q, want empty", spec.DockerfileContent)
-	}
-}
-
-func TestBuildSpecForApp_StandaloneAppWithoutDockerfileUsesDefault(t *testing.T) {
-	t.Parallel()
-
-	appRoot := t.TempDir()
-	spec, err := appimage.BuildSpecForApp(repocontext.Detection{
-		AppRoot:   appRoot,
-		InAppRepo: true,
-	}, "")
-	if err != nil {
-		t.Fatalf("BuildSpecForApp() error = %v", err)
-	}
-
-	if spec.ContextPath != appRoot {
-		t.Fatalf("ContextPath = %q, want %q", spec.ContextPath, appRoot)
-	}
-	if spec.Dockerfile != "" {
-		t.Fatalf("Dockerfile = %q, want generated dockerfile", spec.Dockerfile)
-	}
-	if want := readTestFile(t, "default.Dockerfile"); spec.DockerfileContent != want {
-		t.Fatalf("DockerfileContent = %q, want the default\n%s", spec.DockerfileContent, want)
-	}
-	if want := readTestFile(t, "default.Dockerfile.dockerignore"); spec.DockerignoreContent != want {
-		t.Fatalf("DockerignoreContent = %q, want the default's", spec.DockerignoreContent)
-	}
-}
-
-func TestBuildSpecForApp_StandaloneAppWithoutDockerfileInjectsConfigCopyInDefault(t *testing.T) {
-	t.Parallel()
-
-	appRoot := t.TempDir()
-	writeTestFile(t, filepath.Join(appRoot, "App", "config", "texts", "resource.nb.json"), "{}")
-
-	spec, err := appimage.BuildSpecForApp(repocontext.Detection{
-		AppRoot:   appRoot,
-		InAppRepo: true,
-	}, "")
-	if err != nil {
-		t.Fatalf("BuildSpecForApp() error = %v", err)
-	}
-
-	publish := testPublishInstruction
-	copyConfig := testConfigCopyInstruction
-	final := "FROM ghcr.io/altinn/altinn-studio/forms-app-dotnet:9-11.0 AS final"
-	assertInOrder(t, spec.DockerfileContent, []string{publish, copyConfig, final})
-	if spec.DockerignoreContent == "" {
-		t.Fatal("DockerignoreContent is empty, want the default's")
-	}
-}
-
-// The deploy build reads the default from src/App/base-images, and studioctl builds with its copy.
-func TestDefaultDockerfileIsTheDeployBuilds(t *testing.T) {
-	t.Parallel()
-
-	for copied, original := range map[string]string{
-		"default.Dockerfile":              "app.Dockerfile",
-		"default.Dockerfile.dockerignore": "app.Dockerfile.dockerignore",
-	} {
-		want := readTestFile(t, filepath.Join("..", "..", "..", "App", "base-images", "9-11.0", original))
-		if got := readTestFile(t, copied); got != want {
-			t.Errorf("%s differs from src/App/base-images/9-11.0/%s. Copy it again.", copied, original)
-		}
 	}
 }
 
@@ -353,8 +288,8 @@ func TestBuildSpecForApp_StandaloneAppInjectsConfigCopy(t *testing.T) {
 		t.Fatalf("Dockerfile = %q, want generated dockerfile", spec.Dockerfile)
 	}
 
-	publish := testPublishInstruction
-	copyConfig := testConfigCopyInstruction
+	publish := "RUN dotnet publish App.csproj --configuration Release --output /app_output"
+	copyConfig := `COPY ["App/config/","/app_output/config/"]`
 	final := "FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS final"
 	assertInOrder(t, spec.DockerfileContent, []string{publish, copyConfig, final})
 }
@@ -420,8 +355,8 @@ ENTRYPOINT ["dotnet","Altinn.Application.dll"]
 		t.Fatalf("BuildSpecForApp() error = %v", err)
 	}
 
-	publish := testPublishInstruction
-	copyConfig := testConfigCopyInstruction
+	publish := "RUN dotnet publish App.csproj --configuration Release --output /app_output"
+	copyConfig := `COPY ["App/config/","/app_output/config/"]`
 	tools := "FROM alpine AS tools"
 	final := "FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS final"
 	assertInOrder(t, spec.DockerfileContent, []string{publish, copyConfig, tools, final})
@@ -451,21 +386,6 @@ func assertInOrder(t *testing.T, value string, want []string) {
 		}
 		last = index
 	}
-}
-
-const (
-	testPublishInstruction    = "RUN dotnet publish App.csproj --configuration Release --output /app_output"
-	testConfigCopyInstruction = `COPY ["App/config/","/app_output/config/"]`
-)
-
-func readTestFile(t *testing.T, path string) string {
-	t.Helper()
-
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
 }
 
 func writeTestFile(t *testing.T, path, content string) {

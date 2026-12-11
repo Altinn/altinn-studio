@@ -1,4 +1,4 @@
-# The Dockerfile Studio builds a forms app with when the app has none: the deploy build and studioctl use it.
+# The Dockerfile Studio builds a forms app with when the app has none, in the deploy build.
 FROM ghcr.io/altinn/altinn-studio/forms-app-dotnet-build:9-11.0 AS build
 WORKDIR /App
 

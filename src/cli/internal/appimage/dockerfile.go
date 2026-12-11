@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	pathpkg "path"
 	"path/filepath"
 	"slices"
@@ -116,9 +117,11 @@ func generateDockerignore(runRepo repoContext) (string, error) {
 }
 
 func appDockerfileGeneratedStages(appRoot string) (string, string, error) {
-	data, dockerfile, err := readAppDockerfile(appRoot)
+	dockerfile := filepath.Join(appRoot, "Dockerfile")
+	//nolint:gosec // G304: appRoot comes from repository detection and is constrained before use.
+	data, err := os.ReadFile(dockerfile)
 	if err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("read app Dockerfile: %w", err)
 	}
 
 	buildImage, err := namedStageImage(data, "build")
@@ -153,9 +156,11 @@ func appDockerfileWithConfigCopy(runRepo repoContext) (string, bool, error) {
 		return "", false, nil
 	}
 
-	data, dockerfile, err := readAppDockerfile(runRepo.AppRoot)
+	dockerfile := filepath.Join(runRepo.AppRoot, "Dockerfile")
+	//nolint:gosec // G304: appRoot comes from repository detection and is constrained before use.
+	data, err := os.ReadFile(dockerfile)
 	if err != nil {
-		return "", false, err
+		return "", false, fmt.Errorf("read app Dockerfile: %w", err)
 	}
 	if dockerfileCopiesAppConfigToOutput(string(data)) {
 		return "", false, nil
