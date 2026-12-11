@@ -110,7 +110,9 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
                 .OfType<Plan>()
             : [];
 
-    /// <summary>The app's types that it constructs with <c>new</c> or derives from, whose constructors must stay.</summary>
+    /// <summary>
+    /// The app's types that it constructs with <c>new</c> or derives from, whose constructors must stay.
+    /// </summary>
     private static HashSet<INamedTypeSymbol> ConstructedTypes(CSharpSourceScanner scanner)
     {
         var types = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
@@ -180,7 +182,9 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
             ? removed.Parent?.ChildNodes().SkipWhile(node => node != removed).Skip(1).FirstOrDefault()
             : null;
 
-    /// <summary>The trivia without the blank lines it starts with.</summary>
+    /// <summary>
+    /// The trivia without the blank lines it starts with.
+    /// </summary>
     private static SyntaxTriviaList WithoutBlankLines(SyntaxTriviaList trivia)
     {
         var start = 0;
@@ -216,10 +220,14 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
 
         public ScannedCSharpFile File { get; }
 
-        /// <summary>The reads, in the order of the file.</summary>
+        /// <summary>
+        /// The reads, in the order of the file.
+        /// </summary>
         public IReadOnlyList<Read> Reads { get; }
 
-        /// <summary>How the constructor changed, said with the first read; empty when it did not.</summary>
+        /// <summary>
+        /// How the constructor changed, said with the first read; empty when it did not.
+        /// </summary>
         public string Note { get; private set; } = "";
 
         public Dictionary<SyntaxNode, SyntaxNode> Replacements { get; } = [];
@@ -323,7 +331,9 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
             return plan;
         }
 
-        /// <summary>Adds the parameter after the accessor's, and the field and its assignment after the accessor's.</summary>
+        /// <summary>
+        /// Adds the parameter after the accessor's, and the field and its assignment after the accessor's.
+        /// </summary>
         private void Add(Wiring wiring)
         {
             Replacements[wiring.Parameters] = WithParameterAfter(wiring.Parameters, wiring.Parameter, NewParameter());
@@ -336,7 +346,9 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
             Note = Added;
         }
 
-        /// <summary>Replaces the accessor's parameter, field and assignment with those of the new dependency.</summary>
+        /// <summary>
+        /// Replaces the accessor's parameter, field and assignment with those of the new dependency.
+        /// </summary>
         private void Replace(Wiring wiring)
         {
             Replacements[wiring.Parameter] = NewParameter().WithTriviaFrom(wiring.Parameter);
@@ -353,7 +365,9 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
             Note = Replaced;
         }
 
-        /// <summary>Removes the accessor's parameter, and its field and assignment.</summary>
+        /// <summary>
+        /// Removes the accessor's parameter, and its field and assignment.
+        /// </summary>
         private void Remove(Wiring wiring)
         {
             Replacements[wiring.Parameters] = WithoutParameter(wiring.Parameters, wiring.Parameter);
@@ -404,7 +418,9 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
                 && names.All(name => model.LookupSymbols(declaration.OpenBraceToken.Span.End, type, name).IsEmpty);
         }
 
-        /// <summary>Whether <paramref name="name"/> means <paramref name="symbol"/> where the read is.</summary>
+        /// <summary>
+        /// Whether <paramref name="name"/> means <paramref name="symbol"/> where the read is.
+        /// </summary>
         private static bool Binds(SemanticModel model, ExpressionSyntax read, string name, ISymbol symbol) =>
             Equal(
                 model
@@ -459,7 +475,9 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
                 .WithTrailingTrivia(end.IsKind(SyntaxKind.EndOfLineTrivia) ? end : SyntaxFactory.Space);
         }
 
-        /// <summary>The whitespace that ends the leading trivia of <paramref name="node"/>.</summary>
+        /// <summary>
+        /// The whitespace that ends the leading trivia of <paramref name="node"/>.
+        /// </summary>
         private static SyntaxTriviaList Indentation(SyntaxNode node) =>
             SyntaxFactory.TriviaList(
                 node.GetLeadingTrivia()
@@ -468,7 +486,9 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
                     .Reverse()
             );
 
-        /// <summary>The list with <paramref name="added"/> after <paramref name="anchor"/>, laid out like it.</summary>
+        /// <summary>
+        /// The list with <paramref name="added"/> after <paramref name="anchor"/>, laid out like it.
+        /// </summary>
         private static ParameterListSyntax WithParameterAfter(
             ParameterListSyntax list,
             ParameterSyntax anchor,
@@ -497,7 +517,9 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
             return list.WithParameters(SyntaxFactory.SeparatedList<ParameterSyntax>(items));
         }
 
-        /// <summary>The list without <paramref name="removed"/>, the rest laid out as they were.</summary>
+        /// <summary>
+        /// The list without <paramref name="removed"/>, the rest laid out as they were.
+        /// </summary>
         private static ParameterListSyntax WithoutParameter(ParameterListSyntax list, ParameterSyntax removed)
         {
             var items = list.Parameters.GetWithSeparators().ToList();
@@ -617,7 +639,9 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
                     .All(name => rewritten.Any(node => node.Span.Contains(name.Span)));
         }
 
-        /// <summary>The parameter of <paramref name="parameters"/> the value is, possibly guarded with <c>?? throw</c>.</summary>
+        /// <summary>
+        /// The parameter of <paramref name="parameters"/> the value is, possibly guarded with <c>?? throw</c>.
+        /// </summary>
         private static ParameterSyntax? ParameterOf(
             SemanticModel model,
             ExpressionSyntax value,
@@ -748,7 +772,9 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
             ).WithTriviaFrom(Expression);
         }
 
-        /// <summary>The names the switch's variables must not take: those used in the member, and the class's parameters.</summary>
+        /// <summary>
+        /// The names the switch's variables must not take: those used in the member, and the class's parameters.
+        /// </summary>
         private HashSet<string> TakenNames(ClassDeclarationSyntax declaration)
         {
             var member = Expression.Ancestors().OfType<MemberDeclarationSyntax>().First();
@@ -914,7 +940,9 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
         }
     }
 
-    /// <summary>Replaces each fully qualified v9 type name in <paramref name="node"/> with a generated reference.</summary>
+    /// <summary>
+    /// Replaces each fully qualified v9 type name in <paramref name="node"/> with a generated reference.
+    /// </summary>
     private static T WithReferences<T>(T node)
         where T : SyntaxNode
     {

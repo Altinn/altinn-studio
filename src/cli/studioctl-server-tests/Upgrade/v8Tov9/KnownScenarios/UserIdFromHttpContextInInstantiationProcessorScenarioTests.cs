@@ -10,16 +10,24 @@ namespace Studioctl.Tests.Upgrade.v8Tov9.KnownScenarios;
 
 public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests : IDisposable
 {
-    /// <summary>The library an app compiles against.</summary>
+    /// <summary>
+    /// The library an app compiles against.
+    /// </summary>
     public enum Sdk
     {
-        /// <summary>8.0 to 8.5: no <c>IAuthenticationContext</c>.</summary>
+        /// <summary>
+        /// 8.0 to 8.5: no <c>IAuthenticationContext</c>.
+        /// </summary>
         V8,
 
-        /// <summary>8.6 and later: <c>IAuthenticationContext</c> and <c>Authenticated.User</c>.</summary>
+        /// <summary>
+        /// 8.6 and later: <c>IAuthenticationContext</c> and <c>Authenticated.User</c>.
+        /// </summary>
         V8WithAuthenticationContext,
 
-        /// <summary>9: also <c>Authenticated.App</c> and <c>InitiatingClient</c>.</summary>
+        /// <summary>
+        /// 9: also <c>Authenticated.App</c> and <c>InitiatingClient</c>.
+        /// </summary>
         V9,
     }
 
@@ -184,7 +192,9 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
 
     private const string Read = "_httpContextAccessor.HttpContext?.User.GetUserIdAsInt()";
 
-    /// <summary>A prefill of the submitter's email in DataCreation, as the apps the scenario was seen in have.</summary>
+    /// <summary>
+    /// A prefill of the submitter's email in DataCreation, as the apps the scenario was seen in have.
+    /// </summary>
     private const string Prefill = """
         using System.Collections.Generic;
         using System.Threading.Tasks;
@@ -296,7 +306,9 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
     private static UpgradeMessage Warning(string source, string read, string note = "") =>
         new($"{ProcessorPath}:{LineOf(source, read)}: {Rewritten}{note}", UpgradeMessageStatus.Warning);
 
-    /// <summary>The line <paramref name="text"/> first occurs on in <paramref name="source"/>.</summary>
+    /// <summary>
+    /// The line <paramref name="text"/> first occurs on in <paramref name="source"/>.
+    /// </summary>
     private static int LineOf(string source, string text)
     {
         var index = source.IndexOf(text, StringComparison.Ordinal);
@@ -305,13 +317,17 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
             : source[..index].Count(static c => c == '\n') + 1;
     }
 
-    /// <summary><paramref name="text"/> with <paramref name="old"/> replaced, which must occur in it.</summary>
+    /// <summary>
+    /// <paramref name="text"/> with <paramref name="old"/> replaced, which must occur in it.
+    /// </summary>
     private static string Replace(string text, string old, string replacement) =>
         text.Contains(old, StringComparison.Ordinal)
             ? text.Replace(old, replacement, StringComparison.Ordinal)
             : throw new ArgumentException($"Not in the fixture: {old}", nameof(old));
 
-    /// <summary>Writes the models and the file at <paramref name="path"/>, and scans the app.</summary>
+    /// <summary>
+    /// Writes the models and the file at <paramref name="path"/>, and scans the app.
+    /// </summary>
     private CSharpSourceScanner Scanner(Sdk sdk, string path, string source)
     {
         _app.Write("Models.cs", Models);
@@ -340,7 +356,9 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
         Assert.True(errors.Count == 0, "The rewritten app does not compile against v9:\n" + string.Join("\n", errors));
     }
 
-    /// <summary>Asserts that the scenario leaves <paramref name="source"/> as it is, without a message.</summary>
+    /// <summary>
+    /// Asserts that the scenario leaves <paramref name="source"/> as it is, without a message.
+    /// </summary>
     private void AssertLeftAlone(Sdk sdk, string source)
     {
         var scanner = Scanner(sdk, ProcessorPath, source);
@@ -874,7 +892,9 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
 
     // --- Red team: constructor shapes the output must compile in --------------------------------
 
-    /// <summary>Asserts that the app compiles against v9 once the scenario has run on <paramref name="source"/>.</summary>
+    /// <summary>
+    /// Asserts that the app compiles against v9 once the scenario has run on <paramref name="source"/>.
+    /// </summary>
     private void AssertCompilesAfterTheRewrite(string source)
     {
         Apply(Scanner(Sdk.V8, ProcessorPath, source));
