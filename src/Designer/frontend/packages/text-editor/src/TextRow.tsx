@@ -64,7 +64,7 @@ export const TextRow = ({
 
   return (
     <StudioTable.Row>
-      <StudioTable.Cell>
+      <StudioTable.Cell className={classes.deleteCell}>
         {showDeleteButton && (
           <AltinnConfirmDialog
             open={isConfirmDeleteDialogOpen}
@@ -82,6 +82,13 @@ export const TextRow = ({
           >
             <p>{t('schema_editor.textRow-deletion-text')}</p>
           </AltinnConfirmDialog>
+        )}
+        {!showDeleteButton && (
+          <span
+            className={classes.deleteButtonPlaceholder}
+            aria-hidden='true'
+            data-testid='text-row-delete-button-placeholder'
+          />
         )}
       </StudioTable.Cell>
       {selectedLanguages.map((lang) => {
