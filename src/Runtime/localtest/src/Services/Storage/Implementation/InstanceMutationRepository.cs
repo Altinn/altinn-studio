@@ -39,11 +39,9 @@ public sealed class InstanceMutationRepository(
     private readonly ILogger<InstanceMutationRepository> _logger = logger;
     private readonly IInstanceEventRepository _instanceEventRepository = instanceEventRepository;
 
-    public async Task<InstanceMutationApplyResult> TryReplayAdmission(
+    public async Task<InstanceMutationApplyResult> FindCommittedMutation(
         Guid instanceGuid,
         int expectedInstanceVersion,
-        int currentInstanceVersion,
-        int currentProcessStateVersion,
         string idempotencyKey,
         CancellationToken cancellationToken = default
     )
@@ -127,13 +125,23 @@ public sealed class InstanceMutationRepository(
                 idempotencyRecordPath = inserted ? path : null;
                 if (!inserted)
                 {
-                    return await TryReplayIdempotentMutation(
+                    InstanceMutationApplyResult replay = await TryReplayIdempotentMutation(
                         instanceGuid,
                         currentVersions,
                         previousInstanceVersion,
                         mutation.IdempotencyKey,
                         cancellationToken
                     );
+                    if (replay is null)
+                    {
+                        await ThrowIfInstanceNotFound(instanceGuid, cancellationToken);
+                        throw new InstanceVersionMismatchException(
+                            currentVersions.InstanceVersion,
+                            currentVersions.ProcessStateVersion
+                        );
+                    }
+
+                    return replay;
                 }
             }
 
@@ -776,11 +784,7 @@ public sealed class InstanceMutationRepository(
         );
         if (record is null)
         {
-            await ThrowIfInstanceNotFound(instanceGuid, cancellationToken);
-            throw new InstanceVersionMismatchException(
-                currentVersions.InstanceVersion,
-                currentVersions.ProcessStateVersion
-            );
+            return null;
         }
 
         if (record.InstanceGuid != instanceGuid)
@@ -794,7 +798,6 @@ public sealed class InstanceMutationRepository(
 
         if (
             record.PreviousInstanceVersion != previousInstanceVersion
-            || currentVersions.InstanceVersion > record.ProducedInstanceVersion
             || currentVersions.InstanceVersion != record.ProducedInstanceVersion
         )
         {
