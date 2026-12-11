@@ -305,7 +305,7 @@ public sealed class NotificationClientMigrationTests : IDisposable
 
         Assert.Empty(result.Todos);
         Assert.Contains("ContentType = EmailContentType.Html,", migrated);
-        Assert.Contains("RequestedSendTime = System.DateTime.UtcNow,", migrated);
+        Assert.Contains("RequestedSendTime = System.DateTime.UtcNow.AddMinutes(1),", migrated);
         Assert.Contains("IdempotencyId = System.Guid.NewGuid().ToString(),", migrated);
         Assert.Contains("catch (NotificationOrderException e)", migrated);
         AssertCompilesAgainstV9();
@@ -608,7 +608,7 @@ public sealed class NotificationClientMigrationTests : IDisposable
     }
 
     /// <summary>
-    /// Both catches would become catch (NotificationOrderException), which C# refuses.
+    /// The renamed catch would follow one for the new exception, which C# refuses.
     /// </summary>
     [Fact]
     public void Migration_LeavesTheFileWhenTwoCatchesWouldBecomeOne()
@@ -617,11 +617,11 @@ public sealed class NotificationClientMigrationTests : IDisposable
             using System.Threading.Tasks;
             using Altinn.App.Core.Features;
             using Altinn.App.Core.Models.Notifications.Email;
-            using Altinn.App.Core.Models.Notifications.Sms;
+            using Altinn.App.Core.Models.Notifications.Future;
 
-            public class Notifier(IEmailNotificationClient email, ISmsNotificationClient sms)
+            public class Notifier(IEmailNotificationClient email)
             {
-                public async Task Send(string address, string number)
+                public async Task Send(string address)
                 {
                     try
                     {
@@ -633,19 +633,11 @@ public sealed class NotificationClientMigrationTests : IDisposable
                             Recipients = [new(address)],
                         };
                         await email.Order(mail, default);
-                        var text = new SmsNotification
-                        {
-                            SenderNumber = "Altinn",
-                            Body = "Hei",
-                            SendersReference = "ref",
-                            Recipients = [new(number)],
-                        };
-                        await sms.Order(text, default);
                     }
-                    catch (EmailNotificationException)
+                    catch (NotificationOrderException)
                     {
                     }
-                    catch (SmsNotificationException)
+                    catch (EmailNotificationException)
                     {
                     }
                 }
@@ -653,7 +645,7 @@ public sealed class NotificationClientMigrationTests : IDisposable
             """;
         var (result, migrated) = Migrate("logic/Notifier.cs", source);
 
-        Assert.Contains(Locations(result), w => w.Contains("Notifier.cs:32") && w.Contains("an earlier catch"));
+        Assert.Contains(Locations(result), w => w.Contains("Notifier.cs:24") && w.Contains("an earlier catch"));
         Assert.Equal(source, migrated);
     }
 
@@ -736,6 +728,102 @@ public sealed class NotificationClientMigrationTests : IDisposable
 
         Assert.Contains(Locations(result), w => w.Contains("FakeEmail.cs:6") && w.Contains("IEmailNotificationClient"));
         Assert.Contains(Locations(result), w => w.Contains("FakeEmail.cs:4") && w.Contains("using"));
+    }
+
+    /// <summary>
+    /// Each order differs from the documented shape in one way the migration cannot translate without changing
+    /// what is sent or what the code does with the result.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        "new(to)",
+        "RequestedSendTime = DateTime.UtcNow.AddDays(1),",
+        "await client.Order(order, default); return \"\";",
+        "RequestedSendTime"
+    )]
+    [InlineData("new(to)", "ContentType = format,", "await client.Order(order, default); return \"\";", "ContentType")]
+    [InlineData(
+        "new EmailRecipient(to) { EmailAddress = format }",
+        "",
+        "await client.Order(order, default); return \"\";",
+        "new EmailRecipient(address)"
+    )]
+    [InlineData(
+        "new(to)",
+        "",
+        "await client.Order(order, default); Console.WriteLine(order.Subject); return \"\";",
+        "reads order"
+    )]
+    [InlineData(
+        "new(to)",
+        "",
+        "var result = await client.Order(order, default); return result;",
+        "other than its OrderId"
+    )]
+    [InlineData("new(to)", "", "return await client.Order(order, default);", "the result is used")]
+    public void Migration_LeavesOrdersItCannotTranslate(string recipient, string extra, string call, string reason)
+    {
+        var source = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Mailer(IEmailNotificationClient client)
+            {
+                public async Task<object> Send(string to, string format)
+                {
+                    var order = new EmailNotification
+                    {
+                        Subject = "Hei",
+                        Body = "Hei",
+                        SendersReference = "ref",
+                        Recipients = [{{recipient}}],
+                        {{extra}}
+                    };
+                    {{call}}
+                }
+            }
+            """;
+        var (result, migrated) = Migrate("logic/Mailer.cs", source);
+
+        Assert.Contains(Locations(result), w => w.Contains("Mailer.cs:") && w.Contains(reason));
+        Assert.Equal(source, migrated);
+    }
+
+    /// <summary>
+    /// The new recipient has no organization number, so dropping it would send to someone else's phone.
+    /// </summary>
+    [Fact]
+    public void Migration_LeavesSmsRecipientsWithMoreThanANumber()
+    {
+        const string source = """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Sms;
+
+            public class Texter(ISmsNotificationClient client)
+            {
+                public async Task Send(string number)
+                {
+                    var order = new SmsNotification
+                    {
+                        SenderNumber = "Altinn",
+                        Body = "Hei",
+                        SendersReference = "ref",
+                        Recipients = [new SmsRecipient(number, OrganizationNumber: "991825827")],
+                    };
+                    await client.Order(order, default);
+                }
+            }
+            """;
+        var (result, migrated) = Migrate("logic/Texter.cs", source);
+
+        Assert.Contains(
+            Locations(result),
+            w => w.Contains("Texter.cs:") && w.Contains("new SmsRecipient(mobileNumber)")
+        );
+        Assert.Equal(source, migrated);
     }
 
     [Fact]

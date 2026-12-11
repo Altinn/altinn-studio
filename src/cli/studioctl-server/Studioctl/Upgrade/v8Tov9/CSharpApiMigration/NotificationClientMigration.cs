@@ -174,10 +174,44 @@ internal sealed class NotificationClientMigration
                 $"using {directive.Name}"
             ));
 
-    private static bool ImportsObsoleteNamespace(UsingDirectiveSyntax directive) =>
-        !directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword)
-        && directive.Name is { } name
-        && ObsoleteNamespaces.Contains(RedundantUsingDirectiveMigration.NormalizedName(name));
+    /// <summary>
+    /// Whether the directive imports an old model namespace. Inside a namespace block, the name may be relative to
+    /// that namespace or any around it: <c>using Core.Models.Notifications.Email;</c> in <c>Altinn.App</c>.
+    /// </summary>
+    private static bool ImportsObsoleteNamespace(UsingDirectiveSyntax directive)
+    {
+        if (directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword) || directive.Name is not { } name)
+        {
+            return false;
+        }
+
+        var imported = RedundantUsingDirectiveMigration.NormalizedName(name);
+        if (ObsoleteNamespaces.Contains(imported))
+        {
+            return true;
+        }
+
+        var enclosing = string.Join(
+            '.',
+            directive
+                .Ancestors()
+                .OfType<BaseNamespaceDeclarationSyntax>()
+                .Reverse()
+                .Select(static ns => RedundantUsingDirectiveMigration.NormalizedName(ns.Name))
+        );
+        while (enclosing.Length > 0)
+        {
+            if (ObsoleteNamespaces.Contains($"{enclosing}.{imported}"))
+            {
+                return true;
+            }
+
+            var lastDot = enclosing.LastIndexOf('.');
+            enclosing = lastDot < 0 ? "" : enclosing[..lastDot];
+        }
+
+        return false;
+    }
 
     private enum Channel
     {
@@ -194,8 +228,12 @@ internal sealed class NotificationClientMigration
         private readonly Dictionary<string, Channel> _clientMembers;
         private readonly Dictionary<SyntaxNode, SyntaxNode> _replacements = [];
         private readonly HashSet<SyntaxNode> _accountedMemberReferences = [];
-        private readonly HashSet<string> _rewrittenMethods = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, HashSet<Channel>> _rewrittenMethods = new(StringComparer.Ordinal);
         private readonly HashSet<TryStatementSyntax> _plannedTries = [];
+        private readonly List<(InvocationExpressionSyntax Call, SyntaxNode Scope)> _rewrittenCalls = [];
+        private readonly Dictionary<SyntaxNode, (Request Request, string Indentation)> _requests = [];
+        private readonly List<(SyntaxNode Node, string Text)> _rewriteNotes = [];
+        private readonly List<(SyntaxNode Node, string Text)> _messageCheckNotes = [];
         private readonly string _newLine;
         private readonly bool _systemInScope;
 
@@ -240,9 +278,22 @@ internal sealed class NotificationClientMigration
 
         public CompilationUnitSyntax Apply()
         {
-            var root = _file.Root.ReplaceNodes(_replacements.Keys, (original, _) => _replacements[original]);
+            // The new orders are written last, so that rewrites planned inside an order's values, such as a read
+            // of an earlier order's result, end up in its text.
+            foreach (var (creation, (request, indentation)) in _requests)
+            {
+                _replacements[creation] = SyntaxFactory
+                    .ParseExpression(Format(request, indentation))
+                    .WithTriviaFrom(creation);
+            }
+
+            // The notes are tracked through the rewrite, so their lines are the lines of the rewritten file.
+            var noted = _rewriteNotes.Concat(_messageCheckNotes).Select(static note => note.Node);
+            var tracked = _file.Root.TrackNodes(_replacements.Keys.Concat(noted));
+            var replacements = _replacements.ToDictionary(pair => Current(tracked, pair.Key), pair => pair.Value);
+            var root = tracked.ReplaceNodes(replacements.Keys, (original, _) => replacements[original]);
             var needsFutureImport =
-                Rewrites.Count > 0
+                _rewriteNotes.Count > 0
                 && !root.Usings.Any(static u => u.Alias is null && u.Name?.ToString() == FutureNamespace);
 
             // v9 has no types in the old model namespaces, so their imports go. The first one becomes the
@@ -275,8 +326,21 @@ internal sealed class NotificationClientMigration
                         : root.WithUsings(root.Usings.Add(directive));
             }
 
+            Rewrites.AddRange(
+                _rewriteNotes.Select(note => $"{_file.RelativePath}:{LineIn(root, note.Node)}: {note.Text}")
+            );
+            MessageChecks.AddRange(
+                _messageCheckNotes.Select(note => $"{_file.RelativePath}:{LineIn(root, note.Node)}: {note.Text}")
+            );
             return root;
         }
+
+        private static SyntaxNode Current(CompilationUnitSyntax root, SyntaxNode original) =>
+            root.GetCurrentNode(original)
+            ?? throw new InvalidOperationException("The rewrite lost track of a node it changes");
+
+        private static int LineIn(CompilationUnitSyntax root, SyntaxNode original) =>
+            Current(root, original).GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 
         private static UsingDirectiveSyntax[] OldImports(CompilationUnitSyntax root) =>
             [
@@ -294,6 +358,12 @@ internal sealed class NotificationClientMigration
             foreach (var member in ExposedClientMembers(_file.Root))
             {
                 Unresolved.Add($"{Location(member)}: other code can reach the client and order through it");
+            }
+
+            // The other parts of a partial class can order through its client, in files this plan does not read.
+            foreach (var partialType in PartialTypesWithClients(_file.Root))
+            {
+                Unresolved.Add($"{Location(partialType)}: the class is partial, and its other parts may order");
             }
 
             var calls = _file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>().ToList();
@@ -332,6 +402,12 @@ internal sealed class NotificationClientMigration
             foreach (var type in ClientTypeSyntaxes(_file.Root))
             {
                 _replacements[type] = RenameType(type, NewClient);
+            }
+
+            // Catches are planned once every call is, because a catch must know every order its try block makes.
+            foreach (var (call, scope) in _rewrittenCalls)
+            {
+                PlanCatches(call, scope);
             }
 
             PlanCallerCatches();
@@ -374,20 +450,62 @@ internal sealed class NotificationClientMigration
                 );
 
         /// <summary>
-        /// <c>_client = client;</c> in a constructor: both sides are clients whose type changes together.
+        /// A reference that hands a client to another client member, whose type changes with it:
+        /// <c>_client = client;</c> in a constructor, a field initialized from a primary constructor parameter,
+        /// either one guarded with <c>?? throw</c>, and <c>nameof(client)</c> in that guard.
         /// </summary>
         private bool IsClientAssignment(IdentifierNameSyntax reference)
         {
             var node = reference.Parent is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } access
                 ? access
                 : (ExpressionSyntax)reference;
-            return node.Parent is AssignmentExpressionSyntax assignment
-                && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
-                && ReceiverName(assignment.Left) is { } left
-                && ReceiverName(assignment.Right) is { } right
-                && _clientMembers.ContainsKey(left.Identifier.Text)
-                && _clientMembers.ContainsKey(right.Identifier.Text);
+            if (IsNameOfArgument(node))
+            {
+                return true;
+            }
+
+            var value = node;
+            if (node.Parent is BinaryExpressionSyntax guard && guard.Left == node && IsClientValue(guard))
+            {
+                value = guard;
+            }
+
+            if (value.Parent is AssignmentExpressionSyntax assignment)
+            {
+                return assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
+                    && ReceiverName(assignment.Left) is { } left
+                    && _clientMembers.ContainsKey(left.Identifier.Text)
+                    && IsClientValue(assignment.Right);
+            }
+
+            var field = value.Parent?.Parent?.Parent as VariableDeclarationSyntax;
+            return value.Parent is EqualsValueClauseSyntax initializer
+                && field?.Parent is FieldDeclarationSyntax
+                && ChannelOf(field.Type) is not null
+                && IsClientValue(initializer.Value);
         }
+
+        /// <summary>
+        /// A client member, or one guarded with <c>?? throw</c>.
+        /// </summary>
+        private bool IsClientValue(ExpressionSyntax expression)
+        {
+            if (
+                expression is BinaryExpressionSyntax guard
+                && guard.IsKind(SyntaxKind.CoalesceExpression)
+                && guard.Right is ThrowExpressionSyntax
+            )
+            {
+                expression = guard.Left;
+            }
+
+            return ReceiverName(expression) is { } name && _clientMembers.ContainsKey(name.Identifier.Text);
+        }
+
+        private static bool IsNameOfArgument(ExpressionSyntax node) =>
+            node.Parent is ArgumentSyntax argument
+            && argument.Parent?.Parent is InvocationExpressionSyntax invocation
+            && invocation.Expression is IdentifierNameSyntax { Identifier.Text: "nameof" };
 
         /// <summary>
         /// Plans one <c>Order</c> call; returns why it cannot be rewritten, or <c>null</c>.
@@ -579,13 +697,23 @@ internal sealed class NotificationClientMigration
 
                     return $"uses the result other than its OrderId";
                 }
+
+                // EmailOrderResponse result = await ...: the declared type changes with the client.
+                if (
+                    resultDeclarator.Parent is VariableDeclarationSyntax resultDeclaration
+                    && !resultDeclaration.Type.IsVar
+                    && TrailingName(resultDeclaration.Type) is "EmailOrderResponse" or "SmsOrderResponse"
+                )
+                {
+                    resultReplacements[resultDeclaration.Type] = ReplaceOldType(
+                        resultDeclaration.Type,
+                        "NotificationOrderResponse"
+                    );
+                }
             }
 
-            // Commit: the call is rewritable.
-            var indentation = IndentationOf(creation);
-            _replacements[creation] = SyntaxFactory
-                .ParseExpression(Format(request, indentation))
-                .WithTriviaFrom(creation);
+            // Commit: the call is rewritable. The new order is written in Apply, once every rewrite is planned.
+            _requests[creation] = (request, IndentationOf(creation));
             if (orderDeclaration is { Type.IsVar: false })
             {
                 _replacements[orderDeclaration.Type] = SyntaxFactory
@@ -602,18 +730,26 @@ internal sealed class NotificationClientMigration
                 _replacements[original] = replacement;
             }
 
-            PlanCatches(invocation, scope);
-            if (scope is MethodDeclarationSyntax method)
+            _rewrittenCalls.Add((invocation, scope));
+            var methodName = scope switch
             {
-                _rewrittenMethods.Add(method.Identifier.Text);
-            }
-            else if (scope is LocalFunctionStatementSyntax localFunction)
+                MethodDeclarationSyntax method => method.Identifier.Text,
+                LocalFunctionStatementSyntax localFunction => localFunction.Identifier.Text,
+                _ => null,
+            };
+            if (methodName is not null)
             {
-                _rewrittenMethods.Add(localFunction.Identifier.Text);
+                if (!_rewrittenMethods.TryGetValue(methodName, out var channels))
+                {
+                    channels = [];
+                    _rewrittenMethods[methodName] = channels;
+                }
+
+                channels.Add(channel);
             }
 
-            Rewrites.Add(
-                $"{Location(invocation)}: {(channel == Channel.Email ? EmailClient : SmsClient)}.Order -> {NewClient}.Order"
+            _rewriteNotes.Add(
+                (invocation, $"{(channel == Channel.Email ? EmailClient : SmsClient)}.Order -> {NewClient}.Order")
             );
             return null;
         }
@@ -654,7 +790,7 @@ internal sealed class NotificationClientMigration
                     .OfType<InvocationExpressionSyntax>()
                     .Any(call =>
                         ReceiverName(call.Expression) is { } callee
-                        && _rewrittenMethods.Contains(callee.Identifier.Text)
+                        && _rewrittenMethods.ContainsKey(callee.Identifier.Text)
                     );
                 if (callsRewrittenMethod)
                 {
@@ -670,6 +806,10 @@ internal sealed class NotificationClientMigration
                 return;
             }
 
+            // In v8 a catch for one channel's exception let the other channel's failures through. Renamed, it
+            // would catch them as well, so a try around orders of both channels is left to the developer.
+            var mixesChannels = ChannelsOrderedIn(tryStatement.Block).Count > 1;
+
             // Both old exceptions become the new one, and C# refuses a catch that an earlier catch without a
             // filter already covers, such as the one for SMS after the one for email in the same try.
             var caughtWithoutFilter = false;
@@ -680,6 +820,14 @@ internal sealed class NotificationClientMigration
                     || TrailingName(type) is not (EmailException or SmsException or NewException)
                 )
                 {
+                    continue;
+                }
+
+                if (mixesChannels && TrailingName(type) is EmailException or SmsException)
+                {
+                    Unresolved.Add(
+                        $"{Location(catchClause)}: catch ({TrailingName(type)}) would catch both channels' failures"
+                    );
                     continue;
                 }
 
@@ -697,11 +845,7 @@ internal sealed class NotificationClientMigration
                     continue;
                 }
 
-                // The new exception lives in another namespace, so a qualified name is replaced whole.
-                _replacements[type] =
-                    type is SimpleNameSyntax
-                        ? RenameType(type, NewException)
-                        : SyntaxFactory.ParseTypeName($"{FutureNamespace}.{NewException}").WithTriviaFrom(type);
+                _replacements[type] = ReplaceOldType(type, NewException);
                 var variable = catchClause.Declaration.Identifier.Text;
                 var readsMessage =
                     variable.Length > 0
@@ -715,9 +859,30 @@ internal sealed class NotificationClientMigration
                         );
                 if (catchClause.Filter is not null || readsMessage)
                 {
-                    MessageChecks.Add($"{Location(catchClause)}: catch ({TrailingName(type)})");
+                    _messageCheckNotes.Add((catchClause, $"was catch ({TrailingName(type)})"));
                 }
             }
+        }
+
+        private HashSet<Channel> ChannelsOrderedIn(BlockSyntax block)
+        {
+            var channels = new HashSet<Channel>();
+            foreach (var call in block.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                if (OrderReceiver(call) is var (_, channel))
+                {
+                    channels.Add(channel);
+                }
+                else if (
+                    ReceiverName(call.Expression) is { } callee
+                    && _rewrittenMethods.TryGetValue(callee.Identifier.Text, out var calleeChannels)
+                )
+                {
+                    channels.UnionWith(calleeChannels);
+                }
+            }
+
+            return channels;
         }
 
         /// <summary>
@@ -757,9 +922,9 @@ internal sealed class NotificationClientMigration
 
         private sealed record Request(
             Channel Channel,
-            IReadOnlyList<(string Name, string Value)> Order,
-            string Address,
-            IReadOnlyList<(string Name, string Value)> Settings
+            IReadOnlyList<(string Name, ExpressionSyntax Value)> Order,
+            ExpressionSyntax Address,
+            IReadOnlyList<(string Name, ExpressionSyntax Value)> Settings
         );
 
         private Request? BuildRequest(
@@ -803,7 +968,7 @@ internal sealed class NotificationClientMigration
                 return null;
             }
 
-            var settings = new List<(string, string)>();
+            var settings = new List<(string, ExpressionSyntax)>();
             if (channel == Channel.Email)
             {
                 if (
@@ -814,8 +979,8 @@ internal sealed class NotificationClientMigration
                     return null;
                 }
 
-                settings.Add(("Subject", subject.ToString()));
-                settings.Add(("Body", body.ToString()));
+                settings.Add(("Subject", subject));
+                settings.Add(("Body", body));
                 if (properties.TryGetValue("ContentType", out var contentType))
                 {
                     var value =
@@ -825,7 +990,7 @@ internal sealed class NotificationClientMigration
                             : null;
                     if (string.Equals(value, "Html", StringComparison.OrdinalIgnoreCase))
                     {
-                        settings.Add(("ContentType", "EmailContentType.Html"));
+                        settings.Add(("ContentType", SyntaxFactory.ParseExpression("EmailContentType.Html")));
                     }
                     else if (!string.Equals(value, "Plain", StringComparison.OrdinalIgnoreCase))
                     {
@@ -845,16 +1010,18 @@ internal sealed class NotificationClientMigration
                     return null;
                 }
 
-                settings.Add(("Sender", sender.ToString()));
-                settings.Add(("Body", body.ToString()));
+                settings.Add(("Sender", sender));
+                settings.Add(("Body", body));
             }
 
             return new Request(
                 channel,
                 [
-                    ("IdempotencyId", $"{guid}.NewGuid().ToString()"),
-                    ("SendersReference", sendersReference.ToString()),
-                    ("RequestedSendTime", $"{dateTime}.UtcNow"),
+                    ("IdempotencyId", SyntaxFactory.ParseExpression($"{guid}.NewGuid().ToString()")),
+                    ("SendersReference", sendersReference),
+                    // Altinn Notifications refuses a send time before it receives the order, and the app's own
+                    // "now" is always earlier, so the order asks for a minute from now.
+                    ("RequestedSendTime", SyntaxFactory.ParseExpression($"{dateTime}.UtcNow.AddMinutes(1)")),
                 ],
                 address,
                 settings
@@ -868,7 +1035,11 @@ internal sealed class NotificationClientMigration
         /// <summary>
         /// The single recipient's address expression, or <c>null</c> with the reason.
         /// </summary>
-        private static string? SingleRecipient(ExpressionSyntax recipients, Channel channel, out string? reason)
+        private static ExpressionSyntax? SingleRecipient(
+            ExpressionSyntax recipients,
+            Channel channel,
+            out string? reason
+        )
         {
             reason = null;
             IReadOnlyList<ExpressionSyntax>? elements = recipients switch
@@ -920,7 +1091,24 @@ internal sealed class NotificationClientMigration
                 return null;
             }
 
-            return argument.Expression.ToString();
+            return argument.Expression;
+        }
+
+        /// <summary>
+        /// The text of a value moved into the new order, with the rewrites planned inside it, such as a read of an
+        /// earlier order's result.
+        /// </summary>
+        private string Render(ExpressionSyntax value)
+        {
+            if (_replacements.TryGetValue(value, out var whole))
+            {
+                return whole.ToString();
+            }
+
+            var nested = _replacements.Keys.Where(key => key != value && value.Contains(key)).ToArray();
+            return nested.Length == 0
+                ? value.ToString()
+                : value.ReplaceNodes(nested, (original, _) => _replacements[original]).ToString();
         }
 
         private string Format(Request request, string indentation)
@@ -938,7 +1126,7 @@ internal sealed class NotificationClientMigration
             Line(0, "{");
             foreach (var (name, value) in request.Order)
             {
-                Line(1, $"{name} = {value},");
+                Line(1, $"{name} = {Render(value)},");
             }
 
             Line(1, "Recipient = new NotificationRecipient");
@@ -949,12 +1137,12 @@ internal sealed class NotificationClientMigration
                     : ("RecipientSms", "RecipientSms", "PhoneNumber", "SmsSendingOptions");
             Line(2, $"{recipientProperty} = new {recipientType}");
             Line(2, "{");
-            Line(3, $"{addressProperty} = {request.Address},");
+            Line(3, $"{addressProperty} = {Render(request.Address)},");
             Line(3, $"Settings = new {settingsType}");
             Line(3, "{");
             foreach (var (name, value) in request.Settings)
             {
-                Line(4, $"{name} = {value},");
+                Line(4, $"{name} = {Render(value)},");
             }
 
             Line(3, "},");
@@ -1024,6 +1212,16 @@ internal sealed class NotificationClientMigration
                     )
                 );
 
+        /// <summary>
+        /// Partial classes that hold a client, whose other parts may be in other files.
+        /// </summary>
+        private static IEnumerable<TypeDeclarationSyntax> PartialTypesWithClients(CompilationUnitSyntax root) =>
+            ClientTypeSyntaxes(root)
+                .Select(static type => type.FirstAncestorOrSelf<TypeDeclarationSyntax>())
+                .OfType<TypeDeclarationSyntax>()
+                .Where(static type => type.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+                .Distinct();
+
         private static IEnumerable<TypeSyntax> ClientTypeSyntaxes(CompilationUnitSyntax root) =>
             root.DescendantNodes()
                 .Select(static node =>
@@ -1054,6 +1252,15 @@ internal sealed class NotificationClientMigration
                 AliasQualifiedNameSyntax alias => alias.Name.Identifier.Text,
                 _ => null,
             };
+
+        /// <summary>
+        /// Replaces an old model type with its new one. The new types live in another namespace, so a qualified
+        /// name is replaced whole.
+        /// </summary>
+        private static TypeSyntax ReplaceOldType(TypeSyntax type, string newName) =>
+            type is SimpleNameSyntax
+                ? RenameType(type, newName)
+                : SyntaxFactory.ParseTypeName($"{FutureNamespace}.{newName}").WithTriviaFrom(type);
 
         /// <summary>
         /// Renames the type's own name, keeping any qualifier, nullability and trivia.
