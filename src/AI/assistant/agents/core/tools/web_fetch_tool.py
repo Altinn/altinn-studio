@@ -20,7 +20,7 @@ DOCS_HOST = "docs.altinn.studio"
 INDEX_FILENAME = "llms.txt"
 MARKDOWN_PAGE = "index.md"
 # The docs site ends each HTML title with this, and the index leaves it out.
-_TITLE_SUFFIX = " – Altinn"
+_TITLE_SUFFIX = "– Altinn"
 _INDEX_ENTRY_RE = re.compile(r"^- \[(?P<title>[^\]]+)\]\((?P<url>[^)\s]+)\)", re.MULTILINE)
 
 _TAG_STRIP_RE = re.compile(r"<(script|style|nav|header|footer)[^>]*>.*?</\1>", re.DOTALL | re.IGNORECASE)
@@ -144,9 +144,12 @@ def _extract_page(response: httpx.Response) -> tuple[str, str | None]:
     """Return the readable text of the page and its title."""
     text = response.text
     title = None
-    if "html" in response.headers.get("content-type", ""):
+    content_type = response.headers.get("content-type", "")
+    if "html" in content_type:
         title = _page_title(text)
         text = _html_to_text(text)
+    elif "markdown" in content_type:
+        title = _markdown_title(text)
     return text, title
 
 
@@ -166,7 +169,15 @@ def _page_title(html: str) -> str | None:
     return title or None
 
 
-def _source(response: httpx.Response, html_title: str | None, ctx: LoopContext) -> dict[str, str] | None:
+def _markdown_title(markdown: str) -> str | None:
+    """The heading on the first line, where the docs site puts the title of a Markdown page."""
+    first_line = next((line.strip() for line in markdown.splitlines() if line.strip()), "")
+    if not first_line.startswith("# "):
+        return None
+    return first_line.removeprefix("# ").strip() or None
+
+
+def _source(response: httpx.Response, page_title: str | None, ctx: LoopContext) -> dict[str, str] | None:
     """The page to list as a source, named as in the docs index the model searched. None for the index."""
     index_titles: dict[str, str] = ctx.extras.setdefault("docs_index_titles", {})
     if response.url.host == DOCS_HOST and response.url.path.endswith(f"/{INDEX_FILENAME}"):
@@ -174,7 +185,7 @@ def _source(response: httpx.Response, html_title: str | None, ctx: LoopContext) 
             index_titles.setdefault(entry["url"].removesuffix(MARKDOWN_PAGE), entry["title"].strip())
         return None
     page = _page_url(response.url)
-    title = index_titles.get(page) or _without_suffix(html_title) or _title_from_url(page)
+    title = index_titles.get(page) or _without_suffix(page_title) or _title_from_url(page)
     return {"title": title, "url": page, "kind": "docs"}
 
 
@@ -185,7 +196,8 @@ def _page_url(url: httpx.URL) -> str:
 
 
 def _without_suffix(title: str | None) -> str | None:
-    return (title.removesuffix(_TITLE_SUFFIX) or None) if title else None
+    # A page without a title of its own has only the suffix.
+    return (title.removesuffix(_TITLE_SUFFIX).strip() or None) if title else None
 
 
 def _title_from_url(url: str) -> str:
