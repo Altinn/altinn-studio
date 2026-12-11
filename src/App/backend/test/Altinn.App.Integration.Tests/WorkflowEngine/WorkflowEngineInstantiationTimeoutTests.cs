@@ -38,7 +38,8 @@ public class WorkflowEngineInstantiationTimeoutTests(ITestOutputHelper output, A
         Assert.Equal(HttpStatusCode.InternalServerError, readProblem.Response.StatusCode);
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(90), $"Instantiation answered after {stopwatch.Elapsed}");
 
-        using JsonDocument document = JsonDocument.Parse(readProblem.Data.Body!);
+        Assert.NotNull(readProblem.Data.Body);
+        using JsonDocument document = JsonDocument.Parse(readProblem.Data.Body);
         JsonElement root = document.RootElement;
 
         Assert.Equal("workflowFailed", root.GetProperty("initializationState").GetString());

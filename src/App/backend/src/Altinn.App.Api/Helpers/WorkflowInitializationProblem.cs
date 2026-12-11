@@ -129,7 +129,7 @@ internal static class WorkflowInitializationProblem
                 _,
                 _
             ) =>
-                "The workflow engine accepted the initial workflow, but the instance was not created, and Runtime did not delete it. The workflow does not hold the instance, which may be incomplete, and resuming it would not finish the instance. Inspect the instance, and delete it if it is incomplete, before retrying instance creation.",
+                "The workflow engine accepted the initial workflow, but the instance was not created, and Runtime did not delete it. The workflow may no longer hold the instance, which may be incomplete. Inspect the instance and its workflow before deleting the instance or retrying instance creation.",
             (WorkflowInitializationState.WorkflowTimedOut, _, _, _, _, _) =>
                 "The workflow engine accepted the initial workflow, but the instance was not created in time. Runtime gave the creation up, but did not delete the instance. Do not create a duplicate instance; call the resume endpoint to finish creating the instance, or delete it.",
             (WorkflowInitializationState.WorkflowFailed, _, false, true, false, _) =>

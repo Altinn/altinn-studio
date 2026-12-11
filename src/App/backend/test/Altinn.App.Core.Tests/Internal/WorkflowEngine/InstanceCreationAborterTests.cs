@@ -556,21 +556,42 @@ public class InstanceCreationAborterTests
     public async Task Abort_LateWriteMovesTheVersionsBeforeTheRelease_ReleasesFromAFreshRead()
     {
         SetupWorkflowStatuses(PersistentItemStatus.Failed);
-        SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        Instance stored = SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
         SetupStorageWrites(
             releaseFailures: [new PlatformHttpException(HttpStatusCode.PreconditionFailed, "version mismatch")]
         );
         _engine
             .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
+        InstanceCreationAborter aborter = CreateAborter();
+        _instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(() =>
+                new InstanceWithStorageMetadata(
+                    stored,
+                    new StorageVersionMetadata(InstanceVersion: _releases.Count == 0 ? 7 : 8, ProcessStateVersion: 3)
+                )
+            );
 
-        InstanceCreationAbortResult result = await CreateAborter()
-            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
+        InstanceCreationAbortResult result = await aborter.Abort(
+            CreateInstance(),
+            _versionsAtEnqueue,
+            _workflowId,
+            default
+        );
 
         Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
         Assert.Equal(2, _releases.Count);
+        Assert.Equal(8, _releases[1].Preconditions?.InstanceVersion);
+        Assert.Equal(3, _releases[1].Preconditions?.ProcessStateVersion);
         var delete = Assert.Single(_deletes);
-        Assert.Equal(8, delete.Preconditions?.InstanceVersion);
+        Assert.Equal(9, delete.Preconditions?.InstanceVersion);
         Assert.Equal(4, delete.Preconditions?.ProcessStateVersion);
     }
 
@@ -780,6 +801,44 @@ public class InstanceCreationAborterTests
         Assert.Same(stored, result.CreatedInstance);
         Assert.Empty(_deletes);
         _engine.Verify(c => c.ResumeWorkflow(Namespace, _workflowId, false, It.IsAny<CancellationToken>()), Times.Once);
+        _engine.Verify(
+            c => c.AbandonWorkflow(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task Abort_InstanceCannotBeReadAfterAReleaseStorageNeverAnswered_LeavesTheWorkflowAndPointsToNoResume()
+    {
+        var noAnswer = new PlatformHttpException(HttpStatusCode.ServiceUnavailable, "no answer");
+        SetupWorkflowStatuses(PersistentItemStatus.Failed);
+        Instance stored = SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        SetupStorageWrites(releaseFailures: [noAnswer, noAnswer, noAnswer]);
+        InstanceCreationAborter aborter = CreateAborter();
+        _instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(() =>
+                _releases.Count == 0
+                    ? new InstanceWithStorageMetadata(stored, new StorageVersionMetadata(7, 3))
+                    : throw noAnswer
+            );
+
+        InstanceCreationAbortResult result = await aborter.Abort(
+            CreateInstance(),
+            _versionsAtEnqueue,
+            _workflowId,
+            default
+        );
+
+        Assert.Equal(InstanceCreationAbortOutcome.ReleasedButNotDeleted, result.Outcome);
+        Assert.True(result.WorkflowKept);
+        Assert.Empty(_deletes);
         _engine.Verify(
             c => c.AbandonWorkflow(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
             Times.Never

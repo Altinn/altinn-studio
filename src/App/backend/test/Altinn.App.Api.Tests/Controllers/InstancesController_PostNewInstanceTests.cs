@@ -1135,7 +1135,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         root.GetProperty("instanceDeleted").GetBoolean().Should().BeFalse();
         root.GetProperty("recommendedAction").GetString().Should().Be("inspectInstance");
         root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
-        root.GetProperty("detail").GetString().Should().Contain("The workflow does not hold the instance");
+        root.GetProperty("detail").GetString().Should().Contain("The workflow may no longer hold the instance");
 
         Assert.NotNull(created);
         Assert.NotNull(enqueuedWith);

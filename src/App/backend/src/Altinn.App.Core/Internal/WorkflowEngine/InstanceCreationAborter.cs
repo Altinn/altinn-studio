@@ -35,7 +35,8 @@ internal enum InstanceCreationAbortOutcome
 
     /// <summary>
     /// The workflow is stopped or told to stop and no longer holds the instance, but the instance is not deleted.
-    /// It is left <c>idle</c> and half-created.
+    /// It is left <c>idle</c> and half-created. Also when a release may have been applied and the instance could
+    /// not be read afterwards.
     /// </summary>
     ReleasedButNotDeleted,
 
@@ -103,6 +104,7 @@ internal sealed class InstanceCreationAborter
     private readonly AppIdentifier _appIdentifier;
     private readonly ILogger<InstanceCreationAborter> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly Telemetry? _telemetry;
 
     public InstanceCreationAborter(
         IWorkflowEngineClient workflowEngineClient,
@@ -112,7 +114,8 @@ internal sealed class InstanceCreationAborter
         IHttpContextAccessor httpContextAccessor,
         AppIdentifier appIdentifier,
         ILogger<InstanceCreationAborter> logger,
-        TimeProvider? timeProvider = null
+        TimeProvider? timeProvider = null,
+        Telemetry? telemetry = null
     )
     {
         _workflowEngineClient = workflowEngineClient;
@@ -123,6 +126,7 @@ internal sealed class InstanceCreationAborter
         _appIdentifier = appIdentifier;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _telemetry = telemetry;
     }
 
     /// <param name="instance">The instance that was being created.</param>
@@ -171,6 +175,11 @@ internal sealed class InstanceCreationAborter
             workflow,
             cancellationToken
         );
+        if (result.Outcome is InstanceCreationAbortOutcome.Deleted)
+        {
+            _telemetry?.InstanceDeleted(instance);
+        }
+
         if (
             result is
             {
@@ -612,7 +621,8 @@ internal sealed class InstanceCreationAborter
     /// What became of an instance whose release may or may not have been applied. An instance that is no longer held
     /// was released by the abort or by the workflow's own release step, and Storage does not say which. The engine
     /// does when that step has completed: the workflow then created the instance. Otherwise the instance is
-    /// reported as released, and the workflow is kept, since it has steps left if the release was its own.
+    /// reported as released, and the workflow is kept, since it has steps left if the release was its own. An
+    /// instance that cannot be read is reported the same way, since it may be released.
     /// </summary>
     private async Task<InstanceCreationAbortResult> AfterUnknownRelease(
         Instance instance,
@@ -620,9 +630,23 @@ internal sealed class InstanceCreationAborter
         CancellationToken cancellationToken
     )
     {
-        if (await IsHeld(instance, cancellationToken))
+        bool? held = await IsHeld(instance, cancellationToken);
+        if (held is true)
         {
             return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.NotDeleted);
+        }
+
+        if (held is null)
+        {
+            _logger.LogError(
+                "Instance {InstanceId} could not be read after a release that may have been applied. The instance and workflow {WorkflowId} are left as they are.",
+                instance.Id,
+                workflow.DatabaseId
+            );
+            return new InstanceCreationAbortResult(
+                InstanceCreationAbortOutcome.ReleasedButNotDeleted,
+                WorkflowKept: true
+            );
         }
 
         WorkflowStatusResponse? latest = null;
@@ -653,7 +677,10 @@ internal sealed class InstanceCreationAborter
         return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.ReleasedButNotDeleted, WorkflowKept: true);
     }
 
-    private async Task<bool> IsHeld(Instance instance, CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether the instance is <c>processing</c>, or <see langword="null"/> when it could not be read.
+    /// </summary>
+    private async Task<bool?> IsHeld(Instance instance, CancellationToken cancellationToken)
     {
         try
         {
@@ -665,7 +692,7 @@ internal sealed class InstanceCreationAborter
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
-            return true;
+            return null;
         }
     }
 
@@ -807,7 +834,7 @@ internal sealed class InstanceCreationAborter
         {
             _logger.LogWarning(
                 exception,
-                "Could not abandon workflow {WorkflowId} after instance {InstanceId} was deleted, which is expected when its cancellation has not landed yet. It stays as an unsuccessful workflow of an instance that no longer exists.",
+                "Could not abandon workflow {WorkflowId} after the creation of instance {InstanceId} was given up, which is expected when its cancellation has not landed yet. It stays as an unsuccessful workflow until it is abandoned.",
                 workflowId,
                 instance.Id
             );

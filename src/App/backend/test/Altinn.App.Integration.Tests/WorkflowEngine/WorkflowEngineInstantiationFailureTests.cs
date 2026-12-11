@@ -35,7 +35,8 @@ public class WorkflowEngineInstantiationFailureTests(ITestOutputHelper output, A
 
         Assert.Equal(HttpStatusCode.InternalServerError, readProblem.Response.StatusCode);
 
-        using JsonDocument document = JsonDocument.Parse(readProblem.Data.Body!);
+        Assert.NotNull(readProblem.Data.Body);
+        using JsonDocument document = JsonDocument.Parse(readProblem.Data.Body);
         JsonElement root = document.RootElement;
 
         Assert.Equal("Instance initialization failed.", root.GetProperty("title").GetString());
@@ -55,7 +56,8 @@ public class WorkflowEngineInstantiationFailureTests(ITestOutputHelper output, A
             workflowFailure.GetProperty("lastError").GetProperty("message").GetString()
         );
 
-        string instanceId = root.GetProperty("instanceId").GetString()!;
+        string? instanceId = root.GetProperty("instanceId").GetString();
+        Assert.NotNull(instanceId);
         int instanceOwnerPartyId = root.GetProperty("instanceOwnerPartyId").GetInt32();
         Guid instanceGuid = root.GetProperty("instanceGuid").GetGuid();
         Assert.Equal($"501337/{instanceGuid}", instanceId);
@@ -95,7 +97,8 @@ public class WorkflowEngineInstantiationFailureTests(ITestOutputHelper output, A
 
         Assert.Equal(HttpStatusCode.InternalServerError, readProblem.Response.StatusCode);
 
-        using JsonDocument document = JsonDocument.Parse(readProblem.Data.Body!);
+        Assert.NotNull(readProblem.Data.Body);
+        using JsonDocument document = JsonDocument.Parse(readProblem.Data.Body);
         JsonElement root = document.RootElement;
 
         Assert.Equal("workflowFailed", root.GetProperty("initializationState").GetString());
