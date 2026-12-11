@@ -349,6 +349,34 @@ public class WorkflowExecutorTests
     }
 
     [Fact]
+    public async Task Execute_WorkflowDeadlineBeforeTheStepTimeout_CutsTheAttemptShort()
+    {
+        var capture = new StateCapturingCommand();
+        using var fixture = WorkflowEngineTestFixture.Create(services =>
+        {
+            services.AddSingleton<ICommand>(capture);
+        });
+        var executor = fixture.ServiceProvider.GetRequiredService<IWorkflowExecutor>();
+
+        var step = WorkflowEngineTestFixture.CreateStep(
+            new CommandDefinition { Type = "test-capture", MaxExecutionTime = TimeSpan.FromMinutes(3) }
+        );
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
+        var workflow = new Workflow
+        {
+            OperationId = "test-operation",
+            IdempotencyKey = "test-wf-key",
+            Namespace = "test-namespace",
+            Deadline = deadline,
+            Steps = [step],
+        };
+
+        await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+
+        Assert.Equal(deadline, capture.ObservedExecutionDeadline);
+    }
+
+    [Fact]
     public async Task Execute_StepThatNeverDeferred_HasNoWaitDeadline()
     {
         var capture = new StateCapturingCommand();

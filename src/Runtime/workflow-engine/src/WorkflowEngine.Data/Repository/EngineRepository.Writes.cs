@@ -1967,13 +1967,15 @@ internal sealed partial class EngineRepository
 
                     // Reset from terminal + Requeued/Waiting (both skip the backoff wait). Clearing
                     // LeaseToken preserves the "NOT NULL iff Processing" invariant. throttled_until
-                    // is cleared too: an explicit resume wins over the namespace circuit breaker.
+                    // is cleared too: an explicit resume wins over the namespace circuit breaker, and
+                    // over the workflow's deadline, which would otherwise fail it again at once.
                     const string resetPrimarySql = """
                         UPDATE engine.workflows
                         SET status = @enqueued,
                             cancellation_requested_at = NULL,
                             backoff_until = NULL,
                             throttled_until = NULL,
+                            deadline = NULL,
                             execution_started_at = NULL,
                             heartbeat_at = NULL,
                             lease_token = NULL,
@@ -2036,6 +2038,7 @@ internal sealed partial class EngineRepository
                                 cancellation_requested_at = NULL,
                                 backoff_until = NULL,
                                 throttled_until = NULL,
+                                deadline = NULL,
                                 execution_started_at = NULL,
                                 heartbeat_at = NULL,
                                 lease_token = NULL,
