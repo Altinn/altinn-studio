@@ -122,7 +122,7 @@ _testapps/basic/_scenarios/
         └── model.prefill.json
 ```
 
-A scenario's `config` and `models` files replace the app's own, and its `services` are compiled into the app.
+A scenario's `config`, `models` and `ui` files replace the app's own, and its `services` are compiled into the app.
 
 ### Creating a Scenario
 

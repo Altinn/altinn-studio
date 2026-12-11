@@ -22,6 +22,7 @@ import {
   mapBackendValidationsToValidatorGroups,
   mapValidatorGroupsToDataModelValidations,
 } from 'src/features/validation/backendValidation/backendValidationUtils';
+import { ProcessNextIssuesAfterReload } from 'src/features/validation/backendValidation/processNextIssues';
 import { hasValidationErrors, selectValidations } from 'src/features/validation/utils';
 import { usePruneValidationMasks } from 'src/features/validation/validationHooks';
 import { useWaitForState } from 'src/hooks/useWaitForState';
@@ -58,6 +59,7 @@ export interface ValidationInternals {
 export function createValidationSlice(
   bootstrap: FormBootstrapContextValue,
   set: FormStoreSet,
+  issuesAfterReload?: BackendValidationIssue[],
 ): FormStoreState['validation'] {
   const { componentValidations, otherDataElementComponentValidations } = partitionComponentValidations(
     mapBackendIssuesToComponentValidations(bootstrap.allInitialValidations),
@@ -100,6 +102,11 @@ export function createValidationSlice(
         state.validation.showAllUnboundValidations = newValue;
       }),
     showAllUnboundValidations: false,
+    issuesAfterReload,
+    setIssuesAfterReload: (issues) =>
+      set((state) => {
+        state.validation.issuesAfterReload = issues;
+      }),
 
     // =======
     // Internal state
@@ -239,6 +246,7 @@ export function ValidationEffects() {
       <BackendValidation />
       <ValidationMaskPruner />
       <ManageShowAllErrors />
+      <ProcessNextIssuesAfterReload />
     </>
   );
 }
@@ -364,4 +372,5 @@ export const validationHooks = {
   useSetRowValidationMask: () => FormStore.raw.useStaticSelector((state) => state.validation.setRowMask),
   useUpdateBackendValidations: () =>
     FormStore.raw.useStaticSelector((state) => state.validation.updateBackendValidations),
+  useSetIssuesAfterReload: () => FormStore.raw.useStaticSelector((state) => state.validation.setIssuesAfterReload),
 };
