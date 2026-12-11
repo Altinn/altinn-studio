@@ -288,10 +288,9 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
                 return null;
             }
 
+            // The constructor stays as it is when the app calls it.
+            var wiring = constructed.Value.Contains(type) ? null : Wiring.Of(model, declaration, constructor, accessor);
             var plan = new Plan(file, reads);
-            var wiring = Wiring.Of(model, declaration, constructor, accessor);
-            var changesConstructor = wiring is not null && !constructed.Value.Contains(type);
-            var removesAccessor = changesConstructor && wiring?.IsUnusedAfter(model, declaration, reads) == true;
             string dependency;
             if (ExistingDependency(model, type, declaration) is { } existing)
             {
@@ -301,15 +300,15 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
                     return null;
                 }
 
-                if (removesAccessor && wiring is not null)
+                if (wiring is not null && wiring.IsUnusedAfter(model, declaration, reads))
                 {
                     plan.Remove(wiring);
                 }
             }
-            else if (wiring is not null && changesConstructor && NamesAreFree(model, type, declaration))
+            else if (wiring is not null && NamesAreFree(model, type, declaration))
             {
                 dependency = wiring.Assignment is null ? ParameterName : FieldName;
-                if (removesAccessor)
+                if (wiring.IsUnusedAfter(model, declaration, reads))
                 {
                     plan.Replace(wiring);
                 }
