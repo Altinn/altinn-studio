@@ -348,7 +348,7 @@ internal sealed class ProcessNextRequestFactory
                 Steps = steps,
                 State = state,
                 DependsOn = dependsOn,
-                // A service task's first item runs in this workflow and may defer or run long, so a deadline
+                // A service task's first item runs in this workflow and may run longer than the deadline allows, so a deadline
                 // would fail it for no fault of its own.
                 Deadline = assembled.ServiceTaskFollowsCommit ? null : deadline,
             },

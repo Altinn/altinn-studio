@@ -278,8 +278,9 @@ keeps the wait going.
   [deadline](../../../Runtime/workflow-engine/docs/technical-guide.md#workflow-deadline) a minute after it is built,
   well inside the wait. At the deadline the engine fails the step the workflow is on, cuts a running attempt short and
   runs no more of the workflow, so a step that keeps failing fails the workflow while the request still waits, and the
-  request answers with the failure. An instance that starts in a service task gets no deadline: the task's first item
-  runs in that workflow and may defer or take longer than a minute, and the deadline would fail it for nothing.
+  request answers with the failure. A step that defers ends the deadline: the workflow parks, the request answers 201,
+  and the step waits within its wait budget. An instance that starts in a service task gets no deadline: the task's
+  first item runs in that workflow and may take longer than a minute, and the deadline would fail it for nothing.
 - When an instantiation's wait ends without an outcome, when the engine is behind or the event stream fails, the
   answer is a 500 with `initializationState: workflowNotFinished`, since the engine runs none of the workflow after its
   deadline, if it has one. The read shows a failure only after the first task has started. See [known gaps](#known-gaps).
