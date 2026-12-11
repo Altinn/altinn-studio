@@ -51,5 +51,5 @@ ALTINNAPP1023 | Process | Error | Exclusive gateway's default flow has a conditi
 ALTINNAPP1024 | Process | Error | Subform PDF service task names a UI folder it cannot render
 ALTINNAPP1026 | Process | Error | PDF service task's pdfLayoutName names a layout that does not exist
 ALTINNAPP1030 | Process | Error | Exclusive gateway routes on gatewayAction right after a service task that returns no action
-ALTINNAPP1031 | Process | Warning | Signing task can be completed without a signature
+ALTINNAPP1031 | Process | Error | Signing task can be completed without a signature
 ALTINNAPP1032 | Process | Error | Signing data type must require an action to read and write

@@ -442,10 +442,11 @@ public static class Diagnostics
                 + "default=\"{1}\" from the gateway so the condition is evaluated."
         );
 
-        // A warning, since the analyzer cannot see whether a validator of the app's own requires the signatures.
-        // Validation is what keeps an unsigned instance in a signing task. '{1}' says what does not apply, '{2}' how
-        // to fix it.
-        public static readonly DiagnosticDescriptor SigningTaskRequiresNoSignature = Warning(
+        // Validation is what keeps an unsigned instance in a signing task. The analyzer cannot see whether a validator
+        // of the app's own requires the signatures, which is what <NoWarn> is for: it silences an analyzer's error
+        // too. A severity in .editorconfig does not, since the diagnostic is in process.bpmn and not in a source
+        // file. '{1}' says what does not apply, '{2}' how to fix it.
+        public static readonly DiagnosticDescriptor SigningTaskRequiresNoSignature = Error(
             "ALTINNAPP1031",
             Category.Process,
             "Signing task can be completed without a signature",
