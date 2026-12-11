@@ -1,0 +1,22 @@
+{
+    "$schema": "https://altinncdn.no/toolkits/altinn-app-frontend/4/schemas/json/application/application-metadata.schema.v1.json",
+    "id": "tdd/service-task-first",
+    "org": "tdd",
+    "title": {
+        "nb": "Service task first"
+    },
+    "dataTypes": [
+        {
+            "id": "default",
+            "allowedContentTypes": [
+                "application/xml"
+            ],
+            "maxCount": 1,
+            "appLogic": {
+                "autoCreate": true,
+                "classRef": "Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models.Skjema"
+            },
+            "taskIds": ["Task_1"]
+        }
+    ]
+}

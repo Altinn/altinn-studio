@@ -18,7 +18,6 @@ internal interface IWorkflowEngineService
         ProcessStateChange processStateChange,
         string? state = null,
         bool isInstantiation = false,
-        Dictionary<string, string>? prefill = null,
         InstantiationNotification? notification = null,
         string? language = null,
         CancellationToken cancellationToken = default

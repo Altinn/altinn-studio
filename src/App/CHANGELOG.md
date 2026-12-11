@@ -25,6 +25,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- The prefill sent when creating an instance now reaches the form also when the process starts with one or more service tasks. ([#22478](https://github.com/Altinn/altinn-studio/pull/22478))
 - Deleting a data model, also through `DELETE .../data/{id}`, leaves the data values and presentation texts it feeds, as in v8. Earlier v9 previews cleared them. ([#22189](https://github.com/Altinn/altinn-studio/pull/22189))
 - After a rejected submit, validators with `NoIncrementalValidation` no longer run again after every save. Their errors stay until the next submit, with a text that says they are only checked again on submit. ([#21338](https://github.com/Altinn/altinn-studio/issues/21338))
 - Build checks accept comments in `config/applicationmetadata.json` and in a UI folder's `Settings.json`, as the app does. A comment gave the warning `ALTINNAPP0002` and stopped the other checks of the file. ([#22392](https://github.com/Altinn/altinn-studio/pull/22392))
@@ -33,6 +34,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Removed
 
 - Breaking: Obsolete unused APIs in `Altinn.App.Core`, such as `MetricsSettings`, `DataModel`, `DataModelWrapper`, `IgnorePropertiesWithPrefix`, `AddAltinn3CodeList`, `IFrontendFeatures.GetFrontendFeatures`, and legacy expression/translation/action overloads, are removed or internal. Use each member's documented v9 replacement instead. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
+
+### Security
+
+- The response from `POST {org}/{app}/instances/create` lists only the data elements the caller may read, as instance GET already does. ([#22478](https://github.com/Altinn/altinn-studio/pull/22478))
 
 ## [9.0.0-preview.17] - 2026-12-03
 

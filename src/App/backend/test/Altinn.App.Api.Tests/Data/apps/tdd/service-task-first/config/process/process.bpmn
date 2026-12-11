@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions id="Altinn_ServiceTaskFirst_Process_Definition"
+xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+xmlns:altinn="http://altinn.no/process"
+xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+targetNamespace="http://bpmn.io/schema/bpmn" >
+  <bpmn:process id="ServiceTaskFirst" isExecutable="false">
+    <bpmn:startEvent id="StartEvent_1">
+      <bpmn:outgoing>Flow_start_service1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:serviceTask id="ServiceTask_1" name="First service task">
+      <bpmn:incoming>Flow_start_service1</bpmn:incoming>
+      <bpmn:outgoing>Flow_service1_service2</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:taskExtension>
+          <altinn:taskType>beforeForm</altinn:taskType>
+        </altinn:taskExtension>
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="ServiceTask_2" name="Second service task">
+      <bpmn:incoming>Flow_service1_service2</bpmn:incoming>
+      <bpmn:outgoing>Flow_service2_task1</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:taskExtension>
+          <altinn:taskType>beforeForm</altinn:taskType>
+        </altinn:taskExtension>
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:task id="Task_1" name="Utfylling">
+      <bpmn:incoming>Flow_service2_task1</bpmn:incoming>
+      <bpmn:outgoing>Flow_task1_end</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:taskExtension>
+          <altinn:taskType>data</altinn:taskType>
+        </altinn:taskExtension>
+      </bpmn:extensionElements>
+    </bpmn:task>
+    <bpmn:endEvent id="EndEvent_1">
+      <bpmn:incoming>Flow_task1_end</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_start_service1" sourceRef="StartEvent_1" targetRef="ServiceTask_1" />
+    <bpmn:sequenceFlow id="Flow_service1_service2" sourceRef="ServiceTask_1" targetRef="ServiceTask_2" />
+    <bpmn:sequenceFlow id="Flow_service2_task1" sourceRef="ServiceTask_2" targetRef="Task_1" />
+    <bpmn:sequenceFlow id="Flow_task1_end" sourceRef="Task_1" targetRef="EndEvent_1" />
+  </bpmn:process>
+</bpmn:definitions>

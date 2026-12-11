@@ -148,7 +148,6 @@ internal sealed class ProcessNextRequestFactory
         string idempotencyKey,
         string? state = null,
         bool isInstantiation = false,
-        Dictionary<string, string>? prefill = null,
         InstantiationNotification? notification = null,
         string? language = null
     ) =>
@@ -161,7 +160,6 @@ internal sealed class ProcessNextRequestFactory
             actor: null,
             language,
             dependsOn: null,
-            prefill,
             notification,
             idempotencyKey
         );
@@ -238,7 +236,6 @@ internal sealed class ProcessNextRequestFactory
             actor,
             language: null,
             dependsOn,
-            prefill: null,
             notification: null,
             idempotencyKey
         );
@@ -252,7 +249,6 @@ internal sealed class ProcessNextRequestFactory
         Actor? actor,
         string? language,
         IEnumerable<WorkflowRef>? dependsOn,
-        Dictionary<string, string>? prefill,
         InstantiationNotification? notification,
         string idempotencyKey
     )
@@ -263,7 +259,6 @@ internal sealed class ProcessNextRequestFactory
             processStateChange,
             acquireProcessingStatus,
             isInstantiation,
-            prefill,
             notification
         );
         string fromTaskId =
@@ -407,7 +402,6 @@ internal sealed class ProcessNextRequestFactory
         ProcessStateChange processStateChange,
         bool acquireProcessingStatus,
         bool isInstantiation,
-        Dictionary<string, string>? prefill = null,
         InstantiationNotification? notification = null
     )
     {
@@ -440,7 +434,6 @@ internal sealed class ProcessNextRequestFactory
                 serviceTaskType,
                 isInitialTaskStart,
                 isInstantiation,
-                prefill,
                 notification
             );
             if (eventSteps != null)
@@ -507,7 +500,6 @@ internal sealed class ProcessNextRequestFactory
         string? serviceTaskType,
         bool isInitialTaskStart,
         bool isInstantiation,
-        Dictionary<string, string>? prefill,
         InstantiationNotification? notification
     )
     {
@@ -529,7 +521,6 @@ internal sealed class ProcessNextRequestFactory
                         ),
                         IsInitialTaskStart = isInitialTaskStart,
                         IsInstantiation = isInstantiation,
-                        Prefill = isInitialTaskStart ? prefill : null,
                         Notification = isInitialTaskStart ? notification : null,
                         RegisterEvents = _appSettings.RegisterEventsWithEventsComponent,
                     }

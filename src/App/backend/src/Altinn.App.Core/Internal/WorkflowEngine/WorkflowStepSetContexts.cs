@@ -45,11 +45,6 @@ internal sealed record TaskStartContext
     public bool IsInstantiation { get; init; }
 
     /// <summary>
-    /// Prefill data for initial task start. Only relevant when <see cref="IsInitialTaskStart"/> is true.
-    /// </summary>
-    public Dictionary<string, string>? Prefill { get; init; }
-
-    /// <summary>
     /// Notification to send to instance owner on instantiation. Only relevant when <see cref="IsInitialTaskStart"/> is true.
     /// </summary>
     public InstantiationNotification? Notification { get; init; }

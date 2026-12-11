@@ -39,6 +39,14 @@ internal sealed record WorkflowCallbackState
     /// </remarks>
     [JsonPropertyName("mailboxes")]
     public IReadOnlyDictionary<string, CarriedMailbox>? Mailboxes { get; init; }
+
+    /// <summary>
+    /// The prefill from the request that created the instance, until a task that is not a service task has started
+    /// and used it. Service tasks between the start event and the first such task pass it on, so it reaches the form
+    /// the user fills in. <c>null</c> once used, and for every instance created without prefill.
+    /// </summary>
+    [JsonPropertyName("prefill")]
+    public IReadOnlyDictionary<string, string>? Prefill { get; init; }
 }
 
 /// <summary>

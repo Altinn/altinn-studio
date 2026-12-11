@@ -2,6 +2,7 @@ using System.Text.Json;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.DataProcessing;
+using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
@@ -29,14 +30,12 @@ public class CommonTaskInitializationTests
 {
     private static WorkflowEngineCommandContext CreateContext(
         IInstanceDataMutator instanceDataMutator,
-        CommonTaskInitializationPayload payload
+        WorkflowCallbackStateCarry? stateCarry = null
     )
     {
-        string serializedPayload = CommandPayloadSerializer.Serialize(payload)!;
-
         return new WorkflowEngineCommandContext
         {
-            StateCarry = new(),
+            StateCarry = stateCarry ?? new(),
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
             InstanceDataMutator = instanceDataMutator,
@@ -45,7 +44,7 @@ public class CommonTaskInitializationTests
             Payload = new AppCallbackPayload
             {
                 CommandKey = CommonTaskInitialization.Key,
-                Payload = serializedPayload,
+                Payload = CommandPayloadSerializer.Serialize(new CommonTaskInitializationPayload(Prefill: null)),
                 State = "{}",
                 WorkflowId = Guid.Empty,
                 StepId = Guid.NewGuid(),
@@ -57,21 +56,24 @@ public class CommonTaskInitializationTests
     private static (
         WorkflowEngineCommandContext Context,
         Mock<IInstanceDataMutator> MutatorMock
-    ) CreateContextWithMutator(Instance instance, CommonTaskInitializationPayload payload)
+    ) CreateContextWithMutator(Instance instance, WorkflowCallbackStateCarry? stateCarry = null)
     {
         var mutatorMock = new Mock<IInstanceDataMutator>();
         mutatorMock.Setup(x => x.Instance).Returns(instance);
-        return (CreateContext(mutatorMock.Object, payload), mutatorMock);
+        return (CreateContext(mutatorMock.Object, stateCarry), mutatorMock);
     }
 
-    private static Instance CreateInstance(string taskId = "Task_1")
+    private static Instance CreateInstance(string taskId = "Task_1", string altinnTaskType = "data")
     {
         return new Instance
         {
             Org = "ttd",
             AppId = "ttd/test-app",
             InstanceOwner = new InstanceOwner { PartyId = "1337" },
-            Process = new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = taskId } },
+            Process = new ProcessState
+            {
+                CurrentTask = new ProcessElementInfo { ElementId = taskId, AltinnTaskType = altinnTaskType },
+            },
             Data = [],
         };
     }
@@ -112,7 +114,8 @@ public class CommonTaskInitializationTests
         Mock<IAppModel>? appModelMock = null,
         Mock<IInstantiationProcessor>? instantiationProcessorMock = null,
         IInstantiationProcessor? instantiationProcessor = null,
-        IAppResources? appResources = null
+        IAppResources? appResources = null,
+        IServiceTask? serviceTask = null
     )
     {
         var appMetadataMock = new Mock<IAppMetadata>();
@@ -133,6 +136,10 @@ public class CommonTaskInitializationTests
         services.AddSingleton(accessChecker.Object);
         services.AddSingleton(NullLogger<DataModelFieldCalculator>.Instance as ILogger<DataModelFieldCalculator>);
         services.AddTransient<DataModelFieldCalculator>();
+        if (serviceTask is not null)
+        {
+            services.AddSingleton(serviceTask);
+        }
         var sp = services.BuildServiceProvider();
 
         return new CommonTaskInitialization(appMetadataMock.Object, prefillMock.Object, appModelMock.Object, sp);
@@ -165,7 +172,7 @@ public class CommonTaskInitializationTests
         };
 
         var command = CreateCommand(appMetadata, prefillMock, appModelMock, instantiationProcessorMock);
-        var (context, mutatorMock) = CreateContextWithMutator(instance, new CommonTaskInitializationPayload(null));
+        var (context, mutatorMock) = CreateContextWithMutator(instance);
 
         // Act
         var result = await ((IWorkflowEngineCommand)command).Execute(context);
@@ -232,7 +239,7 @@ public class CommonTaskInitializationTests
             appModelMock: appModelMock,
             instantiationProcessor: new SharedModelInstantiationProcessor()
         );
-        var context = CreateContext(unitOfWork, new CommonTaskInitializationPayload(null));
+        var context = CreateContext(unitOfWork);
 
         // Act
         var result = await ((IWorkflowEngineCommand)command).Execute(context);
@@ -298,7 +305,7 @@ public class CommonTaskInitializationTests
         );
 
         var command = CreateCommand(appMetadata, appModelMock: appModelMock, appResources: appResources.Object);
-        var context = CreateContext(unitOfWork, new CommonTaskInitializationPayload(null));
+        var context = CreateContext(unitOfWork);
 
         // Act
         var result = await ((IWorkflowEngineCommand)command).Execute(context);
@@ -324,7 +331,7 @@ public class CommonTaskInitializationTests
         var appModelMock = new Mock<IAppModel>();
         appModelMock.Setup(x => x.Create("App.Models.TestModel")).Returns(testData);
 
-        var (context, mutatorMock) = CreateContextWithMutator(instance, new CommonTaskInitializationPayload(null));
+        var (context, mutatorMock) = CreateContextWithMutator(instance);
         var instantiationProcessorMock = new Mock<IInstantiationProcessor>();
         instantiationProcessorMock
             .Setup(x => x.DataCreation(mutatorMock.Object, testData, null))
@@ -388,7 +395,7 @@ public class CommonTaskInitializationTests
         };
 
         var command = CreateCommand(appMetadata, appModelMock: appModelMock);
-        var (context, mutatorMock) = CreateContextWithMutator(instance, new CommonTaskInitializationPayload(null));
+        var (context, mutatorMock) = CreateContextWithMutator(instance);
 
         // Act
         var result = await ((IWorkflowEngineCommand)command).Execute(context);
@@ -426,7 +433,7 @@ public class CommonTaskInitializationTests
         };
 
         var command = CreateCommand(appMetadata, appModelMock: appModelMock);
-        var (context, mutatorMock) = CreateContextWithMutator(instance, new CommonTaskInitializationPayload(null));
+        var (context, mutatorMock) = CreateContextWithMutator(instance);
 
         // Act
         var result = await ((IWorkflowEngineCommand)command).Execute(context);
@@ -464,7 +471,7 @@ public class CommonTaskInitializationTests
         };
 
         var command = CreateCommand(appMetadata, prefillMock, appModelMock, instantiationProcessorMock);
-        var (context, mutatorMock) = CreateContextWithMutator(instance, new CommonTaskInitializationPayload(prefill));
+        var (context, mutatorMock) = CreateContextWithMutator(instance, new WorkflowCallbackStateCarry(prefill));
 
         // Act
         var result = await ((IWorkflowEngineCommand)command).Execute(context);
@@ -490,6 +497,96 @@ public class CommonTaskInitializationTests
                 ),
             Times.Once
         );
+        Assert.Null(context.StateCarry.Prefill);
+    }
+
+    [Fact]
+    public async Task Execute_StepPlannedByAnOlderVersion_UsesThePrefillInItsPayload()
+    {
+        var instance = CreateInstance("Task_1");
+        var testData = new TestModel();
+        var prefill = new Dictionary<string, string> { ["key1"] = "value1" };
+        var appModelMock = new Mock<IAppModel>();
+        appModelMock.Setup(x => x.Create("App.Models.TestModel")).Returns(testData);
+        var prefillMock = new Mock<IPrefill>();
+        var instantiationProcessorMock = new Mock<IInstantiationProcessor>();
+        var appMetadata = new ApplicationMetadata("ttd/test-app")
+        {
+            DataTypes =
+            [
+                new DataType
+                {
+                    Id = "model",
+                    TaskIds = ["Task_1"],
+                    AppLogic = new ApplicationLogic { AutoCreate = true, ClassRef = "App.Models.TestModel" },
+                },
+            ],
+        };
+        var command = CreateCommand(appMetadata, prefillMock, appModelMock, instantiationProcessorMock);
+        var (context, mutatorMock) = CreateContextWithMutator(instance);
+        context = context with
+        {
+            Payload = context.Payload with
+            {
+                Payload = CommandPayloadSerializer.Serialize(new CommonTaskInitializationPayload(prefill)),
+            },
+        };
+
+        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        prefillMock.Verify(
+            x =>
+                x.PrefillDataModel(
+                    "1337",
+                    "model",
+                    testData,
+                    It.Is<Dictionary<string, string>>(p => p != null && p["key1"] == "value1")
+                ),
+            Times.Once
+        );
+        instantiationProcessorMock.Verify(
+            x =>
+                x.DataCreation(
+                    mutatorMock.Object,
+                    testData,
+                    It.Is<Dictionary<string, string>>(p => p != null && p["key1"] == "value1")
+                ),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task Execute_ServiceTask_KeepsThePrefillForTheTaskAfterIt()
+    {
+        var instance = CreateInstance("ServiceTask_1", altinnTaskType: "beforeForm");
+        var prefill = new Dictionary<string, string> { ["key1"] = "value1" };
+        var serviceTask = new Mock<IServiceTask>();
+        serviceTask.Setup(x => x.Type).Returns("beforeForm");
+        var command = CreateCommand(
+            new ApplicationMetadata("ttd/test-app") { DataTypes = [] },
+            serviceTask: serviceTask.Object
+        );
+        var (context, _) = CreateContextWithMutator(instance, new WorkflowCallbackStateCarry(prefill));
+
+        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        Assert.Equal(prefill, context.StateCarry.Prefill);
+    }
+
+    [Fact]
+    public async Task Execute_TaskWithoutFormData_StillUsesUpThePrefill()
+    {
+        var instance = CreateInstance("Task_1");
+        var prefill = new Dictionary<string, string> { ["key1"] = "value1" };
+        var command = CreateCommand(new ApplicationMetadata("ttd/test-app") { DataTypes = [] });
+        var (context, _) = CreateContextWithMutator(instance, new WorkflowCallbackStateCarry(prefill));
+
+        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        Assert.Null(context.StateCarry.Prefill);
     }
 
     [Fact]
@@ -513,7 +610,7 @@ public class CommonTaskInitializationTests
 
         var appModelMock = new Mock<IAppModel>();
         var command = CreateCommand(appMetadata, appModelMock: appModelMock);
-        var (context, mutatorMock) = CreateContextWithMutator(instance, new CommonTaskInitializationPayload(null));
+        var (context, mutatorMock) = CreateContextWithMutator(instance);
 
         // Act
         var result = await ((IWorkflowEngineCommand)command).Execute(context);

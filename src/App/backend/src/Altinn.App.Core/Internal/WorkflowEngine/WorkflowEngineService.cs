@@ -68,7 +68,6 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         ProcessStateChange processStateChange,
         string? state = null,
         bool isInstantiation = false,
-        Dictionary<string, string>? prefill = null,
         InstantiationNotification? notification = null,
         string? language = null,
         CancellationToken cancellationToken = default
@@ -82,7 +81,6 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                     CreateProcessNextIdempotencyKey(instance, instanceVersions),
                     state,
                     isInstantiation,
-                    prefill,
                     notification,
                     language
                 ),
@@ -411,7 +409,6 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         string idempotencyKey,
         string? state = null,
         bool isInstantiation = false,
-        Dictionary<string, string>? prefill = null,
         InstantiationNotification? notification = null,
         string? language = null
     ) =>
@@ -421,7 +418,6 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             idempotencyKey,
             state,
             isInstantiation: isInstantiation,
-            prefill: prefill,
             notification: notification,
             language: language
         );

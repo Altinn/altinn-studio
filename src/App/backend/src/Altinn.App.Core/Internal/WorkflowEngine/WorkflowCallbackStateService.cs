@@ -93,6 +93,7 @@ internal sealed class WorkflowCallbackStateService
             // A closed mailbox stops traveling: the workflow this blob starts may itself open a mailbox, and a blob
             // still naming the closed one would make that mint refuse. The carry has already dropped it.
             Mailboxes = carry?.Mailboxes,
+            Prefill = carry?.Prefill,
         };
 
         return SealState(callbackState);

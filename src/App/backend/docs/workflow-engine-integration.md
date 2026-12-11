@@ -183,7 +183,10 @@ same version reuses the key and joins the workflow if it exists.
 ## Callback state and authentication
 
 The engine stores the callback state and passes it to each callback, so a callback never reads the process from
-Storage. The app signs the state with an HMAC.
+Storage. The app signs the state with an HMAC. Besides the instance and its data, the state carries the open mailbox
+and the prefill from the create request. Service tasks between the start event and the first other task pass the
+prefill on, and that task uses it up. Steps that versions up to 9.0.0-preview.17 planned carry the prefill in their
+payload instead, and this version still reads it there.
 
 A callback token, signed with the newest `WorkflowEngineCallback` app code from the
 [operator](../../../Runtime/operator/README.md), names the instance, the actor and the commands of the workflows in
