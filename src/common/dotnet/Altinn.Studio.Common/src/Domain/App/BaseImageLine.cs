@@ -24,20 +24,11 @@ abstract record BaseImageLine
             return new NoLibraryVersion();
         }
 
-        if (app.AppProject is not ProjectDescription.WellFormed { TargetFrameworks.Count: > 0 } project)
-        {
-            return new NoTargetFramework();
-        }
-
-        if (project.TargetFrameworks.Count > 1)
-        {
-            return new SeveralTargetFrameworks(project.TargetFrameworks);
-        }
-
-        string framework = project.TargetFrameworks[0];
-        return DotnetTargetFramework.TryParse(framework, out DotnetTargetFramework? dotnet)
+        return
+            app.AppProject is ProjectDescription.WellFormed { TargetFrameworks.Count: 1 } project
+            && DotnetTargetFramework.TryParse(project.TargetFrameworks[0], out DotnetTargetFramework? dotnet)
             ? new Known(library.Major, dotnet)
-            : new NotDotnet(framework);
+            : new NoDotnetVersion();
     }
 
     /// <summary>The line: the base images of a major of the app libraries, on a version of .NET.</summary>
@@ -58,19 +49,9 @@ abstract record BaseImageLine
     public sealed record NoLibraryVersion : BaseImageLine;
 
     /// <summary>
-    /// The app's project sets no target framework that the reader can read, or the repository does not show which
+    /// The app's project does not target exactly one <see cref="DotnetTargetFramework"/>: it targets none the reader
+    /// can read, several, or one of .NET Framework, .NET Standard or a platform. Or the repository does not show which
     /// project the app is built from.
     /// </summary>
-    public sealed record NoTargetFramework : BaseImageLine;
-
-    /// <summary>The app's project targets more than one framework, so the app's .NET version is not one.</summary>
-    /// <param name="TargetFrameworks">The frameworks, in the order the project lists them.</param>
-    public sealed record SeveralTargetFrameworks(ValueList<string> TargetFrameworks) : BaseImageLine;
-
-    /// <summary>
-    /// The app's project targets a framework that is not a <see cref="DotnetTargetFramework"/>, such as
-    /// <c>net11.0-windows</c>.
-    /// </summary>
-    /// <param name="TargetFramework">The framework, as the project names it.</param>
-    public sealed record NotDotnet(string TargetFramework) : BaseImageLine;
+    public sealed record NoDotnetVersion : BaseImageLine;
 }

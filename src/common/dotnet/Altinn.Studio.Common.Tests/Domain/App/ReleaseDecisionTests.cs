@@ -130,18 +130,18 @@ public sealed class ReleaseDecisionTests
     }
 
     [Theory]
-    [InlineData("", typeof(BaseImageLine.NoTargetFramework))]
-    [InlineData("<TargetFramework>$(Missing)</TargetFramework>", typeof(BaseImageLine.NoTargetFramework))]
-    [InlineData("<TargetFrameworks>net10.0;net11.0</TargetFrameworks>", typeof(BaseImageLine.SeveralTargetFrameworks))]
-    [InlineData("<TargetFramework>net11.0-windows</TargetFramework>", typeof(BaseImageLine.NotDotnet))]
-    [InlineData("<TargetFramework>netstandard2.0</TargetFramework>", typeof(BaseImageLine.NotDotnet))]
-    public void Accept_SaysWhatTheProjectLacksForALine(string properties, Type lacks)
+    [InlineData("")]
+    [InlineData("<TargetFramework>$(Missing)</TargetFramework>")]
+    [InlineData("<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    [InlineData("<TargetFramework>net11.0-windows</TargetFramework>")]
+    [InlineData("<TargetFramework>netstandard2.0</TargetFramework>")]
+    public void Accept_GivesNoLineToAProjectWithoutOneDotnetVersion(string properties)
     {
         var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(
             Accepted(Files(("App/App.csproj", Project("9.0.0", properties))))
         );
 
-        Assert.IsType(lacks, release.BaseImageLine);
+        Assert.IsType<BaseImageLine.NoDotnetVersion>(release.BaseImageLine);
     }
 
     [Fact]
