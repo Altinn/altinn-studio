@@ -33,6 +33,8 @@ internal sealed class StepEntity
 
     public DateTimeOffset? FirstFailedAt { get; set; }
 
+    public DateTimeOffset? InterruptedAt { get; set; }
+
     public int DeferCount { get; set; }
 
     public DateTimeOffset? FirstDeferredAt { get; set; }
@@ -75,6 +77,7 @@ internal sealed class StepEntity
             ProcessingOrder = step.ProcessingOrder,
             RequeueCount = step.RequeueCount,
             FirstFailedAt = step.FirstFailedAt,
+            InterruptedAt = step.InterruptedAt,
             DeferCount = step.DeferCount,
             FirstDeferredAt = step.FirstDeferredAt,
             LastDeferredAt = step.LastDeferredAt,
@@ -110,6 +113,7 @@ internal sealed class StepEntity
             ExecutionStartedAt = ExecutionStartedAt,
             RequeueCount = RequeueCount,
             FirstFailedAt = FirstFailedAt,
+            InterruptedAt = InterruptedAt,
             DeferCount = DeferCount,
             FirstDeferredAt = FirstDeferredAt,
             LastDeferredAt = LastDeferredAt,
