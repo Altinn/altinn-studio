@@ -397,7 +397,8 @@ internal sealed class WorkflowHandler(
 
         var retryBackoff = timeProvider.GetUtcNow().Add(retryStrategy.CalculateDelay(currentStep.RequeueCount + 1));
         var canRetry = retryStrategy.CanRetry(currentStep.RequeueCount + 1, initialStartTime, timeProvider);
-        var retryMissesDeadline = canRetry && IsAtOrPastDeadline(workflow, retryBackoff);
+        var deadlinePassed = IsAtOrPastDeadline(workflow, timeProvider.GetUtcNow());
+        var retryMissesDeadline = deadlinePassed || (canRetry && IsAtOrPastDeadline(workflow, retryBackoff));
 
         if (canRetry && !retryMissesDeadline)
         {
@@ -425,9 +426,12 @@ internal sealed class WorkflowHandler(
         // No more retries
         var now = timeProvider.GetUtcNow();
         var message = result.Message ?? "Unknown error";
-        if (retryMissesDeadline && !IsAtOrPastDeadline(workflow, now))
+        // In front: a callback's error ends with its problem details, which the app reads from the first '{' to the end.
+        if (retryMissesDeadline)
         {
-            message += $" The workflow's deadline {workflow.Deadline:O} comes before the next attempt.";
+            message = deadlinePassed
+                ? $"The workflow's deadline {workflow.Deadline:O} passed during the attempt. {message}"
+                : $"The workflow's deadline {workflow.Deadline:O} comes before the next attempt. {message}";
         }
 
         currentStep.Status = PersistentItemStatus.Failed;
