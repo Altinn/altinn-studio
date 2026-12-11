@@ -83,6 +83,25 @@ public class RuntimeGatewayClient : IRuntimeGatewayClient
     }
 
     /// <inheritdoc />
+    public async Task<bool> AppHelmReleaseExists(
+        string org,
+        string app,
+        AltinnEnvironment environment,
+        CancellationToken cancellationToken
+    )
+    {
+        using var client = _httpClientFactory.CreateClient(ServiceCollectionExtensions.HttpClientName);
+        var baseUrl = TrimTrailingSlash(
+            await _environmentsService.GetAppClusterUri(org, environment.Name, cancellationToken)
+        );
+        var requestUrl =
+            $"{baseUrl}/runtime/gateway/api/v1/deploy/apps/{Uri.EscapeDataString(app)}/{_generalSettings.OriginEnvironment}/deployed";
+        var response = await client.GetFromJsonAsync<AppDeploymentStatus>(requestUrl, cancellationToken);
+        return response?.IsDeployed
+            ?? throw new InvalidOperationException("Received empty or null app deployment status from the gateway.");
+    }
+
+    /// <inheritdoc />
     public async Task<RunningAppDeployment?> GetRunningAppDeployment(
         string org,
         string app,
