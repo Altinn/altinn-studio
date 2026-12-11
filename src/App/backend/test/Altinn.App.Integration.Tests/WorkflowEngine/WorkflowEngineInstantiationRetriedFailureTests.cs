@@ -49,7 +49,7 @@ public class WorkflowEngineInstantiationRetriedFailureTests(
         Assert.Equal("stepFailed", workflowFailure.GetProperty("kind").GetString());
         Assert.Equal("OnTaskStartingHook", workflowFailure.GetProperty("stepOperationId").GetString());
         Assert.True(workflowFailure.GetProperty("retryCount").GetInt32() > 0);
-        Assert.Contains(
+        Assert.Equal(
             "Scenario task start keeps failing.",
             workflowFailure.GetProperty("lastError").GetProperty("message").GetString()
         );
