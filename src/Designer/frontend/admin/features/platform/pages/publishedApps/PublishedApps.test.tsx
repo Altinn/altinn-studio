@@ -31,8 +31,8 @@ const publishedApps: PlatformPublishedApps = {
   ],
   // The backend dates each count as the day before the night it was made.
   history: [
-    { date: '2026-12-02', appCount: 140, addedCount: 5, removedCount: 1 },
-    { date: '2026-12-03', appCount: 150, addedCount: 12, removedCount: 2 },
+    { date: '2026-12-02', appCount: 140, addedCount: 5, removedCount: 1, notCounted: [] },
+    { date: '2026-12-03', appCount: 150, addedCount: 12, removedCount: 2, notCounted: [] },
   ],
 };
 

@@ -87,6 +87,8 @@
   "admin.platform.chart.tooltip_added_other": "{{formatted}} nye apper",
   "admin.platform.chart.tooltip_apps_one": "{{formatted}} app",
   "admin.platform.chart.tooltip_apps_other": "{{formatted}} apper",
+  "admin.platform.chart.tooltip_not_counted": "Svarte ikke: {{orgs}}",
+  "admin.platform.chart.tooltip_not_counted_many": "Svarte ikke: {{formatted}} tjenesteeiere",
   "admin.platform.chart.tooltip_removed": "{{formatted}} avpublisert",
   "admin.platform.counted_at": "Sist talt {{time}}.",
   "admin.platform.error": "Kunne ikke laste inn antall publiserte apper. Prøv igjen senere.",

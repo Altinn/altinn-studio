@@ -19,6 +19,8 @@ import classes from './PublishedAppsChart.module.css';
 ChartJS.register(LinearScale, LineElement, PointElement, TimeScale, Tooltip);
 
 const LINE_COLOR = '#0860a3';
+/** More names than this make the tooltip taller than the chart, so the tooltip gives the number instead. */
+const MAX_NAMED_SERVICE_OWNERS = 5;
 
 type PublishedAppsChartProps = {
   history: PublishedAppsDay[];
@@ -27,6 +29,24 @@ type PublishedAppsChartProps = {
 // The count picks singular or plural, and the formatted number is what the text shows.
 const tooltipText = (key: string, count: number, t: TFunction): string =>
   t(key, { count, formatted: formatNumber(count) });
+
+/** The lines under the number of apps in the tooltip of a day. */
+export const tooltipDetails = (day: PublishedAppsDay, t: TFunction): string[] => {
+  const lines = [
+    tooltipText('admin.platform.chart.tooltip_added', day.addedCount, t),
+    tooltipText('admin.platform.chart.tooltip_removed', day.removedCount, t),
+  ];
+  if (day.notCounted.length > MAX_NAMED_SERVICE_OWNERS) {
+    lines.push(
+      t('admin.platform.chart.tooltip_not_counted_many', {
+        formatted: formatNumber(day.notCounted.length),
+      }),
+    );
+  } else if (day.notCounted.length > 0) {
+    lines.push(t('admin.platform.chart.tooltip_not_counted', { orgs: day.notCounted.join(', ') }));
+  }
+  return lines;
+};
 
 // The values of the chart are only in the tooltip, which a screen reader cannot reach, so the label carries
 // where the line starts and ends.
@@ -56,13 +76,7 @@ export const PublishedAppsChart = ({ history }: PublishedAppsChartProps) => {
         callbacks: {
           title: (items) => (items.length ? formatDay(items[0].parsed.x) : ''),
           label: (item) => tooltipText('admin.platform.chart.tooltip_apps', item.parsed.y, t),
-          afterLabel: (item) => {
-            const day = history[item.dataIndex];
-            return [
-              tooltipText('admin.platform.chart.tooltip_added', day.addedCount, t),
-              tooltipText('admin.platform.chart.tooltip_removed', day.removedCount, t),
-            ];
-          },
+          afterLabel: (item) => tooltipDetails(history[item.dataIndex], t),
         },
       },
     },

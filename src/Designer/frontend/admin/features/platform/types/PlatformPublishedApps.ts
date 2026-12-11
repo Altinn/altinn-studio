@@ -11,6 +11,8 @@ export type PublishedAppsDay = {
   appCount: number;
   addedCount: number;
   removedCount: number;
+  /** The service owners whose environment did not answer, so an earlier count stands in for them that day. */
+  notCounted: string[];
 };
 
 export type PlatformPublishedApps = {
