@@ -20,6 +20,7 @@ import (
 const (
 	doctorKeyWidth = 14
 	unknownValue   = "unknown"
+	notFoundValue  = "not found"
 )
 
 // DoctorCommand implements the 'doctor' subcommand.
@@ -46,6 +47,8 @@ func (c *DoctorCommand) Usage() string {
 		fmt.Sprintf("Usage: %s doctor [options]", osutil.CurrentBin()),
 		"",
 		"Diagnose the development environment and show any issues.",
+		"Inside an app, check the .NET SDK the app needs: the version its global.json",
+		"asks for, or the SDK for its target framework.",
 		"",
 		"Options:",
 		"  --json         Output as JSON",
@@ -103,7 +106,7 @@ func (c *DoctorCommand) renderDoctorText(report doctorsvc.Report) {
 	c.out.Printlnf("%s doctor", osutil.CurrentBin())
 	c.out.Println("")
 
-	table := newDoctorTable(doctorKeyWidth)
+	table := newDoctorTable()
 	c.renderDoctorCLISection(table, report.CLI)
 	c.renderDoctorSystemSection(table, report.System)
 	c.renderDoctorPrerequisitesSection(table, report.Prerequisites)
@@ -115,10 +118,10 @@ func (c *DoctorCommand) renderDoctorText(report doctorsvc.Report) {
 	c.out.RenderTable(table)
 }
 
-func newDoctorTable(keyWidth int) *ui.Table {
+func newDoctorTable() *ui.Table {
 	return ui.NewTable(
 		ui.NewColumn("").WithWidth(1),
-		ui.NewColumn("").WithMinWidth(keyWidth).WithStyle(ui.CellStyleDim),
+		ui.NewColumn("").WithMinWidth(doctorKeyWidth).WithStyle(ui.CellStyleDim),
 		ui.NewColumn(""),
 	).Indent(2).Gaps(1, 2)
 }
@@ -183,19 +186,7 @@ func (c *DoctorCommand) renderDoctorPrerequisitesSection(table *ui.Table, prereq
 		return
 	}
 
-	dotnetValue := prerequisites.DotnetValue
-	if dotnetValue == "" {
-		dotnetValue = unknownValue
-	}
-	if prerequisites.Dotnet.OK {
-		doctorKeyValueStatus(table, true, ".NET SDK", dotnetValue)
-	} else {
-		msg := "not found"
-		if dotnetValue != unknownValue {
-			msg = dotnetValue + " (8.0+ required)"
-		}
-		doctorKeyValueStatus(table, false, ".NET SDK", msg)
-	}
+	c.renderDoctorDotnetPrerequisite(table, prerequisites)
 
 	containerValue := prerequisites.ContainerValue
 	if containerValue == "" {
@@ -204,7 +195,7 @@ func (c *DoctorCommand) renderDoctorPrerequisitesSection(table *ui.Table, prereq
 	if prerequisites.Container.OK {
 		doctorKeyValueStatus(table, true, "Container", containerValue)
 	} else {
-		msg := "not found"
+		msg := notFoundValue
 		if containerValue != unknownValue {
 			msg = containerValue
 		}
@@ -230,6 +221,72 @@ func (c *DoctorCommand) renderDoctorPrerequisitesSection(table *ui.Table, prereq
 	}
 
 	c.renderDoctorWindowsPrerequisite(table, prerequisites)
+}
+
+// renderDoctorDotnetPrerequisite states the SDK dotnet selects. Inside an app it states what the app needs next to
+// it. Outside one, or where doctor cannot tell which framework the app targets, it names the SDK each app version
+// needs instead.
+func (c *DoctorCommand) renderDoctorDotnetPrerequisite(table *ui.Table, prerequisites *doctorsvc.Prerequisites) {
+	requirement := prerequisites.DotnetRequirement
+	if requirement != nil && requirement.TargetFramework != "" {
+		doctorKeyValueStatus(table, prerequisites.Dotnet.OK, ".NET SDK", doctorAppDotnetValue(prerequisites))
+		return
+	}
+
+	value := prerequisites.DotnetValue
+	switch {
+	case prerequisites.Dotnet.OK && requirement != nil && requirement.TargetFrameworkUnknown != "":
+		value += " (app's target framework unknown: " + requirement.TargetFrameworkUnknown + ")"
+	case prerequisites.Dotnet.OK:
+	case value == "":
+		value = doctorDotnetMissingValue(prerequisites)
+	case errors.Is(prerequisites.DotnetErr, doctorsvc.ErrDotnetTargetFrameworkUnknown) && requirement != nil:
+		value = "WARN: " + value + ", app's target framework unknown: " + requirement.TargetFrameworkUnknown
+	default:
+		value += " (" + doctorsvc.DotnetSDKForV8Apps + "+ required)"
+	}
+	doctorKeyValueStatus(table, prerequisites.Dotnet.OK, ".NET SDK", value)
+	table.Row(ui.Empty(), ui.Empty(), ui.Dim(
+		"v8 apps need "+doctorsvc.DotnetSDKForV8Apps+"+, v9 apps need "+doctorsvc.DotnetSDKForV9Apps+"+",
+	))
+}
+
+// doctorDotnetMissingValue says why there is no SDK version to show.
+func doctorDotnetMissingValue(prerequisites *doctorsvc.Prerequisites) string {
+	err := prerequisites.DotnetErr
+	requirement := prerequisites.DotnetRequirement
+	switch {
+	case errors.Is(err, doctorsvc.ErrDotnetSDKPaths):
+		return "not checked: global.json selects SDKs from sdk.paths"
+	case errors.Is(err, doctorsvc.ErrDotnetGlobalJSONUnreadable):
+		return "not checked: could not read global.json"
+	case errors.Is(err, doctorsvc.ErrDotnetNoGlobalJSONMatch) && requirement != nil:
+		return "none matches global.json (" + requirement.SDKVersion + ", rollForward " + requirement.RollForward + ")"
+	case err == nil, errors.Is(err, doctorsvc.ErrDotnetNotFound):
+		return notFoundValue
+	default:
+		return "dotnet --version failed"
+	}
+}
+
+// doctorAppDotnetValue states the SDK dotnet selects for an app whose target framework doctor knows.
+func doctorAppDotnetValue(prerequisites *doctorsvc.Prerequisites) string {
+	requirement := prerequisites.DotnetRequirement
+	need := "app targets " + requirement.TargetFramework
+	if !prerequisites.Dotnet.OK {
+		need += ", needs " + requirement.MinimumSDK + "+"
+	}
+
+	value := prerequisites.DotnetValue
+	switch {
+	case value == "":
+		if value = doctorDotnetMissingValue(prerequisites); value != notFoundValue {
+			return value
+		}
+	case !prerequisites.Dotnet.OK && requirement.SDKVersion != "":
+		value += " from global.json"
+	}
+	return value + " (" + need + ")"
 }
 
 func doctorContainerToolsLabel(tools []doctorsvc.ContainerTool) string {
