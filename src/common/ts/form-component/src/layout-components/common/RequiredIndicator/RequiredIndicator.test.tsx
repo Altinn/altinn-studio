@@ -1,7 +1,13 @@
+import type { ReactElement } from 'react';
+
 import { screen } from '@testing-library/react';
 
-import { renderWithTranslations } from '../../../test/renderWithTranslations';
+import {
+  renderWithTranslations,
+  type RenderWithTranslationsOptions,
+} from '../../../test/renderWithTranslations';
 import { RequiredIndicator } from './RequiredIndicator';
+import { RequiredIndicatorStyleProvider } from './RequiredIndicatorStyle';
 
 describe('RequiredIndicator', () => {
   it('renders the required marker as a tag when required', () => {
@@ -28,5 +34,20 @@ describe('RequiredIndicator', () => {
     const { container } = renderWithTranslations(<RequiredIndicator required readOnly />);
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  describe('with the asterisk style', () => {
+    const renderAsterisk = (ui: ReactElement, options?: RenderWithTranslationsOptions) =>
+      renderWithTranslations(
+        <RequiredIndicatorStyleProvider value='asterisk'>{ui}</RequiredIndicatorStyleProvider>,
+        options,
+      );
+
+    it('shows an asterisk that screen readers skip, and reads the tag text instead', () => {
+      renderAsterisk(<RequiredIndicator required />, { language: 'nb' });
+
+      expect(screen.getByText('*')).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.getByText('Må fylles ut')).toHaveClass('sr-only');
+    });
   });
 });
