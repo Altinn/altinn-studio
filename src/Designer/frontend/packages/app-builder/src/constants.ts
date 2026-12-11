@@ -14,4 +14,3 @@ export const INDICATOR_ATTRIBUTE = 'data-indicator';
  * list, since only the app builder offers them.
  */
 export const UNSTABLE_STATIC_LIKERT_TYPE = 'UnstableStaticLikert' as ComponentType;
-export const UNSTABLE_STATIC_LIKERT_ITEM_TYPE = 'UnstableStaticLikertItem' as ComponentType;

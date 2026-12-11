@@ -9,7 +9,6 @@ import { UnstableStaticLikertDef } from 'src/layout/UnstableStaticLikert/config.
 import { UnstableStaticLikertComponent } from 'src/layout/UnstableStaticLikert/UnstableStaticLikertComponent';
 import { UnstableStaticLikertSummary } from 'src/layout/UnstableStaticLikert/UnstableStaticLikertSummary';
 import { isEveryQuestionAnswered } from 'src/layout/UnstableStaticLikert/unstableStaticLikertUtils';
-import { claimNonRepeatingChildren } from 'src/utils/layout/plugins/claimNonRepeatingChildren';
 import { validateDataModelBindingsAny } from 'src/utils/layout/validation/utils';
 import type { ComponentValidation } from 'src/features/validation';
 import type {
@@ -18,7 +17,6 @@ import type {
   PropsFromGenericComponent,
 } from 'src/layout';
 import type { IDataModelBindings } from 'src/layout/layout';
-import type { ChildClaimerProps } from 'src/layout/LayoutComponent';
 import type { Summary2Props } from 'src/layout/Summary2/SummaryComponent2/types';
 
 export class UnstableStaticLikert extends UnstableStaticLikertDef {
@@ -48,10 +46,6 @@ export class UnstableStaticLikert extends UnstableStaticLikertDef {
     return <UnstableStaticLikertSummary {...props} />;
   }
 
-  claimChildren(props: ChildClaimerProps<'UnstableStaticLikert'>): void {
-    claimNonRepeatingChildren(props, props.item.children, { componentType: 'UnstableStaticLikert' });
-  }
-
   // Required applies to the whole table: every question must be answered.
   validateEmptyField({
     component,
@@ -62,10 +56,7 @@ export class UnstableStaticLikert extends UnstableStaticLikertDef {
       returnType: ExprVal.Boolean,
       defaultValue: false,
     });
-    const lookups = expressionDataSources.layout.getLookups();
-    const questionKeys = component.children.map(
-      (id) => lookups?.getComponent(id, 'UnstableStaticLikertItem').key ?? '',
-    );
+    const questionKeys = component.questions.map((question) => question.key);
     const list = readDataFromState(formState, component.dataModelBindings?.group);
     if (!required || isEveryQuestionAnswered(list, component.category, questionKeys)) {
       return [];

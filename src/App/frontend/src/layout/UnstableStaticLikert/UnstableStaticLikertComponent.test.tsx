@@ -16,13 +16,11 @@ const likert = {
     { value: '1', label: 'Enig' },
     { value: 'dontKnow', label: 'Vet ikke' },
   ],
-  children: ['q1', 'q2'],
+  questions: [
+    { key: 'lett', title: 'Lett å forstå' },
+    { key: 'svar', title: 'Fikk svar' },
+  ],
 } as CompExternal<'UnstableStaticLikert'>;
-
-const questions = [
-  { id: 'q1', type: 'UnstableStaticLikertItem', key: 'lett', textResourceBindings: { title: 'Lett å forstå' } },
-  { id: 'q2', type: 'UnstableStaticLikertItem', key: 'svar', textResourceBindings: { title: 'Fikk svar' } },
-] as CompExternal[];
 
 async function render() {
   return renderGenericComponentTest({
@@ -32,7 +30,7 @@ async function render() {
     queries: {
       fetchFormBootstrapForInstance: async () =>
         getFormBootstrapMock((bootstrap) => {
-          bootstrap.layouts = { FormLayout: { data: { layout: [likert, ...questions] } } };
+          bootstrap.layouts = { FormLayout: { data: { layout: [likert] } } };
         }),
     },
   });

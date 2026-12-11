@@ -3,11 +3,12 @@ import { CompCategory } from '@app/layout-contract';
 import { CG } from 'src/codegen/CG';
 
 /**
- * An early Likert table whose questions are written in the layout, as UnstableStaticLikertItem children. Every
- * table saves to the same list in the data model, and is found in it by its category.
+ * An early Likert table whose questions are written by the form author, not read from the data model.
+ * The questions are static: each has a key and a text, and nothing else. Every table saves to the same
+ * list in the data model, and is found in it by its category.
  */
 export const Config = new CG.component({
-  category: CompCategory.Container,
+  category: CompCategory.Form,
   availability: 'configurable',
   metadata: {
     name: { nb: 'Likert-skala (ustabil)', en: 'Likert (unstable)' },
@@ -22,6 +23,7 @@ export const Config = new CG.component({
     renderInCardsMedia: false,
     renderInTabs: false,
   },
+  displayData: false,
 })
   .makeSummarizable()
   .addProperty(CG.common('required'))
@@ -106,12 +108,27 @@ export const Config = new CG.component({
   )
   .addProperty(
     new CG.prop(
-      'children',
-      new CG.arr(new CG.str())
+      'questions',
+      new CG.arr(
+        new CG.obj(
+          new CG.prop(
+            'key',
+            new CG.str()
+              .setTitle('Key', 'Nøkkel')
+              .setDescription(
+                'Identifies the question in the saved data, also when its text is reworded. Unique in the table.',
+                'Kjenner igjen spørsmålet i dataene som lagres, også når teksten skrives om. Unik i tabellen.',
+              ),
+          ),
+          new CG.prop(
+            'title',
+            new CG.str()
+              .setTitle('Question', 'Spørsmål')
+              .setDescription('The text resource of the question', 'Tekstressursen med spørsmålet.'),
+          ),
+        ).exportAs('IUnstableStaticLikertQuestion'),
+      )
         .setTitle('Questions', 'Spørsmål')
-        .setDescription(
-          'The ids of the UnstableStaticLikertItem questions',
-          'ID-ene til UnstableStaticLikertItem-spørsmålene.',
-        ),
+        .setDescription('The questions of the table, in order', 'Spørsmålene i tabellen, i rekkefølge.'),
     ),
   );

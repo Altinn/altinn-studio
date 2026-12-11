@@ -1,30 +1,41 @@
 import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
-import { ComponentBase, IDataModelReference, IRawOption } from '../../common.generated';
+import {
+  ComponentBase,
+  FormComponentProps,
+  IDataModelReference,
+  IRawOption,
+  TRBFormComp,
+} from '../../common.generated';
 import { CompCategory } from '../../../types';
 
-export interface CompUnstableStaticLikertExternal extends ComponentBase {
+export interface CompUnstableStaticLikertExternal extends ComponentBase, FormComponentProps {
   type: 'UnstableStaticLikert';
-  required?: ExprValToActualOrExpr<ExprVal.Boolean>;
-  readOnly?: ExprValToActualOrExpr<ExprVal.Boolean>;
   textResourceBindings?: {
     title?: ExprValToActualOrExpr<ExprVal.String>;
     description?: ExprValToActualOrExpr<ExprVal.String>;
     help?: ExprValToActualOrExpr<ExprVal.String>;
-  };
+  } & TRBFormComp;
+  required?: ExprValToActualOrExpr<ExprVal.Boolean>;
+  readOnly?: ExprValToActualOrExpr<ExprVal.Boolean>;
   removeWhenHidden?: ExprValToActualOrExpr<ExprVal.Boolean>;
   dataModelBindings: IDataModelBindingsUnstableStaticLikert;
   category: string;
   options: IRawOption[];
   columns?: { value: string; divider: 'before' | 'after' | 'both' }[];
-  children: string[];
+  questions: IUnstableStaticLikertQuestion[];
 }
 
 export interface IDataModelBindingsUnstableStaticLikert {
   group: IDataModelReference;
 }
 
+export interface IUnstableStaticLikertQuestion {
+  key: string;
+  title: string;
+}
+
 export const componentConfig = {
-  category: CompCategory.Container,
+  category: CompCategory.Form,
   availability: 'configurable',
   capabilities: {
     renderInTable: false,
@@ -51,4 +62,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: f9c49e43ebc369b65dcfa0e19327edc476364f3cdff8bf1b80cca92ae1343d91
+// Source hash: b105aaef17958bdb47e9c99dfa79a2f59ac0438edc429b073cfdc0ff28d1fb32

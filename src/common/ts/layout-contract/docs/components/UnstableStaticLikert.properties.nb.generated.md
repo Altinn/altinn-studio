@@ -38,6 +38,18 @@ Komponenten støtter også de [felles komponentegenskapene](../common-properties
   <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Boolsk verdi eller uttrykk som angir om komponenten skal være påkrevd.</div></div>
 </details>
 
+<details class="card adocs-expand adocs-expand-small component-property" id="showvalidations">
+  <summary class="component-property-summary">
+    <span class="component-property-chevron" aria-hidden="true"></span>
+    <span class="component-property-name" title="showValidations">showValidations</span>
+    <span class="component-property-summary-meta">
+      <span class="component-property-required">Valgfri</span>
+      <span class="component-property-type" title="&quot;Schema&quot; | &quot;Invalid&quot; | &quot;Component&quot; | &quot;Expression&quot; | &quot;CustomBackend&quot; | &quot;Required&quot; | &quot;AllExceptRequired&quot; | &quot;All&quot;[]">Type: <span class="component-property-value">&quot;Schema&quot; | &quot;Invalid&quot; | &quot;Component&quot; | &quot;Expression&quot; | &quot;CustomBackend&quot; | &quot;Required&quot; | &quot;AllExceptRequired&quot; | &quot;All&quot;[]</span></span>
+    </span>
+  </summary>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Liste over valideringstypene som skal vises.</div></div>
+</details>
+
 <details class="component-property-group" id="textresourcebindings">
   <summary class="component-property-summary">
     <span class="component-property-chevron" aria-hidden="true"></span>
@@ -50,6 +62,42 @@ Komponenten støtter også de [felles komponentegenskapene](../common-properties
   <div class="component-property-group-content">
     <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Kobler tekstene i komponenten til tekstressurser eller uttrykk.</div></div>
     <div class="component-property-list">
+      <details class="card adocs-expand adocs-expand-small component-property" id="textresourcebindings.tabletitle">
+        <summary class="component-property-summary">
+          <span class="component-property-chevron" aria-hidden="true"></span>
+          <span class="component-property-name" title="textResourceBindings.tableTitle">textResourceBindings.tableTitle</span>
+          <span class="component-property-summary-meta">
+            <span class="component-property-required">Valgfri</span>
+            <span class="component-property-type" title="string | expression&lt;string&gt;">Type: <span class="component-property-value">string | expression&lt;string&gt;</span></span>
+          </span>
+        </summary>
+        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Tittelen som vises i tabellvisningen. Overstyrer den vanlige tittelen.</div></div>
+      </details>
+
+      <details class="card adocs-expand adocs-expand-small component-property" id="textresourcebindings.shortname">
+        <summary class="component-property-summary">
+          <span class="component-property-chevron" aria-hidden="true"></span>
+          <span class="component-property-name" title="textResourceBindings.shortName">textResourceBindings.shortName</span>
+          <span class="component-property-summary-meta">
+            <span class="component-property-required">Valgfri</span>
+            <span class="component-property-type" title="string | expression&lt;string&gt;">Type: <span class="component-property-value">string | expression&lt;string&gt;</span></span>
+          </span>
+        </summary>
+        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Alternativt navn i valideringsmeldinger for påkrevde felt. Overstyrer den vanlige tittelen.</div></div>
+      </details>
+
+      <details class="card adocs-expand adocs-expand-small component-property" id="textresourcebindings.requiredvalidation">
+        <summary class="component-property-summary">
+          <span class="component-property-chevron" aria-hidden="true"></span>
+          <span class="component-property-name" title="textResourceBindings.requiredValidation">textResourceBindings.requiredValidation</span>
+          <span class="component-property-summary-meta">
+            <span class="component-property-required">Valgfri</span>
+            <span class="component-property-type" title="string | expression&lt;string&gt;">Type: <span class="component-property-value">string | expression&lt;string&gt;</span></span>
+          </span>
+        </summary>
+        <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Hele valideringsmeldingen som vises når komponenten er påkrevd og mangler verdi. Overstyrer både standardmeldingen og kortnavnet.</div></div>
+      </details>
+
       <details class="card adocs-expand adocs-expand-small component-property" id="textresourcebindings.title">
         <summary class="component-property-summary">
           <span class="component-property-chevron" aria-hidden="true"></span>
@@ -242,14 +290,38 @@ Komponenten støtter også de [felles komponentegenskapene](../common-properties
   <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Hvor kolonnen har en skillelinje. Tillatte verdier: "before", "after", "both".</div></div>
 </details>
 
-<details class="card adocs-expand adocs-expand-small component-property" id="children">
+<details class="card adocs-expand adocs-expand-small component-property" id="questions">
   <summary class="component-property-summary">
     <span class="component-property-chevron" aria-hidden="true"></span>
-    <span class="component-property-name" title="children">children</span>
+    <span class="component-property-name" title="questions">questions</span>
     <span class="component-property-summary-meta">
       <span class="component-property-required is-required">Påkrevd</span>
-      <span class="component-property-type" title="string[]">Type: <span class="component-property-value">string[]</span></span>
+      <span class="component-property-type" title="object[]">Type: <span class="component-property-value">object[]</span></span>
     </span>
   </summary>
-  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">ID-ene til UnstableStaticLikertItem-spørsmålene.</div></div>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Spørsmålene i tabellen, i rekkefølge.</div></div>
+</details>
+
+<details class="card adocs-expand adocs-expand-small component-property" id="questions[].key">
+  <summary class="component-property-summary">
+    <span class="component-property-chevron" aria-hidden="true"></span>
+    <span class="component-property-name" title="questions[].key">questions[].key</span>
+    <span class="component-property-summary-meta">
+      <span class="component-property-required is-required">Påkrevd</span>
+      <span class="component-property-type" title="string">Type: <span class="component-property-value">string</span></span>
+    </span>
+  </summary>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Kjenner igjen spørsmålet i dataene som lagres, også når teksten skrives om. Unik i tabellen.</div></div>
+</details>
+
+<details class="card adocs-expand adocs-expand-small component-property" id="questions[].title">
+  <summary class="component-property-summary">
+    <span class="component-property-chevron" aria-hidden="true"></span>
+    <span class="component-property-name" title="questions[].title">questions[].title</span>
+    <span class="component-property-summary-meta">
+      <span class="component-property-required is-required">Påkrevd</span>
+      <span class="component-property-type" title="string">Type: <span class="component-property-value">string</span></span>
+    </span>
+  </summary>
+  <div class="a-collapseContent-inside component-property-details"><div class="component-property-description">Tekstressursen med spørsmålet.</div></div>
 </details>

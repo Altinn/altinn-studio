@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { JsonSchema } from 'app-shared/types/JsonSchema';
-import type { LayoutComponent, PageLayout, PageLayouts } from '../types';
+import type { PageLayouts } from '../types';
 import {
-  addQuestionsToLikert,
   buildScale,
   createLikert,
   createQuestions,
@@ -101,7 +100,7 @@ describe('createQuestions', () => {
     const { questions } = createQuestions({
       texts: ['Fikk svar', 'Fikk svar'],
       pageName: 'side1',
-      layouts: layoutsWith([]),
+      likertId: 'likert',
       takenKeys: ['fikk-svar'],
     });
     expect(questions.map(({ key }) => key)).toEqual(['fikk-svar-2', 'fikk-svar-3']);
@@ -122,20 +121,11 @@ describe('createLikert', () => {
     });
   });
 
-  it('makes the table required, not each question, and gives the questions no fields', () => {
-    const { likert, questions } = createLikert({
-      values,
-      pageName: 'side1',
-      layouts: layoutsWith([]),
-    });
+  it('makes the table required and keeps its questions in it, with only a key and a text', () => {
+    const { likert, texts } = createLikert({ values, pageName: 'side1', layouts: layoutsWith([]) });
     expect(likert.required).toBe(true);
-    expect(likert.children).toEqual(questions.map(({ id }) => id));
-    expect(
-      questions.map(({ required, dataModelBindings }) => [required, dataModelBindings]),
-    ).toEqual([
-      [undefined, undefined],
-      [undefined, undefined],
-    ]);
+    expect(likert.questions.map(({ key }) => key)).toEqual(['lett-a-forsta', 'fikk-svar']);
+    expect(likert.questions.map(({ title }) => texts[title])).toEqual(values.questions);
   });
 
   it('has the scale texts in the edited language and the translations apart', () => {
@@ -146,24 +136,5 @@ describe('createLikert', () => {
     });
     expect(Object.values(texts)).toContain('Helt enig');
     expect(Object.keys(translations)).toEqual(['nn', 'en']);
-  });
-});
-
-describe('addQuestionsToLikert', () => {
-  it('adds the questions after the last question, and to the table', () => {
-    const layout = {
-      data: {
-        layout: [
-          { id: 'likert', type: 'UnstableStaticLikert', children: ['q1'] },
-          { id: 'q1', type: 'UnstableStaticLikertItem' },
-          { id: 'after', type: 'Paragraph' },
-        ],
-      },
-    } as unknown as PageLayout;
-    const result = addQuestionsToLikert(layout, 'likert', [
-      { id: 'q2', type: 'UnstableStaticLikertItem' } as unknown as LayoutComponent,
-    ]);
-    expect(result.data.layout.map(({ id }) => id)).toEqual(['likert', 'q1', 'q2', 'after']);
-    expect(result.data.layout[0].children).toEqual(['q1', 'q2']);
   });
 });

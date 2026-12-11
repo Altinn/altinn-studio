@@ -3,10 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { StudioButton } from '@designer/components';
 import { DatabaseIcon } from '@designer/icons';
 import type { LayoutComponent } from '../../types';
-import { getChildComponents } from '../../utils/layoutUtils';
-import { getCategory } from '../../utils/likertUtils';
+import { getCategory, getQuestions } from '../../utils/likertUtils';
 import { useCanvasState } from '../CanvasState/CanvasStateContext';
-import { usePageEditing } from '../PageEditing/PageEditingContext';
 import classes from './BindingLine.module.css';
 import likertClasses from './LikertBindingLine.module.css';
 
@@ -21,9 +19,8 @@ export type LikertBindingLineProps = {
  */
 export function LikertBindingLine({ component }: LikertBindingLineProps): ReactElement {
   const { t } = useTranslation();
-  const { layout } = usePageEditing();
   const { setOpenSettings } = useCanvasState();
-  const count = getChildComponents(layout, component).length;
+  const count = getQuestions(component).length;
 
   return (
     <div className={classes.bindingLine} role='status'>

@@ -7,7 +7,6 @@ import { EDITOR_LANGUAGE } from '../constants';
 import type { LayoutComponent, PageLayout, TextsById } from '../types';
 import { setField } from '../utils/dataModelUtils';
 import { insertComponent } from '../utils/layoutUtils';
-import { insertLikert } from '../utils/likertUtils';
 import type { Placement } from '../utils/layoutUtils';
 import { useAddAttachmentDataTypeMutation } from './useAttachmentDataTypeMutations';
 import type { DataModel } from './useDataModelQuery';
@@ -22,8 +21,6 @@ export type AddComponentArgs = {
   newField?: { name: string; schema: JsonSchema; dataModel: DataModel };
   /** A whole schema to save first, such as one with the list every Likert table saves to. */
   newSchema?: { schema: JsonSchema; dataModel: DataModel };
-  /** Components the added one shows, such as the questions of a Likert table. */
-  children?: LayoutComponent[];
   /** Texts in other languages than the edited one, keyed by language. */
   translations?: Record<string, TextsById>;
   /** A code list the component uses that the app does not have yet. */
@@ -62,7 +59,6 @@ export const useAddComponent = (
     newCodeList,
     newAttachmentDataType,
     newSchema,
-    children,
     translations,
   }: AddComponentArgs): Promise<void> => {
     if (newField) {
@@ -91,9 +87,7 @@ export const useAddComponent = (
     }
     await savePageLayout({
       pageName,
-      layout: children
-        ? insertLikert(layout, component, children, placement, fixedIds)
-        : insertComponent(layout, component, placement, fixedIds),
+      layout: insertComponent(layout, component, placement, fixedIds),
     });
   };
 

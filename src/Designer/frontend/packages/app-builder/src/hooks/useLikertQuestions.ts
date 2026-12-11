@@ -1,41 +1,45 @@
-import { useAppBuilder } from '../contexts/AppBuilderContext';
+import { ArrayUtils } from '@designer/pure-functions';
 import { usePageEditing } from '../components/PageEditing/PageEditingContext';
 import type { LayoutComponent } from '../types';
-import { getChildComponents, moveComponent, removeComponent } from '../utils/layoutUtils';
-import { addQuestionsToLikert, createQuestions, getQuestionKey } from '../utils/likertUtils';
+import { setProperty } from '../utils/layoutUtils';
+import { createQuestions, getQuestions } from '../utils/likertUtils';
+import type { LikertQuestion } from '../utils/likertUtils';
 
 export type LikertQuestions = {
-  questions: LayoutComponent[];
-  /** Adds questions last, in one save. The data model is not changed. */
+  questions: LikertQuestion[];
+  /** Adds questions last, with keys made from their texts. The data model is not changed. */
   addQuestions: (texts: string[]) => void;
-  removeQuestion: (questionId: string) => void;
-  moveQuestion: (questionId: string, offset: number) => void;
+  moveQuestion: (index: number, offset: number) => void;
+  removeQuestion: (index: number) => void;
+  changeKey: (index: number, key: string) => void;
 };
 
 /**
- * The questions of a Likert table and what the user can do with them. They live in the layout only,
+ * The questions of a Likert table and what the user can do with them. They are a list in the table,
  * so writing, rewording, moving and removing them never changes the data model.
  */
 export function useLikertQuestions(likert: LayoutComponent): LikertQuestions {
-  const { layouts } = useAppBuilder();
-  const { pageName, layout, saveLayout, saveTexts } = usePageEditing();
-  const questions = getChildComponents(layout, likert);
-
-  const addQuestions = (texts: string[]): void => {
-    const added = createQuestions({
-      texts,
-      pageName,
-      layouts,
-      takenKeys: questions.map(getQuestionKey),
-    });
-    saveTexts(added.texts);
-    saveLayout(addQuestionsToLikert(layout, likert.id, added.questions));
-  };
+  const { pageName, updateComponent, saveTexts } = usePageEditing();
+  const questions = getQuestions(likert);
+  const saveQuestions = (changed: LikertQuestion[]): void =>
+    updateComponent(likert.id, (current) => setProperty(current, 'questions', changed));
 
   return {
     questions,
-    addQuestions,
-    removeQuestion: (questionId) => saveLayout(removeComponent(layout, questionId)),
-    moveQuestion: (questionId, offset) => saveLayout(moveComponent(layout, questionId, offset)),
+    addQuestions: (texts) => {
+      const added = createQuestions({
+        texts,
+        pageName,
+        likertId: likert.id,
+        takenKeys: questions.map(({ key }) => key),
+      });
+      saveTexts(added.texts);
+      saveQuestions([...questions, ...added.questions]);
+    },
+    moveQuestion: (index, offset) =>
+      saveQuestions(ArrayUtils.moveArrayItem(questions, index, index + offset)),
+    removeQuestion: (index) => saveQuestions(ArrayUtils.removeItemByIndex(questions, index)),
+    changeKey: (index, key) =>
+      saveQuestions(ArrayUtils.replaceByIndex(questions, index, { ...questions[index], key })),
   };
 }

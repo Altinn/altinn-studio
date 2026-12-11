@@ -364,7 +364,6 @@
   "app_builder.component_type.Summary2": "Oppsummering",
   "app_builder.component_type.TextArea": "Stort tekstfelt",
   "app_builder.component_type.UnstableStaticLikert": "Skalaspørsmål",
-  "app_builder.component_type.UnstableStaticLikertItem": "Spørsmål i skalaspørsmål",
   "app_builder.default_text.Alert": "Skriv informasjonen her.",
   "app_builder.default_text.Button": "Send inn",
   "app_builder.default_text.Group": "Ny gruppe",

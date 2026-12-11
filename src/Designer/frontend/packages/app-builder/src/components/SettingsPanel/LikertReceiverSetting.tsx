@@ -5,14 +5,8 @@ import { StudioParagraph, StudioTextfield } from '@designer/components';
 import { useAppBuilder } from '../../contexts/AppBuilderContext';
 import { useLikertQuestions } from '../../hooks/useLikertQuestions';
 import type { LayoutComponent } from '../../types';
-import { getComponentText } from '../../utils/componentUtils';
 import { setProperty } from '../../utils/layoutUtils';
-import {
-  getCategory,
-  getLikertCategories,
-  getQuestionKey,
-  getReceiverExample,
-} from '../../utils/likertUtils';
+import { getCategory, getLikertCategories, getReceiverExample } from '../../utils/likertUtils';
 import { getInlineOptions } from '../../utils/optionUtils';
 import { usePageEditing } from '../PageEditing/PageEditingContext';
 import classes from './LikertSettings.module.css';
@@ -30,15 +24,13 @@ export function LikertReceiverSetting({ likert }: LikertReceiverSettingProps): R
   const { t } = useTranslation();
   const { texts, layouts } = useAppBuilder();
   const { updateComponent } = usePageEditing();
-  const { questions } = useLikertQuestions(likert);
+  const { questions, changeKey } = useLikertQuestions(likert);
   const category = getCategory(likert);
-  const questionKeys = questions.map(getQuestionKey);
-  const questionText = (question: LayoutComponent): string =>
-    getComponentText(question, texts) ?? '';
+  const questionKeys = questions.map(({ key }) => key);
   const firstOption = getInlineOptions(likert)[0];
   const example = getReceiverExample(
     category,
-    questions.map((question) => ({ key: getQuestionKey(question), text: questionText(question) })),
+    questions.map(({ key, title }) => ({ key, text: texts[title] ?? '' })),
     firstOption && { value: String(firstOption.value), text: texts[firstOption.label] ?? '' },
   );
 
@@ -62,15 +54,13 @@ export function LikertReceiverSetting({ likert }: LikertReceiverSettingProps): R
       <StudioParagraph data-size='xs'>{t('app_builder.likert.question_keys_hint')}</StudioParagraph>
       {questions.map((question, index) => (
         <KeyField
-          key={question.id}
-          label={questionText(question)}
+          key={question.key}
+          label={texts[question.title] ?? ''}
           value={questionKeys[index]}
           taken={questionKeys.filter((_, otherIndex) => otherIndex !== index)}
           missingText={t('app_builder.likert.question_key_missing')}
           takenText={(value) => t('app_builder.likert.question_key_taken', { key: value })}
-          onSave={(value) =>
-            updateComponent(question.id, (current) => setProperty(current, 'key', value))
-          }
+          onSave={(value) => changeKey(index, value)}
         />
       ))}
     </>

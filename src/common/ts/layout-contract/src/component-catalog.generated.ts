@@ -5285,6 +5285,31 @@ const IDataModelBindingsUnstableStaticLikert = {
   },
 } as const;
 
+const IUnstableStaticLikertQuestion = {
+  type: 'object',
+  properties: {
+    key: {
+      type: 'string',
+      title: { en: 'Key', nb: 'Nøkkel' },
+      description: {
+        en: 'Identifies the question in the saved data, also when its text is reworded. Unique in the table.',
+        nb: 'Kjenner igjen spørsmålet i dataene som lagres, også når teksten skrives om. Unik i tabellen.',
+      },
+      required: true,
+    },
+    title: {
+      type: 'string',
+      title: { en: 'Question', nb: 'Spørsmål' },
+      description: {
+        en: 'The text resource of the question',
+        nb: 'Tekstressursen med spørsmålet.',
+      },
+      required: true,
+    },
+  },
+  additionalProperties: false,
+} as const;
+
 const VideoSrc = {
   type: 'object',
   properties: {
@@ -12637,8 +12662,8 @@ const generatedContract = {
       },
     },
     UnstableStaticLikert: {
-      kind: 'container',
-      category: 'Container',
+      kind: 'component',
+      category: 'Form',
       capabilities: {
         renderInTable: false,
         renderInButtonGroup: false,
@@ -12663,6 +12688,7 @@ const generatedContract = {
         hidden: ComponentBase['properties']['hidden'],
         grid: ComponentBase['properties']['grid'],
         pageBreak: ComponentBase['properties']['pageBreak'],
+        showValidations: FormComponentProps['properties']['showValidations'],
         type: {
           type: 'constant',
           value: 'UnstableStaticLikert',
@@ -12673,31 +12699,12 @@ const generatedContract = {
           },
           required: true,
         },
-        required: {
-          type: 'boolean',
-          expression: true,
-          title: { en: 'Required?', nb: 'Påkrevd' },
-          description: {
-            en: 'Boolean value or expression indicating if the component should be required. Defaults to false.',
-            nb: 'Boolsk verdi eller uttrykk som angir om komponenten skal være påkrevd.',
-          },
-          default: false,
-          required: false,
-        },
-        readOnly: {
-          type: 'boolean',
-          expression: true,
-          title: { en: 'Read only/disabled?', nb: 'Skrivebeskyttet/deaktivert' },
-          description: {
-            en: 'Boolean value or expression indicating if the component should be read only/disabled. Defaults to false. <br /> <i>Please note that even with read-only fields in components, it may currently be possible to update the field by modifying the request sent to the API or through a direct API call.<i/>',
-            nb: 'Boolsk verdi eller uttrykk som angir om komponenten skal være skrivebeskyttet eller deaktivert. Selv skrivebeskyttede felt kan foreløpig endres ved å manipulere API-kallet.',
-          },
-          default: false,
-          required: false,
-        },
         textResourceBindings: {
           type: 'object',
           properties: {
+            tableTitle: TRBFormComp['properties']['tableTitle'],
+            shortName: TRBFormComp['properties']['shortName'],
+            requiredValidation: TRBFormComp['properties']['requiredValidation'],
             title: {
               type: 'string',
               expression: true,
@@ -12729,6 +12736,28 @@ const generatedContract = {
             en: 'Connects component texts to text resources or expressions.',
             nb: 'Kobler tekstene i komponenten til tekstressurser eller uttrykk.',
           },
+          required: false,
+        },
+        required: {
+          type: 'boolean',
+          expression: true,
+          title: { en: 'Required?', nb: 'Påkrevd' },
+          description: {
+            en: 'Boolean value or expression indicating if the component should be required. Defaults to false.',
+            nb: 'Boolsk verdi eller uttrykk som angir om komponenten skal være påkrevd.',
+          },
+          default: false,
+          required: false,
+        },
+        readOnly: {
+          type: 'boolean',
+          expression: true,
+          title: { en: 'Read only/disabled?', nb: 'Skrivebeskyttet/deaktivert' },
+          description: {
+            en: 'Boolean value or expression indicating if the component should be read only/disabled. Defaults to false. <br /> <i>Please note that even with read-only fields in components, it may currently be possible to update the field by modifying the request sent to the API or through a direct API call.<i/>',
+            nb: 'Boolsk verdi eller uttrykk som angir om komponenten skal være skrivebeskyttet eller deaktivert. Selv skrivebeskyttede felt kan foreløpig endres ved å manipulere API-kallet.',
+          },
+          default: false,
           required: false,
         },
         removeWhenHidden: {
@@ -12814,82 +12843,15 @@ const generatedContract = {
           },
           required: false,
         },
-        children: {
+        questions: {
           type: 'array',
-          items: { type: 'string' },
+          items: IUnstableStaticLikertQuestion,
           minItems: undefined,
           maxItems: undefined,
           title: { en: 'Questions', nb: 'Spørsmål' },
           description: {
-            en: 'The ids of the UnstableStaticLikertItem questions',
-            nb: 'ID-ene til UnstableStaticLikertItem-spørsmålene.',
-          },
-          required: true,
-        },
-      },
-    },
-    UnstableStaticLikertItem: {
-      kind: 'component',
-      category: 'Presentation',
-      capabilities: {
-        renderInTable: false,
-        renderInButtonGroup: false,
-        renderInAccordion: false,
-        renderInAccordionGroup: false,
-        renderInCards: false,
-        renderInCardsMedia: false,
-        renderInTabs: false,
-      },
-      behaviors: {
-        isSummarizable: false,
-        canHaveLabel: false,
-        canHaveOptions: false,
-        canHaveAttachments: false,
-      },
-      metadata: {
-        name: { nb: 'Likert-spørsmål (ustabil)', en: 'Likert question (unstable)' },
-        lifecycle: { status: 'beta' },
-      },
-      properties: {
-        id: ComponentBase['properties']['id'],
-        hidden: ComponentBase['properties']['hidden'],
-        grid: ComponentBase['properties']['grid'],
-        pageBreak: ComponentBase['properties']['pageBreak'],
-        type: {
-          type: 'constant',
-          value: 'UnstableStaticLikertItem',
-          title: { en: 'Component type', nb: 'Komponenttype' },
-          description: {
-            en: 'Identifies which component type this configuration represents.',
-            nb: 'Angir hvilken komponenttype konfigurasjonen gjelder.',
-          },
-          required: true,
-        },
-        textResourceBindings: {
-          type: 'object',
-          properties: {
-            title: {
-              type: 'string',
-              expression: true,
-              title: { en: 'Question', nb: 'Spørsmål' },
-              description: { en: 'The question', nb: 'Spørsmålet.' },
-              required: false,
-            },
-          },
-          additionalProperties: false,
-          title: { en: 'Text resources', nb: 'Tekstressurser' },
-          description: {
-            en: 'Connects component texts to text resources or expressions.',
-            nb: 'Kobler tekstene i komponenten til tekstressurser eller uttrykk.',
-          },
-          required: false,
-        },
-        key: {
-          type: 'string',
-          title: { en: 'Key', nb: 'Nøkkel' },
-          description: {
-            en: 'Identifies the question in the saved data, also when its text is reworded. Unique in the table.',
-            nb: 'Kjenner igjen spørsmålet i dataene som lagres, også når teksten skrives om. Unik i tabellen.',
+            en: 'The questions of the table, in order',
+            nb: 'Spørsmålene i tabellen, i rekkefølge.',
           },
           required: true,
         },
