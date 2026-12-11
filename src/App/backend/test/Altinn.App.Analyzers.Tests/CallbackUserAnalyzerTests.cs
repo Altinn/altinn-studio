@@ -517,13 +517,22 @@ public class CallbackUserAnalyzerTests
                         public ClaimsPrincipal? Read() => accessor.HttpContext?.User;
                     }
                 }
+
+                public sealed class Service
+                {
+                    private sealed class Inner(IHttpContextAccessor accessor)
+                    {
+                        public ClaimsPrincipal? Read() => accessor.HttpContext?.User;
+                    }
+                }
                 """
         );
 
-        Assert.Equal(2, diagnostics.Count);
+        Assert.Equal(3, diagnostics.Count);
         Assert.All(diagnostics, d => Assert.Equal(_read, d.Id));
         Assert.StartsWith("'UserReader.ReadUser'", diagnostics[0].GetMessage());
         Assert.StartsWith("'Reader.Read'", diagnostics[1].GetMessage());
+        Assert.StartsWith("'Inner.Read'", diagnostics[2].GetMessage());
     }
 
     [Fact]

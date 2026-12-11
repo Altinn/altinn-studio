@@ -71,7 +71,7 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
             if (!inPipeline)
             {
                 context.RegisterOperationAction(
-                    operationContext => ReportOutsideCallbacks(operationContext, type, reads),
+                    operationContext => ReportOutsideCallbacks(operationContext, reads),
                     OperationKind.Invocation,
                     OperationKind.PropertyReference
                 );
@@ -95,17 +95,16 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
         context.RegisterSymbolEndAction(callbackType.Report);
     }
 
-    private static void ReportOutsideCallbacks(OperationAnalysisContext context, INamedTypeSymbol type, UserReads reads)
+    private static void ReportOutsideCallbacks(OperationAnalysisContext context, UserReads reads)
     {
-        var member = Member(context.ContainingSymbol);
-        if (!IsIn(member, type) || reads.Describe(context.Operation) is not { } read || read.Obsolete)
+        if (reads.Describe(context.Operation) is not { } read || read.Obsolete)
             return;
 
         context.ReportDiagnostic(
             Diagnostic.Create(
                 Diagnostics.Authorization.ReadsHttpContextUser,
                 context.Operation.Syntax.GetLocation(),
-                Name(member),
+                Name(Member(context.ContainingSymbol)),
                 read.Description
             )
         );
@@ -128,7 +127,7 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
         return symbol.OriginalDefinition;
     }
 
-    // Nested types are analyzed as types of their own.
+    // Calls are followed only to members of the type itself: not to base classes, nested types or other types.
     private static bool IsIn(ISymbol member, INamedTypeSymbol type) =>
         _comparer.Equals(member.ContainingType?.OriginalDefinition, type);
 
@@ -172,9 +171,6 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
         internal void Record(OperationAnalysisContext context)
         {
             var member = Member(context.ContainingSymbol);
-            if (!IsIn(member, type))
-                return;
-
             var operation = context.Operation;
             if (reads.Describe(operation) is { } read)
                 _reads.Add((member, operation.Syntax.GetLocation(), read));
