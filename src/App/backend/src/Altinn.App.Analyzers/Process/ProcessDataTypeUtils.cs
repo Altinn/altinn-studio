@@ -180,6 +180,34 @@ internal static class ProcessDataTypeUtils
                 CheckPaymentDataTypes(context, taskId, taskExtension, reachable);
                 break;
         }
+
+        if (reachable && taskType != SigningTaskType)
+        {
+            CheckSignaturesOutsideSigningTask(context, taskId, taskExtension);
+        }
+    }
+
+    /// <summary>
+    /// The sign action stores a signature in any task that has a signature configuration, whatever the task's type
+    /// and the actions it lists (SigningUserAction), so the signatures need an app-owned data type there too. No
+    /// startup check covers such a task, and only a signing task stores signee states.
+    /// </summary>
+    private static void CheckSignaturesOutsideSigningTask(Context context, string taskId, XElement taskExtension)
+    {
+        if (
+            taskExtension.Element(ProcessFile.Altinn + "signatureConfig") is { } config
+            && Resolve(context, config, "signatureDataType") is (var signature, var signatureDataType)
+        )
+        {
+            ReportIfNotAppOwned(
+                context,
+                signature,
+                taskId,
+                "its signatures",
+                signatureDataType,
+                checkedAtStartup: false
+            );
+        }
     }
 
     /// <summary>
@@ -426,14 +454,15 @@ internal static class ProcessDataTypeUtils
 
     /// <summary>
     /// Mirrors <c>AllowedContributorsHelper.EnsureDataTypeIsAppOwned</c>, which the signing and payment tasks run at
-    /// startup in Development only.
+    /// startup in Development only; <paramref name="checkedAtStartup"/> says whether the task is one of them.
     /// </summary>
     private static void ReportIfNotAppOwned(
         Context context,
         XElement anchor,
         string taskId,
         string what,
-        MetadataDataType dataType
+        MetadataDataType dataType,
+        bool checkedAtStartup = true
     )
     {
         if (dataType.AllowedContributors is { Count: 1 } contributors && contributors[0] == AppOwned)
@@ -441,7 +470,17 @@ internal static class ProcessDataTypeUtils
             return;
         }
 
-        context.Report(Diagnostics.Process.DataTypeNotAppOwned, anchor, taskId, what, dataType.Id);
+        context.Report(
+            Diagnostics.Process.DataTypeNotAppOwned,
+            anchor,
+            taskId,
+            what,
+            dataType.Id,
+            checkedAtStartup
+                ? "The app does not start in the Development environment, and parties other than the app may be "
+                    + "able to change that data through the app's API."
+                : "Parties other than the app may be able to change that data through the app's API."
+        );
     }
 
     /// <summary>
