@@ -6,6 +6,7 @@ const publishedApps: PlatformPublishedApps = {
   environment: 'production',
   countedAt: '2026-12-04T04:00:00Z',
   periodStart: '2026-12-01',
+  coversPeriod: false,
   appCount: 150,
   serviceOwners: [
     { org: 'dat', appCount: 0, countedOn: '2026-12-04', appCountAtPeriodStart: 2 },

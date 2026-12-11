@@ -23,6 +23,7 @@ const publishedApps: PlatformPublishedApps = {
   environment: 'production',
   countedAt: '2026-12-04T04:00:00Z',
   periodStart: '2026-12-02',
+  coversPeriod: true,
   appCount: 150,
   serviceOwners: [
     { org: 'nav', appCount: 30, countedOn: '2026-12-03', appCountAtPeriodStart: 30 },
@@ -39,6 +40,7 @@ const notCounted: PlatformPublishedApps = {
   environment: 'tt02',
   countedAt: null,
   periodStart: null,
+  coversPeriod: false,
   appCount: 0,
   serviceOwners: [],
   history: [],
@@ -161,6 +163,37 @@ describe('PublishedApps', () => {
     expect(
       screen.getByText(textMock('admin.platform.summary.removed', { formatted: '2' })),
     ).toBeInTheDocument();
+  });
+
+  it('names the selected period when the counts cover it', async () => {
+    mockResponse(publishedApps);
+
+    renderPublishedApps('/?months=24');
+
+    const period = textMock('admin.platform.summary.period_years', { count: 2 });
+    expect(
+      await screen.findByText(textMock('admin.platform.summary.added', { period })),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(textMock('admin.platform.summary.apps_change', { change: '+10', period })),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/admin\.platform\.chart\.since/)).not.toBeInTheDocument();
+    expect(screen.getByText(textMock('admin.platform.chart.counted_nightly'))).toBeInTheDocument();
+  });
+
+  it('names the first day instead when counting started inside the period', async () => {
+    mockResponse({ ...publishedApps, coversPeriod: false });
+
+    renderPublishedApps();
+
+    const period = textMock('admin.platform.summary.period_since', { date: '2. desember 2026' });
+    expect(
+      await screen.findByText(textMock('admin.platform.summary.added', { period })),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(textMock('admin.platform.summary.apps_change', { change: '+10', period })),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/admin\.platform\.chart\.since/)).toBeInTheDocument();
   });
 
   it('keeps the period select and the search while another period loads', async () => {

@@ -1,5 +1,7 @@
 import type { PlatformPublishedApps } from 'admin/features/platform/types/PlatformPublishedApps';
 
+export const MONTHS_PER_YEAR = 12;
+
 /** The length of the day in an ISO timestamp: yyyy-MM-dd. */
 const DAY_LENGTH = 10;
 

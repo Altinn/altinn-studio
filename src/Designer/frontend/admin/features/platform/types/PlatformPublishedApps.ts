@@ -17,6 +17,8 @@ export type PlatformPublishedApps = {
   environment: string;
   countedAt: string | null;
   periodStart: string | null;
+  /** False when counting started inside the period, so the numbers are from `periodStart` only. */
+  coversPeriod: boolean;
   appCount: number;
   serviceOwners: ServiceOwnerPublishedApps[];
   history: PublishedAppsDay[];

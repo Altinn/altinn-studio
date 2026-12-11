@@ -23,6 +23,7 @@ import type { PlatformPublishedApps } from 'admin/features/platform/types/Platfo
 import {
   formatChange,
   formatDay,
+  MONTHS_PER_YEAR,
   publishedAppsSummary,
   serviceOwnerRows,
 } from 'admin/features/platform/utils/publishedApps';
@@ -33,7 +34,6 @@ const PLATFORM_ENVIRONMENTS = ['production', 'tt02'];
 /** The endpoint returns up to ten years, so longer periods can be added here when there is that much to show. */
 const PERIOD_MONTHS = [1, 3, 6, 12, 24, 36];
 const DEFAULT_PERIOD_MONTHS = 6;
-const MONTHS_PER_YEAR = 12;
 
 /**
  * The platform view for the Studio team: how many apps every service owner has published in an
@@ -161,7 +161,12 @@ const PublishedAppsWithData = ({
           {t('admin.platform.stale', { count: staleOrgs.length, orgs: staleOrgs.join(', ') })}
         </StudioAlert>
       )}
-      <PublishedAppsSummary summary={summary} periodStart={publishedApps.periodStart} />
+      <PublishedAppsSummary
+        summary={summary}
+        months={months}
+        periodStart={publishedApps.periodStart}
+        coversPeriod={publishedApps.coversPeriod}
+      />
       <section className={classes.card}>
         <div className={classes.cardHeader}>
           <StudioHeading level={2} data-size='xs'>
@@ -183,11 +188,12 @@ const PublishedAppsWithData = ({
           </StudioSelect>
         </div>
         <PublishedAppsChart history={publishedApps.history} />
-        {publishedApps.periodStart !== null && (
-          <StudioParagraph data-size='sm' className={classes.stamp}>
-            {t('admin.platform.chart.since', { date: formatDay(publishedApps.periodStart) })}
-          </StudioParagraph>
-        )}
+        <StudioParagraph data-size='sm' className={classes.stamp}>
+          {!publishedApps.coversPeriod &&
+            publishedApps.periodStart !== null &&
+            `${t('admin.platform.chart.since', { date: formatDay(publishedApps.periodStart) })} `}
+          {t('admin.platform.chart.counted_nightly')}
+        </StudioParagraph>
       </section>
       <StudioSearch
         className={classes.search}
