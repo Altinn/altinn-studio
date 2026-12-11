@@ -77,7 +77,8 @@ public class CommonTaskFinalizationTests
         bool removeHiddenData = false,
         Mock<IDataElementAccessChecker>? accessCheckerMock = null,
         IAppResources? appResources = null,
-        IProcessReader? processReader = null
+        IProcessReader? processReader = null,
+        ISignDocumentManager? signDocumentManager = null
     )
     {
         var appMetadataMock = new Mock<IAppMetadata>();
@@ -105,7 +106,7 @@ public class CommonTaskFinalizationTests
             appMetadataMock.Object,
             appModelMock.Object,
             processReader ?? new Mock<IProcessReader>().Object,
-            new Mock<ISignDocumentManager>(MockBehavior.Strict).Object,
+            signDocumentManager ?? new Mock<ISignDocumentManager>(MockBehavior.Strict).Object,
             new TaskFormDataCleaner(
                 appResources,
                 layoutEvaluatorStateInitializer,
@@ -417,6 +418,188 @@ public class CommonTaskFinalizationTests
         // Assert
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         formDataWrapperMock.Verify(x => x.RemoveAltinnRowIds(), Times.Once);
+    }
+
+    private static IProcessReader SigningTask(string taskId, List<string> dataTypesToSign)
+    {
+        var processReaderMock = new Mock<IProcessReader>();
+        processReaderMock
+            .Setup(r => r.GetAltinnTaskExtension(taskId))
+            .Returns(
+                new AltinnTaskExtension
+                {
+                    TaskType = "signing",
+                    SignatureConfiguration = new AltinnSignatureConfiguration
+                    {
+                        DataTypesToSign = dataTypesToSign,
+                        SignatureDataType = "signatures",
+                    },
+                }
+            );
+        return processReaderMock.Object;
+    }
+
+    private static ISignDocumentManager SignDocuments(List<SignDocument> signDocuments)
+    {
+        var signDocumentManagerMock = new Mock<ISignDocumentManager>();
+        signDocumentManagerMock
+            .Setup(m =>
+                m.GetSignDocuments(
+                    It.IsAny<IInstanceDataAccessor>(),
+                    It.IsAny<AltinnSignatureConfiguration>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(signDocuments);
+        return signDocumentManagerMock.Object;
+    }
+
+    /// <summary>
+    /// As Storage hashes the data it holds when the user signs.
+    /// </summary>
+    private static string StorageHash(byte[] data) => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+
+    /// <summary>
+    /// The task end cleans only the task's own form data, so it reads only the forms among them that a sign covers.
+    /// </summary>
+    [Fact]
+    public async Task Execute_SignAlsoCoversAnEarlierTasksForm_ReadsOnlyTheTasksSignedForm()
+    {
+        // Arrange
+        var instance = CreateInstance("Task_2");
+        var earlierElement = new DataElement { Id = Guid.NewGuid().ToString(), DataType = "earlier" };
+        var signedElement = new DataElement { Id = Guid.NewGuid().ToString(), DataType = "signed" };
+        var unsignedElement = new DataElement { Id = Guid.NewGuid().ToString(), DataType = "unsigned" };
+        instance.Data = [earlierElement, signedElement, unsignedElement];
+        byte[] signedData = "<signed />"u8.ToArray();
+
+        var appMetadata = new ApplicationMetadata("ttd/test-app")
+        {
+            DataTypes =
+            [
+                new DataType
+                {
+                    Id = "earlier",
+                    TaskIds = ["Task_1"],
+                    AppLogic = new ApplicationLogic { ClassRef = "App.Models.Earlier" },
+                },
+                new DataType
+                {
+                    Id = "signed",
+                    TaskIds = ["Task_2"],
+                    AppLogic = new ApplicationLogic { ClassRef = "App.Models.Signed" },
+                },
+                new DataType
+                {
+                    Id = "unsigned",
+                    TaskIds = ["Task_2"],
+                    AppLogic = new ApplicationLogic { ClassRef = "App.Models.Unsigned" },
+                },
+            ],
+        };
+        var command = CreateCommand(
+            appMetadata,
+            processReader: SigningTask("Task_2", ["earlier", "signed"]),
+            signDocumentManager: SignDocuments([
+                new SignDocument
+                {
+                    DataElementSignatures =
+                    [
+                        new SignDocument.DataElementSignature
+                        {
+                            DataElementId = earlierElement.Id,
+                            Sha256Hash = "the hash of the earlier task's form",
+                        },
+                        new SignDocument.DataElementSignature
+                        {
+                            DataElementId = signedElement.Id,
+                            Sha256Hash = StorageHash(signedData),
+                        },
+                    ],
+                },
+            ])
+        );
+        var (context, mutatorMock) = CreateContextWithMutator(instance, appMetadata.DataTypes);
+        mutatorMock.Setup(x => x.GetBinaryData(signedElement)).ReturnsAsync(signedData);
+        var formDataWrapperMock = new Mock<IFormDataWrapper>();
+        formDataWrapperMock.Setup(x => x.BackingData<object>()).Returns(new object());
+        mutatorMock.Setup(x => x.GetFormDataWrapper(unsignedElement)).ReturnsAsync(formDataWrapperMock.Object);
+
+        // Act
+        var result = await command.Execute(context);
+
+        // Assert
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        mutatorMock.Verify(x => x.GetBinaryData(signedElement), Times.Once);
+        mutatorMock.Verify(x => x.GetBinaryData(earlierElement), Times.Never);
+        mutatorMock.Verify(x => x.GetBinaryData(unsignedElement), Times.Never);
+        mutatorMock.Verify(x => x.GetFormDataWrapper(signedElement), Times.Never);
+        formDataWrapperMock.Verify(x => x.RemoveAltinnRowIds(), Times.Once);
+    }
+
+    /// <summary>
+    /// Each signee's sign document holds a hash of the form. The form is read once, and stays as it is when any of the
+    /// hashes still matches.
+    /// </summary>
+    [Fact]
+    public async Task Execute_FormCoveredByTwoSignDocuments_IsReadOnce()
+    {
+        // Arrange
+        var instance = CreateInstance("Task_1");
+        var dataElement = new DataElement { Id = Guid.NewGuid().ToString(), DataType = "model" };
+        instance.Data = [dataElement];
+        byte[] data = "<model />"u8.ToArray();
+
+        var appMetadata = new ApplicationMetadata("ttd/test-app")
+        {
+            DataTypes =
+            [
+                new DataType
+                {
+                    Id = "model",
+                    TaskIds = ["Task_1"],
+                    AppLogic = new ApplicationLogic { ClassRef = "App.Models.TestModel" },
+                },
+            ],
+        };
+        var command = CreateCommand(
+            appMetadata,
+            processReader: SigningTask("Task_1", ["model"]),
+            signDocumentManager: SignDocuments([
+                new SignDocument
+                {
+                    DataElementSignatures =
+                    [
+                        new SignDocument.DataElementSignature
+                        {
+                            DataElementId = dataElement.Id,
+                            Sha256Hash = "the hash of the form as the first signee signed it",
+                        },
+                    ],
+                },
+                new SignDocument
+                {
+                    DataElementSignatures =
+                    [
+                        new SignDocument.DataElementSignature
+                        {
+                            DataElementId = dataElement.Id,
+                            Sha256Hash = StorageHash(data),
+                        },
+                    ],
+                },
+            ])
+        );
+        var (context, mutatorMock) = CreateContextWithMutator(instance, appMetadata.DataTypes);
+        mutatorMock.Setup(x => x.GetBinaryData(dataElement)).ReturnsAsync(data);
+
+        // Act
+        var result = await command.Execute(context);
+
+        // Assert
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        mutatorMock.Verify(x => x.GetBinaryData(dataElement), Times.Once);
+        mutatorMock.Verify(x => x.GetFormDataWrapper(dataElement), Times.Never);
     }
 
     public class FormModel

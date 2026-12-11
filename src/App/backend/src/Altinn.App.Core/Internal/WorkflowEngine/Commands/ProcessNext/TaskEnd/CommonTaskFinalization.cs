@@ -79,8 +79,8 @@ internal sealed class CommonTaskFinalization : IWorkflowEngineCommand
     }
 
     /// <summary>
-    /// The form data whose bytes still have the hash that a sign document of the task holds for it. A task that signs
-    /// no form data of its own reads no sign documents.
+    /// The task's own form data whose bytes still have a hash that a sign document of the task holds for it. A task
+    /// that signs no form data of its own reads no sign documents.
     /// </summary>
     private async Task<HashSet<DataElementIdentifier>> GetFormDataStillAsSigned(
         IInstanceDataAccessor dataAccessor,
@@ -105,24 +105,27 @@ internal sealed class CommonTaskFinalization : IWorkflowEngineCommand
             signatureConfiguration,
             cancellationToken
         );
-        HashSet<DataElementIdentifier> stillAsSigned = [];
-        foreach (SignDocument.DataElementSignature signature in signDocuments.SelectMany(d => d.DataElementSignatures))
-        {
-            // Only form data is cleaned, so other signed data is not read.
-            DataElement? dataElement = dataAccessor.Instance.Data.Find(d => d.Id == signature.DataElementId);
-            if (dataElement is null || dataAccessor.GetDataType(dataElement.DataType).AppLogic?.ClassRef is null)
-            {
-                continue;
-            }
+        ILookup<string, string> recordedHashes = signDocuments
+            .SelectMany(d => d.DataElementSignatures)
+            .ToLookup(s => s.DataElementId, s => s.Sha256Hash);
 
-            ReadOnlyMemory<byte> data = await dataAccessor.GetBinaryData(dataElement);
-            if (SignatureHashHelper.ComputeHash(data.Span) == signature.Sha256Hash)
-            {
-                stillAsSigned.Add(dataElement);
-            }
-        }
+        // Only the task's own form data is cleaned, so only that is read, even when a sign also covers earlier forms.
+        (DataElement Element, string Hash)[] hashed = await Task.WhenAll(
+            dataAccessor
+                .GetDataElementsWithFormDataForTask(taskId)
+                .Where(element => recordedHashes.Contains(element.dataElement.Id))
+                .Select(async element =>
+                    (
+                        element.dataElement,
+                        SignatureHashHelper.ComputeHash((await dataAccessor.GetBinaryData(element.dataElement)).Span)
+                    )
+                )
+        );
 
-        return stillAsSigned;
+        return hashed
+            .Where(h => recordedHashes[h.Element.Id].Contains(h.Hash))
+            .Select(h => (DataElementIdentifier)h.Element)
+            .ToHashSet();
     }
 
     private async Task RemoveShadowFields(
