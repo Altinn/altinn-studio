@@ -17,19 +17,21 @@ import (
 
 	"sigs.k8s.io/kustomize/api/krusty"
 	"sigs.k8s.io/kustomize/kyaml/filesys"
+
+	"altinn.studio/devenv/pkg/runtimecluster"
 )
 
 const (
-	// renovate: datasource=github-releases depName=fluxcd/flux2
-	fluxVersion                  = "v2.8.8"
-	fluxManifestsURL             = "https://github.com/fluxcd/flux2/releases/download/" + fluxVersion + "/manifests.tar.gz"
 	fluxManifestsDownloadTimeout = time.Minute
-	fluxManifestsMaxSize         = 10 << 20 // The v2.8.8 archive expands to less than 500 KiB.
+	fluxManifestsMaxSize         = 10 << 20 // A release's archive expands to less than 500 KiB.
 	fluxNotificationController   = "notification-controller"
 	fluxEventsAddr               = "http://notification-controller.$(RUNTIME_NAMESPACE).svc.cluster.local./"
 )
 
 var (
+	fluxVersion      = runtimecluster.Current().Flux.Version
+	fluxManifestsURL = "https://github.com/fluxcd/flux2/releases/download/" + fluxVersion + "/manifests.tar.gz"
+
 	errFluxManifestsDownload = errors.New("failed to download manifests.tar.gz")
 	errFluxManifestArchive   = errors.New("invalid Flux manifest archive")
 )
