@@ -32,9 +32,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
 /// Left alone, without a message: a class with more than one constructor or part, a constructor with an optional
 /// parameter, code excluded by a preprocessor condition, reads through more than one accessor, an accessor field
 /// declared together with another, or no place for the new parameter; reads in a constructor, an initializer, a
-/// static member or an expression tree, through an accessor that is not a member of the class, or whose value is
-/// discarded; and every other read of the user, such as <c>UserHelper.GetUserContext</c>, <c>GetPartyIdAsInt</c>, a
-/// claim by name, the Authorization header or an <c>is Authenticated.User</c> test. The v9 build reports them.
+/// static member, an expression tree or a query expression's clauses, through an accessor that is not a member of the
+/// class, or whose value is discarded; and every other read of the user, such as <c>UserHelper.GetUserContext</c>,
+/// <c>GetPartyIdAsInt</c>, a claim by name, the Authorization header or an <c>is Authenticated.User</c> test. The v9
+/// build reports them.
 /// </para>
 /// <para>
 /// The switch works anywhere in the class: in a user's request it gives the id the v8 read gave, except for an
@@ -913,11 +914,13 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
             };
 
         /// <summary>
-        /// Whether the read is in a lambda that becomes an expression tree, as in an <c>IQueryable</c> query, which
-        /// cannot hold a switch expression.
+        /// Whether the read may end up in an expression tree, which cannot hold a switch expression: in a lambda that
+        /// becomes one, as in an <c>IQueryable</c> query, or in a query expression's clauses, whose lambdas have no
+        /// syntax of their own to look at. A query over an <c>IEnumerable</c> is left alone too.
         /// </summary>
         private static bool IsInExpressionTree(SemanticModel model, ExpressionSyntax read) =>
-            read.Ancestors()
+            read.Ancestors().OfType<QueryBodySyntax>().Any()
+            || read.Ancestors()
                 .OfType<AnonymousFunctionExpressionSyntax>()
                 .Any(function => IsExpressionType(model.GetTypeInfo(function).ConvertedType));
 
