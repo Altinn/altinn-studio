@@ -862,6 +862,33 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
         AssertCompilesAfterTheRewrite(source);
     }
 
+    [Fact]
+    public void AnAccessorFieldDeclaredTogetherWithAnother_KeepsTheOther()
+    {
+        var source = Replace(
+            Prefill,
+            Constructor,
+            Constructor + "\n\n        private string TraceId() => _fallback.HttpContext?.TraceIdentifier;"
+        );
+        source = Replace(
+            source,
+            "private readonly IHttpContextAccessor _httpContextAccessor;",
+            "private readonly IHttpContextAccessor _httpContextAccessor, _fallback;"
+        );
+        source = Replace(
+            source,
+            "(IHttpContextAccessor httpContextAccessor, IProfileClient profileClient)",
+            "(IHttpContextAccessor httpContextAccessor, IProfileClient profileClient, IHttpContextAccessor fallback)"
+        );
+        source = Replace(
+            source,
+            "_httpContextAccessor = httpContextAccessor;",
+            "_httpContextAccessor = httpContextAccessor;\n            _fallback = fallback;"
+        );
+
+        AssertCompilesAfterTheRewrite(source);
+    }
+
     // --- B3: left alone -------------------------------------------------------------------------
 
     [Fact]
