@@ -185,7 +185,33 @@ same version reuses the key and joins the workflow if it exists.
 The engine stores the callback state and passes it to each callback, so a callback never reads the process from
 Storage. The app signs the state with an HMAC.
 
-A callback token, signed with the newest `WorkflowEngineCallback` app code from the
+With `AppSettings.EncryptWorkflowEngineData` on, the app also encrypts the state, each step's command payload and
+each message it forwards into a mailbox with AES-GCM, under a key derived from the same app code. When not set, it is
+off in development, such as localtest, and on in every other environment, TT02 included, so TT02 runs what production
+runs. An environment whose name the app does not recognize encrypts too. The engine's database and dashboard then show
+none of them in readable form. What the engine reads stays readable: the request context, labels, defer reasons and
+error details. The request context holds the callback token, which carries the acting user, so a person's national
+identity number stays readable there. A forwarded message counts against the engine's mailbox size limit encrypted,
+which makes it about a third larger.
+
+The same plaintext encrypts to the same value under the same app code, so a retried enqueue still matches the
+fingerprint the engine stored for its idempotency key. A retry that crosses the app's switch to a new code, which the
+paragraph on rotation below describes, or a deploy that changes the setting, sends different bytes, and the engine
+refuses it as a conflict, as it refuses a different transition at the same instance version. The user sees the transition already happened when
+they reload. A service task step that enqueues its successor treats a workflow under its own step id, which is the
+idempotency key, as its earlier attempt, so a conflict there is not a failure; that also covers a redeploy that
+reshapes the pipeline. A process-next a callback enqueues finds its earlier attempt by its idempotency key, labels and
+the workflow it depends on.
+
+Only writing follows the setting. The app recognizes an encrypted value by its `enc.v1.` prefix and reads plain ones
+too, so turning it on or off does not break workflows in flight. A plain value that already starts with `enc.v1.` is
+encrypted even with the setting off, so it reads back unchanged. An encrypted command payload is bound to its instance
+and command key, not to one step, and a forwarded message to its delivery, so neither decrypts on another instance or
+delivery. Because plain values are still read, encryption keeps the data confidential across instances but does not
+show that it is intact. This protects data at rest in the engine, not from someone in the cluster, since app pods can
+read Storage.
+
+A callback token, signed with a `WorkflowEngineCallback` app code from the
 [operator](../../../Runtime/operator/README.md), names the instance, the actor and the commands of the workflows in
 the enqueue. The engine stores the token without reading it and replays it on every callback, so the actor reaches the
 callback as the app minted it. A callback runs as `Authenticated.App`, whose `OnBehalfOf` is the client the actor
@@ -196,11 +222,19 @@ The state has its own signature, so a leaked token cannot be combined with forge
 workflows lists the commands in a step payload that the engine stores unsigned, so an engine that changed the payload
 could widen that list. The token stays bound to its actor and instance.
 
+The operator rotates the codes, and the app's pods read the rotated secret at different times. A callback can land on
+any pod, so a pod accepts every code it has read but signs and encrypts with a new code only an hour after the operator
+issued it ([`AppCodeRotation`](../src/Altinn.App.Core/Infrastructure/Clients/Secrets/AppCodeRotation.cs)). By then
+every pod has read it. A pod that signed with it at once would have its tokens and state rejected by pods that had
+not, and the engine fails a workflow on that 4xx. Each pod measures the hour with its own clock, so the pods switch
+within the clock skew between them, and only a retry that falls in that skew or crosses the switch encrypts with a
+different code. The notification and payment callback codes follow the same rule.
+
 Neither the token nor the state of a waiting workflow is refreshed, and both expire with the app code that signed
 them. A workflow still waiting then fails with a permanent 401, and so does a resume. Nothing checks this per
 workflow. Instead the engine's caps on wait budgets and mailbox timeouts stay well inside how long the operator keeps
-a code valid, as [`EngineSettings`](../../../Runtime/workflow-engine/src/WorkflowEngine.Models/EngineSettings.cs)
-describes.
+a code valid, less the hour a pod waits before it signs with a new code, as
+[`EngineSettings`](../../../Runtime/workflow-engine/src/WorkflowEngine.Models/EngineSettings.cs) describes.
 
 The actor carries the request's language, so hooks, service tasks and the PDFs they render follow what the user chose.
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Mock } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ResourcesRepoList } from './ResourcesRepoList';
 import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
@@ -13,7 +13,7 @@ const originalWindowLocation = window.location;
 const user = userEvent.setup();
 
 const searchReposResponse = {
-  data: [{} as any],
+  data: [{ name: 'ttd-resources' } as any],
   ok: true,
   totalCount: 1,
   totalPages: 1,
@@ -72,6 +72,25 @@ describe('RepoList', () => {
       configurable: true,
       value: originalWindowLocation,
     });
+  });
+
+  test('Should not show resources when only another repository matches the search', async () => {
+    (useParams as Mock).mockReturnValue({
+      selectedContext: 'ttd',
+    });
+    const getResourceList = vi.fn().mockResolvedValue(getResourceListResponse);
+    const searchRepos = vi
+      .fn()
+      .mockResolvedValue({ ...searchReposResponse, data: [{ name: 'other-resources' } as any] });
+    renderWithMockServices({ searchRepos, getResourceList });
+
+    await waitFor(() => expect(searchRepos).toHaveBeenCalled());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(getResourceList).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText(textMock('dashboard.org_resources', { orgName: 'Testdepartementet' })),
+    ).not.toBeInTheDocument();
   });
 
   test('Should show spinner on loading', async () => {

@@ -85,6 +85,12 @@ export type ValidationSliceState = {
    */
   setShowAllUnboundValidations: (showAllErrors: boolean) => void;
   showAllUnboundValidations: boolean;
+
+  /**
+   * The issues of a process/next that loads the form again. The form store made from the new bootstrap shows them.
+   */
+  issuesAfterReload: BackendValidationIssue[] | undefined;
+  setIssuesAfterReload: (issues: BackendValidationIssue[] | undefined) => void;
 };
 
 export type ValidationState = {
