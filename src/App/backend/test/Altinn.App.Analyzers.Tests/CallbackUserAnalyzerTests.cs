@@ -582,6 +582,36 @@ public class CallbackUserAnalyzerTests
     }
 
     [Fact]
+    public async Task Warns_About_A_Read_The_Constructor_Defers_To_Code_No_Entry_Point_Reaches()
+    {
+        var diagnostics = await Analyze(
+            Usings
+                + """
+                public sealed class Processor(IHttpContextAccessor accessor) : IInstantiationProcessor, IDataProcessor
+                {
+                    // Read on first use, which only ProcessDataWrite makes, in the user's request.
+                    private readonly Lazy<int?> _userId = new(() => accessor.HttpContext?.User.GetUserIdAsInt());
+
+                    public Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill) =>
+                        Task.CompletedTask;
+
+                    public Task ProcessDataRead(Instance instance, Guid? dataId, object data, string? language) =>
+                        Task.CompletedTask;
+
+                    public Task ProcessDataWrite(Instance instance, Guid? dataId, object data, object? previousData, string? language)
+                    {
+                        var userId = _userId.Value;
+                        return Task.CompletedTask;
+                    }
+                }
+                """
+        );
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal(_read, diagnostic.Id);
+    }
+
+    [Fact]
     public async Task Leaves_Nested_Types_And_Base_Classes_To_Themselves()
     {
         var diagnostics = await Analyze(
