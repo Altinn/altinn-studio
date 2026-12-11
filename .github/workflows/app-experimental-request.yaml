@@ -1,0 +1,53 @@
+name: App - experimental packages request
+
+# The label publish/app-experimental asks to publish the pull request's head as experimental packages. This records
+# the request as a pending commit status on that commit, which publish-app-experimental.yaml requires and settles, and
+# removes the label, so that labeling again asks again. See docs/releasing.md.
+#
+# This runs from main and reads only the event: it checks out nothing from the pull request. A commit status from this
+# repository's token is something a fork's run cannot make, so it ties the request to the commit that was labeled.
+
+on:
+  pull_request_target:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  request:
+    name: Record the request
+    if: github.event.label.name == 'publish/app-experimental'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # the request on the commit
+      statuses: write
+      # removing the label
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      PULL_REQUEST: ${{ github.event.pull_request.number }}
+      COMMIT: ${{ github.event.pull_request.head.sha }}
+      REQUESTER: ${{ github.event.sender.login }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Remove the label
+        run: gh api -X DELETE "repos/${REPOSITORY}/issues/${PULL_REQUEST}/labels/publish%2Fapp-experimental" > /dev/null
+
+      - name: Check that the requester has write access
+        run: |
+          permission="$(gh api "repos/${REPOSITORY}/collaborators/${REQUESTER}/permission" --jq .permission)"
+          if [[ "$permission" != "admin" && "$permission" != "write" ]]; then
+            echo "::error::${REQUESTER} has ${permission} access. Publishing needs write access."
+            exit 1
+          fi
+
+      # publish-app-experimental.yaml reads the pull request's number from the description.
+      - name: Record the request on the commit
+        run: |
+          gh api "repos/${REPOSITORY}/statuses/${COMMIT}" \
+            -f state=pending \
+            -f context=publish/app-experimental \
+            -f description="Pull request #${PULL_REQUEST}, requested by ${REQUESTER}" \
+            -f target_url="$RUN_URL" > /dev/null

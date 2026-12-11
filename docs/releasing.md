@@ -29,13 +29,18 @@ the `libraries` environment. Pull request runs cannot use that environment, so t
 
 ## Pull request builds of the app libraries
 
-The label `publish/app-experimental` on a pull request publishes its app libraries to nuget.org as experimental
-packages, such as `Altinn.App.Api.Experimental`, so that an app can try the pull request in a real environment before
-a release. The pull request's own run packs them with
-[app-experimental-packages.yaml](../.github/workflows/app-experimental-packages.yaml). Then
-[publish-app-experimental.yaml](../.github/workflows/publish-app-experimental.yaml) publishes them if whoever added the
-label has write access. It comments the version and links to the packages on the pull request, and removes the label,
-so labeling it again publishes the pull request's latest commit.
+The label `publish/app-experimental` on a pull request publishes the app libraries of its head commit to nuget.org as
+experimental packages, such as `Altinn.App.Api.Experimental`, so that an app can try the pull request in a real
+environment before a release. Three workflows do it:
+
+- [app-experimental-request.yaml](../.github/workflows/app-experimental-request.yaml) runs from `main`, checks that
+  whoever added the label has write access, records the request as a pending `publish/app-experimental` status on the
+  commit, and removes the label. Adding the label again asks again.
+- [app-experimental-packages.yaml](../.github/workflows/app-experimental-packages.yaml) packs them in the pull
+  request's own run, without secrets.
+- [publish-app-experimental.yaml](../.github/workflows/publish-app-experimental.yaml) runs from `main` once that run
+  ends. It publishes only a commit with a pending request, settles the status and comments the outcome on the pull
+  request.
 
 - An app tries them by referencing `Altinn.App.Api.Experimental` and `Altinn.App.Core.Experimental`, and
   `Altinn.App.Clients.Fiks.Experimental` if it uses Fiks, at that version, in place of the packages without the suffix.
@@ -44,9 +49,11 @@ so labeling it again publishes the pull request's latest commit.
   also one before the first v9 release that the contract names.
   [app-pull-request-version.mjs](../.github/scripts/app-pull-request-version.mjs) names it.
 - The pull request needs the packing workflow on its branch, since its own run packs.
-- The publishing workflow runs from `main`, which the `libraries` environment accepts, and runs none of the pull
-  request's code. It names the version itself, and lets NuGet read the packages' IDs and versions before it pushes
-  them. nuget.org's trusted publishing policy for it allows only `Altinn.App.*.Experimental`.
+- The pull request's workflow files decide when its run starts and what it uploads, so the publishing workflow trusts
+  only the request on the commit, which a fork cannot make. It runs none of the pull request's code, names the version
+  itself, and lets NuGet read the packages' IDs and versions before it pushes them. It runs from `main`, which the
+  `libraries` environment accepts, and nuget.org's trusted publishing policy for it allows only
+  `Altinn.App.*.Experimental`.
 
 ## Prereleases
 

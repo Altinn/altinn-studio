@@ -1,11 +1,13 @@
 name: Publish - app experimental packages
 
-# Publishes the experimental packages that app-experimental-packages.yaml packed for a pull request, once someone with
-# write access has labeled it. See docs/releasing.md.
+# Publishes the experimental packages that app-experimental-packages.yaml packed for a pull request's commit, if
+# app-experimental-request.yaml recorded a request for that commit, and settles the request. See docs/releasing.md.
 #
-# This runs from main and runs none of the pull request's code. It treats the packages as untrusted: it names the
-# version itself, and lets NuGet read each package before it pushes it. nuget.org's trusted publishing policy for this
-# file and the libraries environment allows only Altinn.App.*.Experimental.
+# This runs from main and runs none of the pull request's code. The pull request's own workflow files decide when its
+# run starts and what it uploads, so this acts only on the pending request on the commit, which a fork cannot make. It
+# treats the packages as untrusted: it names the version itself, and lets NuGet read each package before it pushes it.
+# nuget.org's trusted publishing policy for this file and the libraries environment allows only
+# Altinn.App.*.Experimental.
 
 on:
   workflow_run:
@@ -15,7 +17,7 @@ on:
 permissions: {}
 
 env:
-  LABEL: publish/app-experimental
+  CONTEXT: publish/app-experimental
   PACKAGE_IDS: Altinn.App.Api.Experimental Altinn.App.Clients.Fiks.Experimental Altinn.App.Core.Experimental
 
 jobs:
@@ -28,10 +30,12 @@ jobs:
     permissions:
       # the build run's jobs
       actions: read
+      # the request on the commit
+      statuses: read
       contents: read
-      pull-requests: read
     outputs:
-      pull-request: ${{ steps.asked.outputs.pull-request }}
+      build: ${{ steps.build.outputs.conclusion }}
+      pull-request: ${{ steps.request.outputs.pull-request }}
       version: ${{ steps.version.outputs.version }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -45,57 +49,34 @@ jobs:
         run: |
           conclusion="$(gh api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/jobs" \
             --jq '.jobs[] | select(.name == "Build packages") | .conclusion')"
-          if [[ "$conclusion" == "success" || "$conclusion" == "failure" ]]; then
+          if [[ -n "$conclusion" && "$conclusion" != "skipped" ]]; then
             echo "conclusion=${conclusion}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Find the pull request
-        id: pull-request
+      # The latest status in the context is the request, while it is pending. Settling it answers the request, so a
+      # re-run of the build finds nothing to publish.
+      - name: Find the request
+        id: request
         if: steps.build.outputs.conclusion
-        env:
-          HEAD: ${{ github.event.workflow_run.head_repository.owner.login }}:${{ github.event.workflow_run.head_branch }}
         run: |
-          mapfile -t numbers < <(gh api -X GET "repos/${REPOSITORY}/pulls" -f state=open -f head="$HEAD" |
-            jq -r --arg commit "$COMMIT" '.[] | select(.head.sha == $commit) | .number')
-          if (( ${#numbers[@]} != 1 )); then
-            echo "::notice::${#numbers[@]} open pull requests from ${HEAD} have ${COMMIT} as their head. Nothing to publish."
+          request="$(gh api "repos/${REPOSITORY}/commits/${COMMIT}/statuses" |
+            jq -c --arg context "$CONTEXT" 'map(select(.context == $context)) | first // empty')"
+          state="$(jq -r '.state // empty' <<< "$request")"
+          creator="$(jq -r '.creator.login // empty' <<< "$request")"
+          description="$(jq -r '.description // empty' <<< "$request")"
+          if [[ "$state" != "pending" || "$creator" != "github-actions[bot]" ]]; then
+            echo "::notice::${COMMIT} has no pending request to publish."
             exit 0
           fi
-          echo "number=${numbers[0]}" >> "$GITHUB_OUTPUT"
-
-      # The pull request's own run decides what starts it, so the packing workflow may have run for another event, by
-      # someone who did not ask. Only the label's latest adder asks, by starting the run when they add it.
-      - name: Check that the label asks for this run
-        id: asked
-        if: steps.pull-request.outputs.number
-        env:
-          PULL_REQUEST: ${{ steps.pull-request.outputs.number }}
-          ACTOR: ${{ github.event.workflow_run.triggering_actor.login }}
-        run: |
-          labeler="$(gh api --paginate --slurp "repos/${REPOSITORY}/issues/${PULL_REQUEST}/events" |
-            jq -r --arg label "$LABEL" 'add | map(select(.event == "labeled" and .label.name == $label)) | last | .actor.login // empty')"
-          labeled="$(gh api "repos/${REPOSITORY}/issues/${PULL_REQUEST}/labels" |
-            jq -r --arg label "$LABEL" 'any(.[]; .name == $label)')"
-          if [[ "$labeled" != "true" || "$labeler" != "$ACTOR" ]]; then
-            echo "::notice::${ACTOR} started the run, and pull request ${PULL_REQUEST} is not labeled ${LABEL} by them. Nothing to publish."
-            exit 0
-          fi
-          echo "pull-request=${PULL_REQUEST}" >> "$GITHUB_OUTPUT"
-
-      - name: Check that the labeler has write access
-        if: steps.asked.outputs.pull-request
-        env:
-          LABELER: ${{ github.event.workflow_run.triggering_actor.login }}
-        run: |
-          permission="$(gh api "repos/${REPOSITORY}/collaborators/${LABELER}/permission" --jq .permission)"
-          if [[ "$permission" != "admin" && "$permission" != "write" ]]; then
-            echo "::error::${LABELER} has ${permission} access. Publishing needs write access."
+          if [[ ! "$description" =~ ^Pull\ request\ \#([1-9][0-9]*), ]]; then
+            echo "::error::The request on ${COMMIT} names no pull request: ${description}"
             exit 1
           fi
+          echo "pull-request=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
 
       # main's script, with the history and tags it reads, but not the pull request's files
       - name: Checkout main
-        if: steps.asked.outputs.pull-request && steps.build.outputs.conclusion == 'success'
+        if: steps.request.outputs.pull-request && steps.build.outputs.conclusion == 'success'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -106,11 +87,11 @@ jobs:
             .node-version
 
       - name: Fetch the pull request's history
-        if: steps.asked.outputs.pull-request && steps.build.outputs.conclusion == 'success'
+        if: steps.request.outputs.pull-request && steps.build.outputs.conclusion == 'success'
         run: git fetch --no-tags --filter=tree:0 "https://github.com/${REPOSITORY}.git" "$COMMIT"
 
       - name: Setup Node
-        if: steps.asked.outputs.pull-request && steps.build.outputs.conclusion == 'success'
+        if: steps.request.outputs.pull-request && steps.build.outputs.conclusion == 'success'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .node-version
@@ -118,9 +99,9 @@ jobs:
 
       - name: Resolve version
         id: version
-        if: steps.asked.outputs.pull-request && steps.build.outputs.conclusion == 'success'
+        if: steps.request.outputs.pull-request && steps.build.outputs.conclusion == 'success'
         env:
-          PULL_REQUEST: ${{ steps.asked.outputs.pull-request }}
+          PULL_REQUEST: ${{ steps.request.outputs.pull-request }}
         run: |
           version="$(node .github/scripts/app-pull-request-version.mjs --pull-request "$PULL_REQUEST" --commit "$COMMIT")"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
@@ -186,7 +167,7 @@ jobs:
               --skip-duplicate
           done
 
-  # Comments the outcome and removes the label, so that labeling again publishes again.
+  # Settles the request and comments the outcome, whatever became of the build.
   report:
     name: Report
     runs-on: ubuntu-latest
@@ -194,26 +175,37 @@ jobs:
     needs: [resolve, publish]
     if: always() && needs.resolve.outputs.pull-request
     permissions:
+      statuses: write
       pull-requests: write
     steps:
-      - name: Comment and remove the label
+      - name: Settle the request and comment
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           PULL_REQUEST: ${{ needs.resolve.outputs.pull-request }}
           COMMIT: ${{ github.event.workflow_run.head_sha }}
           VERSION: ${{ needs.resolve.outputs.version }}
+          BUILD: ${{ needs.resolve.outputs.build }}
           PUBLISHED: ${{ needs.publish.result == 'success' }}
           BUILD_URL: ${{ github.event.workflow_run.html_url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [[ "$PUBLISHED" == "true" ]]; then
+            state=success
+            description="Published ${VERSION}"
             body="Published the app libraries from ${COMMIT} as \`${VERSION}\`. An app tries them by referencing these at that version, in place of the packages without .Experimental:"
             for id in $PACKAGE_IDS; do
               body+=$'\n'"- [${id}](https://www.nuget.org/packages/${id}/${VERSION})"
             done
+          elif [[ "$BUILD" != "success" ]]; then
+            state=failure
+            description="The build ended: ${BUILD}"
+            body="Publishing the app libraries from ${COMMIT} failed: the [build](${BUILD_URL}) ended with ${BUILD}."
           else
-            body="Publishing the app libraries from ${COMMIT} failed. [Build](${BUILD_URL}), [publish](${RUN_URL})."
+            state=failure
+            description="Publishing failed"
+            body="Publishing the app libraries from ${COMMIT} failed: [run](${RUN_URL})."
           fi
+          gh api "repos/${REPOSITORY}/statuses/${COMMIT}" \
+            -f state="$state" -f context="$CONTEXT" -f description="$description" -f target_url="$RUN_URL" > /dev/null
           gh api "repos/${REPOSITORY}/issues/${PULL_REQUEST}/comments" -f body="$body" > /dev/null
-          gh api -X DELETE "repos/${REPOSITORY}/issues/${PULL_REQUEST}/labels/${LABEL//\//%2F}" > /dev/null || true
