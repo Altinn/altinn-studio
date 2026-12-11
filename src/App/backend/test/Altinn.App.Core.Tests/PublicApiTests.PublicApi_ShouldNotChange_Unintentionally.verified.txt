@@ -4117,6 +4117,8 @@ namespace Altinn.App.Core.Models
         public bool HideOptionalIndicator { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("navigationTitle")]
         public Altinn.App.Core.Models.Expressions.Expression? NavigationTitle { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("requiredIndicatorStyle")]
+        public Altinn.App.Core.Models.RequiredIndicatorStyle RequiredIndicatorStyle { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("showExpandWidthButton")]
         public bool ShowExpandWidthButton { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("showLanguageSelector")]
@@ -4392,6 +4394,7 @@ namespace Altinn.App.Core.Models
         public Altinn.App.Core.Models.Expressions.Expression? NavigationTitle { get; set; }
         public System.Collections.Generic.List<string>? Order { get; set; }
         public string? PdfLayoutName { get; set; }
+        public Altinn.App.Core.Models.RequiredIndicatorStyle? RequiredIndicatorStyle { get; set; }
         public bool? ShowExpandWidthButton { get; set; }
         public bool? ShowLanguageSelector { get; set; }
         public bool? ShowProgress { get; set; }
@@ -4410,6 +4413,14 @@ namespace Altinn.App.Core.Models
         public string Next { get; set; }
         [Newtonsoft.Json.JsonProperty(PropertyName="self")]
         public string Self { get; set; }
+    }
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<Altinn.App.Core.Models.RequiredIndicatorStyle>))]
+    public enum RequiredIndicatorStyle
+    {
+        [System.Text.Json.Serialization.JsonStringEnumMemberName("tag")]
+        Tag = 0,
+        [System.Text.Json.Serialization.JsonStringEnumMemberName("asterisk")]
+        Asterisk = 1,
     }
     public class StylesConfig
     {

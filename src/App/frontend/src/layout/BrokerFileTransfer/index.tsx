@@ -23,7 +23,7 @@ import type {
   DataModelBindingValidationContext,
   PropsFromGenericComponent,
 } from 'src/layout';
-import type { ComponentLayoutValidationProps, IDataModelBindings } from 'src/layout/layout';
+import type { CompExternal, ComponentLayoutValidationProps, IDataModelBindings } from 'src/layout/layout';
 import type { SummaryRendererProps } from 'src/layout/LayoutComponent';
 import type { Summary2Props } from 'src/layout/Summary2/SummaryComponent2/types';
 
@@ -34,6 +34,11 @@ export class BrokerFileTransfer extends BrokerFileTransferDef {
       return <BrokerFileTransferComponent {...props} />;
     },
   );
+
+  canBeRequired(config: CompExternal<'BrokerFileTransfer'>): boolean {
+    // The checksum field can be required without `required` on the component.
+    return config.checksumField === 'required' || super.canBeRequired(config);
+  }
 
   useDisplayData(baseComponentId: string): string {
     const formData = useNodeFormDataWhenType(baseComponentId, 'BrokerFileTransfer');

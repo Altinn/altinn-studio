@@ -137,8 +137,8 @@ func (c *cluster) proxySecret(t *testing.T, release string) (string, bool) {
 	return string(secret.Data["apim-subscription-key"]), true
 }
 
-// A release of runtime version 9 installs only where the platform proxy runs, since the chart writes the app's key
-// into the proxy's namespace.
+// A release installs only where the platform proxy runs, since the chart writes the app's key into the proxy's
+// namespace.
 func TestRuntimeVersion9NeedsThePlatformProxy(t *testing.T) {
 	c := connect(t)
 	c.proxyNamespace(t, false)
@@ -162,7 +162,7 @@ func TestRuntimeVersion9NeedsThePlatformProxy(t *testing.T) {
 }
 
 // A release moves from the v8 setup to version 9's and back as Helm upgrades: only the pods change, and the proxy's
-// Secret comes and goes with version 9's setup.
+// Secret holds the app's key in both setups.
 func TestMoveBetweenSetupsInPlace(t *testing.T) {
 	c, chart := alongside(t, "setups")
 	release := c.release("runtime-version-9")
@@ -175,8 +175,8 @@ func TestMoveBetweenSetupsInPlace(t *testing.T) {
 	c.isV8Environment(t, release)
 	c.runtimeVersion9(t, release)
 	before := c.objects(t, release)
-	if _, ok := c.proxySecret(t, release); ok {
-		t.Error("a v8 release has a Secret for the proxy")
+	if key, ok := c.proxySecret(t, release); !ok || key != deploy.SubscriptionKey {
+		t.Errorf("the v8 release's Secret for the proxy: %q, %v", key, ok)
 	}
 
 	v9 := c.runtimeHelmRelease(t, "runtime-version-9", "at22")
@@ -204,8 +204,8 @@ func TestMoveBetweenSetupsInPlace(t *testing.T) {
 	c.waitForPods(t, release)
 	inPlace(t, "v9 to v8", before, c.objects(t, release))
 	c.isV8Environment(t, release)
-	if _, ok := c.proxySecret(t, release); ok {
-		t.Error("the proxy's Secret stays after the release moves back to v8")
+	if key, ok := c.proxySecret(t, release); !ok || key != deploy.SubscriptionKey {
+		t.Errorf("the proxy's Secret after the release moves back to v8: %q, %v", key, ok)
 	}
 }
 
@@ -370,7 +370,22 @@ func TestRuntimeVersion9RunsBothKindsOfImage(t *testing.T) {
 			c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
 			c.waitForPods(t, release)
 			c.reportsWhatItGot(t, release)
+			c.listensWithoutWarning(t, release)
 		})
+	}
+}
+
+// listensWithoutWarning fails the test if Kestrel warned about the address at the app's start. Microsoft's images set
+// ASPNETCORE_HTTP_PORTS to 8080, and the startup values replace it with Kestrel's endpoint for the contract's port.
+func (c *cluster) listensWithoutWarning(t *testing.T, release string) {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "kubectl", "--context", c.context, "-n", namespace, "logs",
+		c.runningPod(t, release), "-c", "deployment").Output()
+	if err != nil {
+		t.Fatalf("get the app's log: %v", err)
+	}
+	if strings.Contains(string(out), "Overriding") {
+		t.Errorf("Kestrel warned about the address it listens on:\n%s", out)
 	}
 }
 
@@ -431,9 +446,11 @@ func (c *cluster) reportsWhatItGot(t *testing.T, release string) {
 		values[value.Name] = *value.Value
 	}
 	for name, want := range map[string]string{
-		"ALTINN_ENVIRONMENT":       "at22",
-		"ALTINN_RUNTIME_DIRECTORY": "/mnt/altinn-runtime",
-		"ALTINN_KEYS_DIRECTORY":    "/mnt/keys",
+		"ALTINN_ENVIRONMENT":            "at22",
+		"ALTINN_RUNTIME_DIRECTORY":      "/mnt/altinn-runtime",
+		"ALTINN_KEYS_DIRECTORY":         "/mnt/keys",
+		"ASPNETCORE_HTTP_PORTS":         "",
+		"Kestrel__EndPoints__Http__Url": "http://*:5005",
 	} {
 		if values[name] != want {
 			t.Errorf("the startup value %s is %q, not %q", name, values[name], want)
