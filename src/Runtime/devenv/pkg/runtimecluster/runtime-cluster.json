@@ -1,10 +1,12 @@
 {
   "kubernetes": {
-    "version": "1.35",
-    "nodeImage": "kindest/node:v1.35.0@sha256:4613778f3cfcd10e615029370f5786704559103cf27bef934597ba562b269661"
+    "version": "1.36",
+    "nodeImage": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+    "verified": "2026-12-11"
   },
   "flux": {
-    "version": "v2.8.8"
+    "version": "v2.9.6",
+    "verified": "2026-12-11"
   },
   "ring": "at_ring1",
   "packages": {

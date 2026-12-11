@@ -23,7 +23,8 @@ releases.
   the pull request. A package without a chart is one the fixture has its own objects for. Compare those with the
   changelog.
 - Kubernetes and Flux have no such source. Read them from the clusters with [health](../../tools/health/README.md),
-  such as `exec at22 kubectl version` and `exec at22 flux version`.
+  and set `verified` to the day you did. Flux is the AKS extension there, so read the images of the deployments in
+  `flux-system` and match the controllers' versions to a Flux release.
 
 ## Monitoring
 
