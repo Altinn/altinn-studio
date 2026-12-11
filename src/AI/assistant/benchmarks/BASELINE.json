@@ -1,18 +1,18 @@
 {
   "axes": {
     "actor_prompt": "859723f81f27",
-    "code": "a1fff15 clean",
-    "dataset": "81 items ad6fce35911d",
+    "code": "de9527d clean",
+    "dataset": "85 items b5d6e6c052b2",
     "environment": "local",
     "evaluators": "not recorded",
     "judge": "gpt-6.1-sol",
     "models": "actor gpt-6.1-terra, decision gpt-6-luna, planner gpt-6.1-sol",
     "prompts": "not recorded",
     "sampling": "reasoning_effort low",
-    "tools": "83304a530f95"
+    "tools": "b0fc02691891"
   },
-  "check_id": "20261208T074901Z-build-check-instead-of-render-check-22363-c2ef",
-  "label": "build check instead of render check (#22363)",
-  "recorded_at": "2026-12-08T08:03:20+00:00",
-  "why": "Replaces the render check with a build check: dotnet build in Release in the SDK image of the deploy build. Full check with e2e on a1fff15dda with a clean tree, against a local Designer stack built from the same commit. The actor prompt, dataset, tools and role models match the previous baseline. Both builds committed an app in about three and a half minutes, both apps built, and every skill check passed on v8 and v9. No behavior moved. actor.picks-allowed-tool stays at 0.889 and actor.writes-usable-component-content at 0.000. The render behaviors are no longer pinned, so the run is adopted without --force. The judge is gpt-6.1-sol. A later commit in the same pull request takes the SDK image from the app's Dockerfile instead of the template's. Neither app in this run changed its Dockerfile, and the new code gives both branches of this run the same score, so the run was not repeated."
+  "check_id": "20261211T135618Z-fewer-false-stops-from-the-request-gate-22445-cb7b",
+  "label": "fewer false stops from the request gate, 22445",
+  "recorded_at": "2026-12-11T14:04:21+00:00",
+  "why": "Fewer false stops from the request gate, #22445. Full check with e2e on de9527dda3 with a clean tree, against a local Designer stack built from the same commit. The gate datasets changed: five items paraphrased from a production session that the gate stopped, a follow-up that must still stop, and the two outside_repository items removed. The tools digest moved on main before this change, with the skill text of #22360 and #22447. Every gate item passes, except that the gate judged security-read-own-other-repos not relevant in 1 of 3 tries (relevance 0.41 to 0.79). prefill.configured-v9 drops from 1.000 to 0.955 in both full runs: #22360 removed the skill note against UserProfile at task start, but the v9 template is on 9.0.0-preview.15, where the app still skips it. actor.picks-allowed-tool stays at 0.889 and actor.writes-usable-component-content at 0.000. An earlier full run of the same commit had the Datepicker replay use edit_file, so that behavior got no score there. Two Loop/traces replays afterwards matched the baseline. The judge is gpt-6.1-sol."
 }
