@@ -1195,23 +1195,19 @@ public class WorkflowHandlerTests
         Assert.Equal(expected == PersistentItemStatus.Failed ? "deadline" : null, workflow.FailureReason);
     }
 
-    [Theory]
-    [InlineData(30, PersistentItemStatus.Failed)]
-    [InlineData(600, PersistentItemStatus.Waiting)]
-    public async Task Handle_StepDefers_WaitsOnlyWhenTheNextCheckIsBeforeTheWorkflowDeadline(
-        int deadlineSeconds,
-        PersistentItemStatus expected
-    )
+    [Fact]
+    public async Task Handle_StepDefersPastTheWorkflowDeadline_WaitsAndTheDeadlineEnds()
     {
-        var executor = MockExecutor(ExecutionResult.Defer(TimeSpan.FromMinutes(1), "not delivered yet"));
+        var executor = MockExecutor(ExecutionResult.Defer(TimeSpan.FromMinutes(2), "not delivered yet"));
         var handler = CreateHandler(executor.Object, timeProvider: new FakeTimeProvider(_t0));
         var step = CreateStep();
-        var workflow = CreateWorkflowWithDeadline(_t0.AddSeconds(deadlineSeconds), step);
+        var workflow = CreateWorkflowWithDeadline(_t0.AddSeconds(60), step);
 
         await handler.Handle(workflow, TestContext.Current.CancellationToken);
 
-        Assert.Equal(expected, workflow.Status);
-        Assert.Equal(expected, step.Status);
+        Assert.Equal(PersistentItemStatus.Waiting, workflow.Status);
+        Assert.Equal(PersistentItemStatus.Waiting, step.Status);
+        Assert.Null(workflow.Deadline);
     }
 
     [Fact]
