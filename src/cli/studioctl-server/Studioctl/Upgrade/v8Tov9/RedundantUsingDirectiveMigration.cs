@@ -92,7 +92,7 @@ internal sealed class RedundantUsingDirectiveMigration
             && string.Equals(ns.ToDisplayString(), NormalizedName(directive.Name), StringComparison.Ordinal);
     }
 
-    private static string NormalizedName(NameSyntax name)
+    internal static string NormalizedName(NameSyntax name)
     {
         var text = name.WithoutTrivia().ToString();
         // ToString keeps trivia between name parts ("System . Linq"), and 'global::' says nothing
@@ -101,7 +101,7 @@ internal sealed class RedundantUsingDirectiveMigration
         return text.StartsWith(GlobalAliasPrefix, StringComparison.Ordinal) ? text[GlobalAliasPrefix.Length..] : text;
     }
 
-    private static CompilationUnitSyntax Remove(CompilationUnitSyntax root, UsingDirectiveSyntax[] directives)
+    internal static CompilationUnitSyntax Remove(CompilationUnitSyntax root, UsingDirectiveSyntax[] directives)
     {
         var tracked = root.TrackNodes(directives);
         foreach (var directive in directives)

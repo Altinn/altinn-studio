@@ -76,6 +76,7 @@ public class WorkflowCallbackStateCarryTests
             appMetadata,
             Mock.Of<IAppModel>(),
             signer ?? CreateSigner(),
+            TestWorkflowDataEncryptor.Create(),
             Options.Create(new AppSettings()),
             Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );

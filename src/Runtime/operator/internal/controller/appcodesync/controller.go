@@ -109,8 +109,9 @@ var codeTypeSpecs = []codeTypeSpec{
 		// Workflow-engine callback tokens are minted once at enqueue, bound to the signing code's
 		// expiry, and never refresh, so a code stays accepted for a year: a policy window, not a
 		// derived one, that the engine's limits must fit inside. Rotation keeps the base cadence, so
-		// a token holds >=341d of validity at enqueue; the engine's
-		// CallbackTokenLifetimeInvariantTests pin the other side of this invariant.
+		// a token holds >=341d of validity at enqueue, less the hour apps wait before signing with a
+		// new code; the engine's CallbackTokenLifetimeInvariantTests pin the other side of this
+		// invariant.
 		PropertyName:     "WorkflowEngineCallback",
 		CodeLength:       defaultCodeLength,
 		IssueLifetime:    baseIssueLifetime,

@@ -1,6 +1,5 @@
 import { toast } from 'react-toastify';
 
-import { useUpdateInitialValidations } from 'src/core/queries/backendValidation';
 import { useInstanceDataQuery } from 'src/core/queries/instance';
 import {
   useCommitProcessTransition,
@@ -13,7 +12,7 @@ import { useHasPendingScans, useLaxInstanceId } from 'src/features/instance/Inst
 import { Lang } from 'src/features/language/Lang';
 import { useCurrentLanguage } from 'src/features/language/LanguageProvider';
 import { usePdfModeActive } from 'src/features/pdf/PdfWrapper';
-import { replaceBackendIssues } from 'src/features/validation/backendValidation/backendValidationUtils';
+import { useShowValidationIssues } from 'src/features/validation/backendValidation/processNextIssues';
 import { useOnFormSubmitValidation } from 'src/features/validation/callbacks/onFormSubmitValidation';
 import { useNavigateToTask } from 'src/hooks/useNavigatePage';
 import { TaskKeys } from 'src/routesBuilder';
@@ -81,7 +80,8 @@ function useProcessNextInternal({ action, beforeProcessNext, onValidationIssues 
       const { data: newInstance } = await refreshProcess();
 
       const instanceChanged = error.response?.data?.processNextState === 'instanceChanged';
-      if (instanceChanged) {
+      // A sign can remove row ids and hidden data from the task's form data in Storage before it fails.
+      if (instanceChanged || action === 'sign') {
         // Bootstrap initializes FormStore; form data queries alone cannot refresh editable fields.
         await invalidateFormData(true);
       }
@@ -101,23 +101,23 @@ function useProcessNextInternal({ action, beforeProcessNext, onValidationIssues 
 
 export function useProcessNext({ action }: ProcessNextProps = {}) {
   const onFormSubmitValidation = useOnFormSubmitValidation();
-  const updateInitialValidations = useUpdateInitialValidations();
-  const updateBackendValidations = FormStore.validation.useUpdateBackendValidations();
-  const setShowAllUnboundValidations = FormStore.validation.useSetShowAllUnboundValidations();
+  const showValidationIssues = useShowValidationIssues();
+  const setIssuesAfterReload = FormStore.validation.useSetIssuesAfterReload();
+  const invalidateFormData = useInvalidateProcessFormData();
 
   return useProcessNextInternal({
     action,
     beforeProcessNext: async () => await onFormSubmitValidation(),
     onValidationIssues: async (validationIssues) => {
-      // Only process/next runs all validators, so its issues replace the ones from validators that skip saves. Updating
-      // the cache is not enough for that, as BackendValidation keeps those issues when the cache changes.
-      replaceBackendIssues({ issues: validationIssues, response: validationIssues, updateBackendValidations });
-      updateInitialValidations(validationIssues);
-
-      const hasValidationErrors = await onFormSubmitValidation(true);
-      if (!hasValidationErrors) {
-        await setShowAllUnboundValidations();
+      if (action === 'sign') {
+        // A sign can remove row ids and hidden data from the task's form data in Storage before validation, so the
+        // issues are about the form data as Storage now holds it. The form is loaded again, and shows them.
+        setIssuesAfterReload(validationIssues);
+        await invalidateFormData(true);
+        return;
       }
+
+      await showValidationIssues(validationIssues);
     },
   });
 }
