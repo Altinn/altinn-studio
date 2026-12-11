@@ -160,13 +160,13 @@ RUN case "${TARGETARCH}" in \
 # Hugo builds altinn-studio-docs. Its CI pins this version of the extended edition in the
 # hugo-verifications.yml and hugo.yml workflows, so the version moves together with them, and the
 # digests are pinned here per architecture.
-ARG HUGO_VERSION=0.162.0
+ARG HUGO_VERSION=0.171.0
 
 RUN case "${TARGETARCH}" in \
         amd64) PORTABLE_ARCH=amd64; \
-            HUGO_SHA256=b118d52077bcb301c8d8031f116c04d9dd848e4a5cab572ca10905ea94791216 ;; \
+            HUGO_SHA256=1529ee0f88812ade2f8b3dbea82f5947e39af2e95e1d68b2c184deb066180150 ;; \
         arm64) PORTABLE_ARCH=arm64; \
-            HUGO_SHA256=183462187e0a16928f76831c3c05266e8174cb6ff010612621c199bc59b3a16e ;; \
+            HUGO_SHA256=73721007354eb6f56ea8945d48b7b9020c29f2a61436d24913dfd93cdd896741 ;; \
         *) echo "unsupported target architecture: ${TARGETARCH}" >&2; exit 1 ;; \
     esac \
     && curl -fsSL \
