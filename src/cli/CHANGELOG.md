@@ -14,6 +14,11 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Localtest keeps the result a workflow step saves with its changes and returns it when the step repeats its save before the instance changes again, as Altinn Storage does. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
 - `studioctl app upgrade v9` renames an app's assembly from `Altinn.App` to `Altinn.Application`, the name the template has, together with the Dockerfile and VS Code launch configuration that start it, and C# code that loads it by name. Namespaces stay `Altinn.App`. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786))
 - `studioctl app upgrade v9` sets up signing tasks for v9. Signature and signee-state data types get `allowedContributors` of `["app:owned"]`, `actionRequiredToRead` and `actionRequiredToWrite`, granted to the service owner in `policy.xml`, as v9 requires. A signing task that lists `sign` and requires no signature gets a `minCount` of 1, and `runDefaultValidator` with a signee provider, or else a to-do. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
+- Localtest lets a workflow step check whether its save is already committed before it runs again: a save with no changes under the step's key returns the committed result, or no content when nothing is committed, as Altinn Storage does. ([#22334](https://github.com/Altinn/altinn-studio/pull/22334))
+
+### Changed
+
+- `studioctl app upgrade v9` removes every override of `form_filler.required_label`, with a warning that names the removed text, and keeps overrides of `form_filler.required_description`. ([#22356](https://github.com/Altinn/altinn-studio/issues/22356))
 
 ### Fixed
 

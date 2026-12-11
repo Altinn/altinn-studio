@@ -80,6 +80,12 @@ public class InstanceMutationsController(
     /// Only the instance's own organization can store a caller result. A mutation that carries only a
     /// caller result writes its idempotency record and nothing else: it raises no version and writes
     /// no event.
+    /// A request with no operations and an idempotency key is a lookup that commits nothing and needs
+    /// only <c>write</c> on the instance. When a mutation is committed under the key it returns that
+    /// mutation's replay, 412 when the instance has moved past the version the mutation produced or
+    /// the expected instance version is not the one it was committed on, or 409 when the key belongs
+    /// to another instance. When no mutation is committed under the key it returns 204 if the version
+    /// preconditions hold, and 412 otherwise.
     /// </remarks>
     [Authorize(Policy = AuthzConstants.POLICY_INSTANCE_WRITE)]
     [HttpPost]
@@ -123,7 +129,15 @@ public class InstanceMutationsController(
             return requestError;
         }
 
-        if (!HasMutationOperations(mutationRequest))
+        bool isReplayLookup = !HasMutationOperations(mutationRequest);
+        if (isReplayLookup && idempotencyKey is null)
+        {
+            return BadRequest("The mutation request must contain at least one operation.");
+        }
+
+        // Storage counts a substatus as an operation and applies it, so a request with only a substatus is no lookup
+        // there. Localtest does not support substatus in mutations yet and refuses it.
+        if (isReplayLookup && mutationRequest.Substatus is not null)
         {
             return BadRequest("The mutation request must contain at least one operation.");
         }
@@ -180,24 +194,26 @@ public class InstanceMutationsController(
             );
         }
 
+        // A mutation with operations at the current version finds its replay when it is applied.
         if (
             !string.IsNullOrWhiteSpace(idempotencyKey)
             && preconditions.InstanceVersion is { } expectedInstanceVersion
-            && expectedInstanceVersion != snapshotVersions.InstanceVersion
+            && (isReplayLookup || expectedInstanceVersion != snapshotVersions.InstanceVersion)
         )
         {
             try
             {
                 InstanceMutationApplyResult replayAdmission =
-                    await _instanceMutationRepository.TryReplayAdmission(
+                    await _instanceMutationRepository.FindCommittedMutation(
                         instanceGuid,
                         expectedInstanceVersion,
-                        snapshotVersions.InstanceVersion,
-                        snapshotVersions.ProcessStateVersion,
                         idempotencyKey,
                         cancellationToken
                     );
-                return BuildMutationResponse(replayAdmission);
+                if (replayAdmission is not null)
+                {
+                    return BuildMutationResponse(replayAdmission);
+                }
             }
             catch (StorageVersionMismatchException exception)
             {
@@ -235,6 +251,11 @@ public class InstanceMutationsController(
                     snapshotVersions.ProcessStateVersion
                 )
             );
+        }
+
+        if (isReplayLookup)
+        {
+            return NoContent();
         }
 
         ActionResult deleteInstanceAuthorizationError = await AuthorizeDeleteInstanceMutation(

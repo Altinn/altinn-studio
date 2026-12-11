@@ -6,7 +6,7 @@ using Altinn.Studio.Cli.Upgrade.v8Tov9;
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
 /// <summary>
-/// Pins the v9 cleanup of text overrides tied to the old asterisk marker for required fields.
+/// Pins the v9 cleanup of overrides of the required field marker text.
 /// </summary>
 public sealed class RequiredIndicatorTextMigrationTests : IDisposable
 {
@@ -15,7 +15,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     [Fact]
-    public async Task RemovesAsteriskOverrideAndDescriptionButKeepsOtherTexts()
+    public async Task RemovesRequiredLabelOverrideButKeepsDescriptionAndOtherTexts()
     {
         _app.Write(
             "config/texts/resource.nb.json",
@@ -36,56 +36,35 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
         var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
 
         Assert.Equal(1, result.FilesChanged);
-        Assert.Equal(1, result.AsteriskOverridesRemoved);
-        Assert.Equal(1, result.DescriptionOverridesRemoved);
-        Assert.Empty(result.Warnings);
-
+        Assert.Equal(1, result.LabelOverridesRemoved);
         var content = _app.Read("config/texts/resource.nb.json");
-        var ids = ReadResourceIds(content);
-        Assert.Equal(["appName", "general.optional"], ids);
+        Assert.Equal(["appName", "form_filler.required_description", "general.optional"], ReadResourceIds(content));
         Assert.Contains("Søknad om støtte", content, StringComparison.Ordinal);
         Assert.EndsWith("\n", content, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task TreatsAsteriskWithSurroundingWhitespaceAsTheOldDefault()
+    [Theory]
+    [InlineData("*")]
+    [InlineData("(må fylles ut)")]
+    public async Task RemovesEveryRequiredLabelOverrideAndNamesTheRemovedText(string value)
     {
         _app.Write(
-            "config/texts/resource.en.json",
-            """
+            "config/texts/resource.nb.json",
+            $$"""
             {
-              "language": "en",
-              "resources": [{ "id": "form_filler.required_label", "value": " * " }]
+              "language": "nb",
+              "resources": [{ "id": "form_filler.required_label", "value": "{{value}}" }]
             }
             """
         );
 
         var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
 
-        Assert.Equal(1, result.AsteriskOverridesRemoved);
-        Assert.Empty(ReadResourceIds(_app.Read("config/texts/resource.en.json")));
-    }
-
-    [Fact]
-    public async Task KeepsCustomRequiredLabelAndWarnsAboutIt()
-    {
-        const string content = """
-            {
-              "language": "nb",
-              "resources": [{ "id": "form_filler.required_label", "value": "(obligatorisk)" }]
-            }
-            """;
-        _app.Write("config/texts/resource.nb.json", content);
-
-        var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
-
-        Assert.Equal(0, result.FilesChanged);
-        Assert.Equal(0, result.AsteriskOverridesRemoved);
+        Assert.Equal(1, result.LabelOverridesRemoved);
+        Assert.Empty(ReadResourceIds(_app.Read("config/texts/resource.nb.json")));
         var warning = Assert.Single(result.Warnings);
         Assert.Contains("resource.nb.json", warning, StringComparison.Ordinal);
-        Assert.Contains("(obligatorisk)", warning, StringComparison.Ordinal);
-        Assert.Contains("Må fylles ut", warning, StringComparison.Ordinal);
-        Assert.Equal(content, _app.Read("config/texts/resource.nb.json"));
+        Assert.Contains($"'{value}'", warning, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -121,6 +100,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
         var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
 
         Assert.Equal(0, result.FilesChanged);
+        Assert.Equal(0, result.LabelOverridesRemoved);
         var warning = Assert.Single(result.Warnings);
         Assert.Contains("comments", warning, StringComparison.Ordinal);
         Assert.Equal(content, _app.Read("config/texts/resource.nb.json"));
@@ -166,8 +146,8 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
         var bytesAfterFirst = _app.ReadBytes("config/texts/resource.nb.json");
         var second = await RequiredIndicatorTextMigration.Migrate(_app.Root);
 
-        Assert.Equal(1, first.AsteriskOverridesRemoved);
-        Assert.Equal(0, second.AsteriskOverridesRemoved);
+        Assert.Equal(1, first.LabelOverridesRemoved);
+        Assert.Equal(0, second.LabelOverridesRemoved);
         Assert.True(bytesAfterFirst.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
         Assert.Equal(bytesAfterFirst, _app.ReadBytes("config/texts/resource.nb.json"));
     }

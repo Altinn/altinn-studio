@@ -9,6 +9,7 @@ export const defaultGlobalUiSettings: GlobalPageSettings = {
   expandedWidth: false,
   showProgress: false,
   hideOptionalIndicator: false,
+  requiredIndicatorStyle: 'tag',
   autoSaveBehavior: 'onChangeFormData',
   taskNavigation: [],
   navigationTitle: 'navigation.form_pages',
