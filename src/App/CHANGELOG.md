@@ -25,6 +25,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- Removing hidden data at the end of a task no longer deletes the wrong repeating group rows when a group has more than 10 rows and the app runs without ICU, such as on Alpine without `icu-libs`.
 - Deleting a data model, also through `DELETE .../data/{id}`, leaves the data values and presentation texts it feeds, as in v8. Earlier v9 previews cleared them. ([#22189](https://github.com/Altinn/altinn-studio/pull/22189))
 - After a rejected submit, validators with `NoIncrementalValidation` no longer run again after every save. Their errors stay until the next submit, with a text that says they are only checked again on submit. ([#21338](https://github.com/Altinn/altinn-studio/issues/21338))
 - Build checks accept comments in `config/applicationmetadata.json` and in a UI folder's `Settings.json`, as the app does. A comment gave the warning `ALTINNAPP0002` and stopped the other checks of the file. ([#22392](https://github.com/Altinn/altinn-studio/pull/22392))
