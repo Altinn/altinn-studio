@@ -1617,23 +1617,9 @@ internal static class V8Tov9Upgrade
                 UpgradeConsole.Warning(warning);
             }
 
-            if (result.AsteriskOverridesRemoved > 0)
+            if (result.Warnings.Count == 0)
             {
-                UpgradeConsole.Ok(
-                    $"Removed {result.AsteriskOverridesRemoved} override(s) of form_filler.required_label that repeated the old '*' marker"
-                );
-            }
-
-            if (result.DescriptionOverridesRemoved > 0)
-            {
-                UpgradeConsole.Ok(
-                    $"Removed {result.DescriptionOverridesRemoved} override(s) of form_filler.required_description, which is no longer shown"
-                );
-            }
-
-            if (result.FilesChanged == 0 && result.Warnings.Count == 0)
-            {
-                UpgradeConsole.Skip("No overrides of the required field marker texts found");
+                UpgradeConsole.Skip("No overrides of form_filler.required_label found");
             }
 
             return ExitSuccess;
@@ -1673,7 +1659,8 @@ internal static class V8Tov9Upgrade
             UpgradeConsole.Info(
                 "Following Designsystemet, required fields are now marked with a 'Må fylles ut' tag instead of '*', "
                     + "and fields that are not required are marked 'Valgfritt' by default. Set "
-                    + "labelSettings.optionalIndicator to false on a component to hide the optional marker."
+                    + "labelSettings.optionalIndicator to false on a component to hide the optional marker, and "
+                    + "\"requiredIndicatorStyle\": \"asterisk\" in App/ui/Settings.json to mark required fields with '*'."
             );
 
             return ExitSuccess;
