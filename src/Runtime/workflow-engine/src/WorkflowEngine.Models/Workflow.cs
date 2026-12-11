@@ -39,6 +39,11 @@ public sealed record Workflow : PersistentItem
     public DateTimeOffset? StartAt { get; init; }
 
     /// <summary>
+    /// Optional time by which the workflow must be done. See <see cref="WorkflowRequest.Deadline"/>.
+    /// </summary>
+    public DateTimeOffset? Deadline { get; init; }
+
+    /// <summary>
     /// Earliest time at which the workflow is eligible for re-fetch after a retryable failure.
     /// Set by the engine based on the active <see cref="Step.RetryStrategy"/>.
     /// </summary>

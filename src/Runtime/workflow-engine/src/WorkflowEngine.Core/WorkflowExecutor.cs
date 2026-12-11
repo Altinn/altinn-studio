@@ -66,9 +66,16 @@ internal class WorkflowExecutor : IWorkflowExecutor
             );
         }
 
+        // The workflow's deadline cuts the attempt short.
+        var now = _timeProvider.GetUtcNow();
+        if (workflow.Deadline is { } workflowDeadline && workflowDeadline - now < timeout)
+        {
+            timeout = workflowDeadline > now ? workflowDeadline - now : TimeSpan.Zero;
+        }
+
         // Shared with the cancellation source below: the deadline a command paces itself against must
         // be the instant that will actually cut it off.
-        var executionDeadline = _timeProvider.GetUtcNow().Add(timeout);
+        var executionDeadline = now.Add(timeout);
 
         using CancellationTokenSource cts = CreateExecutionTokenSource(timeout, cancellationToken);
         var startTimestamp = Stopwatch.GetTimestamp();

@@ -96,6 +96,20 @@ clock. Both reset when the step defers or is resumed.
 When a step exhausts its retries, the engine records the error in the step's `ErrorHistory`, marks the step and the
 workflow `Failed`, and marks the workflows that depend on it `DependencyFailed`.
 
+### Workflow deadline
+
+A workflow may have a `deadline`, a time by which it must be done. It bounds the whole workflow, where `MaxDuration`
+bounds one step. At the deadline the engine fails the step the workflow is on, just as for exhausted retries:
+
+- An attempt's timeout ends at the deadline at the latest.
+- A failed attempt is not retried, and a deferral does not wait, when the next attempt or check would start at or after
+  the deadline. The step fails at once instead of waiting for a run it may not have.
+- No step starts at or after the deadline, also when the workflow is picked up late.
+
+A caller that waits for a workflow sets the deadline inside its own wait, so the workflow has failed or completed by the
+time the caller gives up. The deadline is left out of the idempotency fingerprint, so a replay that computed it again
+still gets the original workflows.
+
 ### An earlier attempt the engine did not settle
 
 A step can run again after an attempt whose outcome the engine never learned: the attempt timed out, the engine shut
@@ -123,8 +137,8 @@ gets `false` on that step's first attempt.
 Each `true` that turns out wrong costs a careful command one check:
 
 - an attempt that failed before it reached the command, such as one the engine could not send;
-- a resumed step whose error entries the engine wrote itself, such as an operator's `fail` of a parked step or an
-  expired wait budget;
+- a resumed step whose error entries the engine wrote itself, such as an operator's `fail` of a parked step, an
+  expired wait budget or a [deadline](#workflow-deadline) that passed before the step ran;
 - a reclaim of a host that stalled after its claim but before it loaded the workflow, or that sat between two steps,
   so that the marked step never started there;
 - a step that failed once and then defers, which is flagged on every re-check until it completes.
@@ -282,7 +296,7 @@ The flag guarantees that the workflow will be canceled. When it stops depends on
 
 A caller resumes a terminal workflow (Failed, Canceled, DependencyFailed or Abandoned) to process it again. The engine
 resets the workflow and its unfinished steps to `Enqueued`, and clears the cancellation flag, the backoff, the
-heartbeat, the reclaim count and `throttled_until`. An explicit resume wins over the
+heartbeat, the reclaim count, `throttled_until` and the [deadline](#workflow-deadline). An explicit resume wins over the
 [namespace circuit breaker](#failure-storm-throttling). The processor picks the workflow up on its next cycle.
 
 A step's retry allowance is measured from no earlier than the resume, so a step that had used up its `MaxDuration`
