@@ -165,5 +165,8 @@ studioctl app stop
 studioctl env down
 ```
 
+If `env down` or `self update` says the environment is in use, another process is using it. Leave it running rather
+than passing `--force`.
+
 Do not reset state, remove credentials, delete files, or broadly terminate processes unless requested and precisely
 targeted.

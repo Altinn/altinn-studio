@@ -28,6 +28,16 @@ studioctl supplies the configuration of the containers it starts, so a change to
 with the previous studioctl release. [Runtime's README](../Runtime/README.md#images-the-local-environment-runs) has
 the rule.
 
+## Several sessions on one machine
+
+There is one environment per machine, so parallel sessions, such as several agents, share it, even when they run
+installations with different `STUDIOCTL_HOME`s. `studioctl env use` marks it as in use until the process that ran it
+exits, as the App backend integration tests do. Meanwhile `env down`, `env reset`, `self install`, `self update`,
+`self uninstall` and an `env up` that finds the environment partly running refuse when other processes run them, and
+name who uses it. `--force` goes ahead anyway, and `FORCE=1` passes it on from `make user-install` and
+`make dev-install`. That `env up` includes one that only adds `--monitoring` or restarts a container that stopped,
+because it can also recreate running containers on newer images.
+
 ## Development
 
 `make user-install` installs studioctl, `studioctl-server` and the localtest resources from source, the same way the

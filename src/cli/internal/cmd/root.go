@@ -304,6 +304,7 @@ func newEphemeralConfig(flags config.Flags, version string) *config.Config {
 		LogDir:    "",
 		DataDir:   "",
 		BinDir:    "",
+		EnvDir:    "",
 		Images:    images,
 		Version:   config.NewVersion(version),
 		Verbose:   flags.Verbose,

@@ -70,11 +70,11 @@ tidy: ## Tidy go.mod
 
 .PHONY: dev-install
 dev-install: ## Install to isolated dev home directory (cross-platform)
-	go run ./cmd/dev install
+	go run ./cmd/dev install $(if $(FORCE),-force)
 
 .PHONY: user-install
 user-install: ## Install to user directories (cross-platform)
-	go run ./cmd/dev install -user
+	go run ./cmd/dev install -user $(if $(FORCE),-force)
 
 .PHONY: user-install-winhost
 user-install-winhost: ## From WSL, install studioctl onto the Windows host

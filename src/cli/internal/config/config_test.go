@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"altinn.studio/studioctl/internal/config"
@@ -140,6 +141,40 @@ func TestNewWithCustomHome(t *testing.T) {
 		if _, err := os.Stat(dir); os.IsNotExist(err) {
 			t.Errorf("Directory %q was not created", dir)
 		}
+	}
+}
+
+func TestInstallationsWithDifferentHomesShareTheEnvironmentLeases(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	user, err := config.New(newTestFlags(filepath.Join(tempDir, "user")), "1.0.0")
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	dev, err := config.New(newTestFlags(filepath.Join(tempDir, "dev-home")), "1.0.0")
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+
+	if user.EnvLeasesDir() != dev.EnvLeasesDir() || user.EnvLockPath() != dev.EnvLockPath() ||
+		strings.HasPrefix(user.EnvLockPath(), tempDir) {
+		t.Fatalf("leases %q and %q, locks %q and %q; want each shared and outside both homes",
+			user.EnvLeasesDir(), dev.EnvLeasesDir(), user.EnvLockPath(), dev.EnvLockPath())
+	}
+}
+
+func TestNewWithAHomeFlagWorksWithoutAUserConfigDirectory(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("APPDATA", "")
+	home := filepath.Join(t.TempDir(), "home")
+
+	if _, err := config.New(newTestFlags(home), "1.0.0"); err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	if _, err := config.NewDoctorFallback(newTestFlags(home), "1.0.0"); err != nil {
+		t.Fatalf("NewDoctorFallback() error = %v", err)
 	}
 }
 
