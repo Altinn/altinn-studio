@@ -21,7 +21,9 @@ concurrency:
 
 jobs:
   build-and-deploy:
-    if: ${{ !github.event.pull_request.draft }}
+    # A run can start after the PR is merged. Deploying then recreates the environment cleanup just closed, and
+    # nothing closes it again, so it holds one of the app's few staging slots.
+    if: ${{ github.event.pull_request.state == 'open' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     name: Build and deploy preview
     permissions:

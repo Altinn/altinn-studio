@@ -580,12 +580,12 @@ __metadata:
   linkType: hard
 
 "minimatch@npm:^11.0.5":
-  version: 11.0.8
-  resolution: "minimatch@npm:11.0.8"
+  version: 11.0.12
+  resolution: "minimatch@npm:11.0.12"
   dependencies:
     "@isaacs/nonrecursive-glob-match": ^1.1.0
     brace-expansion: ^5.0.12
-  checksum: 4fa5bfa6b03cfd1a08744d7291bbcb1b2fabe5d10b10d8536dfcca60f4a5eb6f0ddcfd04334d64b5119f8d3b340f25c5f4d67a099fc72cb7f46e48ea417bac73
+  checksum: dc397a400018e11790d6f32a3976416fdcb4b4d24c5fa9233ca0d9a2c3c5f4a23890c3eaaf60fec212c44182ff78295dca3fde1e10c08111edbc57df8ab44877
   languageName: node
   linkType: hard
 

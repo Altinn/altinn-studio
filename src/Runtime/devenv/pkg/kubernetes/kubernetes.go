@@ -760,13 +760,19 @@ func sourceRefMap(resource, name string, obj map[string]any) (map[string]any, bo
 	return sourceRef, sourceRef != nil, nil
 }
 
+// helmReleaseSourceRefMap gives the source of a HelmRelease's chart: its chart's sourceRef, or its chartRef, which
+// names an OCIRepository or HelmChart that is the chart.
 func helmReleaseSourceRefMap(resource, name string, obj map[string]any) (map[string]any, bool, error) {
 	chart, found, err := unstructured.NestedMap(obj, "spec", "chart", "spec")
 	if err != nil {
 		return nil, false, fmt.Errorf("read chart spec for %s/%s: %w", resource, name, err)
 	}
 	if !found {
-		return nil, false, nil
+		chartRef, _, chartRefErr := unstructured.NestedMap(obj, "spec", "chartRef")
+		if chartRefErr != nil {
+			return nil, false, fmt.Errorf("read chartRef for %s/%s: %w", resource, name, chartRefErr)
+		}
+		return chartRef, chartRef != nil, nil
 	}
 	sourceRef, _, sourceRefErr := unstructured.NestedMap(chart, "sourceRef")
 	if sourceRefErr != nil {

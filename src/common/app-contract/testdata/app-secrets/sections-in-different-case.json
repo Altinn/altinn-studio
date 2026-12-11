@@ -1,0 +1,28 @@
+{
+  "app": "myapp",
+  "secrets": {
+    "names": ["section--Two"]
+  },
+  "vault": [
+    {
+      "name": "myapp--Section--One",
+      "value": "one"
+    },
+    {
+      "name": "section--Two",
+      "value": "two"
+    }
+  ],
+  "file": {
+    "Section": {
+      "One": "one"
+    },
+    "section": {
+      "Two": "two"
+    }
+  },
+  "configuration": {
+    "Section:One": "one",
+    "Section:Two": "two"
+  }
+}

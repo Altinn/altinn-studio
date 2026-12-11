@@ -119,7 +119,7 @@ def test_behavior_ids_are_kebab_case_under_their_component():
         assert re.fullmatch(r"[a-z]+\.[a-z0-9]+(-[a-z0-9]+)*", behavior.id), behavior.id
 
 
-EMITTING_MODULES = ("decisions", "planner", "generation", "preview_check", "evaluators", "app_checks", "agent_task")
+EMITTING_MODULES = ("decisions", "planner", "generation", "build_check", "evaluators", "app_checks", "agent_task")
 
 
 def _emittable_score_names() -> set[str]:
@@ -155,7 +155,7 @@ def test_every_score_the_harness_can_post_is_declared_by_some_module():
     """A score with no SCORE_NAMES entry cannot be pinned, however useful it is."""
     from benchmarks import runner
 
-    configured = set(runner.SCORE_CONFIG_SPECS) | set(runner.PREVIEW_SCORE_CONFIG_SPECS)
+    configured = set(runner.SCORE_CONFIG_SPECS)
     undeclared = configured - _emittable_score_names()
 
     assert undeclared == set(), (

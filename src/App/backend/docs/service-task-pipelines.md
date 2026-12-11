@@ -227,8 +227,11 @@ serviceTaskType, payload, idempotencyKey)`, doing no work of its own beyond deco
 - An **early message is not an error**: it is accepted and waits at its position. `Late` always means the
   address closed, never "too early".
 - Keep the payload small: the engine accepts 256 KB, and the integrity envelope's JSON escaping can eat
-  most of it (up to ×6) — roughly half is a safe budget for a JSON body. Anything large belongs in
-  Storage, forwarded as a reference.
+  most of it (up to ×6) — roughly half is a safe budget for a JSON body. Where the app encrypts what it
+  hands the engine, on by default everywhere but development, the encrypted body is about a third larger
+  and is not escaped, so budget about 190 KB of UTF-8 whatever the content. A body that passes in
+  localtest can fail as `PayloadTooLarge` in TT02 and production. Anything large belongs in Storage,
+  forwarded as a reference.
 - Resolve the forwarder **per message from a scope** — injecting this transient into a singleton
   subscriber pins its HttpClient.
 - On failure, branch on `ServiceTaskReplyForwardException.Outcome` per case rather than on `IsTransient`

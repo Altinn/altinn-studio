@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Models;
@@ -25,7 +26,12 @@ public class GetRepositoryResourceListTests
         : base(factory)
     {
         _sourceControlMock
-            .Setup(sourceControl => sourceControl.GetTopLevelFolderHistory(It.IsAny<AltinnRepoEditingContext>()))
+            .Setup(sourceControl =>
+                sourceControl.GetTopLevelFolderHistory(
+                    It.IsAny<AltinnRepoEditingContext>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
             .Returns([]);
     }
 
@@ -109,7 +115,12 @@ public class GetRepositoryResourceListTests
             ]);
         DateTimeOffset lastCommitTime = new(2026, 1, 1, 12, 0, 0, TimeSpan.FromHours(1));
         _sourceControlMock
-            .Setup(sourceControl => sourceControl.GetTopLevelFolderHistory(It.IsAny<AltinnRepoEditingContext>()))
+            .Setup(sourceControl =>
+                sourceControl.GetTopLevelFolderHistory(
+                    It.IsAny<AltinnRepoEditingContext>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
             .Returns(new Dictionary<string, FolderHistory> { ["shared"] = new("alice", lastCommitTime) });
 
         // Act

@@ -1,6 +1,7 @@
 using Altinn.App.Core.Infrastructure.Clients.Secrets;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Authentication;
@@ -24,9 +25,25 @@ public class WorkflowCallbackSecretProviderTests
         _optionsMonitorMock.Setup(x => x.CurrentValue).Returns(new AppCodesSettings { WorkflowEngineCallback = codes });
 
     [Fact]
-    public void GetSigningSecret_ReturnsFirstCode()
+    public void GetSigningSecret_ReturnsTheNewestSettledCode()
     {
-        SetupCodes([MakeCode("id-1", "first-secret"), MakeCode("id-2", "second-secret")]);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        SetupCodes([
+            new AppCode
+            {
+                Id = "id-1",
+                Code = "first-secret",
+                IssuedAt = now.AddDays(-2),
+                ExpiresAt = now.AddDays(363),
+            },
+            new AppCode
+            {
+                Id = "id-2",
+                Code = "second-secret",
+                IssuedAt = now.AddDays(-26),
+                ExpiresAt = now.AddDays(339),
+            },
+        ]);
 
         var result = CreateSut().GetSigningSecret();
 
@@ -55,6 +72,58 @@ public class WorkflowCallbackSecretProviderTests
         var result = CreateSut().GetSigningSecret();
 
         Assert.Equal("id-valid", result.Id);
+    }
+
+    [Fact]
+    public void GetSigningSecret_UsesANewCodeOnlyOnceItHasSettled()
+    {
+        DateTimeOffset now = new(2026, 12, 8, 12, 0, 0, TimeSpan.Zero);
+        AppCode current = new()
+        {
+            Id = "current",
+            Code = "current-secret",
+            IssuedAt = now.AddDays(-24),
+            ExpiresAt = now.AddDays(341),
+        };
+        AppCode fresh = new()
+        {
+            Id = "fresh",
+            Code = "fresh-secret",
+            IssuedAt = now.AddMinutes(-30),
+            ExpiresAt = now.AddDays(365),
+        };
+        SetupCodes([fresh, current]);
+        var time = new FakeTimeProvider(now);
+        var sut = new WorkflowCallbackSecretProvider(_optionsMonitorMock.Object, time);
+
+        string beforeSettled = sut.GetSigningSecret().Id;
+        time.SetUtcNow(fresh.IssuedAt + WorkflowCallbackSecretProvider.CodeSettleTime);
+        string afterSettled = sut.GetSigningSecret().Id;
+
+        Assert.Equal("current", beforeSettled);
+        Assert.Equal("fresh", afterSettled);
+    }
+
+    [Fact]
+    public void GetSigningSecret_OnlyCodeNotSettledYet_UsesIt()
+    {
+        DateTimeOffset now = new(2026, 12, 8, 12, 0, 0, TimeSpan.Zero);
+        SetupCodes([
+            new AppCode
+            {
+                Id = "first",
+                Code = "first-secret",
+                IssuedAt = now.AddMinutes(-1),
+                ExpiresAt = now.AddDays(365),
+            },
+        ]);
+
+        AppCode code = new WorkflowCallbackSecretProvider(
+            _optionsMonitorMock.Object,
+            new FakeTimeProvider(now)
+        ).GetSigningSecret();
+
+        Assert.Equal("first", code.Id);
     }
 
     [Fact]
