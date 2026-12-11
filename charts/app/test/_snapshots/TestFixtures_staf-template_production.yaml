@@ -6,7 +6,7 @@ metadata:
   name: staf-staf-template-deployment
   labels:
     app: staf-staf-template-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: staf-staf-template
     heritage: Helm
 spec:
@@ -24,7 +24,7 @@ metadata:
   name: staf-staf-template-deployment
   labels:
     app: staf-staf-template-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: staf-staf-template
     heritage: Helm
 ---
@@ -50,11 +50,12 @@ metadata:
     "helm.sh/resource-policy": keep
   labels:
     app: staf-staf-template-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: staf-staf-template
     heritage: Helm
 type: Opaque
 immutable: false
+data: {}
 ---
 # Source: deployment/templates/service.yaml
 apiVersion: v1
@@ -63,7 +64,7 @@ metadata:
   name: staf-staf-template-deployment
   labels:
     app: staf-staf-template-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: staf-staf-template
     heritage: Helm
 spec:
@@ -89,7 +90,7 @@ metadata:
   name: staf-staf-template-deployment-v2
   labels:
     app: staf-staf-template-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: staf-staf-template
     heritage: Helm
 spec:
@@ -296,7 +297,7 @@ metadata:
   name: staf-staf-template-deployment
   labels:
     app: staf-staf-template-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: staf-staf-template
     heritage: Helm
 spec:
@@ -314,7 +315,7 @@ metadata:
   name: staf-staf-template-deployment
   labels:
     app: staf-staf-template-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: staf-staf-template
     heritage: Helm
 spec:
