@@ -260,15 +260,8 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                 .OrderBy(entry => entry.Member.Locations.FirstOrDefault()?.SourceTree?.FilePath, StringComparer.Ordinal)
                 .ThenBy(entry => entry.Member.Locations.FirstOrDefault()?.SourceSpan.Start)
                 .ToList();
-            var construction = _reads
-                .Select(read => read.Node)
-                .Concat(_userTests.Select(test => test.Node))
-                .Concat(_calls.Select(call => call.From))
-                .Where(IsConstruction)
-                .Distinct(_comparer)
-                .Select(member => (Member: member, ordered[0].EntryPoint))
-                .ToList();
-            ordered.AddRange(construction);
+            var first = ordered[0].EntryPoint;
+            ordered.AddRange(type.GetMembers().Where(IsConstruction).Select(member => (member, first)));
 
             var callbackCode = new Dictionary<ISymbol, string>(_comparer);
             foreach (var (member, entryPoint) in ordered)
