@@ -6,12 +6,18 @@
   "flux": {
     "version": "v2.8.8"
   },
+  "ring": "at_ring1",
   "packages": {
     "linkerd": {
+      "version": "2.15.1",
       "chart": "2026.7.2"
     },
     "traefik": {
+      "version": "3.10.1",
       "chart": "39.0.8"
+    },
+    "container-runtime-aks-config": {
+      "version": "0.7.1"
     }
   }
 }
