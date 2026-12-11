@@ -344,6 +344,23 @@ public class CallbackUserAnalyzerTests
     }
 
     [Fact]
+    public async Task Ignores_The_Name_Of_A_Read()
+    {
+        var diagnostics = await Analyze(
+            ReadIn(
+                "public sealed class Prefill",
+                "IInstantiationProcessor",
+                """
+                prefill?.Add("source", nameof(HttpContext.User));
+                prefill?.Add("header", nameof(context.Request.Headers.Authorization));
+                """
+            )
+        );
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
     public async Task Reports_Reads_In_Code_The_Entry_Point_Reaches()
     {
         var diagnostics = await Analyze(
