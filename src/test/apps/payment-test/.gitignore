@@ -264,3 +264,6 @@ Session.vim
 .netrwhist
 *~
 .idea/
+
+# Yarn install state of the e2e tests
+.yarn/
