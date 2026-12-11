@@ -1,0 +1,17 @@
+{
+  "kubernetes": {
+    "version": "1.35",
+    "nodeImage": "kindest/node:v1.35.0@sha256:4613778f3cfcd10e615029370f5786704559103cf27bef934597ba562b269661"
+  },
+  "flux": {
+    "version": "v2.8.8"
+  },
+  "packages": {
+    "linkerd": {
+      "chart": "2026.7.2"
+    },
+    "traefik": {
+      "chart": "39.0.8"
+    }
+  }
+}
