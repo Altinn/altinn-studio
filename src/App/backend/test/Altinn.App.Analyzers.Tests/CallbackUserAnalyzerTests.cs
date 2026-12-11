@@ -1018,6 +1018,31 @@ public class CallbackUserAnalyzerTests
     }
 
     [Fact]
+    public async Task Warns_About_Reads_While_Other_Types_Are_Built()
+    {
+        var diagnostics = await Analyze(
+            Usings
+                + """
+                public sealed class UserService
+                {
+                    private readonly ClaimsPrincipal? _user;
+
+                    public UserService(IHttpContextAccessor accessor)
+                    {
+                        _user = Read(accessor);
+                    }
+
+                    private static ClaimsPrincipal? Read(IHttpContextAccessor accessor) => accessor.HttpContext?.User;
+                }
+                """
+        );
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal(_read, diagnostic.Id);
+        Assert.StartsWith("'UserService.Read' reads HttpContext.User.", diagnostic.GetMessage());
+    }
+
+    [Fact]
     public async Task Leaves_GetUserContext_Outside_Callback_Code_To_The_Obsolete_Warning()
     {
         var diagnostics = await Analyze(

@@ -63,24 +63,7 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
     )
     {
         var type = (INamedTypeSymbol)context.Symbol;
-        var typeEntryPoints = entryPoints.Find(type);
-        var inPipeline = pipeline.Contains(type);
-
-        if (typeEntryPoints.Count == 0)
-        {
-            if (!inPipeline)
-            {
-                context.RegisterOperationAction(
-                    operationContext => ReportOutsideCallbacks(operationContext, reads),
-                    OperationKind.Invocation,
-                    OperationKind.PropertyReference
-                );
-            }
-
-            return;
-        }
-
-        var callbackType = new CallbackType(type, typeEntryPoints, inPipeline, reads, callers);
+        var callbackType = new CallbackType(type, entryPoints.Find(type), pipeline.Contains(type), reads, callers);
         context.RegisterOperationAction(
             callbackType.Record,
             OperationKind.Invocation,
@@ -93,21 +76,6 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
             OperationKind.RecursivePattern
         );
         context.RegisterSymbolEndAction(callbackType.Report);
-    }
-
-    private static void ReportOutsideCallbacks(OperationAnalysisContext context, UserReads reads)
-    {
-        if (reads.Describe(context.Operation) is not { } read || read.Obsolete)
-            return;
-
-        context.ReportDiagnostic(
-            Diagnostic.Create(
-                Diagnostics.Authorization.ReadsHttpContextUser,
-                context.Operation.Syntax.GetLocation(),
-                Name(Member(context.ContainingSymbol)),
-                read.Description
-            )
-        );
     }
 
     /// <summary>
@@ -162,8 +130,8 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
         operation.Parent is ISimpleAssignmentOperation assignment && assignment.Target == operation;
 
     /// <summary>
-    /// The code of one type that has entry points: what it reads, what it tests the caller for, and which members of
-    /// the type it calls. At the end of the type, the members reachable from the entry points are callback code.
+    /// The code of one type: what it reads, what it tests the caller for, and which members of the type it calls. At
+    /// the end of the type, the members reachable from its entry points are callback code.
     /// </summary>
     private sealed class CallbackType(
         INamedTypeSymbol type,
@@ -283,6 +251,9 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
         /// </summary>
         private Dictionary<ISymbol, string> CallbackCode()
         {
+            if (entryPoints.Count == 0)
+                return new Dictionary<ISymbol, string>(_comparer);
+
             var calls = _calls.ToLookup(call => call.From, call => call.To, _comparer);
             var ordered = entryPoints
                 .Select(entry => (Member: Member(entry.Method), entry.EntryPoint))
