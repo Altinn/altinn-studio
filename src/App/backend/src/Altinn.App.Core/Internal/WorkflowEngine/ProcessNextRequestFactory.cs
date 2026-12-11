@@ -109,13 +109,6 @@ internal sealed class ProcessNextRequestFactory
     /// </summary>
     internal const string ServiceTaskStageOperationIdPrefix = "Service task stage:";
 
-    /// <summary>
-    /// How long the engine retries one step of the workflow that creates an instance. The request that creates the
-    /// instance gives the workflow <see cref="WorkflowEngineService.InstanceCreationTimeoutMs"/>, so a step that
-    /// keeps failing gives up inside that time and the request answers with the step's failure.
-    /// </summary>
-    internal static readonly TimeSpan InstantiationRetryBudget = TimeSpan.FromSeconds(45);
-
     private readonly AppImplementationFactory _appImplementationFactory;
     private readonly IAuthenticationContext _authenticationContext;
     private readonly AppIdentifier _appIdentifier;
@@ -160,7 +153,8 @@ internal sealed class ProcessNextRequestFactory
         bool isInstantiation = false,
         Dictionary<string, string>? prefill = null,
         InstantiationNotification? notification = null,
-        string? language = null
+        string? language = null,
+        DateTimeOffset? deadline = null
     ) =>
         Create(
             instance,
@@ -173,7 +167,8 @@ internal sealed class ProcessNextRequestFactory
             dependsOn: null,
             prefill,
             notification,
-            idempotencyKey
+            idempotencyKey,
+            deadline
         );
 
     /// <summary>
@@ -254,7 +249,8 @@ internal sealed class ProcessNextRequestFactory
             dependsOn,
             prefill: null,
             notification: null,
-            idempotencyKey
+            idempotencyKey,
+            deadline: null
         );
 
     private async Task<WorkflowEnqueueEnvelope> Create(
@@ -268,7 +264,8 @@ internal sealed class ProcessNextRequestFactory
         IEnumerable<WorkflowRef>? dependsOn,
         Dictionary<string, string>? prefill,
         InstantiationNotification? notification,
-        string idempotencyKey
+        string idempotencyKey,
+        DateTimeOffset? deadline
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
@@ -332,11 +329,7 @@ internal sealed class ProcessNextRequestFactory
                     })
                     .ToList(),
             };
-            StepRequest enqueueAuxiliary = CreateEnqueueAuxiliaryWorkflowsStep(
-                instanceId.InstanceGuid,
-                auxiliaryEnqueueRequest
-            );
-            auxiliary.Add(isInstantiation ? WithInstantiationRetryBudget(enqueueAuxiliary) : enqueueAuxiliary);
+            auxiliary.Add(CreateEnqueueAuxiliaryWorkflowsStep(instanceId.InstanceGuid, auxiliaryEnqueueRequest));
         }
 
         // Auxiliary workflows announce a transition once it is complete. A task transition is complete
@@ -359,6 +352,9 @@ internal sealed class ProcessNextRequestFactory
                 Steps = steps,
                 State = state,
                 DependsOn = dependsOn,
+                // A service task's first item runs in this workflow and may defer or run long, so a deadline
+                // would fail it for no fault of its own.
+                Deadline = assembled.ServiceTaskFollowsCommit ? null : deadline,
             },
         ];
         var context = new AppWorkflowContext
@@ -521,19 +517,9 @@ internal sealed class ProcessNextRequestFactory
 
         // The last step releases the instance, unless a service task follows: its continuation workflow
         // carries on the transition and releases when it finishes.
-        StepRequest? release = serviceTaskFollowsCommit ? null : CreateStep(instanceGuid, ReleaseProcessingStatus.Key);
-
-        // A service task's steps keep their own retries: the instance exists once its first task has started, and
-        // the task may take as long as any other.
-        if (isInstantiation)
+        if (!serviceTaskFollowsCommit)
         {
-            throughTaskStart = throughTaskStart.ConvertAll(WithInstantiationRetryBudget);
-            release = release is null ? null : WithInstantiationRetryBudget(release);
-        }
-
-        if (release is not null)
-        {
-            primaryPostCommitSteps.Add(release);
+            primaryPostCommitSteps.Add(CreateStep(instanceGuid, ReleaseProcessingStatus.Key));
         }
 
         return new AssembledSteps(
@@ -710,22 +696,6 @@ internal sealed class ProcessNextRequestFactory
             },
             _ => throw new InvalidOperationException($"Unknown authentication type: {currentAuth.GetType().Name}"),
         };
-    }
-
-    /// <summary>
-    /// The step with its retries cut off at <see cref="InstantiationRetryBudget"/>. A step with no retry strategy of
-    /// its own gets one that fits several attempts into the budget.
-    /// </summary>
-    private static StepRequest WithInstantiationRetryBudget(StepRequest step)
-    {
-        RetryStrategy strategy =
-            step.RetryStrategy
-            ?? RetryStrategy.Exponential(TimeSpan.FromSeconds(1), maxDelay: TimeSpan.FromSeconds(10));
-        TimeSpan budget =
-            strategy.MaxDuration is { } declared && declared < InstantiationRetryBudget
-                ? declared
-                : InstantiationRetryBudget;
-        return step with { RetryStrategy = strategy with { MaxDuration = budget } };
     }
 
     private StepRequest CreateCommitProcessStateStep(Guid instanceGuid, ProcessStateChange processStateChange) =>

@@ -22,10 +22,21 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     // Mutable so tests can shrink the windows; production always runs the defaults.
     internal int WorkflowWaitTimeoutMs = 100_000;
 
-    // How long the request that creates an instance waits for the instance to be created. A creation that has not
-    // finished by then is aborted. Longer than ProcessNextRequestFactory.InstantiationRetryBudget, so that a step
-    // that keeps failing gives up first and the request answers with the step's failure.
-    internal int InstanceCreationTimeoutMs = 60_000;
+    /// <summary>
+    /// How long the workflow that creates an instance may take, from when it is built. It ends well inside
+    /// <see cref="WorkflowWaitTimeoutMs"/>, so the engine has failed or completed the workflow by the time the request
+    /// stops waiting, and the request answers with the outcome. An instance that starts in a service task gets no
+    /// deadline, since the task's first item runs in that workflow.
+    /// </summary>
+    internal static readonly TimeSpan InstantiationDeadline = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// How long the request that creates an instance waits for the instance to be created. A creation that has not
+    /// finished by then is aborted. It is a margin longer than <see cref="InstantiationDeadline"/>, so that the engine
+    /// fails the workflow first and the request answers with the workflow's own failure. It is what stops a creation
+    /// that has no deadline, or that the engine has not failed in time.
+    /// </summary>
+    internal int InstanceCreationTimeoutMs = 75_000;
 
     private readonly ProcessNextRequestFactory _processNextRequestFactory;
     private readonly IWorkflowEngineClient _workflowEngineClient;
@@ -89,7 +100,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                     isInstantiation: isInstantiation,
                     prefill: prefill,
                     notification: notification,
-                    language: language
+                    language: language,
+                    deadline: isInstantiation ? _timeProvider.GetUtcNow().Add(InstantiationDeadline) : null
                 ),
             cancellationToken,
             creatingInstance: isInstantiation

@@ -326,7 +326,6 @@ public class InstancesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(WorkflowInitializationProblemDetails), StatusCodes.Status500InternalServerError)]
-    [ProducesResponseType(typeof(WorkflowInitializationProblemDetails), StatusCodes.Status504GatewayTimeout)]
     [RequestSizeLimit(RequestSizeLimit)]
     public async Task<ActionResult<InstanceResponse>> Post(
         [FromRoute] string org,
@@ -641,7 +640,6 @@ public class InstancesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(WorkflowInitializationProblemDetails), StatusCodes.Status500InternalServerError)]
-    [ProducesResponseType(typeof(WorkflowInitializationProblemDetails), StatusCodes.Status504GatewayTimeout)]
     [RequestSizeLimit(RequestSizeLimit)]
     public async Task<ActionResult<InstanceResponse>> PostSimplified(
         [FromRoute] string org,
@@ -998,7 +996,6 @@ public class InstancesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(WorkflowInitializationProblemDetails), StatusCodes.Status500InternalServerError)]
-    [ProducesResponseType(typeof(WorkflowInitializationProblemDetails), StatusCodes.Status504GatewayTimeout)]
     public async Task<ActionResult> CopyInstance(
         [FromRoute] string org,
         [FromRoute] string app,
@@ -1841,7 +1838,6 @@ public class InstancesController : ControllerBase
         // created, whatever the wait for it ended on.
         bool createdButStopped = exception.CreationAbort is InstanceCreationAbortOutcome.CreatedButStopped;
         bool timedOut = !createdButStopped && exception.WorkflowFailure.Kind == WorkflowFailureKind.Timeout;
-        int statusCode = timedOut ? StatusCodes.Status504GatewayTimeout : StatusCodes.Status500InternalServerError;
         bool? instanceDeleted =
             exception.CreationAbort is { } abort && !createdButStopped
                 ? abort == InstanceCreationAbortOutcome.Deleted
@@ -1860,8 +1856,7 @@ public class InstancesController : ControllerBase
                 recommendedAction: WorkflowRecommendedAction.RetryInstanceCreation,
                 instanceDeleted: true,
                 workflowFailure: exception.WorkflowFailure,
-                workflowAccepted: true,
-                statusCode: statusCode
+                workflowAccepted: true
             );
         }
 
@@ -1880,8 +1875,7 @@ public class InstancesController : ControllerBase
                 instanceDeleted: false,
                 workflowFailure: exception.WorkflowFailure,
                 workflowAccepted: true,
-                processStateChanged: exception.ProcessStateChanged,
-                statusCode: statusCode
+                processStateChanged: exception.ProcessStateChanged
             );
         }
 
@@ -1892,14 +1886,13 @@ public class InstancesController : ControllerBase
                 _logger,
                 exception,
                 message,
-                state: WorkflowInitializationState.WorkflowStillRunning,
+                state: WorkflowInitializationState.WorkflowNotFinished,
                 instance: exception.Instance,
                 recommendedAction: WorkflowRecommendedAction.InspectInstance,
                 instanceDeleted: instanceDeleted,
                 workflowFailure: exception.WorkflowFailure,
                 workflowAccepted: true,
-                processStateChanged: exception.ProcessStateChanged,
-                statusCode: statusCode
+                processStateChanged: exception.ProcessStateChanged
             );
         }
 
@@ -1914,8 +1907,7 @@ public class InstancesController : ControllerBase
             resumeEndpoint: WorkflowInitializationProblem.CreateProcessResumeEndpoint(org, app, exception.Instance),
             workflowFailure: exception.WorkflowFailure,
             workflowAccepted: true,
-            processStateChanged: exception.ProcessStateChanged,
-            statusCode: statusCode
+            processStateChanged: exception.ProcessStateChanged
         );
     }
 

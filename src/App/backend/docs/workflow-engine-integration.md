@@ -70,9 +70,9 @@ and returns the re-signed state.
   and retries it as transient.
 - `CommonTaskInitialization` runs the app's `IInstantiationProcessor.DataCreation`, which has no result to say whether
   a retry would help. In the workflow that creates an instance, an exception from it fails the step permanently. The
-  request then gets its answer at once, as it did in v8, instead of after retries that app code rarely gets past by
-  itself. Everything else the step runs, such as prefill, is retried as [creating an instance](#creating-an-instance)
-  says.
+  request then gets its answer at once, as it did in v8, instead of after a minute of retries that app code rarely gets
+  past by itself. Everything else the step runs, such as prefill, is retried until the workflow's
+  [deadline](#waiting-and-failures).
   `DataCreation` at any later task start is retried as any other step, also one that follows a service task in the
   same chain, since a deploy of fixed code then lets the instance go on by itself.
 - Commands and app hooks stage changes on the instance data unit of work and never write to Storage. While the
@@ -276,8 +276,18 @@ remains. An enqueue from outside a step would break it. When every head is termi
 wait lists the chain to report the failure. A chain that the list shows active again, after a resume for example,
 keeps the wait going.
 
-- The wait answers 504 after a fixed time, and the workflow goes on. [Creating an instance](#creating-an-instance)
-  has a shorter limit of its own.
+- The wait answers 504 after a fixed time, except for an instantiation.
+- The workflow that creates an instance has a
+  [deadline](../../../Runtime/workflow-engine/docs/technical-guide.md#workflow-deadline) a minute after it is built,
+  well inside the wait. At the deadline the engine fails the step the workflow is on, cuts a running attempt short and
+  runs no more of the workflow, so a step that keeps failing fails the workflow while the request still waits, and the
+  request answers with the failure. An instance that starts in a service task gets no deadline: the task's first item
+  runs in that workflow and may defer or take longer than a minute, and the deadline would fail it for nothing.
+- When an instantiation's wait ends without an outcome, when the engine is behind or the event stream fails, the
+  request gives the creation up, as [creating an instance](#creating-an-instance) says. When the instance is created
+  and only its workflow has not finished, or the request cannot stop the workflow, the answer is a 500 with
+  `initializationState: workflowNotFinished`. The read shows a failure only after the first task has started. See
+  [known gaps](#known-gaps).
 - When every active workflow in the chain is parked, on a deferring service task or as a receive workflow, the wait
   returns on the first snapshot that shows it. The transition has committed by then, and the task goes on without the
   request: process/next and process/resume answer 202 with the process state, and instantiation answers 201 as usual.
@@ -320,11 +330,13 @@ the instance again. v8 created the instance within the request and deleted it wh
   the instance created with a failed workflow, like a service task that failed. The instance counts as created also
   when the enqueue failed or was cut off, since the engine may have taken the auxiliary workflows without the step
   getting the answer.
-- The engine retries each step of the creation for 45 seconds, not for its default of a day. A step that keeps failing
-  then fails the workflow while the request waits, and the answer names the step and its last error. A step that
-  declares a shorter retry budget keeps it.
-- The creation has a minute. That covers a step that hangs, an engine that is behind, and steps that fail one after
-  the other. When the event stream falls silent a second time first, the request aborts the creation then.
+- The workflow has one [deadline](#waiting-and-failures) in the engine, a minute after it is built. A step that
+  keeps failing or hangs, and steps that fail one after the other, then fail the workflow while the request waits,
+  and the answer names the step and its last error.
+- The request gives the creation 75 seconds itself, a margin past the deadline, and aborts one that is not done by
+  then. That covers an engine that is behind, and a first service task that has not started, whose workflow has no
+  deadline. When the event stream falls silent a second time first, the request aborts the creation then.
+- Every answer to a creation that was given up is a 500. A creation never answers 504.
 - A read of the engine or of Storage that fails while the request waits for the creation does not fail the request,
   which would leave an instance the caller was never told about. The next snapshot is decided afresh. When the
   workflows cannot be read as the time runs out, the creation counts as unfinished, since the abort reads the workflow
@@ -380,19 +392,19 @@ the instance again. v8 created the instance within the request and deleted it wh
   been applied, and someone may have written to the instance since. The request then reads the instance: one that is
   `idle` is answered as released but not deleted, and is not taken for an instance its workflow created.
 
-| What happened                                    | Status     | `initializationState`                  | `recommendedAction`     | `instanceDeleted` |
-| ------------------------------------------------ | ---------- | -------------------------------------- | ----------------------- | ----------------- |
-| A step failed for good                           | 500        | `workflowFailed`                       | `retryInstanceCreation` | `true`            |
-| The instance was not created within the minute   | 504        | `workflowTimedOut`                     | `retryInstanceCreation` | `true`            |
-| The workflow created the instance after all      | 201        |                                        |                         |                   |
-| It did, but has stopped and does not go on       | 500        | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
-| The request did not delete the instance          | 500 or 504 | `workflowFailed` or `workflowTimedOut` | `resumeCurrentTask`     | `false`           |
-| It released the instance, but did not delete it  | 500 or 504 | `workflowFailed` or `workflowTimedOut` | `inspectInstance`       | `false`           |
-| The engine did not answer, after a timeout       | 504        | `workflowStillRunning`                 | `inspectInstance`       | `false`           |
-| The engine did not answer, after a failed step   | 500        | `workflowFailed`                       | `resumeCurrentTask`     | `false`           |
-| The first task is a service task that failed     | 500        | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
-| The first task is a service task that still runs | 504        | `workflowStillRunning`                 | `inspectInstance`       | absent            |
-| The enqueue of the auxiliary workflows failed    | 500        | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
+| What happened                                    | Status | `initializationState`                  | `recommendedAction`     | `instanceDeleted` |
+| ------------------------------------------------ | ------ | -------------------------------------- | ----------------------- | ----------------- |
+| A step failed for good, or the deadline passed   | 500    | `workflowFailed`                       | `retryInstanceCreation` | `true`            |
+| The request gave the creation up after its wait  | 500    | `workflowTimedOut`                     | `retryInstanceCreation` | `true`            |
+| The workflow created the instance after all      | 201    |                                        |                         |                   |
+| It did, but has stopped and does not go on       | 500    | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
+| The request did not delete the instance          | 500    | `workflowFailed` or `workflowTimedOut` | `resumeCurrentTask`     | `false`           |
+| It released the instance, but did not delete it  | 500    | `workflowFailed` or `workflowTimedOut` | `inspectInstance`       | `false`           |
+| The engine did not answer, after a timeout       | 500    | `workflowNotFinished`                  | `inspectInstance`       | `false`           |
+| The engine did not answer, after a failed step   | 500    | `workflowFailed`                       | `resumeCurrentTask`     | `false`           |
+| The first task is a service task that failed     | 500    | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
+| The first task is a service task that still runs | 500    | `workflowNotFinished`                  | `inspectInstance`       | absent            |
+| The enqueue of the auxiliary workflows failed    | 500    | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
 
 An abort does not undo what the completed steps did outside Storage, such as a call from a task-start hook. See
 [known gaps](#known-gaps) for what it does not reach.

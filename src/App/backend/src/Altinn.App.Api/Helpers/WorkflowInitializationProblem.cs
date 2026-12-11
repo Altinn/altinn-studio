@@ -100,8 +100,8 @@ internal static class WorkflowInitializationProblem
                 "Runtime created the instance, but the initial workflow was not accepted by the workflow engine. Runtime could not delete the created instance, so inspect the instance before retrying instance creation.",
             (WorkflowInitializationState.WorkflowAcceptanceUnknown, _, _, _, _, _) =>
                 "Runtime submitted the initial workflow, but could not determine whether the workflow engine accepted it. Inspect the instance and workflow state before retrying instance creation.",
-            (WorkflowInitializationState.WorkflowStillRunning, _, _, _, _, _) =>
-                "The workflow engine accepted the initial workflow, but it had not finished when the request stopped waiting, and it may still complete. Do not create a duplicate instance; read the instance's process state to see whether initialization completes. The read reports a failed workflow only after the first task has started.",
+            (WorkflowInitializationState.WorkflowNotFinished, _, _, _, _, _) =>
+                "The workflow engine accepted the initial workflow, but it had not finished when the request stopped waiting. Unless the instance starts in a service task, the engine runs none of it after its deadline, a minute after it started. Inspect the instance before retrying instance creation.",
             (
                 WorkflowInitializationState.WorkflowFailed,
                 WorkflowRecommendedAction.RetryInstanceCreation,

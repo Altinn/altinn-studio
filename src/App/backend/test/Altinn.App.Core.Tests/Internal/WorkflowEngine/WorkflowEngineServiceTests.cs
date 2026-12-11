@@ -513,6 +513,57 @@ public partial class WorkflowEngineServiceTests
         Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EnqueueAndWaitForInitialProcessState_GivesOnlyTheInstantiationWorkflowADeadline(
+        bool isInstantiation
+    )
+    {
+        var now = new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+        var instance = CreateInstance(Guid.NewGuid());
+        var versions = new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 4);
+        WorkflowEnqueueRequest? enqueued = null;
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c =>
+                c.EnqueueWorkflows(
+                    Namespace,
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<WorkflowEnqueueRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<string, string, string?, WorkflowEnqueueRequest, CancellationToken>(
+                (_, _, _, request, _) => enqueued = request
+            )
+            .ThrowsAsync(new HttpRequestException("idempotency conflict", null, HttpStatusCode.Conflict));
+        var service = CreateService(
+            client,
+            Mock.Of<IInstanceClientWithStorageMetadata>(),
+            timeProvider: new FakeTimeProvider(now)
+        );
+
+        await Assert.ThrowsAsync<WorkflowSubmissionFailedException>(() =>
+            service.EnqueueAndWaitForInitialProcessState(
+                instance,
+                versions,
+                CreateProcessStateChange(instance),
+                isInstantiation: isInstantiation
+            )
+        );
+
+        Assert.NotNull(enqueued);
+        Assert.Equal(
+            isInstantiation ? now.Add(WorkflowEngineService.InstantiationDeadline) : null,
+            Assert.Single(enqueued.Workflows).Deadline
+        );
+        Assert.True(
+            WorkflowEngineService.InstantiationDeadline < TimeSpan.FromMilliseconds(service.WorkflowWaitTimeoutMs)
+        );
+    }
+
     [Fact]
     public async Task EnqueueAndWaitForInitialProcessState_SameVersionReusesKeyWhileTransitionAndActorRemainInRequest()
     {

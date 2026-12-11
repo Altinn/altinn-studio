@@ -3942,16 +3942,6 @@
                 }
               }
             }
-          },
-          "504": {
-            "description": "Gateway Timeout",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowInitializationProblemDetails"
-                }
-              }
-            }
           }
         }
       }
@@ -4043,16 +4033,6 @@
           },
           "500": {
             "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowInitializationProblemDetails"
-                }
-              }
-            }
-          },
-          "504": {
-            "description": "Gateway Timeout",
             "content": {
               "application/json": {
                 "schema": {
@@ -12531,7 +12511,7 @@
           "workflowNotAccepted",
           "workflowAcceptanceUnknown",
           "workflowFailed",
-          "workflowStillRunning",
+          "workflowNotFinished",
           "workflowTimedOut"
         ],
         "type": "string",

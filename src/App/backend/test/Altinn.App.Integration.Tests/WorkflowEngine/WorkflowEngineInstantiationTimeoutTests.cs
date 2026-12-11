@@ -15,7 +15,7 @@ public class WorkflowEngineInstantiationTimeoutTests(ITestOutputHelper output, A
     : IClassFixture<AppFixtureClassFixture>
 {
     [Fact]
-    public async Task PostSimplified_WhenTheInstanceIsNotCreatedInTime_CancelsTheWorkflowAndDeletesTheInstance()
+    public async Task PostSimplified_WhenTheInstanceIsNotCreatedByTheDeadline_FailsTheWorkflowAndDeletesTheInstance()
     {
         await using var fixtureScope = await classFixture.Get(
             output,
@@ -34,20 +34,20 @@ public class WorkflowEngineInstantiationTimeoutTests(ITestOutputHelper output, A
         stopwatch.Stop();
         using var readProblem = await instantiationResponse.Read<ProblemDetails>();
 
-        // The creation has a minute, and stopping the workflow may take ten seconds more.
-        Assert.Equal(HttpStatusCode.GatewayTimeout, readProblem.Response.StatusCode);
+        // The engine fails the workflow at its deadline, a minute after it was built.
+        Assert.Equal(HttpStatusCode.InternalServerError, readProblem.Response.StatusCode);
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(90), $"Instantiation answered after {stopwatch.Elapsed}");
 
         using JsonDocument document = JsonDocument.Parse(readProblem.Data.Body!);
         JsonElement root = document.RootElement;
 
-        Assert.Equal("workflowTimedOut", root.GetProperty("initializationState").GetString());
+        Assert.Equal("workflowFailed", root.GetProperty("initializationState").GetString());
         Assert.Equal("retryInstanceCreation", root.GetProperty("recommendedAction").GetString());
         Assert.True(root.GetProperty("instanceDeleted").GetBoolean());
         Assert.False(root.TryGetProperty("resumeEndpoint", out _));
 
         JsonElement workflowFailure = root.GetProperty("workflowFailure");
-        Assert.Equal("timeout", workflowFailure.GetProperty("kind").GetString());
+        Assert.Equal("stepFailed", workflowFailure.GetProperty("kind").GetString());
         Assert.Equal("OnTaskStartingHook", workflowFailure.GetProperty("stepOperationId").GetString());
 
         int instanceOwnerPartyId = root.GetProperty("instanceOwnerPartyId").GetInt32();
