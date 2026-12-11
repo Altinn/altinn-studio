@@ -442,6 +442,43 @@ public static class Diagnostics
                 + "default=\"{1}\" from the gateway so the condition is evaluated."
         );
 
+        // Worded like the runtime backstop in ProcessTaskConfigurationValidationService, which also covers the hooks
+        // this rule cannot read; see ProcessHookAnalyzer for which those are. The runtime skips a hook it cannot create
+        // at startup, and then only the hook step finds the overlap. '{2}' lists the implementations.
+        public static readonly DiagnosticDescriptor TaskHooksOverlap = Error(
+            "ALTINNAPP1027",
+            Category.Process,
+            "More than one task hook of a kind runs for a task",
+            "Task '{0}' has more than one {1} implementation that runs for it: {2}. Only one may run for a task, so "
+                + "the app fails to start, or fails when the hook runs. Combine them, or change ShouldRunForTask so "
+                + "that only one returns true for '{0}'.",
+            WellKnownDiagnosticTags.CompilationEnd
+        );
+
+        // Worded like the runtime backstop in ProcessTaskConfigurationValidationService, which counts registrations
+        // without creating them, so the app never starts. This rule adds up fewer of them; see ProcessHookAnalyzer.
+        public static readonly DiagnosticDescriptor SeveralProcessEndedHooks = Error(
+            "ALTINNAPP1028",
+            Category.Process,
+            "More than one IOnProcessEndedHandler is registered",
+            "More than one IOnProcessEndedHandler implementation is registered: {0}. Only one may run when the "
+                + "process ends, so the app does not start. Register only one.",
+            WellKnownDiagnosticTags.CompilationEnd
+        );
+
+        // A warning, like ALTINNAPP1017, since comparing with a task that was removed is legitimate while it is
+        // cleaned up. '{2}' says why the id is not a task. The message makes no claim about what the comparison returns,
+        // since with != it holds for every task.
+        public static readonly DiagnosticDescriptor TaskHookUnknownTask = Create(
+            "ALTINNAPP1029",
+            "Task hook compares the task id with a task that does not exist",
+            "ShouldRunForTask in '{0}' compares the task id with '{1}', but {2}. Correct the id, or remove the "
+                + "comparison.",
+            Category.Process,
+            DiagnosticSeverity.Warning,
+            WellKnownDiagnosticTags.CompilationEnd
+        );
+
         // Validation is what keeps an unsigned instance in a signing task. The analyzer cannot see whether a validator
         // of the app's own requires the signatures, which is what <NoWarn> is for: it silences an analyzer's error
         // too. A severity in .editorconfig does not, since the diagnostic is in process.bpmn and not in a source

@@ -525,7 +525,7 @@ internal static class ProcessDataTypeUtils
                         FileLocationHelper.GetLocation(metadataFile, dataTypeTaskId.Start, dataTypeTaskId.End),
                         dataType.Id,
                         taskId is null ? "null" : $"'{taskId}'",
-                        WhyNotATask(process, taskId),
+                        ProcessFile.WhyNotATask(process, taskId),
                         namesATask
                             ? "that entry has no effect"
                             : "users cannot change the data type's data through the app, and its minCount and "
@@ -534,39 +534,6 @@ internal static class ProcessDataTypeUtils
                 );
             }
         }
-    }
-
-    private static string WhyNotATask(XElement process, string? taskId)
-    {
-        if (taskId is null)
-        {
-            return "null names no task";
-        }
-
-        if (taskId.Length == 0)
-        {
-            return "no task has an empty id";
-        }
-
-        var other = process.Descendants().FirstOrDefault(e => e.Attribute("id")?.Value == taskId);
-        if (other is null || other.Name.Namespace != ProcessFile.Bpmn)
-        {
-            return "process.bpmn has no task with that id";
-        }
-
-        // The runtime reads only the elements directly in the process (Process in Altinn.App.Core), and every task
-        // there is a task id already, so this one is nested.
-        if (
-            (other.Name == ProcessFile.Task || other.Name == ProcessFile.ServiceTask)
-            && other.Parent is { Name: var parent }
-        )
-        {
-            var parentName = parent.Namespace == ProcessFile.Bpmn ? $"bpmn:{parent.LocalName}" : parent.LocalName;
-            return $"'{taskId}' is a <bpmn:{other.Name.LocalName}> inside a <{parentName}> in process.bpmn, which the "
-                + "app does not run";
-        }
-
-        return $"'{taskId}' is a <bpmn:{other.Name.LocalName}> in process.bpmn, not a task";
     }
 
     /// <summary>
