@@ -804,4 +804,48 @@ public sealed class NotificationClientMigrationTests : IDisposable
             "The email catch now also swallows SMS failures, without a to-do:\n" + migrated
         );
     }
+
+    /// <summary>
+    /// The second order reads the first one's result and recipient, which the plan allows. Those reads are
+    /// inside the second order's initializer, which is replaced whole from its original text.
+    /// </summary>
+    [Fact]
+    public void Migration_RewritesReadsOfAnEarlierOrderInsideALaterOrder()
+    {
+        var (result, _) = Migrate(
+            "logic/Notifier.cs",
+            """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+            using Altinn.App.Core.Models.Notifications.Sms;
+
+            public class Notifier(IEmailNotificationClient email, ISmsNotificationClient sms)
+            {
+                public async Task Send(string address, string number)
+                {
+                    var mail = new EmailNotification
+                    {
+                        Subject = "Hei",
+                        Body = "Hei",
+                        SendersReference = "ref",
+                        Recipients = [new(address)],
+                    };
+                    var mailResult = await email.Order(mail, default);
+                    var text = new SmsNotification
+                    {
+                        SenderNumber = "Altinn",
+                        Body = $"Vi har sendt en e-post til {mail.Recipients[0].EmailAddress}",
+                        SendersReference = mailResult.OrderId,
+                        Recipients = [new(number)],
+                    };
+                    await sms.Order(text, default);
+                }
+            }
+            """
+        );
+
+        AssertCompilesAgainstV9();
+        Assert.Empty(result.Todos);
+    }
 }
