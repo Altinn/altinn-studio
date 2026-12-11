@@ -29,17 +29,20 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
 /// constructor changes only when the app neither constructs the class nor derives from it.
 /// </para>
 /// <para>
-/// Left alone, without a message: a class with more than one constructor or part, code excluded by a preprocessor
-/// condition, reads through more than one accessor, or no place for the new parameter; reads in a constructor, an
-/// initializer or a static member, through an accessor that is not a member of the class, or whose value is
+/// Left alone, without a message: a class with more than one constructor or part, a constructor with an optional
+/// parameter, code excluded by a preprocessor condition, reads through more than one accessor, an accessor field
+/// declared together with another, or no place for the new parameter; reads in a constructor, an initializer, a
+/// static member or an expression tree, through an accessor that is not a member of the class, or whose value is
 /// discarded; and every other read of the user, such as <c>UserHelper.GetUserContext</c>, <c>GetPartyIdAsInt</c>, a
 /// claim by name, the Authorization header or an <c>is Authenticated.User</c> test. The v9 build reports them.
 /// </para>
 /// <para>
-/// The switch is right anywhere in the class: in a user's request it gives the id the v8 read gave. In v9,
-/// <c>IProfileClient.GetUserProfile</c> uses the service owner's token in a callback, so the profile lookup that
-/// usually follows keeps working. <c>Authenticated.App</c> and <c>InitiatingClient</c> are new in v9, and
-/// <c>IAuthenticationContext</c> in 8.6, so they are named in full until the upgrade finalizes the names.
+/// The switch works anywhere in the class: in a user's request it gives the id the v8 read gave, except for an
+/// enterprise user, who is an <c>Authenticated.Org</c> in v9 and gets <c>null</c>, never in <c>DataCreation</c>, as an
+/// organisation cannot start a process step. In v9, <c>IProfileClient.GetUserProfile</c> uses the service owner's token
+/// in a callback, so the profile lookup that usually follows keeps working. <c>Authenticated.App</c> and
+/// <c>InitiatingClient</c> are new in v9, and <c>IAuthenticationContext</c> in 8.6, so they are named in full until the
+/// upgrade finalizes the names.
 /// </para>
 /// <para>
 /// Each rewrite is reported at the line of the read in the file before the rewrite. The first in a class also says how
@@ -57,6 +60,7 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
     private const string ClaimsPrincipalExtensionsName = "Altinn.App.Core.Extensions.ClaimsPrincipalExtensions";
     private const string AccessorTypeName = "Microsoft.AspNetCore.Http.IHttpContextAccessor";
     private const string HttpContextTypeName = "Microsoft.AspNetCore.Http.HttpContext";
+    private const string ExpressionTypeName = "System.Linq.Expressions.Expression";
     private const string AuthenticationContextName = "Altinn.App.Core.Features.Auth.IAuthenticationContext";
     private const string AuthenticatedName = "Altinn.App.Core.Features.Auth.Authenticated";
     private const string InitiatingClientName = "Altinn.App.Core.Features.Auth.InitiatingClient";
@@ -252,6 +256,14 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
                 return null;
             }
 
+            // A parameter added after an optional one, or in its place, would have to be optional too.
+            var constructor = constructors.SingleOrDefault();
+            var parameters = constructor?.ParameterList ?? declaration.ParameterList;
+            if (parameters?.Parameters.Any(static parameter => parameter.Default is not null) == true)
+            {
+                return null;
+            }
+
             var reads = declaration
                 .DescendantNodes()
                 .OfType<InvocationExpressionSyntax>()
@@ -259,13 +271,17 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
                 .OfType<Read>()
                 .ToList();
             var accessor = reads.FirstOrDefault()?.Accessor;
-            if (accessor is null || reads.Any(read => !Equal(read.Accessor, accessor)))
+            if (
+                accessor is null
+                || reads.Any(read => !Equal(read.Accessor, accessor))
+                || IsDeclaredWithOthers(accessor)
+            )
             {
                 return null;
             }
 
             var plan = new Plan(file, reads);
-            var wiring = Wiring.Of(model, declaration, constructors.SingleOrDefault(), accessor);
+            var wiring = Wiring.Of(model, declaration, constructor, accessor);
             var changesConstructor = wiring is not null && !constructed.Value.Contains(type);
             var removesAccessor = changesConstructor && wiring?.IsUnusedAfter(model, declaration, reads) == true;
             string dependency;
@@ -400,6 +416,14 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
                     .Symbol,
                 symbol
             );
+
+        /// <summary>
+        /// Whether the accessor is a field declared together with others, as in <c>IHttpContextAccessor _a, _b;</c>,
+        /// whose declaration the rewrite would replace or remove as a whole.
+        /// </summary>
+        private static bool IsDeclaredWithOthers(ISymbol accessor) =>
+            accessor.DeclaringSyntaxReferences is [var reference]
+            && reference.GetSyntax().Parent is VariableDeclarationSyntax { Variables.Count: > 1 };
 
         private static bool ImplementsInstantiationProcessor(INamedTypeSymbol type) =>
             type.AllInterfaces.Any(static contract =>
@@ -681,6 +705,7 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
                 && IsAccessor(accessor, type)
                 && read.Span.Contains(accessorName.Span)
                 && IsInInstanceMember(read, declaration)
+                && !IsInExpressionTree(model, read)
                 && model.GetOperation(read)?.Parent is not IExpressionStatementOperation
                 ? new Read(read, accessor)
                 : null;
@@ -861,6 +886,32 @@ internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IK
                     && read.Ancestors().Any(static node => node is AccessorListSyntax or ArrowExpressionClauseSyntax),
                 _ => false,
             };
+
+        /// <summary>
+        /// Whether the read is in a lambda that becomes an expression tree, as in an <c>IQueryable</c> query, which
+        /// cannot hold a switch expression.
+        /// </summary>
+        private static bool IsInExpressionTree(SemanticModel model, ExpressionSyntax read) =>
+            read.Ancestors()
+                .OfType<AnonymousFunctionExpressionSyntax>()
+                .Any(function => IsExpressionType(model.GetTypeInfo(function).ConvertedType));
+
+        /// <summary>
+        /// Whether <paramref name="type"/> is <c>System.Linq.Expressions.Expression</c> or derives from it, as
+        /// <c>Expression&lt;TDelegate&gt;</c> does.
+        /// </summary>
+        private static bool IsExpressionType(ITypeSymbol? type)
+        {
+            for (var current = type; current is not null; current = current.BaseType)
+            {
+                if (current.ToDisplayString() == ExpressionTypeName)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 
     /// <summary>Replaces each fully qualified v9 type name in <paramref name="node"/> with a generated reference.</summary>
