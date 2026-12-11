@@ -3,6 +3,8 @@ using System.Globalization;
 using Altinn.App.Analyzers.Process;
 using Altinn.App.Analyzers.Tests.Fixtures;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Altinn.App.Analyzers.Tests.Process;
 
@@ -73,8 +75,23 @@ public class SigningTaskUtilsTests
 
         var diagnostic = Assert.Single(diagnostics);
         Assert.Equal(RequiresNoSignature, diagnostic.Id);
-        Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
         Assert.Contains(expectedReason, diagnostic.GetMessage());
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task NoWarn_Silences_The_Error_For_An_App_With_A_Validator_Of_Its_Own()
+    {
+        var process = Process(SigningTask("Task_Sign", ""));
+        var metadata = Metadata(SignatureDataType(""));
+
+        var reported = await Analyze(process, metadata, noWarn: false);
+        var silenced = await Analyze(process, metadata, noWarn: true);
+
+        var diagnostic = Assert.Single(reported);
+        Assert.Equal(RequiresNoSignature, diagnostic.Id);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Empty(silenced);
     }
 
     [Fact]
@@ -150,6 +167,11 @@ public class SigningTaskUtilsTests
     )]
     [InlineData("<altinn:signatureDataType>signatures</altinn:signatureDataType>", """ "minCount": "1" """)]
     [InlineData("<altinn:signatureDataType>signatures</altinn:signatureDataType>", """ "minCount": 1.5 """)]
+    [InlineData("<altinn:signatureDataType>signatures</altinn:signatureDataType>", """ "minCount": 1.0 """)]
+    [InlineData("<altinn:signatureDataType>signatures</altinn:signatureDataType>", """ "minCount": 0.0 """)]
+    [InlineData("<altinn:signatureDataType>signatures</altinn:signatureDataType>", """ "minCount": 1e0 """)]
+    [InlineData("<altinn:signatureDataType>signatures</altinn:signatureDataType>", """ "minCount": 3000000000 """)]
+    [InlineData("<altinn:signatureDataType>signatures</altinn:signatureDataType>", """ "minCount": null """)]
     public void A_Configuration_The_App_Cannot_Use_Is_Left_To_The_Rules_That_Report_It(string config, string dataType)
     {
         var process = Process(
@@ -521,6 +543,34 @@ public class SigningTaskUtilsTests
         );
         Assert.Empty(Collect(Process(connected: false, task), metadata));
         Assert.Empty(Collect(Process(task), Metadata(SignatureDataType(""), SigneeStates)));
+    }
+
+    /// <summary>
+    /// Runs the analyzer as a build does. <c>NoWarn</c> in the project file reaches the compiler as a suppressed
+    /// diagnostic option.
+    /// </summary>
+    private static async System.Threading.Tasks.Task<ImmutableArray<Diagnostic>> Analyze(
+        string process,
+        string metadata,
+        bool noWarn
+    )
+    {
+        var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+        if (noWarn)
+        {
+            options = options.WithSpecificDiagnosticOptions(
+                ImmutableDictionary<string, ReportDiagnostic>.Empty.Add(RequiresNoSignature, ReportDiagnostic.Suppress)
+            );
+        }
+
+        var analyzerOptions = new AnalyzerOptions(
+            [new InMemoryAdditionalText(ProcessPath, process), new InMemoryAdditionalText(MetadataPath, metadata)],
+            new AltinnAppOptionsProvider(isAltinnApp: true)
+        );
+        return await CSharpCompilation
+            .Create("App", options: options)
+            .WithAnalyzers([new SigningTaskAnalyzer()], analyzerOptions)
+            .GetAnalyzerDiagnosticsAsync(CancellationToken.None);
     }
 
     [Theory]
