@@ -32,7 +32,9 @@ def _docs_site() -> Handler:
         if url == INDEX_URL:
             return httpx.Response(200, text=INDEX, headers={"content-type": "text/plain; charset=utf-8"})
         if url == MARKDOWN_URL:
-            return httpx.Response(200, text="## Avgrense tilgang", headers={"content-type": "text/markdown"})
+            return httpx.Response(
+                200, text="# Aktørtyper\n\n## Avgrense tilgang", headers={"content-type": "text/markdown"}
+            )
         if url == PAGE_URL.removesuffix("/"):
             return httpx.Response(301, headers={"location": PAGE_URL})
         if url.startswith(PAGE_URL):
@@ -300,6 +302,20 @@ class TestSourceRecord:
 
         assert result.metadata["source"]["title"] == title
 
+    @pytest.mark.parametrize(
+        ("body", "content_type"),
+        [
+            ("<title>– Altinn</title><p>x</p>", HTML),
+            ("> Slik setter du opp en betalingsoppgave.\n\n# Steg 1", "text/markdown"),
+        ],
+    )
+    async def test_uses_the_url_when_the_page_has_no_title_of_its_own(self, serve, body, content_type):
+        serve(_respond(body, content_type=content_type))
+
+        result = await _fetch(DOCS_URL)
+
+        assert result.metadata["source"]["title"] == "guides"
+
     async def test_lists_no_source_for_the_docs_index(self, serve):
         serve(_docs_site())
 
@@ -317,12 +333,12 @@ class TestSourceRecord:
 
         assert result.metadata["source"] == {"title": "Aktørtyper", "url": PAGE_URL, "kind": "docs"}
 
-    async def test_names_a_markdown_page_after_its_url_when_the_model_did_not_search_the_index(self, serve):
+    async def test_names_a_markdown_page_after_its_heading_when_the_model_did_not_search_the_index(self, serve):
         requests = serve(_docs_site())
 
         result = await _fetch(MARKDOWN_URL)
 
-        assert result.metadata["source"] == {"title": "partytype", "url": PAGE_URL, "kind": "docs"}
+        assert result.metadata["source"] == {"title": "Aktørtyper", "url": PAGE_URL, "kind": "docs"}
         assert [str(request.url) for request in requests] == [MARKDOWN_URL]
 
     @pytest.mark.parametrize(
