@@ -1860,9 +1860,14 @@ public class InstancesController : ControllerBase
             );
         }
 
-        if (exception.CreationAbort is InstanceCreationAbortOutcome.ReleasedButNotDeleted)
+        if (
+            exception.CreationAbort
+            is InstanceCreationAbortOutcome.ReleasedButNotDeleted
+                or InstanceCreationAbortOutcome.ChangedByOthers
+        )
         {
-            // The instance is idle and half-created, and its workflow cannot go on, so there is nothing to resume.
+            // A resume would not finish the instance: it is released and half-created, or someone else has moved it
+            // on, and the workflow can no longer claim it.
             return WorkflowInitializationProblem.Create(
                 _logger,
                 exception,
@@ -1915,7 +1920,8 @@ public class InstancesController : ControllerBase
     /// The versions the workflow that creates an instance is enqueued with: the instance version as it is after the
     /// request's own data writes, and the process state version Storage gave the instance when it was created. The
     /// instance is readable from then on, so another request could have moved its process before the workflow is
-    /// enqueued. The workflow then fails to claim the instance, and a creation that is given up leaves it alone.
+    /// enqueued. The workflow then fails to claim the instance, and a creation that is given up leaves it alone and
+    /// points to no resume, which would fail to claim it again.
     /// </summary>
     private static StorageVersionMetadata VersionsToEnqueueWith(
         StorageVersionMetadata created,

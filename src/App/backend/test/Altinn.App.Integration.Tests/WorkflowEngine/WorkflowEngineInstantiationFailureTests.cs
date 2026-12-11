@@ -69,7 +69,9 @@ public class WorkflowEngineInstantiationFailureTests(ITestOutputHelper output, A
         using var readInstance = await new AppFixture.ApiResponse(fixture, getResponse).Read<Instance>();
 
         Assert.Equal(HttpStatusCode.OK, readInstance.Response.StatusCode);
-        Assert.True(readInstance.Data.Model!.Status?.IsHardDeleted);
+        Instance? deleted = readInstance.Data.Model;
+        Assert.NotNull(deleted);
+        Assert.True(deleted.Status?.IsHardDeleted);
     }
 
     [Fact]
@@ -112,7 +114,9 @@ public class WorkflowEngineInstantiationFailureTests(ITestOutputHelper output, A
         using var readInstance = await new AppFixture.ApiResponse(fixture, getResponse).Read<Instance>();
 
         Assert.Equal(HttpStatusCode.OK, readInstance.Response.StatusCode);
-        Assert.NotEqual(true, readInstance.Data.Model!.Status?.IsHardDeleted);
-        Assert.Equal(ProcessStatus.Processing, readInstance.Data.Model.Process.Status);
+        Instance? kept = readInstance.Data.Model;
+        Assert.NotNull(kept);
+        Assert.NotEqual(true, kept.Status?.IsHardDeleted);
+        Assert.Equal(ProcessStatus.Processing, kept.Process.Status);
     }
 }

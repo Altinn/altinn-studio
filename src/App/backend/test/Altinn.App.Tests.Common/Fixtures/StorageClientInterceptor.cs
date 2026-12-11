@@ -935,11 +935,7 @@ public class StorageClientInterceptor : HttpMessageHandler
             return CreateErrorResponse(HttpStatusCode.BadRequest, "deleteInstance.hard must be true.");
         }
 
-        if (
-            !IsStandaloneDelete(mutation)
-            && !IsTerminalWorkflowDelete(mutation, request)
-            && !IsWorkflowHeldDelete(mutation, request)
-        )
+        if (!IsStandaloneDelete(mutation) && !IsTerminalWorkflowDelete(mutation, request))
         {
             return CreateErrorResponse(
                 HttpStatusCode.BadRequest,
@@ -1097,20 +1093,6 @@ public class StorageClientInterceptor : HttpMessageHandler
             && HasIntegerHeader(request, StoragePreconditionHeaders.IfProcessStateVersionMatchHeaderName)
             && HasGuidHeader(request, StoragePreconditionHeaders.IdempotencyKeyHeaderName);
     }
-
-    private static bool IsWorkflowHeldDelete(StorageInstanceMutationRequest mutation, HttpRequestMessage request) =>
-        mutation.CreateDataElements.Count == 0
-        && mutation.UpdateDataElements.Count == 0
-        && mutation.DeleteDataElements.Count == 0
-        && mutation.DataValues.Count == 0
-        && mutation.PresentationTexts.Count == 0
-        && !mutation.AddCompleteConfirmation
-        && mutation.ProcessState?.State is null
-        && mutation.ProcessState?.Events?.Count is not > 0
-        && mutation.ExpectedProcessStatus == ProcessStatus.Processing
-        && HasIntegerHeader(request, StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName)
-        && HasIntegerHeader(request, StoragePreconditionHeaders.IfProcessStateVersionMatchHeaderName)
-        && HasGuidHeader(request, StoragePreconditionHeaders.IdempotencyKeyHeaderName);
 
     private static bool HasIntegerHeader(HttpRequestMessage request, string headerName) =>
         request.Headers.TryGetValues(headerName, out IEnumerable<string>? values)

@@ -334,7 +334,7 @@ the instance again. v8 created the instance within the request and deleted it wh
   keeps failing or hangs, and steps that fail one after the other, then fail the workflow while the request waits,
   and the answer names the step and its last error.
 - The request gives the creation 75 seconds itself, a margin past the deadline, and aborts one that is not done by
-  then. That covers an engine that is behind, and a first service task that has not started, whose workflow has no
+  then. The abort's own reads and writes come on top of the 75 seconds. That covers an engine that is behind, and a first service task that has not started, whose workflow has no
   deadline. When the event stream falls silent a second time first, the request aborts the creation then.
 - Every answer to a creation that was given up is a 500. A creation never answers 504.
 - A read of the engine or of Storage that fails while the request waits for the creation does not fail the request,
@@ -358,8 +358,8 @@ the instance again. v8 created the instance within the request and deleted it wh
   versions the release gave, so it deletes nothing that someone else has written to since.
 - The release and the delete are two writes. When the delete does not follow the release, because Storage refuses
   it, someone else wrote to the instance in between or the app stopped, the instance is left `idle` and
-  half-created, and its workflow cannot go on. The request then answers that the instance must be deleted, and
-  abandons the workflow. An app that stops between the two writes answers nothing, see [known gaps](#known-gaps).
+  half-created, and its workflow cannot go on. The request then answers `inspectInstance`, and abandons the
+  workflow. An app that stops between the two writes answers nothing, see [known gaps](#known-gaps).
 - The request deletes only an instance it can show is the creation's to delete. An instance that is `idle` at the
   versions its workflow was enqueued with has not been claimed. An instance that is `processing` is the workflow's
   when the workflow's acquire step has completed. Anything else is kept: someone else has written to the instance or
@@ -367,7 +367,8 @@ the instance again. v8 created the instance within the request and deleted it wh
 - The workflow is enqueued with the process state version Storage gave the instance when it was created, and the
   instance version as it is after the request's own data writes. The instance can be read from the moment it is
   created, so another request could move its process before the workflow is enqueued. The workflow then fails to
-  claim the instance, and the request keeps it.
+  claim the instance, and the request keeps it. It answers `inspectInstance`, since a resume would fail to claim the
+  instance again.
 - The request reads the workflow again before each delete. A workflow that someone resumed after it failed is
   canceled again, and one that has created the instance makes the instance created after all. That includes a
   release that is in Storage though the engine never got the answer to it: the instance is then `idle` at newer
@@ -386,11 +387,14 @@ the instance again. v8 created the instance within the request and deleted it wh
 - Each read of the workflow while the cancellation lands gets the time that is left of the five seconds.
 - A read of the workflow that the engine does not answer while the cancellation lands is tried again.
 - A delete that Storage does not answer may have been applied. The request reads the instance again and reports it
-  as deleted when it is gone.
+  as deleted when it is gone. It does the same when Storage answers a write with 404, which it also gives when it
+  is not the instance it does not find.
 - A release that Storage does not answer is sent again under the same idempotency key, which Storage answers with
   the first one's result. When it never answers, or refuses the release that is sent again, the first one may have
-  been applied, and someone may have written to the instance since. The request then reads the instance: one that is
-  `idle` is answered as released but not deleted, and is not taken for an instance its workflow created.
+  been applied, and someone may have written to the instance since. The same holds when Storage took the release but
+  its answer could not be read. The request then reads the instance and the workflow. An instance that is `idle` is
+  the workflow's own creation only when the workflow's release step has completed. Otherwise it is answered as
+  released but not deleted, and the workflow is not abandoned, since the release may have been its own.
 
 | What happened                                    | Status | `initializationState`                  | `recommendedAction`     | `instanceDeleted` |
 | ------------------------------------------------ | ------ | -------------------------------------- | ----------------------- | ----------------- |
@@ -400,6 +404,7 @@ the instance again. v8 created the instance within the request and deleted it wh
 | It did, but has stopped and does not go on       | 500    | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
 | The request did not delete the instance          | 500    | `workflowFailed` or `workflowTimedOut` | `resumeCurrentTask`     | `false`           |
 | It released the instance, but did not delete it  | 500    | `workflowFailed` or `workflowTimedOut` | `inspectInstance`       | `false`           |
+| Someone else wrote to it before it was claimed   | 500    | `workflowFailed` or `workflowTimedOut` | `inspectInstance`       | `false`           |
 | The engine did not answer, after a timeout       | 500    | `workflowNotFinished`                  | `inspectInstance`       | `false`           |
 | The engine did not answer, after a failed step   | 500    | `workflowFailed`                       | `resumeCurrentTask`     | `false`           |
 | The first task is a service task that failed     | 500    | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
@@ -411,8 +416,9 @@ An abort does not undo what the completed steps did outside Storage, such as a c
 
 ## Recovering from failures
 
-Every failure after the acquire step stays resumable. The app abandons a workflow only when it has deleted the
-instance the workflow was creating. If an operator abandoned the newest one, the request reports that the action never
+Every failure after the acquire step stays resumable, except a creation that was given up after the request released
+the instance. The app abandons a workflow only when it has deleted the instance the workflow was creating, or has
+released it and not got it deleted. If an operator abandoned the newest one, the request reports that the action never
 ran. The engine deletes terminal workflows after its
 retention period, which bounds how long a resume is possible.
 

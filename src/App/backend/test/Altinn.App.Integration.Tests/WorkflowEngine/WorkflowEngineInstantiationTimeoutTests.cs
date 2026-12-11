@@ -61,6 +61,8 @@ public class WorkflowEngineInstantiationTimeoutTests(ITestOutputHelper output, A
         using var readInstance = await new AppFixture.ApiResponse(fixture, getResponse).Read<Instance>();
 
         Assert.Equal(HttpStatusCode.OK, readInstance.Response.StatusCode);
-        Assert.True(readInstance.Data.Model!.Status?.IsHardDeleted);
+        Instance? deleted = readInstance.Data.Model;
+        Assert.NotNull(deleted);
+        Assert.True(deleted.Status?.IsHardDeleted);
     }
 }

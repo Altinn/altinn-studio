@@ -861,7 +861,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         using JsonDocument document = JsonDocument.Parse(createResponseContent);
         JsonElement root = document.RootElement;
         root.GetProperty("status").GetInt32().Should().Be(StatusCodes.Status500InternalServerError);
-        root.GetProperty("detail").GetString().Should().Contain("canceled the workflow and deleted the instance");
+        root.GetProperty("detail").GetString().Should().Contain("gave the creation up and deleted the instance");
         root.GetProperty("initializationState").GetString().Should().Be("workflowTimedOut");
         root.GetProperty("instanceDeleted").GetBoolean().Should().BeTrue();
         root.GetProperty("recommendedAction").GetString().Should().Be("retryInstanceCreation");
@@ -990,10 +990,13 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         JsonElement root = document.RootElement;
         root.GetProperty("initializationState").GetString().Should().Be("workflowTimedOut");
         root.GetProperty("instanceDeleted").GetBoolean().Should().BeFalse();
-        root.GetProperty("recommendedAction").GetString().Should().Be("resumeCurrentTask");
+        root.GetProperty("recommendedAction").GetString().Should().Be("inspectInstance");
+        root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
 
-        created!.ProcessStateVersion.Should().NotBeNull();
-        enqueuedWith!.ProcessStateVersion.Should().Be(created.ProcessStateVersion);
+        Assert.NotNull(created);
+        Assert.NotNull(enqueuedWith);
+        Assert.NotNull(created.ProcessStateVersion);
+        Assert.Equal(created.ProcessStateVersion, enqueuedWith.ProcessStateVersion);
         string instanceId = root.GetProperty("instanceId").GetString()!;
         Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
         Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
@@ -1132,10 +1135,12 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         root.GetProperty("instanceDeleted").GetBoolean().Should().BeFalse();
         root.GetProperty("recommendedAction").GetString().Should().Be("inspectInstance");
         root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
-        root.GetProperty("detail").GetString().Should().Contain("released the instance, but did not delete it");
+        root.GetProperty("detail").GetString().Should().Contain("The workflow does not hold the instance");
 
-        created!.ProcessStateVersion.Should().NotBeNull();
-        enqueuedWith!.ProcessStateVersion.Should().Be(created.ProcessStateVersion);
+        Assert.NotNull(created);
+        Assert.NotNull(enqueuedWith);
+        Assert.NotNull(created.ProcessStateVersion);
+        Assert.Equal(created.ProcessStateVersion, enqueuedWith.ProcessStateVersion);
         string instanceId = root.GetProperty("instanceId").GetString()!;
         Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
         Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);

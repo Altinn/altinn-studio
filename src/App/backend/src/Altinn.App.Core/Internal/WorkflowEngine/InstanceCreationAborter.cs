@@ -35,9 +35,15 @@ internal enum InstanceCreationAbortOutcome
 
     /// <summary>
     /// The workflow is stopped or told to stop and no longer holds the instance, but the instance is not deleted.
-    /// It is left <c>idle</c> and half-created, and its workflow cannot go on.
+    /// It is left <c>idle</c> and half-created.
     /// </summary>
     ReleasedButNotDeleted,
+
+    /// <summary>
+    /// The workflow is stopped or told to stop and never claimed the instance, which someone else has written to
+    /// since the workflow was enqueued. The instance is kept, and the workflow can no longer claim it.
+    /// </summary>
+    ChangedByOthers,
 
     /// <summary>
     /// The engine could not be told to stop the workflow, so the instance was left alone.
@@ -61,9 +67,14 @@ internal enum InstanceCreationAbortOutcome
 /// The instance, when the outcome is <see cref="InstanceCreationAbortOutcome.Created"/> or
 /// <see cref="InstanceCreationAbortOutcome.CreatedButStopped"/>.
 /// </param>
+/// <param name="WorkflowKept">
+/// Whether the workflow is left as it is although the instance is released: it is not known that the abort released
+/// it, so the workflow may have steps left that it can run.
+/// </param>
 internal sealed record InstanceCreationAbortResult(
     InstanceCreationAbortOutcome Outcome,
-    Instance? CreatedInstance = null
+    Instance? CreatedInstance = null,
+    bool WorkflowKept = false
 );
 
 /// <summary>
@@ -161,7 +172,11 @@ internal sealed class InstanceCreationAborter
             cancellationToken
         );
         if (
-            result.Outcome is InstanceCreationAbortOutcome.Deleted or InstanceCreationAbortOutcome.ReleasedButNotDeleted
+            result is
+            {
+                Outcome: InstanceCreationAbortOutcome.Deleted or InstanceCreationAbortOutcome.ReleasedButNotDeleted,
+                WorkflowKept: false
+            }
         )
         {
             await TryAbandonWorkflow(instance, workflowId, cancellationToken);
@@ -239,12 +254,13 @@ internal sealed class InstanceCreationAborter
                 );
             }
 
-            if (!IsActive(workflow) || _timeProvider.GetElapsedTime(startedAt) >= timeout)
+            TimeSpan left = timeout - _timeProvider.GetElapsedTime(startedAt);
+            if (!IsActive(workflow) || left <= TimeSpan.Zero)
             {
                 return workflow;
             }
 
-            await Task.Delay(pollingDelay, _timeProvider, cancellationToken);
+            await Task.Delay(left < pollingDelay ? left : pollingDelay, _timeProvider, cancellationToken);
         }
     }
 
@@ -328,6 +344,11 @@ internal sealed class InstanceCreationAborter
                     // Someone resumed the workflow after it had stopped. The creation is still given up, so the
                     // workflow is stopped again, and the instance is read again after that.
                     workflow = await StopWorkflow(workflow.DatabaseId, cancellationToken) ?? latest;
+                    if (WorkflowEngineService.HasCreatedInstance(workflow))
+                    {
+                        return await KeepCreatedInstance(instance, workflow, cancellationToken);
+                    }
+
                     if (attempt < MaxDeleteAttempts)
                     {
                         continue;
@@ -354,7 +375,7 @@ internal sealed class InstanceCreationAborter
                         instance.Id,
                         workflow.DatabaseId
                     );
-                    return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.NotDeleted);
+                    return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.ChangedByOthers);
                 }
 
                 if (processStatus == ProcessStatus.Processing && !claimed)
@@ -395,11 +416,7 @@ internal sealed class InstanceCreationAborter
                     releasedAt = await Release(instanceIdentifier, current, cancellationToken);
                     if (releasedAt is null)
                     {
-                        return new InstanceCreationAbortResult(
-                            await IsHeld(instance, cancellationToken)
-                                ? InstanceCreationAbortOutcome.NotDeleted
-                                : InstanceCreationAbortOutcome.ReleasedButNotDeleted
-                        );
+                        return await AfterUnknownRelease(instance, workflow, cancellationToken);
                     }
 
                     deleteAt = releasedAt;
@@ -410,7 +427,10 @@ internal sealed class InstanceCreationAborter
             }
             catch (PlatformHttpException exception) when (exception.StatusCode == HttpStatusCode.NotFound)
             {
-                return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
+                // Storage answers a write with 404 also when it is something else than the instance it does not find.
+                return await IsDeleted(instance, cancellationToken)
+                    ? new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted)
+                    : Kept();
             }
             catch (PlatformHttpException exception)
                 when (exception.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.Conflict
@@ -430,7 +450,10 @@ internal sealed class InstanceCreationAborter
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
-                if (IsUnanswered(exception) && await IsDeleted(instance, cancellationToken))
+                if (
+                    (IsUnanswered(exception) || exception is Newtonsoft.Json.JsonException)
+                    && await IsDeleted(instance, cancellationToken)
+                )
                 {
                     return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
                 }
@@ -482,8 +505,9 @@ internal sealed class InstanceCreationAborter
     /// Releases an instance that its workflow holds, as the workflow's own release step does, and returns the
     /// versions Storage then holds. A release that Storage does not answer is sent again under the same idempotency
     /// key, which Storage answers with the first one's result. Returns <see langword="null"/> when that leaves open
-    /// whether the instance is released: Storage never answered, or it refused the release when it was sent again,
-    /// as it does when someone has written to the instance after the first one was applied.
+    /// whether the instance is released, or at which versions: Storage never answered, it refused the release when
+    /// it was sent again, as it does when someone has written to the instance after the first one was applied, or
+    /// its answer to a release it took could not be read.
     /// </summary>
     private async Task<StorageVersionMetadata?> Release(
         InstanceIdentifier instanceIdentifier,
@@ -531,6 +555,15 @@ internal sealed class InstanceCreationAborter
                 );
                 return null;
             }
+            catch (Newtonsoft.Json.JsonException exception)
+            {
+                _logger.LogError(
+                    exception,
+                    "Storage took the release of instance {InstanceId}, but its answer could not be read.",
+                    held.Instance.Id
+                );
+                return null;
+            }
             catch (Exception exception) when (IsUnanswered(exception) && !cancellationToken.IsCancellationRequested)
             {
                 unanswered = true;
@@ -573,6 +606,51 @@ internal sealed class InstanceCreationAborter
             ),
             cancellationToken
         );
+    }
+
+    /// <summary>
+    /// What became of an instance whose release may or may not have been applied. An instance that is no longer held
+    /// was released by the abort or by the workflow's own release step, and Storage does not say which. The engine
+    /// does when that step has completed: the workflow then created the instance. Otherwise the instance is
+    /// reported as released, and the workflow is kept, since it has steps left if the release was its own.
+    /// </summary>
+    private async Task<InstanceCreationAbortResult> AfterUnknownRelease(
+        Instance instance,
+        WorkflowStatusResponse workflow,
+        CancellationToken cancellationToken
+    )
+    {
+        if (await IsHeld(instance, cancellationToken))
+        {
+            return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.NotDeleted);
+        }
+
+        WorkflowStatusResponse? latest = null;
+        try
+        {
+            latest = await _workflowEngineClient.GetWorkflow(GetNamespace(), workflow.DatabaseId, cancellationToken);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(
+                exception,
+                "Could not read workflow {WorkflowId} to see whether it released instance {InstanceId} itself.",
+                workflow.DatabaseId,
+                instance.Id
+            );
+        }
+
+        if (latest is not null && WorkflowEngineService.HasCreatedInstance(latest))
+        {
+            return await KeepCreatedInstance(instance, latest, cancellationToken);
+        }
+
+        _logger.LogError(
+            "Instance {InstanceId} is no longer held, and it is not known whether the abort or workflow {WorkflowId} released it. The instance and the workflow are left as they are.",
+            instance.Id,
+            workflow.DatabaseId
+        );
+        return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.ReleasedButNotDeleted, WorkflowKept: true);
     }
 
     private async Task<bool> IsHeld(Instance instance, CancellationToken cancellationToken)

@@ -299,7 +299,7 @@ public class InstanceCreationAborterTests
         InstanceCreationAbortResult result = await CreateAborter()
             .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
 
-        Assert.Equal(InstanceCreationAbortOutcome.NotDeleted, result.Outcome);
+        Assert.Equal(InstanceCreationAbortOutcome.ChangedByOthers, result.Outcome);
         Assert.Empty(_deletes);
     }
 
@@ -660,7 +660,7 @@ public class InstanceCreationAborterTests
     }
 
     [Fact]
-    public async Task Abort_ReleaseWasAppliedUnansweredAndSomeoneWroteBeforeItWasSentAgain_LeavesTheInstanceAsItIs()
+    public async Task Abort_ReleaseWasAppliedUnansweredAndSomeoneWroteBeforeItWasSentAgain_LeavesTheInstanceAndTheWorkflowAsTheyAre()
     {
         _workflowSteps =
         [
@@ -716,7 +716,153 @@ public class InstanceCreationAborterTests
                 c.ResumeWorkflow(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
-        _engine.Verify(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()), Times.Once);
+        _engine.Verify(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Abort_WorkflowReleasedTheInstanceItselfBeforeTheReleaseWasSentAgain_KeepsTheCreatedInstance()
+    {
+        StepStatusResponse acquired = CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed);
+        WorkflowStatusResponse releasing = CreateWorkflow(
+            PersistentItemStatus.Canceled,
+            [acquired, CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Processing)]
+        );
+        WorkflowStatusResponse released = CreateWorkflow(
+            PersistentItemStatus.Canceled,
+            [
+                acquired,
+                CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Completed),
+                CreateStep(EnqueueAuxiliaryWorkflows.Key, PersistentItemStatus.Canceled),
+            ]
+        );
+        _engine
+            .Setup(c => c.GetWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _releases.Count < 2 ? releasing : released);
+        _engine
+            .Setup(c => c.ResumeWorkflow(Namespace, _workflowId, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ResumeWorkflowResponse(_workflowId, DateTimeOffset.UtcNow, []));
+        Instance stored = SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        SetupStorageWrites(
+            releaseFailures:
+            [
+                new HttpRequestException("the release never reached Storage"),
+                new PlatformHttpException(HttpStatusCode.PreconditionFailed, "version mismatch"),
+            ]
+        );
+        InstanceCreationAborter aborter = CreateAborter();
+        _instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(() =>
+            {
+                if (_releases.Count == 0)
+                {
+                    return new InstanceWithStorageMetadata(stored, new StorageVersionMetadata(7, 3));
+                }
+
+                stored.Process.Status = ProcessStatus.Idle;
+                return new InstanceWithStorageMetadata(stored, new StorageVersionMetadata(8, 4));
+            });
+
+        InstanceCreationAbortResult result = await aborter.Abort(
+            CreateInstance(),
+            _versionsAtEnqueue,
+            _workflowId,
+            default
+        );
+
+        Assert.Equal(InstanceCreationAbortOutcome.Created, result.Outcome);
+        Assert.Same(stored, result.CreatedInstance);
+        Assert.Empty(_deletes);
+        _engine.Verify(c => c.ResumeWorkflow(Namespace, _workflowId, false, It.IsAny<CancellationToken>()), Times.Once);
+        _engine.Verify(
+            c => c.AbandonWorkflow(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task Abort_StorageTookTheReleaseButItsAnswerCouldNotBeRead_ReportsTheInstanceAsReleased()
+    {
+        SetupWorkflowStatuses(PersistentItemStatus.Failed);
+        Instance stored = SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        SetupStorageWrites(releaseFailures: [new Newtonsoft.Json.JsonException("no instance in the answer")]);
+        InstanceCreationAborter aborter = CreateAborter();
+        _instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(() =>
+            {
+                if (_releases.Count == 0)
+                {
+                    return new InstanceWithStorageMetadata(stored, new StorageVersionMetadata(7, 3));
+                }
+
+                stored.Process.Status = ProcessStatus.Idle;
+                return new InstanceWithStorageMetadata(stored, new StorageVersionMetadata(8, 4));
+            });
+
+        InstanceCreationAbortResult result = await aborter.Abort(
+            CreateInstance(),
+            _versionsAtEnqueue,
+            _workflowId,
+            default
+        );
+
+        Assert.Equal(InstanceCreationAbortOutcome.ReleasedButNotDeleted, result.Outcome);
+        Assert.Single(_releases);
+        Assert.Empty(_deletes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Abort_StorageAnswersTheDeleteWithNotFound_ReportsWhatTheNextReadShows(bool instanceIsGone)
+    {
+        _workflowSteps = [CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Failed)];
+        SetupWorkflowStatuses(PersistentItemStatus.Failed);
+        Instance stored = SetupStoredInstance(_versionsAtEnqueue, ProcessStatus.Idle);
+        SetupStorageWrites(failAlwaysWith: new PlatformHttpException(HttpStatusCode.NotFound, "not found"));
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
+        InstanceCreationAborter aborter = CreateAborter();
+        _instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(() =>
+                _deletes.Count > 0 && instanceIsGone
+                    ? throw new PlatformHttpException(HttpStatusCode.NotFound, "not found")
+                    : new InstanceWithStorageMetadata(stored, _versionsAtEnqueue)
+            );
+
+        InstanceCreationAbortResult result = await aborter.Abort(
+            CreateInstance(),
+            _versionsAtEnqueue,
+            _workflowId,
+            default
+        );
+
+        Assert.Equal(
+            instanceIsGone ? InstanceCreationAbortOutcome.Deleted : InstanceCreationAbortOutcome.NotDeleted,
+            result.Outcome
+        );
+        Assert.Single(_deletes);
     }
 
     [Theory]
@@ -767,6 +913,7 @@ public class InstanceCreationAborterTests
         Assert.Equal(3, _releases.Count);
         Assert.Single(_releases.Select(release => release.Preconditions?.IdempotencyKey).Distinct());
         Assert.Empty(_deletes);
+        _engine.Verify(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -871,6 +1018,29 @@ public class InstanceCreationAborterTests
         );
         Assert.Single(_releases);
         Assert.Equal(3, _deletes.Count);
+    }
+
+    [Fact]
+    public async Task Abort_ResumedWorkflowCreatesTheInstanceWhileItIsStoppedForTheLastTime_ReturnsTheCreatedInstance()
+    {
+        StepStatusResponse acquired = CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed);
+        WorkflowStatusResponse failed = CreateWorkflow(PersistentItemStatus.Failed, [acquired]);
+        WorkflowStatusResponse resumed = CreateWorkflow(PersistentItemStatus.Processing, [acquired]);
+        WorkflowStatusResponse completed = CreateWorkflow(
+            PersistentItemStatus.Completed,
+            [acquired, CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Completed)]
+        );
+        SetupWorkflowReads(failed, resumed, failed, resumed, failed, resumed, completed);
+        Instance stored = SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        SetupStorageWrites();
+
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Created, result.Outcome);
+        Assert.Same(stored, result.CreatedInstance);
+        Assert.Empty(_releases);
+        Assert.Empty(_deletes);
     }
 
     [Fact]
