@@ -146,6 +146,18 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
     // An explicit interface implementation is named after the interface member.
     private static string SimpleName(ISymbol member) => member.Name.Substring(member.Name.LastIndexOf('.') + 1);
 
+    // nameof(HttpContext.User) neither reads nor calls anything.
+    private static bool IsInNameOf(IOperation operation)
+    {
+        for (var current = operation.Parent; current is not null; current = current.Parent)
+        {
+            if (current is INameOfOperation)
+                return true;
+        }
+
+        return false;
+    }
+
     private static bool IsWritten(IOperation operation) =>
         operation.Parent is ISimpleAssignmentOperation assignment && assignment.Target == operation;
 
@@ -188,13 +200,14 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                 _reads.Add((node, member, operation.Syntax.GetLocation(), read));
 
             var deferred = IsConstruction(node) && operation is IMethodReferenceOperation;
-            if (!deferred && Callee(operation) is { } callee && IsIn(callee, type))
+            if (!deferred && !IsInNameOf(operation) && Callee(operation) is { } callee && IsIn(callee, type))
                 _calls.Add((node, callee));
 
+            // The exemption for testing for Authenticated.App too is per member, whichever code in it runs when.
             if (callers.TestForUser(operation) is { } description)
                 _userTests.Add((node, member, operation.Syntax.GetLocation(), description));
             else if (callers.TestsForApp(operation))
-                _testsForApp.TryAdd(node, true);
+                _testsForApp.TryAdd(member, true);
         }
 
         // The outermost lambda or local function the operation is in, within its member.
@@ -248,7 +261,7 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
             foreach (var (node, member, location, description) in _userTests)
             {
                 // Testing for Authenticated.App too is the shape that works in a request and in a callback.
-                if (callbackCode.TryGetValue(node, out var entryPoint) && !_testsForApp.ContainsKey(node))
+                if (callbackCode.TryGetValue(node, out var entryPoint) && !_testsForApp.ContainsKey(member))
                 {
                     context.ReportDiagnostic(
                         Diagnostic.Create(
@@ -520,17 +533,6 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                 default:
                     return null;
             }
-        }
-
-        private static bool IsInNameOf(IOperation operation)
-        {
-            for (var current = operation.Parent; current is not null; current = current.Parent)
-            {
-                if (current is INameOfOperation)
-                    return true;
-            }
-
-            return false;
         }
 
         private bool IsHttpContextUser(IPropertySymbol property)
