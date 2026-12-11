@@ -6,7 +6,7 @@ metadata:
   name: ttd-environment-values-deployment
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.1
     release: ttd-environment-values
     heritage: Helm
 spec:
@@ -24,7 +24,7 @@ metadata:
   name: ttd-environment-values-deployment
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.1
     release: ttd-environment-values
     heritage: Helm
 ---
@@ -50,7 +50,7 @@ metadata:
     "helm.sh/resource-policy": keep
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.1
     release: ttd-environment-values
     heritage: Helm
 type: Opaque
@@ -63,7 +63,7 @@ metadata:
   name: ttd-environment-values-deployment
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.1
     release: ttd-environment-values
     heritage: Helm
 spec:
@@ -89,7 +89,7 @@ metadata:
   name: ttd-environment-values-deployment-v2
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.1
     release: ttd-environment-values
     heritage: Helm
 spec:
@@ -277,7 +277,7 @@ metadata:
   name: ttd-environment-values-deployment
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.1
     release: ttd-environment-values
     heritage: Helm
 spec:
@@ -295,7 +295,7 @@ metadata:
   name: ttd-environment-values-deployment
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.1
     release: ttd-environment-values
     heritage: Helm
 spec:
