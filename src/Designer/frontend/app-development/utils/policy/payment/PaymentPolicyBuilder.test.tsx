@@ -2,22 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { PaymentPolicyBuilder } from './PaymentPolicyBuilder';
 import type { Policy } from '../../../utils/policy/types';
 
-describe('DefaultPaymentPolicyBuilder', () => {
-  it('should build a default payment policy based on org, app and taskId as input parameters', () => {
-    const testInData = {
-      org: 'testOrg',
-      app: 'testApp',
-      taskId: 'testTaskId',
-    };
+const org = 'testOrg';
+const app = 'testApp';
+const taskId = 'testTaskId';
+const serviceOwnerSubject = 'urn:altinn:org:[org]';
 
-    const expectedOutputData: Policy = {
+describe('PaymentPolicyBuilder', () => {
+  it('builds a rule that lets the service owner confirm in the payment task', () => {
+    const expectedPolicy: Policy = {
       rules: [
         {
-          ruleId: 'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:testTaskId',
+          ruleId:
+            'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:testTaskId@service-owner',
           description:
-            'Rule that defines that user with specified role(s) can pay, reject and confirm for testOrg/testApp when it is in payment task',
-          subject: [],
-          actions: ['read', 'pay', 'confirm', 'reject'],
+            'Rule that lets the service owner confirm a completed payment for testOrg/testApp when it is in payment task',
+          subject: [serviceOwnerSubject],
+          actions: ['confirm'],
           resources: [
             ['urn:altinn:org:testOrg', 'urn:altinn:app:testApp', 'urn:altinn:task:testTaskId'],
           ],
@@ -25,25 +25,32 @@ describe('DefaultPaymentPolicyBuilder', () => {
       ],
     };
 
-    const paymentPolicyBuilder = new PaymentPolicyBuilder(testInData.org, testInData.app);
-
-    const policy = paymentPolicyBuilder.getDefaultPaymentPolicy(testInData.taskId);
-    expect(policy).toEqual(expectedOutputData);
+    expect(new PaymentPolicyBuilder(org, app).getDefaultPaymentPolicy(taskId)).toEqual(
+      expectedPolicy,
+    );
   });
 
-  it('should give the correct ruleId based on org, app and taskId as input parameters', () => {
-    const testInData = {
-      org: 'testOrg',
-      app: 'testApp',
-      taskId: 'testTaskId',
-    };
+  // The developer decides who pays, so a new payment task grants end users nothing.
+  it('builds no rule for anyone but the service owner', () => {
+    const { rules } = new PaymentPolicyBuilder(org, app).getDefaultPaymentPolicy(taskId);
+    rules.forEach((rule) => expect(rule.subject).toEqual([serviceOwnerSubject]));
+  });
 
-    const expectedOutputData =
-      'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:testTaskId';
+  it('gives the service-owner rule an id that no rule of another task can have', () => {
+    const paymentPolicyBuilder = new PaymentPolicyBuilder(org, app);
+    const [serviceOwnerRule] = paymentPolicyBuilder.getDefaultPaymentPolicy(taskId).rules;
 
-    const paymentPolicyBuilder = new PaymentPolicyBuilder(testInData.org, testInData.app);
-    const ruleId = paymentPolicyBuilder.getPolicyRuleId(testInData.taskId);
+    expect(paymentPolicyBuilder.getPolicyRuleIds(`${taskId}-service-owner`)).not.toContain(
+      serviceOwnerRule.ruleId,
+    );
+  });
 
-    expect(ruleId).toEqual(expectedOutputData);
+  it('gives the ids of the rules it builds and of the end-user rule older apps have', () => {
+    const paymentPolicyBuilder = new PaymentPolicyBuilder(org, app);
+
+    expect(paymentPolicyBuilder.getPolicyRuleIds(taskId)).toEqual([
+      'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:testTaskId',
+      ...paymentPolicyBuilder.getDefaultPaymentPolicy(taskId).rules.map((rule) => rule.ruleId),
+    ]);
   });
 });

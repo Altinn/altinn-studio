@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -59,11 +60,41 @@ public class PolicyFileSyncTaskIdTests
     [Fact]
     public async Task UpsertProcessDefinition_RenamesTaskIdInPolicyWithoutChangingOtherTaskIds()
     {
+        const string newId = "SomeNewId";
+        List<XElement> rules = await RenameTaskInPolicyWithTaskScopedRuleIds("Task_1", newId);
+
+        List<string> ruleIds = rules.ConvertAll(RuleId);
+        List<string> descriptions = rules.ConvertAll(rule =>
+            rule.Descendants().First(child => child.Name.LocalName == "Description").Value
+        );
+
+        Assert.Contains($"urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:{newId}", ruleIds);
+        Assert.Contains($"urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:{newId}@service-owner", ruleIds);
+        Assert.Contains(descriptions, description => description.EndsWith($"when it is in {newId}"));
+
+        Assert.Contains("urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:Task_10", ruleIds);
+        Assert.Contains(descriptions, description => description.EndsWith("when it is in Task_10"));
+        Assert.Contains("urn:altinn:example:ruleid:Task_1-service-owner", ruleIds);
+        AssertEveryRuleIdEndsWithItsTask(rules);
+    }
+
+    [Fact]
+    public async Task UpsertProcessDefinition_RenamingATaskThatEndsLikeAServiceOwnerRuleKeepsThatRule()
+    {
+        List<XElement> rules = await RenameTaskInPolicyWithTaskScopedRuleIds("Task_1-service-owner", "Task_2");
+
+        List<string> ruleIds = rules.ConvertAll(RuleId);
+        Assert.Contains("urn:altinn:example:ruleid:Task_2", ruleIds);
+        Assert.Contains("urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:Task_1", ruleIds);
+        Assert.Contains("urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:Task_1@service-owner", ruleIds);
+        AssertEveryRuleIdEndsWithItsTask(rules);
+    }
+
+    private async Task<List<XElement>> RenameTaskInPolicyWithTaskScopedRuleIds(string oldId, string newId)
+    {
         const string org = "ttd";
         const string app = "empty-app";
         const string developer = "testUser";
-        const string oldId = "Task_1";
-        const string newId = "SomeNewId";
 
         string targetRepository = TestDataHelper.GenerateTestRepoName();
         await CopyRepositoryForTest(org, app, developer, targetRepository);
@@ -92,24 +123,35 @@ public class PolicyFileSyncTaskIdTests
             "App/config/authorization/policy.xml"
         );
 
-        List<XElement> rules = XDocument
+        return XDocument
             .Parse(policyFileFromRepo)
             .Descendants()
             .Where(element => element.Name.LocalName == "Rule")
             .ToList();
-
-        List<string> ruleIds = rules.ConvertAll(rule => rule.Attribute("RuleId")?.Value);
-        List<string> descriptions = rules.ConvertAll(rule =>
-            rule.Descendants().First(child => child.Name.LocalName == "Description").Value
-        );
-
-        // Task deletion finds the policy rule by its task ID. Renaming must keep this lookup valid.
-        Assert.Contains($"urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:{newId}", ruleIds);
-        Assert.Contains(descriptions, description => description.EndsWith($"when it is in {newId}"));
-
-        Assert.Contains("urn:altinn:resource:app_ttd_empty-app:policyid:1:ruleid:Task_10", ruleIds);
-        Assert.Contains(descriptions, description => description.EndsWith("when it is in Task_10"));
     }
+
+    // Task deletion finds a task's rules by the ends of their ids, so renaming must keep each id ending in its own task.
+    private static void AssertEveryRuleIdEndsWithItsTask(List<XElement> rules)
+    {
+        foreach (XElement rule in rules)
+        {
+            string task = rule.Descendants()
+                .Where(element => element.Name.LocalName == "AttributeDesignator")
+                .Where(designator => designator.Attribute("AttributeId")?.Value == "urn:altinn:task")
+                .Select(designator =>
+                    designator.Parent?.Elements().First(e => e.Name.LocalName == "AttributeValue").Value
+                )
+                .Single();
+            string ruleId = RuleId(rule);
+            Assert.True(
+                ruleId.EndsWith($":ruleid:{task}", StringComparison.Ordinal)
+                    || ruleId.EndsWith($":ruleid:{task}@service-owner", StringComparison.Ordinal),
+                $"{ruleId} does not end with its task {task}"
+            );
+        }
+    }
+
+    private static string RuleId(XElement rule) => rule.Attribute("RuleId")?.Value;
 
     private async Task<HttpResponseMessage> UpsertProcessDefinition(
         string org,

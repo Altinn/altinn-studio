@@ -17,6 +17,11 @@ import {
 } from '../../../../test/mocks/bpmnContextMock';
 import { useStudioRecommendedNextActionContext } from '@designer/components';
 import { screen, within } from '@designer/ui-test';
+import type { Policy } from 'app-shared/types/Policy';
+import { QueryKey } from 'app-shared/types/QueryKey';
+import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
+import { app, org } from '@designer/testing/testids';
+import { renderWithProviders } from '../../../../test/renderWithProviders';
 
 const tasks = [
   {
@@ -290,6 +295,38 @@ describe('ConfigContent', () => {
         }),
       ).toBeInTheDocument();
     });
+  });
+  it.each([
+    ['payment', true],
+    ['data', false],
+  ] as const)('shows the payment policy warning for a %s task: %s', (taskType, isShown) => {
+    (useStudioRecommendedNextActionContext as Mock).mockReturnValue({
+      removeAction: vi.fn(),
+      addAction: vi.fn(),
+      shouldDisplayAction: vi.fn().mockReturnValue(false),
+    });
+    const queryClient = createQueryClientMock();
+    const policy: Policy = {
+      rules: [],
+      requiredAuthenticationLevelEndUser: '3',
+      requiredAuthenticationLevelOrg: '3',
+    };
+    queryClient.setQueryData([QueryKey.AppPolicy, org, app], policy);
+    renderWithProviders(<ConfigContent />, {
+      queryClient,
+      bpmnContextProps: {
+        bpmnDetails: {
+          ...mockBpmnDetails,
+          taskType,
+          element: getMockBpmnElementForTask(taskType),
+        },
+      },
+    });
+
+    const warning = screen.queryByText(
+      textMock('process_editor.configuration_panel.payment_policy_missing_grant'),
+    );
+    expect(Boolean(warning)).toBe(isShown);
   });
 });
 

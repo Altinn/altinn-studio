@@ -414,6 +414,7 @@
   "policy_editor.select_auth_level_label": "Select the minimum required security level for the user",
   "policy_editor.verification_modal_text": "Are you sure want to delete this rule?",
   "preview.title": "Preview",
+  "process_editor.configuration_panel.payment_policy_missing_grant": "No user can pay in this task until the policy gives the users who are to pay the actions read, pay, confirm and reject for the task.",
   "process_editor.configuration_panel_filename": "PDF filename",
   "process_editor.configuration_panel_header_help_text_pdf": "Use the PDF task to generate a PDF based on the data collected in previous tasks.",
   "process_editor.configuration_panel_pdf_create_button": "Create",

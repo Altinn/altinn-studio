@@ -14,8 +14,9 @@ namespace Altinn.Studio.Designer.EventHandlers.ProcessTaskIdChanged;
 
 public class ProcessTaskIdChangedPolicyFileHandler : INotificationHandler<ProcessTaskIdChangedEvent>
 {
-    // PaymentPolicyBuilder uses the suffix ":ruleid:{taskId}" to identify task rules.
+    // PaymentPolicyBuilder ends the ids of a task's rules with ":ruleid:{taskId}" and ":ruleid:{taskId}@service-owner".
     private const string RuleIdTaskSegmentPrefix = ":ruleid:";
+    private const string ServiceOwnerRuleIdSuffix = "@service-owner";
 
     private readonly IFileSyncHandlerExecutor _fileSyncHandlerExecutor;
     private readonly IRepository _repository;
@@ -72,12 +73,10 @@ public class ProcessTaskIdChangedPolicyFileHandler : INotificationHandler<Proces
 
         foreach (var rule in resourcePolicy.Rules)
         {
-            if (
-                rule.RuleId is not null
-                && rule.RuleId.EndsWith($"{RuleIdTaskSegmentPrefix}{oldId}", StringComparison.Ordinal)
-            )
+            string renamedRuleId = RenameTaskRuleId(rule, oldId, newId);
+            if (renamedRuleId is not null)
             {
-                rule.RuleId = rule.RuleId[..^oldId.Length] + newId;
+                rule.RuleId = renamedRuleId;
                 hasChanges = true;
             }
 
@@ -113,5 +112,26 @@ public class ProcessTaskIdChangedPolicyFileHandler : INotificationHandler<Proces
         }
 
         return hasChanges;
+    }
+
+    // Only a rule that names the task as a resource belongs to it. Without this check, renaming a task would also
+    // rename any other rule whose id happens to end with the task id.
+    private static string RenameTaskRuleId(PolicyRule rule, string oldId, string newId)
+    {
+        if (rule.RuleId is null || rule.Resources?.Exists(r => r.Contains($"urn:altinn:task:{oldId}")) != true)
+        {
+            return null;
+        }
+
+        foreach (string suffix in (string[])["", ServiceOwnerRuleIdSuffix])
+        {
+            string oldEnding = $"{RuleIdTaskSegmentPrefix}{oldId}{suffix}";
+            if (rule.RuleId.EndsWith(oldEnding, StringComparison.Ordinal))
+            {
+                return rule.RuleId[..^oldEnding.Length] + $"{RuleIdTaskSegmentPrefix}{newId}{suffix}";
+            }
+        }
+
+        return null;
     }
 }
