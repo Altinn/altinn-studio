@@ -1178,4 +1178,76 @@ public sealed class NotificationClientMigrationTests : IDisposable
             "The migration reports nothing, and the app does not compile:\n" + string.Join("\n", errors)
         );
     }
+
+    /// <summary>
+    /// The try orders email directly and reaches the SMS order through a method that calls the one that orders,
+    /// or through a lambda. In v8 the email catch let the SMS failures through; renamed, it catches them.
+    /// </summary>
+    [Theory]
+    [InlineData("await NotifyByPhone(number);")]
+    [InlineData("await textLater();")]
+    public void Migration_ReportsACatchThatReachesTheOtherChannelIndirectly(string smsCall)
+    {
+        var source = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+            using Altinn.App.Core.Models.Notifications.Sms;
+
+            public class Notifier(IEmailNotificationClient email, ISmsNotificationClient sms)
+            {
+                public async Task Send(string address, string number)
+                {
+                    Func<Task> textLater = async () =>
+                    {
+                        var later = new SmsNotification
+                        {
+                            SenderNumber = "Altinn",
+                            Body = "Hei",
+                            SendersReference = "ref",
+                            Recipients = [new(number)],
+                        };
+                        await sms.Order(later, default);
+                    };
+                    try
+                    {
+                        var mail = new EmailNotification
+                        {
+                            Subject = "Hei",
+                            Body = "Hei",
+                            SendersReference = "ref",
+                            Recipients = [new(address)],
+                        };
+                        await email.Order(mail, default);
+                        {{smsCall}}
+                    }
+                    catch (EmailNotificationException e)
+                    {
+                        Console.WriteLine("Email failed: " + e);
+                    }
+                }
+
+                private Task NotifyByPhone(string number) => SendSms(number);
+
+                private async Task SendSms(string number)
+                {
+                    var text = new SmsNotification
+                    {
+                        SenderNumber = "Altinn",
+                        Body = "Hei",
+                        SendersReference = "ref",
+                        Recipients = [new(number)],
+                    };
+                    await sms.Order(text, default);
+                }
+            }
+            """;
+        var (result, migrated) = Migrate("logic/Notifier.cs", source);
+
+        Assert.True(
+            migrated == source || result.Todos.Count > 0,
+            "The email catch now also swallows SMS failures, without a to-do:\n" + migrated
+        );
+    }
 }
