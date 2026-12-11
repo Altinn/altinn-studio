@@ -39,6 +39,11 @@ internal sealed class NotificationClientMigration
     private const string NewException = "NotificationOrderException";
     private const string FutureNamespace = "Altinn.App.Core.Models.Notifications.Future";
 
+    private static readonly IReadOnlySet<string> NewClientName = new HashSet<string>(StringComparer.Ordinal)
+    {
+        NewClient,
+    };
+
     /// <summary>
     /// The old API's types, reported wherever they are still referenced after the rewrite.
     /// </summary>
@@ -81,9 +86,11 @@ internal sealed class NotificationClientMigration
         var unresolvedFiles = new HashSet<string>(StringComparer.Ordinal);
 
         // A catch for one channel's exception may sit far from the other channel's orders, even in another
-        // file, so whether the app orders through both channels is decided for the app as a whole.
+        // file, so whether the app orders through both channels is decided for the app as a whole. An app that
+        // already uses the new client may order either channel through it.
         var appOrdersBothChannels =
-            _scanner.Files.SelectMany(static file => FilePlan.ClientChannels(file.Root)).Distinct().Count() > 1;
+            _scanner.Files.SelectMany(static file => FilePlan.ClientChannels(file.Root)).Distinct().Count() > 1
+            || _scanner.Files.Any(static file => CSharpSyntaxQueries.TypeReferences(file, NewClientName).Any());
 
         // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
         foreach (var file in _scanner.Files.ToArray())
@@ -596,7 +603,7 @@ internal sealed class NotificationClientMigration
                 var newLabel = label.Identifier.Text switch
                 {
                     "emailNotification" or "smsNotification" => "request",
-                    "ct" => "cancellationToken",
+                    "ct" or "cancellationToken" => "cancellationToken",
                     _ => null,
                 };
                 if (newLabel is null)
@@ -899,14 +906,27 @@ internal sealed class NotificationClientMigration
                 var variable = catchClause.Declaration.Identifier.Text;
                 var readsMessage =
                     variable.Length > 0
-                    && catchClause
-                        .DescendantNodes()
-                        .OfType<MemberAccessExpressionSyntax>()
-                        .Any(access =>
-                            access.Name.Identifier.Text == "Message"
-                            && access.Expression is IdentifierNameSyntax { Identifier.Text: var target }
-                            && target == variable
-                        );
+                        && catchClause
+                            .DescendantNodes()
+                            .OfType<MemberAccessExpressionSyntax>()
+                            .Any(access =>
+                                access.Name.Identifier.Text == "Message"
+                                && access.Expression is IdentifierNameSyntax { Identifier.Text: var target }
+                                && target == variable
+                            )
+                    || variable.Length > 0
+                        && catchClause
+                            .DescendantNodes()
+                            .OfType<ConditionalAccessExpressionSyntax>()
+                            .Any(access =>
+                                access.Expression is IdentifierNameSyntax { Identifier.Text: var target }
+                                && target == variable
+                                && access
+                                    .WhenNotNull.DescendantNodesAndSelf()
+                                    .OfType<MemberBindingExpressionSyntax>()
+                                    .FirstOrDefault()
+                                    ?.Name.Identifier.Text == "Message"
+                            );
                 if (catchClause.Filter is not null || readsMessage)
                 {
                     _messageCheckNotes.Add((catchClause, $"was catch ({TrailingName(type)})"));

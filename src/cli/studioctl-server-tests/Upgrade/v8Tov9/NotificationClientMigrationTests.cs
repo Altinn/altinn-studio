@@ -989,6 +989,128 @@ public sealed class NotificationClientMigrationTests : IDisposable
         AssertCompilesAgainstV9();
     }
 
+    /// <summary>
+    /// v9 previews named the token parameter cancellationToken, so apps on them pass it under that name.
+    /// </summary>
+    [Fact]
+    public void Migration_KeepsACancellationTokenLabel()
+    {
+        var (result, migrated) = Migrate(
+            "logic/Mailer.cs",
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Mailer(IEmailNotificationClient client)
+            {
+                public async Task Send(string to, CancellationToken token)
+                {
+                    var order = new EmailNotification
+                    {
+                        Subject = "Hei",
+                        Body = "Hei",
+                        SendersReference = "ref",
+                        Recipients = [new(to)],
+                    };
+                    await client.Order(emailNotification: order, cancellationToken: token);
+                }
+            }
+            """
+        );
+
+        Assert.Empty(result.Todos);
+        Assert.Contains("client.Order(request: order, cancellationToken: token)", migrated);
+        AssertCompilesAgainstV9();
+    }
+
+    /// <summary>
+    /// The app already orders SMS through the new client, so the renamed email catch may also catch those failures.
+    /// </summary>
+    [Fact]
+    public void Migration_ListsChannelCatchesInAnAppThatAlreadyUsesTheNewClient()
+    {
+        var (result, _) = Migrate(
+            "logic/Notifier.cs",
+            """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+            using Altinn.App.Core.Models.Notifications.Future;
+
+            public class Notifier(IEmailNotificationClient email, INotificationOrderClient orders)
+            {
+                public async Task Send(string address, NotificationOrderRequest text)
+                {
+                    try
+                    {
+                        var mail = new EmailNotification
+                        {
+                            Subject = "Hei",
+                            Body = "Hei",
+                            SendersReference = "ref",
+                            Recipients = [new(address)],
+                        };
+                        await email.Order(mail, default);
+                        await orders.Order(text, default);
+                    }
+                    catch (EmailNotificationException)
+                    {
+                    }
+                }
+            }
+            """
+        );
+
+        Assert.Contains(Locations(result), w => w.Contains("was catch (EmailNotificationException)"));
+        AssertCompilesAgainstV9();
+    }
+
+    [Fact]
+    public void Migration_ReportsACatchThatReadsTheMessageConditionally()
+    {
+        var (result, _) = Migrate(
+            "logic/Mailer.cs",
+            """
+            using System;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Mailer(IEmailNotificationClient client)
+            {
+                public async Task Send(string to)
+                {
+                    try
+                    {
+                        var order = new EmailNotification
+                        {
+                            Subject = "Hei",
+                            Body = "Hei",
+                            SendersReference = "ref",
+                            Recipients = [new(to)],
+                        };
+                        await client.Order(order, default);
+                    }
+                    catch (EmailNotificationException e)
+                    {
+                        if (e?.Message.Contains("StatusCode=NotFound") == true)
+                        {
+                            Console.WriteLine("Not found");
+                        }
+                    }
+                }
+            }
+            """
+        );
+
+        Assert.Contains(
+            Locations(result),
+            w => w.Contains("Mailer.cs:") && w.Contains("was catch (EmailNotificationException)")
+        );
+    }
+
     [Fact]
     public void Migration_IsCleanWithoutTheOldClients()
     {
@@ -1308,7 +1430,7 @@ public sealed class NotificationClientMigrationTests : IDisposable
     [Fact]
     public void Migration_RemovesARelativeImportOfAnOldNamespace()
     {
-        var (result, _) = Migrate(
+        var (result, migrated) = Migrate(
             "logic/Mailer.cs",
             """
             namespace Altinn.App
@@ -1335,11 +1457,9 @@ public sealed class NotificationClientMigrationTests : IDisposable
             """
         );
 
-        var errors = SemanticScannerFactory.CompileErrors(AppFolder, _v9Sdk.Value);
-        Assert.True(
-            errors.Count == 0 || result.Todos.Count > 0,
-            "The migration reports nothing, and the app does not compile:\n" + string.Join("\n", errors)
-        );
+        Assert.Empty(result.Todos);
+        Assert.DoesNotContain("Notifications.Email", migrated);
+        AssertCompilesAgainstV9();
     }
 
     /// <summary>
@@ -1471,8 +1591,9 @@ public sealed class NotificationClientMigrationTests : IDisposable
     [Fact]
     public void Migration_HandlesAnOrderInsideAnotherOrdersInitializer()
     {
+        (MigrationResult Result, string Migrated)? outcome = null;
         var exception = Record.Exception(() =>
-            Migrate(
+            outcome = Migrate(
                 "logic/Mailer.cs",
                 """
                 using System;
@@ -1512,5 +1633,11 @@ public sealed class NotificationClientMigrationTests : IDisposable
         );
 
         Assert.Null(exception);
+        Assert.NotNull(outcome);
+        Assert.Contains(
+            Locations(outcome.Value.Result),
+            w => w.Contains("Mailer.cs:") && w.Contains("inside another order's values")
+        );
+        Assert.Contains("new EmailNotification", outcome.Value.Migrated);
     }
 }
