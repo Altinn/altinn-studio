@@ -12,6 +12,7 @@ namespace Altinn.App.Core.Configuration
         public int CacheResourceLifeTimeInSeconds { get; set; }
         public bool DisableCsrfCheck { get; set; }
         public string EFormidlingSender { get; set; }
+        public bool? EncryptWorkflowEngineData { get; set; }
         public bool ExpressionValidation { get; set; }
         public string FormLayoutJSONFileName { get; set; }
         public string OpenIdWellKnownEndpoint { get; set; }
@@ -3864,6 +3865,8 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand
         public required string CommandKey { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("deferCount")]
         public int DeferCount { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("earlierAttemptUnsettled")]
+        public bool EarlierAttemptUnsettled { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("executionDeadline")]
         public System.DateTimeOffset? ExecutionDeadline { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("executionReferenceTime")]
