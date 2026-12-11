@@ -235,6 +235,8 @@ func (c *DoctorCommand) renderDoctorDotnetPrerequisite(table *ui.Table, prerequi
 
 	value := prerequisites.DotnetValue
 	switch {
+	case prerequisites.Dotnet.OK && requirement != nil && requirement.TargetFrameworkUnknown != "":
+		value += " (app's target framework unknown: " + requirement.TargetFrameworkUnknown + ")"
 	case prerequisites.Dotnet.OK:
 	case value == "":
 		value = doctorDotnetMissingValue(prerequisites)

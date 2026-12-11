@@ -39,8 +39,8 @@ var (
 	// ErrDotnetGlobalJSONUnreadable is returned when doctor cannot read global.json, so it cannot tell whether
 	// global.json selects SDKs from sdk.paths, and does not run dotnet.
 	ErrDotnetGlobalJSONUnreadable = errors.New("could not read global.json, so doctor does not run dotnet")
-	// ErrDotnetTargetFrameworkUnknown is returned when doctor cannot tell which framework the app builds for, so it
-	// cannot tell whether the SDK dotnet selects builds the app.
+	// ErrDotnetTargetFrameworkUnknown is returned when doctor cannot tell which framework the app builds for and
+	// dotnet selects an SDK that builds v8 apps but not v9 apps, so it cannot tell whether that SDK builds the app.
 	ErrDotnetTargetFrameworkUnknown = errors.New("could not tell which framework the app targets")
 
 	errDotnetTooOldForApp = errors.New(".NET SDK too old for the app")
@@ -68,7 +68,8 @@ type DotnetRequirement struct {
 // probeDotnet checks the .NET SDK the app needs when doctor runs inside one, and the lowest SDK any app builds with
 // otherwise. Inside an app it asks dotnet which SDK it selects in the project's directory rather than resolving
 // global.json itself: dotnet applies the version, the roll-forward policy and prerelease handling the same way when
-// it builds the app.
+// it builds the app. Where doctor cannot tell which framework the app targets, an SDK that builds both v8 and v9 apps
+// passes: the developer could only clear a warning by changing the app's build files.
 func (s *Service) probeDotnet(ctx context.Context, app *App) (string, *DotnetRequirement, error) {
 	if app == nil || !app.Found {
 		version, err := s.probeDotnetVersion(ctx)
@@ -102,7 +103,7 @@ func (s *Service) probeDotnet(ctx context.Context, app *App) (string, *DotnetReq
 		)
 	case requirement.MinimumSDK == "" && !sdkBuildsFramework(version, DotnetSDKForV8Apps):
 		return version, requirement, fmt.Errorf("%w: %s", errDotnetVersionTooOld, version)
-	case requirement.MinimumSDK == "":
+	case requirement.MinimumSDK == "" && !sdkBuildsFramework(version, DotnetSDKForV9Apps):
 		return version, requirement, fmt.Errorf(
 			"%w: %s",
 			ErrDotnetTargetFrameworkUnknown,

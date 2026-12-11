@@ -346,6 +346,25 @@ func TestRenderDoctorDotnet_InsideAnAppWithAnUnknownFramework_WarnsAndNamesWhatE
 	}
 }
 
+func TestRenderDoctorDotnet_InsideAnAppWithAnUnknownFramework_PassesAndSaysWhyItIsUnknown(t *testing.T) {
+	got := renderDoctorDotnet(t, &doctorsvc.Prerequisites{
+		DotnetValue: "11.0.100",
+		DotnetRequirement: &doctorsvc.DotnetRequirement{
+			Project:                "/apps/ttd/app/App/App.csproj",
+			TargetFrameworkUnknown: "an MSBuild import can change it",
+		},
+		Dotnet: doctorsvc.Check{OK: true},
+	})
+
+	want := []string{
+		"  [ok] .NET SDK        11.0.100 (app's target framework unknown: an MSBuild import can change it)",
+		"                       v8 apps need 8.0+, v9 apps need 11.0+",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("rendered lines =\n%q\nwant\n%q", got, want)
+	}
+}
+
 func TestRenderDoctorDotnet_InsideAnApp_StatesTheAppsTargetFramework(t *testing.T) {
 	got := renderDoctorDotnet(t, &doctorsvc.Prerequisites{
 		DotnetValue:       "11.0.100",

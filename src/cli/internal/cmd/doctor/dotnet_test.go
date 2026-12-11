@@ -405,6 +405,22 @@ func TestProbeDotnet_InsideAnApp_ReportsAFrameworkDoctorCannotTellAsUnknown(t *t
 	}
 }
 
+func TestProbeDotnet_InsideAnAppWithAnUnknownFramework_PassesAnSDKThatBuildsEveryAppVersion(t *testing.T) {
+	root := tempDir(t)
+	writeTestFile(t, filepath.Join(root, "App", "App.csproj"), `<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+  <Import Project="shared.targets" />
+</Project>`)
+
+	value, requirement, err := dotnetService(t, sdk11, nil).probeDotnet(t.Context(), foundApp(root))
+	if err != nil {
+		t.Fatalf("probeDotnet() error = %v, want nil", err)
+	}
+	if value != sdk11 || requirement == nil || requirement.TargetFrameworkUnknown == "" {
+		t.Fatalf("probeDotnet() = %q, %#v; want the SDK and why the framework is unknown", value, requirement)
+	}
+}
+
 func TestProbeDotnet_InsideAnAppWithAnUnknownFramework_FailsAnSDKOlderThanAnyAppNeeds(t *testing.T) {
 	root := tempDir(t)
 	writeTestFile(t, filepath.Join(root, "App", "App.csproj"), `<Project Sdk="Microsoft.NET.Sdk.Web" />`)
