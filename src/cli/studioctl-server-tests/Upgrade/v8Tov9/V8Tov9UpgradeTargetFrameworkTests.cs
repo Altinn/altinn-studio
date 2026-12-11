@@ -195,12 +195,12 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         Assert.Equal(0, result.ExitCode);
         Assert.Equal("net11.0", Framework());
         Assert.Contains(
-            "sdk:11.0-alpine",
+            "forms-app-dotnet-build:9-11.0",
             await File.ReadAllTextAsync(Path.Combine(_app.Root, "Dockerfile"), TestContext.Current.CancellationToken),
             StringComparison.Ordinal
         );
         Assert.Contains(
-            "aspnet:11.0-alpine",
+            "forms-app-dotnet:9-11.0",
             await File.ReadAllTextAsync(Path.Combine(_app.Root, "Dockerfile"), TestContext.Current.CancellationToken),
             StringComparison.Ordinal
         );
@@ -236,7 +236,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             reference => Assert.Equal("9.0.0-preview.11", reference.Attribute("Version")?.Value)
         );
         Assert.Contains(
-            "sdk:11.0-alpine",
+            "forms-app-dotnet-build:9-11.0",
             await File.ReadAllTextAsync(Path.Combine(_app.Root, "Dockerfile"), TestContext.Current.CancellationToken),
             StringComparison.Ordinal
         );
@@ -439,7 +439,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         Assert.Empty(project.Descendants("PackageReference"));
         Assert.Equal(2, project.Descendants("ProjectReference").Count());
         Assert.Contains(
-            "sdk:11.0-alpine",
+            "forms-app-dotnet-build:9-11.0",
             await File.ReadAllTextAsync(Path.Combine(_app.Root, "Dockerfile"), TestContext.Current.CancellationToken),
             StringComparison.Ordinal
         );

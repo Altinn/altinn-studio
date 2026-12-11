@@ -21,6 +21,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Studio's default Dockerfile, which the build uses for an app without one. The v9 upgrade removes an app's
+         Dockerfile that is the same. -->
+    <EmbeddedResource Include="../../App/base-images/9-11.0/app.Dockerfile" LogicalName="app.Dockerfile" />
+    <EmbeddedResource Include="../../App/base-images/9-11.0/app.Dockerfile.dockerignore" LogicalName="app.Dockerfile.dockerignore" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Acornima" />
     <PackageReference Include="AngleSharp" />
     <PackageReference Include="LibGit2Sharp" />

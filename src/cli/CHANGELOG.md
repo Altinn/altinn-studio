@@ -21,6 +21,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - `studioctl app upgrade v9` removes every override of `form_filler.required_label`, with a warning that names the removed text, and keeps overrides of `form_filler.required_description`. ([#22356](https://github.com/Altinn/altinn-studio/issues/22356))
 
+### Changed
+
+- `studioctl app upgrade v9` moves the app's Dockerfile to Studio's base images for forms apps, which carry .NET's patches and time zone and globalization data. A Dockerfile that is then the same as Studio's default is removed, so the build uses the default. A last stage that installs other packages stays on Microsoft's image, and the upgrade says so. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786))
+
 ### Fixed
 
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
