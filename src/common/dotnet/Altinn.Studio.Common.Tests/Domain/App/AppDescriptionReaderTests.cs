@@ -146,10 +146,11 @@ public sealed class AppDescriptionReaderTests
     [InlineData("App/App.csproj", "[8.*,9.0.0)", UnknownGenerationReason.VersionNotReadable)]
     [InlineData("App/App.csproj", "$(Unresolved)", UnknownGenerationReason.VersionNotResolved)]
     [InlineData("App.Tests/App.Tests.csproj", "8.0.0", UnknownGenerationReason.NotReferencedByAppProject)]
+    // The type is internal as built for netstandard2.0, where a public method cannot name it.
     public void Build_DoesNotTakeThePageForProofWhenAProjectReferencesAltinnApp(
         string project,
         string version,
-        UnknownGenerationReason reason
+        object reason
     )
     {
         var reader = new AppDescriptionReader();

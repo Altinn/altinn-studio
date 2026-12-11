@@ -90,3 +90,36 @@ Follow these steps to test the client against the API.
     ```
 
 The command authenticates with the credentials from Key Vault and prints the client list as JSON.
+
+## Fix an app whose secrets the operator cannot write
+
+The operator writes each v9 app's secrets from the service owner's vault into the Secret
+`<org>-<app>-deployment-app-secrets`. While the cluster has v9 apps, it lists the vault with the service principal in
+`default/altinn-appsettings-secret` every poll interval and when a new app is deployed, and then writes every v9 app's
+Secret that changed. When it cannot list the
+vault, it writes from the last listing of the cluster's credential, so the apps keep their Secrets and a new app gets
+one. Without such a listing, as after the credential changed, a new app's pods wait for their Secret.
+
+A failed listing is a failed run of the controller `appsecretsync_vault`, whose `error.type` says why. The operator
+lists the vault again at the next poll interval:
+
+- `credential_missing`: the cluster has no `altinn-appsettings-secret`, which every runtime cluster has.
+- `credential_unreadable`: the operator could not read `altinn-appsettings-secret` from its cache.
+- `credential_invalid` or `vault_refused`: the service principal is wrong, or may not list and get the vault's
+  secrets.
+- `vault_unreachable`: the vault did not answer.
+- `vault_throttled`: the vault limited the operator's requests.
+- `secret_unreadable`: the vault listed a secret but did not give its value.
+
+A failed run of the controller `appsecretsync` is one app's. Its `error.type` is `app_release_deployment_unreadable`
+when the operator cannot read the app release deployment on the app's `HelmRelease`, `no_app_secrets_file` when the
+app's runtime version has no app secrets file, and `write_secret` when the API server refused the Secret,
+such as one over the 1 MiB a Secret holds.
+
+To see which keys an app gets, without their values, replace the placeholders and run the command below. For a long
+release name, the Secret's name is cut like the chart's names, and the app's pod template has it.
+
+```sh
+kubectl -n default get secret '<org>-<app>-deployment-app-secrets' -o json \
+  | jq -r '.data["secrets.json"] | @base64d | fromjson | [paths(scalars) | map(tostring) | join(":")] | .[]'
+```

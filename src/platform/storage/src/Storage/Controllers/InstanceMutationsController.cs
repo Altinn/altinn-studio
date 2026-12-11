@@ -51,7 +51,7 @@ public class InstanceMutationsController(
     IOptions<GeneralSettings> generalSettings,
     IAuthorization authorizationService,
     IProcessAuthorizer processAuthorizer
-) : ControllerBase
+) : StorageControllerBase
 {
     private const long _requestSizeLimit = 2000 * 1024 * 1024;
 
@@ -62,6 +62,8 @@ public class InstanceMutationsController(
     /// <see cref="_requestSizeLimit"/>.
     /// </summary>
     private const int _maxMutationJsonSize = 1024 * 1024 * 4;
+
+    private const int _maxCallerResultLength = 4096;
 
     private static readonly FormOptions _defaultFormOptions = new();
 
@@ -74,12 +76,14 @@ public class InstanceMutationsController(
     /// <remarks>
     /// After the request is validated, the instance is loaded and the caller is authorized to
     /// <c>write</c> to it. Then idempotent replay
-    /// is checked before process-state, presentation-text, data-value, substatus, per-data-type write,
-    /// complete-confirmation, and delete-instance authorization. A complete confirmation
+    /// is checked before process-state, presentation-text, data-value, substatus, caller-result,
+    /// per-data-type write, complete-confirmation, and delete-instance authorization. A mutation that
+    /// carries only a caller result writes only its idempotency record and raises no version, so its
+    /// replay is found when it is applied, after authorization. A complete confirmation
     /// additionally requires the <c>complete</c> action and is recorded for the calling
     /// organization only; an organization that already has a confirmation keeps the one it has, and
     /// the remaining operations commit either way. Only the instance's own organization can set the
-    /// substatus. An admitted replay is a no-op and uses the snapshot
+    /// substatus or a caller result. An admitted replay is a no-op and uses the snapshot
     /// returned by replay admission. For non-replays, operation-specific authorization is evaluated
     /// against the controller's instance snapshot; data-element update and delete references missing
     /// from that snapshot are rejected by later plan validation. Process-state authorization admits a
@@ -91,28 +95,54 @@ public class InstanceMutationsController(
     /// (400). A data-element create, update, or delete of a data type with <c>taskIds</c> returns 409
     /// unless the instance's current task is in <c>taskIds</c>; once the process has ended, elements
     /// of a data type with <c>autoDeleteOnProcessEnd</c> may still be deleted.
+    /// A request with no operations and an idempotency key is a lookup that commits nothing and needs
+    /// only <c>write</c> on the instance. When a mutation is committed under the key it returns that
+    /// mutation's replay, 412 when the instance has moved past the version the mutation produced or
+    /// the expected instance version is not the one it was committed on, or 409 when the key belongs
+    /// to another instance. When no mutation is committed under the key it returns 204 if the version
+    /// preconditions hold, and 412 otherwise.
     /// </remarks>
     /// <param name="instanceOwnerPartyId">The party id of the instance owner.</param>
     /// <param name="instanceGuid">The id of the instance that should be mutated.</param>
     /// <param name="cancellationToken">CancellationToken</param>
     /// <param name="ifInstanceVersionMatch">Optional expected aggregate instance version.</param>
     /// <param name="ifProcessStateVersionMatch">Optional expected process-state version.</param>
-    /// <param name="idempotencyKeyHeader">Optional idempotency key. Requires an expected instance version.</param>
-    /// <returns>The updated instance, including current blob version ids on its data elements.</returns>
+    /// <param name="idempotencyKeyHeader">Optional idempotency key. Requires an expected instance version, and is required with a caller result. With no operations in the request, the key is looked up and nothing is committed.</param>
+    /// <returns>The updated instance, including current blob version ids on its data elements. No content when a lookup finds no mutation committed under the key.</returns>
     [Authorize]
     [HttpPost]
     [DisableFormValueModelBinding]
     [RequestSizeLimit(_requestSizeLimit)]
     [Consumes("application/json", "multipart/form-data")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status412PreconditionFailed)]
-    [ProducesResponseType(StatusCodes.Status415UnsupportedMediaType)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status412PreconditionFailed,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status415UnsupportedMediaType,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status422UnprocessableEntity,
         "application/problem+json"
     )]
     [ProducesResponseType<ProblemDetails>(
@@ -130,72 +160,46 @@ public class InstanceMutationsController(
         [FromHeader(Name = StorageHeaders.IdempotencyKey)] string idempotencyKeyHeader = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
-        (Guid? idempotencyKey, ActionResult idempotencyKeyError) = TryReadMutationIdempotencyKey(
-            idempotencyKeyHeader,
-            preconditions
-        );
-        if (idempotencyKeyError is not null)
+        (Guid? idempotencyKey, ProblemDetails idempotencyKeyProblem) =
+            TryReadMutationIdempotencyKey(idempotencyKeyHeader, preconditions);
+        if (idempotencyKeyProblem is not null)
         {
-            return idempotencyKeyError;
+            return Problem(idempotencyKeyProblem);
         }
 
         if (User.GetUserOrOrgNo() is null)
         {
-            return AuthorizationProblems.Forbidden().ToResult();
+            return Problem(AuthorizationProblems.Forbidden());
         }
 
         (
             InstanceMutationRequest mutationRequest,
             MultipartReader multipartReader,
-            ActionResult requestError
+            ProblemDetails requestProblem
         ) = await ReadMutationRequestEnvelope(cancellationToken);
-        if (requestError is not null)
+        if (requestProblem is not null)
         {
-            return requestError;
+            return Problem(requestProblem);
         }
 
-        if (!HasMutationOperations(mutationRequest))
-        {
-            return BadRequest("The mutation request must contain at least one operation.");
-        }
-
-        BadRequestObjectResult deleteInstanceRequestError = ValidateDeleteInstanceRequest(
+        bool isReplayLookup = !HasMutationOperations(mutationRequest);
+        ProblemDetails requestValidationProblem = ValidateMutationRequest(
             mutationRequest,
             preconditions,
-            idempotencyKey
-        );
-        if (deleteInstanceRequestError is not null)
-        {
-            return deleteInstanceRequestError;
-        }
-
-        ObjectResult processStateRequestError = ValidateProcessStateRequest(mutationRequest);
-        if (processStateRequestError is not null)
-        {
-            return processStateRequestError;
-        }
-
-        ObjectResult substatusError = ValidateSubstatus(mutationRequest);
-        if (substatusError is not null)
-        {
-            return substatusError;
-        }
-
-        BadRequestObjectResult instanceEventError = ValidateMutationInstanceEvents(
-            mutationRequest,
+            idempotencyKey,
             instanceOwnerPartyId,
             instanceGuid
         );
-        if (instanceEventError is not null)
+        if (requestValidationProblem is not null)
         {
-            return instanceEventError;
+            return Problem(requestValidationProblem);
         }
 
         (InstanceInternal instance, ProblemDetails problem) =
@@ -209,19 +213,19 @@ public class InstanceMutationsController(
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         StorageVersions snapshotVersions = instance.Versions;
 
-        (Application application, ActionResult applicationError) = await GetApplicationAsync(
+        (Application application, ProblemDetails applicationProblem) = await GetApplicationAsync(
             instance.AppId,
             instance.Org,
             cancellationToken
         );
         if (application is null)
         {
-            return applicationError;
+            return Problem(applicationProblem);
         }
 
         Dictionary<Guid, DataElementInternal> existingDataElementsById = instance.Data.ToDictionary(
@@ -231,10 +235,10 @@ public class InstanceMutationsController(
 
         ActionResult<InstanceMutationResponse> replayResponse =
             await TryBuildReplayMutationResponse(
-                instanceGuid,
-                snapshotVersions,
+                instance,
                 preconditions,
                 idempotencyKey,
+                isReplayLookup,
                 cancellationToken
             );
         if (replayResponse is not null)
@@ -247,11 +251,13 @@ public class InstanceMutationsController(
             && preconditions.InstanceVersion != snapshotVersions.InstanceVersion
         )
         {
-            return VersionPreconditionHelper.VersionMismatch(
-                Response,
-                new InstanceVersionMismatchException(
-                    snapshotVersions.InstanceVersion,
-                    snapshotVersions.ProcessStateVersion
+            return Problem(
+                VersionPreconditionHelper.VersionMismatch(
+                    Response,
+                    new InstanceVersionMismatchException(
+                        snapshotVersions.InstanceVersion,
+                        snapshotVersions.ProcessStateVersion
+                    )
                 )
             );
         }
@@ -261,24 +267,31 @@ public class InstanceMutationsController(
             && preconditions.ProcessStateVersion != snapshotVersions.ProcessStateVersion
         )
         {
-            return VersionPreconditionHelper.VersionMismatch(
-                Response,
-                new ProcessStateVersionMismatchException(
-                    snapshotVersions.InstanceVersion,
-                    snapshotVersions.ProcessStateVersion
+            return Problem(
+                VersionPreconditionHelper.VersionMismatch(
+                    Response,
+                    new ProcessStateVersionMismatchException(
+                        snapshotVersions.InstanceVersion,
+                        snapshotVersions.ProcessStateVersion
+                    )
                 )
             );
         }
 
-        ActionResult authorizationError = await AuthorizeMutationRequest(
+        if (isReplayLookup)
+        {
+            return NoContent();
+        }
+
+        ProblemDetails authorizationProblem = await AuthorizeMutationRequest(
             mutationRequest,
             instance,
             existingDataElementsById,
             application
         );
-        if (authorizationError is not null)
+        if (authorizationProblem is not null)
         {
-            return authorizationError;
+            return Problem(authorizationProblem);
         }
 
         if (mutationRequest.DeleteInstance is not null)
@@ -286,11 +299,11 @@ public class InstanceMutationsController(
             instance.Status ??= new InstanceStatus();
             if (InstanceHelper.IsPreventedFromDeletion(instance.Status, application))
             {
-                return AuthorizationProblems.DeletionPrevented().ToResult();
+                return Problem(AuthorizationProblems.DeletionPrevented());
             }
         }
 
-        (AppliedMutationWork appliedMutation, ActionResult mutationError) =
+        (AppliedMutationWork appliedMutation, ProblemDetails mutationProblem) =
             await PrepareAndApplyMutation(
                 mutationRequest,
                 multipartReader,
@@ -302,9 +315,9 @@ public class InstanceMutationsController(
                 idempotencyKey,
                 cancellationToken
             );
-        if (mutationError is not null)
+        if (mutationProblem is not null)
         {
-            return mutationError;
+            return Problem(mutationProblem);
         }
 
         PreparedMutationWork preparedWork = appliedMutation.PreparedWork;
@@ -321,22 +334,27 @@ public class InstanceMutationsController(
         return BuildMutationResponse(
             updatedInstanceInternal,
             applyResult.CreatedDataElementIds,
+            applyResult.CallerResult,
             applyResult.Replayed
         );
     }
 
     private async Task<ActionResult<InstanceMutationResponse>> TryBuildReplayMutationResponse(
-        Guid instanceGuid,
-        StorageVersions currentVersions,
+        InstanceInternal snapshot,
         VersionPreconditions preconditions,
         Guid? idempotencyKey,
+        bool isReplayLookup,
         CancellationToken cancellationToken
     )
     {
+        // A mutation with operations at the current version finds its replay when it is applied.
         if (
             idempotencyKey is null
             || preconditions.InstanceVersion is null
-            || preconditions.InstanceVersion.Value == currentVersions.InstanceVersion
+            || (
+                !isReplayLookup
+                && preconditions.InstanceVersion.Value == snapshot.Versions.InstanceVersion
+            )
         )
         {
             return null;
@@ -344,33 +362,36 @@ public class InstanceMutationsController(
 
         try
         {
-            InstanceMutationApplyResult replayAdmission =
-                await instanceMutationRepository.TryReplayAdmission(
-                    instanceGuid,
+            InstanceMutationApplyResult committedMutation =
+                await instanceMutationRepository.FindCommittedMutation(
+                    snapshot,
                     preconditions.InstanceVersion.Value,
-                    currentVersions.InstanceVersion,
-                    currentVersions.ProcessStateVersion,
                     idempotencyKey.Value,
                     cancellationToken
                 );
+            if (committedMutation is null)
+            {
+                return null;
+            }
 
             return BuildMutationResponse(
-                replayAdmission.Instance,
-                replayAdmission.CreatedDataElementIds,
+                committedMutation.Instance,
+                committedMutation.CreatedDataElementIds,
+                committedMutation.CallerResult,
                 replayed: true
             );
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
-            return StatusCode((int)exception.StatusCodeSuggestion.Value, exception.Message);
+            return Problem(InstanceProblems.Repository(exception));
         }
     }
 
-    private BadRequestObjectResult ValidateMutationInstanceEvents(
+    private static ProblemDetails ValidateMutationInstanceEvents(
         InstanceMutationRequest mutationRequest,
         int instanceOwnerPartyId,
         Guid instanceGuid
@@ -388,7 +409,9 @@ public class InstanceMutationsController(
             );
             if (!validUserObject)
             {
-                return BadRequest($"Invalid user object in {nameof(instanceEvent.User)}");
+                return InvalidMutationRequest(
+                    $"Invalid user object in {nameof(instanceEvent.User)}"
+                );
             }
 
             if (
@@ -396,7 +419,9 @@ public class InstanceMutationsController(
                 && instanceEvent.InstanceId != $"{instanceOwnerPartyId}/{instanceGuid}"
             )
             {
-                return BadRequest("Instance ID in InstanceEvent does not match the Instance ID");
+                return InvalidMutationRequest(
+                    "Instance ID in InstanceEvent does not match the Instance ID"
+                );
             }
 
             instanceEvent.Created ??= DateTime.UtcNow;
@@ -405,33 +430,38 @@ public class InstanceMutationsController(
         return null;
     }
 
-    private async Task<ActionResult> AuthorizeMutationRequest(
+    private async Task<ProblemDetails> AuthorizeMutationRequest(
         InstanceMutationRequest mutationRequest,
         InstanceInternal instance,
         Dictionary<Guid, DataElementInternal> existingDataElementsById,
         Application application
     )
     {
-        ActionResult deleteInstanceAuthorizationError = await AuthorizeDeleteInstanceMutation(
+        ProblemDetails deleteInstanceProblem = await AuthorizeDeleteInstanceMutation(
             mutationRequest,
             instance
         );
-        if (deleteInstanceAuthorizationError is not null)
+        if (deleteInstanceProblem is not null)
         {
-            return deleteInstanceAuthorizationError;
+            return deleteInstanceProblem;
         }
 
-        ActionResult completeConfirmationAuthorizationError =
-            await AuthorizeCompleteConfirmationMutation(mutationRequest, instance);
-        if (completeConfirmationAuthorizationError is not null)
+        ProblemDetails completeConfirmationProblem = await AuthorizeCompleteConfirmationMutation(
+            mutationRequest,
+            instance
+        );
+        if (completeConfirmationProblem is not null)
         {
-            return completeConfirmationAuthorizationError;
+            return completeConfirmationProblem;
         }
 
-        // Only the instance's own org may set the substatus
-        if (mutationRequest.Substatus is not null && User.GetOrg() != instance.Org)
+        // Only the instance's own org may set the substatus or store a caller result
+        if (
+            (mutationRequest.Substatus is not null || mutationRequest.CallerResult is not null)
+            && User.GetOrg() != instance.Org
+        )
         {
-            return AuthorizationProblems.Forbidden().ToResult();
+            return AuthorizationProblems.Forbidden();
         }
 
         if (
@@ -440,7 +470,7 @@ public class InstanceMutationsController(
                 is { } processNextProblem
         )
         {
-            return processNextProblem.ToResult();
+            return processNextProblem;
         }
 
         if (
@@ -449,7 +479,7 @@ public class InstanceMutationsController(
                 is { } presentationTextsProblem
         )
         {
-            return presentationTextsProblem.ToResult();
+            return presentationTextsProblem;
         }
 
         if (
@@ -458,7 +488,7 @@ public class InstanceMutationsController(
                 is { } dataValuesProblem
         )
         {
-            return dataValuesProblem.ToResult();
+            return dataValuesProblem;
         }
 
         HashSet<string> checkedDataTypeIds = new(StringComparer.Ordinal);
@@ -486,14 +516,14 @@ public class InstanceMutationsController(
                 await dataType.AuthorizeWrite(authorizationService, instance) is { } dataTypeProblem
             )
             {
-                return dataTypeProblem.ToResult();
+                return dataTypeProblem;
             }
         }
 
         return null;
     }
 
-    private ActionResult ValidateTaskBindings(
+    private static ProblemDetails ValidateTaskBindings(
         InstanceMutationRequest mutationRequest,
         Dictionary<Guid, DataElementInternal> existingDataElementsById,
         InstanceInternal instance,
@@ -565,7 +595,10 @@ public class InstanceMutationsController(
         }
     }
 
-    private async Task<(AppliedMutationWork Result, ActionResult Error)> PrepareAndApplyMutation(
+    private async Task<(
+        AppliedMutationWork Result,
+        ProblemDetails Problem
+    )> PrepareAndApplyMutation(
         InstanceMutationRequest mutationRequest,
         MultipartReader multipartReader,
         InstanceInternal instance,
@@ -588,18 +621,18 @@ public class InstanceMutationsController(
                 mutationRequest.ExpectedProcessStatus
             );
 
-            ActionResult taskBindingError = ValidateTaskBindings(
+            ProblemDetails taskBindingProblem = ValidateTaskBindings(
                 mutationRequest,
                 existingDataElementsById,
                 instance,
                 application
             );
-            if (taskBindingError is not null)
+            if (taskBindingProblem is not null)
             {
-                return (null, taskBindingError);
+                return (null, taskBindingProblem);
             }
 
-            ActionResult validationError = await ValidateMutationPlan(
+            ProblemDetails validationProblem = await ValidateMutationPlan(
                 mutationRequest,
                 multipartReader,
                 existingDataElementsById,
@@ -608,9 +641,9 @@ public class InstanceMutationsController(
                 plan,
                 cancellationToken
             );
-            if (validationError is not null)
+            if (validationProblem is not null)
             {
-                return (null, validationError);
+                return (null, validationProblem);
             }
 
             MutationInstanceUpdates mutationUpdates = BuildMutationInstanceUpdates(
@@ -621,8 +654,8 @@ public class InstanceMutationsController(
             Dictionary<string, StagedFileContent> stagedByPartName = new(StringComparer.Ordinal);
             if (multipartReader is not null)
             {
-                ActionResult streamingError;
-                (stagedByPartName, streamingError) = await StreamFilePartsAndStageBlobs(
+                ProblemDetails streamingProblem;
+                (stagedByPartName, streamingProblem) = await StreamFilePartsAndStageBlobs(
                     multipartReader,
                     plan,
                     instance,
@@ -630,10 +663,10 @@ public class InstanceMutationsController(
                     blobStaging,
                     cancellationToken
                 );
-                if (streamingError is not null)
+                if (streamingProblem is not null)
                 {
                     await CleanupStagedBlobs(blobStaging);
-                    return (null, streamingError);
+                    return (null, streamingProblem);
                 }
             }
 
@@ -644,6 +677,7 @@ public class InstanceMutationsController(
                 preconditions,
                 snapshotProcessStateVersion,
                 idempotencyKey,
+                mutationRequest.CallerResult,
                 stagedByPartName
             );
 
@@ -676,32 +710,17 @@ public class InstanceMutationsController(
                 exception.CurrentProcessStateVersion
             );
 
-            return (null, StatusCode(StatusCodes.Status412PreconditionFailed, exception.Message));
+            return (null, InstanceProblems.DataElementBlobVersionMismatch(exception));
         }
         catch (ProcessStatusConflictException exception)
         {
             await CleanupStagedBlobs(blobStaging);
-            return (
-                null,
-                new JsonResult(
-                    new ProblemDetails
-                    {
-                        Detail = exception.Message,
-                        Status = StatusCodes.Status409Conflict,
-                        Title = "Process status conflict",
-                        Type = "process_status_conflict",
-                    }
-                )
-                {
-                    ContentType = "application/problem+json",
-                    StatusCode = StatusCodes.Status409Conflict,
-                }
-            );
+            return (null, InstanceProblems.ProcessStatusConflict(exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
             await CleanupStagedBlobs(blobStaging);
-            return (null, StatusCode((int)exception.StatusCodeSuggestion.Value, exception.Message));
+            return (null, InstanceProblems.Repository(exception));
         }
         catch (Exception exception)
         {
@@ -714,7 +733,7 @@ public class InstanceMutationsController(
         }
     }
 
-    private async Task<ActionResult> ValidateMutationPlan(
+    private async Task<ProblemDetails> ValidateMutationPlan(
         InstanceMutationRequest mutationRequest,
         MultipartReader multipartReader,
         Dictionary<Guid, DataElementInternal> existingDataElementsById,
@@ -724,26 +743,27 @@ public class InstanceMutationsController(
         CancellationToken cancellationToken
     )
     {
-        BadRequestObjectResult duplicateDataElementIdError =
-            ValidateDuplicateDataElementMutationIds(mutationRequest);
-        if (duplicateDataElementIdError is not null)
+        ProblemDetails duplicateDataElementIdProblem = ValidateDuplicateDataElementMutationIds(
+            mutationRequest
+        );
+        if (duplicateDataElementIdProblem is not null)
         {
-            return duplicateDataElementIdError;
+            return duplicateDataElementIdProblem;
         }
 
-        ActionResult validationError = await ValidateCreateDataElements(
+        ProblemDetails validationProblem = await ValidateCreateDataElements(
             mutationRequest,
             instance,
             application,
             plan,
             cancellationToken
         );
-        if (validationError is not null)
+        if (validationProblem is not null)
         {
-            return validationError;
+            return validationProblem;
         }
 
-        validationError = await ValidateUpdateDataElements(
+        validationProblem = await ValidateUpdateDataElements(
             mutationRequest,
             existingDataElementsById,
             instance,
@@ -751,17 +771,17 @@ public class InstanceMutationsController(
             plan,
             cancellationToken
         );
-        if (validationError is not null)
+        if (validationProblem is not null)
         {
-            return validationError;
+            return validationProblem;
         }
 
         if (multipartReader is null && plan.ExpectedFileParts.Count > 0)
         {
-            return BadRequest("File parts require a multipart/form-data request.");
+            return InvalidMutationRequest("File parts require a multipart/form-data request.");
         }
 
-        validationError = await ValidateDeleteDataElements(
+        validationProblem = await ValidateDeleteDataElements(
             mutationRequest,
             existingDataElementsById,
             instance,
@@ -769,15 +789,15 @@ public class InstanceMutationsController(
             plan,
             cancellationToken
         );
-        if (validationError is not null)
+        if (validationProblem is not null)
         {
-            return validationError;
+            return validationProblem;
         }
 
         return null;
     }
 
-    private BadRequestObjectResult ValidateDuplicateDataElementMutationIds(
+    private static ProblemDetails ValidateDuplicateDataElementMutationIds(
         InstanceMutationRequest mutationRequest
     )
     {
@@ -792,7 +812,7 @@ public class InstanceMutationsController(
             )
         )
         {
-            return BadRequest(
+            return InvalidMutationRequest(
                 $"dataElementId '{duplicateDataElementId}' is referenced by more than one operation."
             );
         }
@@ -988,7 +1008,7 @@ public class InstanceMutationsController(
         }
     }
 
-    private async Task<ActionResult> ValidateCreateDataElements(
+    private async Task<ProblemDetails> ValidateCreateDataElements(
         InstanceMutationRequest mutationRequest,
         InstanceInternal instance,
         Application application,
@@ -1002,12 +1022,12 @@ public class InstanceMutationsController(
         {
             if (string.IsNullOrWhiteSpace(create.DataType))
             {
-                return BadRequest("createDataElements[].dataType is required.");
+                return InvalidMutationRequest("createDataElements[].dataType is required.");
             }
 
             if (string.IsNullOrWhiteSpace(create.ContentPartName))
             {
-                return BadRequest("createDataElements[].contentPartName is required.");
+                return InvalidMutationRequest("createDataElements[].contentPartName is required.");
             }
 
             Guid dataElementId = Guid.NewGuid();
@@ -1018,18 +1038,18 @@ public class InstanceMutationsController(
                 )
             )
             {
-                return BadRequest(
+                return InvalidMutationRequest(
                     $"contentPartName '{create.ContentPartName}' is referenced by more than one operation."
                 );
             }
 
-            (DataType dataType, ActionResult dataTypeError) = GetDataType(
+            (DataType dataType, ProblemDetails dataTypeProblem) = GetDataType(
                 application,
                 create.DataType
             );
             if (dataType is null)
             {
-                return dataTypeError;
+                return dataTypeProblem;
             }
 
             plan.CreateDataElements.Add(
@@ -1092,7 +1112,7 @@ public class InstanceMutationsController(
         }
     }
 
-    private async Task<ActionResult> ValidateUpdateDataElements(
+    private async Task<ProblemDetails> ValidateUpdateDataElements(
         InstanceMutationRequest mutationRequest,
         Dictionary<Guid, DataElementInternal> existingDataElements,
         InstanceInternal instance,
@@ -1107,7 +1127,7 @@ public class InstanceMutationsController(
         {
             if (update.DataElementId == Guid.Empty)
             {
-                return BadRequest("updateDataElements[].dataElementId is required.");
+                return InvalidMutationRequest("updateDataElements[].dataElementId is required.");
             }
 
             if (
@@ -1117,39 +1137,33 @@ public class InstanceMutationsController(
                 )
             )
             {
-                return NotFound(
-                    $"Unable to find any data element with id: {update.DataElementId}."
-                );
+                return InstanceProblems.DataElementNotFound(update.DataElementId);
             }
 
-            (string expectedCurrentBlobVersion, ActionResult blobVersionError) =
+            (string expectedCurrentBlobVersion, ProblemDetails blobVersionProblem) =
                 TryNormalizeExpectedCurrentBlobVersion(update.ExpectedCurrentBlobVersion);
-            if (blobVersionError is not null)
+            if (blobVersionProblem is not null)
             {
-                return blobVersionError;
+                return blobVersionProblem;
             }
 
-            (DataType dataType, ActionResult dataTypeError) = GetDataType(
+            (DataType dataType, ProblemDetails dataTypeProblem) = GetDataType(
                 application,
                 dataElement.DataType
             );
             if (dataType is null)
             {
-                return dataTypeError;
+                return dataTypeProblem;
             }
 
             Dictionary<string, object> propertyList = BuildMetadataPropertyList(update);
             bool hasContentUpdate = !string.IsNullOrWhiteSpace(update.ContentPartName);
             if (hasContentUpdate)
             {
-                ConflictObjectResult contentError = PlanUpdateContent(
-                    update,
-                    dataElement,
-                    dataType
-                );
-                if (contentError is not null)
+                ProblemDetails contentProblem = PlanUpdateContent(update, dataElement, dataType);
+                if (contentProblem is not null)
                 {
-                    return contentError;
+                    return contentProblem;
                 }
 
                 if (
@@ -1159,7 +1173,7 @@ public class InstanceMutationsController(
                     )
                 )
                 {
-                    return BadRequest(
+                    return InvalidMutationRequest(
                         $"contentPartName '{update.ContentPartName}' is referenced by more than one operation."
                     );
                 }
@@ -1167,7 +1181,7 @@ public class InstanceMutationsController(
 
             if (propertyList.Count == 0 && !hasContentUpdate)
             {
-                return BadRequest(
+                return InvalidMutationRequest(
                     $"No metadata or content changes were supplied for data element {update.DataElementId}."
                 );
             }
@@ -1187,7 +1201,7 @@ public class InstanceMutationsController(
         return null;
     }
 
-    private static ConflictObjectResult PlanUpdateContent(
+    private static ProblemDetails PlanUpdateContent(
         InstanceMutationUpdateDataElement update,
         DataElementInternal dataElement,
         DataType dataType
@@ -1195,9 +1209,7 @@ public class InstanceMutationsController(
     {
         if (dataElement.Locked && !dataType.IsTaskBound())
         {
-            return new ConflictObjectResult(
-                $"Data element {update.DataElementId} is locked and cannot be updated"
-            );
+            return InstanceProblems.DataElementLocked(update.DataElementId);
         }
 
         return null;
@@ -1271,7 +1283,7 @@ public class InstanceMutationsController(
         work.AddUpdatedContent(scanElement, plannedUpdate.DataType, staged.BlobTimestamp);
     }
 
-    private async Task<ActionResult> ValidateDeleteDataElements(
+    private async Task<ProblemDetails> ValidateDeleteDataElements(
         InstanceMutationRequest mutationRequest,
         Dictionary<Guid, DataElementInternal> existingDataElements,
         InstanceInternal instance,
@@ -1286,7 +1298,7 @@ public class InstanceMutationsController(
         {
             if (delete.DataElementId == Guid.Empty)
             {
-                return BadRequest("deleteDataElements[].dataElementId is required.");
+                return InvalidMutationRequest("deleteDataElements[].dataElementId is required.");
             }
 
             if (
@@ -1296,18 +1308,16 @@ public class InstanceMutationsController(
                 )
             )
             {
-                return NotFound(
-                    $"Unable to find any data element with id: {delete.DataElementId}."
-                );
+                return InstanceProblems.DataElementNotFound(delete.DataElementId);
             }
 
-            (DataType dataType, ActionResult dataTypeError) = GetDataType(
+            (DataType dataType, ProblemDetails dataTypeProblem) = GetDataType(
                 application,
                 dataElement.DataType
             );
             if (dataType is null)
             {
-                return dataTypeError;
+                return dataTypeProblem;
             }
 
             plan.DeleteDataElements.Add(new PlannedDeleteDataElement(dataElement));
@@ -1323,6 +1333,7 @@ public class InstanceMutationsController(
         VersionPreconditions preconditions,
         int snapshotProcessStateVersion,
         Guid? idempotencyKey,
+        string callerResult,
         IReadOnlyDictionary<string, StagedFileContent> stagedByPartName
     )
     {
@@ -1351,6 +1362,7 @@ public class InstanceMutationsController(
             preconditions,
             snapshotProcessStateVersion,
             idempotencyKey,
+            callerResult,
             (eventType, dataElement) =>
                 instanceEventService.BuildInstanceEvent(
                     eventType,
@@ -1363,6 +1375,7 @@ public class InstanceMutationsController(
     private ActionResult<InstanceMutationResponse> BuildMutationResponse(
         InstanceInternal updatedInstanceInternal,
         IReadOnlyList<string> createdDataElementIds,
+        string callerResult,
         bool replayed
     )
     {
@@ -1376,6 +1389,7 @@ public class InstanceMutationsController(
                 Instance = updatedInstance,
                 CreatedDataElementIds = [.. createdDataElementIds],
                 Replayed = replayed,
+                CallerResult = callerResult,
             }
         );
     }
@@ -1383,7 +1397,7 @@ public class InstanceMutationsController(
     private async Task<(
         InstanceMutationRequest Request,
         MultipartReader Reader,
-        ActionResult Error
+        ProblemDetails Problem
     )> ReadMutationRequestEnvelope(CancellationToken cancellationToken)
     {
         MultipartReader multipartReader = null;
@@ -1401,7 +1415,7 @@ public class InstanceMutationsController(
             }
             catch (InvalidDataException exception)
             {
-                return (null, null, BadRequest(exception.Message));
+                return (null, null, InvalidMultipartBody(exception.Message));
             }
 
             multipartReader = new MultipartReader(boundary, Request.Body);
@@ -1421,7 +1435,7 @@ public class InstanceMutationsController(
                 return (
                     null,
                     null,
-                    BadRequest(
+                    InvalidMultipartBody(
                         "Multipart aggregate mutation requests must start with a 'mutation' JSON field."
                     )
                 );
@@ -1436,7 +1450,11 @@ public class InstanceMutationsController(
                 )
             )
             {
-                return (null, null, BadRequest("Mutation JSON exceeds maximum allowed size."));
+                return (
+                    null,
+                    null,
+                    InvalidMutationRequest("Mutation JSON exceeds maximum allowed size.")
+                );
             }
         }
         else if (
@@ -1453,7 +1471,11 @@ public class InstanceMutationsController(
                 )
             )
             {
-                return (null, null, BadRequest("Mutation JSON exceeds maximum allowed size."));
+                return (
+                    null,
+                    null,
+                    InvalidMutationRequest("Mutation JSON exceeds maximum allowed size.")
+                );
             }
         }
         else
@@ -1461,7 +1483,7 @@ public class InstanceMutationsController(
             return (
                 null,
                 null,
-                BadRequest(
+                InvalidMutationRequest(
                     "Aggregate mutation requests must be application/json or multipart/form-data."
                 )
             );
@@ -1476,7 +1498,7 @@ public class InstanceMutationsController(
                 jsonReader
             );
             return request is null
-                ? (null, null, BadRequest("The mutation request body is required."))
+                ? (null, null, InvalidMutationRequest("The mutation request body is required."))
                 : (request, multipartReader, null);
         }
         catch (JsonException exception)
@@ -1484,7 +1506,9 @@ public class InstanceMutationsController(
             return (
                 null,
                 null,
-                BadRequest($"Unable to parse mutation request JSON: {exception.Message}")
+                InvalidMutationRequest(
+                    $"Unable to parse mutation request JSON: {exception.Message}"
+                )
             );
         }
     }
@@ -1515,7 +1539,7 @@ public class InstanceMutationsController(
 
     private async Task<(
         Dictionary<string, StagedFileContent> Staged,
-        ActionResult Error
+        ProblemDetails Problem
     )> StreamFilePartsAndStageBlobs(
         MultipartReader reader,
         ValidatedMutationPlan plan,
@@ -1541,7 +1565,9 @@ public class InstanceMutationsController(
                 {
                     return (
                         null,
-                        BadRequest("Multipart section is missing a Content-Disposition header.")
+                        InvalidMultipartBody(
+                            "Multipart section is missing a Content-Disposition header."
+                        )
                     );
                 }
 
@@ -1550,7 +1576,9 @@ public class InstanceMutationsController(
                 {
                     return (
                         null,
-                        BadRequest("Multipart section Content-Disposition is missing a name.")
+                        InvalidMultipartBody(
+                            "Multipart section Content-Disposition is missing a name."
+                        )
                     );
                 }
 
@@ -1558,7 +1586,7 @@ public class InstanceMutationsController(
                 {
                     return (
                         null,
-                        BadRequest(
+                        InvalidMultipartBody(
                             "Multipart aggregate mutation requests must contain only one 'mutation' field."
                         )
                     );
@@ -1566,14 +1594,14 @@ public class InstanceMutationsController(
 
                 if (!plan.ExpectedFileParts.TryGetValue(name, out ExpectedFilePart expected))
                 {
-                    return (null, BadRequest($"Unexpected multipart part '{name}'."));
+                    return (null, InvalidMultipartBody($"Unexpected multipart part '{name}'."));
                 }
 
                 if (staged.ContainsKey(name))
                 {
                     return (
                         null,
-                        BadRequest(
+                        InvalidMultipartBody(
                             $"Multipart file part name '{name}' was supplied more than once."
                         )
                     );
@@ -1584,7 +1612,7 @@ public class InstanceMutationsController(
                     string blobStoragePath,
                     long size,
                     DateTimeOffset blobTimestamp,
-                    ActionResult stageError
+                    ProblemDetails stageProblem
                 ) = await StageBlob(
                     instance,
                     application,
@@ -1593,9 +1621,9 @@ public class InstanceMutationsController(
                     blobStaging,
                     cancellationToken
                 );
-                if (stageError is not null)
+                if (stageProblem is not null)
                 {
-                    return (null, stageError);
+                    return (null, stageProblem);
                 }
 
                 string fileName = HttpUtility.UrlDecode(contentDisposition.GetFilename());
@@ -1611,14 +1639,17 @@ public class InstanceMutationsController(
         }
         catch (InvalidDataException exception)
         {
-            return (null, BadRequest($"Malformed multipart body: {exception.Message}"));
+            return (null, InvalidMultipartBody($"Malformed multipart body: {exception.Message}"));
         }
         catch (IOException exception)
         {
             // Streaming interleaves reading the request body with writing to blob storage, but
             // the blob SDK wraps its own failures in RequestFailedException (propagated as 500),
             // so an IOException here comes from reading the client's request body.
-            return (null, BadRequest($"Error reading multipart body: {exception.Message}"));
+            return (
+                null,
+                InvalidMultipartBody($"Error reading multipart body: {exception.Message}")
+            );
         }
 
         foreach (
@@ -1627,7 +1658,10 @@ public class InstanceMutationsController(
             )
         )
         {
-            return (null, BadRequest($"No multipart file part named '{partName}' was supplied."));
+            return (
+                null,
+                InvalidMultipartBody($"No multipart file part named '{partName}' was supplied.")
+            );
         }
 
         return (staged, null);
@@ -1643,9 +1677,32 @@ public class InstanceMutationsController(
         || request.AddCompleteConfirmation
         || request.Substatus is not null
         || request.ProcessState?.State is not null
-        || request.ProcessState?.Events?.Count > 0;
+        || request.ProcessState?.Events?.Count > 0
+        || request.CallerResult is not null;
 
-    private BadRequestObjectResult ValidateDeleteInstanceRequest(
+    private static ProblemDetails ValidateMutationRequest(
+        InstanceMutationRequest request,
+        VersionPreconditions preconditions,
+        Guid? idempotencyKey,
+        int instanceOwnerPartyId,
+        Guid instanceGuid
+    )
+    {
+        if (!HasMutationOperations(request) && idempotencyKey is null)
+        {
+            return InvalidMutationRequest(
+                "The mutation request must contain at least one operation."
+            );
+        }
+
+        return ValidateDeleteInstanceRequest(request, preconditions, idempotencyKey)
+            ?? ValidateProcessStateRequest(request)
+            ?? ValidateSubstatus(request)
+            ?? ValidateCallerResult(request, idempotencyKey)
+            ?? ValidateMutationInstanceEvents(request, instanceOwnerPartyId, instanceGuid);
+    }
+
+    private static ProblemDetails ValidateDeleteInstanceRequest(
         InstanceMutationRequest request,
         VersionPreconditions preconditions,
         Guid? idempotencyKey
@@ -1658,7 +1715,7 @@ public class InstanceMutationsController(
 
         if (!request.DeleteInstance.Hard)
         {
-            return BadRequest("deleteInstance.hard must be true.");
+            return InvalidMutationRequest("deleteInstance.hard must be true.");
         }
 
         bool hasUnrelatedMutationOperations =
@@ -1679,7 +1736,7 @@ public class InstanceMutationsController(
             && IsTerminalWorkflowDeleteInstanceRequest(request, preconditions, idempotencyKey);
         if (!isStandaloneDelete && !isTerminalWorkflowDelete)
         {
-            return BadRequest(
+            return InvalidMutationRequest(
                 "deleteInstance cannot be combined with other aggregate mutation operations."
             );
         }
@@ -1687,14 +1744,44 @@ public class InstanceMutationsController(
         return null;
     }
 
-    private ObjectResult ValidateSubstatus(InstanceMutationRequest request)
+    private static ProblemDetails ValidateSubstatus(InstanceMutationRequest request)
     {
         if (request.Substatus is not null && string.IsNullOrEmpty(request.Substatus.Label))
         {
-            return Problem(
-                detail: "substatus.label is required.",
-                statusCode: StatusCodes.Status400BadRequest
+            return InvalidMutationRequest("substatus.label is required.");
+        }
+
+        return null;
+    }
+
+    private static ProblemDetails ValidateCallerResult(
+        InstanceMutationRequest request,
+        Guid? idempotencyKey
+    )
+    {
+        if (request.CallerResult is null)
+        {
+            return null;
+        }
+
+        if (idempotencyKey is null)
+        {
+            return InvalidMutationRequest(
+                $"callerResult requires {StorageHeaders.IdempotencyKey}."
             );
+        }
+
+        if (request.CallerResult.Length is 0 or > _maxCallerResultLength)
+        {
+            return InvalidMutationRequest(
+                $"callerResult must be 1 to {_maxCallerResultLength} characters long."
+            );
+        }
+
+        // PostgreSQL text cannot hold a NUL character.
+        if (request.CallerResult.Contains('\0'))
+        {
+            return InvalidMutationRequest("callerResult must not contain a NUL character.");
         }
 
         return null;
@@ -1720,7 +1807,7 @@ public class InstanceMutationsController(
             && idempotencyKey is not null;
     }
 
-    private ObjectResult ValidateProcessStateRequest(InstanceMutationRequest request)
+    private static ProblemDetails ValidateProcessStateRequest(InstanceMutationRequest request)
     {
         if (
             request.ProcessState?.State is not null
@@ -1731,16 +1818,15 @@ public class InstanceMutationsController(
             )
         )
         {
-            return Problem(
-                detail: "processState.state cannot be combined with data element creates, updates or deletes.",
-                statusCode: StatusCodes.Status400BadRequest
+            return InvalidMutationRequest(
+                "processState.state cannot be combined with data element creates, updates or deletes."
             );
         }
 
         return null;
     }
 
-    private async Task<ActionResult> AuthorizeDeleteInstanceMutation(
+    private async Task<ProblemDetails> AuthorizeDeleteInstanceMutation(
         InstanceMutationRequest request,
         InstanceInternal instance
     )
@@ -1750,16 +1836,14 @@ public class InstanceMutationsController(
             return null;
         }
 
-        ProblemDetails problem = await authorizationService.AuthorizeInstanceRequest(
+        return await authorizationService.AuthorizeInstanceRequest(
             instance,
             AuthorizationActions.Delete,
             syncAdapterBypass: true
         );
-
-        return problem is null ? null : problem.ToResult();
     }
 
-    private async Task<ActionResult> AuthorizeCompleteConfirmationMutation(
+    private async Task<ProblemDetails> AuthorizeCompleteConfirmationMutation(
         InstanceMutationRequest request,
         InstanceInternal instance
     )
@@ -1771,15 +1855,13 @@ public class InstanceMutationsController(
 
         if (User.GetOrg() is null)
         {
-            return AuthorizationProblems.Forbidden().ToResult();
+            return AuthorizationProblems.Forbidden();
         }
 
-        ProblemDetails problem = await authorizationService.AuthorizeInstanceRequest(
+        return await authorizationService.AuthorizeInstanceRequest(
             instance,
             AuthorizationActions.Complete
         );
-
-        return problem is null ? null : problem.ToResult();
     }
 
     private static InstanceStatus BuildHardDeleteStatus(InstanceStatus status, DateTime now)
@@ -1791,7 +1873,7 @@ public class InstanceMutationsController(
         return status;
     }
 
-    private (Guid? IdempotencyKey, ActionResult Error) TryReadMutationIdempotencyKey(
+    private static (Guid? IdempotencyKey, ProblemDetails Problem) TryReadMutationIdempotencyKey(
         string idempotencyKeyHeader,
         VersionPreconditions preconditions
     )
@@ -1803,14 +1885,17 @@ public class InstanceMutationsController(
 
         if (!Guid.TryParse(idempotencyKeyHeader, out Guid parsedIdempotencyKey))
         {
-            return (null, BadRequest($"{StorageHeaders.IdempotencyKey} must be a valid GUID."));
+            return (
+                null,
+                InvalidMutationRequest($"{StorageHeaders.IdempotencyKey} must be a valid GUID.")
+            );
         }
 
         if (preconditions.InstanceVersion is null)
         {
             return (
                 null,
-                BadRequest(
+                InvalidMutationRequest(
                     $"{StorageHeaders.IdempotencyKey} requires {StorageHeaders.IfInstanceVersionMatch}."
                 )
             );
@@ -1857,7 +1942,7 @@ public class InstanceMutationsController(
         string BlobStoragePath,
         long Size,
         DateTimeOffset BlobTimestamp,
-        ActionResult Error
+        ProblemDetails Problem
     )> StageBlob(
         InstanceInternal instance,
         Application application,
@@ -1901,13 +1986,7 @@ public class InstanceMutationsController(
                     blobVersionId,
                     application.StorageAccountNumber
                 );
-                return (
-                    null,
-                    null,
-                    0,
-                    default,
-                    UnprocessableEntity("Could not process attached file")
-                );
+                return (null, null, 0, default, InstanceProblems.EmptyFile());
             }
 
             blobStaging.Track(
@@ -1987,9 +2066,10 @@ public class InstanceMutationsController(
         return propertyList;
     }
 
-    private (string BlobVersionId, ActionResult Error) TryNormalizeExpectedCurrentBlobVersion(
-        string expectedCurrentBlobVersion
-    )
+    private static (
+        string BlobVersionId,
+        ProblemDetails Problem
+    ) TryNormalizeExpectedCurrentBlobVersion(string expectedCurrentBlobVersion)
     {
         if (string.IsNullOrWhiteSpace(expectedCurrentBlobVersion))
         {
@@ -2001,7 +2081,9 @@ public class InstanceMutationsController(
         {
             return (
                 null,
-                BadRequest("expectedCurrentBlobVersion must identify a blob version id.")
+                InvalidMutationRequest(
+                    "expectedCurrentBlobVersion must identify a blob version id."
+                )
             );
         }
 
@@ -2064,7 +2146,7 @@ public class InstanceMutationsController(
         ];
     }
 
-    private async Task<(Application Application, ActionResult ErrorMessage)> GetApplicationAsync(
+    private async Task<(Application Application, ProblemDetails Problem)> GetApplicationAsync(
         string appId,
         string org,
         CancellationToken cancellationToken = default
@@ -2077,11 +2159,11 @@ public class InstanceMutationsController(
         );
 
         return application is null
-            ? (null, NotFound($"Cannot find application {appId} in storage"))
+            ? (null, InstanceProblems.ApplicationNotFound(appId))
             : (application, null);
     }
 
-    private (DataType DataType, ActionResult ErrorMessage) GetDataType(
+    private static (DataType DataType, ProblemDetails Problem) GetDataType(
         Application application,
         string dataTypeId
     )
@@ -2089,9 +2171,27 @@ public class InstanceMutationsController(
         DataType dataTypeDefinition = application.DataTypes.FirstOrDefault(e => e.Id == dataTypeId);
 
         return dataTypeDefinition is null
-            ? (null, BadRequest("Requested element type is not declared in application metadata"))
+            ? (null, InstanceProblems.DataTypeNotDeclared())
             : (dataTypeDefinition, null);
     }
+
+    private static ProblemDetails InvalidMutationRequest(string detail) =>
+        new()
+        {
+            Status = StatusCodes.Status400BadRequest,
+            Type = "invalid_mutation_request",
+            Title = "Invalid mutation request",
+            Detail = detail,
+        };
+
+    private static ProblemDetails InvalidMultipartBody(string detail) =>
+        new()
+        {
+            Status = StatusCodes.Status400BadRequest,
+            Type = "invalid_multipart_body",
+            Title = "Invalid multipart body",
+            Detail = detail,
+        };
 
     private sealed record StagedBlob(
         string Org,
@@ -2230,6 +2330,7 @@ public class InstanceMutationsController(
             VersionPreconditions preconditions,
             int snapshotProcessStateVersion,
             Guid? idempotencyKey,
+            string callerResult,
             Func<InstanceEventType, DataElementInternal, InstanceEvent> buildInstanceEvent
         )
         {
@@ -2255,7 +2356,8 @@ public class InstanceMutationsController(
                 instanceEvents,
                 idempotencyKey,
                 mutationUpdates.LastChanged,
-                mutationUpdates.LastChangedBy
+                mutationUpdates.LastChangedBy,
+                callerResult
             );
 
             return new PreparedMutationWork(

@@ -4,8 +4,12 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,7 +23,12 @@ import (
 	"altinn.studio/app-chart/test/deploy"
 )
 
-const proxyNamespace = "runtime-platform-proxy"
+const (
+	proxyNamespace = "runtime-platform-proxy"
+	// appSecret is the one secret the e2e tests give an app of runtime version 9, whose value must not leave the pod.
+	appSecret      = "Probe"
+	appSecretValue = "e2e-app-secret-value"
+)
 
 var (
 	namespaces = schema.GroupVersionResource{Version: "v1", Resource: "namespaces"}
@@ -67,15 +76,14 @@ func (c *cluster) renderedWithImage(t *testing.T, app deploy.App, ref string) *u
 	return &unstructured.Unstructured{Object: object}
 }
 
-// runtimeVersion9 gives the cluster what version 9's setup reads: the syncroot's ConfigMap of startup values, and the
-// app's secrets and app codes, which the runtime operator writes.
+// runtimeVersion9 gives the release what the runtime operator writes for version 9's setup: the app's secrets and
+// app codes. The cluster has the rest (devenv's IncludeApps).
 func (c *cluster) runtimeVersion9(t *testing.T, release string) {
 	t.Helper()
-	c.apply(t, configMaps, c.syncrootObject(t, "app-runtime-9.yaml", nil))
 	appSecrets := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "v1", "kind": "Secret",
 		"metadata":   map[string]any{"name": release + "-deployment-app-secrets", "namespace": namespace},
-		"stringData": map[string]any{"secrets.json": "{}"},
+		"stringData": map[string]any{"secrets.json": fmt.Sprintf(`{%q:%q}`, appSecret, appSecretValue)},
 	}}
 	c.apply(t, secrets, appSecrets)
 	// The chart writes the Secret, so a release that is installing may not have it yet.
@@ -129,8 +137,8 @@ func (c *cluster) proxySecret(t *testing.T, release string) (string, bool) {
 	return string(secret.Data["apim-subscription-key"]), true
 }
 
-// A release of runtime version 9 installs only where the platform proxy runs, since the chart writes the app's key
-// into the proxy's namespace.
+// A release installs only where the platform proxy runs, since the chart writes the app's key into the proxy's
+// namespace.
 func TestRuntimeVersion9NeedsThePlatformProxy(t *testing.T) {
 	c := connect(t)
 	c.proxyNamespace(t, false)
@@ -154,7 +162,7 @@ func TestRuntimeVersion9NeedsThePlatformProxy(t *testing.T) {
 }
 
 // A release moves from the v8 setup to version 9's and back as Helm upgrades: only the pods change, and the proxy's
-// Secret comes and goes with version 9's setup.
+// Secret holds the app's key in both setups.
 func TestMoveBetweenSetupsInPlace(t *testing.T) {
 	c, chart := alongside(t, "setups")
 	release := c.release("runtime-version-9")
@@ -167,8 +175,8 @@ func TestMoveBetweenSetupsInPlace(t *testing.T) {
 	c.isV8Environment(t, release)
 	c.runtimeVersion9(t, release)
 	before := c.objects(t, release)
-	if _, ok := c.proxySecret(t, release); ok {
-		t.Error("a v8 release has a Secret for the proxy")
+	if key, ok := c.proxySecret(t, release); !ok || key != deploy.SubscriptionKey {
+		t.Errorf("the v8 release's Secret for the proxy: %q, %v", key, ok)
 	}
 
 	v9 := c.runtimeHelmRelease(t, "runtime-version-9", "at22")
@@ -196,8 +204,8 @@ func TestMoveBetweenSetupsInPlace(t *testing.T) {
 	c.waitForPods(t, release)
 	inPlace(t, "v9 to v8", before, c.objects(t, release))
 	c.isV8Environment(t, release)
-	if _, ok := c.proxySecret(t, release); ok {
-		t.Error("the proxy's Secret stays after the release moves back to v8")
+	if key, ok := c.proxySecret(t, release); !ok || key != deploy.SubscriptionKey {
+		t.Errorf("the proxy's Secret after the release moves back to v8: %q, %v", key, ok)
 	}
 }
 
@@ -344,18 +352,147 @@ func TestZeroReplicas(t *testing.T) {
 
 // Both kinds of image an app on runtime version 9 has start on version 9's setup, as a non-root user with a read-only
 // root file system and no capabilities: Microsoft's Alpine image with the user dotnet, which the v9 previews have, and
-// Microsoft's Chiseled image. Each stand-in is ready only once it has written a temporary file and a key.
+// Microsoft's Chiseled image. Each stand-in is ready only once it has written a temporary file and a key. The app spec
+// gives limits, which the kernel enforces on the container.
 func TestRuntimeVersion9RunsBothKindsOfImage(t *testing.T) {
 	for _, kind := range []string{"alpine", "chiseled"} {
 		t.Run(kind, func(t *testing.T) {
 			c, chart := alongside(t, kind)
 			release := c.release("runtime-version-9")
-			helmRelease := c.renderedWithImage(t, c.fixtures["runtime-version-9"].In("at22"), c.dotnetImages[kind])
+			app := c.fixtures["runtime-version-9"].In("at22")
+			app.ImageLabels = maps.Clone(app.ImageLabels)
+			app.ImageLabels["studio.altinn.app.spec"] = `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":` +
+				`{"vertical":{"fixed":{"requests":{"cpu":"100m"},"limits":{"cpu":"500m","memory":"512Mi"}}}}}}`
+			helmRelease := c.renderedWithImage(t, app, c.dotnetImages[kind])
 			c.apply(t, helmReleases, helmRelease)
 			t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
 			c.runtimeVersion9(t, release)
 			c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
 			c.waitForPods(t, release)
+			c.reportsWhatItGot(t, release)
+			c.listensWithoutWarning(t, release)
 		})
+	}
+}
+
+// listensWithoutWarning fails the test if Kestrel warned about the address at the app's start. Microsoft's images set
+// ASPNETCORE_HTTP_PORTS to 8080, and the startup values replace it with Kestrel's endpoint for the contract's port.
+func (c *cluster) listensWithoutWarning(t *testing.T, release string) {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "kubectl", "--context", c.context, "-n", namespace, "logs",
+		c.runningPod(t, release), "-c", "deployment").Output()
+	if err != nil {
+		t.Fatalf("get the app's log: %v", err)
+	}
+	if strings.Contains(string(out), "Overriding") {
+		t.Errorf("Kestrel warned about the address it listens on:\n%s", out)
+	}
+}
+
+// standInReport is the part of the stand-in's report at /{org}/{app}/ that the cluster decides.
+type standInReport struct {
+	StartupValues []struct {
+		Name  string  `json:"name"`
+		Value *string `json:"value"`
+	} `json:"startupValues"`
+	RuntimeDirectory struct {
+		Files []struct {
+			Path string `json:"path"`
+		} `json:"files"`
+		AppSecrets []string `json:"appSecrets"`
+		Errors     []string `json:"errors"`
+	} `json:"runtimeDirectory"`
+	Identity struct {
+		UID        string `json:"uid"`
+		CapEff     string `json:"capEff"`
+		NoNewPrivs string `json:"noNewPrivs"`
+		Writes     []struct {
+			What     string `json:"what"`
+			Expected bool   `json:"expected"`
+			Writable bool   `json:"writable"`
+		} `json:"writes"`
+	} `json:"identity"`
+	Resources struct {
+		CPUMax         string `json:"cpuMax"`
+		MemoryMax      string `json:"memoryMax"`
+		ProcessorCount int    `json:"processorCount"`
+	} `json:"resources"`
+}
+
+// reportsWhatItGot fails the test unless the stand-in's report shows what version 9's setup gives it, as it shows it
+// in a real environment. It reads the report through the API server, since the Chiseled image has nothing to fetch it
+// with. The cluster runs no platform proxy, so the report's calls to the platform fail, and the test ignores them.
+func (c *cluster) reportsWhatItGot(t *testing.T, release string) {
+	t.Helper()
+	path := fmt.Sprintf("/api/v1/namespaces/%s/pods/%s:5005/proxy/ttd/stand-in/?format=json", namespace, c.runningPod(t, release))
+	out, err := exec.CommandContext(t.Context(), "kubectl", "--context", c.context, "get", "--raw", path).Output()
+	if err != nil {
+		t.Fatalf("get the report: %v", err)
+	}
+	if strings.Contains(string(out), appSecretValue) {
+		t.Error("the report has the value of an app secret")
+	}
+	var report standInReport
+	if err := json.Unmarshal(out, &report); err != nil {
+		t.Fatalf("read the report: %v\n%s", err, out)
+	}
+
+	values := map[string]string{}
+	for _, value := range report.StartupValues {
+		if value.Value == nil {
+			t.Errorf("the app lacks the startup value %s", value.Name)
+			continue
+		}
+		values[value.Name] = *value.Value
+	}
+	for name, want := range map[string]string{
+		"ALTINN_ENVIRONMENT":            "at22",
+		"ALTINN_RUNTIME_DIRECTORY":      "/mnt/altinn-runtime",
+		"ALTINN_KEYS_DIRECTORY":         "/mnt/keys",
+		"ASPNETCORE_HTTP_PORTS":         "",
+		"Kestrel__EndPoints__Http__Url": "http://*:5005",
+	} {
+		if values[name] != want {
+			t.Errorf("the startup value %s is %q, not %q", name, values[name], want)
+		}
+	}
+
+	var files []string
+	for _, file := range report.RuntimeDirectory.Files {
+		files = append(files, file.Path)
+	}
+	for _, want := range []string{
+		"runtime-config/10-common.json",
+		"runtime-config/20-environment.json",
+		"app-secrets/secrets.json",
+		"provisioned-secrets/app-codes.json",
+	} {
+		if !slices.Contains(files, want) {
+			t.Errorf("the runtime directory lacks %s, and has %v", want, files)
+		}
+	}
+	if !slices.Equal(report.RuntimeDirectory.AppSecrets, []string{appSecret}) {
+		t.Errorf("the app's secrets are %v, not [%s]", report.RuntimeDirectory.AppSecrets, appSecret)
+	}
+	for _, problem := range report.RuntimeDirectory.Errors {
+		t.Errorf("the runtime directory: %s", problem)
+	}
+
+	identity := report.Identity
+	if identity.UID != "1654" || strings.Trim(identity.CapEff, "0") != "" || identity.NoNewPrivs != "1" {
+		t.Errorf("the app runs as uid %s with capabilities %s and no new privileges %s, not as 1654 with none",
+			identity.UID, identity.CapEff, identity.NoNewPrivs)
+	}
+	for _, write := range identity.Writes {
+		if write.Writable != write.Expected {
+			t.Errorf("%s is writable: %t", write.What, write.Writable)
+		}
+	}
+
+	// Half a CPU in each 100 ms period, and 512 MiB. .NET rounds the half up to one processor.
+	resources := report.Resources
+	if resources.CPUMax != "50000 100000" || resources.MemoryMax != "536870912" || resources.ProcessorCount != 1 {
+		t.Errorf("the app has cpu.max %q, memory.max %q and %d processors, not the limits of half a CPU and 512Mi",
+			resources.CPUMax, resources.MemoryMax, resources.ProcessorCount)
 	}
 }

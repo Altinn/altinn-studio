@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { Flex, PageRow } from '@app/form-component';
 
 import classes from 'src/components/form/Form.module.css';
+import { RequiredFieldsBanner } from 'src/components/form/RequiredFieldsBanner';
 import { ErrorReport, ErrorReportList } from 'src/components/message/ErrorReport';
 import { ReadyForPrint } from 'src/components/ReadyForPrint';
 import { Loader } from 'src/core/loading/Loader';
@@ -13,11 +14,13 @@ import { useAppName, useAppOwner } from 'src/core/texts/appTexts';
 import { getApplicationMetadata } from 'src/features/applicationMetadata';
 import { FormStore } from 'src/features/form/FormContext';
 import { useLaxInstanceId } from 'src/features/instance/InstanceContext';
+import { Lang } from 'src/features/language/Lang';
 import { useTextResources } from 'src/features/language/textResources/TextResourcesProvider';
 import { useLanguage } from 'src/features/language/useLanguage';
 import { replaceAndPreventResetOptions } from 'src/features/navigation/navigationOptions';
 import { useOnFormSubmitValidation } from 'src/features/validation/callbacks/onFormSubmitValidation';
 import { useTaskErrors } from 'src/features/validation/selectors/taskErrors';
+import { isCheckedOnlyOnSubmit } from 'src/features/validation/utils';
 import { useQueryKey } from 'src/hooks/navigation';
 import { useAsRef } from 'src/hooks/useAsRef';
 import { useCurrentView, useIsValidPageId, useNavigateToPage, useStartUrl } from 'src/hooks/useNavigatePage';
@@ -62,6 +65,10 @@ export function FormPage({ currentPageId }: { currentPageId: string | undefined 
   const appOwner = useAppOwner();
   const { langAsString } = useLanguage();
   const { mainIds, errorReportIds, formErrors, taskErrors } = useFormState(currentPageId);
+  const allErrors = [...formErrors, ...taskErrors];
+  // When all errors are checked again only on submit, the usual heading would ask the user to correct errors they may
+  // already have corrected
+  const allCheckedOnlyOnSubmit = allErrors.length > 0 && allErrors.every(isCheckedOnlyOnSubmit);
   const textResources = useTextResources();
   const validationBoundaryActive = FormStore.raw.useSelector(
     (state) =>
@@ -93,6 +100,7 @@ export function FormPage({ currentPageId }: { currentPageId: string | undefined 
   return (
     <>
       <title>{`${getPageTitle(appName, hasSetCurrentPageId ? langAsString(currentPageId) : undefined, appOwner)}`}</title>
+      <RequiredFieldsBanner pageKey={currentPageId} />
       <PageRow>
         {mainIds.map((id) => (
           <GenericComponent
@@ -107,7 +115,8 @@ export function FormPage({ currentPageId }: { currentPageId: string | undefined 
           className={classes.errorReport}
         >
           <ErrorReport
-            show={validationBoundaryActive && (formErrors.length > 0 || taskErrors.length > 0)}
+            show={validationBoundaryActive && allErrors.length > 0}
+            heading={allCheckedOnlyOnSubmit ? <Lang id='form_filler.error_report_header_found_on_submit' /> : undefined}
             errors={
               <ErrorReportList
                 formErrors={formErrors}
