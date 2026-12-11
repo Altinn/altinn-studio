@@ -125,6 +125,11 @@
       "name": "Should calculate average of large numbers in array",
       "expression": ["average", ["list", 900719925474099, 1, 900719925474099], 0],
       "expects": 600479950316066.33
+    },
+    {
+      "name": "Should keep a small number when larger numbers cancel after it",
+      "expression": ["average", ["list", 1e20, 3, -1e20], 0],
+      "expects": 1
     }
   ]
 }

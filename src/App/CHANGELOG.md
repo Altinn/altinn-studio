@@ -18,6 +18,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
+- Breaking: `plus`, `minus`, `multiply`, `divide`, `sum` and `average` fail in the browser, as they do on the server, when a number or the result is outside ±7.9e28. A number too large to be read, such as `1e999`, fails as an argument to any function that takes a number. ([#22352](https://github.com/Altinn/altinn-studio/pull/22352))
 - Breaking: Validation fails with an error, and the request with status 500, when a validator returns an issue with `Field` but no `DataElementId`, or with a `DataElementId` that is not in the instance. Set `DataElementId` in `ITaskValidator` and `IValidator` code. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
 - Breaking: The `TooFewDataElementsOfType` and `TooManyDataElementsOfType` validation issues no longer have the data type in `field`. It is in `customTextParameters.dataType`. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
 - Moving the process to the next task, instantiating and resuming a failed task respond as soon as the work behind them has finished, also when that work takes more than a few seconds.

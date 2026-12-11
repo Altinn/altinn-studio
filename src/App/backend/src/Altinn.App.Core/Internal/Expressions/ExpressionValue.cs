@@ -860,6 +860,10 @@ public readonly struct ExpressionValue : IEquatable<ExpressionValue>
             case JsonValueKind.String:
                 writer.WriteStringValue(_stringValueNotNull);
                 break;
+            case JsonValueKind.Number when double.IsInfinity(_numberValue):
+                // JSON has no infinity, which is what a number too large to be read becomes, so write such a number
+                writer.WriteRawValue(_numberValue > 0 ? "1e999" : "-1e999");
+                break;
             case JsonValueKind.Number:
                 writer.WriteNumberValue(_numberValue);
                 break;

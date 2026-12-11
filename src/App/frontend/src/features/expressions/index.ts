@@ -1,5 +1,6 @@
 import { isValid, parseISO } from 'date-fns';
 
+import { ArithmeticOverflowError } from 'src/features/expressions/Decimal';
 import {
   ExprRuntimeError,
   traceExpressionError,
@@ -163,7 +164,15 @@ function innerEvalExpr(params: EvaluateExpressionParams, currentExpr = params.ex
   const actualFunc = ExprFunctionImplementations[func];
 
   onBeforeFunctionCall?.(path, func, computedArgs);
-  const returnValue = Reflect.apply(actualFunc, params, computedArgs);
+  let returnValue: unknown;
+  try {
+    returnValue = Reflect.apply(actualFunc, params, computedArgs);
+  } catch (error) {
+    if (error instanceof ArithmeticOverflowError) {
+      throw new ExprRuntimeError(params.expr, path, error.message);
+    }
+    throw error;
+  }
   const returnValueCasted = exprCastValue(returnValue, returnType, params);
   onAfterFunctionCall?.(path, func, computedArgs, returnValueCasted);
 
@@ -292,14 +301,13 @@ export const ExprTypes: {
     nullable: true,
     accepts: [ExprVal.Boolean, ExprVal.String, ExprVal.Number, ExprVal.Any],
     impl(arg) {
-      if (typeof arg === 'number' || typeof arg === 'bigint') {
-        return arg as number;
+      const num = typeof arg === 'string' ? asNumber(arg) : arg;
+      if (num === Infinity || num === -Infinity) {
+        // A number such as 1e999, which is read as infinity
+        throw new ExprRuntimeError(this.expr, this.path, 'Arithmetic overflow: The number is too large to be read');
       }
-      if (typeof arg === 'string') {
-        const num = asNumber(arg);
-        if (num !== undefined) {
-          return num;
-        }
+      if (typeof num === 'number' || typeof num === 'bigint') {
+        return num as number;
       }
 
       throw new UnexpectedType(this.expr, this.path, 'number', arg);
