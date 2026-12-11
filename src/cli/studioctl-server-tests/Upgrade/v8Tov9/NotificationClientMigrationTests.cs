@@ -191,6 +191,14 @@ public sealed class NotificationClientMigrationTests : IDisposable
         Assert.DoesNotContain("Notifications.Email", migrated);
         Assert.DoesNotContain("Notifications.Sms", migrated);
         AssertCompilesAgainstV9();
+
+        // The rewrite lines point at the calls in the rewritten file.
+        var lines = migrated.Split('\n');
+        foreach (var rewrite in Locations(result).Where(w => w.Contains(".Order -> ")))
+        {
+            var line = int.Parse(rewrite.Split(':')[1], System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Contains("Client.Order(order", lines[line - 1]);
+        }
     }
 
     /// <summary>
@@ -824,6 +832,161 @@ public sealed class NotificationClientMigrationTests : IDisposable
             w => w.Contains("Texter.cs:") && w.Contains("new SmsRecipient(mobileNumber)")
         );
         Assert.Equal(source, migrated);
+    }
+
+    /// <summary>
+    /// The SMS order is in a method declared after the one whose try catches the email exception.
+    /// </summary>
+    [Fact]
+    public void Migration_LeavesACatchThatReachesTheOtherChannelThroughALaterMethod()
+    {
+        const string source = """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+            using Altinn.App.Core.Models.Notifications.Sms;
+
+            public class Notifier(IEmailNotificationClient email, ISmsNotificationClient sms)
+            {
+                public async Task Send(string address, string number)
+                {
+                    try
+                    {
+                        var mail = new EmailNotification
+                        {
+                            Subject = "Hei",
+                            Body = "Hei",
+                            SendersReference = "ref",
+                            Recipients = [new(address)],
+                        };
+                        await email.Order(mail, default);
+                        await SendSms(number);
+                    }
+                    catch (EmailNotificationException)
+                    {
+                    }
+                }
+
+                private async Task SendSms(string number)
+                {
+                    var text = new SmsNotification
+                    {
+                        SenderNumber = "Altinn",
+                        Body = "Hei",
+                        SendersReference = "ref",
+                        Recipients = [new(number)],
+                    };
+                    await sms.Order(text, default);
+                }
+            }
+            """;
+        var (result, migrated) = Migrate("logic/Notifier.cs", source);
+
+        Assert.Contains(Locations(result), w => w.Contains("Notifier.cs:22") && w.Contains("both channels"));
+        Assert.Equal(source, migrated);
+    }
+
+    /// <summary>
+    /// Another file orders SMS, and a method there may be what the try reaches. The catch is rewritten, and
+    /// listed for the developer to check.
+    /// </summary>
+    [Fact]
+    public void Migration_ListsChannelCatchesInAnAppThatOrdersBothChannels()
+    {
+        _app.Write(
+            "logic/Texter.cs",
+            """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Sms;
+
+            public class Texter(ISmsNotificationClient sms)
+            {
+                public async Task Send(string number)
+                {
+                    var text = new SmsNotification
+                    {
+                        SenderNumber = "Altinn",
+                        Body = "Hei",
+                        SendersReference = "ref",
+                        Recipients = [new(number)],
+                    };
+                    await sms.Order(text, default);
+                }
+            }
+            """
+        );
+        var (result, migrated) = Migrate(
+            "logic/Mailer.cs",
+            """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Mailer(IEmailNotificationClient email)
+            {
+                public async Task Send(string address)
+                {
+                    try
+                    {
+                        var mail = new EmailNotification
+                        {
+                            Subject = "Hei",
+                            Body = "Hei",
+                            SendersReference = "ref",
+                            Recipients = [new(address)],
+                        };
+                        await email.Order(mail, default);
+                    }
+                    catch (EmailNotificationException)
+                    {
+                    }
+                }
+            }
+            """
+        );
+
+        var check = Assert.Single(Locations(result), w => w.Contains("was catch (EmailNotificationException)"));
+        var line = int.Parse(check.Split(':')[1], System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Contains("catch (NotificationOrderException)", migrated.Split('\n')[line - 1]);
+        AssertCompilesAgainstV9();
+    }
+
+    /// <summary>
+    /// A file without usings that names the old types in full. The new using goes after the #define, which must
+    /// come first.
+    /// </summary>
+    [Fact]
+    public void Migration_AddsTheNewUsingAfterTheFilesHeader()
+    {
+        var (result, migrated) = Migrate(
+            "logic/Mailer.cs",
+            """
+            #define NOTIFY
+            // The mailer.
+
+            namespace Altinn.App;
+
+            public class Mailer(Altinn.App.Core.Features.IEmailNotificationClient client)
+            {
+                public async System.Threading.Tasks.Task Send(string to)
+                {
+                    var order = new Altinn.App.Core.Models.Notifications.Email.EmailNotification
+                    {
+                        Subject = "Hei",
+                        Body = "Hei",
+                        SendersReference = "ref",
+                        Recipients = [new(to)],
+                    };
+                    await client.Order(order, default);
+                }
+            }
+            """
+        );
+
+        Assert.Empty(result.Todos);
+        Assert.StartsWith("#define NOTIFY", migrated);
+        AssertCompilesAgainstV9();
     }
 
     [Fact]
