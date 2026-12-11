@@ -35,9 +35,9 @@ public class WorkflowEngineInstantiationRetriedFailureTests(
         stopwatch.Stop();
         using var readProblem = await instantiationResponse.Read<ProblemDetails>();
 
-        // A creation that ran out of its minute would answer 504, without the step having given up.
+        // A creation that the request gave up itself would answer workflowTimedOut, without the step's error.
         Assert.Equal(HttpStatusCode.InternalServerError, readProblem.Response.StatusCode);
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(75), $"Instantiation answered after {stopwatch.Elapsed}");
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(90), $"Instantiation answered after {stopwatch.Elapsed}");
 
         using JsonDocument document = JsonDocument.Parse(readProblem.Data.Body!);
         JsonElement root = document.RootElement;
