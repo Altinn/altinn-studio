@@ -24,6 +24,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
+- Apps upgraded with `studioctl app upgrade v9` no longer fail at startup because `Altinn.Codelists` or `Altinn.FileAnalyzers` was left on v8. The upgrade now moves both to their latest v9 release. Run it again on apps you have already upgraded. ([#21871](https://github.com/Altinn/altinn-studio/issues/21871))
 - Localtest no longer half applies a save, or blocks its idempotency key, when the request is aborted during the save. A step that retries its save is no longer applied twice or refused. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
 
 ## [0.1.0-preview.36] - 2026-12-08

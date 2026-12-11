@@ -28,4 +28,27 @@
     <Content Include="models/**/*.xsd" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <None Remove="models/**/*.xsd" />
   </ItemGroup>
+
+  <!--
+    Altinn.Codelists and Altinn.FileAnalyzers implement Altinn.App.Core interfaces, so a release built for version 8
+    of the app libraries stops the app at startup with a TypeLoadException. Restore lets it through, since those
+    releases accept any Altinn.App.Core from 8.0.0 up. Altinn.Codelists 9.0.0-preview.1 fails the same way, since it
+    implements IAppOptionsProvider as it was before 9.0.0-preview.8. The version functions ignore prerelease labels,
+    so that release is named. studioctl app upgrade v9 moves apps to the same minimum versions.
+    The check reads the resolved packages, so it also catches a release the app gets through another project or
+    through central package management. It reads the runtime assets too, since a project that hides a package's
+    compile assets from the app still loads it at runtime.
+   -->
+  <Target Name="AltinnCheckCodelistsAndFileAnalyzersVersions" AfterTargets="ResolvePackageAssets" Condition="'$(IsAltinnApp)' == 'true'">
+    <ItemGroup>
+      <_AltinnResolvedPackageAsset Include="@(ResolvedCompileFileDefinitions);@(RuntimeCopyLocalItems)" />
+      <_AltinnIncompatiblePackage Include="%(_AltinnResolvedPackageAsset.NuGetPackageId)"
+                                  Version="%(_AltinnResolvedPackageAsset.NuGetPackageVersion)"
+                                  Condition="('%(_AltinnResolvedPackageAsset.NuGetPackageId)' == 'Altinn.Codelists' or '%(_AltinnResolvedPackageAsset.NuGetPackageId)' == 'Altinn.FileAnalyzers') and ($([MSBuild]::VersionLessThan('%(_AltinnResolvedPackageAsset.NuGetPackageVersion)', '9.0')) or ('%(_AltinnResolvedPackageAsset.NuGetPackageId)' == 'Altinn.Codelists' and '%(_AltinnResolvedPackageAsset.NuGetPackageVersion)' == '9.0.0-preview.1'))" />
+    </ItemGroup>
+    <Error Condition="'@(_AltinnIncompatiblePackage)' != ''"
+           ContinueOnError="ErrorAndContinue"
+           Code="ALTINNAPP0605"
+           Text="%(_AltinnIncompatiblePackage.Identity) %(_AltinnIncompatiblePackage.Version) does not work with version 9 of the Altinn app libraries, and the app fails at startup. Use the latest 9.x release of %(_AltinnIncompatiblePackage.Identity). studioctl app upgrade v9 makes this change." />
+  </Target>
 </Project>

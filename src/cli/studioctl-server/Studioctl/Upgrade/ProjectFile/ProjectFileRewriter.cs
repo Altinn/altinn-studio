@@ -238,6 +238,49 @@ internal sealed class ProjectFileRewriter
     }
 
     /// <summary>
+    /// Sets <paramref name="version"/> on each <c>PackageReference</c> that includes or updates
+    /// <paramref name="packageName"/> and whose own <c>Version</c>, an attribute or each conditional child element,
+    /// <paramref name="replace"/> selects, also inside a <c>Choose</c>. A reference without a <c>Version</c> of its own,
+    /// as under central package management, is kept as it is.
+    /// </summary>
+    /// <returns>The versions that were replaced.</returns>
+    public async Task<IReadOnlyList<string>> ReplacePackageReferenceVersions(
+        string packageName,
+        string version,
+        Func<string, bool> replace,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var replaced = new List<string>();
+        var references = _doc.Descendants("PackageReference")
+            .Where(element =>
+                string.Equals(element.Attribute("Include")?.Value, packageName, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(element.Attribute("Update")?.Value, packageName, StringComparison.OrdinalIgnoreCase)
+            );
+        foreach (var reference in references)
+        {
+            if (reference.Attribute("Version") is { } attribute && replace(attribute.Value))
+            {
+                replaced.Add(attribute.Value);
+                attribute.SetValue(version);
+            }
+
+            foreach (var element in reference.Elements("Version"))
+            {
+                var current = element.Value.Trim();
+                if (!replace(current))
+                    continue;
+
+                replaced.Add(current);
+                element.SetValue(version);
+            }
+        }
+
+        await Save(cancellationToken);
+        return replaced;
+    }
+
+    /// <summary>
     /// Checks that every declared package being converted has a source project available.
     /// </summary>
     private void ValidateProjectReferences(string repoRoot)
