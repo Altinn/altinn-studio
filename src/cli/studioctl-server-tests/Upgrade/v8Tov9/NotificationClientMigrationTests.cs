@@ -884,4 +884,46 @@ public sealed class NotificationClientMigrationTests : IDisposable
         AssertCompilesAgainstV9();
         Assert.Empty(result.Todos);
     }
+
+    /// <summary>
+    /// The developer opens the file at the line the to-do names, and the file there is the rewritten one.
+    /// </summary>
+    [Fact]
+    public void Migration_PointsTheMessageCheckAtTheCatchInTheRewrittenFile()
+    {
+        var (result, migrated) = Migrate(
+            "logic/Mailer.cs",
+            """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Mailer(IEmailNotificationClient client)
+            {
+                public async Task Send(string to)
+                {
+                    try
+                    {
+                        var order = new EmailNotification
+                        {
+                            Subject = "Hei",
+                            Body = "Hei",
+                            SendersReference = "ref",
+                            Recipients = [new(to)],
+                        };
+                        await client.Order(order, default);
+                    }
+                    catch (EmailNotificationException e) when (e.Message.Contains("StatusCode=NotFound"))
+                    {
+                    }
+                }
+            }
+            """
+        );
+
+        var check = Assert.Single(Locations(result), w => w.Contains("catch ("));
+        var line = int.Parse(check.Split(':')[1], System.Globalization.CultureInfo.InvariantCulture);
+        var lines = migrated.Split('\n');
+        Assert.Contains("catch (", lines[line - 1]);
+    }
 }
