@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -468,31 +469,55 @@ internal sealed class DbMaintenanceService(
         int failedOnSavedStep = 0;
         using (await concurrencyLimiter.AcquireDbSlot(cancellationToken: ct))
         {
-            await using var cmd = dataSource.CreateCommand(Sql.FailPoisonedWorkflows);
-            cmd.Parameters.AddWithValue("now", now);
-            cmd.Parameters.AddWithValue("staleDeadline", staleDeadline);
-            cmd.Parameters.AddWithValue("maxReclaimCount", settings.MaxReclaimCount);
-            cmd.Parameters.Add(WorkerLostErrorEntry(now));
-
-            await using var reader = await cmd.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
+            await using var conn = await dataSource.OpenConnectionAsync(ct);
+            await using var tx = await conn.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+            Dictionary<Guid, (string Namespace, string IsHead)> poisoned = [];
+            await using (var cmd = new NpgsqlCommand(Sql.FailPoisonedWorkflows, conn, tx))
             {
-                if ((PersistentItemStatus)reader.GetInt32(2) == PersistentItemStatus.Completed)
-                {
-                    completed++;
-                    continue;
-                }
+                cmd.Parameters.AddWithValue("now", now);
+                cmd.Parameters.AddWithValue("staleDeadline", staleDeadline);
+                cmd.Parameters.AddWithValue("maxReclaimCount", settings.MaxReclaimCount);
 
-                string ns = reader.GetString(0);
-                bool? isHead = await reader.IsDBNullAsync(1, ct) ? null : reader.GetBoolean(1);
-                bool stepHadFailed = reader.GetBoolean(3);
-                var tags = (ns, WorkflowExtensions.IsHeadTagValue(isHead), stepHadFailed ? "execution" : "poisoned");
-                failedByTags[tags] = failedByTags.GetValueOrDefault(tags) + 1;
-                if (stepHadFailed)
-                    failedOnSavedStep++;
-                else
-                    failed++;
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    string ns = reader.GetString(1);
+                    bool? isHead = await reader.IsDBNullAsync(2, ct) ? null : reader.GetBoolean(2);
+                    poisoned[reader.GetGuid(0)] = (ns, WorkflowExtensions.IsHeadTagValue(isHead));
+                }
             }
+
+            // Before the settling below, which fails the step this marks: a failed step no longer counts as unfinished.
+            await MarkFirstUnfinishedStepsInterrupted(conn, tx, [.. poisoned.Keys], now, ct);
+
+            if (poisoned.Count > 0)
+            {
+                await using var cmd = new NpgsqlCommand(Sql.SettlePoisonedWorkflowsCommand, conn, tx);
+                cmd.Parameters.AddWithValue("workflowIds", poisoned.Keys.ToArray());
+                cmd.Parameters.AddWithValue("now", now);
+                cmd.Parameters.Add(WorkerLostErrorEntry(now));
+
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    if (reader.GetBoolean(1))
+                    {
+                        completed++;
+                        continue;
+                    }
+
+                    (string ns, string isHeadTag) = poisoned[reader.GetGuid(0)];
+                    bool stepHadFailed = reader.GetBoolean(2);
+                    var tags = (ns, isHeadTag, stepHadFailed ? "execution" : "poisoned");
+                    failedByTags[tags] = failedByTags.GetValueOrDefault(tags) + 1;
+                    if (stepHadFailed)
+                        failedOnSavedStep++;
+                    else
+                        failed++;
+                }
+            }
+
+            await tx.CommitAsync(ct);
         }
 
         foreach (((string ns, string isHeadTag, string reason), int count) in failedByTags)
@@ -530,12 +555,25 @@ internal sealed class DbMaintenanceService(
         int reclaimed;
         using (await concurrencyLimiter.AcquireDbSlot(cancellationToken: ct))
         {
-            await using var cmd = dataSource.CreateCommand(Sql.ReclaimStaleWorkflows);
-            cmd.Parameters.AddWithValue("now", now);
-            cmd.Parameters.AddWithValue("staleDeadline", staleDeadline);
-            cmd.Parameters.AddWithValue("maxReclaimCount", settings.MaxReclaimCount);
+            await using var conn = await dataSource.OpenConnectionAsync(ct);
+            await using var tx = await conn.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+            List<Guid> reclaimedIds = [];
+            await using (var cmd = new NpgsqlCommand(Sql.ReclaimStaleWorkflows, conn, tx))
+            {
+                cmd.Parameters.AddWithValue("now", now);
+                cmd.Parameters.AddWithValue("staleDeadline", staleDeadline);
+                cmd.Parameters.AddWithValue("maxReclaimCount", settings.MaxReclaimCount);
 
-            reclaimed = await cmd.ExecuteNonQueryAsync(ct);
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    reclaimedIds.Add(reader.GetGuid(0));
+                }
+            }
+
+            await MarkFirstUnfinishedStepsInterrupted(conn, tx, reclaimedIds, now, ct);
+            await tx.CommitAsync(ct);
+            reclaimed = reclaimedIds.Count;
         }
 
         if (reclaimed > 0)
@@ -543,6 +581,25 @@ internal sealed class DbMaintenanceService(
             Metrics.WorkflowsReclaimed.Add(reclaimed);
             logger.ReclaimedStaleWorkflows(reclaimed);
         }
+    }
+
+    private static async Task MarkFirstUnfinishedStepsInterrupted(
+        NpgsqlConnection conn,
+        NpgsqlTransaction tx,
+        List<Guid> workflowIds,
+        DateTimeOffset now,
+        CancellationToken ct
+    )
+    {
+        if (workflowIds.Count == 0)
+        {
+            return;
+        }
+
+        await using var cmd = new NpgsqlCommand(Sql.MarkFirstUnfinishedStepsInterruptedCommand, conn, tx);
+        cmd.Parameters.AddWithValue("workflowIds", workflowIds.ToArray());
+        cmd.Parameters.AddWithValue("now", now);
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 
     /// <summary>
@@ -714,41 +771,52 @@ internal sealed class DbMaintenanceService(
               )
             """;
 
+        internal const string FailPoisonedWorkflows = $"""
+            UPDATE engine.workflows
+            SET status = {PersistentItemStatusMap.FailedSqlLiteral},
+                updated_at = @now,
+                heartbeat_at = NULL,
+                lease_token = NULL
+            WHERE status = {PersistentItemStatusMap.ProcessingSqlLiteral}
+              AND heartbeat_at IS NOT NULL
+              AND heartbeat_at < @staleDeadline
+              AND reclaim_count >= @maxReclaimCount
+            RETURNING id, namespace, is_head
+            """;
+
         // A worker saves a step's result in one write and the workflow's status in the next. A workflow whose worker
         // stopped between the two holds its outcome in its steps, and gets the status its worker would have given it:
         // Completed when every step completed, Failed when a step failed, with that step and its error left as they
-        // are. The subqueries read the steps as they were before this statement.
+        // are. This runs as its own statement after FailPoisonedWorkflows locked the rows, in the same transaction, so
+        // under read committed it sees every step result that committed before them; a later one fails its lease check.
         //
         // In any other workflow the step it was on fails with it, with an error that says why, as when a parked
         // workflow is failed by hand. A Failed workflow is then always one with a failed step, which is what the
         // failure groups, the bulk resume and a collection's latest failure read. Steps run in order, so the step it
         // was on is the first that has not completed. A step that never wrote back holds JSON null in error_history.
-        internal static readonly string FailPoisonedWorkflows = $"""
-            WITH poisoned AS (
+        internal const string SettlePoisonedWorkflowsCommand = $"""
+            WITH poisoned AS MATERIALIZED (
+                SELECT w.id,
+                       NOT EXISTS (
+                           SELECT 1 FROM engine.steps c
+                           WHERE c.job_id = w.id AND c.status <> {PersistentItemStatusMap.CompletedSqlLiteral}
+                       ) AS all_completed,
+                       EXISTS (
+                           SELECT 1 FROM engine.steps f
+                           WHERE f.job_id = w.id AND f.status = {PersistentItemStatusMap.FailedSqlLiteral}
+                       ) AS step_had_failed
+                FROM engine.workflows w
+                WHERE w.id = ANY(@workflowIds)
+            ),
+            completed_workflows AS (
                 UPDATE engine.workflows w
-                SET status = CASE
-                                 WHEN EXISTS (
-                                     SELECT 1 FROM engine.steps c
-                                     WHERE c.job_id = w.id AND c.status <> {(int)PersistentItemStatus.Completed}
-                                 ) THEN {(int)PersistentItemStatus.Failed}
-                                 ELSE {(int)PersistentItemStatus.Completed}
-                             END,
-                    updated_at = @now,
-                    heartbeat_at = NULL,
-                    lease_token = NULL
-                WHERE w.status = {(int)PersistentItemStatus.Processing}
-                  AND w.heartbeat_at IS NOT NULL
-                  AND w.heartbeat_at < @staleDeadline
-                  AND w.reclaim_count >= @maxReclaimCount
-                RETURNING w.id, w.namespace, w.is_head, w.status,
-                          EXISTS (
-                              SELECT 1 FROM engine.steps f
-                              WHERE f.job_id = w.id AND f.status = {(int)PersistentItemStatus.Failed}
-                          ) AS step_had_failed
+                SET status = {PersistentItemStatusMap.CompletedSqlLiteral}
+                FROM poisoned p
+                WHERE w.id = p.id AND p.all_completed
             ),
             failed_steps AS (
                 UPDATE engine.steps s
-                SET status = {(int)PersistentItemStatus.Failed},
+                SET status = {PersistentItemStatusMap.FailedSqlLiteral},
                     error_history = CASE
                                         WHEN jsonb_typeof(s.error_history) = 'array' THEN s.error_history
                                         ELSE '[]'::jsonb
@@ -758,33 +826,52 @@ internal sealed class DbMaintenanceService(
                     SELECT DISTINCT ON (c.job_id) c.id
                     FROM engine.steps c
                     JOIN poisoned p ON p.id = c.job_id
-                    WHERE c.status <> {(int)PersistentItemStatus.Completed}
+                    WHERE c.status <> {PersistentItemStatusMap.CompletedSqlLiteral}
                       AND NOT p.step_had_failed
                     ORDER BY c.job_id, c.processing_order
                 )
             )
-            SELECT namespace, is_head, status, step_had_failed FROM poisoned
+            SELECT id, all_completed, step_had_failed FROM poisoned
             """;
 
         // execution_started_at is cleared with the lease: the dead attempt is over, and a workflow
         // back in Enqueued never carries a stamp (same rule as resume and dependency recovery).
-        internal static readonly string ReclaimStaleWorkflows = $"""
+        internal const string ReclaimStaleWorkflows = $"""
             UPDATE engine.workflows
-            SET status = {(int)PersistentItemStatus.Enqueued},
+            SET status = {PersistentItemStatusMap.EnqueuedSqlLiteral},
                 updated_at = @now,
                 heartbeat_at = NULL,
                 lease_token = NULL,
                 execution_started_at = NULL,
                 reclaim_count = reclaim_count + 1
-            WHERE status = {(int)PersistentItemStatus.Processing}
+            WHERE status = {PersistentItemStatusMap.ProcessingSqlLiteral}
               AND heartbeat_at IS NOT NULL
               AND heartbeat_at < @staleDeadline
               AND reclaim_count < @maxReclaimCount
+            RETURNING id
+            """;
+
+        // A reclaimed worker's in-flight step is its workflow's first unfinished one, because each step's result is
+        // written back, lease-fenced, before the next starts. This runs as its own statement after the sweep's UPDATE
+        // locked the rows, so under read committed it sees every write-back that committed before them; a later one
+        // fails its lease check. Not by status: the write that marks a step Processing is best-effort.
+        internal const string MarkFirstUnfinishedStepsInterruptedCommand = $"""
+            UPDATE engine.steps s
+            SET interrupted_at = @now
+            FROM (
+                SELECT DISTINCT ON (u.job_id) u.id
+                FROM engine.steps u
+                WHERE u.job_id = ANY(@workflowIds)
+                  AND u.status NOT IN ({PersistentItemStatusMap.FinishedSqlList})
+                ORDER BY u.job_id, u.processing_order
+            ) AS in_flight
+            WHERE s.id = in_flight.id
             """;
 
         // Reset matches the resume path's column set (LeaseToken cleared to preserve the
         // "NOT NULL iff Processing" invariant). Steps are left untouched: a DependencyFailed
-        // workflow short-circuits before its steps run, so they remain pristine Enqueued.
+        // workflow short-circuits before its steps run, and an interrupted_at that a reclaim left
+        // must survive for the step's next attempt.
         internal static readonly string RecoverDependencyResolvedWorkflows = $"""
             UPDATE engine.workflows w
             SET status = {(int)PersistentItemStatus.Enqueued},

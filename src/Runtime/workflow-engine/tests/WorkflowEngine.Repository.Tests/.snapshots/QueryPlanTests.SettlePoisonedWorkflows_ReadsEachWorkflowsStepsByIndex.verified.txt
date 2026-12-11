@@ -1,0 +1,328 @@
+﻿[
+  {
+    Plan: {
+      Node Type: CTE Scan,
+      Parallel Aware: {Scrubbed},
+      Async Capable: {Scrubbed},
+      CTE Name: poisoned,
+      Alias: poisoned,
+      Startup Cost: {Scrubbed},
+      Total Cost: {Scrubbed},
+      Plan Rows: {Scrubbed},
+      Plan Width: {Scrubbed},
+      Disabled: false,
+      Plans: [
+        {
+          Node Type: Bitmap Heap Scan,
+          Parent Relationship: InitPlan,
+          Subplan Name: CTE poisoned,
+          Parallel Aware: {Scrubbed},
+          Async Capable: {Scrubbed},
+          Relation Name: workflows,
+          Alias: w,
+          Startup Cost: {Scrubbed},
+          Total Cost: {Scrubbed},
+          Plan Rows: {Scrubbed},
+          Plan Width: {Scrubbed},
+          Disabled: false,
+          Recheck Cond: (id = ANY ('{0197a4f0-0000-7000-8000-000000000001,0197a4f0-0000-7000-8000-000000000002,0197a4f0-0000-7000-8000-000000000003,0197a4f0-0000-7000-8000-000000000004,0197a4f0-0000-7000-8000-000000000005,0197a4f0-0000-7000-8000-000000000006,0197a4f0-0000-7000-8000-000000000007,0197a4f0-0000-7000-8000-000000000008,0197a4f0-0000-7000-8000-000000000009,0197a4f0-0000-7000-8000-000000000010,0197a4f0-0000-7000-8000-000000000011,0197a4f0-0000-7000-8000-000000000012,0197a4f0-0000-7000-8000-000000000013,0197a4f0-0000-7000-8000-000000000014,0197a4f0-0000-7000-8000-000000000015,0197a4f0-0000-7000-8000-000000000016,0197a4f0-0000-7000-8000-000000000017,0197a4f0-0000-7000-8000-000000000018,0197a4f0-0000-7000-8000-000000000019,0197a4f0-0000-7000-8000-000000000020}'::uuid[])),
+          Plans: [
+            {
+              Node Type: Bitmap Index Scan,
+              Parent Relationship: Outer,
+              Parallel Aware: {Scrubbed},
+              Async Capable: {Scrubbed},
+              Index Name: pk_workflows,
+              Startup Cost: {Scrubbed},
+              Total Cost: {Scrubbed},
+              Plan Rows: {Scrubbed},
+              Plan Width: {Scrubbed},
+              Disabled: false,
+              Index Cond: (id = ANY ('{0197a4f0-0000-7000-8000-000000000001,0197a4f0-0000-7000-8000-000000000002,0197a4f0-0000-7000-8000-000000000003,0197a4f0-0000-7000-8000-000000000004,0197a4f0-0000-7000-8000-000000000005,0197a4f0-0000-7000-8000-000000000006,0197a4f0-0000-7000-8000-000000000007,0197a4f0-0000-7000-8000-000000000008,0197a4f0-0000-7000-8000-000000000009,0197a4f0-0000-7000-8000-000000000010,0197a4f0-0000-7000-8000-000000000011,0197a4f0-0000-7000-8000-000000000012,0197a4f0-0000-7000-8000-000000000013,0197a4f0-0000-7000-8000-000000000014,0197a4f0-0000-7000-8000-000000000015,0197a4f0-0000-7000-8000-000000000016,0197a4f0-0000-7000-8000-000000000017,0197a4f0-0000-7000-8000-000000000018,0197a4f0-0000-7000-8000-000000000019,0197a4f0-0000-7000-8000-000000000020}'::uuid[]))
+            },
+            {
+              Node Type: Bitmap Heap Scan,
+              Parent Relationship: SubPlan,
+              Subplan Name: SubPlan 1,
+              Parallel Aware: {Scrubbed},
+              Async Capable: {Scrubbed},
+              Relation Name: steps,
+              Alias: c,
+              Startup Cost: {Scrubbed},
+              Total Cost: {Scrubbed},
+              Plan Rows: {Scrubbed},
+              Plan Width: {Scrubbed},
+              Disabled: false,
+              Recheck Cond: (job_id = w.id),
+              Filter: (status <> 3),
+              Plans: [
+                {
+                  Node Type: Bitmap Index Scan,
+                  Parent Relationship: Outer,
+                  Parallel Aware: {Scrubbed},
+                  Async Capable: {Scrubbed},
+                  Index Name: ix_steps_job_id_status,
+                  Startup Cost: {Scrubbed},
+                  Total Cost: {Scrubbed},
+                  Plan Rows: {Scrubbed},
+                  Plan Width: {Scrubbed},
+                  Disabled: false,
+                  Index Cond: (job_id = w.id)
+                }
+              ]
+            },
+            {
+              Node Type: Index Only Scan,
+              Parent Relationship: SubPlan,
+              Subplan Name: SubPlan 3,
+              Parallel Aware: {Scrubbed},
+              Async Capable: {Scrubbed},
+              Scan Direction: Forward,
+              Index Name: ix_steps_job_id_status,
+              Relation Name: steps,
+              Alias: f,
+              Startup Cost: {Scrubbed},
+              Total Cost: {Scrubbed},
+              Plan Rows: {Scrubbed},
+              Plan Width: {Scrubbed},
+              Disabled: false,
+              Index Cond: ((job_id = w.id) AND (status = 4))
+            }
+          ]
+        },
+        {
+          Node Type: ModifyTable,
+          Operation: Update,
+          Parent Relationship: InitPlan,
+          Subplan Name: CTE completed_workflows,
+          Parallel Aware: {Scrubbed},
+          Async Capable: {Scrubbed},
+          Relation Name: workflows,
+          Alias: w_1,
+          Startup Cost: {Scrubbed},
+          Total Cost: {Scrubbed},
+          Plan Rows: {Scrubbed},
+          Plan Width: {Scrubbed},
+          Disabled: false,
+          Plans: [
+            {
+              Node Type: Nested Loop,
+              Parent Relationship: Outer,
+              Parallel Aware: {Scrubbed},
+              Async Capable: {Scrubbed},
+              Join Type: Inner,
+              Startup Cost: {Scrubbed},
+              Total Cost: {Scrubbed},
+              Plan Rows: {Scrubbed},
+              Plan Width: {Scrubbed},
+              Disabled: false,
+              Inner Unique: true,
+              Plans: [
+                {
+                  Node Type: CTE Scan,
+                  Parent Relationship: Outer,
+                  Parallel Aware: {Scrubbed},
+                  Async Capable: {Scrubbed},
+                  CTE Name: poisoned,
+                  Alias: p,
+                  Startup Cost: {Scrubbed},
+                  Total Cost: {Scrubbed},
+                  Plan Rows: {Scrubbed},
+                  Plan Width: {Scrubbed},
+                  Disabled: false,
+                  Filter: all_completed
+                },
+                {
+                  Node Type: Index Scan,
+                  Parent Relationship: Inner,
+                  Parallel Aware: {Scrubbed},
+                  Async Capable: {Scrubbed},
+                  Scan Direction: Forward,
+                  Index Name: pk_workflows,
+                  Relation Name: workflows,
+                  Alias: w_1,
+                  Startup Cost: {Scrubbed},
+                  Total Cost: {Scrubbed},
+                  Plan Rows: {Scrubbed},
+                  Plan Width: {Scrubbed},
+                  Disabled: false,
+                  Index Cond: (id = p.id)
+                }
+              ]
+            }
+          ]
+        },
+        {
+          Node Type: ModifyTable,
+          Operation: Update,
+          Parent Relationship: InitPlan,
+          Subplan Name: CTE failed_steps,
+          Parallel Aware: {Scrubbed},
+          Async Capable: {Scrubbed},
+          Relation Name: steps,
+          Alias: s,
+          Startup Cost: {Scrubbed},
+          Total Cost: {Scrubbed},
+          Plan Rows: {Scrubbed},
+          Plan Width: {Scrubbed},
+          Disabled: false,
+          Plans: [
+            {
+              Node Type: Nested Loop,
+              Parent Relationship: Outer,
+              Parallel Aware: {Scrubbed},
+              Async Capable: {Scrubbed},
+              Join Type: Inner,
+              Startup Cost: {Scrubbed},
+              Total Cost: {Scrubbed},
+              Plan Rows: {Scrubbed},
+              Plan Width: {Scrubbed},
+              Disabled: false,
+              Inner Unique: true,
+              Plans: [
+                {
+                  Node Type: Aggregate,
+                  Strategy: Hashed,
+                  Partial Mode: Simple,
+                  Parent Relationship: Outer,
+                  Parallel Aware: {Scrubbed},
+                  Async Capable: {Scrubbed},
+                  Startup Cost: {Scrubbed},
+                  Total Cost: {Scrubbed},
+                  Plan Rows: {Scrubbed},
+                  Plan Width: {Scrubbed},
+                  Disabled: false,
+                  Group Key: [
+                    "ANY_subquery".id
+                  ],
+                  Planned Partitions: 0,
+                  Plans: [
+                    {
+                      Node Type: Subquery Scan,
+                      Parent Relationship: Outer,
+                      Parallel Aware: {Scrubbed},
+                      Async Capable: {Scrubbed},
+                      Alias: ANY_subquery,
+                      Startup Cost: {Scrubbed},
+                      Total Cost: {Scrubbed},
+                      Plan Rows: {Scrubbed},
+                      Plan Width: {Scrubbed},
+                      Disabled: false,
+                      Plans: [
+                        {
+                          Node Type: Unique,
+                          Parent Relationship: Subquery,
+                          Parallel Aware: {Scrubbed},
+                          Async Capable: {Scrubbed},
+                          Startup Cost: {Scrubbed},
+                          Total Cost: {Scrubbed},
+                          Plan Rows: {Scrubbed},
+                          Plan Width: {Scrubbed},
+                          Disabled: false,
+                          Plans: [
+                            {
+                              Node Type: Sort,
+                              Parent Relationship: Outer,
+                              Parallel Aware: {Scrubbed},
+                              Async Capable: {Scrubbed},
+                              Startup Cost: {Scrubbed},
+                              Total Cost: {Scrubbed},
+                              Plan Rows: {Scrubbed},
+                              Plan Width: {Scrubbed},
+                              Disabled: false,
+                              Sort Key: [
+                                c_1.job_id,
+                                c_1.processing_order
+                              ],
+                              Plans: [
+                                {
+                                  Node Type: Nested Loop,
+                                  Parent Relationship: Outer,
+                                  Parallel Aware: {Scrubbed},
+                                  Async Capable: {Scrubbed},
+                                  Join Type: Inner,
+                                  Startup Cost: {Scrubbed},
+                                  Total Cost: {Scrubbed},
+                                  Plan Rows: {Scrubbed},
+                                  Plan Width: {Scrubbed},
+                                  Disabled: false,
+                                  Inner Unique: false,
+                                  Plans: [
+                                    {
+                                      Node Type: CTE Scan,
+                                      Parent Relationship: Outer,
+                                      Parallel Aware: {Scrubbed},
+                                      Async Capable: {Scrubbed},
+                                      CTE Name: poisoned,
+                                      Alias: p_1,
+                                      Startup Cost: {Scrubbed},
+                                      Total Cost: {Scrubbed},
+                                      Plan Rows: {Scrubbed},
+                                      Plan Width: {Scrubbed},
+                                      Disabled: false,
+                                      Filter: (NOT step_had_failed)
+                                    },
+                                    {
+                                      Node Type: Bitmap Heap Scan,
+                                      Parent Relationship: Inner,
+                                      Parallel Aware: {Scrubbed},
+                                      Async Capable: {Scrubbed},
+                                      Relation Name: steps,
+                                      Alias: c_1,
+                                      Startup Cost: {Scrubbed},
+                                      Total Cost: {Scrubbed},
+                                      Plan Rows: {Scrubbed},
+                                      Plan Width: {Scrubbed},
+                                      Disabled: false,
+                                      Recheck Cond: (job_id = p_1.id),
+                                      Filter: (status <> 3),
+                                      Plans: [
+                                        {
+                                          Node Type: Bitmap Index Scan,
+                                          Parent Relationship: Outer,
+                                          Parallel Aware: {Scrubbed},
+                                          Async Capable: {Scrubbed},
+                                          Index Name: ix_steps_job_id_status,
+                                          Startup Cost: {Scrubbed},
+                                          Total Cost: {Scrubbed},
+                                          Plan Rows: {Scrubbed},
+                                          Plan Width: {Scrubbed},
+                                          Disabled: false,
+                                          Index Cond: (job_id = p_1.id)
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  Node Type: Index Scan,
+                  Parent Relationship: Inner,
+                  Parallel Aware: {Scrubbed},
+                  Async Capable: {Scrubbed},
+                  Scan Direction: Forward,
+                  Index Name: pk_steps,
+                  Relation Name: steps,
+                  Alias: s,
+                  Startup Cost: {Scrubbed},
+                  Total Cost: {Scrubbed},
+                  Plan Rows: {Scrubbed},
+                  Plan Width: {Scrubbed},
+                  Disabled: false,
+                  Index Cond: (id = "ANY_subquery".id)
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

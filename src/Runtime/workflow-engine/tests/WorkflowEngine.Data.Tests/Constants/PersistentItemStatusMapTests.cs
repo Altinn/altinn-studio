@@ -54,12 +54,16 @@ public class PersistentItemStatusMapTests
             PersistentItemStatusMap.ToSqlList([PersistentItemStatus.Processing])
         );
         Assert.Equal(
+            PersistentItemStatusMap.FailedSqlLiteral,
+            PersistentItemStatusMap.ToSqlList([PersistentItemStatus.Failed])
+        );
+        Assert.Equal(
             PersistentItemStatusMap.RequeuedSqlLiteral,
             PersistentItemStatusMap.ToSqlList([PersistentItemStatus.Requeued])
         );
         Assert.Equal(
-            PersistentItemStatusMap.FailedSqlLiteral,
-            PersistentItemStatusMap.ToSqlList([PersistentItemStatus.Failed])
+            PersistentItemStatusMap.CompletedSqlLiteral,
+            PersistentItemStatusMap.ToSqlList([PersistentItemStatus.Completed])
         );
     }
 

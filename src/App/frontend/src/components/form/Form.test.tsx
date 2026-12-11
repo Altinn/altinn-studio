@@ -1,5 +1,6 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import type { RequiredIndicatorStyle } from '@app/form-component';
 import type { CompSummaryExternal } from '@app/layout-contract/generated/components/Summary/config.generated';
 
 import { getFormBootstrapMock } from 'src/__mocks__/getFormBootstrapMock';
@@ -247,11 +248,70 @@ describe('Form', () => {
     logWarnOnceSpy.mockRestore();
   });
 
+  describe('required indicator style', () => {
+    const banner = 'Felter som må fylles ut, er markert med *';
+
+    it('shows no asterisk and no banner by default', async () => {
+      await render();
+
+      expect(screen.queryByText(banner)).not.toBeInTheDocument();
+      expect(screen.queryByText('*')).not.toBeInTheDocument();
+    });
+
+    it('marks required fields with an asterisk and shows the banner with the asterisk style', async () => {
+      await render({ requiredIndicatorStyle: 'asterisk' });
+
+      expect(screen.getByText(banner)).toBeInTheDocument();
+      expect(screen.getByText('*')).toBeInTheDocument();
+    });
+
+    it('shows no banner on a page without required fields', async () => {
+      await render({
+        requiredIndicatorStyle: 'asterisk',
+        layout: mockComponents.map((c) => ('required' in c ? { ...c, required: false } : c)),
+      });
+
+      expect(screen.queryByText(banner)).not.toBeInTheDocument();
+    });
+
+    it('counts a required expression as required even when it is false', async () => {
+      await render({
+        requiredIndicatorStyle: 'asterisk',
+        layout: mockComponents.map((c) => ('required' in c ? { ...c, required: ['equals', 1, 2] } : c)),
+      });
+
+      expect(screen.getByText(banner)).toBeInTheDocument();
+      expect(screen.queryByText('*')).not.toBeInTheDocument();
+    });
+
+    it('turns the banner red while the page shows an error for an empty required field', async () => {
+      await render({
+        requiredIndicatorStyle: 'asterisk',
+        layout: [
+          ...mockComponents,
+          {
+            id: 'bottomNavButtons',
+            type: 'NavigationButtons',
+            validateOnNext: { page: 'current', show: ['Required'] },
+          },
+        ],
+      });
+
+      const bannerElement = screen.getByTestId('RequiredFieldsBanner');
+      expect(bannerElement).not.toHaveClass('error');
+
+      await userEvent.click(screen.getByRole('button', { name: /Neste/i }));
+
+      await waitFor(() => expect(bannerElement).toHaveClass('error'));
+    });
+  });
+
   type RenderOptions = {
     layout?: ILayout;
     validationIssues?: BackendValidationIssue[];
     layoutTextId?: string;
     layoutTextValue?: string;
+    requiredIndicatorStyle?: RequiredIndicatorStyle;
   };
 
   async function render({
@@ -259,6 +319,7 @@ describe('Form', () => {
     validationIssues = [],
     layoutTextId = mockLayoutId,
     layoutTextValue = mockLayoutName,
+    requiredIndicatorStyle,
   }: RenderOptions = {}) {
     window.altinnAppGlobalData.textResources!.resources = [{ id: layoutTextId, value: layoutTextValue }];
 
@@ -267,6 +328,7 @@ describe('Form', () => {
         defaultDataType: defaultDataTypeMock,
         pages: {
           order: [mockLayoutId, '2', '3'],
+          requiredIndicatorStyle,
         },
       };
     });
