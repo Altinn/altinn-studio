@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.RepositoryClient.Model;
 using Designer.Tests.Fixtures;
+using Newtonsoft.Json;
 using Xunit;
 
 namespace Designer.Tests.StudioOidcGiteaIntegrationTests.RepositoryController;
@@ -53,14 +54,7 @@ public class SearchStudioOidcTests : StudioOidcGiteaIntegrationTestsBase<SearchS
     [Fact]
     public async Task Search_LeavesOutArchivedRepositories()
     {
-        string org = $"search-{Guid.NewGuid():N}"[..20];
-        int orgId = await CreateOrg(org);
-        foreach (string repository in new[] { "app-1", "app-2", $"{org}-content", $"{org}-datamodels" })
-        {
-            await CreateRepository(org, repository);
-        }
-        await ArchiveRepository(org, "app-2");
-        await ArchiveRepository(org, $"{org}-datamodels");
+        (string org, int orgId) = await CreateOrgWithArchivedRepositories();
 
         SearchResults allRepositories = await Search($"uId={orgId}&page=1&limit={PageSize}&sortBy=alpha");
         SearchResults apps = await Search($"uId={orgId}&page=1&limit={PageSize}&sortBy=alpha&excludeNonAppRepos=true");
@@ -71,11 +65,43 @@ public class SearchStudioOidcTests : StudioOidcGiteaIntegrationTestsBase<SearchS
         Assert.Equal(["app-1"], Names(apps));
     }
 
+    [Fact]
+    public async Task Search_WithIncludeArchived_ReturnsArchivedRepositoriesMarkedAsArchived()
+    {
+        (string org, int orgId) = await CreateOrgWithArchivedRepositories();
+
+        SearchResults allRepositories = await Search(
+            $"uId={orgId}&page=1&limit={PageSize}&sortBy=alpha&includeArchived=true"
+        );
+        SearchResults apps = await Search(
+            $"uId={orgId}&page=1&limit={PageSize}&sortBy=alpha&excludeNonAppRepos=true&includeArchived=true"
+        );
+
+        Assert.Equal(4, allRepositories.TotalCount);
+        Assert.Equal(["app-1", "app-2", $"{org}-content", $"{org}-datamodels"], Names(allRepositories));
+        Assert.Equal(2, apps.TotalCount);
+        Assert.Equal(["app-1", "app-2"], Names(apps));
+        Assert.Equal([false, true], apps.Data.Select(repository => repository.IsArchived).ToList());
+    }
+
+    private async Task<(string Org, int OrgId)> CreateOrgWithArchivedRepositories()
+    {
+        string org = $"search-{Guid.NewGuid():N}"[..20];
+        int orgId = await CreateOrg(org);
+        foreach (string repository in new[] { "app-1", "app-2", $"{org}-content", $"{org}-datamodels" })
+        {
+            await CreateRepository(org, repository);
+        }
+        await ArchiveRepository(org, "app-2");
+        await ArchiveRepository(org, $"{org}-datamodels");
+        return (org, orgId);
+    }
+
     private async Task<SearchResults> Search(string query)
     {
         using HttpResponseMessage response = await HttpClient.GetAsync($"designer/api/repos/search?{query}");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return await response.Content.ReadFromJsonAsync<SearchResults>();
+        return JsonConvert.DeserializeObject<SearchResults>(await response.Content.ReadAsStringAsync());
     }
 
     private async Task<int> CreateOrg(string org)
