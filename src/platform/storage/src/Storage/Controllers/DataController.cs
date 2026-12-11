@@ -33,7 +33,7 @@ namespace Altinn.Platform.Storage.Controllers;
 /// </summary>
 [Route("storage/api/v1/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}")]
 [ApiController]
-public class DataController : ControllerBase
+public class DataController : StorageControllerBase
 {
     private const long RequestSizeLimit = 2000 * 1024 * 1024;
 
@@ -104,9 +104,18 @@ public class DataController : ControllerBase
     [Authorize]
     [HttpDelete("data/{dataGuid:guid}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -128,11 +137,11 @@ public class DataController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         (InstanceInternal instance, ProblemDetails problem) =
@@ -146,7 +155,7 @@ public class DataController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         (DataElementInternal dataElement, ActionResult dataElementError) =
@@ -195,12 +204,12 @@ public class DataController : ControllerBase
             { } dataTypeProblem
         )
         {
-            return dataTypeProblem.ToResult();
+            return Problem(dataTypeProblem);
         }
 
         if (dataTypeDefinition.GetTaskBindingConflict(instance, isDelete: true) is { } conflict)
         {
-            return conflict;
+            return Problem(conflict);
         }
 
         DateTime deletedTime = DateTime.UtcNow;
@@ -211,8 +220,9 @@ public class DataController : ControllerBase
         {
             if (dataTypeDefinition.AppLogic?.AutoDeleteOnProcessEnd != true)
             {
-                return BadRequest(
-                    $"DataType {dataElement.DataType} does not support delayed deletion"
+                return Problem(
+                    detail: $"DataType {dataElement.DataType} does not support delayed deletion",
+                    statusCode: StatusCodes.Status400BadRequest
                 );
             }
 
@@ -264,11 +274,11 @@ public class DataController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
-            return StatusCode((int)exception.StatusCodeSuggestion.Value, exception.Message);
+            return Problem(InstanceProblems.Repository(exception));
         }
 
         return Ok(dataElement.ToApiModel());
@@ -286,9 +296,18 @@ public class DataController : ControllerBase
     [HttpGet("data/{dataGuid:guid}")]
     [RequestSizeLimit(RequestSizeLimit)]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status412PreconditionFailed)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status412PreconditionFailed,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -307,7 +326,10 @@ public class DataController : ControllerBase
     {
         if (instanceOwnerPartyId == 0)
         {
-            return BadRequest("Missing parameter value: instanceOwnerPartyId can not be empty");
+            return Problem(
+                detail: "Missing parameter value: instanceOwnerPartyId can not be empty",
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
 
         (InstanceInternal instance, ProblemDetails problem) =
@@ -321,7 +343,7 @@ public class DataController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         (DataElementInternal dataElement, ActionResult dataElementError) =
@@ -355,7 +377,7 @@ public class DataController : ControllerBase
             { } dataTypeProblem
         )
         {
-            return dataTypeProblem.ToResult();
+            return Problem(dataTypeProblem);
         }
 
         bool appOwnerRequestingElement = User.GetOrg() == instance.Org;
@@ -399,7 +421,7 @@ public class DataController : ControllerBase
                 when (exception.StatusCodeSuggestion == HttpStatusCode.NotFound)
             {
                 VersionPreconditionHelper.WriteVersionResponseHeaders(Response, instance);
-                return NotFound($"Unable to find any data element with id: {dataGuid}.");
+                return Problem(InstanceProblems.DataElementNotFound(dataGuid));
             }
         }
 
@@ -421,7 +443,7 @@ public class DataController : ControllerBase
             );
 
             Stream onDemandStream = await _onDemandClient.GetStreamAsync(
-                $"ondemand/{instance.AppId}/{instanceOwnerPartyId}/{instanceGuid}/{dataGuid}/"
+                $"ondemand/{instance.AppId}/{instance.InstanceOwner.PartyId}/{instanceGuid}/{dataGuid}/"
                     + $"{LanguageHelper.GetCurrentUserLanguage(Request)}/{dataElement.BlobStoragePath.Split('/')[1]}"
             );
 
@@ -441,7 +463,10 @@ public class DataController : ControllerBase
         if (dataStream == null)
         {
             VersionPreconditionHelper.WriteVersionResponseHeaders(Response, instance);
-            return NotFound($"Unable to read data element from blob storage for {dataGuid}");
+            return Problem(
+                detail: $"Unable to read data element from blob storage for {dataGuid}",
+                statusCode: StatusCodes.Status404NotFound
+            );
         }
 
         SetBlobVersionETag(dataElement.BlobVersionId);
@@ -484,7 +509,10 @@ public class DataController : ControllerBase
     [Authorize]
     [HttpGet("data/{dataGuid:guid}/versions/{blobVersionId}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
@@ -503,7 +531,6 @@ public class DataController : ControllerBase
     {
         (InstanceInternal instance, ActionResult instanceError) = await GetInstanceAsync(
             instanceGuid,
-            instanceOwnerPartyId,
             false,
             cancellationToken
         );
@@ -523,7 +550,7 @@ public class DataController : ControllerBase
                 );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         DataElementBlobVersion blobVersion = await _dataRepository.ReadBlobVersion(
@@ -534,8 +561,9 @@ public class DataController : ControllerBase
         );
         if (blobVersion is null)
         {
-            return NotFound(
-                $"Unable to find blob version {blobVersionId} of data element {dataGuid}."
+            return Problem(
+                detail: $"Unable to find blob version {blobVersionId} of data element {dataGuid}.",
+                statusCode: StatusCodes.Status404NotFound
             );
         }
 
@@ -578,7 +606,7 @@ public class DataController : ControllerBase
             { } dataTypeProblem
         )
         {
-            return dataTypeProblem.ToResult();
+            return Problem(dataTypeProblem);
         }
 
         Stream dataStream = await _blobRepository.ReadBlob(
@@ -589,8 +617,9 @@ public class DataController : ControllerBase
         );
         if (dataStream is null)
         {
-            return NotFound(
-                $"Unable to read blob version {blobVersionId} of data element {dataGuid}."
+            return Problem(
+                detail: $"Unable to read blob version {blobVersionId} of data element {dataGuid}.",
+                statusCode: StatusCodes.Status404NotFound
             );
         }
 
@@ -607,8 +636,15 @@ public class DataController : ControllerBase
     [Authorize]
     [HttpGet("dataelements")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
@@ -625,7 +661,10 @@ public class DataController : ControllerBase
     {
         if (instanceOwnerPartyId == 0)
         {
-            return BadRequest("Missing parameter value: instanceOwnerPartyId can not be empty");
+            return Problem(
+                detail: "Missing parameter value: instanceOwnerPartyId can not be empty",
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
 
         (InstanceInternal instance, ProblemDetails problem) =
@@ -639,7 +678,7 @@ public class DataController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         bool appOwnerRequestingElement = User.GetOrg() == instance.Org;
@@ -674,9 +713,19 @@ public class DataController : ControllerBase
     [DisableFormValueModelBinding]
     [RequestSizeLimit(RequestSizeLimit)]
     [ProducesResponseType(StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
@@ -698,17 +747,18 @@ public class DataController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         if (instanceOwnerPartyId == 0 || string.IsNullOrEmpty(dataType) || Request.Body == null)
         {
-            return BadRequest(
-                "Missing parameter values: instanceId, elementType or attached file content cannot be null"
+            return Problem(
+                detail: "Missing parameter values: instanceId, elementType or attached file content cannot be null",
+                statusCode: StatusCodes.Status400BadRequest
             );
         }
 
@@ -723,7 +773,7 @@ public class DataController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         (Application application, ActionResult applicationError) = await GetApplicationAsync(
@@ -750,12 +800,12 @@ public class DataController : ControllerBase
             { } dataTypeProblem
         )
         {
-            return dataTypeProblem.ToResult();
+            return Problem(dataTypeProblem);
         }
 
         if (dataTypeDefinition.GetTaskBindingConflict(instance, isDelete: false) is { } conflict)
         {
-            return conflict;
+            return Problem(conflict);
         }
 
         DateTime creationTime = DateTime.UtcNow;
@@ -767,7 +817,10 @@ public class DataController : ControllerBase
 
         if (stream is null)
         {
-            return BadRequest("No data attachments found");
+            return Problem(
+                detail: "No data attachments found",
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
 
         Guid dataGuid = Guid.NewGuid();
@@ -810,15 +863,15 @@ public class DataController : ControllerBase
         }
         catch (InvalidDataException exception)
         {
-            return BadRequest(exception.Message);
+            return Problem(detail: exception.Message, statusCode: StatusCodes.Status400BadRequest);
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
-            return StatusCode((int)exception.StatusCodeSuggestion.Value, exception.Message);
+            return Problem(InstanceProblems.Repository(exception));
         }
 
         await _dataService.StartFileScan(
@@ -833,7 +886,10 @@ public class DataController : ControllerBase
         await _instanceEventService.DispatchEvent(InstanceEventType.Created, instance, dataElement);
 
         DataElement responseDataElement = dataElement.ToApiModel();
-        responseDataElement.SetPlatformSelfLinks(_storageBaseAndHost, instanceOwnerPartyId);
+        responseDataElement.SetPlatformSelfLinks(
+            _storageBaseAndHost,
+            int.Parse(instance.InstanceOwner.PartyId)
+        );
         VersionPreconditionHelper.WriteVersionResponseHeaders(Response, versions);
         return Created(responseDataElement.SelfLinks.Platform, responseDataElement);
     }
@@ -854,10 +910,22 @@ public class DataController : ControllerBase
     [HttpPut("data/{dataGuid}")]
     [DisableFormValueModelBinding]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status422UnprocessableEntity,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -880,17 +948,18 @@ public class DataController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         if (instanceOwnerPartyId == 0 || Request.Body == null)
         {
-            return BadRequest(
-                "Missing parameter values: instanceId, datafile or attached file content cannot be empty"
+            return Problem(
+                detail: "Missing parameter values: instanceId, datafile or attached file content cannot be empty",
+                statusCode: StatusCodes.Status400BadRequest
             );
         }
 
@@ -905,7 +974,7 @@ public class DataController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         (Application application, ActionResult applicationError) = await GetApplicationAsync(
@@ -939,18 +1008,18 @@ public class DataController : ControllerBase
             { } dataTypeProblem
         )
         {
-            return dataTypeProblem.ToResult();
+            return Problem(dataTypeProblem);
         }
 
         if (dataTypeDefinition.GetTaskBindingConflict(instance, isDelete: false) is { } conflict)
         {
-            return conflict;
+            return Problem(conflict);
         }
 
         bool taskBound = dataTypeDefinition.IsTaskBound();
         if (dataElement.Locked && !taskBound)
         {
-            return Conflict($"Data element {dataGuid} is locked and cannot be updated");
+            return Problem(InstanceProblems.DataElementLocked(dataGuid));
         }
 
         if (
@@ -958,11 +1027,13 @@ public class DataController : ControllerBase
             && preconditions.ProcessStateVersion != instance.Versions.ProcessStateVersion
         )
         {
-            return VersionPreconditionHelper.VersionMismatch(
-                Response,
-                new ProcessStateVersionMismatchException(
-                    instance.Versions.InstanceVersion,
-                    instance.Versions.ProcessStateVersion
+            return Problem(
+                VersionPreconditionHelper.VersionMismatch(
+                    Response,
+                    new ProcessStateVersionMismatchException(
+                        instance.Versions.InstanceVersion,
+                        instance.Versions.ProcessStateVersion
+                    )
                 )
             );
         }
@@ -983,7 +1054,10 @@ public class DataController : ControllerBase
 
         if (stream is null)
         {
-            return BadRequest("No data found in request body");
+            return Problem(
+                detail: "No data found in request body",
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
 
         List<Reference> references = null;
@@ -1038,7 +1112,7 @@ public class DataController : ControllerBase
                     blobVersionId,
                     application.StorageAccountNumber
                 );
-                return UnprocessableEntity("Could not process attached file");
+                return Problem(InstanceProblems.EmptyFile());
             }
         }
         catch
@@ -1109,7 +1183,7 @@ public class DataController : ControllerBase
                 blobVersionId,
                 application.StorageAccountNumber
             );
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (DataElementBlobVersionMismatchException exception)
         {
@@ -1122,7 +1196,7 @@ public class DataController : ControllerBase
                 blobVersionId,
                 application.StorageAccountNumber
             );
-            return StatusCode(StatusCodes.Status412PreconditionFailed, exception.Message);
+            return Problem(InstanceProblems.DataElementBlobVersionMismatch(exception));
         }
         catch (RepositoryException exception)
             when (exception.StatusCodeSuggestion == HttpStatusCode.Conflict)
@@ -1136,7 +1210,7 @@ public class DataController : ControllerBase
                 blobVersionId,
                 application.StorageAccountNumber
             );
-            return Conflict(exception.Message);
+            return Problem(InstanceProblems.Repository(exception));
         }
         catch (RepositoryException exception)
             when (exception.StatusCodeSuggestion == HttpStatusCode.NotFound)
@@ -1150,12 +1224,15 @@ public class DataController : ControllerBase
                 blobVersionId,
                 application.StorageAccountNumber
             );
-            return NotFound(exception.Message);
+            return Problem(InstanceProblems.Repository(exception));
         }
 
         DataElementInternal updatedElement = updatedElementResult.DataElement;
         DataElement responseDataElement = updatedElement.ToApiModel();
-        responseDataElement.SetPlatformSelfLinks(_storageBaseAndHost, instanceOwnerPartyId);
+        responseDataElement.SetPlatformSelfLinks(
+            _storageBaseAndHost,
+            int.Parse(instance.InstanceOwner.PartyId)
+        );
 
         await _dataService.StartFileScan(
             instance,
@@ -1196,9 +1273,19 @@ public class DataController : ControllerBase
     [HttpPut("dataelements/{dataGuid}")]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
@@ -1219,11 +1306,11 @@ public class DataController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         if (
@@ -1231,7 +1318,10 @@ public class DataController : ControllerBase
             || !dataGuid.ToString().Equals(dataElement.Id)
         )
         {
-            return BadRequest("Mismatch between path and dataElement content");
+            return Problem(
+                detail: "Mismatch between path and dataElement content",
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
 
         (InstanceInternal instance, ProblemDetails problem) =
@@ -1245,7 +1335,7 @@ public class DataController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         (DataElementInternal storedDataElement, ActionResult dataElementError) =
@@ -1287,12 +1377,12 @@ public class DataController : ControllerBase
             { } dataTypeProblem
         )
         {
-            return dataTypeProblem.ToResult();
+            return Problem(dataTypeProblem);
         }
 
         if (dataTypeDefinition.GetTaskBindingConflict(instance, isDelete: false) is { } conflict)
         {
-            return conflict;
+            return Problem(conflict);
         }
 
         Dictionary<string, object> propertyList = new()
@@ -1326,11 +1416,11 @@ public class DataController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
-            return StatusCode((int)exception.StatusCodeSuggestion.Value, exception.Message);
+            return Problem(InstanceProblems.Repository(exception));
         }
 
         VersionPreconditionHelper.WriteVersionResponseHeaders(
@@ -1354,7 +1444,10 @@ public class DataController : ControllerBase
     [HttpPut("dataelements/{dataGuid}/filescanstatus")]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ApiExplorerSettings(IgnoreApi = true)]
     public async Task<ActionResult<FileScanStatusResponse>> SetFileScanStatus(
@@ -1375,7 +1468,7 @@ public class DataController : ControllerBase
         catch (RepositoryException exception)
             when (exception.StatusCodeSuggestion == HttpStatusCode.BadRequest)
         {
-            return StatusCode((int)exception.StatusCodeSuggestion.Value, exception.Message);
+            return Problem(InstanceProblems.Repository(exception));
         }
 
         if (result.WriteResult is not null)
@@ -1443,7 +1536,10 @@ public class DataController : ControllerBase
     [Authorize(Policy = AuthzConstants.POLICY_PLATFORM_FILE_SCAN)]
     [HttpGet("dataelements/{dataGuid:guid}/blobversions/{blobVersionId}/filescan")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ApiExplorerSettings(IgnoreApi = true)]
     public async Task<ActionResult<FileScanTarget>> GetFileScanTarget(
@@ -1461,11 +1557,6 @@ public class DataController : ControllerBase
         if (dataElement is null)
         {
             return Ok(new FileScanTarget(FileScanTargetStatus.Deleted));
-        }
-
-        if (dataElement.InstanceGuid != instanceGuid)
-        {
-            return NotFound($"Data element {dataGuid} does not belong to instance {instanceGuid}.");
         }
 
         if (!string.Equals(dataElement.BlobVersionId, blobVersionId, StringComparison.Ordinal))
@@ -1516,13 +1607,12 @@ public class DataController : ControllerBase
         );
 
         return application is null
-            ? (null, NotFound($"Cannot find application {appId} in storage"))
+            ? (null, Problem(InstanceProblems.ApplicationNotFound(appId)))
             : (application, null);
     }
 
     private async Task<(InstanceInternal Instance, ActionResult ErrorMessage)> GetInstanceAsync(
         Guid instanceGuid,
-        int instanceOwnerPartyId,
         bool includeDataelements,
         CancellationToken cancellationToken
     )
@@ -1536,8 +1626,10 @@ public class DataController : ControllerBase
         return instance is null
             ? (
                 null,
-                NotFound(
-                    $"Unable to find any instance with id: {instanceOwnerPartyId}/{instanceGuid}."
+                Problem(
+                    InstanceProblems.InstanceNotFound(
+                        $"Unable to find any instance with id: {instanceGuid}."
+                    )
                 )
             )
             : (instance, null);
@@ -1559,7 +1651,7 @@ public class DataController : ControllerBase
         );
 
         return dataElement is null
-            ? (null, NotFound($"Unable to find any data element with id: {dataGuid}."))
+            ? (null, Problem(InstanceProblems.DataElementNotFound(dataGuid)))
             : (dataElement, null);
     }
 
@@ -1612,11 +1704,11 @@ public class DataController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
-            return StatusCode((int)exception.StatusCodeSuggestion.Value, exception.Message);
+            return Problem(InstanceProblems.Repository(exception));
         }
 
         InstanceInternal updatedInstance = applyResult.Instance;
@@ -1638,7 +1730,7 @@ public class DataController : ControllerBase
         DataType dataTypeDefinition = application.DataTypes.FirstOrDefault(e => e.Id == dataTypeId);
 
         return dataTypeDefinition is null
-            ? (null, BadRequest("Requested element type is not declared in application metadata"))
+            ? (null, Problem(InstanceProblems.DataTypeNotDeclared()))
             : (dataTypeDefinition, null);
     }
 
@@ -1711,12 +1803,24 @@ public class DataController : ControllerBase
             || ifMatch[0].Equals(EntityTagHeaderValue.Any)
         )
         {
-            return (null, BadRequest("If-Match must contain exactly one strong ETag."));
+            return (
+                null,
+                Problem(
+                    detail: "If-Match must contain exactly one strong ETag.",
+                    statusCode: StatusCodes.Status400BadRequest
+                )
+            );
         }
 
         if (!BlobVersionId.TryParseETag(ifMatch[0].Tag.Value, out string blobVersionId))
         {
-            return (null, BadRequest("If-Match ETag value must be a blob version id."));
+            return (
+                null,
+                Problem(
+                    detail: "If-Match ETag value must be a blob version id.",
+                    statusCode: StatusCodes.Status400BadRequest
+                )
+            );
         }
 
         return (blobVersionId, null);

@@ -12,7 +12,10 @@ import (
 
 const (
 	validContract = `{
-		"imageLabels": {"runtimeVersion": "a", "formsAppLibraryVersion": "b", "appSpec": "c"},
+		"imageLabels": {
+			"runtimeVersion": "a", "formsAppLibraryVersion": "b", "appSpec": "c",
+			"formsAppPackaging": "d", "formsAppBaseImage": "e", "formsAppBaseImageLine": "f", "formsAppBaseImageRevision": "g"
+		},
 		"formsApp": {"runtimeVersions": [{"runtimeVersion": 9, "libraryVersions": {"from": "9.0.0", "before": "10.0.0"}}]}
 	}`
 	validSetup = `{
@@ -47,6 +50,19 @@ func TestParseContractReadsAValidContract(t *testing.T) {
 	}
 	if setup, ok := contract.Find(9); !ok || setup.Version != 9 {
 		t.Errorf("Find(9) is %v, %v", setup.Version, ok)
+	}
+}
+
+// An empty value sets the variable to nothing, which overrides one an image sets. The .NET model reads it too.
+func TestParseContractReadsAnEmptyValue(t *testing.T) {
+	setup := strings.Replace(validSetup, `{"value": "x"}`, `{"value": ""}`, 1)
+	contract, err := ParseContract([]byte(validContract), map[string][]byte{"9.json": []byte(setup)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nine, _ := contract.Find(9)
+	if value := nine.StartupValues[0].Deployed.Value; value == nil || *value != "" {
+		t.Errorf("the value is %v", value)
 	}
 }
 
@@ -113,11 +129,20 @@ func TestParseContractRefusesAFileNotNamedForARuntimeVersion(t *testing.T) {
 // Each case changes the valid contract or the valid setup so that something this model reads is missing or wrong.
 func TestParseContractRefusesWhatItReadsWhenItIsMissingOrNotValid(t *testing.T) {
 	cases := map[string]struct{ contract, setup string }{
-		"an empty contract":        {contract: `{}`},
-		"a label without a name":   {contract: strings.Replace(validContract, `"a"`, `""`, 1)},
-		"two labels with one name": {contract: strings.Replace(validContract, `"b"`, `"a"`, 1)},
+		"an empty contract":                 {contract: `{}`},
+		"a label without a name":            {contract: strings.Replace(validContract, `"a"`, `""`, 1)},
+		"two labels with one name":          {contract: strings.Replace(validContract, `"b"`, `"a"`, 1)},
+		"a base image label without a name": {contract: strings.Replace(validContract, `"g"`, `""`, 1)},
+		"two base image labels with one name": {
+			contract: strings.Replace(validContract, `"g"`, `"f"`, 1),
+		},
 		"no forms app versions": {
-			contract: `{"imageLabels": {"runtimeVersion": "a", "formsAppLibraryVersion": "b", "appSpec": "c"}, "formsApp": {"runtimeVersions": []}}`,
+			contract: strings.Replace(
+				validContract,
+				`[{"runtimeVersion": 9, "libraryVersions": {"from": "9.0.0", "before": "10.0.0"}}]`,
+				`[]`,
+				1,
+			),
 		},
 		"a version without a file": {
 			contract: strings.Replace(validContract, `"runtimeVersion": 9`, `"runtimeVersion": 10`, 1),

@@ -18,7 +18,12 @@ namespace Altinn.Studio.Common.Cdn;
 /// reads what it can and says what it left out, in <see cref="Skipped"/>, so that one bad entry does not take the
 /// other environments with it and does not go unnoticed either.
 /// </remarks>
-public sealed class AltinnEnvironmentsRegistry : EnvironmentRegistry
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class AltinnEnvironmentsRegistry : EnvironmentRegistry
 {
     /// <summary>
     /// How a host that serves a service owner's apps is made: <c>{org}</c> is the service owner code, and

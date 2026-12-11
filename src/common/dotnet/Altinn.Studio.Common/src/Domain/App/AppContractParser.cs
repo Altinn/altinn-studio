@@ -35,13 +35,34 @@ internal static class AppContractParser
         root.Only("imageLabels", "formsApp");
 
         Json labels = root.Required("imageLabels");
-        labels.Only("runtimeVersion", "formsAppLibraryVersion", "appSpec");
+        labels.Only(
+            "runtimeVersion",
+            "formsAppLibraryVersion",
+            "appSpec",
+            "formsAppPackaging",
+            "formsAppBaseImage",
+            "formsAppBaseImageLine",
+            "formsAppBaseImageRevision"
+        );
         var imageLabels = new ImageLabels(
             labels.Required("runtimeVersion").String(),
             labels.Required("formsAppLibraryVersion").String(),
-            labels.Required("appSpec").String()
+            labels.Required("appSpec").String(),
+            labels.Required("formsAppPackaging").String(),
+            labels.Required("formsAppBaseImage").String(),
+            labels.Required("formsAppBaseImageLine").String(),
+            labels.Required("formsAppBaseImageRevision").String()
         );
-        string[] labelNames = [imageLabels.RuntimeVersion, imageLabels.FormsAppLibraryVersion, imageLabels.AppSpec];
+        string[] labelNames =
+        [
+            imageLabels.RuntimeVersion,
+            imageLabels.FormsAppLibraryVersion,
+            imageLabels.AppSpec,
+            imageLabels.FormsAppPackaging,
+            imageLabels.FormsAppBaseImage,
+            imageLabels.FormsAppBaseImageLine,
+            imageLabels.FormsAppBaseImageRevision,
+        ];
         if (labelNames.Distinct(StringComparer.Ordinal).Count() != labelNames.Length)
         {
             throw labels.Error("Each image label needs a name of its own.");
@@ -335,7 +356,8 @@ internal static class AppContractParser
         (string variant, Json value) = source.Variant("value", "byEnvironment", "format", "attributes", "studioctl");
         StartupValueSource result = variant switch
         {
-            "value" => new StartupValueSource.Fixed(value.String()),
+            // An empty value sets the variable to nothing, which overrides one an image sets.
+            "value" => new StartupValueSource.Fixed(value.Text()),
             "byEnvironment" => ByEnvironment(value),
             "format" => new StartupValueSource.Format(Template(value, deployed)),
             "attributes" => new StartupValueSource.Attributes([.. value.Items().Select(a => Attribute(a, deployed))]),
@@ -532,6 +554,9 @@ internal static class AppContractParser
             element.TryGetString(out string value) && value.Length > 0
                 ? value
                 : throw Error("This is not a string that has text.");
+
+        // A string that can be empty, where an empty one means something.
+        public string Text() => element.TryGetString(out string value) ? value : throw Error("This is not a string.");
 
         public int Integer() => element.TryGetInt32(out int value) ? value : throw Error("This is not a whole number.");
 

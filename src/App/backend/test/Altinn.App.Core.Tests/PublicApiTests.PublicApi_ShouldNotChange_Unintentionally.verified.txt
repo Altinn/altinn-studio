@@ -8,6 +8,7 @@ namespace Altinn.App.Core.Configuration
         public string? AppFrontendAssetBaseUrl { get; set; }
         public string AppOidcProvider { get; set; }
         public string AppVersion { get; set; }
+        public bool? CacheFormDataInWorkflowState { get; set; }
         public int CacheResourceLifeTimeInSeconds { get; set; }
         public bool DisableCsrfCheck { get; set; }
         public string EFormidlingSender { get; set; }
@@ -3863,6 +3864,8 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand
         public required string CommandKey { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("deferCount")]
         public int DeferCount { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("earlierAttemptUnsettled")]
+        public bool EarlierAttemptUnsettled { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("executionDeadline")]
         public System.DateTimeOffset? ExecutionDeadline { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("executionReferenceTime")]
@@ -4116,6 +4119,8 @@ namespace Altinn.App.Core.Models
         public bool HideOptionalIndicator { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("navigationTitle")]
         public Altinn.App.Core.Models.Expressions.Expression? NavigationTitle { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("requiredIndicatorStyle")]
+        public Altinn.App.Core.Models.RequiredIndicatorStyle RequiredIndicatorStyle { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("showExpandWidthButton")]
         public bool ShowExpandWidthButton { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("showLanguageSelector")]
@@ -4391,6 +4396,7 @@ namespace Altinn.App.Core.Models
         public Altinn.App.Core.Models.Expressions.Expression? NavigationTitle { get; set; }
         public System.Collections.Generic.List<string>? Order { get; set; }
         public string? PdfLayoutName { get; set; }
+        public Altinn.App.Core.Models.RequiredIndicatorStyle? RequiredIndicatorStyle { get; set; }
         public bool? ShowExpandWidthButton { get; set; }
         public bool? ShowLanguageSelector { get; set; }
         public bool? ShowProgress { get; set; }
@@ -4409,6 +4415,14 @@ namespace Altinn.App.Core.Models
         public string Next { get; set; }
         [Newtonsoft.Json.JsonProperty(PropertyName="self")]
         public string Self { get; set; }
+    }
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<Altinn.App.Core.Models.RequiredIndicatorStyle>))]
+    public enum RequiredIndicatorStyle
+    {
+        [System.Text.Json.Serialization.JsonStringEnumMemberName("tag")]
+        Tag = 0,
+        [System.Text.Json.Serialization.JsonStringEnumMemberName("asterisk")]
+        Asterisk = 1,
     }
     public class StylesConfig
     {

@@ -14,7 +14,10 @@ public sealed class AppContractTests
 {
     private const string Contract = """
         {
-          "imageLabels": { "runtimeVersion": "a", "formsAppLibraryVersion": "b", "appSpec": "c" },
+          "imageLabels": {
+            "runtimeVersion": "a", "formsAppLibraryVersion": "b", "appSpec": "c",
+            "formsAppPackaging": "d", "formsAppBaseImage": "e", "formsAppBaseImageLine": "f", "formsAppBaseImageRevision": "g"
+          },
           "formsApp": { "runtimeVersions": [ { "runtimeVersion": 9, "libraryVersions": { "from": "9.0.0-0", "before": "10.0.0-0" } } ] }
         }
         """;
@@ -57,7 +60,11 @@ public sealed class AppContractTests
             new ImageLabels(
                 "studio.altinn.app-runtime.version",
                 "studio.altinn.forms-app.library.version",
-                "studio.altinn.app.spec"
+                "studio.altinn.app.spec",
+                "studio.altinn.forms-app.packaging",
+                "studio.altinn.forms-app.base-image",
+                "studio.altinn.forms-app.base-image.line",
+                "studio.altinn.forms-app.base-image.revision"
             ),
             contract.ImageLabels
         );
@@ -209,8 +216,24 @@ public sealed class AppContractTests
         Assert.Equal("c", contract.ImageLabels.AppSpec);
     }
 
+    [Fact]
+    public void Parse_ReadsAnEmptyValue()
+    {
+        AppContract contract = Parse(
+            Contract,
+            StartupValues("""{ "name": "A", "deployed": { "value": "" }, "localRun": { "value": "" } }""")
+        );
+
+        Assert.Equal(
+            new StartupValue("A", new StartupValueSource.Fixed(""), new StartupValueSource.Fixed("")),
+            Assert.Single(Assert.Single(contract.RuntimeVersions).StartupValues)
+        );
+    }
+
     [Theory]
     [InlineData("""{ "name": "A", "deployed": { "value": "x" }, "description": "prose" }""", "description")]
+    [InlineData("""{ "name": "", "deployed": { "value": "x" } }""", "has text")]
+    [InlineData("""{ "name": "A", "deployed": { "format": "" } }""", "has text")]
     [InlineData("""{ "name": "A", "deployed": { "value": "x", "format": "{app}" } }""", "Set one of")]
     [InlineData("""{ "name": "A", "deployed": { "format": "{namespace}" } }""", "placeholder")]
     [InlineData(
@@ -241,10 +264,14 @@ public sealed class AppContractTests
     }
 
     [Theory]
-    [InlineData("\"appSpec\": \"c\"", "\"appSpec\": \"c\", \"appSpec\": \"d\"", "Duplicate key 'appSpec' (line 2, ")]
-    [InlineData("\"appSpec\": \"c\"", "\"appSpec\": \"c\",", "Trailing comma is not allowed (line 2, ")]
-    [InlineData("\"runtimeVersion\": 9", "\"runtimeVersion\": 09", "Invalid number (line 3, ")]
-    [InlineData("\"from\": \"9.0.0-0\"", "\"from\": \"9.0.0-0\" // first", "Expected comma or end of object (line 3, ")]
+    [InlineData("\"appSpec\": \"c\"", "\"appSpec\": \"c\", \"appSpec\": \"d\"", "Duplicate key 'appSpec' (line 3, ")]
+    [InlineData(
+        "\"formsAppBaseImageRevision\": \"g\"",
+        "\"formsAppBaseImageRevision\": \"g\",",
+        "Trailing comma is not allowed (line 4, "
+    )]
+    [InlineData("\"runtimeVersion\": 9", "\"runtimeVersion\": 09", "Invalid number (line 6, ")]
+    [InlineData("\"from\": \"9.0.0-0\"", "\"from\": \"9.0.0-0\" // first", "Expected comma or end of object (line 6, ")]
     public void Parse_RefusesAContractThatIsNotJson(string from, string to, string error)
     {
         string contract = Contract.Replace(from, to, System.StringComparison.Ordinal);
@@ -275,10 +302,12 @@ public sealed class AppContractTests
         );
     }
 
-    [Fact]
-    public void Parse_RefusesTwoImageLabelsWithTheSameName()
+    [Theory]
+    [InlineData("\"appSpec\": \"c\"", "\"appSpec\": \"a\"")]
+    [InlineData("\"formsAppBaseImageRevision\": \"g\"", "\"formsAppBaseImageRevision\": \"e\"")]
+    public void Parse_RefusesTwoImageLabelsWithTheSameName(string label, string sameName)
     {
-        string contract = Contract.Replace("\"appSpec\": \"c\"", "\"appSpec\": \"a\"", System.StringComparison.Ordinal);
+        string contract = Contract.Replace(label, sameName, System.StringComparison.Ordinal);
 
         Assert.Throws<InvalidDataException>(() =>
             Parse(contract, StartupValues("""{ "name": "A", "deployed": { "value": "x" } }"""))

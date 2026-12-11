@@ -300,7 +300,8 @@ public sealed class NanoYamlReaderTests
     [InlineData("'true'", NanoYamlType.String)]
     [InlineData("\"12\"", NanoYamlType.String)]
     [InlineData("|\n  12", NanoYamlType.String)]
-    public void Scalars_AreTypedByTheCoreSchema(string text, NanoYamlType expected)
+    // The type is internal as built for netstandard2.0, where a public method cannot name it.
+    public void Scalars_AreTypedByTheCoreSchema(string text, object expected)
     {
         using var reader = new NanoYamlReader();
         Assert.Equal(expected, Read(reader, $"k: {text}\n").GetProperty("k").Type);

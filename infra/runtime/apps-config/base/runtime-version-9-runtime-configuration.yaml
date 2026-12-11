@@ -6,7 +6,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: app-runtime-9-config
+  name: runtime-version-9-runtime-configuration
   namespace: default
 data:
   10-common.json: |-

@@ -146,6 +146,13 @@ func readFile(t *testing.T, file string) []byte {
 	return data
 }
 
+// defaultPackaging is an image Studio built with its default Dockerfile.
+var defaultPackaging = &app.DefaultPackaging{Base: app.BaseImage{
+	Reference: "ghcr.io/altinn/altinn-studio/forms-app-dotnet:9-11.0.0-da2265c786",
+	Line:      "9-11.0",
+	Revision:  "20261209135312",
+}}
+
 // The annotation is enough to render the app again: a HelmRelease rendered from the release read back from it is
 // the same. Rendering that depends on anything else fails here.
 func TestRenderAgainFromAnnotation(t *testing.T) {
@@ -153,32 +160,87 @@ func TestRenderAgainFromAnnotation(t *testing.T) {
 	cases := roundTripCases(t, c)
 	for name, labels := range cases {
 		for _, in := range []string{"tt02", "production", "at22"} {
-			t.Run(name+"/"+in, func(t *testing.T) {
-				first, err := Render(releaseFromLabels(t, labels), deployment(in), "key")
-				if err != nil {
-					t.Fatal(err)
-				}
-				isForEnvironment(t, first, in)
-				read, err := ReadAppReleaseDeployment(first)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if got := read.AppSpec.Record(); got != labels[c.ImageLabels.AppSpec] {
-					t.Errorf("the annotation's app spec is %s, the image's %s", got, labels[c.ImageLabels.AppSpec])
-				}
-				again, err := read.Release(c)
-				if err != nil {
-					t.Fatal(err)
-				}
-				second, err := Render(again, read.Deployment, "key")
-				if err != nil {
-					t.Fatal(err)
-				}
-				if !reflect.DeepEqual(first, second) {
-					t.Errorf("rendering again from the annotation differs:\nfirst:  %+v\nsecond: %+v", first, second)
-				}
-			})
+			for packaging, packaged := range map[string]*app.DefaultPackaging{"": nil, "/default": defaultPackaging} {
+				t.Run(name+"/"+in+packaging, func(t *testing.T) {
+					renderAgainFromAnnotation(t, c, labels, in, packaged)
+				})
+			}
 		}
+	}
+}
+
+func renderAgainFromAnnotation(
+	t *testing.T,
+	c app.Contract,
+	labels map[string]string,
+	in string,
+	packaging *app.DefaultPackaging,
+) {
+	t.Helper()
+	deployed := deployment(in)
+	deployed.Image.DefaultPackaging = packaging
+	first, err := Render(releaseFromLabels(t, labels), deployed, "key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	isForEnvironment(t, first, in)
+	read, err := ReadAppReleaseDeployment(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := read.AppSpec.Record(); got != labels[c.ImageLabels.AppSpec] {
+		t.Errorf("the annotation's app spec is %s, the image's %s", got, labels[c.ImageLabels.AppSpec])
+	}
+	again, err := read.Release(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Render(again, read.Deployment, "key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(first, second) {
+		t.Errorf("rendering again from the annotation differs:\nfirst:  %+v\nsecond: %+v", first, second)
+	}
+}
+
+// An image Studio built with its default Dockerfile gives the release its packaging and base image. Any other image
+// gives the values they had before.
+func TestRenderGivesTheDefaultPackagingOfTheImage(t *testing.T) {
+	var values struct {
+		Image map[string]json.RawMessage `json:"image"`
+	}
+	without, err := Render(release(t, emptySpec), deployment("tt02"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(without.Spec.Values.Raw, &values); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := values.Image["defaultPackaging"]; ok || len(values.Image) != 3 {
+		t.Errorf("an image built otherwise gives the image values %s", without.Spec.Values.Raw)
+	}
+	if strings.Contains(without.Annotations[AppReleaseDeploymentAnnotation], "defaultPackaging") {
+		t.Errorf(
+			"an image built otherwise gives the annotation %s",
+			without.Annotations[AppReleaseDeploymentAnnotation],
+		)
+	}
+
+	packaged := deployment("tt02")
+	packaged.Image.DefaultPackaging = defaultPackaging
+	with, err := Render(release(t, emptySpec), packaged, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	values.Image = nil
+	if err = json.Unmarshal(with.Spec.Values.Raw, &values); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"base":{"reference":"ghcr.io/altinn/altinn-studio/forms-app-dotnet:9-11.0.0-da2265c786",` +
+		`"line":"9-11.0","revision":"20261209135312"}}`
+	if got := string(values.Image["defaultPackaging"]); got != want {
+		t.Errorf("the values' image.defaultPackaging is %s", got)
 	}
 }
 
