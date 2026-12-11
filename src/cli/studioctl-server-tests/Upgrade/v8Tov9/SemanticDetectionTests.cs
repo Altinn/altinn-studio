@@ -609,6 +609,31 @@ public sealed class SemanticDetectionTests : IDisposable
         Assert.NotEmpty(semantic.Todos);
     }
 
+    [Fact]
+    public async Task CheckRemovedCSharpApis_ReportsDefaultAppEventsOnce_WithTheAppEventsAdvice()
+    {
+        // InternalizedServiceTypeDetector would otherwise tell the app to inject the removed interface.
+        _app.Write(
+            "logic/Events.cs",
+            """
+            using Altinn.App.Core.Implementation;
+
+            public class MyAppEvents : DefaultAppEvents { }
+            """
+        );
+        WriteProjectWithoutExternalPackage();
+
+        var output = new StringWriter();
+        using var outputScope = UpgradeConsole.Use(output, output);
+
+        var exitCode = await V8Tov9Upgrade.CheckRemovedCSharpApis(SemanticScanner(), ProjectFile());
+
+        var lines = output.ToString().Replace('\\', '/').Split('\n');
+        Assert.Single(lines, static line => line.Contains("logic/Events.cs:3: DefaultAppEvents"));
+        Assert.Contains(lines, static line => line.Contains("Move what OnEndAppEvent does"));
+        Assert.Equal(3, exitCode);
+    }
+
     // --- Scanner.Update keeps semantic models current --------------------------------------------
 
     [Fact]
