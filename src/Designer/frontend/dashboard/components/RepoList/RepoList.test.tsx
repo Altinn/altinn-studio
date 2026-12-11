@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { searchRepositoryResponseMock } from '../../data-mocks/searchRepositoryResponseMock';
 import type { RepoListProps } from './RepoList';
@@ -9,6 +9,7 @@ import { textMock } from '@designer/testing/mocks/i18nMock';
 import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
 import { QueryKey } from 'app-shared/types/QueryKey';
 import { type ProviderData, renderWithProviders } from '../../testing/mocks';
+import { repository } from 'app-shared/mocks/mocks';
 
 const renderWithMockServices = (
   componentProps: Partial<RepoListProps>,
@@ -55,6 +56,22 @@ const renderWithMockServices = (
 };
 
 describe('RepoList', () => {
+  it('marks archived repositories as archived', () => {
+    const activeRepo = { ...repository, id: 1, name: 'active-app', full_name: 'ttd/active-app' };
+    const archivedRepo = {
+      ...repository,
+      id: 2,
+      name: 'archived-app',
+      full_name: 'ttd/archived-app',
+      archived: true,
+    };
+    renderWithMockServices({ repos: [activeRepo, archivedRepo], totalRows: 2 });
+
+    const archivedRow = screen.getByRole('row', { name: /archived-app/ });
+    expect(within(archivedRow).getByText(textMock('dashboard.archived'))).toBeInTheDocument();
+    expect(screen.getAllByText(textMock('dashboard.archived'))).toHaveLength(1);
+  });
+
   it('should display spinner while loading repositories', () => {
     renderWithMockServices({
       repos: [],
