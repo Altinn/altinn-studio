@@ -499,7 +499,10 @@ public class AltinnAppGitRepository : AltinnGitRepository
     /// Gets all layout names for a specific layout set
     /// </summary>
     /// <param name="layoutSetName">The name of the layout set where the layout belong</param>
-    /// <returns>An array with the name of all layout files under the specific layout set</returns>
+    /// <returns>
+    /// The names of the layout files under the specific layout set. Only a file with a name and the exact extension
+    /// <c>.json</c> is a layout. Other files there would fail to load as one.
+    /// </returns>
     /// <exception cref="FileNotFoundException">
     /// Thrown if a layout set is named and no layout set folder of exactly that name exists
     /// </exception>
@@ -515,7 +518,13 @@ public class AltinnAppGitRepository : AltinnGitRepository
         {
             return [];
         }
-        return [.. GetFilesByRelativeDirectory(layoutsFolderPath).Select(Path.GetFileNameWithoutExtension)];
+        return
+        [
+            .. GetFilesByRelativeDirectory(layoutsFolderPath, "*.json")
+                .Where(path => path.EndsWith(".json", StringComparison.Ordinal))
+                .Select(Path.GetFileNameWithoutExtension)
+                .Where(layoutName => !string.IsNullOrEmpty(layoutName)),
+        ];
     }
 
     /// <exception cref="FileNotFoundException">
