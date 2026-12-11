@@ -34,6 +34,16 @@ func TestDecodeRejectsAnEmptyVersion(t *testing.T) {
 	}
 }
 
+func TestEncodeWritesTheFileAsItIs(t *testing.T) {
+	encoded, err := Encode(Current())
+	if err != nil {
+		t.Fatalf("Encode() error = %v", err)
+	}
+	if string(encoded) != string(file) {
+		t.Fatalf("Encode() = %s, want runtime-cluster.json as it is:\n%s", encoded, file)
+	}
+}
+
 func TestNodeImageHasTheKubernetesVersion(t *testing.T) {
 	kubernetes := Current().Kubernetes
 	match := nodeImageMinor.FindStringSubmatch(kubernetes.NodeImage)
