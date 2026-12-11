@@ -9,7 +9,9 @@ ARG BUILD_CONFIGURATION=Release
 ARG BUILD_VERSION=dev
 WORKDIR /build
 
-COPY common/dotnet/Altinn.Studio.Common/ common/dotnet/Altinn.Studio.Common/
+COPY common/dotnet/Altinn.Studio.Common.Sources.props common/dotnet/
+COPY common/dotnet/Altinn.Studio.Common/src/Assert.cs common/dotnet/Altinn.Studio.Common/src/
+COPY common/dotnet/Altinn.Studio.Common/src/Hosting/ common/dotnet/Altinn.Studio.Common/src/Hosting/
 COPY common/dotnet/Altinn.Studio.Common.Telemetry/ common/dotnet/Altinn.Studio.Common.Telemetry/
 COPY Runtime/workflow-engine/ Runtime/workflow-engine/
 COPY Runtime/workflow-engine-app/ Runtime/workflow-engine-app/

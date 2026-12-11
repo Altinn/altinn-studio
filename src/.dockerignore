@@ -55,12 +55,15 @@
 !common/app-contract/go.mod
 !common/app-contract/runtime-versions/**
 !common/app-contract/runtime-versions/*.json
+!common/dotnet/Altinn.Studio.Common.Sources.props
 !common/dotnet/Altinn.Studio.Common.Telemetry/**
 !common/dotnet/Altinn.Studio.Common.Telemetry/Altinn.Studio.Common.Telemetry.csproj
 !common/dotnet/Altinn.Studio.Common.Telemetry/src/**
 !common/dotnet/Altinn.Studio.Common/**
 !common/dotnet/Altinn.Studio.Common/Altinn.Studio.Common.csproj
 !common/dotnet/Altinn.Studio.Common/src/**
+!common/dotnet/Altinn.Studio.Common/src/Assert.cs
+!common/dotnet/Altinn.Studio.Common/src/Hosting/**
 !common/go/**
 !core/preview/Directory.Packages.props
 !core/preview/src/Altinn.Studio.Preview/**

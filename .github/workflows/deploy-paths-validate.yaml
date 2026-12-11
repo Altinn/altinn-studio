@@ -1,0 +1,51 @@
+name: Validate deploy paths
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
+    # Besides imports and project files, a new file can change the paths, when a build includes files by a wildcard.
+    paths: &paths
+      - "src/**"
+      # Such as a Directory.Build.props or go.work, which builds below would pick up.
+      - "*"
+      - ".github/workflows/deploy-*.yaml"
+      - ".github/workflows/deploy-*.yml"
+      - ".github/scripts/deploy-paths-generate.mjs"
+      - ".github/workflows/deploy-paths-validate.yaml"
+  # Two pull requests can each pass and still leave stale paths once both are merged. This points at the merge.
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
+    name: Validate generated deploy paths
+    # The runner image has the Go and .NET SDKs that the script evaluates the builds with.
+    runs-on: self-hosted-ubuntu
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      # The script lists packages without downloading modules, so it needs the Go that go.mod names, which can be
+      # newer than the runner's.
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: src/common/go/go.mod
+          cache: false
+
+      - name: Validate deploy paths
+        run: node .github/scripts/deploy-paths-generate.mjs --check

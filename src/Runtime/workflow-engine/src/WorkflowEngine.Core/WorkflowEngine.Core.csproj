@@ -26,8 +26,14 @@
     <ProjectReference Include="../WorkflowEngine.Models/WorkflowEngine.Models.csproj" />
     <ProjectReference Include="../WorkflowEngine.Data/WorkflowEngine.Data.csproj" />
     <ProjectReference Include="../WorkflowEngine.Telemetry/WorkflowEngine.Telemetry.csproj" />
-    <ProjectReference Include="../../../../common/dotnet/Altinn.Studio.Common/Altinn.Studio.Common.csproj" />
   </ItemGroup>
+
+  <PropertyGroup>
+    <AltinnStudioCommonAssert>true</AltinnStudioCommonAssert>
+    <AltinnStudioCommonHosting>true</AltinnStudioCommonHosting>
+  </PropertyGroup>
+
+  <Import Project="../../../../common/dotnet/Altinn.Studio.Common.Sources.props" />
 
   <ItemGroup>
     <InternalsVisibleTo Include="WorkflowEngine.TestKit" />

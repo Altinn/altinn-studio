@@ -35,6 +35,18 @@ An image's build context holds only what the image needs.
 
 [check-image-contexts.sh](../.github/scripts/check-image-contexts.sh) checks this in CI, for each allowlist with that first line.
 
+## Deploy paths
+
+A deploy workflow runs when a push to `main` changes what it deploys. A shared directory holds code for many
+services, so a workflow that names the whole directory deploys services that do not build from the change.
+
+- For an image that compiles Go or .NET, [deploy-paths-generate.mjs](../.github/scripts/deploy-paths-generate.mjs)
+  writes the Go packages and .NET projects it builds from into the workflow's `paths`, between two marker lines. The
+  rest of the paths, such as the service's manifests, are written by hand.
+- CI fails when the generated paths are out of date. Run `node .github/scripts/deploy-paths-generate.mjs` and commit
+  the workflows it changes.
+- A new deploy workflow for such an image gets an entry in the script.
+
 ## Workflow names
 
 - `deploy-<target>-<name>.yaml` deploys a service or resource when a change to it reaches `main`. The target is the

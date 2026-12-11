@@ -41,8 +41,13 @@
     <AdditionalFiles Include="BannedSymbols.txt" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <AltinnStudioCommonHosting>true</AltinnStudioCommonHosting>
+  </PropertyGroup>
+
+  <Import Project="..\..\..\..\common\dotnet\Altinn.Studio.Common.Sources.props" />
+
   <ItemGroup>
-    <ProjectReference Include="..\..\..\..\common\dotnet\Altinn.Studio.Common\Altinn.Studio.Common.csproj" />
     <ProjectReference Include="..\..\..\..\common\dotnet\Altinn.Studio.Common.Telemetry\Altinn.Studio.Common.Telemetry.csproj" />
   </ItemGroup>
 

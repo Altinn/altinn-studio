@@ -131,6 +131,8 @@ dotnet_diagnostic.CA1873.severity = none
 dotnet_diagnostic.CA1812.severity = none
 # CA1724: Hosting and Ports are established public API names; renaming them would be breaking
 dotnet_diagnostic.CA1724.severity = none
+# S1313: Hosting trusts forwarded headers only from the clusters' private address ranges
+dotnet_diagnostic.S1313.severity = none
 
 [*.{yml,yaml,json}]
 indent_size = 2
