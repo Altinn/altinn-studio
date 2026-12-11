@@ -100,15 +100,15 @@ _TRUNCATION_PARTIAL_NOTICE = (
 
 # When this many turns remain, the loop tells the model to save its work.
 # A run that stops at max_turns has no final message.  Its edits that are
-# not saved do not go to the app, because only the model commits.
+# not saved do not go to the app, because only the model saves.
 _WRAPUP_WARNING_TURNS = 4
 
 _WRAPUP_NOTICE = (
     "NOTE: only {turns_remaining} turns remain in this session's budget.  "
     "Stop exploring and reading documentation.  Next turn: batch ALL "
     "remaining `write_file`/`edit_file` calls at once.  Then "
-    "`verify_changes`, then `commit_session_branch`, then the final "
-    "message.  An unfinished-but-committed subset beats running out of "
+    "`verify_changes`, then `save_changes`, then the final "
+    "message.  An unfinished-but-saved subset beats running out of "
     "turns with nothing landed."
 )
 

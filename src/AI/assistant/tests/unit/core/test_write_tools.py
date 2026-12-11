@@ -1,10 +1,10 @@
 """Tests for the write tools: the read-only refusal of every tool that
 needs write mode, and the behavior of verify_changes and
-commit_session_branch.
+save_changes.
 
 The behavior of the file tools is tested in `test_file_tools.py`.
 
-External services (git_ops, repo_manager, the CDN schema fetches)
+External services (the CDN schema fetches)
 are monkeypatched or stubbed — nothing in here touches the network.  The
 v9 tests read the in-repo v9 schema and use real git repos in tmp_path.
 """
@@ -21,11 +21,11 @@ import pytest
 
 from agents.altinn.app_version import V8_PROFILE, V9_PROFILE, AppVersionProfile
 from agents.core import (
-    CommitSessionBranchTool,
     DatamodelSyncTool,
     DiscardFileChangesTool,
     EditFileTool,
     LoopContext,
+    SaveChangesTool,
     VerifyChangesTool,
     WriteFileTool,
 )
@@ -76,7 +76,7 @@ class TestPermission:
             (WriteFileTool, {"path": "f.txt", "content": "a"}),
             (DiscardFileChangesTool, {"path": "f.txt"}),
             (VerifyChangesTool, {}),
-            (CommitSessionBranchTool, {"message": "msg"}),
+            (SaveChangesTool, {"message": "msg"}),
             (DatamodelSyncTool, {"schema_path": "App/models/model.schema.json"}),
         ],
     )
@@ -504,6 +504,15 @@ class TestVerifyChangesInAV9App:
         assert result.is_error
         assert "`hidden` expression" in result.content
 
+    async def test_rejects_a_new_rule_configuration_file_after_a_save(self, tmp_path: Path):
+        repo = create_committed_repo(tmp_path, {"App/App.csproj": "v9"})
+        ctx = _v9_ctx(repo, {"App/ui/Task_1/RuleConfiguration.json"})
+        ctx.start_commit = git(repo, "rev-parse", "HEAD")
+        write_files(repo, {"App/ui/Task_1/RuleConfiguration.json": "{}"})
+        commit_all(repo, "the save of an earlier verify")
+
+        assert (await _verify(ctx)).is_error
+
     async def test_accepts_an_edit_to_layout_sets_left_by_an_unfinished_upgrade(self, tmp_path: Path):
         repo = create_committed_repo(tmp_path, {"App/ui/layout-sets.json": '{"sets": []}'})
         write_files(repo, {"App/ui/layout-sets.json": '{"sets": [{"id": "form"}]}'})
@@ -521,155 +530,54 @@ class TestVerifyChangesInAV9App:
 
 
 # ---------------------------------------------------------------------------
-# commit_session_branch
+# save_changes
 # ---------------------------------------------------------------------------
 
 
-class TestCommitSessionBranch:
-    @pytest.fixture(autouse=True)
-    def clean_clone(self, monkeypatch):
-        """These tests replace git. The clone has no file to commit and no commit to push."""
-        git_ops = "agents.core.tools.commit_session_branch_tool.git_ops."
-        monkeypatch.setattr(git_ops + "uncommitted_files", lambda repo_path: [])
-        monkeypatch.setattr(git_ops + "unpushed_files", lambda repo_path: [])
+class TestSaveChanges:
+    PAGE = "App/ui/layouts/P.json"
 
-    async def test_commits_pushes_and_reuses_branch(self, monkeypatch):
-        seen: dict[str, Any] = {}
+    @pytest.fixture
+    def repo(self, tmp_path: Path) -> Path:
+        return create_committed_repo(tmp_path, {self.PAGE: "{}"})
 
-        def fake_commit(message, repo_path, branch_name):
-            seen.setdefault("commits", []).append({"message": message, "repo_path": repo_path, "branch": branch_name})
-            return "abc12345"
+    async def _save(self, repo: Path, *, changed: set[str], verified: set[str]):
+        ctx = _write_ctx(repo_path=str(repo), changed=changed, verified=verified)
+        return await SaveChangesTool().run(SaveChangesTool.input_schema.model_validate({"message": "feat: x"}), ctx)
 
-        class FakeRepoManager:
-            def push_branch(self, session_id, branch_name):
-                seen.setdefault("pushes", []).append((session_id, branch_name))
-                return True
+    async def test_saves_the_verified_changes(self, repo: Path):
+        write_files(repo, {self.PAGE: '{"data": {}}'})
 
-        monkeypatch.setattr("agents.core.tools.commit_session_branch_tool.git_ops.commit", fake_commit)
-        monkeypatch.setattr(
-            "agents.services.git.repo_manager.get_repo_manager",
-            lambda: FakeRepoManager(),
-        )
-
-        tool = CommitSessionBranchTool()
-        ctx = _write_ctx(session_id="session-abcdef12345")
-        args = tool.input_schema.model_validate({"message": "first commit"})
-        result = await tool.run(args, ctx)
+        result = await self._save(repo, changed={self.PAGE}, verified={self.PAGE})
 
         assert not result.is_error
-        # Cached branch name persists across the session.
-        assert ctx.extras["session_branch"].startswith("assistant_")
-        # The final message calls the changes saved only after a push that succeeded.
-        assert ctx.extras.get("session_pushed") is True
+        assert git(repo, "status", "--porcelain") == ""
+        assert git(repo, "log", "-1", "--format=%s") == "feat: x"
 
-        # Second commit should reuse the cached branch.
-        args2 = tool.input_schema.model_validate({"message": "second"})
-        await tool.run(args2, ctx)
-        branches = [c["branch"] for c in seen["commits"]]
-        assert branches[0] == branches[1]
-        assert seen["pushes"][0][0] == ctx.session_id
+    async def test_refuses_when_changed_files_have_not_been_verified(self, repo: Path):
+        write_files(repo, {self.PAGE: '{"data": {}}'})
 
-    async def test_empty_tree_returns_error(self, monkeypatch):
-        monkeypatch.setattr(
-            "agents.core.tools.commit_session_branch_tool.git_ops.commit",
-            lambda m, r, b: None,
-        )
+        result = await self._save(repo, changed={self.PAGE}, verified=set())
 
-        tool = CommitSessionBranchTool()
-        result = await tool.run(tool.input_schema.model_validate({"message": "x"}), _write_ctx())
-        assert result.is_error
-        assert "Nothing to commit" in result.content
-
-    async def test_push_failure_keeps_commit_but_flags_error(self, monkeypatch):
-        monkeypatch.setattr(
-            "agents.core.tools.commit_session_branch_tool.git_ops.commit",
-            lambda m, r, b: "deadbeef",
-        )
-
-        class FakeRepoManager:
-            def push_branch(self, session_id, branch_name):
-                return False
-
-        monkeypatch.setattr(
-            "agents.services.git.repo_manager.get_repo_manager",
-            lambda: FakeRepoManager(),
-        )
-
-        tool = CommitSessionBranchTool()
-        result = await tool.run(tool.input_schema.model_validate({"message": "x"}), _write_ctx())
-        assert result.is_error
-        assert "deadbeef" in result.content
-        assert "rejected" in result.content.lower()
-
-    async def test_refuses_when_changed_files_have_not_been_verified(self, monkeypatch):
-        # git_ops.commit must NOT be called when the gate fires.
-        called: dict[str, Any] = {}
-
-        def fake_commit(*args, **kwargs):
-            called["commit"] = True
-            return "abc12345"
-
-        monkeypatch.setattr("agents.core.tools.commit_session_branch_tool.git_ops.commit", fake_commit)
-
-        ctx = _write_ctx(
-            changed={"App/ui/layouts/P.json"},
-            verified=set(),  # nothing verified yet
-        )
-        result = await CommitSessionBranchTool().run(
-            CommitSessionBranchTool.input_schema.model_validate({"message": "x"}),
-            ctx,
-        )
         assert result.is_error
         assert "have not been verified" in result.content
-        assert "App/ui/layouts/P.json" in result.content
-        assert "commit" not in called
+        assert self.PAGE in result.content
+        assert git(repo, "log", "-1", "--format=%s") == "initial"
 
-    async def test_proceeds_when_all_changed_files_are_verified(self, monkeypatch):
-        monkeypatch.setattr(
-            "agents.core.tools.commit_session_branch_tool.git_ops.commit",
-            lambda m, r, b: "abc12345",
-        )
+    async def test_refuses_a_change_that_the_tools_did_not_record(self, repo: Path):
+        """A write that failed part of the way can change a file. The save takes every file, so each must pass."""
+        write_files(repo, {"App/stray.json": "{"})
 
-        class FakeRepoManager:
-            def push_branch(self, session_id, branch_name):
-                return True
+        result = await self._save(repo, changed=set(), verified=set())
 
-        monkeypatch.setattr(
-            "agents.services.git.repo_manager.get_repo_manager",
-            lambda: FakeRepoManager(),
-        )
-
-        ctx = _write_ctx(
-            changed={"App/ui/layouts/P.json"},
-            verified={"App/ui/layouts/P.json"},
-        )
-        result = await CommitSessionBranchTool().run(
-            CommitSessionBranchTool.input_schema.model_validate({"message": "feat: x"}),
-            ctx,
-        )
-        assert not result.is_error
-        assert "abc12345" in result.content
-
-    async def test_push_raises_keeps_commit_but_flags_error(self, monkeypatch):
-        monkeypatch.setattr(
-            "agents.core.tools.commit_session_branch_tool.git_ops.commit",
-            lambda m, r, b: "feedface",
-        )
-
-        class FakeRepoManager:
-            def push_branch(self, session_id, branch_name):
-                raise ConnectionError("gitea unreachable")
-
-        monkeypatch.setattr(
-            "agents.services.git.repo_manager.get_repo_manager",
-            lambda: FakeRepoManager(),
-        )
-
-        tool = CommitSessionBranchTool()
-        result = await tool.run(tool.input_schema.model_validate({"message": "x"}), _write_ctx())
         assert result.is_error
-        assert "feedface" in result.content
-        assert "gitea unreachable" in result.content
+        assert "App/stray.json" in result.content
+
+    async def test_nothing_to_save_is_an_error(self, repo: Path):
+        result = await self._save(repo, changed=set(), verified=set())
+
+        assert result.is_error
+        assert "Nothing to save" in result.content
 
 
 class TestTextKeysResolve:

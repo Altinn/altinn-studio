@@ -488,7 +488,7 @@ class TestDiscardInARepository:
 
         result = await self._discard(ctx, "App/old.json")
 
-        assert result.content == "Reset App/old.json to HEAD."
+        assert result.content == "Reset App/old.json to the user's version."
         assert (repo / "App/old.json").read_text(encoding="utf-8") == '{"old": true}'
         # Only the named file is dropped from tracking — the other survives.
         assert ctx.extras["changed_files"] == {"App/other.json"}

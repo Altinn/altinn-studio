@@ -20,7 +20,6 @@ from .app_templates import template_source
 
 DEFAULT_ORG = "ttd"
 DEFAULT_CLONE_BASE = "http://localhost/repos"
-DEFAULT_GITEA_PROXY_URL = "http://gitea-proxy:81"
 HTTP_TIMEOUT_SECONDS = 30
 
 # Designer's General.DefaultBranch, which is also DEFAULT_BRANCH in src/gitea/files/conf/app.ini.
@@ -50,11 +49,6 @@ class BenchApp:
     def repo(self) -> str:
         return f"{self.org}/{self.app}"
 
-    @property
-    def agent_url(self) -> str:
-        """The repository as the agent container reaches it."""
-        return f"{gitea_proxy_url()}/{self.repo}.git"
-
 
 def bench_org() -> str:
     return os.environ.get("BENCH_ORG") or DEFAULT_ORG
@@ -67,10 +61,6 @@ def clone_base() -> str:
 def clone_url(repo: str) -> str:
     """The repository `org/app` as this host reaches it."""
     return f"{clone_base()}/{repo}.git"
-
-
-def gitea_proxy_url() -> str:
-    return os.environ.get("BENCH_GITEA_PROXY_URL", DEFAULT_GITEA_PROXY_URL).rstrip("/")
 
 
 def app_name(template: str, now: datetime) -> str:

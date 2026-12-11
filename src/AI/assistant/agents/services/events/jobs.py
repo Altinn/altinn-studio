@@ -3,6 +3,7 @@ import logging
 import threading
 import time
 import uuid
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -174,6 +175,8 @@ class EventSink:
             "data": event.data,
             "last_message": existing.get("last_message"),
         }
+        if "changes" in existing:
+            self._session_status[event.session_id]["changes"] = existing["changes"]
 
     # --- event consumption (called from WebSocket handler) --------------------
 
@@ -206,6 +209,11 @@ class EventSink:
         """Get the completion status of a session."""
         with self._state_lock:
             return self._session_status.get(session_id)
+
+    def record_change_set(self, session_id: str, changes: Sequence[Mapping[str, Any]]):
+        """Keep the change set of an experiment run in the session status, where the bench reads it."""
+        with self._state_lock:
+            self._session_status.setdefault(session_id, {"status": "running"})["changes"] = changes
 
     def mark_session_started(self, session_id: str):
         """Mark a session as started/running."""

@@ -7,17 +7,16 @@ without a real LLM.
 from __future__ import annotations
 
 import os
-import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from agents.core import (
-    CommitSessionBranchTool,
     DiscardFileChangesTool,
     LoopContext,
     LoopResult,
+    SaveChangesTool,
     TerminationReason,
     ToolResult,
     VerifyChangesTool,
@@ -35,9 +34,11 @@ from agents.graph.nodes.agentic_loop_node import (
     handle,
 )
 from agents.graph.state import AgentState
+from agents.services.designer import ChangeDelivery, ChangeDeliveryError
 from agents.services.git import git_ops
+from shared.models.experiment import ExperimentContext
 
-from .git_repo import create_committed_repo, git, write_files
+from .git_repo import git, write_files
 
 
 def _state(**overrides: Any) -> AgentState:
@@ -66,7 +67,7 @@ class TestBuildRegistry:
             "write_file",
             "discard_file_changes",
             "verify_changes",
-            "commit_session_branch",
+            "save_changes",
         }.issubset(names)
 
     def test_altinn_tools_registered(self):
@@ -115,12 +116,12 @@ class TestEventBridge:
         )
         bridge = _make_event_bridge("sess-1")
         bridge("tool_call", {"id": "1", "name": "edit_file", "input": {}})
-        bridge("tool_call", {"id": "2", "name": "commit_session_branch", "input": {}})
+        bridge("tool_call", {"id": "2", "name": "save_changes", "input": {}})
         assert len(seen) == 2
         assert seen[0].type == "status"
         assert "edit_file" not in seen[0].data["message"]
         assert "fil" in seen[0].data["message"].lower() or "endrer" in seen[0].data["message"].lower()
-        assert "commit_session_branch" not in seen[1].data["message"]
+        assert "save_changes" not in seen[1].data["message"]
 
     def test_mid_loop_assistant_message_emits_no_status(self, monkeypatch):
         seen: list = []
@@ -182,7 +183,7 @@ class TestEventBridge:
         assert seen == []
 
 
-_SAVED = "Endringene jeg rakk å gjøre, er lagret i sesjons-grenen."
+_SAVED = "Endringene jeg rakk å gjøre, er lagt inn i appen. Du kan se over dem og dele dem når du vil."
 
 
 class TestFinalSummaryText:
@@ -273,7 +274,7 @@ class TestStoppedRunSummary:
 
 
 def test_the_changes_sentence_names_every_changed_file_in_a_norwegian_list():
-    sentence = _changes_sentence(["a.json", "b.json", "c.json"], pushed=False)
+    sentence = _changes_sentence(["a.json", "b.json", "c.json"], delivery=ChangeDelivery(files_changed=[], notice=None))
 
     assert sentence == "Endringene i `a.json`, `b.json` og `c.json` er ikke lagret."
 
@@ -353,7 +354,7 @@ class _SinkStub:
 
 
 class TestEmitWorkflowCompletion:
-    def _emit(self, monkeypatch, trace_id, state_trace_id=None, sources=None):
+    async def _emit(self, monkeypatch, trace_id, state_trace_id=None, sources=None):
         stub = _SinkStub()
         monkeypatch.setattr("agents.graph.nodes.agentic_loop_node.sink", stub)
         monkeypatch.setattr(
@@ -371,15 +372,15 @@ class TestEmitWorkflowCompletion:
             ctx.extras["sources"] = sources
         state = _state()
         state.trace_id = state_trace_id
-        _emit_workflow_completion(state, result, ctx, unsaved_files=[])
+        await _emit_workflow_completion(state, result, ctx, unsaved_files=[])
         return next(e for e in stub.events if e.type == "assistant_message")
 
-    def test_the_chat_lists_no_skill_as_a_source(self, monkeypatch):
+    async def test_the_chat_lists_no_skill_as_a_source(self, monkeypatch):
         """A skill is the assistant's own text. A source in the chat must be one that the user can open."""
         page = {"title": "Datamodeller", "url": "https://docs.altinn.studio/nb/altinn-studio/v8/", "kind": "docs"}
         skill = {"title": "studio-data-model", "kind": "skill"}
 
-        message = self._emit(monkeypatch, trace_id=None, sources=[skill, page])
+        message = await self._emit(monkeypatch, trace_id=None, sources=[skill, page])
 
         assert message.data["sources"] == [page]
 
@@ -396,20 +397,20 @@ class TestEmitWorkflowCompletion:
         assert state.assistant_response is not None
         assert state.assistant_response["sources"] == [skill]
 
-    def test_assistant_message_carries_trace_id(self, monkeypatch):
-        message = self._emit(monkeypatch, trace_id="trace-123")
+    async def test_assistant_message_carries_trace_id(self, monkeypatch):
+        message = await self._emit(monkeypatch, trace_id="trace-123")
         assert message.data["traceId"] == "trace-123"
 
-    def test_assistant_message_omits_trace_id_when_tracing_is_off(self, monkeypatch):
-        message = self._emit(monkeypatch, trace_id=None)
+    async def test_assistant_message_omits_trace_id_when_tracing_is_off(self, monkeypatch):
+        message = await self._emit(monkeypatch, trace_id=None)
         assert "traceId" not in message.data
 
-    def test_trace_id_captured_on_state_survives_a_lost_otel_context(self, monkeypatch):
-        message = self._emit(monkeypatch, trace_id=None, state_trace_id="trace-root")
+    async def test_trace_id_captured_on_state_survives_a_lost_otel_context(self, monkeypatch):
+        message = await self._emit(monkeypatch, trace_id=None, state_trace_id="trace-root")
         assert message.data["traceId"] == "trace-root"
 
-    def test_state_trace_id_takes_precedence_over_the_live_lookup(self, monkeypatch):
-        message = self._emit(monkeypatch, trace_id="trace-live", state_trace_id="trace-root")
+    async def test_state_trace_id_takes_precedence_over_the_live_lookup(self, monkeypatch):
+        message = await self._emit(monkeypatch, trace_id="trace-live", state_trace_id="trace-root")
         assert message.data["traceId"] == "trace-root"
 
 
@@ -435,7 +436,6 @@ class TestHandle:
         async def fake_run_loop(**kwargs):
             captured.update(kwargs)
             kwargs["ctx"].extras["changed_files"] = {"Side1/layout.json"}
-            kwargs["ctx"].extras["session_pushed"] = True
             return LoopResult(
                 reason=TerminationReason.COMPLETED,
                 messages=[],
@@ -469,9 +469,9 @@ class TestHandle:
 
         assert result.tests_passed is True
         assert result.changed_files == ["Side1/layout.json"]
-        assert result.assistant_response == {"text": "done", "sources": [], "commit": None}
+        assert result.assistant_response == {"text": "done", "sources": []}
 
-    async def test_read_only_mode_gates_writes_and_skips_branch_ops(self, monkeypatch):
+    async def test_read_only_mode_gates_writes_and_changes_nothing(self, monkeypatch):
         captured: dict[str, Any] = {}
         seen: list = []
 
@@ -495,7 +495,7 @@ class TestHandle:
         assert captured["ctx"].allow_app_changes is False
         assert "read-only mode" in captured["system_prompt"]
         message_events = [e for e in seen if e.type == "assistant_message"]
-        assert "pushedBranch" not in message_events[0].data
+        assert message_events[0].data["filesChanged"] == []
 
     async def test_conversation_history_is_threaded_into_loop(self, monkeypatch, repo):
         from agents.graph.state import ConversationMessage
@@ -527,8 +527,9 @@ class TestHandle:
 
     async def test_emits_done_and_final_assistant_message(self, monkeypatch, repo):
         async def fake_run_loop(**kwargs):
-            kwargs["ctx"].extras["changed_files"] = {"Side1/layout.json", "model.schema.json"}
-            kwargs["ctx"].extras["session_pushed"] = True
+            for path in ("Side1/layout.json", "model.schema.json"):
+                _edit(kwargs["ctx"], path)
+            await _save_as_the_model(kwargs["ctx"])
             return LoopResult(
                 reason=TerminationReason.COMPLETED,
                 messages=[],
@@ -552,12 +553,15 @@ class TestHandle:
             "agents.graph.nodes.agentic_loop_node.sink.add_to_conversation_history",
             lambda sid, role, text: None,
         )
+        monkeypatch.setattr("agents.graph.nodes.agentic_loop_node.deliver_changes", _Designer())
 
-        await handle(_state(repo_path=str(repo)))
+        await handle(
+            _state(repo_path=str(repo), start_commit=_baseline(repo), designer_api_key="run-key", branch="master")
+        )
 
         assert seen[-2].type == "assistant_message"
         assert seen[-2].data["content"] == "Added email field."
-        assert sorted(seen[-2].data["filesChanged"]) == ["Side1/layout.json", "model.schema.json"]
+        assert _saved_paths(seen[-2].data) == ["Side1/layout.json", "model.schema.json"]
         assert seen[-1].type == "done"
         assert seen[-1].data["success"] is True
         assert sorted(seen[-1].data["changed_files"]) == ["Side1/layout.json", "model.schema.json"]
@@ -584,108 +588,79 @@ class TestHandle:
         assert "adapter exploded" in result.verify_notes[0]
 
 
-def _patch_loop(monkeypatch, fake_run_loop):
+class _Designer:
+    """Takes each change set as Designer does. Without a notice or an error, the developer changed nothing while the
+    assistant worked, so Designer writes all of the change set."""
+
+    def __init__(self, *, notice: str | None = None, error: Exception | None = None):
+        self.notice = notice
+        self.error = error
+        self.calls: list[dict[str, Any]] = []
+
+    async def __call__(self, **request: Any) -> ChangeDelivery:
+        self.calls.append(request)
+        if self.error is not None:
+            raise self.error
+        if self.notice is not None:
+            return ChangeDelivery(files_changed=[], notice=self.notice)
+        return ChangeDelivery(files_changed=[change["path"] for change in request["changes"]], notice=None)
+
+
+def _patch_loop(monkeypatch, fake_run_loop, designer: _Designer | None = None) -> _Designer:
     node = "agents.graph.nodes.agentic_loop_node."
+    designer = designer or _Designer()
     monkeypatch.setattr(node + "run_loop", fake_run_loop)
     monkeypatch.setattr(node + "build_adapter", lambda role: object())
     monkeypatch.setattr(node + "sink.send", lambda evt: None)
     monkeypatch.setattr(node + "sink.is_cancelled", lambda sid: False)
     monkeypatch.setattr(node + "sink.add_to_conversation_history", lambda sid, role, text: None)
+    monkeypatch.setattr(node + "deliver_changes", designer)
+    return designer
 
 
 _ORIGINAL = '{"data": {"layout": []}}'
 _INVALID = '{"edited": '
+_EDITED = '{"edited": true}'
+_A = "App/ui/a.json"
+_B = "App/ui/b.json"
+_STOPPED = [TerminationReason.MAX_TURNS, TerminationReason.STUCK, TerminationReason.ERROR]
 
 
 @pytest.fixture
-def repo(tmp_path) -> Path:
-    """A clone of a remote repository, as a session has. The remote is a bare repository in `tmp_path`."""
-    seed = create_committed_repo(tmp_path / "seed", {"App/ui/a.json": _ORIGINAL, "App/ui/b.json": _ORIGINAL})
-    git(tmp_path, "clone", "--bare", str(seed), "origin.git")
-    git(tmp_path, "clone", "origin.git", "app")
-    path = tmp_path / "app"
-    git(path, "config", "user.name", "Test")
-    git(path, "config", "user.email", "test@example.com")
+def repo(tmp_path, monkeypatch) -> Path:
+    """The working copy of a turn, with the developer's files as the baseline."""
+    monkeypatch.setattr(git_ops, "WORKING_COPIES", tmp_path)
+    path, _ = git_ops.unpack([(_A, _ORIGINAL.encode()), (_B, _ORIGINAL.encode())], "sess-1")
     return path
 
 
-def _head(repo: Path) -> str:
-    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
-    return head[: git_ops.SHORT_HASH_LENGTH]
+def _saved_paths(message: dict) -> list[str]:
+    """The files that Designer wrote into the app."""
+    return message["filesChanged"]
 
 
-def _files_on_remote_branch(repo: Path) -> dict[str, str]:
-    """Return the content of each file on the remote session branch."""
-    remote = repo.parent / "origin.git"
-    listed = subprocess.run(
-        ["git", "ls-tree", "-r", "--name-only", _SESSION_BRANCH], cwd=remote, capture_output=True, text=True
-    )
-    if listed.returncode != 0:
-        return {}
-    return {
-        path: subprocess.check_output(["git", "show", f"{_SESSION_BRANCH}:{path}"], cwd=remote, text=True)
-        for path in listed.stdout.split()
-    }
+def _baseline(repo: Path) -> str:
+    return git(repo, "rev-list", "--max-parents=0", "HEAD")
 
 
-_SESSION_BRANCH = "assistant_sess-1"
+def _ctx(repo: Path) -> LoopContext:
+    return LoopContext(session_id="sess-1", repo_path=str(repo), allow_app_changes=True, start_commit=_baseline(repo))
 
 
-_UNREACHABLE = ConnectionError("gitea unreachable")
-
-
-class _Remote:
-    """A replacement for the repo manager. A push goes to the bare repository that `repo` is a clone of.
-
-    `results` gives the result of each push in sequence:
-
-    - True: the remote accepts the push.
-    - False: the remote rejects the push.
-    - An exception: the push raises it.
-
-    The last result applies to all later pushes.
-    """
-
-    def __init__(self, repo: Path, results: tuple[bool | Exception, ...]):
-        self.repo = repo
-        self.results = results
-        self.pushes = 0
-        self.unreported_pushes: dict[str, str] = {}
-
-    def push_branch(self, session_id, branch_name):
-        result = self.results[min(self.pushes, len(self.results) - 1)]
-        self.pushes += 1
-        if isinstance(result, Exception):
-            raise result
-        if result:
-            git(self.repo, "push", "origin", branch_name)
-            self.unreported_pushes[session_id] = branch_name
-        return result
-
-    def take_unreported_push(self, session_id):
-        return self.unreported_pushes.pop(session_id, None)
-
-
-def _use_remote(monkeypatch, repo: Path, *results: bool | Exception) -> _Remote:
-    remote = _Remote(repo, results or (True,))
-    monkeypatch.setattr("agents.services.git.repo_manager.get_repo_manager", lambda: remote)
-    return remote
-
-
-def _edit(ctx: LoopContext, path: str, content: str = '{"edited": true}') -> None:
+def _edit(ctx: LoopContext, path: str, content: str = _EDITED) -> None:
     write_files(Path(ctx.repo_path), {path: content})
     mark_changed(ctx, path)
 
 
-async def _model_commit(ctx: LoopContext) -> ToolResult:
-    """The model verifies its edits and calls `commit_session_branch`."""
+async def _model_save(ctx: LoopContext) -> ToolResult:
+    """The model verifies its edits and calls `save_changes`."""
     ctx.extras.setdefault("verified_files", set()).update(ctx.extras.get("changed_files") or set())
-    tool = CommitSessionBranchTool()
-    return await tool.run(tool.input_schema.model_validate({"message": "feat: model commit"}), ctx)
+    tool = SaveChangesTool()
+    return await tool.run(tool.input_schema.model_validate({"message": "feat: model save"}), ctx)
 
 
-async def _commit_as_the_model(ctx: LoopContext) -> None:
-    outcome = await _model_commit(ctx)
+async def _save_as_the_model(ctx: LoopContext) -> None:
+    outcome = await _model_save(ctx)
     assert not outcome.is_error, outcome.content
 
 
@@ -699,17 +674,14 @@ async def _run_steps(
     *,
     edits: tuple[str, ...] = (),
     invalid_edits: tuple[str, ...] = (),
-    model_commits: bool = False,
-    edits_after_commit: tuple[str, ...] = (),
-    commits_again: bool = False,
+    model_saves: bool = False,
+    edits_after_save: tuple[str, ...] = (),
     undone: tuple[str, ...] = (),
 ) -> None:
     """Do the steps of the model in one loop run.
 
     The model writes each file in `invalid_edits` with content that
-    `verify_changes` refuses, and then calls `verify_changes`. With
-    `model_commits` and `commits_again`, the remote decides if each push
-    succeeds.
+    `verify_changes` refuses, and then calls `verify_changes`.
     """
     for path in edits:
         _edit(ctx, path)
@@ -717,12 +689,10 @@ async def _run_steps(
         _edit(ctx, path, _INVALID)
     if invalid_edits:
         assert (await _verify_as_the_model(ctx)).is_error
-    if model_commits:
-        await _model_commit(ctx)
-    for path in edits_after_commit:
+    if model_saves:
+        await _model_save(ctx)
+    for path in edits_after_save:
         _edit(ctx, path, '{"edited": "again"}')
-    if commits_again:
-        await _model_commit(ctx)
     for path in undone:
         _edit(ctx, path)
         _edit(ctx, path, _ORIGINAL)
@@ -743,22 +713,21 @@ async def _handle_events(
     fake_run_loop,
     *,
     allow_app_changes: bool = True,
-    pushed: bool = True,
-    pushes: tuple[bool | Exception, ...] = (),
-    remote: _Remote | None = None,
+    designer: _Designer | None = None,
+    **state_overrides: Any,
 ):
-    """Run `handle` and return the final state, and the data of the final message and of `done`.
-
-    `pushes` gives the result of each push in sequence. Without it, `pushed` is
-    the result of all pushes. `remote` is the remote from an earlier turn of the
-    session. Without it, the turn gets a new remote.
-    """
+    """Run `handle` and return the final state, and the data of the final message and of `done`."""
     events: list = []
-    _patch_loop(monkeypatch, fake_run_loop)
+    _patch_loop(monkeypatch, fake_run_loop, designer)
     monkeypatch.setattr("agents.graph.nodes.agentic_loop_node.sink.send", events.append)
-    if remote is None:
-        _use_remote(monkeypatch, repo, *(pushes or (pushed,)))
-    state = await handle(_state(allow_app_changes=allow_app_changes, repo_path=str(repo)))
+
+    state = _state(
+        allow_app_changes=allow_app_changes,
+        repo_path=str(repo),
+        start_commit=_baseline(repo),
+        **{"designer_api_key": "run-key", "branch": "master", **state_overrides},
+    )
+    state = await handle(state)
 
     message = next(e for e in events if e.type == "assistant_message")
     done = next(e for e in events if e.type == "done")
@@ -771,84 +740,59 @@ async def _finish(monkeypatch, repo: Path, fake_run_loop, **kwargs):
     return state, message["content"], done["success"]
 
 
-_A = "App/ui/a.json"
-_B = "App/ui/b.json"
-# The model commits `a.json`, edits `b.json` and commits again. Give `pushes=(True, False)`.
-_LATER_PUSH_REJECTED = {"edits": (_A,), "model_commits": True, "edits_after_commit": (_B,), "commits_again": True}
-_STOPPED = [TerminationReason.MAX_TURNS, TerminationReason.STUCK, TerminationReason.ERROR]
-
-
 class TestOnlyTheModelSaves:
-    """The node does not commit for the model. A commit after the answer can
+    """The node does not save for the model. A save after the answer can
     fail when the answer says that the change is done."""
 
     @pytest.mark.parametrize("reason", [TerminationReason.COMPLETED, *_STOPPED])
-    async def test_an_edit_that_the_model_did_not_commit_stays_in_the_clone(self, monkeypatch, repo, reason):
-        _, _, success = await _finish(monkeypatch, repo, _loop_ending(reason, edits=(_A,)))
+    async def test_an_edit_that_the_model_did_not_save_is_not_in_the_change_set(self, monkeypatch, repo, reason):
+        _, message, done = await _handle_events(monkeypatch, repo, _loop_ending(reason, edits=(_A,)))
 
-        assert success is False
-        assert _files_on_remote_branch(repo) == {}
+        assert done["success"] is False
+        assert message["filesChanged"] == []
         assert git_ops.uncommitted_files(str(repo)) == [_A]
 
 
 class TestUnsavedFiles:
-    def _ctx(self, repo_path: Path) -> LoopContext:
-        return LoopContext(session_id="sess-1", repo_path=str(repo_path), allow_app_changes=True)
-
     @pytest.mark.parametrize(
-        ("steps", "pushed", "unsaved"),
+        ("steps", "unsaved"),
         [
-            pytest.param({}, True, [], id="nothing changed"),
-            pytest.param({"edits": (_A,), "model_commits": True}, True, [], id="model saved"),
-            pytest.param({"edits": (_A,)}, True, [_A], id="not committed"),
-            pytest.param({"invalid_edits": (_A,)}, True, [_A], id="verification failed"),
-            pytest.param({"edits": (_A,), "model_commits": True}, False, [_A], id="push rejected"),
+            pytest.param({}, [], id="nothing changed"),
+            pytest.param({"edits": (_A,), "model_saves": True}, [], id="model saved"),
+            pytest.param({"edits": (_A,)}, [_A], id="not saved"),
+            pytest.param({"invalid_edits": (_A,)}, [_A], id="verification failed"),
             pytest.param(
-                {"edits": (_A,), "model_commits": True, "edits_after_commit": (_B,)},
-                True,
-                [_B],
-                id="edit after the model commit",
+                {"edits": (_A,), "model_saves": True, "edits_after_save": (_B,)}, [_B], id="edit after the model save"
             ),
-            pytest.param({"undone": (_A,)}, True, [], id="edit undone"),
+            pytest.param({"undone": (_A,)}, [], id="edit undone"),
         ],
     )
-    async def test_gives_the_edits_that_the_remote_branch_does_not_have(
-        self, monkeypatch, repo, steps, pushed, unsaved
-    ):
-        _use_remote(monkeypatch, repo, pushed)
-        ctx = self._ctx(repo)
+    async def test_gives_the_edits_that_the_last_save_does_not_have(self, repo, steps, unsaved):
+        ctx = _ctx(repo)
         await _run_steps(ctx, **steps)
 
         assert node._unsaved_files(ctx) == unsaved
 
-    async def test_a_file_on_the_remote_is_saved_after_a_later_rejected_push(self, monkeypatch, repo):
-        _use_remote(monkeypatch, repo, True, False)
-        ctx = self._ctx(repo)
-        _edit(ctx, "App/ui/a.json")
-        await _commit_as_the_model(ctx)
-        _edit(ctx, "App/ui/b.json")
-        assert (await _model_commit(ctx)).is_error
-
-        assert node._unsaved_files(ctx) == ["App/ui/b.json"]
-
-    async def test_a_commit_with_a_rejected_push_stays_unsaved_after_a_discard(self, monkeypatch, repo):
-        """The discard resets the file to the local commit, and removes it from the edit list."""
-        _use_remote(monkeypatch, repo, False)
-        ctx = self._ctx(repo)
-        _edit(ctx, "App/ui/a.json")
-        assert (await _model_commit(ctx)).is_error
+    async def test_a_discard_after_a_save_restores_the_developers_version_and_needs_a_save(self, repo):
+        ctx = _ctx(repo)
+        _edit(ctx, _A)
+        await _save_as_the_model(ctx)
         discard = DiscardFileChangesTool()
-        await discard.run(discard.input_schema.model_validate({"path": "App/ui/a.json"}), ctx)
 
-        assert ctx.extras["changed_files"] == set()
-        assert node._unsaved_files(ctx) == ["App/ui/a.json"]
+        await discard.run(discard.input_schema.model_validate({"path": _A}), ctx)
 
-    def test_a_clone_that_git_cannot_read_gives_the_files_that_the_tools_edited(self, tmp_path):
-        ctx = self._ctx(tmp_path / "no-clone")
-        ctx.extras["changed_files"] = {"App/ui/a.json"}
-        ctx.extras["session_pushed"] = True
+        assert (repo / _A).read_text(encoding="utf-8") == _ORIGINAL
+        assert node._unsaved_files(ctx) == [_A]
+        assert (await _model_save(ctx)).is_error
+        assert not (await _verify_as_the_model(ctx)).is_error
+        await _save_as_the_model(ctx)
+        assert node._change_set(ctx) == []
 
-        assert node._unsaved_files(ctx) == ["App/ui/a.json"]
+    def test_a_working_copy_that_git_cannot_read_gives_the_files_that_the_tools_edited(self, tmp_path):
+        ctx = LoopContext(session_id="sess-1", repo_path=str(tmp_path / "none"), allow_app_changes=True)
+        ctx.extras["changed_files"] = {_A}
+
+        assert node._unsaved_files(ctx) == [_A]
 
     def test_a_file_name_that_is_not_utf8_does_not_stop_the_run(self, repo):
         try:
@@ -857,76 +801,31 @@ class TestUnsavedFiles:
         except OSError:
             pytest.skip("The file system accepts only UTF-8 file names, as APFS on macOS does.")
 
-        assert node._unsaved_files(self._ctx(repo)) == ["App/ui/\ufffd.json"]
+        assert node._unsaved_files(_ctx(repo)) == ["App/ui/�.json"]
 
     def test_gives_a_new_file_that_git_ignores(self, repo):
-        """A commit leaves out the file, and the reset at the next turn deletes it."""
+        """A save leaves out the file, so it never reaches the app."""
         write_files(repo, {".git/info/exclude": "bin/\n"})
-        ctx = self._ctx(repo)
+        ctx = _ctx(repo)
         _edit(ctx, "bin/notes.txt")
 
         assert node._unsaved_files(ctx) == ["bin/notes.txt"]
 
-    async def test_the_model_saves_a_file_with_a_carriage_return_in_its_name(self, monkeypatch, repo):
+    async def test_the_model_saves_a_file_with_a_carriage_return_in_its_name(self, repo):
         """In text mode, the carriage return becomes a line feed. That path does not exist, thus verification fails."""
-        _use_remote(monkeypatch, repo)
-        ctx = self._ctx(repo)
+        ctx = _ctx(repo)
         _edit(ctx, "App/ui/a\rb.json")
 
         assert node._unsaved_files(ctx) == ["App/ui/a\rb.json"]
         assert not (await _verify_as_the_model(ctx)).is_error
-        await _commit_as_the_model(ctx)
+        await _save_as_the_model(ctx)
         assert node._unsaved_files(ctx) == []
-
-
-class TestCommitToolWithARemote:
-    async def test_refuses_an_unverified_change_that_no_tool_recorded(self, monkeypatch, repo):
-        """A write that fails part of the way can change a file. The commit takes all files."""
-        write_files(repo, {"App/ui/b.json": _INVALID})
-        _use_remote(monkeypatch, repo)
-        ctx = LoopContext(session_id="sess-1", repo_path=str(repo), allow_app_changes=True)
-        _edit(ctx, "App/ui/a.json")
-        ctx.extras["verified_files"] = {"App/ui/a.json"}
-        tool = CommitSessionBranchTool()
-
-        outcome = await tool.run(tool.input_schema.model_validate({"message": "feat: x"}), ctx)
-
-        assert outcome.is_error
-        assert "have not been verified since their last edit" in outcome.content
-        assert "['App/ui/b.json']" in outcome.content
-        assert _files_on_remote_branch(repo) == {}
-
-    async def test_a_second_call_pushes_the_commit_again(self, monkeypatch, repo):
-        remote = _use_remote(monkeypatch, repo, _UNREACHABLE, True)
-        ctx = LoopContext(session_id="sess-1", repo_path=str(repo), allow_app_changes=True)
-        _edit(ctx, "App/ui/a.json")
-        first = await _model_commit(ctx)
-
-        second = await _model_commit(ctx)
-
-        assert first.is_error
-        assert not second.is_error, second.content
-        assert second.metadata["commit"] == first.metadata["commit"] == _head(repo)
-        assert remote.pushes == 2
-        assert _files_on_remote_branch(repo)["App/ui/a.json"] == '{"edited": true}'
-
-    async def test_a_clean_clone_with_all_commits_on_the_remote_has_nothing_to_commit(self, monkeypatch, repo):
-        remote = _use_remote(monkeypatch, repo)
-        ctx = LoopContext(session_id="sess-1", repo_path=str(repo), allow_app_changes=True)
-        _edit(ctx, "App/ui/a.json")
-        await _commit_as_the_model(ctx)
-
-        outcome = await _model_commit(ctx)
-
-        assert outcome.is_error
-        assert "Nothing to commit" in outcome.content
-        assert remote.pushes == 1
 
 
 class TestSuccessRequiresSavedChanges:
     async def test_a_completed_run_with_saved_changes_succeeds(self, monkeypatch, repo):
         _, _, success = await _finish(
-            monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_commits=True)
+            monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_saves=True)
         )
 
         assert success is True
@@ -938,16 +837,6 @@ class TestSuccessRequiresSavedChanges:
 
         assert success is False
         assert state.verify_notes == ["The assistant did not save its edits to these files: App/ui/a.json"]
-
-    async def test_a_rejected_push_causes_a_failure(self, monkeypatch, repo):
-        _, _, success = await _finish(
-            monkeypatch,
-            repo,
-            _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_commits=True),
-            pushed=False,
-        )
-
-        assert success is False
 
     async def test_a_chat_answer_succeeds(self, monkeypatch, repo):
         _, _, success = await _finish(
@@ -966,14 +855,13 @@ class TestSuccessRequiresSavedChanges:
 
         assert success is True
 
-    async def test_an_edit_after_the_model_commit_causes_a_failure(self, monkeypatch, repo):
-        steps = {"edits": (_A,), "model_commits": True, "edits_after_commit": (_B,)}
+    async def test_an_edit_after_the_model_save_causes_a_failure(self, monkeypatch, repo):
+        steps = {"edits": (_A,), "model_saves": True, "edits_after_save": (_B,)}
 
         state, _, success = await _finish(monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED, **steps))
 
         assert success is False
         assert state.verify_notes == ["The assistant did not save its edits to these files: App/ui/b.json"]
-        assert _files_on_remote_branch(repo)[_B] == _ORIGINAL
 
     async def test_a_stopped_run_also_names_the_files_that_are_not_saved(self, monkeypatch, repo):
         """The trace output must show each run that ends with edits that are not saved."""
@@ -983,20 +871,6 @@ class TestSuccessRequiresSavedChanges:
             f"Loop hit max_turns ({node._DEFAULT_MAX_TURNS}) without completing.",
             "The assistant did not save its edits to these files: App/ui/a.json",
         ]
-
-    async def test_a_failed_push_that_the_model_repeats_succeeds(self, monkeypatch, repo):
-        async def fake_run_loop(**kwargs):
-            _edit(kwargs["ctx"], _A)
-            assert (await _model_commit(kwargs["ctx"])).is_error
-            await _commit_as_the_model(kwargs["ctx"])
-            return LoopResult(reason=TerminationReason.COMPLETED, messages=[], final_text="Ferdig.", turns=3)
-
-        state, _, success = await _finish(monkeypatch, repo, fake_run_loop, pushes=(_UNREACHABLE, True))
-
-        assert success is True
-        assert _files_on_remote_branch(repo)[_A] == '{"edited": true}'
-        assert state.assistant_response is not None
-        assert state.assistant_response["commit"] == _head(repo)
 
 
 class TestCompletedAnswerReportsUnsavedChanges:
@@ -1010,18 +884,18 @@ class TestCompletedAnswerReportsUnsavedChanges:
 
     async def test_an_answer_with_saved_changes_is_the_text_of_the_model(self, monkeypatch, repo):
         _, message, _ = await _handle_events(
-            monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_commits=True)
+            monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_saves=True)
         )
 
         assert message["content"] == "Ferdig."
-        assert message["filesChanged"] == [_A]
+        assert _saved_paths(message) == [_A]
 
     async def test_the_changed_files_leave_out_the_files_that_are_not_saved(self, monkeypatch, repo):
-        steps = {"edits": (_A,), "model_commits": True, "edits_after_commit": (_B,)}
+        steps = {"edits": (_A,), "model_saves": True, "edits_after_save": (_B,)}
 
         _, message, _ = await _handle_events(monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED, **steps))
 
-        assert message["filesChanged"] == [_A]
+        assert _saved_paths(message) == [_A]
 
     async def test_the_changed_files_leave_out_an_unsaved_file_that_the_model_named_another_way(
         self, monkeypatch, repo
@@ -1032,32 +906,20 @@ class TestCompletedAnswerReportsUnsavedChanges:
 
         _, message, _ = await _handle_events(monkeypatch, repo, fake_run_loop)
 
-        assert message["filesChanged"] == []
+        assert _saved_paths(message) == []
 
 
 class TestStoppedRunReportsWhatIsSaved:
     async def test_changes_the_model_saved(self, monkeypatch, repo):
         _, content, success = await _finish(
-            monkeypatch,
-            repo,
-            _loop_ending(TerminationReason.STUCK, edits=(_A,), model_commits=True),
+            monkeypatch, repo, _loop_ending(TerminationReason.STUCK, edits=(_A,), model_saves=True)
         )
 
         assert _SAVED in content
         assert success is False
 
-    async def test_changes_the_model_did_not_commit(self, monkeypatch, repo):
+    async def test_changes_the_model_did_not_save(self, monkeypatch, repo):
         _, content, _ = await _finish(monkeypatch, repo, _loop_ending(TerminationReason.MAX_TURNS, edits=(_A,)))
-
-        assert "Endringene i `App/ui/a.json` er ikke lagret." in content
-
-    async def test_a_commit_with_a_rejected_push(self, monkeypatch, repo):
-        _, content, _ = await _finish(
-            monkeypatch,
-            repo,
-            _loop_ending(TerminationReason.STUCK, edits=(_A,), model_commits=True),
-            pushed=False,
-        )
 
         assert "Endringene i `App/ui/a.json` er ikke lagret." in content
 
@@ -1071,85 +933,107 @@ class TestStoppedRunReportsWhatIsSaved:
 
         assert _NOTHING_CHANGED in content
 
-    async def test_a_rejected_push_names_only_the_files_that_the_remote_does_not_have(self, monkeypatch, repo):
-        fake_run_loop = _loop_ending(TerminationReason.MAX_TURNS, **_LATER_PUSH_REJECTED)
 
-        _, content, _ = await _finish(monkeypatch, repo, fake_run_loop, pushes=(True, False))
+class TestChangeDelivery:
+    """Designer writes the change set into the developer's app, if each file still has its baseline content."""
 
-        assert "Endringene i `App/ui/b.json` er ikke lagret." in content
+    async def test_sends_the_change_set_with_the_branch_and_the_key_of_the_run(self, monkeypatch, repo):
+        designer = _Designer()
 
-
-class TestTraceRecordsTheCommit:
-    async def test_a_stopped_run_without_final_text(self, monkeypatch, repo):
-        state, _, _ = await _finish(
-            monkeypatch, repo, _loop_ending(TerminationReason.MAX_TURNS, edits=(_A,), model_commits=True)
-        )
-
-        assert state.assistant_response == {"text": None, "sources": [], "commit": _head(repo)}
-
-    async def test_the_model_commit(self, monkeypatch, repo):
-        state, _, _ = await _finish(
-            monkeypatch,
-            repo,
-            _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_commits=True),
-        )
-
-        assert state.assistant_response is not None
-        assert state.assistant_response["commit"] == _head(repo)
-
-    async def test_no_commit(self, monkeypatch, repo):
-        state, _, _ = await _finish(monkeypatch, repo, _loop_ending(TerminationReason.STUCK, edits=(_A,)))
-
-        assert state.assistant_response is not None
-        assert state.assistant_response["commit"] is None
-
-
-class TestPushedBranchInFinalMessage:
-    """Designer checks out the branch that the final message gives. The message
-    gives the branch only if Gitea has a push that no earlier message gave."""
-
-    @pytest.mark.parametrize(
-        ("steps", "outcome"),
-        [
-            pytest.param({}, {}, id="nothing changed"),
-            pytest.param({"edits": (_A,)}, {}, id="changes not committed"),
-            pytest.param({"edits": (_A,), "model_commits": True}, {"pushed": False}, id="push rejected"),
-        ],
-    )
-    async def test_a_turn_that_pushed_nothing_names_no_branch(self, monkeypatch, repo, steps, outcome):
-        _, message, _ = await _handle_events(
-            monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED, **steps), **outcome
-        )
-
-        assert "pushedBranch" not in message
-
-    async def test_a_pushed_commit_names_the_branch(self, monkeypatch, repo):
         _, message, _ = await _handle_events(
             monkeypatch,
             repo,
-            _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_commits=True),
+            _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_saves=True),
+            designer=designer,
+            branch="feature",
         )
 
-        assert message["pushedBranch"] == _SESSION_BRANCH
+        [request] = designer.calls
+        assert {key: value for key, value in request.items() if key != "changes"} == {
+            "org": "ttd",
+            "app": "test-app",
+            "thread_id": "sess-1",
+            "branch": "feature",
+            "api_key": "run-key",
+        }
+        assert [change["path"] for change in request["changes"]] == [_A]
+        assert message["filesChanged"] == [_A]
+        assert "changes" not in message and "branch" not in message
 
-    async def test_a_later_rejected_push_keeps_the_branch_that_gitea_has(self, monkeypatch, repo):
-        fake_run_loop = _loop_ending(TerminationReason.COMPLETED, **_LATER_PUSH_REJECTED)
-
-        _, message, _ = await _handle_events(monkeypatch, repo, fake_run_loop, pushes=(True, False))
-
-        assert message["pushedBranch"] == _SESSION_BRANCH
-
-    async def test_the_next_final_message_names_the_branch_that_a_cancelled_turn_pushed(self, monkeypatch, repo):
-        remote = _use_remote(monkeypatch, repo)
-        cancelled = _loop_ending(TerminationReason.CANCELLED, edits=(_A,), model_commits=True)
-        _patch_loop(monkeypatch, cancelled)
-        await handle(_state(repo_path=str(repo)))
+    @pytest.mark.parametrize("steps", [{}, {"edits": (_A,)}, {"undone": (_A,)}])
+    async def test_sends_nothing_when_nothing_is_saved(self, monkeypatch, repo, steps):
+        designer = _Designer()
 
         _, message, _ = await _handle_events(
-            monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED), remote=remote
+            monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED, **steps), designer=designer
         )
 
-        assert message["pushedBranch"] == _SESSION_BRANCH
+        assert designer.calls == []
+        assert message["filesChanged"] == []
+
+    async def test_the_answer_ends_with_the_sentence_of_designer_when_designer_wrote_nothing(self, monkeypatch, repo):
+        notice = "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet."
+
+        _, message, _ = await _handle_events(
+            monkeypatch,
+            repo,
+            _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_saves=True),
+            designer=_Designer(notice=notice),
+        )
+
+        assert message["content"] == f"Ferdig.\n\n{notice}"
+        assert message["filesChanged"] == []
+
+    async def test_a_stopped_run_gives_the_sentence_of_designer_instead_of_the_saved_changes(self, monkeypatch, repo):
+        notice = "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet."
+
+        _, message, _ = await _handle_events(
+            monkeypatch,
+            repo,
+            _loop_ending(TerminationReason.STUCK, edits=(_A,), model_saves=True),
+            designer=_Designer(notice=notice),
+        )
+
+        assert message["content"].count(notice) == 1
+        assert _SAVED not in message["content"]
+
+    async def test_the_answer_says_that_the_app_lacks_the_changes_when_designer_does_not_take_them(
+        self, monkeypatch, repo
+    ):
+        state, message, done = await _handle_events(
+            monkeypatch,
+            repo,
+            _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_saves=True),
+            designer=_Designer(error=ChangeDeliveryError("Designer refused the changes (HTTP 404).")),
+        )
+
+        assert message["content"] == f"Ferdig.\n\n{node._DELIVERY_FAILED}"
+        assert message["filesChanged"] == []
+        assert done["success"] is False
+        assert state.verify_notes == [
+            "Designer did not get the saved changes: Designer refused the changes (HTTP 404)."
+        ]
+
+    async def test_an_experiment_run_keeps_the_change_set_for_the_bench(self, monkeypatch, repo):
+        designer = _Designer()
+        kept: dict[str, list] = {}
+        monkeypatch.setattr(
+            "agents.graph.nodes.agentic_loop_node.sink.record_change_set",
+            lambda session_id, changes: kept.update({session_id: changes}),
+        )
+        experiment = ExperimentContext(experimentId="e", experimentName="run", datasetId="d", itemId="i")
+
+        _, message, _ = await _handle_events(
+            monkeypatch,
+            repo,
+            _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_saves=True),
+            designer=designer,
+            experiment=experiment,
+        )
+
+        assert designer.calls == []
+        assert [change["path"] for change in kept["sess-1"]] == [_A]
+        assert message["filesChanged"] == [_A]
 
 
 class TestCurrentRequestFraming:

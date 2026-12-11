@@ -14,9 +14,11 @@ from typing import Any
 
 import httpx
 
+from agents.services.git.git_ops import FileChange
+
 from . import app_checks, build_check
 from .app_model import load_app
-from .bench_app import BenchApp, BenchAppError, bench_org, clone_branch, create_bench_app
+from .bench_app import DEFAULT_BRANCH, BenchApp, bench_org, clone_branch, create_bench_app
 from .evaluators import Score
 from .experiment import SCORES_KEY
 from .rubric import RUBRIC_VERSION, Rubric
@@ -47,9 +49,29 @@ def new_bench_app(template: str) -> BenchApp:
     return app
 
 
-def session_branch(session_id: str) -> str:
-    # Mirrors agents.core.tools.commit_session_branch_tool._session_branch_name.
-    return f"assistant_{session_id[:8]}"
+def app_files(tree: Path) -> list[dict]:
+    """The files of the app, as Designer sends them to the assistant."""
+    return [
+        {"path": path.relative_to(tree).as_posix(), "dataBase64": base64.b64encode(path.read_bytes()).decode()}
+        for path in sorted(tree.rglob("*"))
+        if path.is_file() and ".git" not in path.relative_to(tree).parts
+    ]
+
+
+def saved_changes(status: dict) -> list[FileChange]:
+    """The change set of the run, which the agent keeps in the session status of an experiment run."""
+    return status.get("changes") or []
+
+
+def apply_changes(tree: Path, changes: list[FileChange]) -> None:
+    """Write the change set into the app, as Designer does."""
+    for change in changes:
+        target = tree / change["path"]
+        if change["dataBase64"] is None:
+            target.unlink(missing_ok=True)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(base64.b64decode(change["dataBase64"]))
 
 
 def agent_headers() -> dict[str, str]:
@@ -105,12 +127,15 @@ def start_agent(
     session_id: str,
     goal: str,
     attachments: list[dict],
+    files: list[dict],
     experiment: dict | None = None,
 ) -> None:
     payload: dict[str, Any] = {
         "session_id": session_id,
         "goal": goal,
-        "repo_url": app.agent_url,
+        "org": app.org,
+        "app": app.app,
+        "files": files,
         # Benchmark runs record the model usage on the owner of the benchmark repository.
         "cost_org": app.org,
         "allow_app_changes": True,
@@ -134,17 +159,6 @@ def await_workflow(base_url: str, session_id: str) -> dict:
         if status.get("status") in ("done", "error", "cancelled"):
             return status
     return {"status": "timeout"}
-
-
-def clone_result_branch(app: BenchApp, session_id: str, workdir: Path) -> Path | None:
-    branch, destination = session_branch(session_id), workdir / session_id[:8]
-    try:
-        return clone_branch(app.repo, branch, destination, _env("AGENT_DESIGNER_API_KEY"))
-    except BenchAppError as error:
-        # Only a missing branch is a build that committed nothing. A Git or Gitea failure fails the item instead.
-        if "not found in upstream" not in str(error):
-            raise
-        return None
 
 
 @dataclass
@@ -173,38 +187,40 @@ class AgentTask:
 
         session_id = str(uuid.uuid4())
         print(f"item {item_id}: session {session_id}")
-        start_agent(
-            self.agent_base,
-            self.app,
-            session_id,
-            goal,
-            load_attachments(item, self.assets_dir),
-            experiment=self.experiment_context(item),
-        )
-        status = await_workflow(self.agent_base, session_id)
-        completed = status.get("status") == "done" and bool(status.get("success", False))
-        print(f"  workflow finished: {status.get('status')} success={status.get('success')}")
-
-        scores = [
-            Score(
-                name=COMPLETED_SCORE_NAME,
-                value=1.0 if completed else 0.0,
-                data_type="BOOLEAN",
-                comment=f"workflow status={status.get('status')} success={status.get('success')}",
-            )
-        ]
         with tempfile.TemporaryDirectory(prefix="assistant-bench-") as tmp:
-            clone = clone_result_branch(self.app, session_id, Path(tmp))
-            scores.append(_built_score(clone is not None, status))
-            if clone is not None:
-                scores.extend(self._score_app(clone, parsed))
+            app_dir = clone_branch(self.app.repo, DEFAULT_BRANCH, Path(tmp) / "app", _env("AGENT_DESIGNER_API_KEY"))
+            start_agent(
+                self.agent_base,
+                self.app,
+                session_id,
+                goal,
+                load_attachments(item, self.assets_dir),
+                app_files(app_dir),
+                experiment=self.experiment_context(item),
+            )
+            status = await_workflow(self.agent_base, session_id)
+            completed = status.get("status") == "done" and bool(status.get("success", False))
+            print(f"  workflow finished: {status.get('status')} success={status.get('success')}")
+
+            scores = [
+                Score(
+                    name=COMPLETED_SCORE_NAME,
+                    value=1.0 if completed else 0.0,
+                    data_type="BOOLEAN",
+                    comment=f"workflow status={status.get('status')} success={status.get('success')}",
+                )
+            ]
+            changes = saved_changes(status)
+            apply_changes(app_dir, changes)
+            scores.append(_built_score(bool(changes), status))
+            if changes:
+                scores.extend(self._score_app(app_dir, parsed))
 
         for score in scores:
             print(f"  {score.name} = {score.value}  ({score.comment[:80]})")
         return {
             SCORES_KEY: scores,
             "session_id": session_id,
-            "session_branch": session_branch(session_id),
             "workflow_status": status.get("status"),
             "completed": completed,
         }
@@ -221,19 +237,19 @@ class AgentTask:
             "description": self.description,
         }
 
-    def _score_app(self, clone: Path, rubric: Rubric) -> list[Score]:
-        scores = app_checks.evaluate(load_app(clone, self.app.template), rubric)
-        return [*scores, *build_check.run(clone)]
+    def _score_app(self, app_dir: Path, rubric: Rubric) -> list[Score]:
+        scores = app_checks.evaluate(load_app(app_dir, self.app.template), rubric)
+        return [*scores, *build_check.run(app_dir)]
 
 
 def _built_score(built: bool, status: dict) -> Score:
-    """1 when the build committed an app. A build that stops to ask fails this score and gets no others."""
+    """1 when the build saved changes. A build that stops to ask fails this score and gets no others."""
     said = ((status.get("last_message") or {}).get("content") or "").strip().replace("\n", " ")
     return Score(
         name=BUILT_SCORE_NAME,
         value=1.0 if built else 0.0,
         data_type="BOOLEAN",
-        comment="committed a session branch" if built else f"no session branch. The assistant said: {said[:400]}",
+        comment="saved changes" if built else f"no saved changes. The assistant said: {said[:400]}",
     )
 
 

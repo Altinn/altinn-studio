@@ -92,7 +92,7 @@ _The main path of the workbench. The manifest says what the agent must do. The r
 
 ## State is in memory
 
-The event buffers, the session status, the conversation history, the clone paths and the open permission prompts are Python objects in the process. The deployment has one replica. If the pod restarts, this state is lost.
+The event buffers, the session status, the conversation history and the open permission prompts are Python objects in the process. The deployment has one replica. If the pod restarts, this state is lost.
 
 The conversation history for follow-up questions is also lost. Designer keeps the thread in its database, but it does not send the history in the start request.
 

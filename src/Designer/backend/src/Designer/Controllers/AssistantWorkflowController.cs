@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Studio.Designer.Filters;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.ApiKeyAuth;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Interfaces.Assistant;
@@ -15,14 +17,19 @@ using Microsoft.AspNetCore.Mvc;
 namespace Altinn.Studio.Designer.Controllers;
 
 /// <summary>
-/// The browser sends its commands for the assistant workflow to this controller.
-/// The browser gets the events of the workflow through <see cref="Hubs.Assistant.AssistantProxyHub"/>.
+/// The browser sends its commands for the assistant workflow in a thread to this controller, and the assistant
+/// service sends the change set of each answer. The browser gets the events of the workflow through
+/// <see cref="Hubs.Assistant.AssistantProxyHub"/>.
+/// <para>
+/// The assistant service calls with the API key that Designer made for the run, so only the endpoint for the change
+/// set allows API keys. The key must not start or steer runs.
+/// </para>
 /// </summary>
 [ApiController]
 [Authorize]
 [AutoValidateAntiforgeryToken]
 [Route(
-    "designer/api/{org}/{app:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/assistant/threads/{threadId:guid}/workflow"
+    "designer/api/{org}/{app:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/assistant/threads/{threadId:guid}"
 )]
 public sealed class AssistantWorkflowController(IAssistantWorkflowService workflowService) : ControllerBase
 {
@@ -46,12 +53,13 @@ public sealed class AssistantWorkflowController(IAssistantWorkflowService workfl
     /// Sends the developer's message and its attachments to the assistant.
     /// The assistant starts a workflow in the thread.
     /// </summary>
-    [HttpPost]
+    [HttpPost("workflow")]
     [RequestSizeLimit(MaxRequestBytes)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
     public async Task<IActionResult> StartWorkflow(
         string org,
         string app,
@@ -78,7 +86,7 @@ public sealed class AssistantWorkflowController(IAssistantWorkflowService workfl
     /// <summary>
     /// Cancels the workflow that runs in the thread.
     /// </summary>
-    [HttpPost("cancel")]
+    [HttpPost("workflow/cancel")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -100,7 +108,7 @@ public sealed class AssistantWorkflowController(IAssistantWorkflowService workfl
     /// <summary>
     /// Sends the developer's answer to a permission request from the workflow in the thread.
     /// </summary>
-    [HttpPost("permission")]
+    [HttpPost("workflow/permission")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -120,6 +128,40 @@ public sealed class AssistantWorkflowController(IAssistantWorkflowService workfl
             cancellationToken
         );
         return ToActionResult(status);
+    }
+
+    /// <summary>
+    /// Writes the change set of an answer in the thread into the developer's working copy. The assistant service
+    /// calls this endpoint when a run ends, and calls it again if it gets no answer. A second call finds the changes
+    /// already written.
+    /// </summary>
+    /// <returns>What Designer did with the change set. A change set that Designer did not write, because the
+    /// developer changed the files or the branch, also gets 200.</returns>
+    [HttpPost("changes")]
+    [AllowApiKey]
+    [IgnoreAntiforgeryToken]
+    [TypeFilter(typeof(ConditionalAntiforgeryFilter))]
+    [UseSystemTextJson]
+    [RequestSizeLimit(MaxRequestBytes)]
+    [ProducesResponseType(typeof(AssistantChangesResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ApplyChanges(
+        string org,
+        string app,
+        Guid threadId,
+        [FromBody] ApplyAssistantChangesRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        AssistantChangesResult result = await workflowService.ApplyChanges(
+            GetEditingContext(org, app),
+            threadId,
+            request,
+            cancellationToken
+        );
+        return result.Response is null ? ToActionResult(result.Status) : Ok(result.Response);
     }
 
     private static string? ValidateAttachments(IReadOnlyList<IFormFile> files)
@@ -152,6 +194,8 @@ public sealed class AssistantWorkflowController(IAssistantWorkflowService workfl
             AssistantWorkflowStatus.Success => NoContent(),
             AssistantWorkflowStatus.Forbidden => StatusCode(StatusCodes.Status403Forbidden),
             AssistantWorkflowStatus.NotFound => NotFound(),
+            AssistantWorkflowStatus.AppTooLarge => StatusCode(StatusCodes.Status413PayloadTooLarge),
+            AssistantWorkflowStatus.InvalidChanges => BadRequest(),
             _ => throw new ArgumentOutOfRangeException(nameof(status), status, null),
         };
 

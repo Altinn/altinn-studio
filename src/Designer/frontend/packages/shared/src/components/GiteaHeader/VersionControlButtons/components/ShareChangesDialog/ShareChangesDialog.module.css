@@ -4,6 +4,8 @@
   gap: var(--ds-size-4);
 }
 
-.shareButton {
-  align-self: flex-start;
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-size-2);
 }

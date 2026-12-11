@@ -1,6 +1,6 @@
 # Studio Assistant architecture
 
-Studio Assistant reads an Altinn app repository, calls a language model in a loop, and lets the model use tools. The tools read files, change files, validate them, and commit the result to a separate branch. A benchmark workbench in the same folder measures the agent before a change goes to production.
+Studio Assistant reads an Altinn app repository, calls a language model in a loop, and lets the model use tools. The tools read files, change files, validate them, and save the result, which Designer writes into the app as changes that are not committed. A benchmark workbench in the same folder measures the agent before a change goes to production.
 
 These pages explain the service at four levels. Each level goes one step deeper.
 
