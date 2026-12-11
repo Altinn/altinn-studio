@@ -174,6 +174,10 @@ public class ProcessModelingService : IProcessModelingService
         string taskId,
         List<string>? allowedContributors,
         List<string>? allowedContentTypes = null,
+        int? minCount = null,
+        int? maxCount = null,
+        string? actionRequiredToRead = null,
+        string? actionRequiredToWrite = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -194,7 +198,10 @@ public class ProcessModelingService : IProcessModelingService
                 Id = dataTypeId,
                 AllowedContentTypes =
                     allowedContentTypes?.Count > 0 ? allowedContentTypes : new List<string> { "application/json" },
-                MaxCount = 1,
+                MinCount = minCount ?? 0,
+                MaxCount = maxCount ?? 1,
+                ActionRequiredToRead = actionRequiredToRead,
+                ActionRequiredToWrite = actionRequiredToWrite,
             };
 
             bool isV9App = _appVersionService.IsV9App(altinnRepoEditingContext);
@@ -235,6 +242,34 @@ public class ProcessModelingService : IProcessModelingService
         );
         applicationMetadata.DataTypes.RemoveAll(dataType => dataType.Id == dataTypeId);
         await altinnAppGitRepository.SaveApplicationMetadata(applicationMetadata);
+    }
+
+    public async Task<bool> RequireActionOnDataTypeAsync(
+        AltinnRepoEditingContext altinnRepoEditingContext,
+        string dataTypeId,
+        string action,
+        CancellationToken cancellationToken = default
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+            altinnRepoEditingContext.Org,
+            altinnRepoEditingContext.Repo,
+            altinnRepoEditingContext.Developer
+        );
+        ApplicationMetadata applicationMetadata = await altinnAppGitRepository.GetApplicationMetadata(
+            cancellationToken
+        );
+        DataType? dataType = applicationMetadata.DataTypes.Find(dataType => dataType.Id == dataTypeId);
+        if (dataType is null)
+        {
+            return false;
+        }
+
+        dataType.ActionRequiredToRead = action;
+        dataType.ActionRequiredToWrite = action;
+        await altinnAppGitRepository.SaveApplicationMetadata(applicationMetadata);
+        return true;
     }
 
     public async Task<string> GetTaskTypeFromProcessDefinition(

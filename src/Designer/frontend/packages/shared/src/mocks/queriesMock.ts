@@ -318,6 +318,8 @@ export const queriesMock: ServicesContextProps = {
 
   // Mutations
   addAppAttachmentMetadata: vi.fn().mockImplementation(() => Promise.resolve()),
+  addAppPolicyRule: vi.fn().mockImplementation(() => Promise.resolve()),
+  removeAppPolicyRule: vi.fn().mockImplementation(() => Promise.resolve()),
   addDataTypeToAppMetadata: vi.fn().mockImplementation(() => Promise.resolve()),
   addImage: vi.fn().mockImplementation(() => Promise.resolve()),
   addLayoutSet: vi.fn().mockImplementation(() => Promise.resolve()),
@@ -342,6 +344,7 @@ export const queriesMock: ServicesContextProps = {
   deleteAppAttachmentMetadata: vi.fn().mockImplementation(() => Promise.resolve()),
   deleteDataModel: vi.fn().mockImplementation(() => Promise.resolve()),
   deleteDataTypeFromAppMetadata: vi.fn().mockImplementation(() => Promise.resolve()),
+  requireActionOnDataType: vi.fn().mockImplementation(() => Promise.resolve()),
   deleteFormLayout: vi.fn().mockImplementation(() => Promise.resolve()),
   deleteImage: vi.fn().mockImplementation(() => Promise.resolve()),
   deleteLanguageCode: vi.fn().mockImplementation(() => Promise.resolve()),

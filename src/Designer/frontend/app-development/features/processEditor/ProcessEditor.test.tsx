@@ -13,7 +13,9 @@ const latestEditorText = 'latest process editor';
 const v8EditorText = 'v8 process editor';
 
 vi.mock('@altinn/process-editor', () => ({
-  ProcessEditor: () => <div>{latestEditorText}</div>,
+  ProcessEditor: ({ signatureAccessSupported }: { signatureAccessSupported: boolean }) => (
+    <div data-signature-access-supported={String(signatureAccessSupported)}>{latestEditorText}</div>
+  ),
 }));
 
 vi.mock('@altinn/process-editor-v8', () => ({
@@ -34,6 +36,22 @@ describe('ProcessEditor', () => {
 
       expect(screen.getByText(latestEditorText)).toBeInTheDocument();
       expect(screen.queryByText(v8EditorText)).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ['9.0.0-preview.17', false],
+    ['9.0.0-preview.18', true],
+    ['9.0.0', true],
+  ])(
+    'tells the latest editor whether backend version %s supports signature access',
+    (backendVersion, supported) => {
+      renderProcessEditor({ backendVersion, frontendVersion: '9.0.0' });
+
+      expect(screen.getByText(latestEditorText)).toHaveAttribute(
+        'data-signature-access-supported',
+        String(supported),
+      );
     },
   );
 

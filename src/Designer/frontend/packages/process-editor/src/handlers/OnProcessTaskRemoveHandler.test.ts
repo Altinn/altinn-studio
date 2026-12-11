@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Policy } from 'app-shared/types/Policy';
 import type { OnProcessTaskEvent } from '@altinn/process-editor/types/OnProcessTask';
 import { OnProcessTaskRemoveHandler } from './OnProcessTaskRemoveHandler';
 import type { LayoutSets } from 'app-shared/types/api/LayoutSetsResponse';
@@ -26,14 +25,9 @@ vi.mock('@altinn/process-editor/utils/bpmnModeler/StudioModeler', () => ({
   }),
 }));
 
-const currentPolicyMock: Policy = {
-  requiredAuthenticationLevelOrg: '3',
-  requiredAuthenticationLevelEndUser: '3',
-  rules: [],
-};
 const layoutSetsMock = [];
 
-const mutateApplicationPolicyMock = vi.fn();
+const removeApplicationPolicyRuleMock = vi.fn();
 const deleteDataTypeFromAppMetadataMock = vi.fn();
 const deleteLayoutSetMock = vi.fn();
 
@@ -77,13 +71,12 @@ const createSigningTask = (id: string, signatureDataType: string, dataTypes: str
 
 let signingTasks: Element[];
 
-const createOnRemoveProcessTaskHandler = ({ currentPolicy, layoutSets }: any) => {
+const createOnRemoveProcessTaskHandler = ({ layoutSets }: any) => {
   return new OnProcessTaskRemoveHandler(
     org,
     app,
-    currentPolicy || currentPolicyMock,
     layoutSets || layoutSetsMock,
-    mutateApplicationPolicyMock,
+    removeApplicationPolicyRuleMock,
     deleteDataTypeFromAppMetadataMock,
     deleteLayoutSetMock,
   );
@@ -114,55 +107,20 @@ describe('OnProcessTaskRemoveHandler', () => {
 
     onProcessTaskRemoveHandler.handleOnProcessTaskRemove(taskMetadata);
     expect(deleteLayoutSetMock).toHaveBeenCalledWith({ layoutSetIdToUpdate: 'testLayoutSetId' });
-    expect(mutateApplicationPolicyMock).not.toHaveBeenCalled();
+    expect(removeApplicationPolicyRuleMock).not.toHaveBeenCalled();
     expect(deleteDataTypeFromAppMetadataMock).not.toHaveBeenCalled();
   });
 
-  it('should remove payment policy from current policy when task type is payment', () => {
-    const currentPolicy: Policy = {
-      requiredAuthenticationLevelOrg: '3',
-      requiredAuthenticationLevelEndUser: '3',
-      rules: [
-        {
-          ruleId: 'urn:altinn:resource:app_testOrg_testApp:policyid:1:ruleid:testElementId',
-          actions: ['read'],
-          description: 'This should be deleted',
-          resources: [],
-          subject: [],
-        },
-        {
-          ruleId: 'existingRuleId',
-          actions: ['read'],
-          description: 'Simple Existing Rule',
-          resources: [],
-          subject: [],
-        },
-      ],
-    };
-
-    const expectedResponse: Policy = {
-      requiredAuthenticationLevelEndUser: '3',
-      requiredAuthenticationLevelOrg: '3',
-      rules: [
-        {
-          actions: ['read'],
-          description: 'Simple Existing Rule',
-          resources: [],
-          ruleId: 'existingRuleId',
-          subject: [],
-        },
-      ],
-    };
-
-    const onProcessTaskRemoveHandler = createOnRemoveProcessTaskHandler({
-      currentPolicy,
-    });
+  it('should remove the payment rule when task type is payment', () => {
+    const onProcessTaskRemoveHandler = createOnRemoveProcessTaskHandler({});
     onProcessTaskRemoveHandler.handleOnProcessTaskRemove(
       createTaskMetadataMock('payment', getMockBpmnElementForTask('payment').businessObject),
     );
 
-    expect(mutateApplicationPolicyMock).toHaveBeenCalledWith(expectedResponse);
-    expect(mutateApplicationPolicyMock).toHaveBeenCalledTimes(1);
+    expect(removeApplicationPolicyRuleMock).toHaveBeenCalledWith(
+      `urn:altinn:resource:app_${org}_${app}:policyid:1:ruleid:testElementId`,
+    );
+    expect(removeApplicationPolicyRuleMock).toHaveBeenCalledTimes(1);
     expect(deleteLayoutSetMock).not.toHaveBeenCalled();
   });
 
@@ -202,7 +160,7 @@ describe('OnProcessTaskRemoveHandler', () => {
       dataTypeId: 'signatureInformation-1234',
     });
     expect(deleteLayoutSetMock).toHaveBeenCalledWith({ layoutSetIdToUpdate: 'testLayoutSetId' });
-    expect(mutateApplicationPolicyMock).not.toHaveBeenCalled();
+    expect(removeApplicationPolicyRuleMock).not.toHaveBeenCalled();
   });
 
   it('should remove both dataTypes from app metadata and delete layoutSet when the payment task is deleted', () => {
@@ -222,7 +180,7 @@ describe('OnProcessTaskRemoveHandler', () => {
     onProcessTaskRemoveHandler.handleOnProcessTaskRemove(taskMetadata);
     expect(deleteDataTypeFromAppMetadataMock).toHaveBeenCalledTimes(2);
     expect(deleteLayoutSetMock).toHaveBeenCalledWith({ layoutSetIdToUpdate: 'testLayoutSetId' });
-    expect(mutateApplicationPolicyMock).toHaveBeenCalled();
+    expect(removeApplicationPolicyRuleMock).toHaveBeenCalled();
   });
 
   it('removes the signee state data type when a delegated signing task is deleted', () => {
@@ -255,7 +213,7 @@ describe('OnProcessTaskRemoveHandler', () => {
       layoutSetIdToUpdate: 'testLayoutSetId',
     });
 
-    expect(mutateApplicationPolicyMock).not.toHaveBeenCalled();
+    expect(removeApplicationPolicyRuleMock).not.toHaveBeenCalled();
   });
 
   it('removes the PDF data type when a signing task without delegation is deleted', () => {
@@ -297,7 +255,7 @@ describe('OnProcessTaskRemoveHandler', () => {
         .businessObject.extensionElements.values[0].signatureConfig.uniqueFromSignaturesInDataTypes
         .dataTypes,
     ).toHaveLength(0);
-    expect(mutateApplicationPolicyMock).not.toHaveBeenCalled();
+    expect(removeApplicationPolicyRuleMock).not.toHaveBeenCalled();
   });
 
   it.each(['pdf', 'subformPdf'])('removes the UI folder when a %s task is deleted', (taskType) => {
@@ -337,7 +295,7 @@ describe('OnProcessTaskRemoveHandler', () => {
 
     onProcessTaskRemoveHandler.handleOnProcessTaskRemove(taskMetadata);
     expect(deleteLayoutSetMock).not.toHaveBeenCalled();
-    expect(mutateApplicationPolicyMock).not.toHaveBeenCalled();
+    expect(removeApplicationPolicyRuleMock).not.toHaveBeenCalled();
     expect(deleteDataTypeFromAppMetadataMock).not.toHaveBeenCalled();
   });
 
@@ -349,6 +307,6 @@ describe('OnProcessTaskRemoveHandler', () => {
 
     expect(deleteLayoutSetMock).not.toHaveBeenCalled();
     expect(deleteDataTypeFromAppMetadataMock).not.toHaveBeenCalled();
-    expect(mutateApplicationPolicyMock).not.toHaveBeenCalled();
+    expect(removeApplicationPolicyRuleMock).not.toHaveBeenCalled();
   });
 });

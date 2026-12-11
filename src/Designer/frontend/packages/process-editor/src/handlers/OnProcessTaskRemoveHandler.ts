@@ -1,4 +1,3 @@
-import type { Policy } from 'app-shared/types/Policy';
 import type { OnProcessTaskEvent } from '../types/OnProcessTask';
 import { PaymentPolicyBuilder } from 'app-development/utils/policy';
 import type { LayoutSets } from 'app-shared/types/api/LayoutSetsResponse';
@@ -13,9 +12,8 @@ export class OnProcessTaskRemoveHandler {
   constructor(
     private readonly org: string,
     private readonly app: string,
-    private readonly currentPolicy: Policy,
     private readonly layoutSets: LayoutSets,
-    private readonly mutateApplicationPolicy: (policy: Policy) => void,
+    private readonly removeApplicationPolicyRule: (ruleId: string) => void,
     private readonly deleteDataTypeFromAppMetadata: (data: { dataTypeId: string }) => void,
     private readonly deleteLayoutSet: (data: { layoutSetIdToUpdate: string }) => void,
   ) {}
@@ -55,11 +53,9 @@ export class OnProcessTaskRemoveHandler {
     }
 
     if (taskType === 'payment') {
-      const ruleId = new PaymentPolicyBuilder(this.org, this.app).getPolicyRuleId(id);
-      this.mutateApplicationPolicy({
-        ...this.currentPolicy,
-        rules: this.currentPolicy.rules.filter((rule) => rule.ruleId !== ruleId),
-      });
+      this.removeApplicationPolicyRule(
+        new PaymentPolicyBuilder(this.org, this.app).getPolicyRuleId(id),
+      );
     }
   }
 

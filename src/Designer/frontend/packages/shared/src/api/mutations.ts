@@ -28,6 +28,8 @@ import {
   dataModelAddXsdFromRepoPath,
   createDataModelPath,
   appPolicyPath,
+  appPolicyRulePath,
+  appPolicyRulesPath,
   publishResourcePath,
   appMetadataPath,
   serviceConfigPath,
@@ -39,6 +41,7 @@ import {
   uiFoldersLayoutSetPath,
   uiFoldersLayoutSetsPath,
   processEditorDataTypePath,
+  processEditorDataTypeRequiredActionPath,
   processEditorDataTypesChangePath,
   dataModelsUploadPath,
   replaceDataModelXsdPath,
@@ -116,7 +119,7 @@ import type { UpdateTextIdPayload } from 'app-shared/types/api/UpdateTextIdPaylo
 import type { JsonSchema } from 'app-shared/types/JsonSchema';
 import type { PrefillConfig } from 'app-shared/types/PrefillConfig';
 import type { CreateDataModelPayload } from 'app-shared/types/api/CreateDataModelPayload';
-import type { Policy } from '../types/Policy';
+import type { Policy, PolicyRule } from '../types/Policy';
 import type { NewResource, AccessList, Resource, AccessListOrganizationNumbers, HeaderEtag } from 'app-shared/types/ResourceAdm';
 import type { Branch, RepoStatus } from 'app-shared/types/api/BranchTypes';
 import type { ApplicationMetadata } from 'app-shared/types/ApplicationMetadata';
@@ -196,6 +199,8 @@ export const updateFormLayoutName = (org: string, app: string, oldName: string, 
 export const updateTextId = (org: string, app: string, payload: UpdateTextIdPayload) => put<void, UpdateTextIdPayload>(textResourceIdsPath(org, app), payload);
 export const updateTranslationByLangCode = (org: string, app: string, language, payload) => post(textResourcesPath(org, app, language), payload);
 export const updateAppPolicy = (org: string, app: string, payload: Policy) => put(appPolicyPath(org, app), payload);
+export const addAppPolicyRule = (org: string, app: string, rule: PolicyRule) => post(appPolicyRulesPath(org, app), rule);
+export const removeAppPolicyRule = (org: string, app: string, ruleId: string) => del(appPolicyRulePath(org, app, ruleId));
 export const updateAppMetadata = (org: string, app: string, payload: ApplicationMetadata) => put(appMetadataPath(org, app), payload);
 export const updateAppConfig = (org: string, app: string, payload: AppConfig) => post(serviceConfigPath(org, app), payload);
 export const uploadDataModel = (org: string, app: string, form: FormData) => post<void, FormData>(dataModelsUploadPath(org, app), form);
@@ -245,8 +250,9 @@ export const createPreviewSessionInstance = (org: string, app: string, sessionUr
 
 // ProcessEditor
 
-export const addDataTypeToAppMetadata = (org: string, app: string, { dataTypeId, taskId, allowedContributors, allowedContentTypes }: AddDataTypeToAppMetadataPayload) => post(processEditorDataTypePath(org, app, dataTypeId, taskId, allowedContentTypes), allowedContributors);
+export const addDataTypeToAppMetadata = (org: string, app: string, { dataTypeId, allowedContributors, ...params }: AddDataTypeToAppMetadataPayload) => post(processEditorDataTypePath(org, app, dataTypeId, params), allowedContributors);
 export const deleteDataTypeFromAppMetadata = (org: string, app: string, dataTypeId: string) => del(processEditorDataTypePath(org, app, dataTypeId));
+export const requireActionOnDataType = (org: string, app: string, dataTypeId: string, action: string) => put(processEditorDataTypeRequiredActionPath(org, app, dataTypeId, action), null);
 
 export const updateBpmnXml = (org: string, app: string, form: FormData) => put(processEditorPath(org, app), form);
 

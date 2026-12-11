@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Altinn.Authorization.ABAC.Xacml;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Models;
+using Altinn.Studio.PolicyAdmin.Models;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Altinn.Studio.Designer.Services.Interfaces;
@@ -71,6 +72,25 @@ public interface IRepository
     /// <param name="xacmlPolicy">The xacml policyh</param>
     /// <returns></returns>
     Task<bool> SavePolicy(string org, string repo, string resourceId, XacmlPolicy xacmlPolicy);
+
+    /// <summary>
+    /// Adds a rule to the app's policy file, unless it has a rule with the same id. The other rules are kept as they are.
+    /// </summary>
+    /// <returns>Whether the rule was added.</returns>
+    Task<bool> AddPolicyRule(string org, string repo, PolicyRule rule);
+
+    /// <summary>
+    /// Removes the Permit rules with the given id from the app's policy file. Deny rules and the other rules are kept.
+    /// </summary>
+    /// <returns>Whether a rule was removed.</returns>
+    Task<bool> RemovePolicyRule(string org, string repo, string ruleId);
+
+    /// <summary>
+    /// Reads the app's policy and saves what <paramref name="update"/> returns, while no other write to the policy
+    /// file can run. Nothing is saved when it returns null.
+    /// </summary>
+    /// <returns>Whether the policy was saved.</returns>
+    Task<bool> UpdatePolicy(string org, string repo, System.Func<XacmlPolicy, XacmlPolicy> update);
 
     /// <summary>
     /// Gets a specific polic for an app or for a generic

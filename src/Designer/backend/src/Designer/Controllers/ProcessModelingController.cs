@@ -165,7 +165,11 @@ public class ProcessModelingController : ControllerBase
         [FromQuery] string taskId,
         CancellationToken cancellationToken,
         [FromBody] List<string>? allowedContributors,
-        [FromQuery] List<string>? allowedContentTypes = null
+        [FromQuery] List<string>? allowedContentTypes = null,
+        [FromQuery] int? minCount = null,
+        [FromQuery] int? maxCount = null,
+        [FromQuery] string? actionRequiredToRead = null,
+        [FromQuery] string? actionRequiredToWrite = null
     )
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
@@ -176,6 +180,10 @@ public class ProcessModelingController : ControllerBase
             taskId,
             allowedContributors,
             allowedContentTypes,
+            minCount,
+            maxCount,
+            actionRequiredToRead,
+            actionRequiredToWrite,
             cancellationToken
         );
         return Ok();
@@ -197,6 +205,31 @@ public class ProcessModelingController : ControllerBase
             cancellationToken
         );
         return Ok();
+    }
+
+    [HttpPut("data-type/{dataTypeId}/required-action")]
+    public async Task<ActionResult> RequireActionOnDataType(
+        string org,
+        string repo,
+        [FromRoute] string dataTypeId,
+        [FromQuery] string action,
+        CancellationToken cancellationToken
+    )
+    {
+        if (string.IsNullOrWhiteSpace(action))
+        {
+            return BadRequest();
+        }
+
+        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
+        var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repo, developer);
+        bool found = await _processModelingService.RequireActionOnDataTypeAsync(
+            editingContext,
+            dataTypeId,
+            action,
+            cancellationToken
+        );
+        return found ? NoContent() : NotFound();
     }
 
     [HttpGet("task-type/{layoutSetId}")]
