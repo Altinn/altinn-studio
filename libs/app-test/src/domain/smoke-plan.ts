@@ -3,6 +3,7 @@ import { evaluateProperty } from './expressions/evaluate.ts';
 import type { Facts } from './expressions/facts.ts';
 import { isUnknown } from './expressions/values.ts';
 import { type ComponentInstance, componentTree, renderedId } from './layout/component-tree.ts';
+import { rulesOf } from './layout/components.ts';
 import { repeatingBindingKey } from './layout/layout.ts';
 import type { RuleFunctionRunner } from './oracle/legacy-rules.ts';
 import { type Visible, visibilityOf } from './oracle/visibility.ts';
@@ -20,17 +21,11 @@ export interface PageCheck {
   components: ComponentCheck[];
 }
 
-/**
- * Containers that render all their children, so the children can be checked too. A repeating group renders its
- * children only for the row being edited, and tabs only for the open tab.
- */
-const containersShowingAllChildren = new Set(['Group', 'Grid']);
-
 function checkedInstances(set: LayoutSetMap, instances: ComponentInstance[]): ComponentInstance[] {
   return instances.flatMap((instance) => {
     const component = set.layout.component(instance.id)!;
     const showsChildren =
-      containersShowingAllChildren.has(component.type) &&
+      rulesOf(component.type).rendersAllChildren === true &&
       repeatingBindingKey(component) === undefined;
     return [instance, ...(showsChildren ? checkedInstances(set, instance.children) : [])];
   });

@@ -10,6 +10,7 @@ import type { RuleFunctionRunner } from '../domain/oracle/legacy-rules.ts';
 import type { Oracle } from '../domain/oracle/visibility.ts';
 import { chooseParty, type PartyKind, policyRoleCodes, type TestParty } from '../domain/parties.ts';
 import { type AppApi, appApi } from './app-api.ts';
+import { appFrontend } from './app-frontend.ts';
 import { canFill, type FieldValue, fillComponent } from './form-filler.ts';
 import { logIn, testParties } from './localtest.ts';
 import { type InstanceRoute, pageUrl, parseInstanceRoute } from './routes.ts';
@@ -32,8 +33,6 @@ const DEFAULT_TIMEOUT = 30_000;
 // The language apps fall back to when the user has not chosen one.
 const APP_DEFAULT_LANGUAGE = 'nb';
 const SAVE_POLL_INTERVAL = 250;
-const NEXT_BUTTON_FALLBACK = /^(neste|next)$/i;
-const ERROR_REPORT = '[data-testid="ErrorReport"]';
 
 const isPartyKind = (party: string): party is PartyKind => party === 'person' || party === 'org';
 
@@ -128,8 +127,8 @@ export class AppSession {
 
   /** The components bound to a data model field, such as `Person.Name`, as one locator. */
   field(field: string): Locator {
-    const ids = componentsBoundTo(this.#currentLayoutSet(), field).map(
-      (component) => `[data-componentid="${component.id}"]`,
+    const ids = componentsBoundTo(this.#currentLayoutSet(), field).map((component) =>
+      appFrontend.component(component.id),
     );
     if (ids.length === 0) {
       throw new Error(`No component is bound to ${field}`);
@@ -142,7 +141,7 @@ export class AppSession {
     const component = this.#fillableComponent(field, facts.currentPage);
     const options = await this.#optionsOf(component, facts);
     await fillComponent({
-      root: this.page.locator(`[data-componentid="${component.id}"]`),
+      root: this.page.locator(appFrontend.component(component.id)),
       component,
       value,
       optionLabel: (optionValue) => {
@@ -180,8 +179,8 @@ export class AppSession {
       facts,
     );
     const button = this.page
-      .locator(`[data-componentid="${navigation.id}"]`)
-      .getByRole('button', { name: label ?? NEXT_BUTTON_FALLBACK });
+      .locator(appFrontend.component(navigation.id))
+      .getByRole('button', { name: label ?? appFrontend.nextButtonText });
     const before = this.page.url();
     await this.#clickAndExpectProgress(button, () =>
       this.page.waitForURL((url) => url.href !== before, { timeout: this.#timeout }),
@@ -197,7 +196,7 @@ export class AppSession {
     }
     const before = await this.#api.instance(this.route);
     await this.#clickAndExpectProgress(
-      this.page.locator(`[data-componentid="${button.id}"]`).getByRole('button').first(),
+      this.page.locator(appFrontend.component(button.id)).getByRole('button').first(),
       () =>
         this.#poll(async () => {
           const now = await this.#api.instance(this.route);
@@ -326,13 +325,9 @@ export class AppSession {
 
   async #waitUntilReady(): Promise<void> {
     await this.page
-      .locator('#finishedLoading')
+      .locator(appFrontend.finishedLoading)
       .waitFor({ state: 'attached', timeout: this.#timeout });
-    await this.page.waitForFunction(
-      () => document.body.dataset.unsavedChanges !== 'true',
-      undefined,
-      { timeout: this.#timeout },
-    );
+    await this.page.waitForFunction(appFrontend.isSaved, undefined, { timeout: this.#timeout });
   }
 
   async #waitUntilSaved(
@@ -358,7 +353,7 @@ export class AppSession {
 
   async #clickAndExpectProgress(button: Locator, progress: () => Promise<unknown>): Promise<void> {
     await button.click();
-    const errorReport = this.page.locator(ERROR_REPORT);
+    const errorReport = this.page.locator(appFrontend.errorReport);
     const outcome = await Promise.race([
       progress().then(() => 'moved' as const),
       errorReport.waitFor({ timeout: this.#timeout }).then(() => 'blocked' as const),

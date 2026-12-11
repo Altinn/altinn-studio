@@ -1,36 +1,10 @@
+import { rulesOf } from '../../layout/components.ts';
 import type { LayoutComponent } from '../../layout/layout.ts';
 import type { Facts, Option } from '../facts.ts';
 import { type Formatting, formatNumber } from '../number-format.ts';
 import { resolveText } from '../texts.ts';
 import { ExpressionError, isExpression, type Outcome, Unknown, unknownWithout } from '../values.ts';
 import { readRelative } from './data.ts';
-
-/** The component types app-frontend gives a display value. The others make displayValue fail. */
-const typesWithDisplayValue = new Set([
-  'Address',
-  'BrokerFileTransfer',
-  'Checkboxes',
-  'Custom',
-  'Date',
-  'Datepicker',
-  'Dropdown',
-  'FileUpload',
-  'FileUploadWithTag',
-  'ImageUpload',
-  'Input',
-  'LikertItem',
-  'List',
-  'Map',
-  'MultipleSelect',
-  'Number',
-  'Option',
-  'OrganizationLookup',
-  'PersonLookup',
-  'RadioButtons',
-  'Text',
-  'TextArea',
-  'TimePicker',
-]);
 
 type DisplayValue = (component: LayoutComponent, facts: Facts) => Outcome;
 
@@ -49,7 +23,7 @@ const modeled: Record<string, DisplayValue> = {
 };
 
 export function displayValueOf(component: LayoutComponent, facts: Facts): Outcome {
-  if (!typesWithDisplayValue.has(component.type)) {
+  if (!rulesOf(component.type).displayValue) {
     throw new ExpressionError(`Component of type '${component.type}' does not have a displayValue`);
   }
   const display = modeled[component.type];

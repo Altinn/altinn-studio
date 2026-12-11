@@ -1,5 +1,5 @@
 import type { Option, TextResource } from '../expressions/facts.ts';
-import { canonicalType } from '../layout/component-types.ts';
+import { canonicalType } from '../layout/components.ts';
 import {
   createLayout,
   type Layout,

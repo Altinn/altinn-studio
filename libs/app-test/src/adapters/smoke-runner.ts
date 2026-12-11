@@ -2,6 +2,7 @@ import type { Browser, Page } from '@playwright/test';
 
 import type { Finding } from '../domain/app-map/findings.ts';
 import { type PageCheck, planSmoke } from '../domain/smoke-plan.ts';
+import { appFrontend } from './app-frontend.ts';
 import { appMap } from './app-directory.ts';
 import { AppSession, type SessionOptions } from './app-session.ts';
 
@@ -33,7 +34,7 @@ export interface SmokeReport {
 }
 
 const isRendered = async (page: Page, renderedId: string) =>
-  (await page.locator(`[data-componentid="${renderedId}"]`).count()) > 0;
+  (await page.locator(appFrontend.component(renderedId)).count()) > 0;
 
 async function checkPage(
   session: AppSession,

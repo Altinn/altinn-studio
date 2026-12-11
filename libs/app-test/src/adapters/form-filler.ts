@@ -1,5 +1,6 @@
 import type { Locator } from '@playwright/test';
 
+import { components, type FillKind, rulesOf } from '../domain/layout/components.ts';
 import type { LayoutComponent } from '../domain/layout/layout.ts';
 
 export type FieldValue = string | number | boolean | string[];
@@ -63,24 +64,28 @@ async function typeDate({ root, value, component }: FillContext) {
   await input.blur();
 }
 
-const fillers: Record<string, (context: FillContext) => Promise<void>> = {
-  Input: (context) => fillText(context, 'input'),
-  TextArea: (context) => fillText(context, 'textarea'),
-  RadioButtons: chooseRadio,
-  Checkboxes: chooseCheckboxes,
-  Dropdown: chooseInDropdown,
-  Datepicker: typeDate,
+const fillers: Record<FillKind, (context: FillContext) => Promise<void>> = {
+  text: (context) => fillText(context, 'input'),
+  textArea: (context) => fillText(context, 'textarea'),
+  radio: chooseRadio,
+  checkboxes: chooseCheckboxes,
+  dropdown: chooseInDropdown,
+  date: typeDate,
 };
 
-export const canFill = (type: string) => Object.hasOwn(fillers, type);
+const supportedTypes = () =>
+  `Supported: ${Object.entries(components)
+    .filter(([, rules]) => rules.fill)
+    .map(([type]) => type)
+    .join(', ')}`;
+
+export const canFill = (type: string) => rulesOf(type).fill !== undefined;
 
 /** Fills a field the way a user does: types, checks or chooses in the component's own controls. */
 export async function fillComponent(context: FillContext): Promise<void> {
-  const filler = fillers[context.component.type];
-  if (!filler) {
-    throw new Error(
-      `Filling a ${context.component.type} is not supported. Supported: ${Object.keys(fillers).join(', ')}`,
-    );
+  const kind = rulesOf(context.component.type).fill;
+  if (!kind) {
+    throw new Error(`Filling a ${context.component.type} is not supported. ${supportedTypes()}`);
   }
-  await filler(context);
+  await fillers[kind](context);
 }

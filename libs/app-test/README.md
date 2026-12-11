@@ -93,6 +93,17 @@ It answers Unknown, and says why, for:
 The smoke test does not check the children of repeating groups, tabs and accordions, since the app renders them only
 for the row being edited or the panel that is open.
 
+## Code
+
+`src/domain` holds the oracle and everything it needs, and does no I/O. `src/adapters` drive the browser and call the
+app and localtest. Two files say what the library depends on:
+
+- [components.ts](src/domain/layout/components.ts) lists every component type and what app-test knows about it: how
+  `fill` fills it in, whether it has a display value and whether the smoke test checks its children.
+- [app-frontend.ts](src/adapters/app-frontend.ts) lists what the library reads from the page app-frontend renders, such
+  as `data-componentid` and the element it waits for while the page loads. app-frontend does not document these, so a
+  change to them there breaks app-test.
+
 ## Checks
 
 `yarn typecheck`, `yarn lint`, `yarn format:check` and `yarn test` need no running apps. `yarn test` includes the
