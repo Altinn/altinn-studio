@@ -62,6 +62,15 @@
           "default": false,
           "type": "boolean"
         },
+        "requiredIndicatorStyle": {
+          "title": "Required indicator style",
+          "description": "How required fields are marked. \"tag\" shows a \"Må fylles ut\" tag after the label. \"asterisk\" shows * after the label, and a banner explaining it at the top of pages with required fields. Components cannot override it.",
+          "default": "tag",
+          "enum": [
+            "tag",
+            "asterisk"
+          ]
+        },
         "autoSaveBehavior": {
           "title": "Auto save behavior",
           "description": "An attribute specifying when the application will save form data. onChangeFormData saves on every interaction with form elements. onChangePage saves on every page change.",
@@ -242,6 +251,7 @@
             "expandedWidth": true,
             "showProgress": true,
             "hideOptionalIndicator": true,
+            "requiredIndicatorStyle": true,
             "autoSaveBehavior": true,
             "navigationTitle": true,
             "taskNavigation": true,
@@ -293,6 +303,7 @@
             "expandedWidth": true,
             "showProgress": true,
             "hideOptionalIndicator": true,
+            "requiredIndicatorStyle": true,
             "autoSaveBehavior": true,
             "navigationTitle": true,
             "taskNavigation": true,

@@ -309,6 +309,10 @@ namespace WorkflowEngine.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("first_failed_at");
 
+                    b.Property<DateTimeOffset?>("InterruptedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("interrupted_at");
+
                     b.Property<Guid>("JobId")
                         .HasColumnType("uuid")
                         .HasColumnName("job_id");
@@ -558,6 +562,10 @@ namespace WorkflowEngine.Data.Migrations
                         .HasFilter("status = 2");
 
                     NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "Namespace", "Id" }, "ix_workflows_namespace_id_requeued"), new[] { "ThrottledUntil" });
+
+                    b.HasIndex(new[] { "Namespace", "Status" }, "ix_workflows_namespace_status_failed")
+                        .HasDatabaseName("ix_workflows_namespace_status_failed")
+                        .HasFilter("status IN (4, 5, 6)");
 
                     b.HasIndex(new[] { "Namespace", "Status" }, "ix_workflows_namespace_status_incomplete")
                         .HasDatabaseName("ix_workflows_namespace_status_incomplete")

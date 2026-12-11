@@ -72,6 +72,17 @@ public sealed record CommandExecutionContext
     public bool IsFinalWaitCheck { get; init; }
 
     /// <summary>
+    /// <c>true</c> when an earlier attempt of this step may have done its work without the engine recording how it
+    /// ended: one failed or timed out, or a shutdown, a cancellation or the reclaim sweep cut one off. It stays
+    /// <c>true</c> on re-checks after a deferral until the step completes.
+    /// </summary>
+    /// <remarks>
+    /// A <c>true</c> can be wrong, for example after an attempt that failed before it reached the command. Technical
+    /// guide: "An earlier attempt the engine did not settle".
+    /// </remarks>
+    public bool EarlierAttemptUnsettled { get; init; }
+
+    /// <summary>
     /// What the rendezvous produced for this step; <c>null</c> for a step that receives from no mailbox. Read
     /// per attempt rather than carried on the step — safe because delivery existence at the position is frozen
     /// before the receiver becomes runnable.

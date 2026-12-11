@@ -82,18 +82,24 @@ internal static class PersistentItemStatusMap
     public const string ProcessingSqlLiteral = "1";
 
     /// <summary>
+    /// <see cref="PersistentItemStatus.Failed"/> alone as an integer literal, unlike <see cref="FailedSqlList"/>,
+    /// which is the set of unsuccessful terminal states. For interpolation into compile-time-constant SQL, and a
+    /// literal rather than a parameter, so the planner can prove that the failure grouping and selection fit the
+    /// partial index over that set. Same constancy contract as <see cref="FinishedSqlList"/>.
+    /// </summary>
+    public const string FailedSqlLiteral = "4";
+
+    /// <summary>
     /// <see cref="PersistentItemStatus.Requeued"/> as an integer literal, for interpolation
     /// into compile-time-constant SQL. Same constancy contract as <see cref="FinishedSqlList"/>.
     /// </summary>
     public const string RequeuedSqlLiteral = "2";
 
     /// <summary>
-    /// <see cref="PersistentItemStatus.Failed"/> alone as an integer literal, unlike <see cref="FailedSqlList"/>,
-    /// which is the set of unsuccessful terminal states. A literal rather than a parameter, so the planner can
-    /// prove that the failure grouping and selection fit the partial index over that set.
-    /// Same constancy contract as <see cref="FinishedSqlList"/>.
+    /// <see cref="PersistentItemStatus.Completed"/> as an integer literal, for interpolation
+    /// into compile-time-constant SQL. Same constancy contract as <see cref="FinishedSqlList"/>.
     /// </summary>
-    public const string FailedSqlLiteral = "4";
+    public const string CompletedSqlLiteral = "3";
 
     /// <summary>
     /// Renders a status set as a comma-separated list of integer literals, in ascending order

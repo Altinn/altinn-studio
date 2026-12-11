@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using WorkflowEngine.Data.Context;
 using WorkflowEngine.Data.Migrations;
 using WorkflowEngine.Data.Services;
 using WorkflowEngine.Models;
@@ -52,6 +54,88 @@ public sealed class StaleSweepTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.Equal(1, dbWf.ReclaimCount);
         Assert.Null(dbWf.HeartbeatAt);
         Assert.Null(dbWf.LeaseToken);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReclaimOrPoisonedFailure_MarksOnlyEachWorkflowsFirstUnfinishedStepInterrupted(bool atTheLimit)
+    {
+        await using var context = fixture.CreateDbContext();
+        var maintenance = fixture.CreateMaintenanceService();
+        int reclaimCount = atTheLimit ? fixture.Settings.MaxReclaimCount : 0;
+        var oneDone = await EnqueueStaleThreeStepWorkflow(context, stepsDone: 1, reclaimCount);
+        var noneDone = await EnqueueStaleThreeStepWorkflow(context, stepsDone: 0, reclaimCount);
+
+        if (atTheLimit)
+            await maintenance.FailPoisonedWorkflows(
+                DateTimeOffset.UtcNow,
+                fixture.Settings,
+                TestContext.Current.CancellationToken
+            );
+        else
+            await maintenance.ReclaimStaleWorkflows(
+                DateTimeOffset.UtcNow,
+                fixture.Settings,
+                TestContext.Current.CancellationToken
+            );
+
+        bool[] oneDoneMarks = await InterruptedMarks(context, oneDone);
+        bool[] noneDoneMarks = await InterruptedMarks(context, noneDone);
+        Assert.Equal([false, true, false], oneDoneMarks);
+        Assert.Equal([true, false, false], noneDoneMarks);
+        // A test that only watches the rows stays green when someone splits the reclaim and the mark into two
+        // transactions, which lets a claim run the step between them without its mark.
+        var (oneDoneWorkflowTx, oneDoneMarkTx) = await TransactionIdsOfWorkflowAndItsMark(oneDone);
+        var (noneDoneWorkflowTx, noneDoneMarkTx) = await TransactionIdsOfWorkflowAndItsMark(noneDone);
+        Assert.Equal(oneDoneWorkflowTx, oneDoneMarkTx);
+        Assert.Equal(noneDoneWorkflowTx, noneDoneMarkTx);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReclaimOrPoisonedFailure_WaitingOnAWriteBackThatCompletesAStep_MarksTheStepAfterIt(
+        bool atTheLimit
+    )
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = fixture.CreateDbContext();
+        var maintenance = fixture.CreateMaintenanceService();
+        var wf = await EnqueueStaleThreeStepWorkflow(
+            context,
+            stepsDone: 0,
+            atTheLimit ? fixture.Settings.MaxReclaimCount : 0
+        );
+
+        // A write-back that committed on a late retry: it completes the first step, holds the workflow row while the
+        // sweep starts, and leaves the heartbeat stale, so the sweep still reclaims the workflow once it commits.
+        await using var dataSource = NpgsqlDataSource.Create(fixture.ConnectionString);
+        await using var writeBack = await dataSource.OpenConnectionAsync(ct);
+        await using var writeBackTx = await writeBack.BeginTransactionAsync(ct);
+        await using (var cmd = new NpgsqlCommand("SELECT pg_backend_pid()", writeBack, writeBackTx))
+        {
+            int writeBackPid = (int)(await cmd.ExecuteScalarAsync(ct))!;
+            cmd.CommandText = """
+                UPDATE engine.workflows SET updated_at = now() WHERE id = @id;
+                UPDATE engine.steps SET status = @completed WHERE job_id = @id AND operation_id = 'step-0';
+                """;
+            cmd.Parameters.AddWithValue("id", wf.DatabaseId);
+            cmd.Parameters.AddWithValue("completed", (int)PersistentItemStatus.Completed);
+            await cmd.ExecuteNonQueryAsync(ct);
+
+            var sweep = atTheLimit
+                ? maintenance.FailPoisonedWorkflows(DateTimeOffset.UtcNow, fixture.Settings, ct)
+                : maintenance.ReclaimStaleWorkflows(DateTimeOffset.UtcNow, fixture.Settings, ct);
+            await WaitUntilBlockedBy(dataSource, writeBackPid, sweep, ct);
+            await writeBackTx.CommitAsync(ct);
+            await sweep;
+        }
+
+        var dbWf = await fixture.GetWorkflow(wf.DatabaseId);
+        Assert.Null(dbWf!.LeaseToken);
+        bool[] marks = await InterruptedMarks(context, wf);
+        Assert.Equal([false, true, false], marks);
     }
 
     [Fact]
@@ -311,6 +395,55 @@ public sealed class StaleSweepTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.Equal(PersistentItemStatus.Completed, step.Status);
         Assert.Empty(step.ErrorHistory);
         Assert.Empty(failures.Measurements);
+    }
+
+    [Fact]
+    public async Task PoisonedFailure_WaitingOnAWriteBackThatCompletesTheLastStep_CompletesTheWorkflow()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var maintenance = fixture.CreateMaintenanceService();
+        var wf = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
+        await context.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE engine.workflows
+            SET heartbeat_at = {DateTimeOffset.UtcNow.AddSeconds(
+                -30
+            )}, reclaim_count = {fixture.Settings.MaxReclaimCount}
+            WHERE id = {wf.DatabaseId}
+            """,
+            ct
+        );
+
+        // The step's result commits while the sweep waits for the workflow row, so the sweep's first statement, which
+        // started before the commit, cannot see it.
+        await using var dataSource = NpgsqlDataSource.Create(fixture.ConnectionString);
+        await using var writeBack = await dataSource.OpenConnectionAsync(ct);
+        await using var writeBackTx = await writeBack.BeginTransactionAsync(ct);
+        await using (var cmd = new NpgsqlCommand("SELECT pg_backend_pid()", writeBack, writeBackTx))
+        {
+            int writeBackPid = (int)(await cmd.ExecuteScalarAsync(ct))!;
+            cmd.CommandText = """
+                UPDATE engine.workflows SET updated_at = now() WHERE id = @id;
+                UPDATE engine.steps SET status = @completed WHERE job_id = @id;
+                """;
+            cmd.Parameters.AddWithValue("id", wf.DatabaseId);
+            cmd.Parameters.AddWithValue("completed", (int)PersistentItemStatus.Completed);
+            await cmd.ExecuteNonQueryAsync(ct);
+
+            var sweep = maintenance.FailPoisonedWorkflows(DateTimeOffset.UtcNow, fixture.Settings, ct);
+            await WaitUntilBlockedBy(dataSource, writeBackPid, sweep, ct);
+            await writeBackTx.CommitAsync(ct);
+            await sweep;
+        }
+
+        var saved = (await fixture.GetWorkflow(wf.DatabaseId))!;
+        Assert.Equal(PersistentItemStatus.Completed, saved.Status);
+        Assert.Null(saved.LeaseToken);
+        var step = Assert.Single(saved.Steps);
+        Assert.Equal(PersistentItemStatus.Completed, step.Status);
+        Assert.Empty(step.ErrorHistory);
     }
 
     [Fact]
@@ -691,5 +824,97 @@ public sealed class StaleSweepTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.Equal(PersistentItemStatus.Failed, poisonedWf.Status);
         Assert.Null(poisonedWf.HeartbeatAt);
         Assert.Null(poisonedWf.LeaseToken);
+    }
+
+    private async Task<Workflow> EnqueueStaleThreeStepWorkflow(EngineDbContext context, int stepsDone, int reclaimCount)
+    {
+        var repo = fixture.CreateRepository();
+        var (request, metadata, ns, labels) = WorkflowTestHelper.CreateRequest();
+        request = request with
+        {
+            Steps =
+            [
+                .. Enumerable
+                    .Range(0, 3)
+                    .Select(i => new StepRequest
+                    {
+                        OperationId = $"step-{i}",
+                        Command = new CommandDefinition { Type = "app" },
+                    }),
+            ],
+        };
+        var wf = await WorkflowTestHelper.EnqueueWorkflow(repo, context, request, metadata, ns: ns, labels: labels);
+        // Unfinished steps stay Enqueued: the in-flight step's own Processing write is best-effort, so the sweep must
+        // not depend on it.
+        await context.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE engine.steps SET status = {(int)PersistentItemStatus.Completed}
+            WHERE job_id = {wf.DatabaseId} AND processing_order < {stepsDone}
+            """,
+            TestContext.Current.CancellationToken
+        );
+        await context.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE engine.workflows
+            SET status = {(int)PersistentItemStatus.Processing},
+                lease_token = {Guid.NewGuid()},
+                heartbeat_at = {DateTimeOffset.UtcNow.AddSeconds(-30)},
+                reclaim_count = {reclaimCount}
+            WHERE id = {wf.DatabaseId}
+            """,
+            TestContext.Current.CancellationToken
+        );
+        return wf;
+    }
+
+    private static async Task<bool[]> InterruptedMarks(EngineDbContext context, Workflow wf) =>
+        await context
+            .Steps.AsNoTracking()
+            .Where(s => s.JobId == wf.DatabaseId)
+            .OrderBy(s => s.ProcessingOrder)
+            .Select(s => s.InterruptedAt != null)
+            .ToArrayAsync(TestContext.Current.CancellationToken);
+
+    private async Task<(string Workflow, string Mark)> TransactionIdsOfWorkflowAndItsMark(Workflow wf)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var conn = new NpgsqlConnection(fixture.ConnectionString);
+        await conn.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand(
+            """
+            SELECT w.xmin::text, s.xmin::text
+            FROM engine.workflows w
+            JOIN engine.steps s ON s.job_id = w.id AND s.interrupted_at IS NOT NULL
+            WHERE w.id = @id
+            """,
+            conn
+        );
+        cmd.Parameters.AddWithValue("id", wf.DatabaseId);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        Assert.True(await reader.ReadAsync(ct));
+        var ids = (reader.GetString(0), reader.GetString(1));
+        Assert.False(await reader.ReadAsync(ct));
+        return ids;
+    }
+
+    private static async Task WaitUntilBlockedBy(NpgsqlDataSource dataSource, int pid, Task sweep, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        await using var cmd = new NpgsqlCommand(
+            "SELECT count(*) FROM pg_stat_activity WHERE @pid = ANY(pg_blocking_pids(pid))",
+            conn
+        );
+        cmd.Parameters.AddWithValue("pid", pid);
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+        while ((long)(await cmd.ExecuteScalarAsync(ct))! == 0)
+        {
+            if (sweep.IsCompleted)
+            {
+                await sweep;
+                Assert.Fail("The sweep finished without waiting on the write-back's row lock");
+            }
+            Assert.True(DateTimeOffset.UtcNow < deadline, "The sweep never waited on the write-back's row lock");
+            await Task.Delay(20, ct);
+        }
     }
 }
