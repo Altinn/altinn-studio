@@ -20,6 +20,9 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Changed
 
 - Breaking: Upgrading a running v9 preview app to this version can fail workflows in flight while the rollout runs, since older pods cannot read the encrypted state newer pods write. Deploy while no workflows run, or set `EncryptWorkflowEngineData` to `false` for the first deploy and remove it in the next. ([#22193](https://github.com/Altinn/altinn-studio/pull/22193))
+- Breaking: A signing or payment task whose signature, signee state or payment data type is not app-owned now fails the build with error `ALTINNAPP1016`, which was a warning. So does the signature data type of any other task with a `signatureConfig`. Set `allowedContributors` to `["app:owned"]` on the data type. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
+- Breaking: A signing task whose signature or signee state data type lacks `actionRequiredToRead` or `actionRequiredToWrite` fails the build with the new error `ALTINNAPP1032`. So does the signature data type of any other task with a `signatureConfig`. Set both to an action only the service owner has, such as `signature-access`. Users may get a read action of their own. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
+- Breaking: A signing task that requires no signature of its own fails the build with the new error `ALTINNAPP1031`: no `minCount` above 0 on the signature data type applies in the task, or an earlier task uses the same signature data type. Add `ALTINNAPP1031` to `<NoWarn>` only if a validator of the app's own requires the signatures. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 - Breaking: Validation fails with an error, and the request with status 500, when a validator returns an issue with `Field` but no `DataElementId`, or with a `DataElementId` that is not in the instance. Set `DataElementId` in `ITaskValidator` and `IValidator` code. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
 - Breaking: The `TooFewDataElementsOfType` and `TooManyDataElementsOfType` validation issues no longer have the data type in `field`. It is in `customTextParameters.dataType`. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
 - Moving the process to the next task, instantiating and resuming a failed task respond as soon as the work behind them has finished, also when that work takes more than a few seconds.
@@ -34,6 +37,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Build checks accept comments in `config/applicationmetadata.json` and in a UI folder's `Settings.json`, as the app does. A comment gave the warning `ALTINNAPP0002` and stopped the other checks of the file. ([#22392](https://github.com/Altinn/altinn-studio/pull/22392))
 - A workflow callback no longer fails when it lands on a pod that has not yet loaded a newly issued app code. Apps start signing with a new code an hour after it is issued. ([#22193](https://github.com/Altinn/altinn-studio/pull/22193))
 - In local runs, service tasks and other code that acts as the service owner use the app org's organization number instead of Digdir's. Update localtest with `studioctl env down` and `studioctl env up`. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
+- Signing no longer fails in a task with `uniqueFromSignaturesInDataTypes` when a signature data type it names has `actionRequiredToRead`. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 
 ### Removed
 
