@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Altinn.App.Core.Infrastructure.Clients.Secrets;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
@@ -64,6 +65,30 @@ public class WorkflowStateSignerTests
         var envelope = JsonSerializer.Deserialize<SignedWorkflowState>(sut.Sign(payload, SigningDomain.CallbackState))!;
 
         Assert.Equal(expected, envelope.Signature);
+    }
+
+    /// <summary>
+    /// The envelope names the contract version and nothing else that follows the library, such as its package
+    /// version, so the releases of one contract version write the same envelope.
+    /// </summary>
+    [Fact]
+    public void Sign_WritesNothingThatDiffersBetweenReleasesOfOneContractVersion()
+    {
+        _secretProviderMock.Setup(x => x.GetSigningSecret()).Returns(Code("id-1", "secret-code-long-enough-for-hmac"));
+        var sut = CreateSut();
+
+        string signed = sut.Sign(Payload, SigningDomain.CallbackState);
+
+        JsonObject envelope = Assert.IsType<JsonObject>(JsonNode.Parse(signed));
+        Assert.Equal(
+            [WorkflowContract.VersionProperty, "payload", "signature", "secretId"],
+            envelope.Select(property => property.Key)
+        );
+        Assert.Equal(
+            WorkflowContract.Version,
+            Assert.IsAssignableFrom<JsonValue>(envelope[WorkflowContract.VersionProperty]).GetValue<int>()
+        );
+        Assert.Equal(signed, sut.Sign(Payload, SigningDomain.CallbackState));
     }
 
     [Theory]

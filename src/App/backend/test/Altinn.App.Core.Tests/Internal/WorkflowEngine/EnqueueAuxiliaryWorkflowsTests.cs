@@ -1,7 +1,9 @@
 using System.Text.Json;
+using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Internal.WorkflowEngine.Http;
+using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 using Altinn.App.Core.Models;
@@ -11,7 +13,15 @@ namespace Altinn.App.Core.Tests.Internal.WorkflowEngine;
 
 public class EnqueueAuxiliaryWorkflowsTests
 {
-    private const string SignedTestState = "signed-commit-time-state-blob";
+    /// <summary>
+    /// Commit-time state from a pod on a library version from before contract versions existed.
+    /// </summary>
+    private static readonly SignedWorkflowState _committedState = new()
+    {
+        Payload = "commit-time-state",
+        Signature = "signature",
+        SecretId = "1",
+    };
 
     private static readonly Guid _primaryWorkflowId = Guid.NewGuid();
     private static readonly InstanceIdentifier _instanceId = new(501337, Guid.NewGuid());
@@ -54,7 +64,7 @@ public class EnqueueAuxiliaryWorkflowsTests
                 CommandKey = EnqueueAuxiliaryWorkflows.Key,
                 WorkflowId = _primaryWorkflowId,
                 StepId = Guid.NewGuid(),
-                State = SignedTestState,
+                State = JsonSerializer.Serialize(_committedState),
                 ExecutionReferenceTime = new DateTimeOffset(2025, 3, 14, 9, 26, 53, TimeSpan.Zero),
             },
         };
@@ -120,8 +130,15 @@ public class EnqueueAuxiliaryWorkflowsTests
             capturedRequest.Workflows,
             enqueued =>
             {
-                // The commit-time state blob this step executed with becomes each sibling's own state.
-                Assert.Equal(SignedTestState, enqueued.State);
+                // The commit-time state blob this step executed with becomes each sibling's own state, under this
+                // pod's contract version, so an older pod leaves the sibling alone.
+                Assert.Equal(
+                    _committedState with
+                    {
+                        ContractVersion = WorkflowContract.Version,
+                    },
+                    JsonSerializer.Deserialize<SignedWorkflowState>(Assert.IsType<string>(enqueued.State))
+                );
                 // Linked (not dependency-bound) to the primary workflow for ops traversal.
                 WorkflowRef link = Assert.Single(enqueued.Links!);
                 Assert.True(link.IsId);

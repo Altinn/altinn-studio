@@ -37,6 +37,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Build checks accept comments in `config/applicationmetadata.json` and in a UI folder's `Settings.json`, as the app does. A comment gave the warning `ALTINNAPP0002` and stopped the other checks of the file. ([#22392](https://github.com/Altinn/altinn-studio/pull/22392))
 - A workflow callback no longer fails when it lands on a pod that has not yet loaded a newly issued app code. Apps start signing with a new code an hour after it is issued. ([#22193](https://github.com/Altinn/altinn-studio/pull/22193))
 - In local runs, service tasks and other code that acts as the service owner use the app org's organization number instead of Digdir's. Update localtest with `studioctl env down` and `studioctl env up`. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
+- During a rolling deploy or after a rollback, a process transition no longer fails for good when one of its steps reaches a pod on an older library version that cannot run it. The step waits until a pod that can run it answers, for up to two days by default. ([#21866](https://github.com/Altinn/altinn-studio/issues/21866))
 - Signing no longer fails in a task with `uniqueFromSignaturesInDataTypes` when a signature data type it names has `actionRequiredToRead`. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 
 ### Removed

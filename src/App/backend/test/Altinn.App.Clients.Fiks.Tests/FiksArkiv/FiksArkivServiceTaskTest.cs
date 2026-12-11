@@ -11,6 +11,7 @@ using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Models;
 using Altinn.App.Tests.Common.Auth;
+using Altinn.App.Tests.Common.Utils;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using KS.Fiks.Arkiv.Models.V1.Arkivering.Arkivmeldingkvittering;
@@ -28,6 +29,24 @@ public class FiksArkivServiceTaskTest
     private static readonly Guid _workflowStepId = Guid.Parse("9ec7e888-8f05-423c-a54c-572f36b121ef");
     private static readonly Guid _replyAddressId = Guid.Parse("c0ffee11-1111-4a1a-9c3d-4d5e6f708192");
     private static readonly DateTimeOffset _executionReferenceTime = DateTimeOffset.Parse("2026-05-17T10:15:30+02:00");
+
+    /// <summary>
+    /// Part of the workflow contract that <c>WorkflowContractTests</c> in the Core tests keeps a snapshot of. Like the
+    /// pipelines that test covers, it keeps this shape in every contract version: a step names its stage by position,
+    /// and the pipeline's length decides what follows a step that runs again on another version. Do not change the
+    /// expectation to match a changed pipeline.
+    /// </summary>
+    [Fact]
+    public void Pipeline_KeepsItsShapeInEveryWorkflowContractVersion()
+    {
+        Assert.Equal(
+            """
+            [{"kind":"externalStage","sends":"Send to archive","handlesReplies":"Handle archive reply / Handle archive timeout","hasTimeoutHandler":true}]
+            """,
+            ServiceTaskPipelineShape.Describe(typeof(FiksArkivServiceTask)).ToJsonString(),
+            ignoreLineEndingDifferences: true
+        );
+    }
 
     [Fact]
     public async Task Define_ComposesOneExternalStageWithTheArchiveTimeoutAndTimeoutHandler()

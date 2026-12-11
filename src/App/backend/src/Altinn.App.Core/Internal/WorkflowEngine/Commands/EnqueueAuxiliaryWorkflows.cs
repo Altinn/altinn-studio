@@ -48,14 +48,17 @@ internal sealed class EnqueueAuxiliaryWorkflows(
 
         try
         {
+            // The state this step executed with is the committed transition's state blob - the callback
+            // controller rejects a missing state before any command runs. The auxiliary workflows get it under
+            // this pod's contract version, as any state a step hands on.
+            string? state = context.Payload.State is { } verified
+                ? WorkflowContract.StampWithThisVersion(verified)
+                : null;
             List<WorkflowRequest> auxiliaryWorkflows = payload
                 .EnqueueRequest.Workflows.Select(workflow =>
                     workflow with
                     {
-                        // The state this step executed with is the committed transition's state
-                        // blob - the callback controller rejects a missing state before any
-                        // command runs.
-                        State = context.Payload.State,
+                        State = state,
                         Links = [WorkflowRef.FromDatabaseId(context.Payload.WorkflowId)],
                     }
                 )

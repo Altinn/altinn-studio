@@ -1,0 +1,1666 @@
+{
+  "contractVersion": 1,
+  "commandKeys": [
+    "AbandonTask",
+    "AcquireProcessingStatus",
+    "CleanupGeneratedFromTask",
+    "CommitProcessState",
+    "CommonTaskFinalization",
+    "CommonTaskInitialization",
+    "CompletedAltinnEvent",
+    "ConfirmCompleteOnProcessEnd",
+    "DeleteDataOnProcessEnd",
+    "EndTask",
+    "EnqueueAuxiliaryWorkflows",
+    "ExecuteServiceTask",
+    "InstanceCreatedAltinnEvent",
+    "MintMailbox",
+    "MovedToAltinnEvent",
+    "NotifyInstanceOwnerOnInstantiation",
+    "OnProcessEndedHook",
+    "OnTaskAbandonHook",
+    "OnTaskEndingHook",
+    "OnTaskStartingHook",
+    "ReleaseProcessingStatus",
+    "StartTask"
+  ],
+  "commandPayload": {
+    "type": [
+      "object",
+      "null"
+    ],
+    "required": [
+      "$type"
+    ],
+    "anyOf": [
+      {
+        "properties": {
+          "$type": {
+            "const": "acquireProcessingStatus"
+          },
+          "processStateChange": {
+            "type": "object",
+            "properties": {
+              "oldProcessState": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "idle",
+                      "processing",
+                      null
+                    ]
+                  },
+                  "started": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  },
+                  "startEvent": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "currentTask": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "flow": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "started": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time"
+                      },
+                      "elementId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "altinnTaskType": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "ended": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time"
+                      },
+                      "validated": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "timestamp": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
+                          "canCompleteTask": {
+                            "type": "boolean"
+                          }
+                        },
+                        "deprecated": true
+                      },
+                      "flowType": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  },
+                  "ended": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  },
+                  "endEvent": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "newProcessState": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "idle",
+                      "processing",
+                      null
+                    ]
+                  },
+                  "started": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  },
+                  "startEvent": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "currentTask": {
+                    "$ref": "#/anyOf/0/properties/processStateChange/properties/oldProcessState/properties/currentTask"
+                  },
+                  "ended": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  },
+                  "endEvent": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "events": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "instanceId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "dataId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "created": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "eventType": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "instanceOwnerPartyId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "user": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "userId": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "orgId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "authenticationLevel": {
+                          "type": "integer"
+                        },
+                        "endUserSystemId": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "nationalIdentityNumber": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "systemUserId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "systemUserOwnerOrgNo": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "systemUserName": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "relatedUser": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "userId": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "orgId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "authenticationLevel": {
+                          "type": "integer"
+                        },
+                        "endUserSystemId": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "nationalIdentityNumber": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "systemUserId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "systemUserOwnerOrgNo": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "systemUserName": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "processInfo": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "status": {
+                          "enum": [
+                            "idle",
+                            "processing",
+                            null
+                          ]
+                        },
+                        "started": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "startEvent": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "currentTask": {
+                          "$ref": "#/anyOf/0/properties/processStateChange/properties/oldProcessState/properties/currentTask"
+                        },
+                        "ended": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "endEvent": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "additionalInfo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "processStateChange"
+        ]
+      },
+      {
+        "properties": {
+          "$type": {
+            "const": "executeServiceTask"
+          },
+          "serviceTaskType": {
+            "type": "string"
+          },
+          "itemIndex": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "serviceTaskType"
+        ]
+      },
+      {
+        "properties": {
+          "$type": {
+            "const": "processStateChange"
+          },
+          "processStateChange": {
+            "type": "object",
+            "properties": {
+              "oldProcessState": {
+                "$ref": "#/anyOf/0/properties/processStateChange/properties/oldProcessState"
+              },
+              "newProcessState": {
+                "$ref": "#/anyOf/0/properties/processStateChange/properties/newProcessState"
+              },
+              "events": {
+                "$ref": "#/anyOf/0/properties/processStateChange/properties/events"
+              }
+            }
+          }
+        },
+        "required": [
+          "processStateChange"
+        ]
+      },
+      {
+        "properties": {
+          "$type": {
+            "const": "commonTaskInitialization"
+          },
+          "prefill": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "required": [
+          "prefill"
+        ]
+      },
+      {
+        "properties": {
+          "$type": {
+            "const": "notifyInstanceOwnerOnInstantiation"
+          },
+          "notification": {
+            "type": "object",
+            "properties": {
+              "notificationChannel": {
+                "type": "integer"
+              },
+              "allowSendingAfterWorkHours": {
+                "type": "boolean"
+              },
+              "language": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "requestedSendTime": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "customSms": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "senderName": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "object",
+                    "properties": {
+                      "nb": {
+                        "type": "string"
+                      },
+                      "nn": {
+                        "type": "string"
+                      },
+                      "en": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "nb",
+                      "nn",
+                      "en"
+                    ]
+                  }
+                },
+                "required": [
+                  "senderName",
+                  "text"
+                ]
+              },
+              "customEmail": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "subject": {
+                    "type": "object",
+                    "properties": {
+                      "nb": {
+                        "type": "string"
+                      },
+                      "nn": {
+                        "type": "string"
+                      },
+                      "en": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "nb",
+                      "nn",
+                      "en"
+                    ]
+                  },
+                  "body": {
+                    "type": "object",
+                    "properties": {
+                      "nb": {
+                        "type": "string"
+                      },
+                      "nn": {
+                        "type": "string"
+                      },
+                      "en": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "nb",
+                      "nn",
+                      "en"
+                    ]
+                  }
+                },
+                "required": [
+                  "subject",
+                  "body"
+                ]
+              },
+              "reminders": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "requestedSendTime": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "sendAfterDays": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "customSms": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "senderName": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "$ref": "#/anyOf/4/properties/notification/properties/customSms/properties/text"
+                        }
+                      },
+                      "required": [
+                        "senderName",
+                        "text"
+                      ]
+                    },
+                    "customEmail": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "subject": {
+                          "$ref": "#/anyOf/4/properties/notification/properties/customEmail/properties/subject"
+                        },
+                        "body": {
+                          "$ref": "#/anyOf/4/properties/notification/properties/customEmail/properties/body"
+                        }
+                      },
+                      "required": [
+                        "subject",
+                        "body"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "notification"
+        ]
+      },
+      {
+        "properties": {
+          "$type": {
+            "const": "enqueueAuxiliaryWorkflows"
+          },
+          "enqueueRequest": {
+            "type": "object",
+            "properties": {
+              "labels": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "context": true,
+              "workflows": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "ref": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "operationId": {
+                      "type": "string"
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "operationId": {
+                            "type": "string"
+                          },
+                          "command": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string"
+                              },
+                              "maxExecutionTime": {
+                                "$comment": "Represents a System.TimeSpan value.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+                              },
+                              "waitBudget": {
+                                "$comment": "Represents a System.TimeSpan value.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+                              },
+                              "data": true
+                            },
+                            "required": [
+                              "type"
+                            ]
+                          },
+                          "retryStrategy": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "backoffType": {
+                                "enum": [
+                                  "Constant",
+                                  "Linear",
+                                  "Exponential"
+                                ]
+                              },
+                              "baseInterval": {
+                                "$comment": "Represents a System.TimeSpan value.",
+                                "type": "string",
+                                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+                              },
+                              "maxRetries": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              },
+                              "maxDelay": {
+                                "$comment": "Represents a System.TimeSpan value.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+                              },
+                              "maxDuration": {
+                                "$comment": "Represents a System.TimeSpan value.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+                              },
+                              "nonRetryableHttpStatusCodes": {
+                                "type": [
+                                  "array",
+                                  "null"
+                                ],
+                                "items": {
+                                  "type": "integer"
+                                }
+                              }
+                            }
+                          },
+                          "labels": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "additionalProperties": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "operationId",
+                          "command"
+                        ]
+                      }
+                    },
+                    "startAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "state": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "dependsOn": {
+                      "type": [
+                        "array",
+                        "null"
+                      ]
+                    },
+                    "links": {
+                      "type": [
+                        "array",
+                        "null"
+                      ]
+                    },
+                    "dependsOnHeads": {
+                      "type": "boolean"
+                    },
+                    "isHead": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "mailbox": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "operationId",
+                    "steps"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "workflows"
+            ]
+          }
+        },
+        "required": [
+          "enqueueRequest"
+        ]
+      },
+      {
+        "properties": {
+          "$type": {
+            "const": "mintMailbox"
+          },
+          "serviceTaskType": {
+            "type": "string"
+          },
+          "stageIndex": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "serviceTaskType",
+          "stageIndex"
+        ]
+      },
+      {
+        "properties": {
+          "$type": {
+            "const": "processTaskStage"
+          },
+          "stageIndex": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "stageIndex"
+        ]
+      }
+    ]
+  },
+  "signedEnvelope": {
+    "type": [
+      "object",
+      "null"
+    ],
+    "properties": {
+      "contractVersion": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "payload": {
+        "type": "string"
+      },
+      "signature": {
+        "type": "string"
+      },
+      "secretId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "payload",
+      "signature",
+      "secretId"
+    ]
+  },
+  "callbackState": {
+    "type": [
+      "object",
+      "null"
+    ],
+    "properties": {
+      "instance": {
+        "type": "object",
+        "properties": {
+          "Id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "InstanceOwner": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "PartyId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "PersonNumber": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "OrganisationNumber": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "Username": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ExternalIdentifier": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "AppId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "Org": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "SelfLinks": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "Apps": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "Platform": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "DueBefore": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "VisibleAfter": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "Process": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "Status": {
+                "enum": [
+                  "idle",
+                  "processing",
+                  null
+                ]
+              },
+              "Started": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "StartEvent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "CurrentTask": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "Flow": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "Started": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  },
+                  "ElementId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "Name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "AltinnTaskType": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "Ended": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  },
+                  "Validated": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "Timestamp": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time"
+                      },
+                      "CanCompleteTask": {
+                        "type": "boolean"
+                      }
+                    },
+                    "deprecated": true
+                  },
+                  "FlowType": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "Ended": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "EndEvent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "Status": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "IsArchived": {
+                "type": "boolean"
+              },
+              "Archived": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "IsSoftDeleted": {
+                "type": "boolean"
+              },
+              "SoftDeleted": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "IsHardDeleted": {
+                "type": "boolean"
+              },
+              "HardDeleted": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "ReadStatus": {
+                "type": "integer"
+              },
+              "Substatus": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "Label": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "Description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "CompleteConfirmations": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "StakeholderId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "ConfirmedOn": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "Data": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "Id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "InstanceGuid": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "DataType": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "Filename": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "ContentType": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "BlobStoragePath": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "SelfLinks": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "Apps": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "Platform": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "Size": {
+                  "type": "integer"
+                },
+                "ContentHash": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "BlobVersionId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "Locked": {
+                  "type": "boolean"
+                },
+                "Refs": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "IsRead": {
+                  "type": "boolean"
+                },
+                "Tags": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "UserDefinedMetadata": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "Key": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "Value": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "Metadata": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "$ref": "#/properties/instance/properties/Data/items/properties/UserDefinedMetadata/items"
+                  }
+                },
+                "DeleteStatus": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "IsHardDeleted": {
+                      "type": "boolean"
+                    },
+                    "HardDeleted": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  }
+                },
+                "FileScanResult": {
+                  "enum": [
+                    "NotApplicable",
+                    "Pending",
+                    "Clean",
+                    "Infected"
+                  ]
+                },
+                "References": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "Value": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "Relation": {
+                        "enum": [
+                          "GeneratedFrom",
+                          null
+                        ]
+                      },
+                      "ValueType": {
+                        "enum": [
+                          "DataElement",
+                          "Task",
+                          null
+                        ]
+                      }
+                    }
+                  }
+                },
+                "Created": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "CreatedBy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "LastChanged": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "LastChangedBy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "PresentationTexts": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "DataValues": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "Created": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "CreatedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "LastChanged": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "LastChangedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "instanceVersion": {
+        "type": "integer"
+      },
+      "processStateVersion": {
+        "type": "integer"
+      },
+      "formData": {
+        "type": "array",
+        "items": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "dataType": {
+              "type": "string"
+            },
+            "data": true
+          },
+          "required": [
+            "id",
+            "dataType",
+            "data"
+          ]
+        }
+      },
+      "mailboxes": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "additionalProperties": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "deadline": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "id",
+            "deadline"
+          ]
+        }
+      }
+    },
+    "required": [
+      "instance",
+      "instanceVersion",
+      "processStateVersion",
+      "formData"
+    ]
+  },
+  "callbackTokenActor": {
+    "type": [
+      "object",
+      "null"
+    ],
+    "properties": {
+      "userId": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "orgId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "authenticationLevel": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "nationalIdentityNumber": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "systemUserId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "uuid"
+      },
+      "systemUserOwnerOrgNo": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "systemUserName": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "language": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    }
+  },
+  "encryptedValueMarker": "enc.v1.",
+  "builtInServiceTaskPipelines": {
+    "eFormidling": [
+      {
+        "kind": "stage",
+        "runs": "Send shipment"
+      },
+      {
+        "kind": "stage",
+        "runs": "Await delivery"
+      }
+    ],
+    "pdf": [
+      {
+        "kind": "stage",
+        "runs": null
+      }
+    ],
+    "subformPdf": [
+      {
+        "kind": "stage",
+        "runs": null
+      }
+    ]
+  }
+}
