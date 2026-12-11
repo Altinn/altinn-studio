@@ -19,7 +19,7 @@ namespace Altinn.Platform.Storage.Controllers;
 /// </summary>
 [Route("storage/api/v1/instances")]
 [ApiController]
-public class SignController : ControllerBase
+public class SignController : StorageControllerBase
 {
     private readonly ISigningService _signingService;
 
@@ -69,11 +69,11 @@ public class SignController : ControllerBase
             return Unauthorized();
         }
 
-        (VersionPreconditions preconditions, ActionResult versionError) =
+        (VersionPreconditions preconditions, ProblemDetails versionProblem) =
             VersionPreconditionHelper.TryParse(Request);
-        if (versionError is not null)
+        if (versionProblem is not null)
         {
-            return versionError;
+            return Problem(versionProblem);
         }
 
         SignDocumentCreateResult result;
@@ -90,7 +90,7 @@ public class SignController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (ProcessStatusConflictException exception)
         {

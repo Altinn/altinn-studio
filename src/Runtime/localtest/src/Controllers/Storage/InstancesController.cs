@@ -36,7 +36,7 @@ namespace Altinn.Platform.Storage.Controllers;
 /// </summary>
 [Route("storage/api/v1/instances")]
 [ApiController]
-public class InstancesController : ControllerBase
+public class InstancesController : StorageControllerBase
 {
     private readonly IInstanceRepository _instanceRepository;
     private readonly IPartiesWithInstancesClient _partiesWithInstancesClient;
@@ -651,11 +651,11 @@ public class InstancesController : ControllerBase
         updateProperties.Add(nameof(instance.LastChanged));
         updateProperties.Add(nameof(instance.LastChangedBy));
 
-        (VersionPreconditions preconditions, ActionResult versionError) =
+        (VersionPreconditions preconditions, ProblemDetails versionProblem) =
             VersionPreconditionHelper.TryParse(Request);
-        if (versionError is not null)
+        if (versionProblem is not null)
         {
-            return versionError;
+            return Problem(versionProblem);
         }
 
         try
@@ -675,7 +675,7 @@ public class InstancesController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
@@ -726,11 +726,11 @@ public class InstancesController : ControllerBase
 
         string org = User.GetOrg();
 
-        (VersionPreconditions preconditions, ActionResult versionError) =
+        (VersionPreconditions preconditions, ProblemDetails versionProblem) =
             VersionPreconditionHelper.TryParse(Request);
-        if (versionError is not null)
+        if (versionProblem is not null)
         {
-            return versionError;
+            return Problem(versionProblem);
         }
 
         instance.CompleteConfirmations ??= new List<CompleteConfirmation>();
@@ -746,7 +746,7 @@ public class InstancesController : ControllerBase
             }
             catch (StorageVersionMismatchException exception)
             {
-                return VersionPreconditionHelper.VersionMismatch(Response, exception);
+                return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
             }
 
             instance.SetPlatformSelfLinks(_storageBaseAndHost);
@@ -779,7 +779,7 @@ public class InstancesController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
@@ -922,11 +922,11 @@ public class InstancesController : ControllerBase
             return Forbid();
         }
 
-        (VersionPreconditions preconditions, ActionResult versionError) =
+        (VersionPreconditions preconditions, ProblemDetails versionProblem) =
             VersionPreconditionHelper.TryParse(Request);
-        if (versionError is not null)
+        if (versionProblem is not null)
         {
-            return versionError;
+            return Problem(versionProblem);
         }
 
         Instance updatedInstance;
@@ -959,7 +959,7 @@ public class InstancesController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
@@ -1021,11 +1021,11 @@ public class InstancesController : ControllerBase
             return Forbid();
         }
 
-        (VersionPreconditions preconditions, ActionResult versionError) =
+        (VersionPreconditions preconditions, ProblemDetails versionProblem) =
             VersionPreconditionHelper.TryParse(Request);
-        if (versionError is not null)
+        if (versionProblem is not null)
         {
-            return versionError;
+            return Problem(versionProblem);
         }
 
         if (instance.PresentationTexts == null)
@@ -1060,7 +1060,7 @@ public class InstancesController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
@@ -1121,11 +1121,11 @@ public class InstancesController : ControllerBase
             return Forbid();
         }
 
-        (VersionPreconditions preconditions, ActionResult versionError) =
+        (VersionPreconditions preconditions, ProblemDetails versionProblem) =
             VersionPreconditionHelper.TryParse(Request);
-        if (versionError is not null)
+        if (versionProblem is not null)
         {
-            return versionError;
+            return Problem(versionProblem);
         }
 
         Instance updatedInstance;
@@ -1142,7 +1142,7 @@ public class InstancesController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
