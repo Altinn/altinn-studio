@@ -46,17 +46,9 @@ internal sealed class ElementCategorizer
 
     private void CategorizeElement(IElement element, CategorizationResult result)
     {
-        if (_standardMatcher.IsStandardElement(element, out var description))
+        if (_standardMatcher.IsStandardElement(element, out var asset))
         {
-            result.ExpectedElements.Add(
-                new ExpectedElement
-                {
-                    TagName = element.TagName,
-                    OuterHtml = TruncateHtml(element.OuterHtml),
-                    Category = ElementCategory.Expected,
-                    Description = description,
-                }
-            );
+            result.FrameworkAssets |= asset;
             return;
         }
 

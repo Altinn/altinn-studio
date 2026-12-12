@@ -10,6 +10,13 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
     private const string Index = "views/Home/Index.cshtml";
     private const string Config = "config/assets.json";
     private const string Styles = "wwwroot/custom-css/styles.css";
+    private const string HostedScript =
+        """<script src="https://altinncdn.no/toolkits/altinn-app-frontend/4/altinn-app-frontend.js"></script>""";
+    private const string HostedStylesheet =
+        """<link rel="stylesheet" href="https://altinncdn.no/toolkits/altinn-app-frontend/4/altinn-app-frontend.css">""";
+    private const string LocalScript = """<script src="http://localhost:8080/altinn-app-frontend.js"></script>""";
+    private const string LocalStylesheet =
+        """<link rel="stylesheet" href="https://localhost/altinn-app-frontend.css">""";
     private const string Markup = """
         <!doctype html>
         <html lang="nb">
@@ -28,6 +35,59 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
 
     private Task<MigrationResult> Plan() =>
         new IndexCshtmlMigrator(_app.Root).Plan(TestContext.Current.CancellationToken);
+
+    [Theory]
+    [InlineData(HostedScript, "CSS")]
+    [InlineData(LocalScript, "CSS")]
+    [InlineData(HostedStylesheet, "JS")]
+    [InlineData(LocalStylesheet, "JS")]
+    [InlineData(
+        HostedScript + """<link rel="stylesheet" href="https://altinncdn.no/fonts/altinn-din/altinn-din.css">""",
+        "CSS"
+    )]
+    [InlineData(LocalStylesheet + """<script src="https://example.org/altinn-app-frontend.js"></script>""", "JS")]
+    public async Task PartialFrameworkPairKeepsIndexAndIdentifiesMissingAsset(string elements, string missing)
+    {
+        _app.Write(Index, $"""<html lang="nb"><head>{elements}</head></html>""");
+
+        var plan = await Plan();
+
+        Assert.Equal(MigrationStatus.Manual, plan.Status);
+        Assert.Empty(plan.Edits);
+        Assert.Contains($"but framework {missing} ", Assert.Single(plan.Messages).Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(HostedScript + HostedStylesheet)]
+    [InlineData(LocalScript + LocalStylesheet)]
+    [InlineData(LocalScript + HostedStylesheet)]
+    [InlineData(HostedScript + LocalStylesheet)]
+    public async Task CompleteOrAbsentFrameworkPairOnlyRetiresIndex(string elements)
+    {
+        _app.Write(Index, $"""<html lang="nb"><head>{elements}</head></html>""");
+
+        var plan = await Plan();
+
+        Assert.Equal(MigrationStatus.Completed, plan.Status);
+        var deletion = Assert.Single(plan.Edits);
+        Assert.Equal(Path.GetFullPath(Path.Join(_app.Root, "App", Index)), deletion.Path);
+        Assert.Null(deletion.Proposed);
+    }
+
+    [Theory]
+    [InlineData("""<link rel="stylesheet">""")]
+    [InlineData("<script></script>")]
+    public async Task MissingAssetSourceKeepsIndexForManualReview(string element)
+    {
+        _app.Write(Index, $"""<html lang="nb"><head>{element}</head></html>""");
+
+        var plan = await Plan();
+
+        Assert.Equal(MigrationStatus.Manual, plan.Status);
+        Assert.Empty(plan.Edits);
+        Assert.Contains("unexpected elements", Assert.Single(plan.Messages).Text, StringComparison.Ordinal);
+    }
 
     [Theory]
     [InlineData(false)]

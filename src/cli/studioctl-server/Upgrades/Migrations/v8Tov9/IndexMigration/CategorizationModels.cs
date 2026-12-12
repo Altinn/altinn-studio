@@ -6,11 +6,6 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 internal enum ElementCategory
 {
     /// <summary>
-    /// Standard framework element (expected to be in template)
-    /// </summary>
-    Expected,
-
-    /// <summary>
     /// Known customization that can be migrated
     /// </summary>
     KnownCustomization,
@@ -68,15 +63,17 @@ internal abstract record CategorizedElement
     public required ElementCategory Category { get; init; }
 }
 
-/// <summary>
-/// An expected standard framework element
-/// </summary>
-internal sealed record ExpectedElement : CategorizedElement
+/// <summary>Frontend files referenced by the template, including local development overrides.</summary>
+[Flags]
+internal enum FrameworkAssets
 {
-    /// <summary>
-    /// Description of what this element is
-    /// </summary>
-    public required string Description { get; init; }
+    None = 0,
+    HostedScript = 1,
+    LocalScript = 2,
+    HostedStylesheet = 4,
+    LocalStylesheet = 8,
+    Scripts = HostedScript | LocalScript,
+    Stylesheets = HostedStylesheet | LocalStylesheet,
 }
 
 /// <summary>
@@ -128,9 +125,9 @@ internal sealed record UnexpectedElement : CategorizedElement
 internal sealed record CategorizationResult
 {
     /// <summary>
-    /// Standard framework elements
+    /// Frontend scripts and stylesheets supplied by the framework
     /// </summary>
-    public List<ExpectedElement> ExpectedElements { get; init; } = [];
+    public FrameworkAssets FrameworkAssets { get; set; }
 
     /// <summary>
     /// Known customizations that can be migrated
