@@ -22,12 +22,16 @@ public sealed class UpgradeReportSnapshotTests
         parts.Clear();
         report.Record("later", new MigrationResult());
 
-        var snapshot = Assert.Single(plan.Steps);
+        var snapshot = Assert.Single(plan.Assessment.Steps);
         var part = Assert.Single(snapshot.Parts);
-        Assert.Same(Assert.Single(plan.Findings), Assert.Single(part.Findings));
+        Assert.Same(Assert.Single(plan.Assessment.Findings), Assert.Single(part.Findings));
         var message = Assert.Single(UpgradePresentation.RenderPart(part, plan.Paths).Messages);
         Assert.Equal($"{Path.Join(app.Root, "App/ui/task/layouts/Broken.json")} could not be read", message.Text);
-        Assert.DoesNotContain(workspace.Root, JsonSerializer.Serialize(plan.Findings), StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            workspace.Root,
+            JsonSerializer.Serialize(plan.Assessment.Findings),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -45,9 +49,16 @@ public sealed class UpgradeReportSnapshotTests
 
         using var plan = new UpgradePlan(UpgradeOutcome.Failed, report, "", "");
 
-        Assert.Equal(["test.first", "test.second"], plan.Findings.Where(f => f.RequiresManualWork).Select(f => f.Code));
-        Assert.Equal("migration.failed", Assert.Single(plan.Findings, f => f.IsFailure).Code);
-        Assert.All(plan.Findings, f => Assert.Equal("layout.files", f.RuleId));
-        Assert.DoesNotContain("private input", JsonSerializer.Serialize(plan.Findings), StringComparison.Ordinal);
+        Assert.Equal(
+            ["test.first", "test.second"],
+            plan.Assessment.Findings.Where(f => f.RequiresManualWork).Select(f => f.Code)
+        );
+        Assert.Equal("migration.failed", Assert.Single(plan.Assessment.Findings, f => f.IsFailure).Code);
+        Assert.All(plan.Assessment.Findings, f => Assert.Equal("layout.files", f.RuleId));
+        Assert.DoesNotContain(
+            "private input",
+            JsonSerializer.Serialize(plan.Assessment.Findings),
+            StringComparison.Ordinal
+        );
     }
 }

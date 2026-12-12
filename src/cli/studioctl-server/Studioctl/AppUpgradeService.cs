@@ -28,7 +28,7 @@ internal sealed class AppUpgradeService : IDisposable
         if (UpgradeKinds.Target(request.Kind) is not { } target)
             return AppUpgradeResult.Invalid($"unsupported upgrade kind: {request.Kind}");
 
-        var run = new UpgradeRun(request.Kind, progress);
+        var run = new UpgradeRun(target, progress);
         var projectFolder = Path.GetFullPath(request.ProjectFolder);
         if (!Directory.Exists(projectFolder))
             return run.Refuse(UpgradeFinding.Failed("checkout.missing", new CheckoutLocation(projectFolder)));
@@ -79,8 +79,11 @@ internal sealed class AppUpgradeService : IDisposable
             }
             checkout.End(allowDirty ? UpgradeActivityState.Skipped : UpgradeActivityState.Completed);
             using var plan = await _engine.Plan(run.Trace, request, cancellationToken);
-            if (plan is { Outcome: UpgradeOutcome.Refused, Problem: { } problem })
+            if (plan.Assessment is { Outcome: UpgradeOutcome.Refused, Problem: { } problem })
+            {
+                run.Record(plan);
                 return run.Refuse(problem);
+            }
 
             var publish = plan.CanApply;
             try
@@ -118,7 +121,7 @@ internal sealed class AppUpgradeService : IDisposable
                     UpgradeOperation.Stage,
                     publish ? UpgradeActivityState.Skipped : UpgradeActivityState.NotRun
                 );
-            return run.Finish(plan.Outcome);
+            return run.Finish(plan.Assessment.Outcome);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

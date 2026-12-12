@@ -20,16 +20,7 @@ internal static class UpgradeResponseAssertions
             activity.End(step.State, step: step);
         }
 
-        internal IReadOnlyList<RenderedUpgradeStep> RenderedSteps
-        {
-            get
-            {
-                using var plan = new UpgradePlan(UpgradeOutcome.Completed, report, "", "");
-                var run = new UpgradeRun(UpgradeKinds.V9, null);
-                run.Record(plan);
-                return [.. UpgradePresentation.Steps(run.Finish(plan.Outcome))];
-            }
-        }
+        internal IReadOnlyList<RenderedUpgradeStep> RenderedSteps => [.. UpgradePresentation.Steps(report.Steps)];
     }
 
     extension(MigrationResult result)

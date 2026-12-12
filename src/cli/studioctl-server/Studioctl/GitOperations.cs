@@ -42,7 +42,12 @@ internal static class GitOperations
     /// Add only verified app paths, even if another file changed after the clean-tree check.
     /// Build the index in memory and write it once after checking every path.
     /// </summary>
-    public static UpgradeFinding StageChanges(string root, IEnumerable<UpgradeReceipt> changes, CancellationToken token)
+    public static UpgradeFinding StageChanges(
+        string root,
+        IEnumerable<UpgradeChange> applied,
+        Action<string> recordStaged,
+        CancellationToken token
+    )
     {
         using var repo = TryOpenRepository(root);
         if (repo is null)
@@ -50,8 +55,8 @@ internal static class GitOperations
             return UpgradeFinding.Skip("git.noRepository");
         }
 
-        var staged = new Dictionary<string, UpgradeReceipt>(StringComparer.Ordinal);
-        foreach (var change in changes.Where(change => change.Applied))
+        var staged = new Dictionary<string, UpgradeChange>(StringComparer.Ordinal);
+        foreach (var change in applied)
         {
             token.ThrowIfCancellationRequested();
             var file = Path.Combine(root, change.Path);
@@ -66,7 +71,7 @@ internal static class GitOperations
                 | FileStatus.RenamedInIndex
                 | FileStatus.TypeChangeInIndex
                 | FileStatus.Conflicted;
-            if ((status & inIndex) != 0 || !change.Proposal.MatchesProposedContent(root))
+            if ((status & inIndex) != 0 || !change.MatchesProposedContent(root))
                 return UpgradeFinding.Failed("git.concurrentEdit", subject: change.Path);
 
             if (change.AfterHash is null)
@@ -79,8 +84,9 @@ internal static class GitOperations
         token.ThrowIfCancellationRequested();
         if (staged.Count != 0)
             repo.Index.Write();
+        // Publication is complete even if computing the display count below fails.
         foreach (var change in staged.Values)
-            change.Staged = true;
+            recordStaged(change.Path);
 
         // Git can report a delete plus an addition as one rename. Keep per-path receipts
         // while counting the same changes the developer sees in the index.

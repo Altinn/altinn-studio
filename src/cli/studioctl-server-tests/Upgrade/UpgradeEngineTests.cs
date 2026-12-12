@@ -22,39 +22,39 @@ public sealed class UpgradeEngineTests
             progress.Add,
             token
         );
-        Assert.Equal(UpgradeOutcome.Manual, plan.Outcome);
+        Assert.Equal(UpgradeOutcome.Manual, plan.Assessment.Outcome);
         Assert.True(plan.CanApply, plan.Error);
         Assert.Contains(progress, p => p.Phase == UpgradePhase.Analyze);
         Assert.Contains(progress, p => p.Phase == UpgradePhase.Plan);
         Assert.Equal(UpgradePhase.Verify, progress[^1].Phase);
-        Assert.NotEmpty(plan.Steps);
-        Assert.Contains(plan.Checks, check => check.Name == "analysis");
-        Assert.NotNull(plan.SourceDigest);
-        Assert.NotNull(plan.CandidateDigest);
-        Assert.NotEqual(plan.SourceDigest, plan.CandidateDigest);
-        var missing = Assert.Single(plan.Findings, f => f.Code == "task.defaultDataType.missing");
+        Assert.NotEmpty(plan.Assessment.Steps);
+        Assert.Contains(plan.Assessment.Checks, check => check.Name == "analysis");
+        Assert.NotNull(plan.Assessment.SourceDigest);
+        Assert.NotNull(plan.Assessment.CandidateDigest);
+        Assert.NotEqual(plan.Assessment.SourceDigest, plan.Assessment.CandidateDigest);
+        var missing = Assert.Single(plan.Assessment.Findings, f => f.Code == "task.defaultDataType.missing");
         Assert.Equal(UpgradeSeverity.Manual, missing.Severity);
         Assert.Equal("layouts.tasks", missing.RuleId);
         Assert.Contains(progress, step => step.RuleId == missing.RuleId);
-        Assert.Contains(plan.Steps, step => step.RuleId == missing.RuleId);
+        Assert.Contains(plan.Assessment.Steps, step => step.RuleId == missing.RuleId);
         var location = Assert.Single(missing.Evidence);
         Assert.Equal("App/" + mapping, location.Path);
         Assert.Equal(
             Convert.ToHexStringLower(SHA256.HashData(app.ReadBytes(mapping))),
-            plan.EvidenceHashes[location.Path]
+            plan.Assessment.EvidenceHashes[location.Path]
         );
-        Assert.DoesNotContain(plan.Changes, c => c.Path == location.Path);
-        var project = Assert.Single(plan.Changes, c => c.Path == "App/App.csproj");
+        Assert.DoesNotContain(plan.Assessment.Changes, c => c.Path == location.Path);
+        var project = Assert.Single(plan.Assessment.Changes, c => c.Path == "App/App.csproj");
         Assert.NotEmpty(project.Owners);
         Assert.Contains("net10.0", app.Read("App.csproj"), StringComparison.Ordinal);
         Assert.False(Directory.Exists(Path.Join(app.Root, "App", "obj")));
 
-        if (plan.Changes is IList<UpgradeChange> list)
+        if (plan.Assessment.Changes is IList<UpgradeChange> list)
             Assert.Throws<NotSupportedException>(() => list[0] = project with { Path = "Sibling.txt" });
 
         var applied = new List<string>();
         plan.Apply(applied.Add, token);
-        Assert.Equivalent(plan.Changes.Select(c => c.Path), applied);
+        Assert.Equivalent(plan.Assessment.Changes.Select(c => c.Path), applied);
         Assert.Equal(applied, plan.AppliedPaths);
         Assert.Contains("net11.0", app.Read("App.csproj"), StringComparison.Ordinal);
         Assert.Equal("before", app.Read("../Sibling.txt"));
@@ -74,7 +74,7 @@ public sealed class UpgradeEngineTests
             cancellationToken: token
         );
         Assert.True(plan.CanApply, plan.Error);
-        Assert.True(plan.Changes.Count >= 2);
+        Assert.True(plan.Assessment.Changes.Count >= 2);
         var applied = new List<string>();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
         Assert.ThrowsAny<OperationCanceledException>(() =>
@@ -89,7 +89,7 @@ public sealed class UpgradeEngineTests
         );
         var installed = Assert.Single(applied);
         Assert.Equal(installed, Assert.Single(plan.AppliedPaths));
-        foreach (var change in plan.Changes)
+        foreach (var change in plan.Assessment.Changes)
         {
             var path = Path.Combine(app.Root, change.Path);
             string? actual = File.Exists(path)
@@ -117,7 +117,7 @@ public sealed class UpgradeEngineTests
             cancellationToken: token
         );
         Assert.True(plan.CanApply, plan.Error);
-        Assert.DoesNotContain(plan.Changes, c => c.Path == "App/" + resource);
+        Assert.DoesNotContain(plan.Assessment.Changes, c => c.Path == "App/" + resource);
         switch (mutation)
         {
             case "new file":
@@ -149,7 +149,7 @@ public sealed class UpgradeEngineTests
             new UpgradeRequest(app.Root, UpgradeTarget.V9),
             cancellationToken: token
         );
-        Assert.True(plan.Changes.Count >= 2, plan.Error);
+        Assert.True(plan.Assessment.Changes.Count >= 2, plan.Error);
 
         void Observe(string path)
         {
@@ -165,12 +165,12 @@ public sealed class UpgradeEngineTests
             var error = Assert.Throws<IOException>(() => plan.Apply(Observe, token));
             Assert.Equal("observer failed", error.Message);
             var path = Assert.Single(plan.AppliedPaths);
-            Assert.True(plan.Changes.Single(c => c.Path == path).MatchesProposedContent(app.Root));
+            Assert.True(plan.Assessment.Changes.Single(c => c.Path == path).MatchesProposedContent(app.Root));
         }
         else
         {
             plan.Apply(Observe, token);
-            Assert.Equivalent(plan.Changes.Select(c => c.Path), plan.AppliedPaths);
+            Assert.Equivalent(plan.Assessment.Changes.Select(c => c.Path), plan.AppliedPaths);
         }
         Assert.Throws<ObjectDisposedException>(() => plan.Apply(cancellationToken: token));
     }
@@ -186,7 +186,7 @@ public sealed class UpgradeEngineTests
             cancellationToken: token
         );
         Assert.True(plan.CanApply, plan.Error);
-        Assert.NotEmpty(plan.Changes);
+        Assert.NotEmpty(plan.Assessment.Changes);
         plan.Dispose();
         Assert.False(plan.CanApply);
         Assert.Throws<ObjectDisposedException>(() => plan.Apply(cancellationToken: token));
@@ -206,12 +206,12 @@ public sealed class UpgradeEngineTests
         );
         var token = TestContext.Current.CancellationToken;
         using var plan = await engine.Plan(new UpgradeRequest(app.Root, target), cancellationToken: token);
-        Assert.Equal(expected, plan.Outcome);
+        Assert.Equal(expected, plan.Assessment.Outcome);
         Assert.False(plan.CanApply);
-        Assert.Null(plan.CandidateDigest);
-        Assert.Empty(plan.Changes);
+        Assert.Null(plan.Assessment.CandidateDigest);
+        Assert.Empty(plan.Assessment.Changes);
         if (target == UpgradeTarget.V9)
-            Assert.Equal("sdk.start", plan.Problem?.Code);
+            Assert.Equal("sdk.start", plan.Assessment.Problem?.Code);
         else
             Assert.NotEmpty(plan.Error);
         Assert.DoesNotContain("studioctl-upgrade-", plan.Error, StringComparison.Ordinal);

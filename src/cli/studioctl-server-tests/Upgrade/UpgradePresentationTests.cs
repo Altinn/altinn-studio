@@ -178,12 +178,7 @@ public sealed class UpgradePresentationTests
                 },
             ])
         );
-        using var plan = new UpgradePlan(UpgradeOutcome.Failed, report, "", "");
-        var run = new UpgradeRun("v9", null);
-        run.Record(plan);
-        var result = run.Finish(plan.Outcome);
-
-        var projected = Assert.Single(UpgradePresentation.Steps(result));
+        var projected = Assert.Single(report.RenderedSteps);
         Assert.Equal(
             new UpgradeMessage(
                 "dotnet package search failed for Altinn.App.Api with exit code 1: package lookup failed",
@@ -191,7 +186,7 @@ public sealed class UpgradePresentationTests
             ),
             Assert.Single(projected.Messages)
         );
-        Assert.Single(plan.Findings, finding => finding.Code == "project.packageSearchFailed");
+        Assert.Single(report.Findings, finding => finding.Code == "project.packageSearchFailed");
     }
 
     [Fact]
@@ -220,16 +215,12 @@ public sealed class UpgradePresentationTests
                 },
             ])
         );
-        using var plan = new UpgradePlan(UpgradeOutcome.Manual, report, "", "");
-        var run = new UpgradeRun("v9", null);
-        run.Record(plan);
-
-        var projected = Assert.Single(UpgradePresentation.Steps(run.Finish(plan.Outcome)));
+        var projected = Assert.Single(report.RenderedSteps);
         var manual = Assert.Single(projected.Messages, m => m.Status == UpgradeMessageStatus.Todo);
         Assert.Contains("form", manual.Text, StringComparison.Ordinal);
         Assert.Contains("Task_1", manual.Text, StringComparison.Ordinal);
         Assert.StartsWith("Kept schema references", projected.Messages[0].Text, StringComparison.Ordinal);
         Assert.Equal(UpgradeMessageStatus.Warning, projected.Messages[0].Status);
-        Assert.Equal(2, Assert.Single(plan.Steps).Findings.Count);
+        Assert.Equal(2, Assert.Single(report.Steps).Findings.Count);
     }
 }

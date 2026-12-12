@@ -10,23 +10,28 @@ namespace Altinn.Studio.StudioctlServer.Studioctl;
 /// </summary>
 internal static partial class UpgradePresentation
 {
-    public static IEnumerable<RenderedUpgradeStep> Steps(AppUpgradeResult result)
+    public static IEnumerable<RenderedUpgradeStep> Steps(AppUpgradeResult result) => Steps(result.Steps, result.Paths);
+
+    internal static IEnumerable<RenderedUpgradeStep> Steps(
+        IReadOnlyList<UpgradeStep> steps,
+        CheckoutPaths? paths = null
+    )
     {
         var i = 0;
-        while (i < result.Steps.Count)
+        while (i < steps.Count)
         {
-            var step = result.Steps[i++];
+            var step = steps[i++];
             // Layouts are now parsed and saved once. Keep the text-resource check between
             // the two layout checks in the public contract, including on a no-op rerun.
             if (
                 step is { RuleId: "layouts.documents", Parts: [var layouts, var markers] }
-                && i < result.Steps.Count
-                && result.Steps[i].RuleId == "app.requiredIndicatorTexts"
+                && i < steps.Count
+                && steps[i].RuleId == "app.requiredIndicatorTexts"
             )
             {
-                yield return RenderPart(layouts, result.Paths);
-                yield return Render(result.Steps[i++], result.Paths);
-                yield return RenderPart(markers, result.Paths);
+                yield return RenderPart(layouts, paths);
+                yield return Render(steps[i++], paths);
+                yield return RenderPart(markers, paths);
                 continue;
             }
             if (step.Findings.Count == 0 && step.RuleId is "csharp.encoding" or "csharp.names")
@@ -36,11 +41,11 @@ internal static partial class UpgradePresentation
             if (step.Parts.Count > 0)
             {
                 foreach (var part in step.Parts)
-                    yield return RenderPart(part, result.Paths);
+                    yield return RenderPart(part, paths);
                 continue;
             }
 
-            yield return Render(step, result.Paths);
+            yield return Render(step, paths);
         }
     }
 

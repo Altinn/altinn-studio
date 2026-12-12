@@ -12,25 +12,21 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
 {
     private readonly DirectoryInfo _scratch;
     private readonly string _sourceRoot;
-    private readonly Snapshot _source;
 
-    private UpgradeWorkspace(DirectoryInfo scratch, string sourceRoot, Snapshot source)
+    private UpgradeWorkspace(DirectoryInfo scratch, string sourceRoot, UpgradeSnapshot source)
     {
         _scratch = scratch;
         _sourceRoot = sourceRoot;
         Paths = new CheckoutPaths(scratch.FullName, sourceRoot);
-        _source = source;
+        Source = source;
         Journal = new ChangeJournal(scratch.FullName, source.Files);
     }
 
     public ChangeJournal Journal { get; }
-    public IReadOnlyDictionary<string, string> SourceFiles => _source.Files;
+    public UpgradeSnapshot Source { get; }
     public string Root => _scratch.FullName;
 
     internal CheckoutPaths Paths { get; }
-
-    public string SourceDigest => _source.Digest;
-    public AppDescription Description => _source.Description;
 
     public static UpgradeWorkspace Create(string root, CancellationToken cancellationToken)
     {
@@ -57,7 +53,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
     {
         var proposed = Capture(Root, null, cancellationToken);
         if (
-            Description.AppProject is ProjectDescription.WellFormed
+            Source.Description.AppProject is ProjectDescription.WellFormed
             && proposed.Description.AppProject is not ProjectDescription.WellFormed
         )
             throw new InvalidDataException("The upgrade removed the app project or made it unreadable.");
@@ -69,9 +65,9 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
 
         // The frontend-v4 and backend-v8 importers have no individual v9 rules.
         var changes = new List<UpgradeChange>();
-        foreach (var path in _source.Files.Keys.Union(proposed.Files.Keys).Order(StringComparer.Ordinal))
+        foreach (var path in Source.Files.Keys.Union(proposed.Files.Keys).Order(StringComparer.Ordinal))
         {
-            var before = _source.Files.GetValueOrDefault(path);
+            var before = Source.Files.GetValueOrDefault(path);
             var after = proposed.Files.GetValueOrDefault(path);
             if (before != after)
                 changes.Add(new UpgradeChange(path, before, after));
@@ -104,11 +100,11 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
         foreach (var file in Enumerate(_sourceRoot, null, cancellationToken))
         {
             var path = Path.GetRelativePath(_sourceRoot, file).Replace(Path.DirectorySeparatorChar, '/');
-            if (!_source.Files.TryGetValue(path, out var expected) || Hash(file) != expected)
+            if (!Source.Files.TryGetValue(path, out var expected) || Hash(file) != expected)
                 throw new IOException($"The source changed since planning: {path}. Create a new upgrade plan.");
             count++;
         }
-        if (count != _source.Files.Count)
+        if (count != Source.Files.Count)
             throw new IOException("A source file was removed since planning. Create a new upgrade plan.");
     }
 
@@ -170,7 +166,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
         return path;
     }
 
-    private static Snapshot Capture(string root, string? destination, CancellationToken cancellationToken)
+    private static UpgradeSnapshot Capture(string root, string? destination, CancellationToken cancellationToken)
     {
         var reader = new AppDescriptionReader();
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -203,7 +199,11 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
             digest.AppendData([0]);
             digest.AppendData(Convert.FromHexString(hash));
         }
-        return new Snapshot(reader.Build(), Convert.ToHexStringLower(digest.GetHashAndReset()), files);
+        return new UpgradeSnapshot(
+            reader.Build(),
+            Convert.ToHexStringLower(digest.GetHashAndReset()),
+            files.AsReadOnly()
+        );
     }
 
     private static IEnumerable<string> Enumerate(string directory, string? copyTo, CancellationToken cancellationToken)
@@ -245,9 +245,14 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
     }
 
     public void Dispose() => _scratch.Delete(recursive: true);
-
-    private sealed record Snapshot(AppDescription Description, string Digest, SortedDictionary<string, string> Files);
 }
+
+/// <summary>One observed revision. The manifest contains file hashes, never a live handle to the checkout.</summary>
+internal sealed record UpgradeSnapshot(
+    AppDescription Description,
+    string Digest,
+    IReadOnlyDictionary<string, string> Files
+);
 
 internal sealed record UpgradeCandidate(AppDescription Description, string Digest, IReadOnlyList<UpgradeChange> Changes)
 {

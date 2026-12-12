@@ -169,12 +169,12 @@ public sealed class MigrationPipelineTests
         Assert.Equal(examined[1].BlockedBy, unexamined.BlockedBy);
         Assert.Equal(["source", "package"], pipeline.Check("verify", verify).BlockedBy);
         Assert.Equal(["source", "package", "edit"], report.Steps.Select(s => s.RuleId));
-        using var plan = new UpgradePlan(UpgradeOutcome.Manual, report, "", "");
-        Assert.Equal(["source", "package", "model", "edit", "verify"], plan.Operations.Select(o => o.RuleId));
-        Assert.Same(examined[1], plan.Operations[3]);
-        Assert.Same(plan.Steps[2], plan.Operations[3].Step);
-        Assert.Same(unexamined, plan.Operations[4]);
-        Assert.Null(plan.Operations[4].Step);
+        var assessment = new UpgradeAssessment(UpgradeOutcome.Manual, report);
+        Assert.Equal(["source", "package", "model", "edit", "verify"], assessment.Operations.Select(o => o.RuleId));
+        Assert.Same(examined[1], assessment.Operations[3]);
+        Assert.Same(assessment.Steps[2], assessment.Operations[3].Step);
+        Assert.Same(unexamined, assessment.Operations[4]);
+        Assert.Null(assessment.Operations[4].Step);
         Assert.Collection(
             report.BlockedChecks,
             sourceCheck =>
@@ -202,15 +202,15 @@ public sealed class MigrationPipelineTests
 
         await pipeline.Run([broken, convert]);
         await pipeline.Run(cleanup);
-        using var plan = new UpgradePlan(UpgradeOutcome.Failed, report, "", "");
-        Assert.Equal(["parse", "convert", "cleanup"], plan.Operations.Select(o => o.RuleId));
+        var assessment = new UpgradeAssessment(UpgradeOutcome.Failed, report);
+        Assert.Equal(["parse", "convert", "cleanup"], assessment.Operations.Select(o => o.RuleId));
         Assert.Equal(
             [UpgradeActivityState.Failed, UpgradeActivityState.NotRun, UpgradeActivityState.NotRun],
-            plan.Operations.Select(o => o.State)
+            assessment.Operations.Select(o => o.State)
         );
-        Assert.Same(Assert.Single(plan.Steps), plan.Operations[0].Step);
-        Assert.All(plan.Operations.Skip(1), operation => Assert.Null(operation.Step));
-        Assert.Equal("migration.failed", Assert.Single(plan.Findings).Code);
+        Assert.Same(Assert.Single(assessment.Steps), assessment.Operations[0].Step);
+        Assert.All(assessment.Operations.Skip(1), operation => Assert.Null(operation.Step));
+        Assert.Equal("migration.failed", Assert.Single(assessment.Findings).Code);
         await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.Run(convert));
     }
 

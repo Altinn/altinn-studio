@@ -35,7 +35,7 @@ public sealed class MetadataUpgradeTests
 
         var receipt = Assert.Single(summary.Changes, c => c.Path == AppPaths.Metadata);
         Assert.True(receipt.Applied && receipt.Staged);
-        Assert.Contains("app.dataTypeTaskIds", receipt.Owners);
+        Assert.Contains("app.dataTypeTaskIds", receipt.Proposal.Owners);
         Assert.Equal("""{/* c */"dataTypes":[{"id":"model","taskIds":["Task_1"]}]}""", app.Read(file));
         Assert.DoesNotContain(
             UpgradePresentation.Steps(applied).SelectMany(s => s.Messages),

@@ -26,7 +26,7 @@ public sealed class UpgradeExecutionTests
             cancellationToken: token
         );
         Assert.True(proposed.CanApply, proposed.Error);
-        Assert.NotEmpty(proposed.Changes);
+        Assert.NotEmpty(proposed.Assessment.Changes);
         Assert.Empty(proposed.AppliedPaths);
         Assert.Equal(originalIndex, await File.ReadAllBytesAsync(index, token));
         Assert.False(Directory.Exists(Path.Combine(app.Root, "App", "obj")));
@@ -41,7 +41,7 @@ public sealed class UpgradeExecutionTests
         }
         var result = await service.RunAsync(request, token, Observe);
         var applied = Assert.IsType<UpgradeSummary>(result.Summary);
-        Assert.Equal(proposed.Outcome, applied.Outcome);
+        Assert.Equal(proposed.Assessment.Outcome, applied.Outcome);
         Assert.Single(events.Select(e => e.RunId).Distinct());
         Assert.Equal(Enumerable.Range(1, events.Count), events.Select(e => e.Sequence));
         Assert.Equal(UpgradeOperation.WaitForService, events[0].Operation);
@@ -61,8 +61,16 @@ public sealed class UpgradeExecutionTests
         Assert.Equal(finished.Count, applied.Operations.Count);
         for (int i = 0; i < finished.Count; i++)
             Assert.Same(finished[i], applied.Operations[i]);
-        Assert.Equal(proposed.SourceDigest, applied.SourceDigest);
-        Assert.Equal(proposed.CandidateDigest, applied.CandidateDigest);
+        var assessment = Assert.IsType<UpgradeAssessment>(applied.Assessment);
+        Assert.Equal(UpgradeTarget.V9, applied.Target);
+        Assert.Equal(proposed.Assessment.SourceDigest, assessment.SourceDigest);
+        Assert.Equal(proposed.Assessment.CandidateDigest, assessment.CandidateDigest);
+        Assert.Equal(assessment.Operations, applied.Operations.Take(assessment.Operations.Count));
+        Assert.DoesNotContain(
+            assessment.Operations,
+            operation => operation.Phase is UpgradePhase.Apply or UpgradePhase.Finish
+        );
+        Assert.Equal(assessment.Changes, applied.Changes.Select(receipt => receipt.Proposal));
         var staged = Assert.IsType<UpgradeFinding>(applied.Staging);
         Assert.Equal("git.staged", staged.Code);
         Assert.True(staged.RequireDetail<StagedChanges>().Count > 0);
@@ -91,6 +99,10 @@ public sealed class UpgradeExecutionTests
 
         Assert.Equal(1, result.ExitCode);
         var summary = Assert.IsType<UpgradeSummary>(result.Summary);
+        var assessment = Assert.IsType<UpgradeAssessment>(summary.Assessment);
+        Assert.Equal(UpgradeOutcome.Completed, assessment.Outcome);
+        Assert.Equal(UpgradeOutcome.Failed, summary.Outcome);
+        Assert.DoesNotContain(assessment.Checks, check => check.Name == "apply");
         Assert.Contains(new UpgradeCheck("apply", UpgradeCheckStatus.Failed), summary.Checks);
         Assert.Equal(UpgradeOperation.Apply, events[^1].Operation);
         Assert.Equal(UpgradeActivityState.Failed, events[^1].State);
@@ -125,6 +137,9 @@ public sealed class UpgradeExecutionTests
         Assert.Equal(1, result.ExitCode);
         var summary = Assert.IsType<UpgradeSummary>(result.Summary);
         Assert.Equal(UpgradeOutcome.Failed, summary.Outcome);
+        var assessment = Assert.IsType<UpgradeAssessment>(summary.Assessment);
+        Assert.Equal(UpgradeOutcome.Completed, assessment.Outcome);
+        Assert.DoesNotContain(assessment.Checks, check => check.Name == "staging");
         Assert.Contains(new UpgradeCheck("staging", UpgradeCheckStatus.Failed), summary.Checks);
         Assert.NotNull(summary.Problem);
         Assert.Equal("git.concurrentEdit", summary.Problem.Code);
@@ -134,7 +149,8 @@ public sealed class UpgradeExecutionTests
         Assert.Same(summary.Problem, Assert.Single(Assert.IsType<UpgradeStep>(events[^1].Step).Findings));
         Assert.Equal(UpgradeOperation.Stage, events[^1].Operation);
         Assert.Equal(UpgradeActivityState.Failed, events[^1].State);
-        Assert.Contains(summary.Changes, c => c.Path == "App/App.csproj");
+        var project = Assert.Single(summary.Changes, receipt => receipt.Path == "App/App.csproj");
+        Assert.Same(Assert.Single(assessment.Changes, change => change.Path == project.Path), project.Proposal);
         Assert.All(summary.Changes, c => Assert.True(c.Applied && !c.Staged, c.Path));
         Assert.Equal("concurrent edit", app.Read("App.csproj"));
         using var repo = new Repository(app.Root);
@@ -246,7 +262,7 @@ public sealed class UpgradeExecutionTests
         var report = Assert.IsType<UpgradeSummary>(result.Summary);
         var check = Assert.Single(report.Checks, check => check.Status == UpgradeCheckStatus.Failed);
         Assert.Equal("checkout.dirty", check.Code);
-        Assert.Empty(report.SourceDigest);
+        Assert.Null(report.Assessment);
         Assert.Empty(report.Changes);
         Assert.Empty(report.Findings);
         Assert.Equal("private work", app.Read("Program.cs"));

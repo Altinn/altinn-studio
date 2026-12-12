@@ -36,8 +36,8 @@ public sealed class UpgradeWorkspaceTests
         app.Write($"{id}/output", "build");
         app.Write($"ui/{id}/layouts/Page.json", "{}");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        Assert.DoesNotContain($"App/{id}/output", workspace.SourceFiles.Keys);
-        Assert.Contains($"App/ui/{id}/layouts/Page.json", workspace.SourceFiles.Keys);
+        Assert.DoesNotContain($"App/{id}/output", workspace.Source.Files.Keys);
+        Assert.Contains($"App/ui/{id}/layouts/Page.json", workspace.Source.Files.Keys);
         Assert.True(File.Exists(Path.Join(workspace.Root, $"App/ui/{id}/layouts/Page.json")));
     }
 
@@ -86,7 +86,7 @@ public sealed class UpgradeWorkspaceTests
         using (var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None))
         {
             scratch = workspace.Root;
-            Assert.IsType<AppDescription.FormsApp.V8>(workspace.Description);
+            Assert.IsType<AppDescription.FormsApp.V8>(workspace.Source.Description);
             Assert.False(Directory.Exists(Path.Join(scratch, ".git")));
             Assert.False(Directory.Exists(Path.Join(scratch, "App", "obj")));
             var file = Path.Join(scratch, "App", "Program.cs");
@@ -94,7 +94,7 @@ public sealed class UpgradeWorkspaceTests
             File.WriteAllText(file, "proposed edit");
             File.Delete(Path.Join(scratch, "App", "untracked.json"));
             var plan = workspace.InspectCandidate(CancellationToken.None, requireOwnership: false);
-            Assert.NotEqual(workspace.SourceDigest, plan.Digest);
+            Assert.NotEqual(workspace.Source.Digest, plan.Digest);
             Assert.Equal(["replace", "delete"], plan.Changes.Select(change => change.Operation));
         }
         Assert.False(Directory.Exists(scratch));
@@ -180,7 +180,7 @@ public sealed class UpgradeWorkspaceTests
         Assert.False(File.Exists(Path.Join(app.Root, "App", "old")));
         Assert.Equal("original", app.Read("new"));
         using var second = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        Assert.Equal(plan.Digest, second.SourceDigest);
+        Assert.Equal(plan.Digest, second.Source.Digest);
         Assert.Empty(second.InspectCandidate(CancellationToken.None, requireOwnership: false).Changes);
     }
 }

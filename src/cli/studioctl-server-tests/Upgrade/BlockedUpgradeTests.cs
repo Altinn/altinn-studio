@@ -44,13 +44,18 @@ public sealed class BlockedUpgradeTests
             cancellationToken: token
         );
         Assert.False(plan.CanApply);
-        Assert.Empty(plan.Changes);
-        Assert.Contains(plan.Findings, f => f.RuleId == "csharp.removedApis" && f.Severity == UpgradeSeverity.Manual);
-        Assert.Equal(manual, plan.Findings.Any(f => f.Code == "assets.reviewIndex"));
-        Assert.Equal(manual, plan.Findings.Any(f => f.Code == "pdf.reviewLayout"));
+        Assert.Empty(plan.Assessment.Changes);
+        Assert.Contains(
+            plan.Assessment.Findings,
+            f => f.RuleId == "csharp.removedApis" && f.Severity == UpgradeSeverity.Manual
+        );
+        Assert.Equal(manual, plan.Assessment.Findings.Any(f => f.Code == "assets.reviewIndex"));
+        Assert.Equal(manual, plan.Assessment.Findings.Any(f => f.Code == "pdf.reviewLayout"));
         if (manual)
         {
-            var location = Assert.Single(Assert.Single(plan.Findings, f => f.Code == "pdf.reviewLayout").Evidence);
+            var location = Assert.Single(
+                Assert.Single(plan.Assessment.Findings, f => f.Code == "pdf.reviewLayout").Evidence
+            );
             Assert.Equal(new PdfLayoutLocation("Task_1", "Print"), location.Pdf);
             Assert.Equal("App/ui/form/Settings.json", location.Path);
         }
@@ -102,16 +107,16 @@ public sealed class BlockedUpgradeTests
             token
         );
 
-        Assert.Equal(expected, plan.Outcome);
-        Assert.True(plan.MigrationBlocked);
+        Assert.Equal(expected, plan.Assessment.Outcome);
+        Assert.True(plan.Assessment.MigrationBlocked);
         Assert.False(plan.CanApply);
-        Assert.Null(plan.CandidateDigest);
-        Assert.Empty(plan.Changes);
+        Assert.Null(plan.Assessment.CandidateDigest);
+        Assert.Empty(plan.Assessment.Changes);
         Assert.Throws<InvalidOperationException>(() => plan.Apply(cancellationToken: token));
-        var restore = Assert.Single(plan.Checks, check => check.Name == "restore");
+        var restore = Assert.Single(plan.Assessment.Checks, check => check.Name == "restore");
         Assert.Equal(UpgradeCheckStatus.Blocked, restore.Status);
         Assert.Equal(["project.framework"], restore.BlockedBy);
-        var migration = Assert.Single(plan.Checks, check => check.Name == "migration");
+        var migration = Assert.Single(plan.Assessment.Checks, check => check.Name == "migration");
         Assert.Equal(UpgradeCheckStatus.Blocked, migration.Status);
         Assert.Equal(restore.BlockedBy, migration.BlockedBy);
         Assert.Contains("project.dockerfile", migration.BlockedRules);
@@ -126,7 +131,7 @@ public sealed class BlockedUpgradeTests
 
         if (expected == UpgradeOutcome.Failed)
         {
-            var error = Assert.Single(plan.Findings, f => f.RuleId == "project.framework");
+            var error = Assert.Single(plan.Assessment.Findings, f => f.RuleId == "project.framework");
             Assert.Equal(UpgradeSeverity.Error, error.Severity);
             Assert.Equal(UpgradeDisposition.Failed, error.Disposition);
             // SDKs may reject an empty source list or return an empty set of results.
@@ -138,18 +143,21 @@ public sealed class BlockedUpgradeTests
             Assert.Equal(error.Code == "project.packageSearchFailed", target.ExitCode.HasValue);
         }
 
-        var finding = Assert.Single(plan.Findings, f => f.Code == "metadata.convertTaskId");
+        var finding = Assert.Single(plan.Assessment.Findings, f => f.Code == "metadata.convertTaskId");
         Assert.Equal(UpgradeDisposition.Blocked, finding.Disposition);
         Assert.Equal("ALTINNAPP0603", Assert.Single(finding.Evidence).Binding?.DiagnosticId);
-        Assert.Contains(plan.Findings, f => f.RuleId == "app.appFileNameCase" && f.Severity == UpgradeSeverity.Manual);
         Assert.Contains(
-            plan.Findings,
+            plan.Assessment.Findings,
+            f => f.RuleId == "app.appFileNameCase" && f.Severity == UpgradeSeverity.Manual
+        );
+        Assert.Contains(
+            plan.Assessment.Findings,
             f => f.RuleId == "app.feedbackTasksBehindServiceTasks" && f.Severity == UpgradeSeverity.Manual
         );
-        var process = Assert.Single(plan.Steps, s => s.RuleId == "app.customTaskTypes");
+        var process = Assert.Single(plan.Assessment.Steps, s => s.RuleId == "app.customTaskTypes");
 
         var processFinding = Assert.Single(process.Findings);
-        Assert.Same(processFinding, Assert.Single(plan.Findings, f => f.RuleId == process.RuleId));
+        Assert.Same(processFinding, Assert.Single(plan.Assessment.Findings, f => f.RuleId == process.RuleId));
         Assert.Equal("process.customTaskTypes", processFinding.Code);
         Assert.All(processFinding.Evidence, site => Assert.NotNull(site.Task));
 
@@ -193,23 +201,23 @@ public sealed class BlockedUpgradeTests
 
         using var plan = await engine.Plan(new UpgradeRequest(app.Root, UpgradeTarget.V9), progress.Add, token);
 
-        Assert.Equal(UpgradeOutcome.Unsupported, plan.Outcome);
+        Assert.Equal(UpgradeOutcome.Unsupported, plan.Assessment.Outcome);
         Assert.False(plan.CanApply);
-        Assert.Empty(plan.Changes);
-        Assert.Null(plan.CandidateDigest);
+        Assert.Empty(plan.Assessment.Changes);
+        Assert.Null(plan.Assessment.CandidateDigest);
         foreach (var path in files.Paths)
             Assert.Equal(files.ReadBytes(path), await File.ReadAllBytesAsync(Path.Join(app.Root, path), token));
 
         if (!exactV8)
         {
-            Assert.Equal("project.unsupportedSource", plan.Problem?.Code);
-            Assert.Empty(plan.Findings);
+            Assert.Equal("project.unsupportedSource", plan.Assessment.Problem?.Code);
+            Assert.Empty(plan.Assessment.Findings);
             return;
         }
 
-        Assert.True(plan.MigrationBlocked);
+        Assert.True(plan.Assessment.MigrationBlocked);
         Assert.Empty(plan.Error);
-        var decision = Assert.Single(plan.Findings, f => f.Code == "project.uneditableVersion");
+        var decision = Assert.Single(plan.Assessment.Findings, f => f.Code == "project.uneditableVersion");
         Assert.Equal(UpgradeSeverity.Manual, decision.Severity);
         Assert.Equal(UpgradeDisposition.Blocked, decision.Disposition);
         var evidence = Assert.Single(decision.Evidence);
@@ -217,17 +225,17 @@ public sealed class BlockedUpgradeTests
         Assert.Equal("Altinn.App.Api", evidence.PackageTarget?.PackageId);
         Assert.Equal(version, evidence.PackageTarget?.SourceVersion);
         Assert.Contains(
-            plan.Findings,
+            plan.Assessment.Findings,
             f => f.Code == "metadata.convertTaskId" && f.Disposition == UpgradeDisposition.Blocked
         );
         Assert.Equal(
             ["analysis", "restore", "migration"],
-            plan.Checks.Where(c =>
+            plan.Assessment.Checks.Where(c =>
                     c.Status == UpgradeCheckStatus.Blocked && c.BlockedBy.Contains("project.sourceVersion")
                 )
                 .Select(c => c.Name)
         );
-        var migration = Assert.Single(plan.Checks, c => c.Name == "migration");
+        var migration = Assert.Single(plan.Assessment.Checks, c => c.Name == "migration");
         Assert.Contains("project.assemblyName", migration.BlockedRules);
         Assert.Contains("project.framework", migration.BlockedRules);
         Assert.DoesNotContain(

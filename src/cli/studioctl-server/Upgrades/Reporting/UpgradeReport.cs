@@ -16,6 +16,18 @@ internal sealed class UpgradeReport
     public UpgradeCheck Restore { get; set; } = new("restore", UpgradeCheckStatus.NotRun);
     public bool CanApply => _applicationBlockers.Count == 0;
 
+    internal IEnumerable<UpgradeCheck> Checks
+    {
+        get
+        {
+            yield return Analysis;
+            yield return Restore;
+            yield return new UpgradeCheck("build", UpgradeCheckStatus.NotRun);
+            foreach (var blocked in BlockedChecks)
+                yield return blocked;
+        }
+    }
+
     internal void Withhold(string rule) => _applicationBlockers.Add(rule);
 
     internal IEnumerable<UpgradeCheck> BlockedChecks

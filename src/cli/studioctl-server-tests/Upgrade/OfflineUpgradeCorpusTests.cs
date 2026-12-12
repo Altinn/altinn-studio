@@ -525,7 +525,7 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
 
         // An independent journal must start from exactly the tree that passed verification.
         using var second = UpgradeWorkspace.Create(first.Root, token);
-        if (second.SourceDigest != candidate.Digest)
+        if (second.Source.Digest != candidate.Digest)
             throw new InvalidDataException();
         var (again, repeated, remainingActions) = await Run(second, token);
         return new Observation(
@@ -548,15 +548,15 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         var outcome = await OfflineUpgrade.Run(copy, report, token);
         copy.EnsureSourceUnchanged(token);
         var candidate = copy.InspectCandidate(token, requireOwnership: true);
-        using var plan = new UpgradePlan(outcome, report, "", "");
-        var hasTodo = plan.Findings.Any(f => f.RequiresManualWork);
+        var assessment = new UpgradeAssessment(outcome, report, copy.Source, candidate);
+        var hasTodo = assessment.Findings.Any(f => f.RequiresManualWork);
         if (
             outcome == UpgradeOutcome.Refused
             || (outcome == UpgradeOutcome.Completed && hasTodo)
-            || (outcome == UpgradeOutcome.Unsupported && candidate.Digest != copy.SourceDigest)
+            || (outcome == UpgradeOutcome.Unsupported && candidate.Digest != copy.Source.Digest)
             || candidate.Changes.Any(c => c.Owners.Count == 0)
         )
             throw new InvalidDataException();
-        return (outcome, candidate, plan.Findings);
+        return (outcome, candidate, assessment.Findings);
     }
 }

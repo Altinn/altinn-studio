@@ -146,7 +146,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             cancellationToken: TestContext.Current.CancellationToken
         );
         Assert.True(plan.CanApply, plan.Error);
-        var framework = plan.Findings.Where(f => f.RuleId == "project.framework").ToArray();
+        var framework = plan.Assessment.Findings.Where(f => f.RuleId == "project.framework").ToArray();
         Assert.Equal(["project.packageFloor", "project.frameworkMoved"], framework.Select(f => f.Code));
         Assert.Equal(UpgradeDisposition.Verified, framework[0].Disposition);
         Assert.Equal(
@@ -162,13 +162,13 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         );
         Assert.Equal(new FrameworkTarget("net10.0", "net11.0"), framework[1].Detail);
         Assert.All(framework, finding => Assert.Equal("App/App.csproj", Assert.Single(finding.Evidence).Path));
-        var docker = Assert.Single(plan.Findings, finding => finding.Code == "project.imageTagUpdated");
+        var docker = Assert.Single(plan.Assessment.Findings, finding => finding.Code == "project.imageTagUpdated");
         Assert.Equal(new DockerImageTarget("11.0-alpine"), docker.Detail);
         Assert.Equal([1, 2], docker.Evidence.Select(site => site.Line));
         Assert.All(docker.Evidence, site => Assert.Equal("Dockerfile", site.Path));
-        Assert.Contains(plan.Checks, c => c.Name == "restore" && c.Status == UpgradeCheckStatus.Passed);
-        Assert.Contains(plan.Changes, c => c.Path == "App/App.csproj");
-        Assert.DoesNotContain(plan.Changes, c => c.Path.Contains("packages", StringComparison.Ordinal));
+        Assert.Contains(plan.Assessment.Checks, c => c.Name == "restore" && c.Status == UpgradeCheckStatus.Passed);
+        Assert.Contains(plan.Assessment.Changes, c => c.Path == "App/App.csproj");
+        Assert.DoesNotContain(plan.Assessment.Changes, c => c.Path.Contains("packages", StringComparison.Ordinal));
         Assert.False(Directory.Exists(Path.Combine(_app.Root, "global-packages")));
         Assert.False(Directory.Exists(Path.Combine(_app.Root, "obj")));
         Assert.Contains("net10.0", _app.Read("App.csproj"), StringComparison.Ordinal);
@@ -369,11 +369,11 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         );
 
         Assert.True(plan.CanApply, plan.Error);
-        Assert.Equal(floor, plan.Library.Declared?.Version);
-        Assert.Equal(floor, plan.Library.Selected?.Value);
-        Assert.Equal(resolved, plan.Library.Restored?.Value);
-        Assert.Equal(floor, plan.TargetVersion);
-        Assert.Contains(plan.Checks, c => c.Name == "restore" && c.Status == UpgradeCheckStatus.Passed);
+        Assert.Equal(floor, plan.Assessment.Library.Declared?.Version);
+        Assert.Equal(floor, plan.Assessment.Library.Selected?.Value);
+        Assert.Equal(resolved, plan.Assessment.Library.Restored?.Value);
+        Assert.Equal(floor, plan.Assessment.TargetVersion);
+        Assert.Contains(plan.Assessment.Checks, c => c.Name == "restore" && c.Status == UpgradeCheckStatus.Passed);
         plan.Apply(cancellationToken: TestContext.Current.CancellationToken);
         Assert.Contains($"/app-dist/{resolved}/", _app.Read("schema.json"));
         Assert.Contains($"Version=\"{floor}\"", _app.Read("App.csproj"));
@@ -396,11 +396,11 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         );
 
         Assert.True(plan.CanApply, plan.Error);
-        Assert.NotNull(plan.Library.Selected);
-        Assert.Null(plan.Library.Restored);
-        Assert.Contains(plan.Checks, c => c.Name == "restore" && c.Status == UpgradeCheckStatus.Passed);
+        Assert.NotNull(plan.Assessment.Library.Selected);
+        Assert.Null(plan.Assessment.Library.Restored);
+        Assert.Contains(plan.Assessment.Checks, c => c.Name == "restore" && c.Status == UpgradeCheckStatus.Passed);
         Assert.Contains(
-            plan.Findings,
+            plan.Assessment.Findings,
             f => f.Code == "schema.noVersion" && f.Disposition == UpgradeDisposition.Blocked
         );
         plan.Apply(cancellationToken: TestContext.Current.CancellationToken);
