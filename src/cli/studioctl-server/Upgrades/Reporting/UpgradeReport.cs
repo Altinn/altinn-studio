@@ -52,38 +52,39 @@ internal sealed record UpgradeStep(
 internal sealed class UpgradeReport
 {
     private readonly List<StepState> _steps = [];
-    private readonly Dictionary<string, string> _blocked = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ImmutableArray<string>> _blocked = new(StringComparer.Ordinal);
 
-    private string? _applicationBlocker;
+    private readonly HashSet<string> _applicationBlockers = new(StringComparer.Ordinal);
 
     public Action<string>? PhaseStarted { get; init; }
     public UpgradeCheck Analysis { get; set; } = new("analysis", "not run");
     public UpgradeCheck Restore { get; set; } = new("restore", "not run");
-    public bool CanApply => _applicationBlocker is null;
+    public bool CanApply => _applicationBlockers.Count == 0;
 
-    internal void Withhold(string rule) => _applicationBlocker ??= rule;
+    internal void Withhold(string rule) => _applicationBlockers.Add(rule);
 
-    internal IReadOnlyDictionary<string, string> Blocked => _blocked;
+    internal IReadOnlyDictionary<string, ImmutableArray<string>> Blocked => _blocked;
 
-    internal void Block(string rule, string prerequisite) => _blocked.Add(rule, prerequisite);
+    internal void Block(string rule, ImmutableArray<string> causes) => _blocked.Add(rule, causes);
 
     internal IEnumerable<UpgradeCheck> BlockedChecks
     {
         get
         {
-            var groups = _blocked.ToLookup(entry => entry.Value, entry => entry.Key, StringComparer.Ordinal);
-            if (_applicationBlocker is { } blocker)
-                yield return new UpgradeCheck("migration", "blocked")
+            var groups = _blocked
+                .SelectMany(pair => pair.Value.Select(cause => (Cause: cause, Rule: pair.Key)))
+                .ToLookup(pair => pair.Cause, pair => pair.Rule, StringComparer.Ordinal);
+            foreach (
+                var blocker in _applicationBlockers.Union(groups.Select(group => group.Key), StringComparer.Ordinal)
+            )
+            {
+                var scope = _applicationBlockers.Contains(blocker) ? "migration" : "rules";
+                yield return new UpgradeCheck(scope, "blocked")
                 {
-                    BlockedBy = blocker,
+                    BlockedBy = [blocker],
                     BlockedRules = groups[blocker].ToImmutableArray(),
                 };
-            foreach (var group in groups.Where(group => group.Key != _applicationBlocker))
-                yield return new UpgradeCheck("rules", "blocked")
-                {
-                    BlockedBy = group.Key,
-                    BlockedRules = group.ToImmutableArray(),
-                };
+            }
         }
     }
 

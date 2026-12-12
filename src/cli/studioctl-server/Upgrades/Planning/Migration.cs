@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
@@ -74,13 +76,20 @@ internal sealed record Migration
     /// <summary>Manual work here must withhold the entire proposal, including independent changes.</summary>
     public bool RequiredForApplication { get; init; }
 
-    /// <summary>A rule that must have completed before this rule may propose changes.</summary>
-    public string? Prerequisite { get; private init; }
+    /// <summary>All of these rules must have completed before this rule can propose changes.</summary>
+    public ImmutableArray<string> Prerequisites { get; private init; } = [];
 
     /// <summary>Optional source check that can report findings even when the edit is blocked.</summary>
     public InspectSource? AnalyzeIfBlocked { get; init; }
 
-    public Migration Requires(Migration? prerequisite) => this with { Prerequisite = prerequisite?.Id };
+    /// <summary>Adding a condition to a group preserves each member's own prerequisites.</summary>
+    public Migration Requires(Migration? prerequisite) =>
+        prerequisite is null || Prerequisites.Contains(prerequisite.Id)
+            ? this
+            : this with
+            {
+                Prerequisites = Prerequisites.Add(prerequisite.Id),
+            };
 
     public static Migration Define(
         string id,

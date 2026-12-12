@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
@@ -26,16 +28,19 @@ internal sealed class MigrationPipeline(
                 break;
 
             cancellationToken.ThrowIfCancellationRequested();
-            var blocker = BlockedBy(rule.Prerequisite);
-            if (blocker is not null)
+            var blockers = Blockers(rule);
+            if (blockers.IsEmpty)
             {
-                report.Block(rule.Id, blocker);
-                if (rule.RequiredForApplication)
-                    report.Withhold(blocker);
-                if (rule.AnalyzeIfBlocked is null)
-                    continue;
+                await Execute(rule, null);
+                continue;
             }
-            await Execute(rule, blocker is null ? null : rule.AnalyzeIfBlocked);
+
+            report.Block(rule.Id, blockers);
+            if (rule.RequiredForApplication)
+                foreach (var blocker in blockers)
+                    report.Withhold(blocker);
+            if (rule.AnalyzeIfBlocked is { } inspect)
+                await Execute(rule, inspect);
         }
     }
 
@@ -54,13 +59,21 @@ internal sealed class MigrationPipeline(
         return new UpgradeCheck(name, result == MigrationStatus.Completed ? "passed" : "failed");
     }
 
-    private string? BlockedBy(string? prerequisite)
+    private ImmutableArray<string> Blockers(Migration rule)
     {
-        if (prerequisite is null)
-            return null;
-        if (report.Blocked.TryGetValue(prerequisite, out var blocker))
-            return blocker;
-        return _executed[prerequisite] == MigrationStatus.Completed ? null : prerequisite;
+        if (rule.Prerequisites.IsEmpty)
+            return [];
+
+        // A read-only inspection may have succeeded while the edit remained blocked.
+        // Propagate the original causes once even if several paths lead to the same rule.
+        return [.. rule.Prerequisites.SelectMany(Causes).Distinct(StringComparer.Ordinal)];
+
+        IEnumerable<string> Causes(string prerequisite)
+        {
+            if (report.Blocked.TryGetValue(prerequisite, out var causes))
+                return causes;
+            return _executed[prerequisite] == MigrationStatus.Completed ? [] : [prerequisite];
+        }
     }
 
     private void Validate(Migration[] rules)
@@ -69,8 +82,13 @@ internal sealed class MigrationPipeline(
         registered.UnionWith(report.Blocked.Keys);
         foreach (var rule in rules)
         {
-            if (rule.Prerequisite is { } prerequisite && !registered.Contains(prerequisite))
-                throw new InvalidOperationException($"Migration '{rule.Id}' requires '{prerequisite}' to run first.");
+            foreach (var prerequisite in rule.Prerequisites)
+            {
+                if (!registered.Contains(prerequisite))
+                    throw new InvalidOperationException(
+                        $"Migration '{rule.Id}' requires '{prerequisite}' to run first."
+                    );
+            }
             if (!registered.Add(rule.Id))
                 throw new InvalidOperationException($"Duplicate migration id '{rule.Id}'.");
         }

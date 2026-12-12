@@ -145,9 +145,54 @@ public sealed class MigrationPipelineTests
         Assert.True(report.CanApply);
         var check = Assert.Single(report.BlockedChecks);
         Assert.Equal("rules", check.Name);
-        Assert.Equal("convert", check.BlockedBy);
+        Assert.Equal(["convert"], check.BlockedBy);
         Assert.Equal(["cleanup"], check.BlockedRules);
         Assert.Equal("new", Assert.Single(workspace.InspectCandidate(token).Changes).Path);
+    }
+
+    [Fact]
+    public async Task AGroupPrerequisiteCannotReplaceTheRulesOwnDependencies()
+    {
+        var report = new UpgradeReport();
+        var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
+        static Migration Manual(string id) =>
+            Migration.Define(id, id, "Unchanged", _ => new MigrationResult([new("Review", UpgradeMessageStatus.Todo)]));
+        static Migration MustNotRun(string id) =>
+            Migration.Define(id, id, "Unchanged", MigrationResult (_) => throw new InvalidOperationException(id));
+        var source = Manual("source");
+        var package = Manual("package");
+        var model = MustNotRun("model").Requires(source);
+        var checks = 0;
+        var edit = MustNotRun("edit").Requires(model).Requires(package).Requires(source).Requires(null) with
+        {
+            RequiredForApplication = true,
+            AnalyzeIfBlocked = (_, _) =>
+            {
+                checks++;
+                return Task.FromResult<IReadOnlyList<UpgradeFinding>>([]);
+            },
+        };
+        var verify = MustNotRun("verify").Requires(edit);
+        await pipeline.Run([source, package, model, edit, verify]);
+
+        Assert.Equal(MigrationStatus.Manual, pipeline.Status);
+        Assert.False(report.CanApply);
+        Assert.Equal(1, checks);
+        Assert.Equal(["source", "package"], pipeline.Check("verify", verify).BlockedBy);
+        Assert.Equal(["source", "package", "edit"], report.Steps.Select(s => s.RuleId));
+        Assert.Collection(
+            report.BlockedChecks,
+            sourceCheck =>
+            {
+                Assert.Equal("migration", sourceCheck.Name);
+                Assert.Equal(["model", "edit", "verify"], sourceCheck.BlockedRules);
+            },
+            packageCheck =>
+            {
+                Assert.Equal("migration", packageCheck.Name);
+                Assert.Equal(["edit", "verify"], packageCheck.BlockedRules);
+            }
+        );
     }
 
     [Fact]
@@ -209,7 +254,7 @@ public sealed class MigrationPipelineTests
         Assert.Empty(report.Steps[1].Messages);
         Assert.Equal(finding with { RuleId = "convert" }, Assert.Single(report.Findings));
         var blocked = Assert.Single(report.BlockedChecks);
-        Assert.Equal("target", blocked.BlockedBy);
+        Assert.Equal(["target"], blocked.BlockedBy);
         Assert.Equal(["restore", "convert", "cleanup"], blocked.BlockedRules);
         Assert.Equal("blocked", pipeline.Check("convert", convert).Status);
         Assert.Equal("passed", pipeline.Check("inspect", independent).Status);
@@ -354,7 +399,10 @@ public sealed class MigrationPipelineTests
         var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
         var first = Migration.Define("first", "First", "Unchanged", _ => new MigrationResult());
         var last = Migration.Define("last", "Last", "Unchanged", _ => new MigrationResult());
-        var second = Migration.Define("second", "Second", "Unchanged", _ => new MigrationResult()).Requires(last);
+        var second = Migration
+            .Define("second", "Second", "Unchanged", _ => new MigrationResult())
+            .Requires(last)
+            .Requires(first);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.Run([first, second, last]));
 

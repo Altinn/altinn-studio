@@ -9,9 +9,8 @@ internal sealed record UpgradeCheck(string Name, string Status, string Reason = 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Code { get; init; }
 
-    /// <summary>The first unmet prerequisite, even when this check was blocked indirectly.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? BlockedBy { get; init; }
+    /// <summary>The unmet prerequisites, including those inherited through blocked rules.</summary>
+    public IReadOnlyList<string> BlockedBy { get; init; } = [];
 
     /// <summary>Rules whose changes could not be planned because of this prerequisite.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

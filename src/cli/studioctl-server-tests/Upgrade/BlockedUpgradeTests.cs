@@ -110,7 +110,7 @@ public sealed class BlockedUpgradeTests
         Assert.Throws<InvalidOperationException>(() => plan.Apply(cancellationToken: token));
         var restore = Assert.Single(plan.Checks, check => check.Name == "restore");
         Assert.Equal("blocked", restore.Status);
-        Assert.Equal("project.framework", restore.BlockedBy);
+        Assert.Equal(["project.framework"], restore.BlockedBy);
         var migration = Assert.Single(plan.Checks, check => check.Name == "migration");
         Assert.Equal("blocked", migration.Status);
         Assert.Equal(restore.BlockedBy, migration.BlockedBy);
@@ -222,7 +222,8 @@ public sealed class BlockedUpgradeTests
         );
         Assert.Equal(
             ["analysis", "restore", "migration"],
-            plan.Checks.Where(c => c.Status == "blocked" && c.BlockedBy == "project.sourceVersion").Select(c => c.Name)
+            plan.Checks.Where(c => c.Status == "blocked" && c.BlockedBy.Contains("project.sourceVersion"))
+                .Select(c => c.Name)
         );
         var migration = Assert.Single(plan.Checks, c => c.Name == "migration");
         Assert.NotNull(migration.BlockedRules);

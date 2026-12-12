@@ -66,7 +66,7 @@ internal static class V8Tov9Upgrade
 
             sourceBlocker = project.UneditableVersion(version);
             await pipeline.Run(sourceBlocker);
-            report.Analysis = new UpgradeCheck("analysis", "blocked") { BlockedBy = sourceBlocker.Id };
+            report.Analysis = new UpgradeCheck("analysis", "blocked") { BlockedBy = [sourceBlocker.Id] };
         }
 
         await pipeline.Run(project.AssemblyName().Requires(sourceBlocker));
