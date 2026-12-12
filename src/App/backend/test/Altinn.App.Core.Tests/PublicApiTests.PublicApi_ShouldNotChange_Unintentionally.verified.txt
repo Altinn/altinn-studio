@@ -3786,8 +3786,8 @@ namespace Altinn.App.Core.Internal.Validation
     }
     public interface IValidationService
     {
-        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationSourcePair>> ValidateIncrementalFormData(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, string taskId, Altinn.App.Core.Models.DataElementChanges changes, System.Collections.Generic.List<string>? ignoredValidators, string? language);
-        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssueWithSource>> ValidateInstanceAtTask(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, string taskId, System.Collections.Generic.List<string>? ignoredValidators, bool? onlyIncrementalValidators, string? language);
+        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationSourcePair>> ValidateIncrementalFormData(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, string taskId, Altinn.App.Core.Models.DataElementChanges changes, System.Collections.Generic.List<string>? ignoredValidators);
+        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssueWithSource>> ValidateInstanceAtTask(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, string taskId, System.Collections.Generic.List<string>? ignoredValidators, bool? onlyIncrementalValidators);
     }
     public interface IValidatorFactory
     {

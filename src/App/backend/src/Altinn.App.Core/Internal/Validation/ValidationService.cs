@@ -38,13 +38,13 @@ internal sealed class ValidationService : IValidationService
         IInstanceDataAccessor dataAccessor,
         string taskId,
         List<string>? ignoredValidators,
-        bool? onlyIncrementalValidators,
-        string? language
+        bool? onlyIncrementalValidators
     )
     {
         ArgumentNullException.ThrowIfNull(dataAccessor);
         ArgumentNullException.ThrowIfNull(dataAccessor.Instance);
         ArgumentNullException.ThrowIfNull(taskId);
+        var language = dataAccessor.Language;
 
         using var activity = _telemetry?.StartValidateInstanceAtTaskActivity(taskId);
 
@@ -120,13 +120,14 @@ internal sealed class ValidationService : IValidationService
         IInstanceDataAccessor dataAccessor,
         string taskId,
         DataElementChanges changes,
-        List<string>? ignoredValidators,
-        string? language
+        List<string>? ignoredValidators
     )
     {
+        ArgumentNullException.ThrowIfNull(dataAccessor);
         ArgumentNullException.ThrowIfNull(dataAccessor.Instance);
         ArgumentNullException.ThrowIfNull(taskId);
         ArgumentNullException.ThrowIfNull(changes);
+        var language = dataAccessor.Language;
 
         using var activity = _telemetry?.StartValidateIncrementalActivity(taskId, changes);
 
