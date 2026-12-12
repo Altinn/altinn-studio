@@ -14,6 +14,39 @@ internal sealed class ProjectMigrations(
 
     private const string MinimumPackageVersion = "9.0.0-preview.10";
 
+    internal Migration UneditableVersion(string version)
+    {
+        var evidence = new UpgradeEvidence(options.ProjectFile, 0, "")
+        {
+            PackageTarget = new PackageTargetLocation(
+                options.TargetMajorVersion,
+                MinimumPackageVersion,
+                "Altinn.App.Api",
+                null
+            )
+            {
+                SourceVersion = version,
+            },
+        };
+        var finding = UpgradeFinding.Decision(
+            "project.uneditableVersion",
+            "project",
+            "reviewPackageVersion",
+            UpgradeSeverity.Manual,
+            UpgradeDisposition.Blocked,
+            [evidence]
+        );
+        return Migration.Define(
+            "project.sourceVersion",
+            "Source package version",
+            "No changes",
+            _ => new MigrationResult { Findings = [finding] }
+        ) with
+        {
+            RequiredForApplication = true,
+        };
+    }
+
     internal Migration AssemblyName() =>
         Migration.Define(
             "project.assemblyName",

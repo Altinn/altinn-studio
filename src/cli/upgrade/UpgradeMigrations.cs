@@ -48,7 +48,8 @@ internal static class UpgradeMigrations
                     Error: error,
                     CancellationToken: cancellationToken,
                     OriginalProjectFolder: request.ProjectFolder,
-                    Journal: workspace.Journal
+                    Journal: workspace.Journal,
+                    Source: workspace.Description
                 )
             );
 

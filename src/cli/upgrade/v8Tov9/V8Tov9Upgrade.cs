@@ -1,4 +1,5 @@
 using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -15,7 +16,8 @@ internal sealed record V8Tov9UpgradeOptions(
     CancellationToken CancellationToken,
     bool SkipSemanticAnalysis = false,
     string? OriginalProjectFolder = null,
-    ChangeJournal? Journal = null
+    ChangeJournal? Journal = null,
+    AppDescription? Source = null
 );
 
 /// <summary>
@@ -46,19 +48,28 @@ internal static class V8Tov9Upgrade
         var projectChecks = new ProjectChecks.ProjectChecks(projectFile);
         var alreadyTargetsV9 = projectChecks.IsTargetVersion();
         var usesProjectReferences = projectChecks.HasAltinnProjectReferences();
-        if (!projectChecks.SupportedSourceVersion() && !alreadyTargetsV9)
-            return WriteError(
-                $"Version(s) in project file {projectFile} are not supported for the 'v8Tov9' upgrade. "
-                    + "This upgrade starts with apps on version 8.x.x and can resume apps already moved to 9.x.x. "
-                    + "Please ensure Altinn.App.Api and any explicit Altinn.App.Core reference use the same supported major version.",
-                UpgradeOutcome.Unsupported
-            );
-
         var report = options.Report;
         var token = options.CancellationToken;
         var pipeline = new MigrationPipeline(projectFolder, options.Journal, report, token);
         var project = new ProjectMigrations(options, projectFile, projectChecks);
-        await pipeline.Run(project.AssemblyName());
+
+        Migration? sourceBlocker = null;
+        if (!projectChecks.SupportedSourceVersion() && !alreadyTargetsV9)
+        {
+            if (projectChecks.UneditableSourceVersion(options.Source) is not { } version)
+                return WriteError(
+                    $"Version(s) in project file {projectFile} are not supported for the 'v8Tov9' upgrade. "
+                        + "This upgrade starts with apps on version 8.x.x and can resume apps already moved to 9.x.x. "
+                        + "Please ensure Altinn.App.Api and any explicit Altinn.App.Core reference use the same supported major version.",
+                    UpgradeOutcome.Unsupported
+                );
+
+            sourceBlocker = project.UneditableVersion(version);
+            await pipeline.Run(sourceBlocker);
+            report.Analysis = new UpgradeCheck("analysis", "blocked") { BlockedBy = sourceBlocker.Id };
+        }
+
+        await pipeline.Run(project.AssemblyName().Requires(sourceBlocker));
         if (pipeline.Status == MigrationStatus.Failed)
             return UpgradeOutcome.Failed;
 
@@ -67,7 +78,7 @@ internal static class V8Tov9Upgrade
         token.ThrowIfCancellationRequested();
         report.PhaseStarted?.Invoke("Analyze");
         SemanticAnalysis? analysis = null;
-        if (!alreadyTargetsV9 && !options.SkipSemanticAnalysis)
+        if (sourceBlocker is null && !alreadyTargetsV9 && !options.SkipSemanticAnalysis)
         {
             analysis = await V8CompilationLoader.LoadAsync(report, projectFolder, projectFile, token);
             report.Analysis = analysis.Compilation is null
@@ -78,7 +89,7 @@ internal static class V8Tov9Upgrade
 
         report.PhaseStarted?.Invoke("Plan");
         var app = new AppMigrations(projectFolder, projectFile, source);
-        var framework = options.SkipCsprojUpgrade ? null : project.Framework();
+        var framework = options.SkipCsprojUpgrade ? null : project.Framework().Requires(sourceBlocker);
         var restore =
             framework is not null && !options.ConvertPackageReferences && !usesProjectReferences
                 ? project.ResolveDependencies().Requires(framework)
@@ -87,18 +98,20 @@ internal static class V8Tov9Upgrade
         await pipeline.Run(Rules());
         if (restore is not null)
             report.Restore = pipeline.Check("restore", restore);
-        return Outcome(pipeline.Status);
+        return sourceBlocker is not null && pipeline.Status != MigrationStatus.Failed
+            ? UpgradeOutcome.Unsupported
+            : Outcome(pipeline.Status);
 
         IEnumerable<Migration> Rules()
         {
             if (framework is not null)
                 yield return framework;
             foreach (var rule in project.References().Concat(source.BeforeRestore()))
-                yield return rule.Requires(framework);
+                yield return rule.Requires(framework ?? sourceBlocker);
 
             if (restore is not null)
                 yield return restore;
-            var target = restore ?? framework;
+            var target = restore ?? framework ?? sourceBlocker;
             foreach (var rule in TargetRules())
                 yield return rule.Requires(target);
             foreach (var check in app.SourceChecks())

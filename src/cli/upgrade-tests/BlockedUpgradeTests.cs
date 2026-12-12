@@ -88,4 +88,81 @@ public sealed class BlockedUpgradeTests
         foreach (var path in files.Paths)
             Assert.Equal(files.ReadBytes(path), await File.ReadAllBytesAsync(Path.Join(app.Root, path), token));
     }
+
+    [Theory]
+    [InlineData("8.11.3", true)]
+    [InlineData("8.*", false)]
+    [InlineData("7.0.0", false)]
+    [InlineData("$(Unknown)", false)]
+    public async Task CentralVersionRequiresAnExactV8PinForReadOnlyAnalysis(string version, bool exactV8)
+    {
+        var files = TestApp
+            .MinimalV8()
+            .WithFile(
+                "Directory.Packages.props",
+                $"""
+                <Project>
+                  <PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>
+                  <ItemGroup><PackageVersion Include="Altinn.App.Api" Version="{version}"/></ItemGroup>
+                </Project>
+                """
+            )
+            .WithFile(
+                "App/App.csproj",
+                """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                  <ItemGroup><PackageReference Include="Altinn.App.Api"/></ItemGroup>
+                </Project>
+                """
+            )
+            .WithFile(TestApp.MetadataPath, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""");
+        using var app = new TempAppFolder();
+        app.WriteRepository(files);
+        var progress = new List<UpgradeProgress>();
+        var token = TestContext.Current.CancellationToken;
+        var engine = new UpgradeEngine((_, _, _) => Task.FromResult<string?>(null));
+
+        using var plan = await engine.Plan(new UpgradeRequest(app.Root, UpgradeTarget.V9), progress.Add, token);
+
+        Assert.Equal(UpgradeOutcome.Unsupported, plan.Outcome);
+        Assert.False(plan.CanApply);
+        Assert.Empty(plan.Changes);
+        Assert.Null(plan.CandidateDigest);
+        foreach (var path in files.Paths)
+            Assert.Equal(files.ReadBytes(path), await File.ReadAllBytesAsync(Path.Join(app.Root, path), token));
+
+        if (!exactV8)
+        {
+            Assert.Contains("not supported", plan.Error, StringComparison.Ordinal);
+            Assert.Empty(plan.Findings);
+            return;
+        }
+
+        Assert.True(plan.MigrationBlocked);
+        Assert.Empty(plan.Error);
+        var decision = Assert.Single(plan.Findings, f => f.Code == "project.uneditableVersion");
+        Assert.Equal(UpgradeSeverity.Manual, decision.Severity);
+        Assert.Equal(UpgradeDisposition.Blocked, decision.Disposition);
+        var evidence = Assert.Single(decision.Evidence);
+        Assert.Equal("App/App.csproj", evidence.Path);
+        Assert.Equal("Altinn.App.Api", evidence.PackageTarget?.PackageId);
+        Assert.Equal(version, evidence.PackageTarget?.SourceVersion);
+        Assert.Contains(
+            plan.Findings,
+            f => f.Code == "metadata.convertTaskId" && f.Disposition == UpgradeDisposition.Blocked
+        );
+        Assert.Equal(
+            ["analysis", "restore", "migration"],
+            plan.Checks.Where(c => c.Status == "blocked" && c.BlockedBy == "project.sourceVersion").Select(c => c.Name)
+        );
+        var migration = Assert.Single(plan.Checks, c => c.Name == "migration");
+        Assert.NotNull(migration.BlockedRules);
+        Assert.Contains("project.assemblyName", migration.BlockedRules);
+        Assert.Contains("project.framework", migration.BlockedRules);
+        Assert.DoesNotContain(
+            progress,
+            p => p.RuleId is "project.assemblyName" or "project.framework" or "project.dependencies"
+        );
+    }
 }

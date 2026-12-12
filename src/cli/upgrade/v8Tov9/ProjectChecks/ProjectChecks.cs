@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using Altinn.Studio.AppUpgrade.ProjectFile;
+using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.ProjectChecks;
@@ -70,6 +71,19 @@ internal sealed class ProjectChecks
             .Select(coreElement => coreElement.Attribute("Version")?.Value)
             .All(altinnAppCoreVersion => SupportedSourceVersion(altinnAppCoreVersion));
     }
+
+    // Common can resolve central package management without evaluating the project. Knowing
+    // the version does not grant the project rewriter a safe place to change it.
+    public string? UneditableSourceVersion(AppDescription? source) =>
+        GetAltinnAppApiElement() is [var api]
+        && api.Attribute("Version") is null
+        && source
+            is AppDescription.FormsApp.LibraryV8OrEarlier
+            {
+                Library: { Name: "Altinn.App.Api", SemanticVersion.Major: 8 } library,
+            }
+            ? library.Version
+            : null;
 
     /// <summary>
     /// Returns whether all declared Altinn.App package versions already target v9. This lets an
