@@ -1,4 +1,5 @@
 using System;
+using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Common.Tests.Domain.App;
@@ -17,13 +18,24 @@ internal sealed class TestAppSource : AppSource
     /// <summary>Describes an app from the files given, as the reader reads them.</summary>
     public static AppDescription Describe(params (string Path, string Content)[] files)
     {
-        var reader = new AppDescriptionReader();
+        var app = TestApp.Empty();
         foreach ((string path, string content) in files)
+        {
+            app = app.WithFile(path, content);
+        }
+
+        return Describe(app);
+    }
+
+    public static AppDescription Describe(TestApp app)
+    {
+        var reader = new AppDescriptionReader();
+        foreach (string path in app.Paths)
         {
             AppFilePath parsed = Path(path);
             if (reader.Needs(parsed))
             {
-                reader.Read(parsed, new ReadOnlyMemory<byte>(System.Text.Encoding.UTF8.GetBytes(content)));
+                reader.Read(parsed, app.ReadBytes(path));
             }
         }
 

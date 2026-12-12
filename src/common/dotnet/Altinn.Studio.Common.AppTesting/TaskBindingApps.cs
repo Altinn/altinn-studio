@@ -1,0 +1,31 @@
+namespace Altinn.Studio.Common.AppTesting;
+
+/// <summary>
+/// The same input documents for compiler diagnostics and upgrades. Each consumer specifies its own expected
+/// outcome because the effective value alone does not determine which declarations can safely be rewritten.
+/// </summary>
+public static class TaskBindingApps
+{
+    /// <summary>A single v8 binding.</summary>
+    public static TestApp Legacy { get; } =
+        TestApp.MinimalV8().WithFile(TestApp.MetadataPath, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""");
+
+    /// <summary>The same binding in a document with a comment.</summary>
+    public static TestApp Commented { get; } =
+        Legacy.WithFile(TestApp.MetadataPath, """{/* c */"dataTypes":[{"id":"model","taskId":"Task_1"}]}""");
+
+    /// <summary>Two declarations of the same property with different values.</summary>
+    public static TestApp Duplicate { get; } =
+        Legacy.WithFile(TestApp.MetadataPath, """{"dataTypes":[{"id":"model","taskId":"Task_1","taskId":"Task_2"}]}""");
+
+    /// <summary>The v9 list names a different task from the v8 binding.</summary>
+    public static TestApp Conflicting { get; } =
+        Legacy.WithFile(
+            TestApp.MetadataPath,
+            """{"dataTypes":[{"id":"model","taskId":"Task_1","taskIds":["Task_2"]}]}"""
+        );
+
+    /// <summary>A redundant declaration that binds no task.</summary>
+    public static TestApp EmptyTaskId { get; } =
+        Legacy.WithFile(TestApp.MetadataPath, """{"dataTypes":[{"id":"model","taskId":""}]}""");
+}
