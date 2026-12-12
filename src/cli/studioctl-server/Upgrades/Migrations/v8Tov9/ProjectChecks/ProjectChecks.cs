@@ -13,18 +13,14 @@ internal sealed class ProjectChecks
     private readonly XDocument _doc;
     private readonly XDocument? _directoryBuildProps;
     private readonly PackageReference[] _packages;
+    private readonly PackageReference[] _inheritedPackages;
 
     public ProjectChecks(string projectFilePath)
     {
         _doc = XDocument.Parse(File.ReadAllText(projectFilePath));
         _directoryBuildProps = LoadDirectoryBuildProps(projectFilePath);
-        // Only direct declarations with the spelling the project editor can rewrite count here.
-        // Common also describes references from properties, imports and other projects.
-        _packages =
-        [
-            .. AltinnPackageReferences(_doc)
-                .Where(package => package.Name is FormsAppLibrary.ApiPackageName or FormsAppLibrary.CorePackageName),
-        ];
+        _packages = [.. AltinnPackageReferences.Read(_doc)];
+        _inheritedPackages = [.. AltinnPackageReferences.Read(_directoryBuildProps)];
     }
 
     /// <summary>Local source checkouts use project references instead of versioned packages.</summary>
@@ -58,12 +54,11 @@ internal sealed class ProjectChecks
     public bool HasUnsupportedInheritedPackageVersions(string minimumVersion)
     {
         var minimum = NuGetVersion.Parse(minimumVersion);
-        return AltinnPackageReferences(_directoryBuildProps)
-            .Any(package =>
-                PinnedPackageVersion.Parse(package.Version) is not { } version
-                || version.Major != minimum.Major
-                || version < minimum
-            );
+        return _inheritedPackages.Any(package =>
+            PinnedPackageVersion.Parse(package.Version) is not { } version
+            || version.Major != minimum.Major
+            || version < minimum
+        );
     }
 
     private static bool IsAmbiguousVersion(string? value)
@@ -103,27 +98,10 @@ internal sealed class ProjectChecks
             );
 
     /// <summary>Mixed declarations may select packages or source conditionally; do not assume source compatibility.</summary>
-    public bool HasMixedAltinnReferences() => HasAltinnProjectReferences() && HasAltinnPackageReferences();
+    public bool HasMixedAltinnReferences() =>
+        HasAltinnProjectReferences() && (_packages.Length > 0 || HasInheritedAltinnPackageReferences());
 
-    public bool HasInheritedAltinnPackageReferences() => AltinnPackageReferences(_directoryBuildProps).Any();
-
-    private bool HasAltinnPackageReferences() =>
-        AltinnPackageReferences(_doc).Any() || HasInheritedAltinnPackageReferences();
-
-    private static IEnumerable<PackageReference> AltinnPackageReferences(XDocument? document)
-    {
-        foreach (var element in document?.Root?.Elements("ItemGroup").Elements("PackageReference") ?? [])
-        {
-            if (
-                element.Attribute("Include")?.Value is { } name
-                && (
-                    name.Equals(FormsAppLibrary.ApiPackageName, StringComparison.OrdinalIgnoreCase)
-                    || name.Equals(FormsAppLibrary.CorePackageName, StringComparison.OrdinalIgnoreCase)
-                )
-            )
-                yield return new PackageReference(name, element.Attribute("Version")?.Value);
-        }
-    }
+    public bool HasInheritedAltinnPackageReferences() => _inheritedPackages.Length > 0;
 
     private static XDocument? LoadDirectoryBuildProps(string projectFilePath)
     {

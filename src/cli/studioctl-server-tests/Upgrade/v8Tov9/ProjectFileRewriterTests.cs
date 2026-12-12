@@ -1,6 +1,7 @@
 using System.Text;
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.ProjectChecks;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -51,6 +52,41 @@ public sealed class ProjectFileRewriterTests : IDisposable
         Assert.Equal("9.0.5", VersionOf(doc, "Altinn.App.Api"));
         Assert.Equal("9.0.5", VersionOf(doc, "Altinn.App.Core"));
         Assert.Equal("net11.0", doc.Descendants("TargetFramework").Single().Value);
+    }
+
+    [Theory]
+    [InlineData("Altinn.App.Api", "altinn.app.core")]
+    [InlineData("altinn.app.api", "ALTINN.APP.CORE")]
+    public async Task Upgrade_ChecksAndUpdatesTheSamePackagesRegardlessOfIdCasing(string api, string core)
+    {
+        var path = _app.Write(
+            "App.csproj",
+            $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="{api}" Version="8.11.3" />
+                <PackageReference Include="{core}" Version="8.11.3" />
+                <PackageReference Include="Altinn.App.Core.Extra" Version="2.0.0" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        var source = new ProjectChecks(path);
+        Assert.True(source.SupportedSourceVersion());
+        Assert.Equal("8.11.3", source.AppPackageVersion());
+
+        await new ProjectFileRewriter(path, targetVersion: "9.0.5", targetFramework: "net11.0").Upgrade(
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        var project = XDocument.Load(path);
+        Assert.Equal("9.0.5", VersionOf(project, api));
+        Assert.Equal("9.0.5", VersionOf(project, core));
+        Assert.Equal("2.0.0", VersionOf(project, "Altinn.App.Core.Extra"));
+        var resumed = new ProjectChecks(path);
+        Assert.True(resumed.IsTargetVersion());
+        Assert.Equal("9.0.5", resumed.AppPackageVersion());
     }
 
     [Fact]

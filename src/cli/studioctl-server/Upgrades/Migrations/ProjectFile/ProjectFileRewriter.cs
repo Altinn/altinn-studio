@@ -1,6 +1,7 @@
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.ProjectFile;
@@ -14,11 +15,11 @@ internal sealed class ProjectFileRewriter
     private static readonly (string Package, string[] RelPath)[] _packagesInfo =
     {
         (
-            Package: "Altinn.App.Core",
+            Package: FormsAppLibrary.CorePackageName,
             RelPath: new[] { "src", "App", "backend", "src", "Altinn.App.Core", "Altinn.App.Core.csproj" }
         ),
         (
-            Package: "Altinn.App.Api",
+            Package: FormsAppLibrary.ApiPackageName,
             RelPath: new[] { "src", "App", "backend", "src", "Altinn.App.Api", "Altinn.App.Api.csproj" }
         ),
         (
@@ -73,10 +74,8 @@ internal sealed class ProjectFileRewriter
     public async Task Upgrade(bool preserveNewerPackageVersions = false, CancellationToken cancellationToken = default)
     {
         var target = NuGetVersion.Parse(_targetVersion);
-        var packages = (GetAltinnAppCoreElement() ?? []).Concat(GetAltinnAppApiElement() ?? []);
-        foreach (var package in packages)
+        foreach (var (_, attribute) in AltinnPackageReferences.Find(_doc))
         {
-            var attribute = package.Attribute("Version");
             if (
                 preserveNewerPackageVersions
                 && attribute is { Value: var value }
@@ -346,24 +345,6 @@ internal sealed class ProjectFileRewriter
 
                 break;
         }
-    }
-
-    private List<XElement>? GetAltinnAppCoreElement()
-    {
-        return _doc
-            .Root?.Elements("ItemGroup")
-            .Elements("PackageReference")
-            .Where(x => x.Attribute("Include")?.Value == "Altinn.App.Core")
-            .ToList();
-    }
-
-    private List<XElement>? GetAltinnAppApiElement()
-    {
-        return _doc
-            .Root?.Elements("ItemGroup")
-            .Elements("PackageReference")
-            .Where(x => x.Attribute("Include")?.Value == "Altinn.App.Api")
-            .ToList();
     }
 
     private List<XElement>? GetTargetFrameworkElement()

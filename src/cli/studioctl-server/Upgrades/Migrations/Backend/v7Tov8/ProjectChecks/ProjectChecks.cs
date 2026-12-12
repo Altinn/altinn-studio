@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
+using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.ProjectChecks;
@@ -11,18 +12,13 @@ internal static class ProjectChecks
         var target = NuGetVersion.Parse(targetVersion);
         var project = XDocument.Load(projectFile);
         var hasApi = false;
-        // Check the same references ProjectFileRewriter updates, including conditional item groups.
-        foreach (var reference in project.Elements().Elements("ItemGroup").Elements("PackageReference"))
+        foreach (var reference in AltinnPackageReferences.Read(project))
         {
-            var package = reference.Attribute("Include")?.Value;
-            if (package is not ("Altinn.App.Api" or "Altinn.App.Core"))
-                continue;
-
-            var version = PinnedPackageVersion.Parse(reference.Attribute("Version")?.Value);
+            var version = PinnedPackageVersion.Parse(reference.Version);
             if (version is null || version.Major < 7 || version > target)
                 return false;
 
-            hasApi |= package == "Altinn.App.Api";
+            hasApi |= reference.Name == FormsAppLibrary.ApiPackageName;
         }
 
         return hasApi;

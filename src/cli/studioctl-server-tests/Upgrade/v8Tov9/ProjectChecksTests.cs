@@ -61,6 +61,25 @@ public sealed class ProjectChecksTests : IDisposable
         Assert.False(checks.SupportedSourceVersion());
     }
 
+    [Theory]
+    [InlineData("8.11.3", "9.0.0")]
+    [InlineData("9.0.0", "8.11.3")]
+    public void MixedMajorVersionsRemainUnsupportedWhenCoreHasDifferentCasing(string apiVersion, string coreVersion)
+    {
+        var path = CreateTempFile(
+            $"""
+            <Project><ItemGroup>
+              <PackageReference Include="Altinn.App.Api" Version="{apiVersion}" />
+              <PackageReference Include="altinn.app.core" Version="{coreVersion}" />
+            </ItemGroup></Project>
+            """
+        );
+        var checks = new ProjectChecks(path);
+
+        Assert.False(checks.SupportedSourceVersion());
+        Assert.False(checks.IsTargetVersion());
+    }
+
     [Fact]
     public void SupportedSourceVersion_Rejects_WhenApiIsMissing()
     {

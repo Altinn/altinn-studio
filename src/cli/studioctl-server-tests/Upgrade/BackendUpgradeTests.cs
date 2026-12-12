@@ -1,10 +1,30 @@
 using Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.BackendUpgrade;
+using Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.ProjectChecks;
 using Studioctl.Tests.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class BackendUpgradeTests
 {
+    [Theory]
+    [InlineData("altinn.app.api", "7.2.0", true)]
+    [InlineData("Altinn.App.Api", "9.0.0", false)]
+    public void SourceChecksAccountForEveryPackageTheEditorWillChange(string apiId, string coreVersion, bool supported)
+    {
+        using var app = new TempAppFolder();
+        var path = app.Write(
+            "App.csproj",
+            $"""
+            <Project><ItemGroup>
+              <PackageReference Include="{apiId}" Version="7.2.0" />
+              <PackageReference Include="altinn.app.core" Version="{coreVersion}" />
+            </ItemGroup></Project>
+            """
+        );
+
+        Assert.Equal(supported, ProjectChecks.SupportedSourceVersion(path, "8.7.0"));
+    }
+
     [Theory]
     [InlineData("9.0.0", null, 2)]
     [InlineData("8.8.0", null, 2)]
