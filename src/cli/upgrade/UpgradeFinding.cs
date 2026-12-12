@@ -86,4 +86,9 @@ public sealed record TaskBindingLocation(
 /// NuGet major and floor used for the app library pair. A failed package search also identifies
 /// the package and exit code. Full tool output can include local paths or feed details.
 /// </summary>
-public sealed record PackageTargetLocation(int MajorVersion, string MinimumVersion, string? PackageId, int? ExitCode);
+public sealed record PackageTargetLocation(int MajorVersion, string MinimumVersion, string? PackageId, int? ExitCode)
+{
+    /// <summary>The resolved source pin, when it is known but cannot be edited in place.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceVersion { get; init; }
+}
