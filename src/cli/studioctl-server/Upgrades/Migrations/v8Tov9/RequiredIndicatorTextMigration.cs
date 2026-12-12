@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -29,7 +30,7 @@ internal static class RequiredIndicatorTextMigration
             return NoOverrides();
 
         var findings = new List<UpgradeFinding>();
-        foreach (var resourceFile in Directory.EnumerateFiles(textsDirectory, "resource.*.json"))
+        foreach (var resourceFile in Directory.EnumerateFiles(textsDirectory, AppPaths.TextResourceFilePattern))
         {
             var path = UpgradeEvidence.Relative(projectFolder, resourceFile);
             var site = UpgradeEvidence.File(path, symbol: RequiredLabelKey);

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using UiFiles = System.Collections.Generic.IReadOnlyDictionary<string, byte[]>;
 
@@ -21,6 +22,7 @@ internal sealed class LayoutSetMigration
     private readonly List<DocumentEdit> _edits = [];
     private readonly List<UpgradeFinding> _issues = [];
     private readonly List<UpgradeFinding> _missingBindings = [];
+    private readonly List<LayoutPageCopy> _pageCopies = [];
     private int _copies;
     private int _renames;
 
@@ -75,9 +77,11 @@ internal sealed class LayoutSetMigration
         }
     }
 
-    private static bool IsLayout(string path) =>
-        path.Split('/') is [_, AppPaths.LayoutsFolderName, var name]
-        && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+    private static bool IsLayout(string path)
+    {
+        int separator = path.IndexOf('/');
+        return separator >= 0 && LayoutPageTransfer.IsPage(path[(separator + 1)..]);
+    }
 
     private LayoutSetPlan PlanFolders(UiFiles files, List<LayoutSet> layouts, JsonObject? global)
     {
@@ -119,7 +123,12 @@ internal sealed class LayoutSetMigration
         // An automatic PDF already depends on the UI at its task ID. The directory mapping is
         // known even if a binding is missing. Retain the originals until every task has a model.
         if (_missingBindings.Count > 0)
-            return new LayoutSetPlan { Edits = _edits, Findings = _missingBindings };
+            return new LayoutSetPlan
+            {
+                Edits = _edits,
+                Findings = _missingBindings,
+                Transfers = LayoutPageTransfer.From(_pageCopies, _ => false),
+            };
 
         // Retire source documents last. If interrupted before this point, a compatible partial
         // destination is safe to complete on the next run.
@@ -129,10 +138,15 @@ internal sealed class LayoutSetMigration
                 _edits.Add(new DocumentEdit($"{id}/{path}", content, null));
         }
         _edits.Add(new DocumentEdit(Mapping, files[Mapping], null));
+        var removed = _edits
+            .Where(edit => edit.Proposed is null)
+            .Select(edit => $"{AppPaths.Ui}/{edit.Path}")
+            .ToHashSet(StringComparer.Ordinal);
         return new LayoutSetPlan
         {
             Edits = _edits,
             RetiredFolders = retired,
+            Transfers = LayoutPageTransfer.From(_pageCopies, removed.Contains),
             LayoutSetsDeleted = true,
             MigratedFolderCount = destinations.Count,
             CopiedFolderCount = _copies,
@@ -205,8 +219,16 @@ internal sealed class LayoutSetMigration
         {
             foreach (var (path, bytes) in source)
             {
-                if (path != Settings && target?.ContainsKey(path) != true)
+                if (path == Settings)
+                    continue;
+
+                bool existing = target?.ContainsKey(path) == true;
+                if (!existing)
                     _edits.Add(new DocumentEdit($"{id}/{path}", null, bytes));
+                if (LayoutPageTransfer.IsPage(path))
+                    _pageCopies.Add(
+                        new LayoutPageCopy($"{AppPaths.Ui}/{set.Id}/{path}", $"{AppPaths.Ui}/{id}/{path}", existing)
+                    );
             }
             if (set.Destinations.Count == 1)
                 _renames++;
@@ -321,6 +343,7 @@ internal sealed class LayoutSetPlan
     public static LayoutSetPlan Blocked(IReadOnlyList<UpgradeFinding> findings) => new() { Findings = findings };
 
     public IReadOnlyList<DocumentEdit> Edits { get; init; } = [];
+    public ValueList<LayoutPageTransfer> Transfers { get; init; }
     public IReadOnlyList<string> RetiredFolders { get; init; } = [];
     public IReadOnlyList<UpgradeFinding> Findings { get; init; } = [];
     public bool LayoutSetsDeleted { get; init; }

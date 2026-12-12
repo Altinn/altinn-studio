@@ -99,9 +99,10 @@ internal static partial class UpgradePresentation
     {
         if (findings.Count > 0 && findings[0].Code.StartsWith("v9.settings.", StringComparison.Ordinal))
             return SettingsMessages(findings);
-        return findings
-            .SelectMany(finding => Messages(finding, paths?.Source))
-            .Select(message => paths is null ? message : message with { Text = paths.Local(message.Text) });
+        var messages = HasPendingLayoutRules(findings)
+            ? PendingLayoutMessages(findings, paths?.Source)
+            : findings.SelectMany(finding => Messages(finding, paths?.Source));
+        return messages.Select(message => paths is null ? message : message with { Text = paths.Local(message.Text) });
     }
 
     private const string FileNameSummary =
@@ -139,6 +140,20 @@ internal static partial class UpgradePresentation
                     $"Removed {file.Count} redundant using directive(s) in {CheckoutFile(checkoutRoot, AppPaths.App, file.Path)}",
                     Status(finding)
                 );
+        }
+        else if (
+            finding.Code.StartsWith("launch.", StringComparison.Ordinal)
+            || finding.Code.StartsWith("validation.", StringComparison.Ordinal)
+            || finding.Code.StartsWith("hiddenData.", StringComparison.Ordinal)
+            || finding.Code.StartsWith("schema.", StringComparison.Ordinal)
+        )
+        {
+            foreach (var message in AppDocumentMessages(finding, checkoutRoot))
+                yield return message;
+        }
+        else if (finding.Code.StartsWith("texts.", StringComparison.Ordinal))
+        {
+            yield return new UpgradeMessage(TextResourceText(finding, checkoutRoot), Status(finding));
         }
         else if (finding.Code.StartsWith("policy.", StringComparison.Ordinal))
         {

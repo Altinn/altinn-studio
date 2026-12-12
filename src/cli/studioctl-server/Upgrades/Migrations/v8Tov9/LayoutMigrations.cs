@@ -115,10 +115,13 @@ internal sealed class LayoutMigrations(string projectFolder)
 
         layoutSetsToKeep.UnionWith(rules.RetainedSets);
         pages.AddRange(rules.Findings);
-        foreach (var file in workspace.ManualConversionFiles)
+        foreach (var file in workspace.ManualLayouts)
         {
-            layoutSetsToKeep.Add(LayoutSetNameFor(file));
-            var path = UpgradeEvidence.Relative(projectFolder, file);
+            layoutSetsToKeep.Add(LayoutSetNameFor(file.FilePath));
+            if (rules.ReportedPages.Contains(file.RelativePath))
+                continue;
+
+            var path = UpgradeEvidence.Relative(projectFolder, file.FilePath);
             pages.Add(UpgradeFinding.Manual("layouts.pending", subject: path, evidence: [UpgradeEvidence.File(path)]));
         }
         foreach (var issue in workspace.UnreadableFiles)
@@ -230,20 +233,25 @@ internal sealed class LayoutMigrations(string projectFolder)
 
         var result = new LayoutSetsToTaskUiMigrator(context.Files, context.Edits).Migrate();
         log.AddRange(result.Findings);
-        if (result.LayoutSetsDeleted)
+        if (result.LayoutSetsDeleted || result.Transfers.Count > 0)
+        {
+            var completed = result.LayoutSetsDeleted
+                ? new LayoutFolderSummary(
+                    result.MigratedFolderCount,
+                    result.RenamedFolderCount,
+                    result.CopiedFolderCount,
+                    result.DeletedSourceFolderCount,
+                    result.MigratedGlobalSettings
+                )
+                : null;
             log.Add(
                 UpgradeFinding.Changed(
-                    "layouts.movedFolders",
-                    new LayoutFolders(
-                        result.MigratedFolderCount,
-                        result.RenamedFolderCount,
-                        result.CopiedFolderCount,
-                        result.DeletedSourceFolderCount,
-                        result.MigratedGlobalSettings
-                    ),
+                    result.LayoutSetsDeleted ? "layouts.movedFolders" : "layouts.copiedPages",
+                    new LayoutFolders(result.Transfers, completed),
                     evidence: [.. result.Edits.Select(edit => UpgradeEvidence.File($"{AppPaths.Ui}/{edit.Path}"))]
                 )
             );
+        }
         else if (result.Findings.Count == 0)
             log.Add(UpgradeFinding.Skip("layouts.noLayoutSets"));
 

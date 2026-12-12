@@ -1044,7 +1044,7 @@ public sealed class NotificationClientMigrationTests : IDisposable
     public void Migration_ListsChannelCatchesInAnAppThatAlreadyUsesTheNewClient(bool checksMessage)
     {
         var filter = checksMessage ? " when (error.Message.Contains(\"NotFound\"))" : "";
-        var (result, _) = Migrate(
+        var (result, migrated) = Migrate(
             "logic/Notifier.cs",
             $$"""
             using System.Threading.Tasks;
@@ -1081,6 +1081,7 @@ public sealed class NotificationClientMigrationTests : IDisposable
             static action => action.Code == "csharp.rewrite.notifications.checkChannels"
         );
         Assert.True(channel.RequiresManualWork);
+        Assert.True(channel.ReviewsChange);
         if (checksMessage)
         {
             var message = Assert.Single(
@@ -1088,6 +1089,7 @@ public sealed class NotificationClientMigrationTests : IDisposable
                 static action => action.Code == "csharp.rewrite.notifications.checkMessage"
             );
             Assert.True(message.RequiresManualWork);
+            Assert.True(message.ReviewsChange);
             Assert.NotEqual(channel.ActionId, message.ActionId);
             Assert.Equal(channel.Evidence, message.Evidence);
         }
@@ -1095,6 +1097,11 @@ public sealed class NotificationClientMigrationTests : IDisposable
             checksMessage ? 2 : 1,
             Locations(result).Count(w => w.Contains("was catch (EmailNotificationException)"))
         );
+        Assert.DoesNotContain("EmailNotificationException", migrated);
+        Assert.Contains($"catch (NotificationOrderException error){filter}", migrated);
+        var repeated = new NotificationClientMigration(new CSharpSourceScanner(AppFolder)).Migrate();
+        Assert.Empty(repeated.Findings);
+        Assert.Equal(migrated, _app.Read("logic/Notifier.cs"));
         AssertCompilesAgainstV9();
     }
 

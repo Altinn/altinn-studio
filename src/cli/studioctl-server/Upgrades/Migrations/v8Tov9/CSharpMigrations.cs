@@ -343,15 +343,17 @@ internal sealed class CSharpMigrations
         );
     }
 
-    internal async Task<MigrationResult> ValidationTextKeys(string projectFolder)
+    internal async Task<MigrationResult> ValidationTextKeys(string projectFolder, CancellationToken token = default)
     {
-        var textIds = await AppTextResources.ReadIds(projectFolder);
+        var textIds = await AppTextResources.ReadIds(projectFolder, token);
         var renamedTextIds = TextResourceKeyMigration.KeyRenames.ToDictionary(
             rename => rename.Old,
             rename => rename.New,
             StringComparer.Ordinal
         );
-        var initializers = new ValidationDescriptionTextKeyMigration(scanner, textIds, renamedTextIds).Migrate();
+        var initializers = textIds is null
+            ? new MigrationResult(findings: [UpgradeFinding.Skip("texts.incompleteCatalog")])
+            : new ValidationDescriptionTextKeyMigration(scanner, textIds, renamedTextIds).Migrate();
         var calls = new CreateValidationIssueDescriptionMigration(scanner).Migrate();
         return Finish(new MigrationResult(findings: [.. initializers.Findings, .. calls.Findings]));
     }

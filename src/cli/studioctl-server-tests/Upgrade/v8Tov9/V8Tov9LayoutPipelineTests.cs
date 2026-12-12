@@ -90,7 +90,127 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         );
         Assert.All(result.Parts[1].Findings, finding => Assert.Equal("layouts.markers", finding.PartId));
         Assert.Equal(2, result.Edits.Count);
+        DocumentEdit.ApplyAll(result.Edits);
+
+        var repeat = await CheckLayouts();
+
+        Assert.Empty(repeat.Edits);
+        var pending = Assert.Single(repeat.Findings, finding => finding.RequiresManualWork);
+        Assert.Equal(manual.Code, pending.Code);
+        Assert.Equal(manual.Subject, pending.Subject);
+        Assert.Equal(manual.Evidence, pending.Evidence);
+        var remaining = Assert.IsType<ConditionalTargets>(pending.Detail);
+        Assert.True(remaining.FromMarkers);
+        Assert.Equal(detail.RuleId, remaining.RuleId);
+        Assert.Equal(
+            [
+                new InjectionResult("a", InjectionStatus.PendingConversion, "App/" + LayoutPath),
+                new InjectionResult("missing", InjectionStatus.ComponentNotFound),
+                new InjectionResult("b", InjectionStatus.PendingConversion, "App/" + other),
+            ],
+            remaining.Targets
+        );
+        Assert.Collection(
+            UpgradePresentation
+                .RenderPart(repeat.Parts[0])
+                .Messages.Where(message => message.Status == UpgradeMessageStatus.Todo),
+            set =>
+                Assert.StartsWith(
+                    "Layout set 'Task_1' still contains a MANUAL CONVERSION REQUIRED marker",
+                    set.Text,
+                    StringComparison.Ordinal
+                ),
+            first => Assert.StartsWith("App/" + LayoutPath + " still contains", first.Text, StringComparison.Ordinal),
+            second => Assert.StartsWith("App/" + other + " still contains", second.Text, StringComparison.Ordinal)
+        );
     }
+
+    [Fact]
+    public async Task RepeatKeepsEachRuleOnACombinedExpressionAndTheOtherMissingTargets()
+    {
+        _app.Write(LayoutPath, """{"data":{"layout":[{"id":"a","hidden":true},{"id":"exists"}]}}""");
+        _app.Write("ui/Task_1/layouts/Other.json", """{"data":{"layout":[{"id":"other"}]}}""");
+        _app.Write(
+            "ui/Task_1/RuleConfiguration.json",
+            """
+            {"data":{"conditionalRendering":{
+                "one":{"selectedFunction":"unsupported","selectedFields":{"field":"a[{0}]"}},
+                "two":{"selectedFunction":"unsupported","selectedFields":{"field":"a"}},
+                "three":{"selectedFunction":"supported","selectedFields":{"a":"missing","b":"exists","c":"other"}},
+                "empty":{"selectedFunction":"supported","selectedFields":{}}
+            }}}
+            """
+        );
+        _app.Write(
+            "ui/Task_1/RuleHandler.js",
+            """
+            var conditionalRuleHandlerObject = {
+                unsupported: function (obj) { return new Date(); },
+                supported: function (obj) { return true; }
+            };
+            """
+        );
+        var first = await CheckLayouts();
+        DocumentEdit.ApplyAll(first.Edits);
+
+        var repeat = await CheckLayouts();
+
+        Assert.Empty(repeat.Edits);
+        Assert.Equal(
+            [
+                "layouts.conditionalTargets",
+                "layouts.conditionalTargets",
+                "layouts.conditionalTargets",
+                "layouts.conditionalEmpty",
+            ],
+            repeat.Findings.Where(f => f.RequiresManualWork).Select(f => f.Code)
+        );
+        var unresolved = repeat.Findings.Select(f => f.Detail).OfType<ConditionalTargets>().ToArray();
+        Assert.Equal(["one", "two", "three"], unresolved.Select(rule => rule.RuleId));
+        var marked = new InjectionResult("a", InjectionStatus.PendingConversion, "App/" + LayoutPath);
+        Assert.Equal(marked, Assert.Single(unresolved[0].Targets));
+        Assert.Equal(marked, Assert.Single(unresolved[1].Targets));
+        Assert.Equal(
+            new InjectionResult("missing", InjectionStatus.ComponentNotFound),
+            Assert.Single(unresolved[2].Targets)
+        );
+        Assert.Equal(
+            "empty",
+            Assert.Single(repeat.Findings.Select(f => f.Detail).OfType<EmptyConditionalRule>()).RuleId
+        );
+        Assert.Collection(
+            repeat.Todos,
+            set => Assert.StartsWith("Layout set 'Task_1' still contains", set, StringComparison.Ordinal),
+            page => Assert.StartsWith("App/" + LayoutPath + " still contains", page, StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
+    public async Task AChangedRuleCannotClaimAnEarlierRulesMarker()
+    {
+        const string config = "ui/Task_1/RuleConfiguration.json";
+        _app.Write(LayoutPath, """{"data":{"layout":[{"id":"a"}]}}""");
+        _app.Write(config, """{"data":{"conditionalRendering":{"before":{"selectedFields":{"first":"a"}}}}}""");
+        _app.Write("ui/Task_1/RuleHandler.js", "var conditionalRuleHandlerObject = {};");
+        var first = await CheckLayouts();
+        DocumentEdit.ApplyAll(first.Edits);
+        _app.Write(config, """{"data":{"conditionalRendering":{"after":{"selectedFields":{"first":"a"}}}}}""");
+
+        var repeat = await CheckLayouts();
+
+        Assert.Empty(repeat.Edits);
+        Assert.Equal(
+            ["layouts.conditionalPending", "layouts.pending"],
+            repeat.Findings.Where(f => f.RequiresManualWork).Select(f => f.Code)
+        );
+        Assert.DoesNotContain(repeat.Findings, f => f.Detail is ConditionalTargets);
+    }
+
+    private ValueTask<MigrationResult> CheckLayouts() =>
+        new LayoutMigrations(_app.Root)
+            .Rules()
+            .First()
+            .Execute(new MigrationContext(_app.Files, default, TestContext.Current.CancellationToken));
 
     [Fact]
     public async Task StaleLastLayoutPreventsTheEntireBatchFromBeingWritten()

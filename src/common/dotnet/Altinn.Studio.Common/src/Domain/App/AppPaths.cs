@@ -31,6 +31,9 @@ static class AppPaths
     /// <summary>The default NuGet dependency lock file next to a project.</summary>
     public const string PackagesLockFileName = "packages.lock.json";
 
+    /// <summary>The local launch profiles, relative to a project's folder.</summary>
+    public const string LaunchSettingsInProject = "Properties/launchSettings.json";
+
     /// <summary>The entry point in the template.</summary>
     public const string Program = App + "/Program.cs";
 
@@ -75,6 +78,9 @@ static class AppPaths
 
     /// <summary>The directory of text resources.</summary>
     public const string Texts = Config + "/texts";
+
+    /// <summary>The file pattern for the app's individual languages.</summary>
+    public const string TextResourceFilePattern = "resource.*.json";
 
     /// <summary>The directory of layout sets or task folders.</summary>
     public const string Ui = App + "/ui";

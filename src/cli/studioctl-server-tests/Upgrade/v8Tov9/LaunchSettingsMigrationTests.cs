@@ -1,19 +1,31 @@
 using System.Text.Json.Nodes;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
 public sealed class LaunchSettingsMigrationTests : IDisposable
 {
-    private const string LaunchSettingsPath = "Properties/launchSettings.json";
+    private const string LaunchSettingsPath = AppPaths.LaunchSettingsInProject;
 
     private readonly TempAppFolder _app = new();
 
     public void Dispose() => _app.Dispose();
 
-    private Task<bool> Migrate() =>
-        LaunchSettingsMigration.Migrate(Path.Combine(_app.Root, "App", "App.csproj"), default, new MigrationLog());
+    private async Task<MigrationResult> Plan() =>
+        await LaunchSettingsMigration.Plan(
+            _app.Root,
+            Path.Combine(_app.Root, AppPaths.Project),
+            TestContext.Current.CancellationToken
+        );
+
+    private async Task<bool> Migrate()
+    {
+        var plan = await Plan();
+        DocumentEdit.ApplyAll(plan.Edits);
+        return plan.Edits.Count > 0;
+    }
 
     [Theory]
     [InlineData("[", "Could not parse")]
@@ -21,15 +33,14 @@ public sealed class LaunchSettingsMigrationTests : IDisposable
     public async Task Reports_why_invalid_settings_were_replaced_only_on_the_first_run(string input, string reason)
     {
         _app.Write(LaunchSettingsPath, input);
-        var project = Path.Combine(_app.Root, "App", "App.csproj");
-        var first = new MigrationLog();
-        var second = new MigrationLog();
+        var first = await Plan();
+        Assert.Equal(input, _app.Read(LaunchSettingsPath));
+        DocumentEdit.ApplyAll(first.Edits);
+        var second = await Plan();
 
-        Assert.True(await LaunchSettingsMigration.Migrate(project, default, first));
-        Assert.False(await LaunchSettingsMigration.Migrate(project, default, second));
-
-        Assert.Contains(reason, Assert.Single(first.Result.Warnings), StringComparison.Ordinal);
-        Assert.Empty(second.Result.Messages);
+        Assert.Contains(reason, Assert.Single(first.Warnings), StringComparison.Ordinal);
+        Assert.Equal("launch.current", Assert.Single(second.Findings).Code);
+        Assert.Empty(second.Edits);
     }
 
     [Fact]

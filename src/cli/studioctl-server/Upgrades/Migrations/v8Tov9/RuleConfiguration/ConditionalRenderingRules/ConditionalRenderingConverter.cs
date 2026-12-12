@@ -67,8 +67,16 @@ internal sealed class ConditionalRenderingConverter(string projectFolder, Layout
                 "layouts.conditionalDirectory",
                 UpgradeEvidence.File($"{set.RelativeFolder}/{AppPaths.LayoutsFolderName}")
             );
-        if (workspace.HasManualConversionFileIn(layouts))
-            return Block("layouts.conditionalPending");
+        var pages = workspace.ManualLayoutsIn(layouts).ToArray();
+        if (pages.Length > 0)
+        {
+            var pending = PendingConditionalRules.Recover(set, rules, workspace, layouts, pages);
+            if (pending is null)
+                return Block("layouts.conditionalPending");
+
+            findings.AddRange(pending);
+            return 0;
+        }
         if (workspace.HasUnreadableFileIn(layouts))
             return Block("layouts.conditionalUnreadable");
 
@@ -95,24 +103,17 @@ internal sealed class ConditionalRenderingConverter(string projectFolder, Layout
 
             if (rule.SelectedFields is not { Count: > 0 } fields)
             {
-                findings.Add(
-                    UpgradeFinding.Manual(
-                        "layouts.conditionalEmpty",
-                        new EmptyConditionalRule(ruleId),
-                        set.Name,
-                        [set.Configuration]
-                    )
-                );
+                findings.Add(new EmptyConditionalRule(ruleId).Finding(set));
                 continue;
             }
 
             // Only a failed conversion embeds the source rule in the generated layout.
             var original = result.Failure is null ? null : JsonSerializer.Serialize(rule, _jsonOptions);
             var unresolved = new List<InjectionResult>();
-            foreach (var field in fields.Values)
+            foreach (var componentId in rule.ComponentIds())
             {
                 var target = injector.InjectHiddenExpression(
-                    ComponentId(field),
+                    componentId,
                     result,
                     ruleId,
                     function?.Implementation,
@@ -133,21 +134,7 @@ internal sealed class ConditionalRenderingConverter(string projectFolder, Layout
             if (unresolved.Count == 0)
                 continue;
 
-            findings.Add(
-                UpgradeFinding.Manual(
-                    "layouts.conditionalTargets",
-                    new ConditionalTargets(ruleId, [.. unresolved], result.Failure),
-                    set.Name,
-                    [
-                        set.Configuration,
-                        .. unresolved
-                            .Select(target => target.LayoutFile)
-                            .OfType<string>()
-                            .Distinct(StringComparer.Ordinal)
-                            .Select(path => UpgradeEvidence.File(path, symbol: "hidden")),
-                    ]
-                )
-            );
+            findings.Add(new ConditionalTargets(ruleId, [.. unresolved], result.Failure).Finding(set));
         }
         return converted;
 
@@ -163,25 +150,50 @@ internal sealed class ConditionalRenderingConverter(string projectFolder, Layout
             return 0;
         }
     }
-
-    private static string ComponentId(string field) =>
-        field.Replace("[{0}]", "").Replace("[{1}]", "").Replace("{0}", "").Replace("{1}", "");
 }
 
 internal sealed record ConditionalConversions(
     IReadOnlyList<ConditionalRuleCount> Counts,
     IReadOnlyList<UpgradeFinding> Findings,
     IReadOnlySet<string> RetainedSets
-);
+)
+{
+    internal IReadOnlySet<string> ReportedPages { get; } =
+        Findings
+            .Select(finding => finding.Detail)
+            .OfType<ConditionalTargets>()
+            .Where(rule => rule.FromMarkers)
+            .SelectMany(rule => rule.Pages)
+            .ToHashSet(StringComparer.Ordinal);
+}
 
 internal sealed record ConditionalRuleCount(string File, int Total, int Converted);
 
 internal sealed record ConditionalRuleSummary(ValueList<ConditionalRuleCount> Counts) : UpgradeDetail;
 
-internal sealed record EmptyConditionalRule(string RuleId) : UpgradeDetail;
+internal sealed record EmptyConditionalRule(string RuleId) : UpgradeDetail
+{
+    internal UpgradeFinding Finding(LegacyRuleSet set) =>
+        UpgradeFinding.Manual("layouts.conditionalEmpty", this, set.Name, [set.Configuration]);
+}
 
 internal sealed record ConditionalTargets(
     string RuleId,
     ValueList<InjectionResult> Targets,
     ConditionalFailure? Failure
-) : UpgradeDetail;
+) : UpgradeDetail
+{
+    internal bool FromMarkers =>
+        Failure is null && Targets.Any(target => target.Status == InjectionStatus.PendingConversion);
+
+    internal IEnumerable<string> Pages =>
+        Targets.Select(target => target.LayoutFile).OfType<string>().Distinct(StringComparer.Ordinal);
+
+    internal UpgradeFinding Finding(LegacyRuleSet set) =>
+        UpgradeFinding.Manual(
+            "layouts.conditionalTargets",
+            this,
+            set.Name,
+            [set.Configuration, .. Pages.Select(path => UpgradeEvidence.File(path, symbol: "hidden"))]
+        );
+}

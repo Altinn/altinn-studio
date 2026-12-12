@@ -20,6 +20,13 @@ internal class ConditionalRenderingRule
     [JsonPropertyName("selectedFields")]
     public Dictionary<string, string>? SelectedFields { get; set; }
 
+    // A repeated group's field contains index placeholders. Its layout component does not.
+    internal IEnumerable<string> ComponentIds() =>
+        SelectedFields?.Values.Select(field =>
+            field.Replace("[{0}]", "").Replace("[{1}]", "").Replace("{0}", "").Replace("{1}", "")
+        )
+        ?? [];
+
     [JsonPropertyName("repeatingGroup")]
     public RepeatingGroupConfig? RepeatingGroup { get; set; }
 }

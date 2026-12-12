@@ -215,13 +215,12 @@ internal sealed class PdfServiceTaskMigrator
             // Write each PDF service task's folder before the process: a folder no task uses yet is inert,
             // while a PDF service task without its folder would fail to render. A write interrupted here is
             // completed by a re-run (see UiFolderFiles).
-            var written = new List<(string TaskId, SourceTaskPdfLayout.Custom Source, PdfTaskUi Ui)>();
+            var written = new List<(string TaskId, IReadOnlyList<UiFileWrite> Files)>();
             foreach (var taskId in processRewriter.GetInsertedTasks())
             {
                 if (pdfTaskUis.TryGetValue(taskId, out var pdfTaskUi) && FilesOf(pdfTaskUi.Ui) is { } files)
                 {
-                    files.WriteTo(pdfTaskUi.Source.PdfTaskUiFolder, edits);
-                    written.Add((taskId, pdfTaskUi.Source, pdfTaskUi.Ui));
+                    written.Add((taskId, files.WriteTo(pdfTaskUi.Source.PdfTaskUiFolder, edits)));
                 }
             }
 
@@ -237,18 +236,20 @@ internal sealed class PdfServiceTaskMigrator
             }
 
             // Only now that their PDF service tasks render the PDFs are the data tasks' own PDF layouts unused.
-            foreach (var (taskId, source, ui) in written)
+            foreach (var (taskId, files) in written)
             {
+                var (source, ui) = pdfTaskUis[taskId];
                 var removal = await SourcePdfLayoutRemoval.Remove(source, layoutResolver.DisplayPath, edits);
                 var folders = PdfLayoutFolders.From(source, layoutResolver);
                 var settings = folders.SourceSettings(taskId);
+                var transfers = folders.Transfers(files, removal);
                 switch (ui)
                 {
                     case PdfTaskUi.OwnLayoutSet layoutSet:
                         log.Add(
                             UpgradeFinding.Review(
                                 "pdf.createdLayoutSet",
-                                new PdfLayoutChange(folders, removal),
+                                new PdfLayoutChange(folders, removal, transfers),
                                 taskId,
                                 [settings]
                             )
@@ -271,7 +272,7 @@ internal sealed class PdfServiceTaskMigrator
                         }
                         break;
                     case PdfTaskUi.TaskFolderCopy copy:
-                        log.Add(new PdfFolderCopy(folders, copy.Blockers, removal).Review(taskId));
+                        log.Add(new PdfFolderCopy(folders, copy.Blockers, removal, transfers).Review(taskId));
                         break;
                 }
             }

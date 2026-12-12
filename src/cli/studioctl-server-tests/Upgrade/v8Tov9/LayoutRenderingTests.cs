@@ -1,8 +1,10 @@
 using System.Text.Json.Nodes;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -32,6 +34,63 @@ public sealed class LayoutRenderingTests
         Assert.Equal(comment + "\n  MANUAL_CONVERSION_REQUIRED", operand);
         Assert.True(ManualRuleMarker.IsPresent(property));
         Assert.True(ManualRuleMarker.IsPresent(operand));
+    }
+
+    [Fact]
+    public void MarkerInspectionReadsEscapedIdsAndRejectsIncompletePages()
+    {
+        const string rule = "ø 'quoted' \"line\"\nsecond";
+        var placeholder = ManualRuleMarker.Placeholder(rule).ToJsonString();
+        var json = $$"""
+            {
+              "data": {
+                "layout": [{
+                  "id": "component",
+                  "hidden": {{placeholder}}
+                }]
+              }
+            }
+            """;
+        var source = ManualRuleMarker.Render(json).ReplaceLineEndings("\r\n");
+
+        var page = ManualRuleMarker.Inspect(source);
+
+        Assert.NotNull(page);
+        Assert.Equal("component", Assert.Single(page.Components));
+        Assert.Equal((rule, "component"), Assert.Single(page.Markers));
+        Assert.Null(ManualRuleMarker.Inspect(source + "}"));
+        Assert.Null(ManualRuleMarker.Inspect(source.Replace("*/", "", StringComparison.Ordinal)));
+        Assert.Null(ManualRuleMarker.Inspect("/* MANUAL CONVERSION REQUIRED */ {}"));
+    }
+
+    [Fact]
+    public void PendingRulePresentationPreservesOtherDecisionsAndPageOrder()
+    {
+        const string marked = "App/ui/set/layouts/Marked.json";
+        var rule = UpgradeFinding.Manual(
+            "layouts.conditionalTargets",
+            new ConditionalTargets(
+                "first",
+                [new InjectionResult("a", InjectionStatus.PendingConversion, marked)],
+                null
+            ),
+            "set"
+        );
+        var before = UpgradeFinding.Manual("layouts.conditionalHandler", subject: "before");
+        var after = UpgradeFinding.Manual("layouts.conditionalDirectory", subject: "after");
+        var other = UpgradeFinding.Manual("layouts.pending", subject: "App/ui/other/layouts/Unknown.json");
+        var unreadable = UpgradeFinding.Manual(
+            "layouts.unreadable",
+            new LayoutJsonFailure("invalid", null),
+            "unreadable.json"
+        );
+        var set = UpgradeFinding.Manual("layouts.conditionalPending", subject: "set");
+        var page = UpgradeFinding.Manual("layouts.pending", subject: marked);
+
+        var expected = UpgradePresentation.RenderFindings([before, set, after, other, page, unreadable]);
+        var rendered = UpgradePresentation.RenderFindings([before, rule, after, other, unreadable]);
+
+        Assert.Equal(expected, rendered);
     }
 
     [Fact]

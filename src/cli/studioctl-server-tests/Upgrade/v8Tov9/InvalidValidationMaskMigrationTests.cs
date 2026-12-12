@@ -13,7 +13,12 @@ public sealed class InvalidValidationMaskMigrationTests : IDisposable
 
     private async Task Migrate(string? folder = null)
     {
-        Assert.Equal(0, await InvalidValidationMaskMigration.Migrate(folder ?? _app.Root, default, new MigrationLog()));
+        var result = await InvalidValidationMaskMigration.Plan(
+            folder ?? _app.Root,
+            TestContext.Current.CancellationToken
+        );
+        Assert.Equal(MigrationStatus.Completed, result.Status);
+        DocumentEdit.ApplyAll(result.Edits);
     }
 
     [Theory]

@@ -141,7 +141,7 @@ internal static class V8Tov9Upgrade
                 yield return rule;
             foreach (var rule in new LayoutMigrations(projectFolder).Rules())
                 yield return rule;
-            foreach (var rule in app.AfterLayouts(restoredVersion))
+            foreach (var rule in app.AfterLayouts(restoredVersion, restore))
                 yield return rule;
             yield return GeneratedTypeReferenceFinalizer.Rule(
                 source.Scanner,

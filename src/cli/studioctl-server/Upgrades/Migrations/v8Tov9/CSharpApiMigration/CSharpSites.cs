@@ -29,6 +29,9 @@ internal sealed record CSharpSites(ValueList<CSharpSite> Items) : UpgradeDetail
     internal static UpgradeFinding Manual(string code, params IReadOnlyList<CSharpSite> sites) =>
         UpgradeFinding.Manual(code, new CSharpSites([.. sites]), evidence: Evidence(sites));
 
+    internal static UpgradeFinding ReviewChange(string code, params IReadOnlyList<CSharpSite> sites) =>
+        UpgradeFinding.ReviewChange(code, new CSharpSites([.. sites]), evidence: Evidence(sites));
+
     internal static UpgradeFinding Changed(string code, params IReadOnlyList<CSharpSite> sites) =>
         UpgradeFinding.Changed(code, new CSharpSites([.. sites]), evidence: Evidence(sites));
 

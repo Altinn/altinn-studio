@@ -21,25 +21,25 @@ internal sealed class LayoutMigrationWorkspace
     };
 
     private readonly List<LayoutDocument> _documents;
-    private readonly List<string> _manualConversionFiles;
     private readonly List<LayoutReadFailure> _unreadableFiles;
 
     private LayoutMigrationWorkspace(
         string uiDirectory,
         List<LayoutDocument> documents,
-        List<string> manualConversionFiles,
+        List<ManualLayout> manualLayouts,
         List<LayoutReadFailure> unreadableFiles
     )
     {
         UiDirectory = uiDirectory;
         _documents = documents;
-        _manualConversionFiles = manualConversionFiles;
+        ManualLayouts = manualLayouts;
         _unreadableFiles = unreadableFiles;
     }
 
     public string UiDirectory { get; }
     public IReadOnlyList<LayoutDocument> Documents => _documents;
-    public IReadOnlyList<string> ManualConversionFiles => _manualConversionFiles;
+    internal IReadOnlyList<ManualLayout> ManualLayouts { get; }
+    public IEnumerable<string> ManualConversionFiles => ManualLayouts.Select(file => file.FilePath);
     public IReadOnlyList<LayoutReadFailure> UnreadableFiles => _unreadableFiles;
     public List<UpgradeFinding> Conflicts { get; } = [];
 
@@ -53,7 +53,7 @@ internal sealed class LayoutMigrationWorkspace
             return null;
 
         var documents = new List<LayoutDocument>();
-        var manualConversionFiles = new List<string>();
+        var manualLayouts = new List<ManualLayout>();
         var unreadableFiles = new List<LayoutReadFailure>();
         foreach (var path in FindLayoutFiles(uiDirectory))
         {
@@ -62,21 +62,12 @@ internal sealed class LayoutMigrationWorkspace
             JsonNode? root;
             try
             {
-                root = JsonNode.Parse(
-                    text,
-                    new JsonNodeOptions { PropertyNameCaseInsensitive = false },
-                    new JsonDocumentOptions
-                    {
-                        CommentHandling = JsonCommentHandling.Skip,
-                        AllowTrailingCommas = true,
-                        AllowDuplicateProperties = false,
-                    }
-                );
+                root = ParsePage(text);
             }
             catch (JsonException exception)
             {
                 if (ManualRuleMarker.IsPresent(text))
-                    manualConversionFiles.Add(path);
+                    manualLayouts.Add(new ManualLayout(path, relative, text));
                 else
                     unreadableFiles.Add(
                         new LayoutReadFailure(
@@ -94,8 +85,20 @@ internal sealed class LayoutMigrationWorkspace
             documents.Add(new LayoutDocument(path, relative, text, hadBom, root));
         }
 
-        return new LayoutMigrationWorkspace(uiDirectory, documents, manualConversionFiles, unreadableFiles);
+        return new LayoutMigrationWorkspace(uiDirectory, documents, manualLayouts, unreadableFiles);
     }
+
+    internal static JsonNode? ParsePage(string text) =>
+        JsonNode.Parse(
+            text,
+            new JsonNodeOptions { PropertyNameCaseInsensitive = false },
+            new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true,
+                AllowDuplicateProperties = false,
+            }
+        );
 
     public LayoutMutationResult Apply(Func<JsonNode, int> mutation) =>
         ApplyDocuments(document => mutation(document.Root));
@@ -118,32 +121,16 @@ internal sealed class LayoutMigrationWorkspace
         return new LayoutMutationResult(filesChanged, changes);
     }
 
-    public IEnumerable<LayoutDocument> DocumentsIn(string layoutsDirectory)
-    {
-        var expected = Path.GetFullPath(layoutsDirectory).TrimEnd(Path.DirectorySeparatorChar);
-        return _documents.Where(document =>
-            string.Equals(
-                Path.GetDirectoryName(Path.GetFullPath(document.FilePath))?.TrimEnd(Path.DirectorySeparatorChar),
-                expected,
-                StringComparison.Ordinal
-            )
-        );
-    }
+    public IEnumerable<LayoutDocument> DocumentsIn(string layoutsDirectory) =>
+        InDirectory(_documents, document => document.FilePath, layoutsDirectory);
 
-    public bool HasManualConversionFileIn(string layoutsDirectory)
-    {
-        var expected = Path.GetFullPath(layoutsDirectory).TrimEnd(Path.DirectorySeparatorChar);
-        return _manualConversionFiles.Any(path =>
-            string.Equals(
-                Path.GetDirectoryName(Path.GetFullPath(path))?.TrimEnd(Path.DirectorySeparatorChar),
-                expected,
-                StringComparison.Ordinal
-            )
-        );
-    }
+    internal sealed record ManualLayout(string FilePath, string RelativePath, string Text);
+
+    internal IEnumerable<ManualLayout> ManualLayoutsIn(string layoutsDirectory) =>
+        InDirectory(ManualLayouts, file => file.FilePath, layoutsDirectory);
 
     public bool HasUnreadableFileIn(string layoutsDirectory) =>
-        IsPathInDirectory(_unreadableFiles.Select(issue => issue.FilePath), layoutsDirectory);
+        InDirectory(_unreadableFiles, issue => issue.FilePath, layoutsDirectory).Any();
 
     public IReadOnlyList<DocumentEdit> PlanEdits(CancellationToken cancellationToken = default)
     {
@@ -177,16 +164,10 @@ internal sealed class LayoutMigrationWorkspace
             )
             .Order(StringComparer.Ordinal);
 
-    private static bool IsPathInDirectory(IEnumerable<string> paths, string directory)
+    private static IEnumerable<T> InDirectory<T>(IEnumerable<T> files, Func<T, string> path, string directory)
     {
-        var expected = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar);
-        return paths.Any(path =>
-            string.Equals(
-                Path.GetDirectoryName(Path.GetFullPath(path))?.TrimEnd(Path.DirectorySeparatorChar),
-                expected,
-                StringComparison.Ordinal
-            )
-        );
+        var expected = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        return files.Where(file => Path.GetDirectoryName(Path.GetFullPath(path(file))) == expected);
     }
 
     internal sealed class LayoutDocument

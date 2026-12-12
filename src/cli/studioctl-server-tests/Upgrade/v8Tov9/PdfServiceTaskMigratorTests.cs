@@ -1520,6 +1520,16 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         Assert.Equal(new PdfLayoutLocation("Task_1", "pdfReceipt"), Assert.Single(decision.Evidence).Pdf);
         Assert.Equal(PdfSourceDisposition.Removed, details.Original?.Disposition);
         Assert.Single(details.Blockers);
+        Assert.Equal(_pageOrder.Length + 1, details.Transfers.Count);
+        foreach (var name in _pageOrder)
+        {
+            var page = $"App/{DataTaskFolder}/layouts/{name}.json";
+            var target = $"App/{PdfTaskFolder}/layouts/{name}.json";
+            Assert.Contains(new LayoutPageTransfer(page, [page], [page, target]), details.Transfers);
+        }
+        const string pdf = $"App/{DataTaskFolder}/layouts/pdfReceipt.json";
+        const string copyOfPdf = $"App/{PdfTaskFolder}/layouts/pdfReceipt.json";
+        Assert.Contains(new LayoutPageTransfer(pdf, [pdf], [copyOfPdf]), details.Transfers);
         var todo = Assert.Single(result.Todos);
         Assert.Contains(reason, todo, StringComparison.Ordinal);
         Assert.Contains(
@@ -1539,7 +1549,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         var afterFirst = Files("");
         var second = await MigrateResult();
         var review = Assert.Single(second.Findings, f => f.Code == "pdf.reviewCopiedFolder");
-        Assert.Equal(details with { Original = null }, review.Detail);
+        Assert.Equal(details with { Original = null, Transfers = default }, review.Detail);
         Assert.Equal(decision.ActionId, review.ActionId);
         Assert.Equal(decision.Evidence, review.Evidence);
         var outstanding = Assert.Single(second.Todos);
@@ -1827,8 +1837,10 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         );
     }
 
-    [Fact]
-    public async Task InterruptedFolderWrite_IsCompletedByTheNextRun()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InterruptedFolderWrite_IsCompletedByTheNextRun(bool hasLayout)
     {
         // A run that stopped part-way through writing the folder, before writing the process, left some of
         // its files; the next run completes the folder instead of reporting a collision.
@@ -1845,11 +1857,19 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         _app.Write("config/process/process.bpmn", processBefore);
         foreach (var (path, content) in taskFolderBefore)
             _app.WriteBytes($"{DataTaskFolder}/{path}", content);
-        File.Delete(Path.Combine(_app.Root, "App", PdfTaskFolder, "layouts", "pdfReceipt.json"));
+        var missingFile = hasLayout ? "Settings.json" : "layouts/pdfReceipt.json";
+        File.Delete(Path.Join(_app.Root, "App", PdfTaskFolder, missingFile));
         var result = await MigrateResult();
 
         Assert.Empty(result.Todos);
         Assert.Equal(completeFolder, Files(PdfTaskFolder));
+        var change = Assert.Single(result.Findings.Select(f => f.Detail).OfType<PdfLayoutChange>());
+        const string original = $"App/{DataTaskFolder}/layouts/pdfReceipt.json";
+        const string destination = $"App/{PdfTaskFolder}/layouts/pdfReceipt.json";
+        Assert.Equal(
+            new LayoutPageTransfer(original, hasLayout ? [original, destination] : [original], [destination]),
+            Assert.Single(change.Transfers)
+        );
         Assert.False(HasAutoPdfTaskIds(PdfTaskAfter("Task_1")));
     }
 
@@ -1919,6 +1939,13 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
 
         var result = await MigrateResult();
 
+        var change = Assert.Single(result.Findings.Select(f => f.Detail).OfType<PdfLayoutChange>());
+        const string original = $"App/{DataTaskFolder}/layouts/pdfReceipt.json";
+        const string destination = $"App/{PdfTaskFolder}/layouts/pdfReceipt.json";
+        Assert.Equal(
+            new LayoutPageTransfer(original, [original], [original, destination]),
+            Assert.Single(change.Transfers)
+        );
         Assert.Equal(_pdfTaskLayoutSet, Files(PdfTaskFolder).Keys);
         Assert.Equal(settings, _app.Read($"{DataTaskFolder}/Settings.json"));
         Assert.Contains("layouts/pdfReceipt.json", Files(DataTaskFolder).Keys);

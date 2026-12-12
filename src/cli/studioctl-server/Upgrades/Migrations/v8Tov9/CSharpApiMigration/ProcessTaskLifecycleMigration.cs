@@ -164,7 +164,18 @@ internal sealed class ProcessTaskLifecycleMigration
                 continue;
             }
 
-            rewrites.AddRange(FindSyntacticRewrites(file, type, calledNames, handled, findings));
+            var unresolvedInheritance =
+                MayInheritMethods(type) && !ReportInheritedPorts(type, declarations, handled, findings);
+            rewrites.AddRange(
+                FindSyntacticRewrites(
+                    file,
+                    type,
+                    calledNames,
+                    handled,
+                    findings,
+                    unresolvedInheritance: unresolvedInheritance
+                )
+            );
         }
 
         foreach (var fileRewrites in rewrites.GroupBy(static rewrite => rewrite.File))
@@ -310,7 +321,8 @@ internal sealed class ProcessTaskLifecycleMigration
         IReadOnlySet<string> calledNames,
         HashSet<MethodDeclarationSyntax> handled,
         List<UpgradeFinding> findings,
-        string? onlyPhase = null
+        string? onlyPhase = null,
+        bool unresolvedInheritance = false
     )
     {
         var methods = type.Members.OfType<MethodDeclarationSyntax>().ToList();
@@ -338,13 +350,7 @@ internal sealed class ProcessTaskLifecycleMigration
 
             found = true;
             var isExplicit = method.ExplicitInterfaceSpecifier is not null;
-            var definitions = methods
-                .Where(other =>
-                    other.Identifier.ValueText == "Define" + phase
-                    && other.ParameterList.Parameters.Count == 1
-                    && IsLifecycleBuilder(other.ParameterList.Parameters[0].Type)
-                )
-                .ToList();
+            var definitions = methods.Where(other => IsPhaseDefinition(other, phase)).ToList();
             var mayBeCalled =
                 method.Modifiers.Any(SyntaxKind.VirtualKeyword)
                 || method.Modifiers.Any(SyntaxKind.OverrideKeyword)
@@ -369,7 +375,7 @@ internal sealed class ProcessTaskLifecycleMigration
             }
         }
 
-        if (!found && onlyPhase is null && MayInheritMethods(type))
+        if (!found && unresolvedInheritance)
         {
             findings.Add(
                 new SignatureTarget(file.At(type), type.Identifier.Text, InterfaceName).Manual(
@@ -396,6 +402,18 @@ internal sealed class ProcessTaskLifecycleMigration
     )
     {
         var target = new SignatureTarget(file.At(method), MemberName(method), InterfaceName);
+        // A generated definition deliberately fails. In particular, the implicit method beside a former
+        // explicit implementation is the wrong method to migrate or remove on a second run.
+        if (
+            existing == ExistingDefinition.Implemented
+            && method.Parent is TypeDeclarationSyntax type
+            && PendingPort(file, type, phase, inheritedBy) is { } pending
+        )
+        {
+            findings.Add(pending.Finding);
+            return null;
+        }
+
         if (DoesNothing(method))
         {
             // An explicit implementation cannot be called by name, and v9 has no member for it to implement.
@@ -464,6 +482,91 @@ internal sealed class ProcessTaskLifecycleMigration
 
         return candidates > 0 ? ExistingDefinition.Blocked : ExistingDefinition.None;
     }
+
+    /// <summary>
+    /// A semantic upgrade can leave the port stub beside an inherited method, then its #error prevents another
+    /// compilation. Report a stub on a unique direct base, without attempting any edits through inheritance.
+    /// </summary>
+    private static bool ReportInheritedPorts(
+        TypeDeclarationSyntax task,
+        IReadOnlyList<(ScannedCSharpFile File, TypeDeclarationSyntax Type)> declarations,
+        HashSet<MethodDeclarationSyntax> handled,
+        List<UpgradeFinding> findings
+    )
+    {
+        var baseName = SimpleName(task.BaseList?.Types.FirstOrDefault()?.Type);
+        var bases = declarations.Where(pair => pair.Type.Identifier.ValueText == baseName).Take(2).ToList();
+        if (bases is not [var parent] || ListsInterface(parent.Type))
+        {
+            return false;
+        }
+
+        var found = false;
+        foreach (var phase in _phases)
+        {
+            if (PendingPort(parent.File, parent.Type, phase, task.Identifier.ValueText) is { } pending)
+            {
+                found = true;
+                if (handled.Add(pending.Source))
+                {
+                    findings.Add(pending.Finding);
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// The method that the generated definition still asks the developer to port. The finalizer can shorten both
+    /// types and the developer can remove the #error before the work is done. Match the generator's exception
+    /// literal exactly so an application-defined throw alone cannot make a definition into a port stub.
+    /// </summary>
+    private static (MethodDeclarationSyntax Source, UpgradeFinding Finding)? PendingPort(
+        ScannedCSharpFile file,
+        TypeDeclarationSyntax type,
+        string phase,
+        string? inheritedBy
+    )
+    {
+        var methods = type.Members.OfType<MethodDeclarationSyntax>();
+        var definition = methods.FirstOrDefault(method => IsPhaseDefinition(method, phase) && IsImplementation(method));
+        if (
+            definition?.Body?.Statements
+                is not [.., ThrowStatementSyntax { Expression: ObjectCreationExpressionSyntax creation }]
+            || SimpleName(creation.Type) != nameof(NotImplementedException)
+            || creation.ArgumentList?.Arguments is not [{ Expression: LiteralExpressionSyntax literal }]
+        )
+        {
+            return null;
+        }
+
+        var source = methods.FirstOrDefault(candidate =>
+            (candidate.Identifier.ValueText == phase || candidate.Identifier.ValueText == "Run" + phase)
+            && HasParameterTypes(candidate, _legacyParameterTypes)
+            && PortInstruction(phase, candidate.Identifier.ValueText) == literal.Token.ValueText
+        );
+        if (source is null)
+        {
+            return null;
+        }
+
+        var privateName = source.Modifiers.Any(SyntaxKind.PrivateKeyword) ? source.Identifier.ValueText : null;
+        var target = new SignatureTarget(file.At(source), $"{type.Identifier.Text}.{phase}", InterfaceName);
+        var finding = target.Manual(
+            "csharp.rewrite.lifecycle.portToStages",
+            new SignatureContext.Lifecycle(phase, privateName, inheritedBy, PendingPort: true)
+        );
+        return (source, finding);
+    }
+
+    private static string PortInstruction(string phase, string callName) =>
+        $"Port {callName} to stages in Define{phase}, then delete the line that throws this exception.";
+
+    private static bool IsPhaseDefinition(MethodDeclarationSyntax method, string phase) =>
+        method.Identifier.ValueText == "Define" + phase
+        && method.ParameterList.Parameters is [{ Type: var builder }]
+        && IsLifecycleBuilder(builder);
 
     /// <summary>
     /// Whether the method has no effect: it returns <c>Task.CompletedTask</c>, awaits it, or is an empty async
@@ -547,7 +650,7 @@ internal sealed class ProcessTaskLifecycleMigration
             {{indent}}    //     return StageResult.Completed();
             {{indent}}    // }
 
-            {{indent}}    throw new global::{{NotImplementedTypeName}}("Port {{callName}} to stages in Define{{phase}}, then delete the line that throws this exception.");
+            {{indent}}    throw new global::{{NotImplementedTypeName}}("{{PortInstruction(phase, callName)}}");
             {{indent}}}
 
             """;

@@ -10,6 +10,62 @@ namespace Altinn.Studio.StudioctlServer.Studioctl;
 
 internal static partial class UpgradePresentation
 {
+    internal static bool HasPendingLayoutRules(IReadOnlyList<UpgradeFinding> findings) =>
+        findings.Any(finding => finding.Detail is ConditionalTargets { FromMarkers: true });
+
+    // The CLI used one reminder per set followed by one per file. Keep that presentation on
+    // retry even though callers can now inspect each outstanding rule and component separately.
+    internal static IEnumerable<UpgradeMessage> PendingLayoutMessages(
+        IReadOnlyList<UpgradeFinding> findings,
+        string? root
+    )
+    {
+        var sets = findings
+            .Where(finding => finding.Detail is ConditionalTargets { FromMarkers: true })
+            .Select(finding => finding.Subject)
+            .ToHashSet(StringComparer.Ordinal);
+        var reported = new HashSet<string>(StringComparer.Ordinal);
+        var pages = new SortedSet<string>(StringComparer.Ordinal);
+
+        foreach (var finding in findings)
+        {
+            if (sets.Contains(finding.Subject) && finding.Detail is ConditionalTargets or EmptyConditionalRule)
+            {
+                if (reported.Add(finding.Subject))
+                    yield return new UpgradeMessage(PendingSetText(finding.Subject), Status(finding));
+                if (finding.Detail is ConditionalTargets targets)
+                    pages.UnionWith(targets.Pages);
+                continue;
+            }
+            if (finding.Code == "layouts.pending")
+            {
+                pages.Add(finding.Subject);
+                continue;
+            }
+            if (pages.Count > 0 && (finding.Code == "layouts.unreadable" || finding.PartId == "layouts.markers"))
+            {
+                foreach (var message in PendingPages())
+                    yield return message;
+                pages.Clear();
+            }
+            foreach (var message in Messages(finding, root))
+                yield return message;
+        }
+        foreach (var message in PendingPages())
+            yield return message;
+
+        IEnumerable<UpgradeMessage> PendingPages() =>
+            pages.Select(path => new UpgradeMessage(PendingPageText(root, path), UpgradeMessageStatus.Todo));
+    }
+
+    private static string PendingPageText(string? root, string path) =>
+        $"{CheckoutFile(root, path)} still contains a MANUAL CONVERSION REQUIRED marker. Replace it with a valid hidden "
+        + "expression and remove the corresponding rule from RuleConfiguration.json before rerunning.";
+
+    private static string PendingSetText(string set) =>
+        $"Layout set '{set}' still contains a MANUAL CONVERSION REQUIRED marker. "
+        + "Finish that expression before re-running rule conversion.";
+
     private static IEnumerable<UpgradeMessage> LayoutMessages(UpgradeFinding finding, string? root)
     {
         if (finding is { Code: "layouts.requiredLabelsRemoved", Detail: RequiredLabelOverrides labels })
@@ -49,7 +105,10 @@ internal static partial class UpgradePresentation
                     status
                 );
                 break;
-            case LayoutFolders folders:
+            case LayoutFolders { Completed: null }:
+                // The legacy CLI reports the unresolved binding alone for a partial copy.
+                break;
+            case LayoutFolders { Completed: { } folders }:
                 yield return new UpgradeMessage($"Migrated {folders.Migrated} UI folder(s)", status);
                 yield return new UpgradeMessage(
                     $"Folder operations: {folders.Renamed} renamed, {folders.Copied} copied, {folders.DeletedSources} deleted source folder(s)",
@@ -90,9 +149,7 @@ internal static partial class UpgradePresentation
             ("layouts.minimum", LayoutRequirement requirement) => RequirementText(requirement),
             ("layouts.bindingConflict", BindingConflict conflict) =>
                 $"{CheckoutFile(root, path)}: {BindingConflictText(conflict)} Resolve the conflicting bindings before rerunning.",
-            ("layouts.pending", _) =>
-                $"{CheckoutFile(root, path)} still contains a MANUAL CONVERSION REQUIRED marker. Replace it with a valid hidden "
-                    + "expression and remove the corresponding rule from RuleConfiguration.json before rerunning.",
+            ("layouts.pending", _) => PendingPageText(root, path),
             ("layouts.unreadable", LayoutJsonFailure error) =>
                 $"{CheckoutFile(root, path)} was left untouched: {error.Diagnostic}",
             ("layouts.markersRemoved", MarkersRemoved removed) =>
@@ -160,9 +217,7 @@ internal static partial class UpgradePresentation
                     + "could not be converted. Restore the handler or migrate the rules manually.",
             ("layouts.conditionalDirectory", _) =>
                 $"Layout set '{set}': layouts directory not found; legacy rules were kept.",
-            ("layouts.conditionalPending", _) =>
-                $"Layout set '{set}' still contains a MANUAL CONVERSION REQUIRED marker. "
-                    + "Finish that expression before re-running rule conversion.",
+            ("layouts.conditionalPending", _) => PendingSetText(set),
             ("layouts.conditionalUnreadable", _) =>
                 $"Layout set '{set}' has an unreadable layout file. Conditional rendering was not "
                     + "converted because its target components cannot be checked safely; legacy rules were kept.",

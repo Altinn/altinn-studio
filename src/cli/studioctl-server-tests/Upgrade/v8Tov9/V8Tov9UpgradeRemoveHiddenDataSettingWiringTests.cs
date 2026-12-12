@@ -43,7 +43,7 @@ public sealed class V8Tov9UpgradeRemoveHiddenDataSettingWiringTests : IDisposabl
     private static IReadOnlyList<string> StepMessages(UpgradeReport report) =>
         [
             .. Assert
-                .Single(report.Steps, step => step.Name == "Hidden data removal")
+                .Single(report.RenderedSteps, step => step.Name == "Hidden data removal")
                 .Messages.Where(message => message.Status != UpgradeMessageStatus.Skip)
                 .Select(message => message.Text),
         ];

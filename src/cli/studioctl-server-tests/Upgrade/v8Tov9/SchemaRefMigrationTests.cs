@@ -1,5 +1,7 @@
 using System.Text;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -15,6 +17,35 @@ public sealed class SchemaRefMigrationTests : IDisposable
     private readonly TempAppFolder _app = new();
 
     public void Dispose() => _app.Dispose();
+
+    private async Task<MigrationResult> Migrate()
+    {
+        var plan = await SchemaRefMigration.Plan(_app.Root, Version, TestContext.Current.CancellationToken);
+        DocumentEdit.ApplyAll(plan.Edits);
+        return plan;
+    }
+
+    [Fact]
+    public async Task AVersionIsRequiredAndTheInputMustStillMatch()
+    {
+        const string json = """{"$schema":"https://altinncdn.no/schemas/json/layout/layout.schema.v1.json"}""";
+        const string path = "ui/layouts/page.json";
+        _app.Write(path, json);
+        var token = TestContext.Current.CancellationToken;
+        var missing = await SchemaRefMigration.Plan(_app.Root, null, token);
+        Assert.Equal(UpgradeDisposition.Blocked, Assert.Single(missing.Findings).Disposition);
+        Assert.Empty(missing.Edits);
+
+        var plan = await SchemaRefMigration.Plan(_app.Root, Version, token);
+        var change = Assert.Single(plan.Findings);
+        Assert.Equal("schema.updated", change.Code);
+        Assert.Equal(Version, Assert.IsType<SchemaLocation>(change.Detail).Version);
+        Assert.Equal(AppPaths.App + "/" + path, Assert.Single(change.Evidence).Path);
+        Assert.Equal(json, _app.Read(path));
+        _app.Write(path, "{}");
+        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(plan.Edits));
+        Assert.Equal("{}", _app.Read(path));
+    }
 
     [Fact]
     public async Task UpdatesEveryFormOfAltinnCdnReference()
@@ -37,11 +68,11 @@ public sealed class SchemaRefMigrationTests : IDisposable
         foreach (var (path, (before, _)) in files)
             _app.Write(path, Schema(before));
 
-        var result = await SchemaRefMigration.Migrate(_app.Root, Version);
+        var result = await Migrate();
 
         foreach (var (path, (_, after)) in files)
             Assert.Equal(Schema(after), _app.Read(path));
-        Assert.Equal(3, result.ReferencesUpdated);
+        Assert.Equal(3, result.Edits.Count);
         Assert.Empty(result.Warnings);
     }
 
@@ -62,7 +93,7 @@ public sealed class SchemaRefMigrationTests : IDisposable
             """
         );
 
-        await SchemaRefMigration.Migrate(_app.Root, Version);
+        await Migrate();
 
         Assert.Equal(
             $$"""
@@ -84,7 +115,7 @@ public sealed class SchemaRefMigrationTests : IDisposable
     {
         _app.Write("ui/footer.json", Bom + Schema($"{Toolkit}/schemas/json/layout/footer.schema.v1.json"));
 
-        await SchemaRefMigration.Migrate(_app.Root, Version);
+        await Migrate();
 
         Assert.Equal(
             Bom + Schema($"{AppDist}/layout/footer.schema.v1.json"),
@@ -101,12 +132,12 @@ public sealed class SchemaRefMigrationTests : IDisposable
         _app.Write("ui/footer.json", unreadable);
         _app.Write("ui/form/Settings.json", Schema($"{Toolkit}/schemas/json/layout/layoutSettings.schema.v1.json"));
 
-        var result = await SchemaRefMigration.Migrate(_app.Root, Version);
+        var result = await Migrate();
 
         Assert.Equal(unpublished, _app.Read("ui/layout-sets.json"));
         Assert.Equal(unreadable, _app.Read("ui/footer.json"));
         Assert.Equal(Schema($"{AppDist}/layout/layoutSettings.schema.v1.json"), _app.Read("ui/form/Settings.json"));
-        Assert.Equal(1, result.ReferencesUpdated);
+        Assert.Single(result.Edits);
         Assert.Collection(
             result.Warnings,
             warning => Assert.Contains("Could not read ui/footer.json", warning),
@@ -132,11 +163,11 @@ public sealed class SchemaRefMigrationTests : IDisposable
         foreach (var (path, content) in files)
             _app.Write(path, content);
 
-        var result = await SchemaRefMigration.Migrate(_app.Root, Version);
+        var result = await Migrate();
 
         foreach (var (path, content) in files)
             Assert.Equal(content, _app.Read(path));
-        Assert.Equal(0, result.ReferencesUpdated);
+        Assert.Empty(result.Edits);
         Assert.Empty(result.Warnings);
     }
 

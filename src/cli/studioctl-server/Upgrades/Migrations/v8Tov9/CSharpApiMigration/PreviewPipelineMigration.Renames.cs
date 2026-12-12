@@ -50,6 +50,8 @@ internal sealed partial class PreviewPipelineMigration
 
         public const string MailboxOptions = "MailboxOptions";
 
+        public const string MailboxClosedReason = "MailboxClosedReason";
+
         public const string StageExchangeResult = "StageExchangeResult";
 
         public const string ServiceTaskExchangeResult = "ServiceTaskExchangeResult";
@@ -102,7 +104,7 @@ internal sealed partial class PreviewPipelineMigration
         {
             ["MailboxHandle"] = PipelineReplacement.ComposeExternalStage,
             [MailboxOptions] = PipelineReplacement.UseTimeout,
-            ["MailboxClosedReason"] = PipelineReplacement.UseStageContext,
+            [MailboxClosedReason] = PipelineReplacement.UseStageContext,
             [StageExchangeResult] = PipelineReplacement.ReturnReplyResult,
             [ServiceTaskExchangeResult] = PipelineReplacement.ReturnReplyResult,
             [ServiceTaskOpeningStageResult] = PipelineReplacement.ReturnServiceTaskResult,

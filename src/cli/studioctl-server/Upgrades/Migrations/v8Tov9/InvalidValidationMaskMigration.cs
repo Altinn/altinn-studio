@@ -7,28 +7,22 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 internal static class InvalidValidationMaskMigration
 {
-    public static Task<int> Migrate(string projectFolder, CandidateWriter edits, MigrationLog log) =>
-        Migrate(projectFolder, settingsOnly: false, edits, log);
-
-    internal static Task<int> MigrateSettings(string projectFolder, CandidateWriter edits, MigrationLog log) =>
-        Migrate(projectFolder, settingsOnly: true, edits, log);
-
-    private static async Task<int> Migrate(
+    // During upgrade the shared document pass already handled page layouts. The standalone migration
+    // also covers pages in a project that has no layout workspace.
+    internal static async Task<MigrationResult> Plan(
         string projectFolder,
-        bool settingsOnly,
-        CandidateWriter edits,
-        MigrationLog log
+        CancellationToken token,
+        bool settingsOnly = false
     )
     {
-        var uiDirectory = AppFiles.UiDirectory(projectFolder);
-        if (!Directory.Exists(uiDirectory))
-        {
-            log.Skip("No UI directory found");
-            return 0;
-        }
+        var ui = AppFiles.UiDirectory(projectFolder);
+        if (!Directory.Exists(ui))
+            return new MigrationResult(findings: [UpgradeFinding.Skip("validation.noUi")]);
 
-        var changedFiles = 0;
-        foreach (var file in Directory.EnumerateFiles(uiDirectory, "*.json", SearchOption.AllDirectories))
+        var edits = new List<DocumentEdit>();
+        var sites = new List<UpgradeEvidence>();
+        var pattern = settingsOnly ? AppPaths.TaskSettingsFileName : "*.json";
+        foreach (var file in Directory.EnumerateFiles(ui, pattern, SearchOption.AllDirectories))
         {
             if (
                 Path.GetFileName(file) != AppPaths.TaskSettingsFileName
@@ -36,19 +30,20 @@ internal static class InvalidValidationMaskMigration
             )
                 continue;
 
-            var decoded = Utf8TextFile.Decode(await File.ReadAllBytesAsync(file));
+            var bytes = await File.ReadAllBytesAsync(file, token);
+            var decoded = Utf8TextFile.Decode(bytes);
             var migrated = AddInvalidMask(decoded.Text);
             if (migrated == decoded.Text)
                 continue;
 
-            Utf8TextFile.Write(file, migrated, decoded.HadBom, edits);
-            changedFiles++;
-            log.Ok($"Added Invalid to explicit Schema validation lists in {file}");
+            edits.Add(Utf8TextFile.ReplaceSource(file, bytes, migrated));
+            sites.Add(UpgradeEvidence.File(UpgradeEvidence.Relative(projectFolder, file), symbol: "Invalid"));
         }
-
-        if (changedFiles == 0)
-            log.Skip("No Schema validation lists require Invalid");
-        return 0;
+        var result =
+            sites.Count == 0
+                ? UpgradeFinding.Skip("validation.masksCurrent")
+                : UpgradeFinding.Changed("validation.addedInvalid", evidence: sites);
+        return new MigrationResult(findings: [result], edits: edits);
     }
 
     internal static LayoutMutationResult Apply(LayoutMigrationWorkspace workspace) =>

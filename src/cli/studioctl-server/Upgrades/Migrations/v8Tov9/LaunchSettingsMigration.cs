@@ -1,5 +1,7 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -10,48 +12,50 @@ internal static class LaunchSettingsMigration
     private static readonly JsonSerializerOptions _jsonSerializerOptions = new() { WriteIndented = true };
 
     /// <summary>Brings <c>Properties/launchSettings.json</c> in line with what a v9 app needs.</summary>
-    /// <returns>Whether the file changed, so the caller can report accurately.</returns>
-    internal static async Task<bool> Migrate(string projectFile, CandidateWriter edits, MigrationLog log)
+    internal static async Task<MigrationResult> Plan(string root, string projectFile, CancellationToken token)
     {
-        var appDirectory = Path.GetDirectoryName(projectFile);
-        if (string.IsNullOrWhiteSpace(appDirectory))
-            throw new InvalidOperationException($"Unable to resolve app directory from project file: {projectFile}");
-
-        var propertiesDirectory = Path.Combine(appDirectory, "Properties");
-
-        var launchSettingsFile = Path.Combine(propertiesDirectory, "launchSettings.json");
-        var original = File.Exists(launchSettingsFile) ? await File.ReadAllTextAsync(launchSettingsFile) : null;
-        var root = original is null ? new JsonObject() : ParseLaunchSettings(original, launchSettingsFile, log);
-
-        Migrate(root);
-
-        var migrated = root.ToJsonString(_jsonSerializerOptions) + Environment.NewLine;
+        var folder = Path.GetDirectoryName(projectFile) ?? throw new InvalidDataException("Missing project directory.");
+        var file = Path.Combine(folder, AppPaths.LaunchSettingsInProject);
+        var site = UpgradeEvidence.File(UpgradeEvidence.Relative(root, file));
+        byte[]? bytes = File.Exists(file) ? await File.ReadAllBytesAsync(file, token) : null;
+        var findings = new List<UpgradeFinding>();
+        string? original = null;
+        if (bytes is not null)
+        {
+            // Match the SDK's BOM detection, while retaining the original bytes to guard the replacement.
+            using var reader = new StreamReader(new MemoryStream(bytes));
+            original = await reader.ReadToEndAsync(token);
+        }
+        var profiles = ReadProfiles(original, findings, site);
+        Migrate(profiles);
+        var migrated = profiles.ToJsonString(_jsonSerializerOptions) + Environment.NewLine;
         if (string.Equals(original, migrated, StringComparison.Ordinal))
-            return false;
+            return new MigrationResult(findings: [UpgradeFinding.Skip("launch.current", evidence: [site])]);
 
-        edits.Write(launchSettingsFile, migrated);
-        return true;
+        findings.Add(UpgradeFinding.Changed("launch.updated", evidence: [site]));
+        return new MigrationResult(
+            findings: findings,
+            edits: [new DocumentEdit(file, bytes, Encoding.UTF8.GetBytes(migrated))]
+        );
     }
 
-    private static JsonObject ParseLaunchSettings(string content, string launchSettingsFile, MigrationLog log)
+    private static JsonObject ReadProfiles(string? text, List<UpgradeFinding> findings, UpgradeEvidence site)
     {
-        if (string.IsNullOrWhiteSpace(content))
+        if (string.IsNullOrWhiteSpace(text))
             return new JsonObject();
 
         try
         {
-            var root = JsonNode.Parse(content) as JsonObject;
-            if (root is not null)
+            if (JsonNode.Parse(text) is JsonObject root)
                 return root;
-
-            log.Warning($"{launchSettingsFile} does not contain a JSON object. Writing standard launch settings.");
-            return new JsonObject();
+            findings.Add(UpgradeFinding.Review("launch.notObject", evidence: [site]));
         }
         catch (JsonException)
         {
-            log.Warning($"Could not parse {launchSettingsFile}. Writing standard launch settings.");
-            return new JsonObject();
+            findings.Add(UpgradeFinding.Review("launch.invalidJson", evidence: [site]));
         }
+
+        return new JsonObject();
     }
 
     private static void Migrate(JsonObject root)

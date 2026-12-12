@@ -53,7 +53,62 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         Assert.Equal("App/ui/layout-sets.json", evidence.Path);
         Assert.Equal(new LayoutSetLocation("form", null, null), evidence.Layout);
         Assert.Equal(mapping, app.Read("ui/layout-sets.json"));
-        Assert.Equal(action.Code, Assert.Single(new LayoutSetsToTaskUiMigrator(app.Files).Migrate().Findings).Code);
+        var copy = Assert.IsType<LayoutFolders>(
+            Assert.Single(report.Findings, f => f.Code == "layouts.copiedPages").Detail
+        );
+        Assert.Null(copy.Completed);
+        const string page = "App/ui/form/layouts/page.json";
+        Assert.Equal(
+            new LayoutPageTransfer(page, [page], [page, "App/ui/Task_1/layouts/page.json"]),
+            Assert.Single(copy.Transfers)
+        );
+        Assert.Single(Assert.Single(report.RenderedSteps, step => step.RuleId == "layouts.tasks").Messages);
+
+        var repeat = new LayoutSetsToTaskUiMigrator(app.Files).Migrate();
+        Assert.Empty(repeat.Transfers);
+        Assert.Equal(action.Code, Assert.Single(repeat.Findings).Code);
+    }
+
+    [Theory]
+    [InlineData("Task_1")]
+    [InlineData("Task_1", "Task_2")]
+    [InlineData("form", "Task_2")]
+    public async Task UnresolvedRequirementsFollowEachTaskPageOnRepeat(params string[] tasks)
+    {
+        using var app = CalculationExpressionMigrationTests.CreateApp();
+        var destinations = System.Text.Json.JsonSerializer.Serialize(tasks);
+        app.Write("ui/layout-sets.json", $$"""{"sets":[{"id":"form","dataType":"model","tasks":{{destinations}}}]}""");
+        app.Write(
+            "ui/form/layouts/page.json",
+            """{"data":{"layout":[{"id":"item","type":"RepeatingGroup","required":true,"minCount":0}]}}"""
+        );
+        app.Write("ui/form/resources/icon.svg", "<svg />");
+        var first = new UpgradeReport();
+        var repeat = new UpgradeReport();
+
+        await OfflineUpgrade.Run(app.Root, first);
+        await OfflineUpgrade.Run(app.Root, repeat);
+
+        var move = Assert.IsType<LayoutFolders>(
+            Assert.Single(first.Findings, f => f.Code == "layouts.movedFolders").Detail
+        );
+        var page = Assert.Single(move.Transfers);
+        Assert.Equal("App/ui/form/layouts/page.json", page.Source);
+        Assert.Equal(page.Source, Assert.Single(page.Before));
+        Assert.Equal(tasks.Select(task => $"App/ui/{task}/layouts/page.json"), page.After);
+        Assert.DoesNotContain(repeat.Findings, f => f.Detail is LayoutFolders);
+        var original = Assert.IsType<LayoutRequirement>(
+            Assert.Single(first.Findings, f => f.Code == "layouts.minimum").Detail
+        );
+        Assert.Equal(page.Source, original.Component.Path);
+        Assert.Equal(
+            page.After.Order(StringComparer.Ordinal)
+                .Select(path => original with { Component = original.Component with { Path = path } }),
+            repeat
+                .Findings.Select(f => f.Detail)
+                .OfType<LayoutRequirement>()
+                .OrderBy(r => r.Component.Path, StringComparer.Ordinal)
+        );
     }
 
     [Theory]
@@ -95,6 +150,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
 
         var action = Assert.Single(result.Findings);
         Assert.Equal("task.defaultDataType.conflict", action.Code);
+        Assert.Empty(result.Transfers);
         Assert.Contains(action.Evidence, e => e.Path == "App/ui/Task_1/Settings.json");
         Assert.False(result.LayoutSetsDeleted);
         Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
@@ -428,6 +484,10 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
 
         Assert.True(resumed.LayoutSetsDeleted);
         Assert.False(repeated.LayoutSetsDeleted);
+        const string original = "App/ui/legacy/layouts/Page.json";
+        const string task = "App/ui/Task_1/layouts/Page.json";
+        Assert.Equal(new LayoutPageTransfer(original, [original, task], [task]), Assert.Single(resumed.Transfers));
+        Assert.Empty(repeated.Transfers);
         Assert.False(File.Exists(Path.Combine(_app.Root, "App", "ui", "layout-sets.json")));
         Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "legacy")));
         Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "Task_1", "layouts", "Page.json")));

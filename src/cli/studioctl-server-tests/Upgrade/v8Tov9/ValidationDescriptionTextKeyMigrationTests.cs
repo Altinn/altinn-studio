@@ -34,11 +34,48 @@ public sealed class ValidationDescriptionTextKeyMigrationTests : IDisposable
         var scanner = semantic
             ? SemanticScannerFactory.CreateScanner(appFolder, _coreStub.Value)
             : new CSharpSourceScanner(appFolder);
-        var textIds = await AppTextResources.ReadIds(_app.Root);
+        var textIds = await AppTextResources.ReadIds(_app.Root, TestContext.Current.CancellationToken);
+        Assert.NotNull(textIds);
         var renamed = TextResourceKeyMigration.KeyRenames.ToDictionary(r => r.Old, r => r.New);
 
         var result = new ValidationDescriptionTextKeyMigration(scanner, textIds, renamed).Migrate();
         return (_app.Read("logic/Validator.cs"), result);
+    }
+
+    [Fact]
+    public async Task AnUnreadableLanguageCannotAuthorizeChangingAValidationInitializer()
+    {
+        const string file = "config/texts/resource.en.json";
+        const string validator = """
+            class Validator
+            {
+                public object Run() => new ValidationIssue { Description = "date_picker.min_date_exeeded" };
+            }
+            """;
+        var project = _app.Write("App.csproj", "<Project/>");
+        _app.Write("logic/Validator.cs", validator);
+        _app.Write(file, """{"resources":[{"id":"date_picker.min_date_exeeded"}""");
+
+        var blocked = await new CSharpMigrations(project, null).ValidationTextKeys(
+            _app.Root,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Empty(blocked.Edits);
+        Assert.Contains(blocked.Findings, item => item.Code == "texts.incompleteCatalog");
+        Assert.Equal(validator, _app.Read("logic/Validator.cs"));
+
+        _app.Write(file, """{"resources":[{"id":"date_picker.min_date\u005fexeeded"}]}""");
+        var resolved = await new CSharpMigrations(project, null).ValidationTextKeys(
+            _app.Root,
+            TestContext.Current.CancellationToken
+        );
+        DocumentEdit.ApplyAll(resolved.Edits);
+        Assert.Contains(
+            "CustomTextKey = \"date_picker.min_date_exeeded\"",
+            _app.Read("logic/Validator.cs"),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]

@@ -782,9 +782,9 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
 
         Assert.Empty(result.Todos);
         Assert.Contains("still stops the build until Start is ported to stages", Assert.Single(Oks(result)));
-        // The lifecycle step counts the rewritten stub as the task's DefineStart instead of adding a second.
-        Assert.Empty(lifecycle.Todos);
-        Assert.Contains("composes DefineStart, which runs instead", Assert.Single(lifecycle.Warnings));
+        // The updated stub still blocks the task. The lifecycle step reports the outstanding work exactly once.
+        Assert.Contains("DefineStart still throws", Assert.Single(lifecycle.Todos));
+        Assert.Empty(lifecycle.Warnings);
         AssertCompilesAgainstCurrent(stubs: 1);
         var migrated = await ReadMigrated(task);
         Assert.Single(migrated.Split("DefineStart(").Skip(1));
@@ -1905,6 +1905,60 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
             result.Todos,
             todo => todo.Contains(":30: MailboxClosedReason", StringComparison.Ordinal)
         );
+
+        var repeated = Migrate();
+        Assert.Equal(migrated, await ReadMigrated(task));
+        static UpgradeFinding TimeoutAction(MigrationResult run) =>
+            Assert.Single(run.Findings, static finding => finding.Code == "csharp.rewrite.preview.step.usesReason");
+        var action = TimeoutAction(repeated);
+        Assert.True(action.RequiresManualWork);
+        Assert.False(action.ReviewsChange);
+        Assert.Equal(TimeoutAction(result).ActionId, action.ActionId);
+        Assert.Equal(
+            TimeoutAction(result)
+                .RequireDetail<CSharpSites>()
+                .MapLocations(static at => at with { OriginalLine = at.Line }),
+            action.Detail
+        );
+        Assert.Contains(
+            repeated.Todos,
+            todo => todo.Contains("MethodTask.OnClosed uses its MailboxClosedReason", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
+    public async Task CurrentTimeouts_OnlyReportAnUnresolvedHandlerOnce()
+    {
+        var task = Write(
+            "logic/Timeouts.cs",
+            """
+            public class TaskWithTimeouts : IServiceTask
+            {
+                public void DefineExecute(PipelineBuilder.ServiceTask pipeline)
+                {
+                    pipeline.Stage(Begin).ExternalStage(Send, Reply, timeout: TimeSpan.Zero, onTimeout: Pending);
+                    pipeline.Stage(Begin).ExternalStage(Send, Reply, timeout: TimeSpan.Zero, onTimeout: this.Pending);
+                    pipeline.ExternalStage(Send, Reply, timeout: TimeSpan.Zero, onTimeout: Ready);
+                    other.ExternalStage(Send, Reply, timeout: TimeSpan.Zero, onTimeout: Unrelated);
+                }
+
+                private Task<StageResult> Pending(StageContext context, MailboxClosedReason reason) => Close(reason);
+                private Task<ServiceTaskResult> Ready(StageContext context) => Close();
+                private Task<ServiceTaskResult> Unrelated(StageContext context, MailboxClosedReason reason) => Close(reason);
+                private Task<ServiceTaskResult> Unused(StageContext context, MailboxClosedReason reason) => Close(reason);
+            }
+            """
+        );
+        var original = await ReadMigrated(task);
+
+        var result = Migrate();
+
+        var action = Assert.Single(
+            result.Findings,
+            static finding => finding.Code == "csharp.rewrite.preview.step.usesReason"
+        );
+        Assert.Equal("TaskWithTimeouts.Pending", Assert.Single(action.Evidence).Symbol);
+        Assert.Equal(original, await ReadMigrated(task));
     }
 
     [Fact]

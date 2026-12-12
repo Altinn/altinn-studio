@@ -139,14 +139,16 @@ internal sealed class NotificationClientMigration
             findings.Add(CSharpSites.Manual("csharp.rewrite.notifications.portOrders", unresolved));
         }
 
+        // Both channel-specific exceptions become NotificationOrderException. The rewritten catch alone
+        // cannot tell us which channel it used to handle, or whether it ever relied on the old message.
         if (messageChecks.Count > 0)
         {
-            findings.Add(CSharpSites.Manual("csharp.rewrite.notifications.checkMessage", messageChecks));
+            findings.Add(CSharpSites.ReviewChange("csharp.rewrite.notifications.checkMessage", messageChecks));
         }
 
         if (channelChecks.Count > 0)
         {
-            findings.Add(CSharpSites.Manual("csharp.rewrite.notifications.checkChannels", channelChecks));
+            findings.Add(CSharpSites.ReviewChange("csharp.rewrite.notifications.checkChannels", channelChecks));
         }
 
         if (leftovers.Count > 0)

@@ -22,35 +22,23 @@ internal sealed class LayoutFileManager
     {
         foreach (var document in _layoutFiles)
         {
-            var rootNode = document.Root;
-
-            // Navigate to data.layout array
-            var dataNode = rootNode["data"];
-            if (dataNode == null)
-                continue;
-
-            var layoutArray = dataNode["layout"]?.AsArray();
-            if (layoutArray == null)
-                continue;
-
-            // Search for component with matching id
-            foreach (var component in layoutArray)
+            foreach (var (id, component) in Components(document.Root))
             {
-                if (component == null)
-                    continue;
-
-                var idNode = component["id"];
-                if (idNode == null)
-                    continue;
-
-                var id = idNode.GetValue<string>();
                 if (id == componentId)
-                {
                     return (document, component);
-                }
             }
         }
-
         return null;
+    }
+
+    internal static IEnumerable<(string Id, JsonNode Component)> Components(JsonNode root)
+    {
+        if (root["data"]?["layout"]?.AsArray() is not { } layout)
+            yield break;
+        foreach (var component in layout)
+        {
+            if (component?["id"] is { } id)
+                yield return (id.GetValue<string>(), component);
+        }
     }
 }

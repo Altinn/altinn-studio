@@ -72,5 +72,13 @@ internal sealed record LegacyRulesRetired(int Configurations, int Handlers) : Up
 
 internal sealed record RetainedLayoutSets(ValueList<string> Names) : UpgradeDetail;
 
-internal sealed record LayoutFolders(int Migrated, int Renamed, int Copied, int DeletedSources, bool GlobalSettings)
-    : UpgradeDetail;
+internal sealed record LayoutFolderSummary(
+    int Migrated,
+    int Renamed,
+    int Copied,
+    int DeletedSources,
+    bool GlobalSettings
+);
+
+internal sealed record LayoutFolders(ValueList<LayoutPageTransfer> Transfers, LayoutFolderSummary? Completed)
+    : LayoutPageChanges(Transfers);

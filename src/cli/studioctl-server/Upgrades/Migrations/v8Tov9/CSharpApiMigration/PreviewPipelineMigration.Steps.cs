@@ -375,8 +375,90 @@ internal sealed partial class PreviewPipelineMigration
                 findings.Add(CSharpSites.Manual("csharp.rewrite.preview.step.unknown", role.Site(file.At(node), "")));
             }
 
+            foreach (var handler in PendingTimeouts())
+            {
+                if (expanded.Add(handler))
+                {
+                    findings.Add(ReasonRequired(handler));
+                }
+            }
+
             return members;
         }
+
+        /// <summary>
+        /// The composition can already be on v9 while the timeout handler still needs its old reason. Resolve the
+        /// method group again for reporting only. Never offer a current composition to the preview rewriter.
+        /// </summary>
+        private IEnumerable<StepFunction> PendingTimeouts()
+        {
+            if (names.AppDeclares(PipelineApi.Builder) || names.AppDeclares(PreviewApi.MailboxClosedReason))
+            {
+                yield break;
+            }
+
+            foreach (var method in resolver.Methods)
+            {
+                foreach (var argument in TimeoutArguments(method))
+                {
+                    var handlers = resolver.ResolveFunction(
+                        Unwrap(argument.Expression),
+                        method.File,
+                        static parameters => parameters.Parameters.Count is 1 or 2
+                    );
+                    if (
+                        handlers is [var handler]
+                        && handler.Parameters.Parameters is [_, { Type: var reason }]
+                        && SimpleName(reason) == PreviewApi.MailboxClosedReason
+                        && UsesReason(handler.Declaration)
+                    )
+                    {
+                        yield return handler;
+                    }
+                }
+            }
+        }
+
+        private static IEnumerable<ArgumentSyntax> TimeoutArguments(StepFunction method)
+        {
+            foreach (var parameter in method.Parameters.Parameters)
+            {
+                if (
+                    parameter.Type is not QualifiedNameSyntax type
+                    || type.Right.Identifier.ValueText != PipelineApi.ServiceTaskVariant
+                    || !IsBuilder(type.Left)
+                )
+                {
+                    continue;
+                }
+
+                foreach (var call in method.Declaration.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                {
+                    if (
+                        call.Expression is MemberAccessExpressionSyntax access
+                        && access.Name.Identifier.ValueText == PipelineApi.ExternalStage
+                        && BuilderName(access.Expression) == parameter.Identifier.ValueText
+                        && Argument(call, PipelineApi.OnTimeout, 3) is { } argument
+                    )
+                    {
+                        yield return argument;
+                    }
+                }
+            }
+        }
+
+        private static string? BuilderName(ExpressionSyntax receiver) =>
+            Unwrap(receiver) switch
+            {
+                IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+                InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax chained }
+                    when chained.Name.Identifier.ValueText is PipelineApi.Stage or PipelineApi.ExternalStage =>
+                    BuilderName(chained.Expression),
+                _ => null,
+            };
+
+        private static UpgradeFinding ReasonRequired(StepFunction target) =>
+            CSharpSites.Manual("csharp.rewrite.preview.step.usesReason", Step(target, StepRole.ConcludingTimeout));
 
         /// <summary>
         /// Why the function cannot be rewritten for its sites, or <c>null</c> when it can or need not be.
@@ -414,7 +496,7 @@ internal sealed partial class PreviewPipelineMigration
 
             if (first.DropsReason && UsesReason(target.Declaration))
             {
-                return CSharpSites.Manual("csharp.rewrite.preview.step.usesReason", Step(target, first));
+                return ReasonRequired(target);
             }
 
             return SharedSignature(target, first);

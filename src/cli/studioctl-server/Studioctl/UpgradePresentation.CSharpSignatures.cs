@@ -240,7 +240,11 @@ internal static partial class UpgradePresentation
                 $"{location}(string taskId, Instance instance) is no longer part of {interfaceName}, and v9 does not call "
                     + "it."
                     + (method.InheritedBy is { } derived ? $" {derived} implements {interfaceName} through it." : "")
-                    + $" Added a {definitionName} that stops the build until the work is ported to stages. "
+                    + (
+                        method.PendingPort
+                            ? $" {definitionName} still throws. Port the work to stages and remove the generated stub. "
+                            : $" Added a {definitionName} that stops the build until the work is ported to stages. "
+                    )
                     + "Its comment says how: one stage per call to another service, instance data read and changed "
                     + "through context.InstanceDataMutator, and every stage safe to retry."
                     + (

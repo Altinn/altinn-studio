@@ -1,9 +1,13 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
 using Studioctl.Tests.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade;
@@ -175,8 +179,63 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         Assert.False(SameManualActions([action], [blocked]));
     }
 
-    // Moving a declaration is harmless. Dropping a site, regrouping two decisions, changing
-    // a suggested correction or omitting a blocked manual action is observable to a client.
+    [Fact]
+    public void AMarkerKeepsTheRuleAndComponentWhenTheConverterIsNotRunAgain()
+    {
+        static UpgradeFinding Action(string rule, string component, InjectionStatus status) =>
+            UpgradeFinding.Manual(
+                "layouts.conditionalTargets",
+                new ConditionalTargets(
+                    rule,
+                    [new InjectionResult(component, status, "page")],
+                    status == InjectionStatus.ConversionFailed
+                        ? new ConditionalFailure.Syntax(ConditionalSyntaxIssue.Statement)
+                        : null
+                ),
+                "set"
+            );
+
+        var original = Action("rule1", "field1", InjectionStatus.ConversionFailed);
+        var repeated = Action("rule1", "field1", InjectionStatus.PendingConversion);
+        Assert.True(SameManualActions([original], [repeated]));
+        Assert.False(SameManualActions([original], []));
+        Assert.False(SameManualActions([original], [Action("rule2", "field1", InjectionStatus.PendingConversion)]));
+        Assert.False(SameManualActions([original], [Action("rule1", "field2", InjectionStatus.PendingConversion)]));
+        Assert.False(SameManualActions([original], [Action("rule1", "field1", InjectionStatus.ComponentNotFound)]));
+    }
+
+    [Fact]
+    public void APageTransferCarriesEachDecisionToEveryDestinationOnce()
+    {
+        static UpgradeFinding Minimum(string page, string id = "a") =>
+            UpgradeFinding.Manual(
+                "layouts.minimum",
+                new LayoutRequirement(
+                    new LayoutComponent(page, "Input", id),
+                    new RequirementConflict.Expression("required")
+                ),
+                page,
+                [UpgradeEvidence.File(page, symbol: "required")]
+            );
+
+        static UpgradeFinding Copy(string source, ValueList<string> before, ValueList<string> after) =>
+            UpgradeFinding.Changed("layouts.copiedPages", new LayoutFolders([new(source, before, after)], null));
+
+        var original = Minimum("A");
+        var copied = Copy("A", ["A"], ["B", "C"]);
+        var retained = Copy("B", ["B", "D"], ["B", "D", "E"]);
+        Assert.True(SameManualActions([original, copied], [Minimum("C"), Minimum("B")]));
+        Assert.False(SameManualActions([original, copied], [Minimum("B")]));
+        Assert.False(SameManualActions([original, copied], [Minimum("B"), Minimum("C", "other")]));
+        Assert.False(SameManualActions([original, copied], [Minimum("B"), Minimum("D")]));
+        Assert.True(
+            SameManualActions(
+                [original, Minimum("D"), copied, retained],
+                [Minimum("B"), Minimum("C"), Minimum("D"), Minimum("E")]
+            )
+        );
+    }
+
     [Fact]
     public void AReviewIsSpecificToTheRunThatRemovedItsInput()
     {
@@ -184,10 +243,7 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         {
             RuleId = "app.pdfServiceTasks",
         };
-        var edit = new UpgradeChange(Altinn.Studio.Common.Domain.App.AppPaths.Process, "old", "new")
-        {
-            Owners = ["app.pdfServiceTasks"],
-        };
+        var edit = new UpgradeChange(AppPaths.Process, "old", "new") { Owners = ["app.pdfServiceTasks"] };
         Assert.True(ReviewsOwnChange(review, [edit]));
         Assert.False(ReviewsOwnChange(review, [edit with { Owners = ["other"] }]));
         Assert.False(ReviewsOwnChange(review, []));
@@ -207,9 +263,84 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
             is
                 ("app.pdfServiceTasks", "pdf.reviewCreation")
                 or
+                (
+                    "csharp.notificationClients",
+                    "csharp.rewrite.notifications.checkMessage"
+                        or "csharp.rewrite.notifications.checkChannels"
+                )
+                or
                 ("app.fiksArkivSettings", "fiksArkiv.reviewSuccessTransition" or "fiksArkiv.reviewErrorTransition")
         && changes.Any(change => change.Owners.Contains(finding.RuleId, StringComparer.Ordinal));
 
+    // A page is checked before layout sets and PDF layouts move it. Follow only recorded successful
+    // transfers and keep pre-existing destinations independent. A second copy may follow the first.
+    private static IEnumerable<UpgradeFinding> RemainingActions(IReadOnlyList<UpgradeFinding> findings)
+    {
+        var pending = findings.Where(f => f.RequiresManualWork && !f.ReviewsChange).ToList();
+        foreach (var change in findings.Select(f => f.Detail).OfType<LayoutPageChanges>())
+        {
+            foreach (var transfer in change.Transfers)
+            {
+                foreach (
+                    var action in pending
+                        .Where(f => f.Subject == transfer.Source && f.Detail is LayoutRequirement)
+                        .ToArray()
+                )
+                {
+                    if (!transfer.After.Contains(transfer.Source, StringComparer.Ordinal))
+                        pending.Remove(action);
+                    var requirement = action.RequireDetail<LayoutRequirement>();
+                    foreach (var path in transfer.After.Except(transfer.Before, StringComparer.Ordinal))
+                    {
+                        pending.Add(
+                            action with
+                            {
+                                Subject = path,
+                                Detail = requirement with { Component = requirement.Component with { Path = path } },
+                                Evidence =
+                                [
+                                    .. action.Evidence.Select(e =>
+                                        e.Path == transfer.Source ? e with { Path = path } : e
+                                    ),
+                                ],
+                            }
+                        );
+                    }
+                }
+            }
+        }
+        return pending;
+    }
+
+    // A marked set cannot be parsed as ordinary layout JSON on retry. Its retained inputs and
+    // markers identify the pending component work even though the converter did not run again.
+    private static UpgradeFinding AsPending(UpgradeFinding action, HashSet<string> markedSets)
+    {
+        if (action.Detail is not ConditionalTargets targets || !markedSets.Contains(action.Subject))
+            return action;
+
+        return action with
+        {
+            Detail = targets with
+            {
+                Failure = null,
+                Targets =
+                [
+                    .. targets.Targets.Select(target =>
+                        target.Status == InjectionStatus.ConversionFailed
+                            ? target with
+                            {
+                                Status = InjectionStatus.PendingConversion,
+                            }
+                            : target
+                    ),
+                ],
+            },
+        };
+    }
+
+    // Moving a declaration is harmless. Dropping a site, regrouping two decisions, changing
+    // a suggested correction or omitting a blocked manual action is observable to a client.
     private static bool SameManualActions(IReadOnlyList<UpgradeFinding> before, IReadOnlyList<UpgradeFinding> after)
     {
         static Dictionary<ManualAction, int> Actions(IEnumerable<UpgradeFinding> findings) =>
@@ -217,7 +348,11 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
 
         if (after.Any(f => f.ReviewsChange))
             return false;
-        var expected = Actions(before.Where(f => !f.ReviewsChange));
+        var markedSets = after
+            .Where(f => f.Detail is ConditionalTargets { FromMarkers: true })
+            .Select(f => f.Subject)
+            .ToHashSet(StringComparer.Ordinal);
+        var expected = Actions(RemainingActions(before).Select(f => AsPending(f, markedSets)));
         var actual = Actions(after);
         return expected.Count == actual.Count && expected.All(pair => actual.GetValueOrDefault(pair.Key) == pair.Value);
     }
@@ -261,7 +396,7 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
             {
                 // Original describes what happened to the source folder during the copy.
                 // The remaining decision concerns the destination folder and its blockers.
-                PdfFolderCopy copy => copy with { Original = null },
+                PdfFolderCopy copy => copy with { Original = null, Transfers = default },
                 PdfModels models => models with { CreationSites = [.. models.CreationSites.Select(WithoutLines)] },
                 CSharpSites changes => changes.MapLocations(WithoutLines),
                 RemovedApiSites sites => new RemovedApiSites([.. sites.Matches.Select(WithoutLines)]),
@@ -272,9 +407,14 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
                     {
                         Location = change.Target.Location is { } at ? WithoutLines(at) : null,
                     },
-                    Context = change.Context is SignatureContext.Uses uses
-                        ? new SignatureContext.Uses([.. uses.Locations.Select(WithoutLines)])
-                        : change.Context,
+                    Context = change.Context switch
+                    {
+                        SignatureContext.Uses uses => new SignatureContext.Uses([
+                            .. uses.Locations.Select(WithoutLines),
+                        ]),
+                        SignatureContext.Lifecycle lifecycle => lifecycle with { PendingPort = false },
+                        _ => change.Context,
+                    },
                 },
                 _ => detail,
             };

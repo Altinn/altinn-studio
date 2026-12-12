@@ -35,8 +35,12 @@ internal abstract record SignatureContext
 
     internal sealed record Inherited(string Type, string Method) : SignatureContext;
 
-    internal sealed record Lifecycle(string Phase, string? PrivateName = null, string? InheritedBy = null)
-        : SignatureContext;
+    internal sealed record Lifecycle(
+        string Phase,
+        string? PrivateName = null,
+        string? InheritedBy = null,
+        bool PendingPort = false
+    ) : SignatureContext;
 
     internal sealed record RelatedMember(string Name) : SignatureContext;
 

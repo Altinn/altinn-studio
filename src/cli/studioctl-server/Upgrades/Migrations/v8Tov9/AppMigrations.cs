@@ -45,37 +45,19 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
             "app.launchSettings",
             "Launch settings",
             "No changes",
-            async context =>
-            {
-                var log = new MigrationLog();
-                if (await LaunchSettingsMigration.Migrate(projectFile, context.Edits, log))
-                {
-                    log.Ok("Launch settings migrated");
-                }
-                else
-                {
-                    log.Skip("Launch settings already up to date");
-                }
-
-                return log.Result;
-            }
+            async context => await LaunchSettingsMigration.Plan(projectFolder, projectFile, context.CancellationToken)
         );
         yield return Migration.Define(
             "app.textResourceKeys",
             "Renamed text keys",
             "No changes",
-            async context =>
-            {
-                var log = new MigrationLog();
-                await TextResourceKeyMigration.Migrate(projectFolder, context.Edits, log);
-                return log.Result;
-            }
+            async context => await TextResourceKeyMigration.Plan(projectFolder, context.CancellationToken)
         );
         yield return Migration.Define(
             "app.validationDescriptionTextKeys",
             "Validation issue text keys",
             "No validation issue sets Description to a text key or next to CustomTextKey",
-            async _ => await source.ValidationTextKeys(projectFolder)
+            async context => await source.ValidationTextKeys(projectFolder, context.CancellationToken)
         );
     }
 
@@ -95,7 +77,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         );
     }
 
-    public IEnumerable<Migration> AfterLayouts(string? appPackageVersion)
+    public IEnumerable<Migration> AfterLayouts(string? appPackageVersion, Migration? restore)
     {
         var scanner = source.Scanner;
         yield return Migration.Define(
@@ -109,11 +91,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
             "Invalid input validation lists",
             "No changes",
             async context =>
-            {
-                var log = new MigrationLog();
-                await InvalidValidationMaskMigration.MigrateSettings(projectFolder, context.Edits, log);
-                return log.Result;
-            }
+                await InvalidValidationMaskMigration.Plan(projectFolder, context.CancellationToken, settingsOnly: true)
         );
         yield return Migration.Define(
             "app.indexCshtml",
@@ -210,7 +188,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
             async context =>
             {
                 var appFolder = Path.GetDirectoryName(projectFile) ?? projectFile;
-                return await RemoveHiddenDataSettingMigration.Migrate(projectFolder, appFolder, context.Edits);
+                return await RemoveHiddenDataSettingMigration.Plan(projectFolder, appFolder, context.CancellationToken);
             }
         );
         yield return Migration.Define(
@@ -233,39 +211,16 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
             "The data types for generated files accept their content types",
             async context => await GeneratedFileContentTypesMigration.Plan(context.Files, context.CancellationToken)
         );
-        yield return Migration.Define(
+        var schemas = Migration.Define(
             "app.schemaRefs",
             "Schema references",
             "No changes",
-            async context =>
-            {
-                var log = new MigrationLog();
-                if (appPackageVersion is null)
-                {
-                    log.Warning(
-                        "Kept schema references: no Altinn.App package version was set in this run. Point any $schema still "
-                            + "on altinncdn.no at https://altinn.studio/designer/app-dist/<version>/schemas/json/... manually."
-                    );
-                    return log.Result;
-                }
-
-                var result = await SchemaRefMigration.Migrate(projectFolder, appPackageVersion, context.Edits);
-                if (result.ReferencesUpdated > 0)
-                {
-                    log.Ok(
-                        $"Updated {result.ReferencesUpdated} schema reference(s) to {SchemaRefMigration.AppDistUrl(appPackageVersion)}"
-                    );
-                }
-                else if (result.Warnings.Count == 0)
-                {
-                    log.Skip("No altinncdn.no schema references to update");
-                }
-
-                foreach (var warning in result.Warnings)
-                    log.Warning(warning);
-
-                return log.Result;
-            }
-        );
+            async context => await SchemaRefMigration.Plan(projectFolder, appPackageVersion, context.CancellationToken)
+        ) with
+        {
+            AnalyzeIfBlocked = (_, _) =>
+                Task.FromResult<IReadOnlyList<UpgradeFinding>>([SchemaRefMigration.NoTargetVersion()]),
+        };
+        yield return schemas.Requires(restore);
     }
 }
