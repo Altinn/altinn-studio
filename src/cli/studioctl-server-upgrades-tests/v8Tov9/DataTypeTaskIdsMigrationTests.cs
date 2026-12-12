@@ -2,6 +2,7 @@ using System.Text;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.PdfServiceTaskMigration;
 
 namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
@@ -17,6 +18,59 @@ public sealed class DataTypeTaskIdsMigrationTests : AppSource
         DataTypeTaskIdsMigration.Plan(Metadata(app.ReadBytes(AppPaths.Metadata)), canEdit);
 
     private static MigrationResult Plan(string text) => Plan(TestApp.Empty().WithFile(AppPaths.Metadata, text));
+
+    [Fact]
+    public void RepeatedIdsKeepTheirIndividualTasksAndPdfIntents()
+    {
+        var source = BpmnBuilder.Metadata(
+            BpmnBuilder.FormDataType("model", "Task_1", true),
+            BpmnBuilder.FormDataType("model", "Task_2", false)
+        );
+
+        var result = Plan(source);
+
+        Assert.Equal(MigrationStatus.Completed, result.Status);
+        var warning = Assert.Single(result.Findings, f => f.Code == "metadata.repeatedId");
+        Assert.Equal("model", warning.Subject);
+        Assert.Equal(UpgradeSeverity.Review, warning.Severity);
+        Assert.Equal(["dataTypes[0].id", "dataTypes[1].id"], warning.Evidence.Select(e => e.Symbol));
+        var proposed = Assert.IsType<byte[]>(Assert.Single(result.Edits).Proposed);
+        var updated = Assert.IsType<MetadataBindings>(Metadata(proposed).Bindings);
+        Assert.Equal(["Task_1", "Task_2"], updated.DataTypes.Select(t => Assert.Single(t.ListedTasks)));
+        Assert.All(updated.DataTypes, t => Assert.Null(t.TaskId));
+        var pdf = PdfMetadataPlan.Create(updated);
+        Assert.NotNull(pdf);
+        Assert.Equal("Task_1", Assert.Single(pdf.Tasks).TaskId);
+        var again = Plan(pdf.Updated);
+        Assert.Empty(again.Edits);
+        Assert.Equal(warning.Code, Assert.Single(again.Findings).Code);
+    }
+
+    [Fact]
+    public void AnUnboundDeclarationStaysUnboundWhenItsIdIsRepeated()
+    {
+        var result = Plan("""{"dataTypes":[{"id":"a","taskId":"x"},{"id":"a"}]}""");
+        var proposed = Assert.IsType<byte[]>(Assert.Single(result.Edits).Proposed);
+        var updated = Assert.IsType<MetadataBindings>(Metadata(proposed).Bindings);
+        Assert.Equal("x", Assert.Single(updated.DataTypes[0].ListedTasks));
+        Assert.Empty(updated.DataTypes[1].BoundTasks);
+    }
+
+    [Fact]
+    public void RepeatedIdsDoNotMakeConflictingBindingsSafe()
+    {
+        var source = """
+            {"dataTypes":[{"id":"a","taskId":"X","taskIds":["Y"],"enablePdfCreation":true},{"id":"a","taskId":"Z"}]}
+            """;
+        var result = Plan(source);
+        Assert.Equal(MigrationStatus.Manual, result.Status);
+        var proposed = Assert.IsType<byte[]>(Assert.Single(result.Edits).Proposed);
+        var updated = Assert.IsType<MetadataBindings>(Metadata(proposed).Bindings);
+        Assert.Equal("X", updated.DataTypes[0].TaskId?.Value);
+        Assert.Equal("Y", Assert.Single(updated.DataTypes[0].ListedTasks));
+        Assert.Equal("Z", Assert.Single(updated.DataTypes[1].ListedTasks));
+        Assert.Null(PdfMetadataPlan.Create(updated));
+    }
 
     [Theory]
     [InlineData("""{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""")]
@@ -156,7 +210,6 @@ public sealed class DataTypeTaskIdsMigrationTests : AppSource
     [InlineData("""{"dataTypes":[{"id":"a","taskId":"x","taskIds":["x",42]}]}""")]
     [InlineData("""{"dataTypes":[{"id":"a","taskId":"x","taskIds":[],"TaskIds":["x"]}]}""")]
     [InlineData("""{"dataTypes":[{"id":"a","id":"b","taskId":"x"}]}""")]
-    [InlineData("""{"dataTypes":[{"id":"a","taskId":"x"},{"id":"a"}]}""")]
     [InlineData("""{"dataTypes":[{"id":"a","taskId":"x"}],"DataTypes":[]}""")]
     [InlineData("""{"dataTypes":{} }""")]
     [InlineData("{")]

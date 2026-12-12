@@ -61,14 +61,6 @@ internal static class LayoutFindings
             new UpgradeEvidence(AppPaths.TaskSettings(folder), 0, "defaultDataType")
         );
 
-    internal static UpgradeFinding DuplicateId(AppFilePath metadata, DuplicateDataType duplicate) =>
-        Manual(
-            "task.defaultDataType.duplicateId",
-            "resolveDuplicateDataType",
-            duplicate.Id,
-            [.. duplicate.Indices.Select(index => new UpgradeEvidence(metadata.Value, 0, $"dataTypes[{index}].id"))]
-        );
-
     internal static UpgradeFinding SettingsCollision(string folder) =>
         Manual(Ambiguous, "resolveSettingsPath", folder, new UpgradeEvidence(AppPaths.TaskSettings(folder), 0, ""));
 

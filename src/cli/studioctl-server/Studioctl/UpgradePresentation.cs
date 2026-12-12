@@ -159,6 +159,8 @@ internal static class UpgradePresentation
                 $"Data type(s) {WithTasks(bindings)} in {file} have conflicting task bindings. Keep the intended tasks in taskIds and remove taskId.",
             "metadata.duplicateBinding" =>
                 $"Data type(s) {ids} in {file} have repeated task bindings. Keep one taskIds property per data type and remove the old taskId declarations.",
+            "metadata.repeatedId" =>
+                $"More than one data type in {file} is named '{finding.Subject}'. Review the declarations and their references together.",
             "metadata.ambiguousDataType" =>
                 $"Give each data type in {file} one unique ID before migrating task bindings for {ids}.",
             "metadata.duplicateDataTypes" => $"Combine the declarations in {file} into one dataTypes array.",
@@ -194,8 +196,6 @@ internal static class UpgradePresentation
                 $"Check the type of task '{task}' in process.bpmn. For a custom task, verify whether it needs a default data type.",
             "task.defaultDataType.conflict" =>
                 $"Check Settings.json for task '{task}' against layout set '{set}' and its mapping.",
-            "task.defaultDataType.duplicateId" =>
-                $"Give every data type named '{task}' a unique ID in applicationmetadata.json and update its references.",
             "task.defaultDataType.ambiguous" => LayoutConflict(finding),
             "layout.mapping.invalid" =>
                 "Check layout-sets.json. Each layout set and task ID must name a single UI folder.",

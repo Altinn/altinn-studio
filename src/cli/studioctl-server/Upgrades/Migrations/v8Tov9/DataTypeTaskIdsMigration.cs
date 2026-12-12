@@ -20,10 +20,23 @@ internal static class DataTypeTaskIdsMigration
             return DocumentIssue(source.Path, "metadata.duplicateDataTypes");
 
         var actions = TaskBindingPolicy.Decide(document);
-        if (actions.Count == 0)
-            return new MigrationResult();
-
         var findings = Describe(source.Path, document, actions, canEdit);
+        foreach (var duplicate in new DataTypeDeclarations(document).Duplicates)
+        {
+            findings.Add(
+                UpgradeFinding.Decision(
+                    "metadata.repeatedId",
+                    "metadata",
+                    "reviewDataTypeId",
+                    UpgradeSeverity.Review,
+                    UpgradeDisposition.Advisory,
+                    [.. duplicate.Indices.Select(i => new UpgradeEvidence(source.Path.Value, 0, $"dataTypes[{i}].id"))]
+                ) with
+                {
+                    Subject = duplicate.Id,
+                }
+            );
+        }
         if (!canEdit || actions.All(a => a.Edit == TaskIdEdit.Keep))
             return new MigrationResult(findings: findings);
 
@@ -42,7 +55,7 @@ internal static class DataTypeTaskIdsMigration
         return new MigrationResult(findings: findings, edits: [updated]);
     }
 
-    private static UpgradeFinding[] Describe(
+    private static List<UpgradeFinding> Describe(
         AppFilePath path,
         MetadataBindings document,
         List<TaskBindingPolicy.Decision> actions,

@@ -98,6 +98,21 @@ abstract record TaskSettings
         return Edit(document, dataType, layoutType);
     }
 
+    /// <summary>
+    /// Move a reference already present in the app to a settings document. Copying the same ID
+    /// requires that it exists, but does not select a declaration or create a new relationship.
+    /// </summary>
+    public static TaskSettings CarryForwardDefaultDataType(
+        TaskBindings bindings,
+        string? taskId,
+        string? dataType,
+        ReadOnlyMemory<byte>? document,
+        string? layoutType = null
+    ) =>
+        bindings.CheckDefaultDataType(taskId, dataType, requireUniqueIds: false) is { } issue
+            ? new InvalidBinding(issue)
+            : Edit(document, dataType, layoutType);
+
     private static TaskSettings Edit(ReadOnlyMemory<byte>? document, string? dataType, string? layoutType)
     {
         var settings = document is { } content ? TaskSettingsDocument.Parse(content) : TaskSettingsDocument.Empty;

@@ -10,20 +10,21 @@ internal static class TaskBindingPolicy
     internal static List<Decision> Decide(MetadataBindings document)
     {
         var actions = new List<Decision>();
-        var declarations = new DataTypeDeclarations(document);
         for (var i = 0; i < document.DataTypes.Count; i++)
         {
-            if (Decide(i, document.DataTypes[i], declarations) is { } action)
+            if (Decide(i, document.DataTypes[i]) is { } action)
                 actions.Add(action);
         }
         return actions;
     }
 
-    internal static Decision? Decide(int index, DataTypeBinding binding, DataTypeDeclarations declarations)
+    internal static Decision? Decide(int index, DataTypeBinding binding)
     {
         if (binding.TaskId is not { } property)
             return null;
-        if (string.IsNullOrEmpty(binding.Id) || binding.HasDuplicateId || declarations.IsDuplicate(binding.Id))
+        // The edit and its verification are positional. Two array entries with the same ID
+        // keep their own bindings. Two ID properties on one entry are ambiguous.
+        if (string.IsNullOrEmpty(binding.Id) || binding.HasDuplicateId)
             return new(index, "metadata.ambiguousDataType");
 
         var edit = binding.SafeTaskIdEdit;

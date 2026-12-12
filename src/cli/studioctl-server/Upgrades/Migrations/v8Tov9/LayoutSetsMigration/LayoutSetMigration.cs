@@ -21,7 +21,6 @@ internal sealed class LayoutSetMigration
     private readonly List<DocumentEdit> _edits = [];
     private readonly List<UpgradeFinding> _issues = [];
     private readonly List<UpgradeFinding> _missingBindings = [];
-    private bool _duplicateDataTypesBlockBinding;
     private int _copies;
     private int _renames;
 
@@ -100,12 +99,6 @@ internal sealed class LayoutSetMigration
 
         if (global is { Count: > 0 })
             PlanGlobalSettings(files.GetValueOrDefault(Settings), global);
-
-        // One metadata problem can block every task. Report each repeated ID once, with all its declarations.
-        if (_duplicateDataTypesBlockBinding && _bindings.Metadata is { } metadata)
-            _issues.AddRange(
-                _bindings.DuplicateDataTypes.Select(duplicate => LayoutFindings.DuplicateId(metadata, duplicate))
-            );
 
         var destinations = layouts.SelectMany(layout => layout.Destinations).ToHashSet(StringComparer.Ordinal);
         var remaining = _folders
@@ -232,7 +225,7 @@ internal sealed class LayoutSetMigration
     {
         var taskId = set.IsSubform || (set.Tasks.Count == 0 && set.Type == "receipt") ? null : id;
         TaskSettings Bind(byte[]? bytes) =>
-            TaskSettings.EnsureDefaultDataType(
+            TaskSettings.CarryForwardDefaultDataType(
                 _bindings,
                 taskId,
                 set.DataType,
@@ -255,10 +248,7 @@ internal sealed class LayoutSetMigration
         }
         if (edit is TaskSettings.InvalidBinding binding)
         {
-            if (binding.Issue == TaskBindingIssue.DuplicateDataTypeId)
-                _duplicateDataTypesBlockBinding = true;
-            else
-                _issues.Add(LayoutFindings.Binding(_bindings, id, set, binding.Issue));
+            _issues.Add(LayoutFindings.Binding(_bindings, id, set, binding.Issue));
             return false;
         }
         if (edit is TaskSettings.Conflict)

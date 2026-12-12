@@ -144,7 +144,7 @@ public sealed class TaskBindingReaderTests
     }
 
     [Fact]
-    public void DuplicateIdsBlockEvenUnrelatedBindings()
+    public void DuplicateIdsBlockNewBindingsButNotTheTransferOfAnExistingReference()
     {
         var bindings = Read(
             TaskBindingApps
@@ -155,5 +155,10 @@ public sealed class TaskBindingReaderTests
         Assert.Equal(new DuplicateDataType("a", [0, 2]), Assert.Single(bindings.DuplicateDataTypes));
         Assert.Equal(TaskBindingIssue.DuplicateDataTypeId, bindings.CheckDefaultDataType("Task_1", "model"));
         Assert.Null(bindings.CheckDefaultDataType(null, null));
+        Assert.IsType<TaskSettings.Changed>(TaskSettings.CarryForwardDefaultDataType(bindings, "Task_1", "a", null));
+        Assert.Equal(
+            new TaskSettings.InvalidBinding(TaskBindingIssue.UndeclaredDataType),
+            TaskSettings.CarryForwardDefaultDataType(bindings, "Task_1", "unknown", null)
+        );
     }
 }

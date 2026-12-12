@@ -70,7 +70,10 @@ sealed class TaskBindings
     /// Checks a v9 UI binding against the available declarations. A null task represents a standalone
     /// UI folder such as a subform. Only a known task type can establish that a binding is optional.
     /// </summary>
-    public TaskBindingIssue? CheckDefaultDataType(string? taskId, string? dataType)
+    public TaskBindingIssue? CheckDefaultDataType(string? taskId, string? dataType) =>
+        CheckDefaultDataType(taskId, dataType, requireUniqueIds: true);
+
+    internal TaskBindingIssue? CheckDefaultDataType(string? taskId, string? dataType, bool requireUniqueIds)
     {
         if (taskId is not null && Process is not null && _tasks is null)
         {
@@ -105,7 +108,7 @@ sealed class TaskBindings
             return TaskBindingIssue.MetadataUnavailable;
         }
 
-        if (_dataTypes.Duplicates.Count != 0)
+        if (requireUniqueIds && _dataTypes.Duplicates.Count != 0)
         {
             return TaskBindingIssue.DuplicateDataTypeId;
         }

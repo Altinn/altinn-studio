@@ -155,38 +155,37 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         Assert.Contains(action.Evidence, e => e.Path == "App/config/applicationmetadata.json");
     }
 
-    [Fact]
-    public void DuplicateDataTypeIsReportedOnceForAllBlockedTasksUntilMetadataIsRepaired()
+    [Theory]
+    [InlineData("model", true)]
+    [InlineData("extra", true)]
+    [InlineData("missing", false)]
+    public void CarryingAnExistingReferenceDoesNotRequireChoosingBetweenDeclarations(string id, bool canCopy)
     {
         WriteBinding("data");
         const string metadata = """{"dataTypes":[{"id":"extra"},{"id":"model"},{"ID":"extra"}]}""";
-        const string mapping = """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1","Task_2"]}]}""";
+        var mapping = $$$"""{"sets":[{"id":"form","dataType":"{{{id}}}","tasks":["Task_1","Task_2"]}]}""";
         _app.Write("config/applicationmetadata.json", metadata);
         _app.Write("ui/layout-sets.json", mapping);
-        var migrator = new LayoutSetsToTaskUiMigrator(_app.Files);
 
-        var result = migrator.Migrate();
+        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
 
-        Assert.Empty(result.Edits);
-        var action = Assert.Single(result.Findings);
-        Assert.Equal("task.defaultDataType.duplicateId", action.Code);
-        Assert.Equal("resolveDuplicateDataType", action.ActionId);
-        Assert.Equal(UpgradeSeverity.Manual, action.Severity);
-        Assert.Equal("extra", action.Subject);
-        Assert.Equal(UpgradeDisposition.Manual, action.Disposition);
-        Assert.All(action.Evidence, evidence => Assert.Equal("App/config/applicationmetadata.json", evidence.Path));
-        Assert.Equal(["dataTypes[0].id", "dataTypes[2].id"], action.Evidence.Select(e => e.Symbol));
-        Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
+        Assert.Equal(canCopy, result.LayoutSetsDeleted);
         Assert.Equal(metadata, _app.Read("config/applicationmetadata.json"));
-        Assert.Equal("{}", _app.Read("ui/form/layouts/Page.json"));
-        Assert.Equal(action.Code, Assert.Single(migrator.Migrate().Findings).Code);
+        if (!canCopy)
+        {
+            Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
+            Assert.All(result.Findings, f => Assert.Equal("task.defaultDataType.notFound", f.Code));
+            Assert.Empty(result.Edits);
+            return;
+        }
 
-        _app.Write("config/applicationmetadata.json", """{"dataTypes":[{"id":"extra"},{"id":"model"}]}""");
-        var repaired = migrator.Migrate();
-        Assert.Empty(repaired.Findings);
-        Assert.True(repaired.LayoutSetsDeleted);
-        Assert.Equal("{}", _app.Read("ui/Task_1/layouts/Page.json"));
-        Assert.Equal("{}", _app.Read("ui/Task_2/layouts/Page.json"));
+        Assert.Empty(result.Findings);
+        foreach (var task in new[] { "Task_1", "Task_2" })
+        {
+            Assert.Equal("{}", _app.Read($"ui/{task}/layouts/Page.json"));
+            var settings = System.Text.Json.Nodes.JsonNode.Parse(_app.Read($"ui/{task}/Settings.json"));
+            Assert.Equal(id, settings?["defaultDataType"]?.GetValue<string>());
+        }
     }
 
     [Theory]
