@@ -82,9 +82,16 @@ func (c *AppCommand) executeUpgrade(ctx context.Context, flags appUpgradeFlags, 
 	return nil
 }
 
+// A request rejected before inspection (for example, a dirty checkout) has
+// no report to revisit. Preserve the last run, including failures with evidence.
+func shouldSaveUpgrade(report *studioctlserver.UpgradeReport) bool {
+	return report != nil && (report.Outcome != "failed" || report.SourceDigest != "" ||
+		len(report.Changes) > 0 || len(report.Findings) > 0)
+}
+
 func (c *AppCommand) printUpgrade(flags appUpgradeFlags, root string, result studioctlserver.AppUpgradeResult) error {
 	saved := false
-	if result.Report != nil {
+	if shouldSaveUpgrade(result.Report) {
 		if err := c.service.StoreUpgrade(root, result); err != nil {
 			c.out.Warning("Could not save the upgrade report. Details are available only in this output.")
 			c.out.Verbosef("%v", err)

@@ -131,7 +131,21 @@ func printUpgradeSummary(out *ui.Output, report *studioctlserver.UpgradeReport, 
 	if len(checks) > 0 {
 		out.Println(strings.Join(checks, "  ·  "))
 	}
+	if detail && hasLineNumbers(report.Findings) {
+		out.Println("Line numbers refer to the files at the time of analysis.")
+	}
 	printFindings(out, report.Findings, detail, live)
+}
+
+func hasLineNumbers(findings []studioctlserver.UpgradeFinding) bool {
+	for _, finding := range findings {
+		for _, item := range finding.Evidence {
+			if item.Line > 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func findingSection(severity string) (int, string) {

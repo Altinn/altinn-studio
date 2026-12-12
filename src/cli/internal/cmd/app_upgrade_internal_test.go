@@ -165,3 +165,39 @@ func TestPreviewJSONIncludesReportAndSteps(t *testing.T) {
 		t.Fatalf("unexpected preview output %q, err %v", stdout.String(), err)
 	}
 }
+
+func TestRejectedUpgradePreservesLastReport(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	cfg := testConfig(t)
+	command := AppCommand{out: ui.NewOutput(&stdout, &stderr, false), cfg: cfg, service: appsvc.NewService(cfg)}
+	root := t.TempDir()
+	const previousID = "0123456789abcdef0123456789abcdef"
+	result := studioctlserver.AppUpgradeResult{
+		ExitCode: studioctlserver.AppUpgradeExitError,
+		Report: &studioctlserver.UpgradeReport{
+			RunID: previousID, SchemaVersion: 1, Outcome: "failed", SourceDigest: "inspected",
+		},
+	}
+	if err := command.printUpgrade(appUpgradeFlags{}, root, result); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	result.Report.RunID = "1123456789abcdef0123456789abcdef"
+	result.Report.SourceDigest = ""
+	result.Error = "The checkout has local changes."
+	if err := command.printUpgrade(appUpgradeFlags{}, root, result); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stdout.String(), "Details") || !strings.Contains(stderr.String(), result.Error) {
+		t.Fatalf("stdout %q, stderr %q", stdout.String(), stderr.String())
+	}
+	saved, err := command.service.LoadUpgrade(root, "")
+	if err != nil || saved.Report.RunID != previousID {
+		t.Fatalf("expected previous report, got %+v, err %v", saved, err)
+	}
+	if _, err := command.service.LoadUpgrade(root, result.Report.RunID); err == nil {
+		t.Fatal("rejected request entered history")
+	}
+}

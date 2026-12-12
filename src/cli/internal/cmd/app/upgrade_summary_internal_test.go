@@ -80,3 +80,29 @@ func TestUpgradeProgressPipesOneLinePerPhase(t *testing.T) {
 		t.Fatalf("stdout %q, stderr %q", stdout.String(), stderr.String())
 	}
 }
+
+func TestSavedReportLabelsLineNumbersOnce(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	out := ui.NewOutput(&stdout, &stderr, false)
+	saved := SavedUpgrade{Report: &studioctlserver.UpgradeReport{Findings: []studioctlserver.UpgradeFinding{
+		{
+			Topic:    "Process",
+			Evidence: []studioctlserver.UpgradeEvidence{{Path: "App/A.cs", Line: 1}, {Path: "App/B.cs", Line: 2}},
+		},
+		{Topic: "Imports", Evidence: []studioctlserver.UpgradeEvidence{{Path: "App/C.cs"}}},
+	}}}
+	root := t.TempDir()
+	saved.Print(out, root, "")
+	if strings.Count(stdout.String(), "time of analysis") != 1 {
+		t.Fatal(stdout.String())
+	}
+	stdout.Reset()
+	if err := saved.SelectTopic("Imports"); err != nil {
+		t.Fatal(err)
+	}
+	saved.Print(out, root, "Imports")
+	if strings.Contains(stdout.String(), "time of analysis") {
+		t.Fatal(stdout.String())
+	}
+}
