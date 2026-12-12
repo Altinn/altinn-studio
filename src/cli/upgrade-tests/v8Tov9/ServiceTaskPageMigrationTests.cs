@@ -45,6 +45,21 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
 
     private Task<MigrationResult> Migrate() => ServiceTaskPageMigration.Migrate(_app.Root);
 
+    [Theory]
+    [InlineData("PDF")]
+    [InlineData(" pdf ")]
+    public async Task ATaskThatOnlyResemblesABuiltInServiceTaskKeepsItsPages(string type)
+    {
+        _app.Write(ProcessPath, Process(Task("Task_1", type)));
+        WriteTaskFolder("Task_1", Settings(), DesignerPage());
+
+        var result = await Migrate();
+
+        Assert.Empty(result.Messages);
+        Assert.Equal(Settings(), _app.Read("ui/Task_1/Settings.json"));
+        Assert.True(File.Exists(LayoutFile("Task_1", "ServiceTask")));
+    }
+
     [Fact]
     public async Task RemovesThePageAltinnStudioGenerated()
     {

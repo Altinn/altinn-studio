@@ -60,15 +60,16 @@ public sealed class CustomTaskTypeAdvisorTests : IDisposable
         Assert.Empty(result.Messages);
     }
 
-    [Fact]
-    public async Task TypeDifferingFromABuiltInOnlyInCase_IsCustom()
+    [Theory]
+    [InlineData("Data")]
+    [InlineData(" data ")]
+    public async Task ADeviatingSpellingIsReportedAsWritten(string type)
     {
-        // The app matches the type as written, so 'Data' is no data task.
-        _app.Write(ProcessPath, Process(Task("Task_1", "Data")));
+        _app.Write(ProcessPath, Process(Task("Task_1", type)));
 
         var result = await Analyze();
 
-        Assert.Contains("'Data' (Task_1)", Assert.Single(result.Warnings), StringComparison.Ordinal);
+        Assert.Contains($"'{type}' (Task_1)", Assert.Single(result.Warnings), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.ProcessAdvisories;
 
@@ -73,5 +74,5 @@ internal static class CustomTaskTypeAdvisor
         task.Element(XName.Get("extensionElements", task.Name.NamespaceName))
             ?.Element(_altinnNs + "taskExtension")
             ?.Element(_altinnNs + "taskType")
-            ?.Value.Trim();
+            ?.Value;
 }

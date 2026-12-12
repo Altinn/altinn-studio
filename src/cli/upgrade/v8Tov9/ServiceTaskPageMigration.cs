@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -134,7 +135,7 @@ internal static class ServiceTaskPageMigration
                     .FirstOrDefault(e => e.Name.LocalName == "extensionElements")
                     ?.Element(_altinnNs + "taskExtension")
                     ?.Element(_altinnNs + "taskType")
-                    ?.Value.Trim();
+                    ?.Value;
                 if (
                     (
                         task.Name.LocalName == "serviceTask"

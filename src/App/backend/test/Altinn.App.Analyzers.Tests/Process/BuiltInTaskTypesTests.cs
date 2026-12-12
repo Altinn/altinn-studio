@@ -1,21 +1,18 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using Altinn.App.Analyzers.Process;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Internal.Process.ProcessTasks;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.App.Analyzers.Tests.Process;
 
 /// <summary>
-/// Pins the analyzer's copy of the built-in task types to the task classes the app libraries ship. If it fails, a
+/// Pins the shared built-in task types to the task classes the app libraries ship. If it fails, a
 /// built-in task was added, removed or changed interface, and <see cref="BuiltInTaskTypes"/> must follow.
 /// </summary>
 public class BuiltInTaskTypesTests
 {
-    /// <summary>The fallback the engine resolves for a task without a type; no BPMN task names it.</summary>
-    private const string NullTaskType = "NullType";
-
     [Fact]
     public void Service_Tasks_Match_The_Built_In_Service_Task_Classes()
     {
@@ -28,7 +25,7 @@ public class BuiltInTaskTypesTests
     public void Process_Tasks_Match_The_Built_In_Process_Task_Classes()
     {
         var expected = BuiltInTasks()
-            .Where(t => !t.IsServiceTask && t.Type != NullTaskType)
+            .Where(t => !t.IsServiceTask && t.Type != BuiltInTaskTypes.NullType)
             .Select(t => t.Type)
             .Order(StringComparer.Ordinal);
 
@@ -36,9 +33,14 @@ public class BuiltInTaskTypesTests
     }
 
     [Fact]
-    public void Service_Tasks_Without_An_Action_Are_Built_In_Service_Tasks()
+    public void Only_Fiks_Arkiv_Can_End_A_Service_Task_With_An_Action()
     {
-        Assert.Subset(BuiltInTaskTypes.ServiceTasks, BuiltInTaskTypes.ServiceTasksWithoutAction);
+        var alwaysComplete = BuiltInTasks()
+            .Where(t => t.IsServiceTask && t.Type != AltinnTaskTypes.FiksArkiv)
+            .Select(t => t.Type)
+            .Order(StringComparer.Ordinal);
+
+        Assert.Equal(alwaysComplete, BuiltInTaskTypes.ServiceTasksWithoutAction.Order(StringComparer.Ordinal));
     }
 
     [Fact]
