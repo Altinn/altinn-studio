@@ -77,7 +77,7 @@ internal sealed class AppUpgradeService : IDisposable
             var publish = plan.CanApply;
             try
             {
-                if (publish && plan.Changes.Count > 0)
+                if (publish)
                 {
                     phase = "apply";
                     run.Activity(new("Apply", "Applying verified changes"));

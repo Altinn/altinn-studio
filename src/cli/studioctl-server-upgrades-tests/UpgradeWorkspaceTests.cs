@@ -5,6 +5,34 @@ namespace Altinn.Studio.StudioctlServer.Upgrades.Tests;
 
 public sealed class UpgradeWorkspaceTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PublicationRemovesOnlyPlannedEmptyFolders(bool addedChild)
+    {
+        using var app = new TempAppFolder();
+        app.Write("ui/old/layouts/Page.json", "{}");
+        using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
+        var writer = workspace.Journal.For("move");
+        var candidateFolder = Path.Join(workspace.Root, "App/ui/old");
+        writer.Delete(Path.Join(candidateFolder, "layouts/Page.json"));
+        writer.RetireDirectory(candidateFolder);
+        var candidate = workspace.InspectCandidate(CancellationToken.None);
+
+        Assert.Equal(["App/ui/old/layouts", "App/ui/old"], candidate.RetiredDirectories);
+        var source = Path.Join(app.Root, "App/ui/old");
+        Assert.True(Directory.Exists(source));
+        if (addedChild)
+            Directory.CreateDirectory(Path.Join(source, "new"));
+
+        workspace.Apply(candidate, CancellationToken.None, null);
+
+        Assert.False(Directory.Exists(Path.Join(source, "layouts")));
+        Assert.Equal(addedChild, Directory.Exists(source));
+        Assert.Equal(addedChild, Directory.Exists(Path.Join(source, "new")));
+        Assert.True(Directory.Exists(Path.Join(app.Root, "App/ui")));
+    }
+
     [Fact]
     public void PreviewUsesTheWorkingTreeAndDiscardsAllWrites()
     {

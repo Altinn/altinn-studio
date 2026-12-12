@@ -19,7 +19,27 @@ internal sealed class ChangeJournal(string root, IReadOnlyDictionary<string, str
 
     private readonly Dictionary<string, Revision> _written = new(StringComparer.Ordinal);
 
-    public CandidateWriter For(string owner) => new(edits => Apply(owner, edits));
+    private readonly HashSet<string> _retired = new(StringComparer.Ordinal);
+
+    public CandidateWriter For(string owner) => new(edits => Apply(owner, edits), Retire);
+
+    private void Retire(string folder)
+    {
+        var relative = Path.GetRelativePath(root, folder).Replace(Path.DirectorySeparatorChar, '/');
+        CandidateWriter.RemoveEmptyDirectories(
+            SafePath.Resolve(root, relative),
+            path => _retired.Add(Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/'))
+        );
+    }
+
+    // A later migration may have reused a folder. Apply only net retirements, deepest first.
+    public IReadOnlyList<string> RetiredDirectories() =>
+        [
+            .. _retired
+                .Where(path => !Directory.Exists(SafePath.Resolve(root, path)))
+                .OrderByDescending(path => path.Length)
+                .ThenBy(path => path, StringComparer.Ordinal),
+        ];
 
     private void Apply(string owner, IReadOnlyList<DocumentEdit> edits)
     {

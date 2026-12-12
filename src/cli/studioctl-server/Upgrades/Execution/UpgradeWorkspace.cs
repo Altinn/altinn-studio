@@ -58,7 +58,10 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
         )
             throw new InvalidDataException("The upgrade removed the app project or made it unreadable.");
         if (requireOwnership)
-            return new UpgradeCandidate(proposed.Description, proposed.Digest, Journal.Verify(proposed.Files));
+            return new UpgradeCandidate(proposed.Description, proposed.Digest, Journal.Verify(proposed.Files))
+            {
+                RetiredDirectories = Journal.RetiredDirectories(),
+            };
 
         // The frontend-v4 and backend-v8 importers have no individual v9 rules.
         var changes = new List<UpgradeChange>();
@@ -131,6 +134,16 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
             else
                 Install(change, path);
             applied?.Invoke(change.Path);
+        }
+
+        // Never walk the checkout recursively to prune folders. Only retire the exact empty
+        // directories removed by the plan. A newly created child belongs to the developer.
+        foreach (var relative in candidate.RetiredDirectories)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var folder = SafePath.Resolve(_sourceRoot, relative);
+            if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any())
+                Directory.Delete(folder);
         }
     }
 
@@ -230,8 +243,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
     private sealed record Snapshot(AppDescription Description, string Digest, SortedDictionary<string, string> Files);
 }
 
-internal sealed record UpgradeCandidate(
-    AppDescription Description,
-    string Digest,
-    IReadOnlyList<UpgradeChange> Changes
-);
+internal sealed record UpgradeCandidate(AppDescription Description, string Digest, IReadOnlyList<UpgradeChange> Changes)
+{
+    internal IReadOnlyList<string> RetiredDirectories { get; init; } = [];
+}

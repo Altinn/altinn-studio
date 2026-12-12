@@ -34,16 +34,24 @@ internal readonly struct CandidateWriter(Action<IReadOnlyList<DocumentEdit>>? pu
         RetireDirectory(path);
     }
 
-    public void RetireDirectory(string path) => (retire ?? RemoveEmptyDirectories)(path);
+    public void RetireDirectory(string path)
+    {
+        if (retire is not null)
+            retire(path);
+        else
+            RemoveEmptyDirectories(path);
+    }
 
     // A concurrent addition or an unowned file must survive cleanup.
-    private static void RemoveEmptyDirectories(string path)
+    internal static void RemoveEmptyDirectories(string path, Action<string>? removed = null)
     {
         if (!Directory.Exists(path) || new DirectoryInfo(path).LinkTarget is not null)
             return;
         foreach (var child in Directory.EnumerateDirectories(path))
-            RemoveEmptyDirectories(child);
-        if (!Directory.EnumerateFileSystemEntries(path).Any())
-            Directory.Delete(path);
+            RemoveEmptyDirectories(child, removed);
+        if (Directory.EnumerateFileSystemEntries(path).Any())
+            return;
+        Directory.Delete(path);
+        removed?.Invoke(path);
     }
 }
