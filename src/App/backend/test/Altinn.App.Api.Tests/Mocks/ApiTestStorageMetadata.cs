@@ -20,6 +20,9 @@ internal sealed class ApiTestStorageMetadata
     private int _committedMutationLookupCount;
     private readonly ConcurrentQueue<string?> _sentCallerResults = new();
     private CountdownEvent? _gatheredMutations;
+    private int _contentReadCount;
+
+    public int ContentReadCount => Volatile.Read(ref _contentReadCount);
 
     public void ExpireMutation(Guid stepId) => _mutationRecords.TryRemove(stepId.ToString(), out _);
 
@@ -252,6 +255,7 @@ internal sealed class ApiTestStorageMetadata
 
     public string? GetDataElementBlobVersionIdForContentRead(InstanceIdentifier instanceIdentifier, Guid dataGuid)
     {
+        Interlocked.Increment(ref _contentReadCount);
         InstanceState state = GetState(instanceIdentifier.GetInstanceId());
         lock (state)
         {

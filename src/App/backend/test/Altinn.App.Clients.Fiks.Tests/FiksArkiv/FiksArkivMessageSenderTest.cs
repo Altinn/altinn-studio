@@ -309,7 +309,6 @@ public class FiksArkivMessageSenderTest
             initialVersions,
             fixture.DataClientWithStorageMetadataMock.Object,
             fixture.InstanceMutationClientMock.Object,
-            fixture.InstanceClientWithStorageMetadataMock.Object,
             applicationMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),

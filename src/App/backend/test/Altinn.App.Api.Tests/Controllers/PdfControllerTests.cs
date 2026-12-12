@@ -48,7 +48,6 @@ public class PdfControllerTests
     private readonly Mock<IAppModel> _appModel = new();
     private readonly Mock<IProcessReader> _processReader = new();
     private readonly Mock<IAppMetadata> _appMetadata = new();
-    private readonly Mock<IInstanceClientWithStorageMetadata> _instanceClientWithStorageMetadata;
     private readonly Mock<IDataClientWithStorageMetadata> _dataClientWithStorageMetadata;
     private readonly Mock<IInstanceMutationClient> _mutationClient;
 
@@ -77,7 +76,6 @@ public class PdfControllerTests
 
     public PdfControllerTests()
     {
-        _instanceClientWithStorageMetadata = _instanceClient.As<IInstanceClientWithStorageMetadata>();
         _dataClientWithStorageMetadata = new Mock<IDataClientWithStorageMetadata>();
         _mutationClient = new Mock<IInstanceMutationClient>();
         _instanceClient
@@ -112,7 +110,6 @@ public class PdfControllerTests
             new InstanceDataUnitOfWorkInitializer(
                 _dataClientWithStorageMetadata.Object,
                 _mutationClient.Object,
-                _instanceClientWithStorageMetadata.Object,
                 _appMetadata.Object,
                 _translationService.Object,
                 new ModelSerializationService(_appModel.Object),
