@@ -5,6 +5,16 @@ namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 public sealed class LegacyRuleInputsTests
 {
     [Fact]
+    public void UnreadableRulesCannotBeRetiredAsAnEmptySet()
+    {
+        using var app = new TempAppFolder();
+        app.Write("ui/form/RuleConfiguration.json", """{"data":{},"data":{}}""");
+        var form = Assert.Single(new LegacyRuleInputs(app.Root).Sets);
+        Assert.Null(form.Rules);
+        Assert.Throws<InvalidOperationException>(() => form.Retire().ToArray());
+    }
+
+    [Fact]
     public void AllConsumersUseTheSameDocumentsAndRetirementRejectsADifferentRevision()
     {
         using var app = new TempAppFolder();
@@ -15,6 +25,7 @@ public sealed class LegacyRuleInputsTests
         app.Write("ui/form/RuleHandler.js", "// edited");
         app.Write("ui/form/RuleConfiguration.json", "{}");
         app.Write("ui/new/RuleHandler.js", "// added later");
+        Assert.NotNull(form.Rules);
         Assert.NotNull(form.Rules.RuleConnection);
         Assert.True(form.Rules.RuleConnection.ContainsKey("sum"));
         Assert.Same(form.Rules, form.Rules);

@@ -1,15 +1,6 @@
-using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
-
-internal sealed record OptionalIndicatorLayoutMigrationResult(
-    int FilesChanged,
-    int PropertiesRemoved,
-    IReadOnlyList<string> Warnings
-);
 
 /// <summary>
 /// Removes <c>labelSettings.optionalIndicator: true</c> from layout components. In v9 the app frontend
@@ -19,92 +10,8 @@ internal sealed record OptionalIndicatorLayoutMigrationResult(
 /// </summary>
 internal static class OptionalIndicatorLayoutMigration
 {
-    private static readonly JsonSerializerOptions _jsonOptions = new()
-    {
-        WriteIndented = true,
-        // Keep "æøå" as they are instead of escaping every non-ASCII character in the file.
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
-    public static async Task<OptionalIndicatorLayoutMigrationResult> Migrate(
-        string projectFolder,
-        CandidateWriter edits = default
-    )
-    {
-        var uiDirectory = ResolveUiDirectory(projectFolder);
-        if (uiDirectory is null)
-            return new OptionalIndicatorLayoutMigrationResult(0, 0, []);
-
-        var warnings = new List<string>();
-        var filesChanged = 0;
-        var propertiesRemoved = 0;
-        foreach (var layoutFile in FindLayoutFiles(uiDirectory))
-        {
-            var decoded = Utf8TextFile.Decode(await File.ReadAllBytesAsync(layoutFile));
-            JsonNode? root;
-            try
-            {
-                root = JsonNode.Parse(
-                    decoded.Text,
-                    new JsonNodeOptions { PropertyNameCaseInsensitive = false },
-                    new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }
-                );
-            }
-            catch (JsonException exception)
-            {
-                warnings.Add(
-                    $"{Path.GetFileName(layoutFile)}: left untouched because it is not valid JSON ({exception.Message})."
-                );
-                continue;
-            }
-
-            if (root is null)
-            {
-                warnings.Add($"{Path.GetFileName(layoutFile)}: left untouched because it does not contain JSON.");
-                continue;
-            }
-
-            var removedInFile = RemoveRedundantOptionalIndicators(root);
-            if (removedInFile == 0)
-                continue;
-
-            // Comments never make it into the node tree, so rewriting the file from it would delete them.
-            if (ContainsComments(decoded.Text))
-            {
-                warnings.Add(
-                    $"{Path.GetFileName(layoutFile)}: left untouched because it has comments, which a rewrite would "
-                        + "delete. The 'labelSettings.optionalIndicator: true' setting(s) in this file are redundant "
-                        + "and can be removed by hand."
-                );
-                continue;
-            }
-
-            edits.Apply([
-                Utf8TextFile.ReplaceJson(layoutFile, root.ToJsonString(_jsonOptions), decoded.Text, decoded.HadBom),
-            ]);
-            filesChanged++;
-            propertiesRemoved += removedInFile;
-        }
-
-        return new OptionalIndicatorLayoutMigrationResult(filesChanged, propertiesRemoved, warnings);
-    }
-
-    private static string? ResolveUiDirectory(string projectFolder)
-    {
-        var appUiDirectory = Path.Combine(projectFolder, "App", "ui");
-        if (Directory.Exists(appUiDirectory))
-            return appUiDirectory;
-
-        var uiDirectory = Path.Combine(projectFolder, "ui");
-        return Directory.Exists(uiDirectory) ? uiDirectory : null;
-    }
-
-    private static IEnumerable<string> FindLayoutFiles(string uiDirectory) =>
-        Directory
-            .EnumerateFiles(uiDirectory, "*.json", SearchOption.AllDirectories)
-            .Where(path =>
-                string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "layouts", StringComparison.Ordinal)
-            );
+    internal static LayoutMutationResult Apply(LayoutMigrationWorkspace workspace) =>
+        workspace.Apply(RemoveRedundantOptionalIndicators);
 
     private static int RemoveRedundantOptionalIndicators(JsonNode node)
     {
@@ -145,33 +52,6 @@ internal static class OptionalIndicatorLayoutMigration
         )
         {
             return labelSettings.Remove("optionalIndicator");
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Whether <paramref name="text"/> holds a JSON comment. Uses the reader rather than a text search so
-    /// that "//" inside a string value - a URL, say - is not mistaken for one.
-    /// </summary>
-    private static bool ContainsComments(string text)
-    {
-        var reader = new Utf8JsonReader(
-            Encoding.UTF8.GetBytes(text),
-            new JsonReaderOptions { CommentHandling = JsonCommentHandling.Allow, AllowTrailingCommas = true }
-        );
-
-        try
-        {
-            while (reader.Read())
-            {
-                if (reader.TokenType == JsonTokenType.Comment)
-                    return true;
-            }
-        }
-        catch (JsonException)
-        {
-            return true;
         }
 
         return false;

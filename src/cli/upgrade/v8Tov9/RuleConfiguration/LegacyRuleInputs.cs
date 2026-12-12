@@ -48,23 +48,41 @@ internal sealed class LegacyRuleInputs(string projectFolder)
     }
 }
 
-internal sealed class LegacyRuleSet(string folder)
+internal sealed class LegacyRuleSet
 {
     private static readonly JsonSerializerOptions _json = new()
     {
         PropertyNameCaseInsensitive = true,
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
+        AllowDuplicateProperties = false,
     };
 
-    public string Folder { get; } = folder;
-    public string Name { get; } = Path.GetFileName(folder);
-    private readonly Document? _configuration = Document.Read(Path.Combine(folder, "RuleConfiguration.json"));
-    private readonly Document? _handler = Document.Read(Path.Combine(folder, "RuleHandler.js"));
-    private RuleConfigurationData? _rules;
+    private readonly Document? _configuration;
+    private readonly Document? _handler;
     private RuleHandlerParser? _parser;
 
-    public RuleConfigurationData Rules => _rules ??= ParseConfiguration();
+    public LegacyRuleSet(string folder)
+    {
+        Folder = folder;
+        Name = Path.GetFileName(folder);
+        _configuration = Document.Read(Path.Combine(folder, "RuleConfiguration.json"));
+        _handler = Document.Read(Path.Combine(folder, "RuleHandler.js"));
+        try
+        {
+            Rules = ParseConfiguration();
+        }
+        catch (JsonException)
+        {
+            Rules = null;
+        }
+    }
+
+    public string Folder { get; }
+    public string Name { get; }
+
+    /// <summary>A missing configuration is empty. An unreadable one blocks retirement.</summary>
+    public RuleConfigurationData? Rules { get; }
 
     public RuleHandlerParser? Handler(Action<string>? warn)
     {
@@ -80,6 +98,8 @@ internal sealed class LegacyRuleSet(string folder)
 
     public IEnumerable<DocumentEdit> Retire()
     {
+        if (Rules is null)
+            throw new InvalidOperationException($"Cannot retire unreadable rules in {Name}.");
         if (_configuration is not null)
             yield return new DocumentEdit(_configuration.Path, _configuration.Bytes, null);
         if (_handler is not null)

@@ -70,6 +70,17 @@ internal sealed class LayoutMigrations(string projectFolder)
         var saveWhileTypingWarning = SaveWhileTypingMigration.Apply(workspace);
         ShowBackButtonMigrator.Apply(workspace);
         InvalidValidationMaskMigration.Apply(workspace);
+        var indicators = OptionalIndicatorLayoutMigration.Apply(workspace);
+        if (indicators.Changes > 0)
+            log.Ok(
+                $"Removed {indicators.Changes} redundant labelSettings.optionalIndicator setting(s) from {indicators.FilesChanged} layout file(s)"
+            );
+        log.Info(
+            "Following Designsystemet, required fields are now marked with a 'Må fylles ut' tag instead of '*', "
+                + "and fields that are not required are marked 'Valgfritt' by default. Set "
+                + "labelSettings.optionalIndicator to false on a component to hide the optional marker, and "
+                + "\"requiredIndicatorStyle\": \"asterisk\" in App/ui/Settings.json to mark required fields with '*'."
+        );
 
         var messages = new List<UpgradeMessage>();
         messages.AddRange(formPropertiesResult.Messages.Messages);

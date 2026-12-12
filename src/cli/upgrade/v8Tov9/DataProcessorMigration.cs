@@ -14,6 +14,36 @@ internal static class DataProcessorMigration
     {
         var projectFolder = context.Root;
         var log = new MigrationLog();
+        // Calculations across different layout sets can write the same model field. Until all
+        // inputs can be inspected, preserve the entire set and defer processor generation.
+        var unreadable = inputs.Sets.Where(set => set.Rules is null).ToArray();
+        if (unreadable.Length > 0)
+        {
+            layoutSetsToKeep.UnionWith(inputs.Sets.Select(set => set.Name));
+            const string guidance =
+                "Fix malformed or duplicate entries in RuleConfiguration.json and rerun the upgrade. All calculation sources were kept.";
+            log.Todo(guidance);
+            log.DescribeStep([
+                new UpgradeFinding(
+                    "v9.rules.unreadable",
+                    "Layouts",
+                    "repairConfiguration",
+                    "",
+                    UpgradeSeverity.Manual,
+                    "Fix rule configuration before converting calculations",
+                    guidance,
+                    [
+                        .. unreadable.Select(set => new UpgradeEvidence(
+                            Path.GetRelativePath(projectFolder, Path.Join(set.Folder, "RuleConfiguration.json"))
+                                .Replace(Path.DirectorySeparatorChar, '/'),
+                            0,
+                            ""
+                        )),
+                    ]
+                ),
+            ]);
+            return log.Result;
+        }
         var expressions = CalculationMigration.Migrate(projectFolder, context.Edits, log.Warning, inputs);
         var expressionCount = expressions.ConvertedRules.Values.Sum(rules => rules.Count);
         if (expressionCount > 0)
@@ -34,7 +64,7 @@ internal static class DataProcessorMigration
                         CSharpCodeGenerator.ProcessorClassName(layout) + ".cs"
                     )
                 );
-                if (set.Rules.RuleConnection is not { Count: > 0 } rules)
+                if (set.Rules?.RuleConnection is not { Count: > 0 } rules)
                     return existingProcessor;
                 expressions.ConvertedRules.TryGetValue(layout, out var converted);
                 expressions.ManualRules.TryGetValue(layout, out var manual);
@@ -52,7 +82,7 @@ internal static class DataProcessorMigration
         foreach (var set in inputs.Sets)
         {
             context.CancellationToken.ThrowIfCancellationRequested();
-            if (set.Rules.RuleConnection is not { Count: > 0 } dataProcessingRules)
+            if (set.Rules?.RuleConnection is not { Count: > 0 } dataProcessingRules)
                 continue;
             var layoutSetName = set.Name;
             if (expressions.ConvertedRules.TryGetValue(layoutSetName, out var converted))

@@ -62,7 +62,12 @@ internal sealed class LayoutMigrationWorkspace
                 root = JsonNode.Parse(
                     text,
                     new JsonNodeOptions { PropertyNameCaseInsensitive = false },
-                    new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }
+                    new JsonDocumentOptions
+                    {
+                        CommentHandling = JsonCommentHandling.Skip,
+                        AllowTrailingCommas = true,
+                        AllowDuplicateProperties = false,
+                    }
                 );
             }
             catch (JsonException exception)

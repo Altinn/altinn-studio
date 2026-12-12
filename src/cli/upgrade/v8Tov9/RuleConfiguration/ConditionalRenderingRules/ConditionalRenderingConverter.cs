@@ -63,6 +63,12 @@ internal sealed class ConditionalRenderingConverter
         var layoutSetPath = set.Folder;
         var layoutSetName = set.Name;
         var result = new LayoutSetConversionResult { LayoutSetName = layoutSetName };
+        if (set.Rules is null)
+        {
+            // The common rule check reports all unreadable configurations together.
+            _layoutSetsRequiringManualWork.Add(layoutSetName);
+            return result;
+        }
         if (set.Rules.ConditionalRendering is not { Count: > 0 } rules)
             return result;
         if (set.Handler(_messages.Warn) is not { } jsParser)

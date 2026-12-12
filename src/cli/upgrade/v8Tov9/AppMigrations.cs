@@ -123,40 +123,6 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
             }
         );
         yield return new Migration(
-            "app.optionalIndicatorSettings",
-            "Required and optional field markers",
-            "No changes",
-            async context =>
-            {
-                var log = new MigrationLog();
-                var result = await OptionalIndicatorLayoutMigration.Migrate(projectFolder, context.Edits);
-                foreach (var warning in result.Warnings)
-                {
-                    log.Warning(warning);
-                }
-
-                if (result.PropertiesRemoved > 0)
-                {
-                    log.Ok(
-                        $"Removed {result.PropertiesRemoved} redundant labelSettings.optionalIndicator setting(s) from {result.FilesChanged} layout file(s)"
-                    );
-                }
-                else if (result.Warnings.Count == 0)
-                {
-                    log.Skip("No redundant labelSettings.optionalIndicator settings found");
-                }
-
-                log.Info(
-                    "Following Designsystemet, required fields are now marked with a 'Må fylles ut' tag instead of '*', "
-                        + "and fields that are not required are marked 'Valgfritt' by default. Set "
-                        + "labelSettings.optionalIndicator to false on a component to hide the optional marker, and "
-                        + "\"requiredIndicatorStyle\": \"asterisk\" in App/ui/Settings.json to mark required fields with '*'."
-                );
-
-                return log.Result;
-            }
-        );
-        yield return new Migration(
             "app.calculationLists",
             "Calculations",
             "No calculations keyed by field",

@@ -49,11 +49,10 @@ public sealed class OptionalIndicatorLayoutMigrationTests : IDisposable
             """
         );
 
-        var result = await OptionalIndicatorLayoutMigration.Migrate(_app.Root);
+        var result = await _app.ApplyLayouts(OptionalIndicatorLayoutMigration.Apply);
 
         Assert.Equal(1, result.FilesChanged);
-        Assert.Equal(2, result.PropertiesRemoved);
-        Assert.Empty(result.Warnings);
+        Assert.Equal(2, result.Changes);
 
         var content = _app.Read("ui/Task_1/layouts/Side1.json");
         var components = ReadComponents(content);
@@ -89,9 +88,9 @@ public sealed class OptionalIndicatorLayoutMigrationTests : IDisposable
             """
         );
 
-        var result = await OptionalIndicatorLayoutMigration.Migrate(_app.Root);
+        var result = await _app.ApplyLayouts(OptionalIndicatorLayoutMigration.Apply);
 
-        Assert.Equal(1, result.PropertiesRemoved);
+        Assert.Equal(1, result.Changes);
         Assert.DoesNotContain("optionalIndicator", _app.Read("ui/Task_1/layouts/Side1.json"), StringComparison.Ordinal);
     }
 
@@ -109,16 +108,16 @@ public sealed class OptionalIndicatorLayoutMigrationTests : IDisposable
         _app.Write("ui/Task_1/layouts/Side1.json", layout);
         _app.Write("ui/Task_1/Settings.json", settings);
 
-        var result = await OptionalIndicatorLayoutMigration.Migrate(_app.Root);
+        var result = await _app.ApplyLayouts(OptionalIndicatorLayoutMigration.Apply);
 
         Assert.Equal(0, result.FilesChanged);
-        Assert.Equal(0, result.PropertiesRemoved);
+        Assert.Equal(0, result.Changes);
         Assert.Equal(layout, _app.Read("ui/Task_1/layouts/Side1.json"));
         Assert.Equal(settings, _app.Read("ui/Task_1/Settings.json"));
     }
 
     [Fact]
-    public async Task SkipsFilesWithCommentsAndWarns()
+    public async Task PreservesCommentsWhenRemovingTheOptionalIndicator()
     {
         const string layout = """
             {
@@ -128,17 +127,16 @@ public sealed class OptionalIndicatorLayoutMigrationTests : IDisposable
             """;
         _app.Write("ui/Task_1/layouts/Side1.json", layout);
 
-        var result = await OptionalIndicatorLayoutMigration.Migrate(_app.Root);
+        var result = await _app.ApplyLayouts(OptionalIndicatorLayoutMigration.Apply);
 
-        Assert.Equal(0, result.FilesChanged);
-        var warning = Assert.Single(result.Warnings);
-        Assert.Contains("Side1.json", warning, StringComparison.Ordinal);
-        Assert.Contains("comments", warning, StringComparison.Ordinal);
-        Assert.Equal(layout, _app.Read("ui/Task_1/layouts/Side1.json"));
+        Assert.Equal(1, result.FilesChanged);
+        var updated = _app.Read("ui/Task_1/layouts/Side1.json");
+        Assert.Contains("// Page one", updated);
+        Assert.DoesNotContain("optionalIndicator", updated);
     }
 
     [Fact]
-    public async Task SkipsMalformedFilesAndWarnsInsteadOfFailing()
+    public async Task ReportsMalformedFilesAndStillConvertsValidPages()
     {
         const string malformed = """
             { "data": { "layout": [{ "id": "a", "type": "Input", "labelSettings": { "optionalIndicator": true } }
@@ -153,12 +151,13 @@ public sealed class OptionalIndicatorLayoutMigrationTests : IDisposable
         _app.Write("ui/Task_1/layouts/Broken.json", malformed);
         _app.Write("ui/Task_1/layouts/Side1.json", valid);
 
-        var result = await OptionalIndicatorLayoutMigration.Migrate(_app.Root);
-
-        Assert.Equal(1, result.FilesChanged);
-        var warning = Assert.Single(result.Warnings);
-        Assert.Contains("Broken.json", warning, StringComparison.Ordinal);
-        Assert.Contains("not valid JSON", warning, StringComparison.Ordinal);
+        var rule = new LayoutMigrations(_app.Root).Rules().First();
+        var result = await rule.Execute(
+            new MigrationContext(_app.Root, default, TestContext.Current.CancellationToken)
+        );
+        Assert.Equal(MigrationStatus.Manual, result.Status);
+        Assert.Contains(result.Todos, message => message.Contains("Broken.json", StringComparison.Ordinal));
+        DocumentEdit.ApplyAll(result.Edits);
         Assert.Equal(malformed, _app.Read("ui/Task_1/layouts/Broken.json"));
         Assert.DoesNotContain("optionalIndicator", _app.Read("ui/Task_1/layouts/Side1.json"), StringComparison.Ordinal);
     }
@@ -171,12 +170,12 @@ public sealed class OptionalIndicatorLayoutMigrationTests : IDisposable
         var withBom = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(layout)).ToArray();
         _app.WriteBytes("ui/Task_1/layouts/Side1.json", withBom);
 
-        var first = await OptionalIndicatorLayoutMigration.Migrate(_app.Root);
+        var first = await _app.ApplyLayouts(OptionalIndicatorLayoutMigration.Apply);
         var bytesAfterFirst = _app.ReadBytes("ui/Task_1/layouts/Side1.json");
-        var second = await OptionalIndicatorLayoutMigration.Migrate(_app.Root);
+        var second = await _app.ApplyLayouts(OptionalIndicatorLayoutMigration.Apply);
 
-        Assert.Equal(1, first.PropertiesRemoved);
-        Assert.Equal(0, second.PropertiesRemoved);
+        Assert.Equal(1, first.Changes);
+        Assert.Equal(0, second.Changes);
         Assert.True(bytesAfterFirst.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
         Assert.Equal(bytesAfterFirst, _app.ReadBytes("ui/Task_1/layouts/Side1.json"));
     }

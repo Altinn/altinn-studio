@@ -46,7 +46,7 @@ internal static partial class CalculationMigration
         var candidates = new List<Candidate>();
         foreach (var set in inputs.Sets)
         {
-            if (set.Rules.RuleConnection is not { Count: > 0 } rules)
+            if (set.Rules?.RuleConnection is not { Count: > 0 } rules)
                 continue;
             var directory = set.Folder;
             var layout = set.Name;

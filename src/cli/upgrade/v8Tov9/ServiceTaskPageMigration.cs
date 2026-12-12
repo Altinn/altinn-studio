@@ -45,6 +45,7 @@ internal static class ServiceTaskPageMigration
     {
         CommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
+        AllowDuplicateProperties = false,
     };
 
     private static readonly JsonReaderOptions _readerOptions = new()

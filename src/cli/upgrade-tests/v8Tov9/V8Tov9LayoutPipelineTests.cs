@@ -574,6 +574,32 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("""{"data":{"layout":[{"id":"a","type":"Header","type":"Input"}]}}""", "{}")]
+    [InlineData("""{"data":{"layout":[]}}""", """{"data":{"ruleConnection":"malformed"}}""")]
+    [InlineData("""{"data":{"layout":[]}}""", """{"data":{},"data":{}}""")]
+    public async Task AmbiguousInputSurvivesAndDoesNotPreventIndependentWork(string page, string configuration)
+    {
+        WriteV9Project();
+        _app.Write(LayoutPath, page);
+        _app.Write("ui/Task_1/RuleConfiguration.json", configuration);
+        _app.Write("ui/Task_1/RuleHandler.js", "// original");
+        _app.Write("ui/Task_2/layouts/Page.json", """{"data":{"layout":[{"type":"Header"}]}}""");
+        _app.Write("ui/layout-sets.json", """{"sets":[{"id":"Task_1","tasks":["Renamed"]}]}""");
+
+        for (var run = 0; run < 2; run++)
+        {
+            var result = await RunUpgrade();
+
+            Assert.Equal(UpgradeOutcome.Manual, result.Outcome);
+            Assert.Equal(page, _app.Read(LayoutPath));
+            Assert.Equal(configuration, _app.Read("ui/Task_1/RuleConfiguration.json"));
+            Assert.Equal("// original", _app.Read("ui/Task_1/RuleHandler.js"));
+            Assert.Contains("Heading", _app.Read("ui/Task_2/layouts/Page.json"));
+            Assert.True(File.Exists(Path.Join(_app.Root, "App/ui/layout-sets.json")));
+        }
+    }
+
     [Fact]
     public async Task FailedLayoutMigrationPreservesAllLegacySources()
     {
