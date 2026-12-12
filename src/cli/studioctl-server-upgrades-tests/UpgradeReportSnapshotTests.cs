@@ -42,11 +42,14 @@ public sealed class UpgradeReportSnapshotTests
             [UpgradeSeverity.Manual, UpgradeSeverity.Manual, UpgradeSeverity.Error],
             plan.Findings.Select(f => f.Severity)
         );
-        Assert.All(plan.Findings, f =>
-        {
-            Assert.Equal("layout.files", f.RuleId);
-            Assert.Null(f.Title);
-            Assert.Null(f.Guidance);
-        });
+        Assert.All(
+            plan.Findings,
+            f =>
+            {
+                Assert.Equal("layout.files", f.RuleId);
+                Assert.Null(f.Title);
+                Assert.Null(f.Guidance);
+            }
+        );
     }
 }

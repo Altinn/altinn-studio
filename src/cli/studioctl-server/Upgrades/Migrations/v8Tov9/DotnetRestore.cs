@@ -36,7 +36,10 @@ internal static class DotnetRestore
         if (HasPackageCacheSetting(projectFolder) || HasPackageCacheSetting(Path.GetDirectoryName(projectFile)))
         {
             startInfo.ArgumentList.Add("--packages");
-            startInfo.ArgumentList.Add(Path.Combine(projectFolder, "obj", "studioctl-packages"));
+            var directory =
+                Path.GetDirectoryName(Path.GetFullPath(projectFile, projectFolder))
+                ?? throw new InvalidDataException("The project file must have a parent directory.");
+            startInfo.ArgumentList.Add(Path.Combine(directory, "obj", "studioctl-packages"));
         }
         if (configuration is not null)
         {
