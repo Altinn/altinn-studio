@@ -78,7 +78,16 @@ Use [TestApp](../common/dotnet/Altinn.Studio.Common.AppTesting/TestApp.cs) with 
 dotnet test studioctl-server-tests --filter FullyQualifiedName~BufferedResponseKeepsTheExistingShape
 ```
 
-Run `make test`, `make lint`, `make dev-install` and both Common test projects. For private snapshots, put one absolute repository root per line in a UTF-8 file outside the checkout.
+Choose the smallest check that exercises the change. Keep a synthetic regression test for each bug found in a private app.
+
+| When | Check |
+| --- | --- |
+| Editing a rule | Run its focused tests. Include an ordinary input, a conflict or blocked prerequisite and a second run. |
+| Changing a rule family | Compare the installed commands on a short manifest of affected snapshots. Include a case where the rule should do nothing. |
+| Changing shared document handling or rule ordering | Run the offline test over the full manifest. Include installed cases for anything that depends on project targeting, restore or semantic analysis. |
+| Establishing a baseline or preparing for review | Compare installed commands across the full manifest, including original builds, staged builds and reruns. Record both commits, the input inventory, SDKs and package feeds. |
+
+Run `make test`, `make lint`, `make dev-install` and both Common test projects before review. For private snapshots, put one absolute repository root per line in a UTF-8 file outside the checkout.
 
 ```sh
 STUDIOCTL_UPGRADE_CORPUS=/private/roots.txt dotnet test studioctl-server-upgrades-tests \
