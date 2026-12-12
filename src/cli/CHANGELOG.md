@@ -28,6 +28,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- `studioctl app upgrade v9` keeps the selected data model for PDF and eFormidling tasks when `Settings.json` uses a different capitalization of `defaultDataType`. Conflicting declarations need manual review. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- `studioctl app upgrade v9` no longer edits files at the repository root when the corresponding app files are missing under `App/`. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - When `taskId` and `taskIds` conflict in `applicationmetadata.json`, `studioctl app upgrade v9` keeps both values and asks you to resolve the conflict. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - Rerunning `studioctl app upgrade v9` still reports conflicting layout requirements and unfinished custom PDF layouts. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` preserves C# files with unsupported encodings, ambiguous layout files and unreadable rule configurations for manual review. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
