@@ -217,40 +217,43 @@ internal static class ServiceTaskPageMigration
             .Distinct(StringComparer.Ordinal)
             .ToList();
 
-        if (leaving.Count > 0)
-        {
-            if (WithoutPages(text, settings, leaving) is { } updated)
-            {
-                // Settings first: should the run stop in between, a layout file no order lists is harmless.
-                Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
-                foreach (var (page, components) in removable)
-                {
-                    edits.Delete(Path.Combine(folder, AppPaths.LayoutsFolderName, $"{page}.json"));
-                    var description = components is { Count: 0 }
-                        ? $"the empty page '{page}'"
-                        : $"the page '{page}' Altinn Studio generated";
-                    messages.Warn(
-                        $"Removed {description} in ui/{taskId}, from pages.order and layouts/{page}.json. In v9 a "
-                            + "service task shows the pages in its pages.order while it runs, so "
-                            + $"{TaskName(taskId, taskType)} would have shown it every time it runs. The app shows its "
-                            + "own waiting view instead"
-                            + (taskType == PdfTaskType ? ", and the PDF is unchanged." : ".")
-                    );
-                }
+        var updated = leaving.Count == 0 ? null : WithoutPages(text, settings, leaving);
+        if (leaving.Count > 0 && updated is null)
+            listed = [.. leaving, .. listed];
 
-                if (failurePages.Count > 0)
-                    messages.Warn(
-                        $"Took the page(s) [{string.Join(", ", failurePages)}] out of pages.order in ui/{taskId} and "
-                            + $"kept their layout files. In v8 {TaskName(taskId, taskType)} showed them only when it "
-                            + "failed, but v9 shows the pages in pages.order while the task runs, and its own view when "
-                            + "it fails. List a page again only if it is meant for users waiting on the task"
-                            + (taskType == PdfTaskType ? ". The PDF is unchanged." : ".")
-                    );
-            }
-            else
+        // Work out the final contents from the proposed removals. The writer need not apply a
+        // change until the rule returns, and each file must have exactly one replacement.
+        bool retire = listed.Count == 0 && pdfLayoutName is null && HoldsOnlySettings(folder, removed);
+        if (retire)
+            edits.Delete(settingsFile);
+        else if (updated is not null)
+            Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
+
+        if (updated is not null)
+        {
+            foreach (var (page, components) in removable)
             {
-                listed = [.. leaving, .. listed];
+                edits.Delete(Path.Combine(folder, AppPaths.LayoutsFolderName, $"{page}.json"));
+                var description = components is { Count: 0 }
+                    ? $"the empty page '{page}'"
+                    : $"the page '{page}' Altinn Studio generated";
+                messages.Warn(
+                    $"Removed {description} in ui/{taskId}, from pages.order and layouts/{page}.json. In v9 a "
+                        + "service task shows the pages in its pages.order while it runs, so "
+                        + $"{TaskName(taskId, taskType)} would have shown it every time it runs. The app shows its "
+                        + "own waiting view instead"
+                        + (taskType == PdfTaskType ? ", and the PDF is unchanged." : ".")
+                );
             }
+
+            if (failurePages.Count > 0)
+                messages.Warn(
+                    $"Took the page(s) [{string.Join(", ", failurePages)}] out of pages.order in ui/{taskId} and "
+                        + $"kept their layout files. In v8 {TaskName(taskId, taskType)} showed them only when it "
+                        + "failed, but v9 shows the pages in pages.order while the task runs, and its own view when "
+                        + "it fails. List a page again only if it is meant for users waiting on the task"
+                        + (taskType == PdfTaskType ? ". The PDF is unchanged." : ".")
+                );
         }
 
         if (listed.Count > 0)
@@ -267,9 +270,9 @@ internal static class ServiceTaskPageMigration
             return;
         }
 
-        if (pdfLayoutName is null && HoldsOnlySettings(folder))
+        if (retire)
         {
-            edits.DeleteDirectory(folder);
+            edits.RetireDirectory(folder);
             messages.Warn(
                 $"Removed ui/{taskId}, which held only its settings and listed no page, so the app read nothing from "
                     + $"it. {TaskName(taskId, taskType)} shows the app's own waiting view while it runs."
@@ -284,11 +287,17 @@ internal static class ServiceTaskPageMigration
         return taskType is null ? $"Service task '{taskId}'" : $"Service task '{taskId}' ({taskType})";
     }
 
-    /// <summary>Whether the folder's only file is its <c>Settings.json</c>.</summary>
-    private static bool HoldsOnlySettings(string folder) =>
-        Directory
+    /// <summary>Whether the folder will hold only its settings after removing the planned pages.</summary>
+    private static bool HoldsOnlySettings(string folder, List<string> removed)
+    {
+        var retiring = removed
+            .Select(page => Path.Combine(AppPaths.LayoutsFolderName, $"{page}.json"))
+            .ToHashSet(StringComparer.Ordinal);
+        retiring.Add(AppPaths.TaskSettingsFileName);
+        return Directory
             .EnumerateFiles(folder, "*", SearchOption.AllDirectories)
-            .All(file => Path.GetRelativePath(folder, file) == AppPaths.TaskSettingsFileName);
+            .All(file => retiring.Contains(Path.GetRelativePath(folder, file)));
+    }
 
     /// <summary>
     /// The components of a page whose layout file holds nothing besides them and a <c>$schema</c>, or null when

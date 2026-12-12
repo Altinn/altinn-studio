@@ -6,8 +6,7 @@ namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.LayoutSetsMig
 /// Captures the documents at the time of the layout conversion. Earlier steps may have edited both
 /// the process and the layouts since source analysis. Planning itself requires no checkout.
 /// </summary>
-internal sealed class LayoutSetsToTaskUiMigrator(AppFiles app, Action<IReadOnlyList<DocumentEdit>>? apply = null)
-    : AppSource
+internal sealed class LayoutSetsToTaskUiMigrator(AppFiles app, CandidateWriter edits = default) : AppSource
 {
     public LayoutSetPlan Migrate()
     {
@@ -20,10 +19,10 @@ internal sealed class LayoutSetsToTaskUiMigrator(AppFiles app, Action<IReadOnlyL
         if (plan.Edits.Count == 0)
             return plan;
 
-        var edits = plan.Edits.Select(edit => edit with { Path = Path.Combine(ui, edit.Path) }).ToList();
-        (apply ?? DocumentEdit.ApplyAll)(edits);
+        var batch = plan.Edits.Select(edit => edit with { Path = Path.Combine(ui, edit.Path) }).ToList();
+        edits.Apply(batch);
         foreach (var source in plan.RetiredFolders)
-            RemoveEmptyFolders(Path.Combine(ui, source));
+            edits.RetireDirectory(Path.Combine(ui, source));
         return plan;
     }
 
@@ -38,17 +37,6 @@ internal sealed class LayoutSetsToTaskUiMigrator(AppFiles app, Action<IReadOnlyL
             files.Add(relative, File.ReadAllBytes(file));
         }
         return files;
-    }
-
-    // An unplanned file must survive even if it appears while the plan is being applied.
-    private static void RemoveEmptyFolders(string folder)
-    {
-        if (!Directory.Exists(folder))
-            return;
-        foreach (var child in Directory.EnumerateDirectories(folder))
-            RemoveEmptyFolders(child);
-        if (!Directory.EnumerateFileSystemEntries(folder).Any())
-            Directory.Delete(folder);
     }
 
     internal static HashSet<string> CollectSubformLayoutSetReferences(string uiPath) =>

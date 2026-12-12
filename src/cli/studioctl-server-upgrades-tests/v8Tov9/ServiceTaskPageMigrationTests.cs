@@ -375,6 +375,24 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task PlansTheFinalDeletionOnceWithoutReadingBackAnyWrites()
+    {
+        _app.Write(ProcessPath, Process(ServiceTask("Service", "subformPdf")));
+        var settings = _app.Write("ui/Service/Settings.json", """{ "pages": { "order": ["ServiceTask"] } }""");
+        var page = _app.Write("ui/Service/layouts/ServiceTask.json", """{ "data": { "layout": [] } }""");
+        var edits = new List<DocumentEdit>();
+        var folders = new List<string>();
+
+        await ServiceTaskPageMigration.Migrate(_app.Root, new CandidateWriter(edits.AddRange, folders.Add));
+
+        Assert.Equal([settings, page], edits.Select(edit => edit.Path));
+        Assert.All(edits, edit => Assert.Null(edit.Proposed));
+        Assert.Equal(Path.GetDirectoryName(settings), Assert.Single(folders));
+        Assert.True(File.Exists(page));
+        Assert.True(File.Exists(settings));
+    }
+
+    [Fact]
     public async Task RemovesAnEmptyPage()
     {
         _app.Write(ProcessPath, Process(ServiceTask("SubformPdf", "subformPdf")));

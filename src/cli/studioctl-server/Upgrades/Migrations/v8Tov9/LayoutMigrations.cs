@@ -185,7 +185,7 @@ internal sealed class LayoutMigrations(string projectFolder)
             return log.Result;
         }
 
-        var migrator = new LayoutSetsToTaskUiMigrator(context.Files, context.Edits.Apply);
+        var migrator = new LayoutSetsToTaskUiMigrator(context.Files, context.Edits);
         var result = migrator.Migrate();
 
         if (result.Findings.Count > 0)

@@ -109,11 +109,11 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         _app.Write("ui/form/Settings.json", "{}");
         var migrator = new LayoutSetsToTaskUiMigrator(
             _app.Files,
-            edits =>
+            new CandidateWriter(edits =>
             {
                 _app.Write("ui/form/Settings.json", edit);
                 DocumentEdit.ApplyAll(edits);
-            }
+            })
         );
 
         Assert.Throws<IOException>(() => migrator.Migrate());
