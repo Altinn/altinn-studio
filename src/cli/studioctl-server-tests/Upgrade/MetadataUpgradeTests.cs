@@ -39,6 +39,8 @@ public sealed class MetadataUpgradeTests
         );
         Assert.Equal("app.dataTypeTaskIds", finding.GetProperty("ruleId").GetString());
         Assert.Equal("verified", finding.GetProperty("disposition").GetString());
+        Assert.False(finding.TryGetProperty("title", out _));
+        Assert.False(finding.TryGetProperty("guidance", out _));
         var location = Assert.Single(finding.GetProperty("evidence").EnumerateArray());
         Assert.Equal(TestApp.MetadataPath, location.GetProperty("path").GetString());
         var binding = location.GetProperty("binding");

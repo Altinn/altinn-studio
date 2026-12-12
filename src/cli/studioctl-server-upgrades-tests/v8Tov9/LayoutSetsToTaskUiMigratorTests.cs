@@ -45,8 +45,8 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         Assert.Equal(UpgradeSeverity.Manual, action.Severity);
         Assert.Equal("Task_1", action.Subject);
         Assert.Equal(UpgradeDisposition.Manual, action.Disposition);
-        Assert.Empty(action.Title);
-        Assert.Empty(action.Guidance);
+        Assert.Null(action.Title);
+        Assert.Null(action.Guidance);
         Assert.Empty(Assert.Single(report.Steps, s => s.RuleId == "layouts.tasks").Messages);
         var evidence = Assert.Single(action.Evidence);
         Assert.Equal("App/ui/layout-sets.json", evidence.Path);

@@ -21,8 +21,8 @@ internal sealed record UpgradeFinding(
     string ActionId,
     string Subject,
     UpgradeSeverity Severity,
-    string Title,
-    string Guidance,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Title,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Guidance,
     IReadOnlyList<UpgradeEvidence> Evidence
 )
 {
@@ -42,7 +42,7 @@ internal sealed record UpgradeFinding(
         UpgradeSeverity severity,
         UpgradeDisposition disposition,
         IReadOnlyList<UpgradeEvidence> evidence
-    ) => new(code, topic, actionId, "", severity, "", "", evidence) { Disposition = disposition };
+    ) => new(code, topic, actionId, "", severity, null, null, evidence) { Disposition = disposition };
 }
 
 /// <summary>A repository-relative location. Line is one-based, or zero for a whole file.</summary>
