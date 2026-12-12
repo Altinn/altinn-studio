@@ -17,7 +17,7 @@ public sealed class MigrationPipelineTests
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
         var file = Path.Combine(workspace.Root, "App", "value");
         var report = new UpgradeReport();
-        var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, token);
+        var pipeline = new MigrationPipeline(workspace.Journal, report, token);
         string? observed = null;
         var rule = Migration.Define(
             "batch",
@@ -44,7 +44,7 @@ public sealed class MigrationPipelineTests
     {
         using var app = new TempAppFolder();
         var token = TestContext.Current.CancellationToken;
-        var pipeline = new MigrationPipeline(app.Root, null, new UpgradeReport(), token);
+        var pipeline = app.Pipeline(new UpgradeReport(), token);
         var path = Path.Combine(app.Root, "must-not-exist");
         var rule = Migration.CheckSource(
             "source",
@@ -64,7 +64,7 @@ public sealed class MigrationPipelineTests
         var path = Path.Join(workspace.Root, "App", "value");
         var trace = new List<string>();
         var report = new UpgradeReport { Trace = new UpgradeTrace(e => trace.Add($"{e.RuleId}-{e.State}")) };
-        var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, CancellationToken.None);
+        var pipeline = new MigrationPipeline(workspace.Journal, report, CancellationToken.None);
         var manual = UpgradeFinding.Manual("settings.chooseValue");
 
         Migration Increment(string id, bool requiresReview) =>
@@ -100,7 +100,7 @@ public sealed class MigrationPipelineTests
         var token = TestContext.Current.CancellationToken;
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
         var report = new UpgradeReport();
-        var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, token);
+        var pipeline = new MigrationPipeline(workspace.Journal, report, token);
         var convert = Migration.Define(
             "convert",
             _ => new MigrationResult([UpgradeFinding.Manual("test.chooseBinding")])
@@ -136,7 +136,8 @@ public sealed class MigrationPipelineTests
     {
         var events = new List<UpgradeProgress>();
         var report = new UpgradeReport { Trace = new UpgradeTrace(events.Add) };
-        var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
+        using var app = new TempAppFolder();
+        var pipeline = app.Pipeline(report, TestContext.Current.CancellationToken);
         static Migration Manual(string id) =>
             Migration.Define(id, _ => new MigrationResult([UpgradeFinding.Manual("test.review")]));
         static Migration MustNotRun(string id) =>
@@ -193,7 +194,8 @@ public sealed class MigrationPipelineTests
     public async Task APlanKeepsUnexaminedRulesAcrossBatchesWithoutASubscriber()
     {
         var report = new UpgradeReport();
-        var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
+        using var app = new TempAppFolder();
+        var pipeline = app.Pipeline(report, TestContext.Current.CancellationToken);
         var broken = Migration.Define("parse", MigrationResult (_) => throw new IOException("unreadable"));
         var convert = Migration.Define("convert", _ => new MigrationResult());
         var cleanup = Migration.Define("cleanup", _ => new MigrationResult()).Requires(convert);
@@ -217,7 +219,8 @@ public sealed class MigrationPipelineTests
     {
         var events = new List<UpgradeProgress>();
         var report = new UpgradeReport { Trace = new UpgradeTrace(events.Add) };
-        var pipeline = new MigrationPipeline(".", null, report, CancellationToken.None);
+        using var app = new TempAppFolder();
+        var pipeline = app.Pipeline(report, CancellationToken.None);
         var convert = Migration.Define("convert", MigrationResult (_) => throw new IOException("unreadable file"));
         var cleanup = Migration.Define("cleanup", _ => new MigrationResult());
 
@@ -239,7 +242,8 @@ public sealed class MigrationPipelineTests
     {
         var events = new List<UpgradeProgress>();
         var report = new UpgradeReport { Trace = new UpgradeTrace(events.Add) };
-        var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
+        using var app = new TempAppFolder();
+        var pipeline = app.Pipeline(report, TestContext.Current.CancellationToken);
         var target = Migration.Define(
             "target",
             _ => MigrationResult.Unavailable(UpgradeFinding.Failed("test.noPackages"))
@@ -294,7 +298,7 @@ public sealed class MigrationPipelineTests
         var token = TestContext.Current.CancellationToken;
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
         var report = new UpgradeReport();
-        var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, token);
+        var pipeline = new MigrationPipeline(workspace.Journal, report, token);
         var failed = Migration.Define(
             "resolve",
             context =>
@@ -333,7 +337,7 @@ public sealed class MigrationPipelineTests
         var token = TestContext.Current.CancellationToken;
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
         var report = new UpgradeReport();
-        var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, token);
+        var pipeline = new MigrationPipeline(workspace.Journal, report, token);
         var prerequisite = Migration.Define(
             "resolve",
             _ => new MigrationResult([UpgradeFinding.Manual("test.chooseTarget")])
@@ -364,7 +368,8 @@ public sealed class MigrationPipelineTests
     public async Task VerificationFailureAfterAnUnavailableInputStillStopsTheRun()
     {
         var report = new UpgradeReport();
-        var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
+        using var app = new TempAppFolder();
+        var pipeline = app.Pipeline(report, TestContext.Current.CancellationToken);
         var unavailable = Migration.Define(
             "lookup",
             _ => MigrationResult.Unavailable(UpgradeFinding.Failed("test.offline"))
@@ -420,7 +425,8 @@ public sealed class MigrationPipelineTests
     public async Task AForwardReferenceIsRejectedBeforeTheFirstRuleRuns()
     {
         var report = new UpgradeReport();
-        var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
+        using var app = new TempAppFolder();
+        var pipeline = app.Pipeline(report, TestContext.Current.CancellationToken);
         var first = Migration.Define("first", _ => new MigrationResult());
         var last = Migration.Define("last", _ => new MigrationResult());
         var second = Migration.Define("second", _ => new MigrationResult()).Requires(last).Requires(first);
@@ -437,12 +443,7 @@ public sealed class MigrationPipelineTests
         using var app = new TempAppFolder();
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
         using var cancellation = new CancellationTokenSource();
-        var pipeline = new MigrationPipeline(
-            workspace.Root,
-            workspace.Journal,
-            new UpgradeReport(),
-            cancellation.Token
-        );
+        var pipeline = new MigrationPipeline(workspace.Journal, new UpgradeReport(), cancellation.Token);
         var migration = Migration.Define(
             "create",
             context =>
@@ -459,7 +460,8 @@ public sealed class MigrationPipelineTests
     [Fact]
     public async Task TheSameRuleCannotBeRegisteredTwice()
     {
-        var pipeline = new MigrationPipeline(".", null, new UpgradeReport(), CancellationToken.None);
+        using var app = new TempAppFolder();
+        var pipeline = app.Pipeline(new UpgradeReport(), CancellationToken.None);
         var migration = Migration.Define("same", _ => new MigrationResult());
         await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.Run([migration, migration]));
     }

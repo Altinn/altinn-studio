@@ -23,7 +23,7 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => SubformPdfConfigMigration.Migrate(_app.Root);
+    private Task<MigrationResult> Migrate() => SubformPdfConfigMigration.Migrate(_app.Root, TempAppFolder.DirectEdits);
 
     [Fact]
     public async Task NamesTheSubformFolderAndRemovesTheCopy()

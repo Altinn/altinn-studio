@@ -38,7 +38,7 @@ internal static partial class CalculationMigration
     // processors must not independently own the same field or a connected chain of fields.
     public static CalculationMigrationResult Migrate(
         string projectFolder,
-        CandidateWriter edits = default,
+        CandidateWriter edits,
         Action<UpgradeFinding>? warn = null,
         LegacyRuleInputs? inputs = null
     )

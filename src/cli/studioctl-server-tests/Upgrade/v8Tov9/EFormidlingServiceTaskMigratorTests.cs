@@ -13,7 +13,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> MigrateResult() =>
-        await new EFormidlingServiceTaskMigrator(_app.Root).Migrate();
+        await new EFormidlingServiceTaskMigrator(_app.Root).Migrate(TempAppFolder.DirectEdits);
 
     private async Task<IReadOnlyList<string>> Migrate() => (await MigrateResult()).Warnings;
 

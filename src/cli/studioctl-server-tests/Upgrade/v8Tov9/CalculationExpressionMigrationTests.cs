@@ -140,7 +140,7 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["unsupported"] = Rule("unsupported", "result"), ["sum"] = Rule("sum", "other") },
             "unsupported: function(obj) { return " + literal + "; }, sum: function(obj) { " + Sum + " }"
         );
-        var migration = CalculationMigration.Migrate(app.Root);
+        var migration = Migrate(app);
         Assert.Equal(["sum"], migration.ConvertedRules["form"]);
         Assert.Contains(
             migration.Fallbacks,
@@ -206,7 +206,7 @@ public sealed class CalculationExpressionMigrationTests
     {
         using var app = CreateApp();
         WriteRules(app, new() { ["calculate"] = Rule("calculate", "result") }, "calculate: " + function);
-        Assert.Empty(CalculationMigration.Migrate(app.Root).ConvertedRules);
+        Assert.Empty(Migrate(app).ConvertedRules);
         Assert.False(File.Exists(CalculationPath(app)));
     }
 
@@ -269,7 +269,7 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["sum"] = Rule("sum", "result"), ["rounded"] = Rule("rounded", "other") },
             "sum: function(obj) { " + Sum + " }, rounded: function(obj) { return Math.floor(obj.a); }"
         );
-        var migration = CalculationMigration.Migrate(app.Root);
+        var migration = Migrate(app);
         Assert.Equal("sum", Assert.Single(migration.ConvertedRules["form"]));
         var model = JsonNode.Parse("{\"a\":2,\"b\":3}")?.AsObject() ?? throw new InvalidOperationException();
         Assert.Equal(5d, Evaluate(Calculations(app)["result"]?["expression"], model));
@@ -298,7 +298,7 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["rounded"] = Rule("rounded", "other"), ["sum"] = dependent },
             "sum: function(obj) { " + Sum + " }, rounded: function(obj) { return Math.floor(obj.a); }"
         );
-        Assert.Empty(CalculationMigration.Migrate(app.Root).ConvertedRules);
+        Assert.Empty(Migrate(app).ConvertedRules);
         Assert.False(File.Exists(CalculationPath(app)));
     }
 
@@ -313,7 +313,7 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["multiple"] = multiple, ["sum"] = Rule("sum", "result") },
             "sum: function(obj) { " + Sum + " }"
         );
-        Assert.Empty(CalculationMigration.Migrate(app.Root).ConvertedRules);
+        Assert.Empty(Migrate(app).ConvertedRules);
         Assert.False(File.Exists(CalculationPath(app)));
     }
 
@@ -328,7 +328,7 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["first"] = Rule("sum", "result"), ["second"] = dependent },
             "sum: function(obj) { " + Sum + " }"
         );
-        var result = CalculationMigration.Migrate(app.Root);
+        var result = Migrate(app);
         Assert.Empty(result.ConvertedRules);
         Assert.Equal(2, result.Fallbacks.Count);
         Assert.Contains(
@@ -350,7 +350,7 @@ public sealed class CalculationExpressionMigrationTests
         var rule = Rule("sum", output);
         rule.InputParams = new() { ["a"] = input };
         WriteRules(app, new() { ["sum"] = rule }, "sum: function(obj) { " + Sum + " }");
-        var result = CalculationMigration.Migrate(app.Root);
+        var result = Migrate(app);
         Assert.Equal(supported, result.ConvertedRules.Count > 0);
         if (supported)
         {
@@ -375,13 +375,13 @@ public sealed class CalculationExpressionMigrationTests
             rules[$"row{index}"] = rule;
         }
         WriteRules(app, rules, "sum: function(obj) { " + Sum + " }");
-        Assert.Equal(7, CalculationMigration.Migrate(app.Root).ConvertedRules["form"].Count);
+        Assert.Equal(7, Migrate(app).ConvertedRules["form"].Count);
         var calculation = Assert.Single(Calculations(app));
         Assert.Equal("rows.result", calculation.Key);
         Assert.Equal(5d, Evaluate(calculation.Value?["expression"], new() { ["rows.a"] = 2, ["rows.b"] = 3 }));
         Assert.Equal(9d, Evaluate(calculation.Value?["expression"], new() { ["rows.a"] = 4, ["rows.b"] = 5 }));
         var before = File.ReadAllBytes(CalculationPath(app));
-        Assert.Equal(7, CalculationMigration.Migrate(app.Root).ConvertedRules["form"].Count);
+        Assert.Equal(7, Migrate(app).ConvertedRules["form"].Count);
         Assert.Equal(before, File.ReadAllBytes(CalculationPath(app)));
     }
 
@@ -399,7 +399,7 @@ public sealed class CalculationExpressionMigrationTests
         var second = Rule("sum", secondTarget);
         second.InputParams = new() { ["a"] = secondTarget.Replace(".result", ".a", StringComparison.Ordinal) };
         WriteRules(app, new() { ["first"] = first, ["second"] = second }, "sum: function(obj) { " + Sum + " }");
-        Assert.Equal(2, CalculationMigration.Migrate(app.Root).ConvertedRules["form"].Count);
+        Assert.Equal(2, Migrate(app).ConvertedRules["form"].Count);
         var calculation = Assert.Single(Calculations(app));
         Assert.Equal(expectedTarget, calculation.Key);
         Assert.Equal(
@@ -426,7 +426,7 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["first"] = first, ["second"] = second },
             "sum: function(obj) { " + Sum + " }, subtract: function(obj) { " + Normalize + "return obj.a - obj.b; }"
         );
-        Assert.Equal(2, CalculationMigration.Migrate(app.Root).ConvertedRules["form"].Count);
+        Assert.Equal(2, Migrate(app).ConvertedRules["form"].Count);
         var calculations = Calculations(app);
         Assert.Equal(2, calculations.Count);
         Assert.Equal(
@@ -456,7 +456,7 @@ public sealed class CalculationExpressionMigrationTests
         var second = Rule("sum", "rows[1].result");
         second.InputParams = new() { ["a"] = "rows[0].a" };
         WriteRules(app, new() { ["first"] = first, ["second"] = second }, "sum: function(obj) { " + Sum + " }");
-        Assert.Equal(2, CalculationMigration.Migrate(app.Root).ConvertedRules["form"].Count);
+        Assert.Equal(2, Migrate(app).ConvertedRules["form"].Count);
         Assert.Equal(2, Calculations(app).Count);
         Assert.Equal(8d, Evaluate(Calculations(app)["rows[0].result"]?["expression"], new() { ["rows[1].a"] = 8 }));
     }
@@ -497,7 +497,7 @@ public sealed class CalculationExpressionMigrationTests
         var rule = Rule("calculate", "result");
         rule.InputParams = new() { ["flag"] = "text" };
         WriteRules(app, new() { ["calculate"] = rule }, "calculate: function(obj) { " + body + " }");
-        Assert.Empty(CalculationMigration.Migrate(app.Root).ConvertedRules);
+        Assert.Empty(Migrate(app).ConvertedRules);
     }
 
     [Theory]
@@ -536,7 +536,7 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["calculate"] = rule },
             "calculate: function(obj) { return obj.flag ? +obj.flag : 0; }"
         );
-        Assert.Empty(CalculationMigration.Migrate(app.Root).ConvertedRules);
+        Assert.Empty(Migrate(app).ConvertedRules);
     }
 
     [Fact]
@@ -552,13 +552,13 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["optional"] = Rule("optional", "result") },
             "optional: function(obj) { " + Normalize + " if(obj.a > 0) return obj.b; return null; }"
         );
-        Assert.Single(CalculationMigration.Migrate(app.Root).ConvertedRules["form"]);
+        Assert.Single(Migrate(app).ConvertedRules["form"]);
         var schema = JsonNode.Parse(app.Read("models/model.schema.json"));
         Assert.Equal("[\"number\",\"null\"]", schema?["properties"]?["result"]?["type"]?.ToJsonString());
         Assert.Equal(0, schema?["properties"]?["result"]?["minimum"]?.GetValue<int>());
         Assert.Equal("number", schema?["properties"]?["other"]?["type"]?.GetValue<string>());
         var before = app.Read("models/model.schema.json");
-        CalculationMigration.Migrate(app.Root);
+        Migrate(app);
         Assert.Equal(before, app.Read("models/model.schema.json"));
     }
 
@@ -575,7 +575,7 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["optional"] = Rule("optional", "result") },
             "optional: function(obj) { " + Normalize + " if(obj.a > 0) return obj.b; return null; }"
         );
-        Assert.Single(CalculationMigration.Migrate(app.Root).ConvertedRules["form"]);
+        Assert.Single(Migrate(app).ConvertedRules["form"]);
         var schema = JsonNode.Parse(app.Read("models/model.schema.json"));
         Assert.Equal("null", schema?["properties"]?["result"]?["anyOf"]?[1]?["type"]?.GetValue<string>());
         Assert.Equal("number", schema?["$defs"]?["amount"]?["type"]?.GetValue<string>());
@@ -595,7 +595,7 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["optional"] = Rule("optional", "rows[{0}].result") },
             "optional: function(obj) { return null; }"
         );
-        Assert.Single(CalculationMigration.Migrate(app.Root).ConvertedRules["form"]);
+        Assert.Single(Migrate(app).ConvertedRules["form"]);
         var schema = JsonNode.Parse(app.Read("models/model.schema.json"));
         Assert.Equal(
             "[\"number\",\"null\"]",
@@ -621,7 +621,7 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["optional"] = Rule("optional", "rows[{0}].result") },
             "optional: obj => { return null; }"
         );
-        Assert.Single(CalculationMigration.Migrate(app.Root).ConvertedRules["form"]);
+        Assert.Single(Migrate(app).ConvertedRules["form"]);
         var schema = JsonNode.Parse(app.Read("models/model.schema.json"));
         Assert.Equal(
             "[\"number\",\"null\"]",
@@ -643,7 +643,7 @@ public sealed class CalculationExpressionMigrationTests
         using var app = CreateApp();
         app.Write("models/model.schema.json", "{\"properties\":{\"result\":" + property + "}}");
         WriteRules(app, new() { ["optional"] = Rule("optional", "result") }, "optional: obj => { return null; }");
-        Assert.Single(CalculationMigration.Migrate(app.Root).ConvertedRules["form"]);
+        Assert.Single(Migrate(app).ConvertedRules["form"]);
         var result = JsonNode.Parse(app.Read("models/model.schema.json"))?["properties"]?["result"];
         Assert.Equal("null", result?["anyOf"]?[1]?["type"]?.GetValue<string>());
         if (property.StartsWith("{\"type\":[", StringComparison.Ordinal))
@@ -657,7 +657,7 @@ public sealed class CalculationExpressionMigrationTests
         }
         Assert.True(JsonNode.DeepEquals(original, result?["anyOf"]?[0]), "Non-null constraints must be retained.");
         var before = app.Read("models/model.schema.json");
-        CalculationMigration.Migrate(app.Root);
+        Migrate(app);
         Assert.Equal(before, app.Read("models/model.schema.json"));
     }
 
@@ -671,12 +671,12 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["optional"] = Rule("optional", "result") },
             "optional: function(obj) { return null; }"
         );
-        Assert.Single(CalculationMigration.Migrate(app.Root).ConvertedRules["form"]);
+        Assert.Single(Migrate(app).ConvertedRules["form"]);
         var schema = JsonNode.Parse(app.Read("models/model.schema.json"));
         Assert.Equal("[0,1]", schema?["properties"]?["result"]?["anyOf"]?[0]?["enum"]?.ToJsonString());
         Assert.Equal("null", schema?["properties"]?["result"]?["anyOf"]?[1]?["type"]?.GetValue<string>());
         var before = app.Read("models/model.schema.json");
-        CalculationMigration.Migrate(app.Root);
+        Migrate(app);
         Assert.Equal(before, app.Read("models/model.schema.json"));
     }
 
@@ -694,7 +694,7 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["optional"] = Rule("optional", "result") },
             "optional: function(obj) { " + body + " }"
         );
-        Assert.Single(CalculationMigration.Migrate(app.Root).ConvertedRules["form"]);
+        Assert.Single(Migrate(app).ConvertedRules["form"]);
         Assert.Equal(schema, app.Read("models/model.schema.json"));
         if (body == "return null;")
             Assert.Equal(
@@ -714,7 +714,7 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["first"] = Rule("optional", "result"), ["second"] = Rule("sum", "result") },
             "optional: function(obj) { return null; }, sum: function(obj) { " + Sum + " }"
         );
-        Assert.Empty(CalculationMigration.Migrate(app.Root).ConvertedRules);
+        Assert.Empty(Migrate(app).ConvertedRules);
         Assert.Equal(schema, app.Read("models/model.schema.json"));
     }
 
@@ -728,7 +728,7 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["optional"] = Rule("optional", "result") },
             "optional: function(obj) { return null; }"
         );
-        Assert.Empty(CalculationMigration.Migrate(app.Root).ConvertedRules);
+        Assert.Empty(Migrate(app).ConvertedRules);
         Assert.False(File.Exists(CalculationPath(app)));
     }
 
@@ -744,7 +744,7 @@ public sealed class CalculationExpressionMigrationTests
         const string schema = "{\"properties\":{\"result\":{\"type\":\"number\"}}}";
         var path = app.Write("models/model.schema.json", schema);
         WriteRules(app, new() { ["optional"] = Rule("optional", "result") }, "optional: obj => { return null; }");
-        Assert.Single(CalculationMigration.Migrate(app.Root).ConvertedRules["form"]);
+        Assert.Single(Migrate(app).ConvertedRules["form"]);
         File.Delete(CalculationPath(app));
         app.Write("models/model.schema.json", schema);
         var mode = File.GetUnixFileMode(path);
@@ -761,7 +761,7 @@ public sealed class CalculationExpressionMigrationTests
                 denied = true;
             }
             Assert.SkipWhen(!denied, "File permissions are not enforced for this process.");
-            var result = CalculationMigration.Migrate(app.Root);
+            var result = Migrate(app);
             Assert.Empty(result.ConvertedRules);
             var fallback = Assert.Single(result.Fallbacks);
             var schemaProblem = Assert.IsType<CalculationProblem.MissingSchema>(fallback.Problem);
@@ -784,11 +784,7 @@ public sealed class CalculationExpressionMigrationTests
         app.Write("ui/clean/RuleConfiguration.json", "{}");
         var retained = new HashSet<string>(StringComparer.Ordinal);
 
-        var result = DataProcessorMigration.Convert(
-            new MigrationContext(app.Files, default, TestContext.Current.CancellationToken),
-            new LegacyRuleInputs(app.Root),
-            retained
-        );
+        var result = DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.Root), retained);
 
         Assert.Equal(MigrationStatus.Manual, result.Status);
         var decision = Assert.Single(result.Findings);
@@ -815,7 +811,7 @@ public sealed class CalculationExpressionMigrationTests
             "unsupported: function(obj) { return obj.a.toFixed(2); }"
         );
         var result = DataProcessorMigration.Convert(
-            new MigrationContext(app.Files, default, TestContext.Current.CancellationToken),
+            app.Context,
             new LegacyRuleInputs(app.Root),
             new HashSet<string>(StringComparer.Ordinal)
         );
@@ -911,13 +907,13 @@ public sealed class CalculationExpressionMigrationTests
         using var app = CreateApp();
         var writer = new DataProcessorFileWriter(app.Root);
         const string source = "class FormDataProcessor { }";
-        var created = writer.WriteDataProcessor("FormDataProcessor", source);
+        var created = writer.WriteDataProcessor("FormDataProcessor", source, TempAppFolder.DirectEdits);
         Assert.Equal(ProcessorWrite.Created, created.Outcome);
         var path = Path.Combine(app.Root, created.RelativePath);
         File.SetLastWriteTimeUtc(path, DateTime.UnixEpoch);
         var before = File.GetLastWriteTimeUtc(path);
 
-        var repeated = writer.WriteDataProcessor("FormDataProcessor", source);
+        var repeated = writer.WriteDataProcessor("FormDataProcessor", source, TempAppFolder.DirectEdits);
 
         Assert.Equal(ProcessorWrite.Unchanged, repeated.Outcome);
         Assert.Equal(before, File.GetLastWriteTimeUtc(path));
@@ -1085,7 +1081,7 @@ public sealed class CalculationExpressionMigrationTests
         }
         else
             WriteRules(app, new() { ["first"] = first, ["second"] = second }, "sum: function(obj) { " + Sum + " }");
-        var result = CalculationMigration.Migrate(app.Root);
+        var result = Migrate(app);
         if (scenario == "self")
             Assert.Equal("second", Assert.Single(result.ConvertedRules["form"]));
         else
@@ -1101,14 +1097,14 @@ public sealed class CalculationExpressionMigrationTests
             "{\"$schema\":\"existing-schema\",\"custom\":42,\"calculations\":[{\"field\":\"other\",\"expression\":7}]}"
         );
         WriteRules(app, new() { ["sum"] = Rule("sum", "result") }, "sum: function(obj) { " + Sum + " }");
-        Assert.Single(CalculationMigration.Migrate(app.Root).ConvertedRules["form"]);
+        Assert.Single(Migrate(app).ConvertedRules["form"]);
         var document = JsonNode.Parse(app.Read("models/model.calculation.json"));
         Assert.Equal("existing-schema", document?["$schema"]?.GetValue<string>());
         Assert.Equal(42, document?["custom"]?.GetValue<int>());
         Assert.Equal(7, document?["calculations"]?[0]?["expression"]?.GetValue<int>());
         WriteRules(app, new() { ["sum"] = Rule("sum", "other") }, "sum: function(obj) { " + Sum + " }");
         var before = File.ReadAllBytes(CalculationPath(app));
-        var conflict = CalculationMigration.Migrate(app.Root);
+        var conflict = Migrate(app);
         Assert.Empty(conflict.ConvertedRules);
         Assert.Equal("sum", Assert.Single(conflict.ManualRules["form"]));
         Assert.Equal(before, File.ReadAllBytes(CalculationPath(app)));
@@ -1123,7 +1119,7 @@ public sealed class CalculationExpressionMigrationTests
             """{"calculations":[{"field":"other","expression":7},{"field":"other","expression":8}]}"""
         );
         WriteRules(app, new() { ["sum"] = Rule("sum", "result") }, "sum: function(obj) { " + Sum + " }");
-        Assert.Single(CalculationMigration.Migrate(app.Root).ConvertedRules["form"]);
+        Assert.Single(Migrate(app).ConvertedRules["form"]);
         var items =
             JsonNode.Parse(app.Read("models/model.calculation.json"))?["calculations"]?.AsArray()
             ?? throw new InvalidOperationException();
@@ -1132,7 +1128,7 @@ public sealed class CalculationExpressionMigrationTests
         Assert.Equal(8, items[1]?["expression"]?.GetValue<int>());
         Assert.Equal(5d, Evaluate(items[2]?["expression"], new() { ["a"] = 2, ["b"] = 3 }));
         var before = File.ReadAllBytes(CalculationPath(app));
-        Assert.Single(CalculationMigration.Migrate(app.Root).ConvertedRules["form"]);
+        Assert.Single(Migrate(app).ConvertedRules["form"]);
         Assert.Equal(before, File.ReadAllBytes(CalculationPath(app)));
     }
 
@@ -1141,13 +1137,13 @@ public sealed class CalculationExpressionMigrationTests
     {
         using var app = CreateApp();
         WriteRules(app, new() { ["sum"] = Rule("sum", "result") }, "sum: function(obj) { " + Sum + " }");
-        Assert.Single(CalculationMigration.Migrate(app.Root).ConvertedRules["form"]);
+        Assert.Single(Migrate(app).ConvertedRules["form"]);
         var document =
             JsonNode.Parse(app.Read("models/model.calculation.json")) ?? throw new InvalidOperationException();
         document["calculations"]?.AsArray().Add(new JsonObject { ["field"] = "result", ["expression"] = 99 });
         app.Write("models/model.calculation.json", document.ToJsonString());
         var before = File.ReadAllBytes(CalculationPath(app));
-        var migration = CalculationMigration.Migrate(app.Root);
+        var migration = Migrate(app);
         Assert.Empty(migration.ConvertedRules);
         Assert.Equal("sum", Assert.Single(migration.ManualRules["form"]));
         Assert.Equal(before, File.ReadAllBytes(CalculationPath(app)));
@@ -1178,7 +1174,7 @@ public sealed class CalculationExpressionMigrationTests
     {
         using var app = CreateApp();
         WriteRules(app, new() { ["sum"] = Rule("sum", "result") }, "sum: function(obj) { " + Sum + " }");
-        Assert.Single(CalculationMigration.Migrate(app.Root).ConvertedRules["form"]);
+        Assert.Single(Migrate(app).ConvertedRules["form"]);
         app.Write(
             "logic/ConvertedLegacyRules/FormDataProcessor.cs",
             "class FormDataProcessor { void Calculate(dynamic wrapper, string target) { wrapper.Set("
@@ -1186,7 +1182,7 @@ public sealed class CalculationExpressionMigrationTests
                 + ", 5); } }"
         );
         var before = File.ReadAllBytes(CalculationPath(app));
-        var migration = CalculationMigration.Migrate(app.Root);
+        var migration = Migrate(app);
         Assert.Empty(migration.ConvertedRules);
         Assert.Equal("sum", Assert.Single(migration.ManualRules["form"]));
         Assert.Equal(before, File.ReadAllBytes(CalculationPath(app)));
@@ -1197,7 +1193,7 @@ public sealed class CalculationExpressionMigrationTests
     {
         using var app = CreateApp();
         WriteRules(app, new() { ["sum"] = Rule("sum", "result") }, "sum: function(obj) { " + Sum + " }");
-        Assert.Single(CalculationMigration.Migrate(app.Root).ConvertedRules["form"]);
+        Assert.Single(Migrate(app).ConvertedRules["form"]);
         var dependent = Rule("rounded", "other");
         dependent.InputParams = new() { ["a"] = "result" };
         WriteRules(
@@ -1206,7 +1202,7 @@ public sealed class CalculationExpressionMigrationTests
             "sum: function(obj) { " + Sum + " }, rounded: function(obj) { return Math.floor(obj.a); }"
         );
         var before = File.ReadAllBytes(CalculationPath(app));
-        var migration = CalculationMigration.Migrate(app.Root);
+        var migration = Migrate(app);
         Assert.Empty(migration.ConvertedRules);
         Assert.Equal(2, migration.ManualRules["form"].Count);
         Assert.Equal(before, File.ReadAllBytes(CalculationPath(app)));
@@ -1293,7 +1289,7 @@ public sealed class CalculationExpressionMigrationTests
     {
         using var app = CreateApp();
         WriteRules(app, new() { ["clear"] = Rule("clear", "numbers[{0}]") }, "clear: function(obj) { return null; }");
-        Assert.Empty(CalculationMigration.Migrate(app.Root).ConvertedRules);
+        Assert.Empty(Migrate(app).ConvertedRules);
         Assert.False(File.Exists(CalculationPath(app)));
     }
 
@@ -1307,7 +1303,7 @@ public sealed class CalculationExpressionMigrationTests
         using var app = CreateApp();
         app.Write("models/model.calculation.json", content);
         WriteRules(app, new() { ["sum"] = Rule("sum", "result") }, "sum: function(obj) { " + Sum + " }");
-        var migration = CalculationMigration.Migrate(app.Root);
+        var migration = Migrate(app);
         Assert.Empty(migration.ConvertedRules);
         Assert.Equal("sum", Assert.Single(migration.ManualRules["form"]));
         var fallback = Assert.Single(migration.Fallbacks);
@@ -1383,7 +1379,7 @@ public sealed class CalculationExpressionMigrationTests
         second.InputParams = new() { ["a"] = secondTarget.Replace(".result", ".a", StringComparison.Ordinal) };
         WriteRules(app, new() { ["first"] = first, ["second"] = second }, "sum: function(obj) { " + Sum + " }");
 
-        Assert.Equal(2, CalculationMigration.Migrate(app.Root).ConvertedRules["form"].Count);
+        Assert.Equal(2, Migrate(app).ConvertedRules["form"].Count);
         var calculations = Calculations(app);
         Assert.Equal(2, calculations.Count);
         Assert.True(calculations.ContainsKey(firstTarget));
@@ -1400,7 +1396,7 @@ public sealed class CalculationExpressionMigrationTests
         rule.InputParams = emptyBinding ? new() { ["a"] = "" } : new();
         WriteRules(app, new() { ["constant"] = rule }, "constant: function(obj) { return 7; }");
 
-        Assert.Empty(CalculationMigration.Migrate(app.Root).ConvertedRules);
+        Assert.Empty(Migrate(app).ConvertedRules);
         Assert.False(File.Exists(CalculationPath(app)));
     }
 
@@ -1416,7 +1412,7 @@ public sealed class CalculationExpressionMigrationTests
             "sum: function(obj) { " + Sum + " }"
         );
 
-        Assert.Empty(CalculationMigration.Migrate(app.Root).ConvertedRules);
+        Assert.Empty(Migrate(app).ConvertedRules);
         Assert.False(File.Exists(CalculationPath(app)));
     }
 
@@ -1433,14 +1429,14 @@ public sealed class CalculationExpressionMigrationTests
         );
         WriteRules(app, new() { ["sum"] = Rule("sum", "result") }, "sum: function(obj) { " + Sum + " }");
 
-        Assert.Single(CalculationMigration.Migrate(app.Root).ConvertedRules["form"]);
+        Assert.Single(Migrate(app).ConvertedRules["form"]);
         var first = File.ReadAllText(CalculationPath(app));
         Assert.Contains("// Keep this calculation's explanation.", first);
         var parsed = JsonNode.Parse(first, documentOptions: new() { CommentHandling = JsonCommentHandling.Skip });
         Assert.Equal(2, parsed?["calculations"]?.AsArray().Count);
         Assert.Equal("other", parsed?["calculations"]?[0]?["field"]?.GetValue<string>());
         Assert.Equal(7, parsed?["calculations"]?[0]?["expression"]?.GetValue<int>());
-        CalculationMigration.Migrate(app.Root);
+        Migrate(app);
         Assert.Equal(first, File.ReadAllText(CalculationPath(app)));
     }
 
@@ -1452,7 +1448,7 @@ public sealed class CalculationExpressionMigrationTests
         app.Write("models/model.calculation.json", original);
         WriteRules(app, new() { ["sum"] = Rule("sum", "result") }, "sum: function(obj) { " + Sum + " }");
 
-        var migration = CalculationMigration.Migrate(app.Root);
+        var migration = Migrate(app);
         Assert.Empty(migration.ConvertedRules);
         Assert.Single(migration.ManualRules["form"]);
         Assert.Equal(original, File.ReadAllText(CalculationPath(app)));
@@ -1469,12 +1465,15 @@ public sealed class CalculationExpressionMigrationTests
         app.Write("logic/ConvertedLegacyRules/Layout1formDataProcessor.cs", "class Layout1formDataProcessor { }");
         WriteRules(app, new() { ["sum"] = Rule("sum", "result") }, "sum: function(obj) { " + Sum + " }", "1-form");
 
-        Assert.Empty(CalculationMigration.Migrate(app.Root).ConvertedRules);
+        Assert.Empty(Migrate(app).ConvertedRules);
         Assert.False(File.Exists(CalculationPath(app)));
     }
 
     private static Task<UpgradeOutcome> RunUpgrade(TempAppFolder app, UpgradeReport? report = null) =>
         OfflineUpgrade.Run(app.Root, report);
+
+    private static CalculationMigrationResult Migrate(TempAppFolder app) =>
+        CalculationMigration.Migrate(app.Root, TempAppFolder.DirectEdits);
 
     internal static TempAppFolder CreateApp(bool integerInputs = false)
     {

@@ -31,7 +31,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
 
     private string AppFolder => Path.Combine(_app.Root, "App");
 
-    private CSharpSourceScanner SyntaxScanner() => new(AppFolder);
+    private CSharpSourceScanner SyntaxScanner() => new(AppFolder, TempAppFolder.DirectEdits);
 
     private const string CommonStubSource = """
         namespace Altinn.App.Core.Models

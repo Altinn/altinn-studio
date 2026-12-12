@@ -57,7 +57,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
     /// policy needs extending but could not be changed safely. No messages means nothing needed
     /// extending.
     /// </summary>
-    public async Task<MigrationResult> Migrate(CandidateWriter edits = default)
+    public async Task<MigrationResult> Migrate(CandidateWriter edits)
     {
         var insertedTasks = FindInsertedServiceTasks();
         if (insertedTasks.Count == 0)

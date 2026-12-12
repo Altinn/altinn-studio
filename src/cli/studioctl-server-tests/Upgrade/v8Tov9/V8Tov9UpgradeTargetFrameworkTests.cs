@@ -575,7 +575,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
 
         var (result, api) = await new NuGetDowngradeResolver(
             new PackageTarget.Available(SemanticVersion.Parse("9.0.0-preview.10"))
-        ).ResolveAsync(_app.Root, project, TestContext.Current.CancellationToken);
+        ).ResolveAsync(_app.Root, project, TempAppFolder.DirectEdits, TestContext.Current.CancellationToken);
 
         Assert.Null(api);
         Assert.True(result.RequiresManualFollowUp);

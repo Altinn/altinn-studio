@@ -40,7 +40,7 @@ internal sealed class FiksArkivSettingsMigrator
     /// Runs the migration. Warnings describe what was removed; a to-do means the app's behavior changes in
     /// v9 or its process needs work before the app starts. No findings means there was nothing to do.
     /// </summary>
-    public async Task<MigrationResult> Migrate(CandidateWriter edits = default)
+    public async Task<MigrationResult> Migrate(CandidateWriter edits)
     {
         var findings = new List<UpgradeFinding>();
 

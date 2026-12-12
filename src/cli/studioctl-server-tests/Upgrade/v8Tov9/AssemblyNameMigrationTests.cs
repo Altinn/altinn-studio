@@ -29,7 +29,8 @@ public sealed class AssemblyNameMigrationTests : IDisposable
 
     private string? Property(string name) => XDocument.Load(ProjectFile).Descendants(name).SingleOrDefault()?.Value;
 
-    private Task<MigrationResult> Migrate() => AssemblyNameMigration.Migrate(_app, ProjectFile, default);
+    private Task<MigrationResult> Migrate() =>
+        AssemblyNameMigration.Migrate(_app, ProjectFile, TempAppFolder.DirectEdits);
 
     [Fact]
     public async Task TheAssemblyIsRenamedAndKeepsItsRootNamespace()

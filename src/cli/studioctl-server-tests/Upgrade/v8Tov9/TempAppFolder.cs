@@ -1,5 +1,7 @@
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
 using LibGit2Sharp;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -12,6 +14,18 @@ internal sealed class TempAppFolder : IDisposable
 {
     public string Root { get; }
     public AppFiles Files { get; }
+
+    // Individual transformations on a disposable fixture can apply edits immediately. A pipeline
+    // always uses the same journal and recovery checks as a full upgrade.
+    internal static CandidateWriter DirectEdits { get; } =
+        new(DocumentEdit.ApplyAll, path => CandidateWriter.RemoveEmptyDirectories(path));
+
+    internal MigrationContext Context => new(Files, DirectEdits, TestContext.Current.CancellationToken);
+
+    internal CSharpSourceScanner Scan() => new(Path.Combine(Root, AppPaths.App), DirectEdits);
+
+    internal MigrationPipeline Pipeline(UpgradeReport report, CancellationToken token) =>
+        new(new ChangeJournal(Root, UpgradeWorkspace.HashFiles(Root, token)), report, token);
 
     public TempAppFolder()
     {

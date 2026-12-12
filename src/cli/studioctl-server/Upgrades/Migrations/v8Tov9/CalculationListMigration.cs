@@ -24,7 +24,7 @@ internal static class CalculationListMigration
         AllowTrailingCommas = true,
     };
 
-    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
+    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits)
     {
         var modelsFolder = Path.Combine(projectFolder, AppPaths.Models);
         if (!Directory.Exists(modelsFolder))

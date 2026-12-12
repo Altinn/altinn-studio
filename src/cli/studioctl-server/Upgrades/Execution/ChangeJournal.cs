@@ -23,6 +23,8 @@ internal sealed class ChangeJournal(string root, IReadOnlyDictionary<string, str
 
     private readonly HashSet<string> _retired = new(StringComparer.Ordinal);
 
+    internal string Root => root;
+
     public CandidateWriter For(string owner) => new(edits => Apply(owner, edits), Retire);
 
     private void Retire(string folder)

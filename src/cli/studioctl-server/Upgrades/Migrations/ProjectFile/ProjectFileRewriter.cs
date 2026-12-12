@@ -56,9 +56,9 @@ internal sealed class ProjectFileRewriter
     /// <param name="targetFramework"></param>
     public ProjectFileRewriter(
         string projectFilePath,
+        CandidateWriter edits,
         string targetVersion = "8.0.0",
-        string targetFramework = "net8.0",
-        CandidateWriter edits = default
+        string targetFramework = "net8.0"
     )
     {
         _edits = edits;

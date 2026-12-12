@@ -162,7 +162,7 @@ internal sealed class AppSettingsEFormidlingRewriter
     /// Only retire a whole-line switch after its metadata was successfully removed. Look for the
     /// same blocked edits on a retry, without changing settings in apps that had no legacy block.
     /// </summary>
-    public void CheckGateCleanup(bool retire, CandidateWriter edits = default)
+    public void CheckGateCleanup(bool retire, CandidateWriter edits)
     {
         foreach (var (file, source) in _files)
         {

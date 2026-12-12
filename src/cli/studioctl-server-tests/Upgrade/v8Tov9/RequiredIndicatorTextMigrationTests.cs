@@ -15,6 +15,9 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
+    private Task<MigrationResult> Migrate() =>
+        RequiredIndicatorTextMigration.Migrate(_app.Root, TempAppFolder.DirectEdits);
+
     private static IEnumerable<RequiredLabelOverrides> Removals(MigrationResult result) =>
         result.Findings.Select(finding => finding.Detail).OfType<RequiredLabelOverrides>();
 
@@ -51,7 +54,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
         _app.CommitEverything();
         _app.Write(path, original.Replace("AB", "A B", StringComparison.Ordinal));
 
-        var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Single(Assert.Single(Removals(result)).Values);
         var updated = _app.Read(path);
@@ -79,7 +82,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
             """
         );
 
-        var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Single(Assert.Single(Removals(result)).Values);
         var content = _app.Read("config/texts/resource.nb.json");
@@ -103,7 +106,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
             """
         );
 
-        var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Single(Assert.Single(Removals(result)).Values);
         Assert.Empty(ReadResourceIds(_app.Read("config/texts/resource.nb.json")));
@@ -129,7 +132,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
             """;
         _app.Write("config/texts/resource.nb.json", content);
 
-        var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Empty(Removals(result));
         Assert.Empty(result.Warnings);
@@ -148,7 +151,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
             """;
         _app.Write("config/texts/resource.nb.json", content);
 
-        var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Empty(Removals(result));
         Assert.Equal("layouts.textComments", Assert.Single(result.Findings).Code);
@@ -165,7 +168,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
             """;
         _app.Write("config/texts/resource.nb.json", malformed);
 
-        var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Empty(Removals(result));
         var warning = Assert.Single(result.Warnings);
@@ -177,7 +180,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
     [Fact]
     public async Task ReturnsEmptyResultWhenThereIsNoTextsDirectory()
     {
-        var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Empty(Removals(result));
         Assert.Empty(result.Warnings);
@@ -193,9 +196,9 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
         var withBom = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(content)).ToArray();
         _app.WriteBytes("config/texts/resource.nb.json", withBom);
 
-        var first = await RequiredIndicatorTextMigration.Migrate(_app.Root);
+        var first = await Migrate();
         var bytesAfterFirst = _app.ReadBytes("config/texts/resource.nb.json");
-        var second = await RequiredIndicatorTextMigration.Migrate(_app.Root);
+        var second = await Migrate();
 
         Assert.Single(Assert.Single(Removals(first)).Values);
         Assert.Equal("layouts.noRequiredLabels", Assert.Single(second.Findings).Code);

@@ -37,7 +37,7 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
     {
         _app.Write(PolicyPath, policy);
         _app.Write("config/process/process.bpmn", process ?? ProcessWithInsertedTasks());
-        return await new InsertedServiceTaskPolicyMigrator(_app.Root).Migrate();
+        return await new InsertedServiceTaskPolicyMigrator(_app.Root).Migrate(TempAppFolder.DirectEdits);
     }
 
     private static string Users() => AnyOf(AllOf(SubjectRole("dagl")), AllOf(SubjectRole("priv")));
@@ -213,7 +213,7 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
         await Migrate(policy);
         var afterFirst = _app.ReadBytes(PolicyPath);
 
-        var second = await new InsertedServiceTaskPolicyMigrator(_app.Root).Migrate();
+        var second = await new InsertedServiceTaskPolicyMigrator(_app.Root).Migrate(TempAppFolder.DirectEdits);
 
         Assert.Contains("PdfTask_Task_1", Encoding.UTF8.GetString(afterFirst), StringComparison.Ordinal);
         Assert.Contains("ruleid:3", Encoding.UTF8.GetString(afterFirst), StringComparison.Ordinal);
@@ -243,7 +243,9 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
         var scope = Assert.Single(review.Scopes);
         Assert.Equal("Task_1", scope.Anchor);
         Assert.Equal(["PdfTask_Task_1", "EFormidlingTask_Task_1"], scope.Targets.Select(task => task.Id));
-        var repeated = Assert.Single((await new InsertedServiceTaskPolicyMigrator(_app.Root).Migrate()).Findings);
+        var repeated = Assert.Single(
+            (await new InsertedServiceTaskPolicyMigrator(_app.Root).Migrate(TempAppFolder.DirectEdits)).Findings
+        );
         Assert.Equal(review, repeated.Detail);
         Assert.Equal(action.Evidence, repeated.Evidence);
         var todo = Assert.Single(result.Todos);
@@ -338,7 +340,7 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
         _app.WriteBytes(PolicyPath, [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(policy)]);
         _app.Write("config/process/process.bpmn", ProcessWithInsertedTasks());
 
-        await new InsertedServiceTaskPolicyMigrator(_app.Root).Migrate();
+        await new InsertedServiceTaskPolicyMigrator(_app.Root).Migrate(TempAppFolder.DirectEdits);
 
         var expected = Policy(
                 Rule("1", Users(), AnyOf(TaskResource("Task_1")), Actions("read", "write")),

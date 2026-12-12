@@ -74,7 +74,7 @@ public sealed class WarnOnlyDetectorTests
         var progress = new List<UpgradeProgress>();
         var report = new UpgradeReport { Trace = new UpgradeTrace(progress.Add) };
 
-        var pipeline = new MigrationPipeline(app.Root, null, report, CancellationToken.None);
+        var pipeline = app.Pipeline(report, CancellationToken.None);
         await pipeline.Run(new CSharpMigrations(project, null).RemovedApiCheck());
 
         Assert.Equal(MigrationStatus.Manual, pipeline.Status);
@@ -114,7 +114,7 @@ public sealed class WarnOnlyDetectorTests
             "Sender.cs",
             "class Sender { void SendEFormidlingShipment(Instance item, object data) => SendEFormidlingShipment(item); }"
         );
-        var scanner = new CSharpSourceScanner(Path.Join(app.Root, "App"));
+        var scanner = app.Scan();
 
         var result = new LegacyEFormidlingCodeDetector(scanner).Detect();
 
@@ -134,7 +134,7 @@ public sealed class WarnOnlyDetectorTests
     {
         using var app = new TempAppFolder();
         app.Write("Letter.cs", """new SendCorrespondencePayload(request, GetToken("private-value"));""");
-        var scanner = new CSharpSourceScanner(Path.Join(app.Root, "App"));
+        var scanner = app.Scan();
 
         var result = new LegacyCorrespondenceCodeDetector(scanner).Detect();
 

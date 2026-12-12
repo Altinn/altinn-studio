@@ -23,7 +23,7 @@ internal static class RequiredIndicatorTextMigration
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
+    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits)
     {
         var textsDirectory = AppTextResources.ResolveTextsDirectory(projectFolder);
         if (textsDirectory is null)

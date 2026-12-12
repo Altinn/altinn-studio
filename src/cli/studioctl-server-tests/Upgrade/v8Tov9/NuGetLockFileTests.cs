@@ -54,7 +54,7 @@ public sealed class NuGetLockFileTests
             File.Delete(path);
         else
             File.WriteAllText(path, output);
-        Assert.Throws<InvalidDataException>(() => capture.Collect(new CandidateWriter()));
+        Assert.Throws<InvalidDataException>(() => capture.Collect(TempAppFolder.DirectEdits));
     }
 
     [Fact]

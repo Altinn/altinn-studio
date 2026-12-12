@@ -34,7 +34,7 @@ public sealed class CSharpSourceScannerTests
         using var app = new TempAppFolder();
         app.Write("Pet.cs", "public record Cat; public record Dog; public union Pet(Cat, Dog);");
 
-        var file = Assert.Single(new CSharpSourceScanner(app.Root).Files);
+        var file = Assert.Single(new CSharpSourceScanner(app.Root, TempAppFolder.DirectEdits).Files);
 
         Assert.DoesNotContain(
             file.Root.GetDiagnostics(),
@@ -49,7 +49,7 @@ public sealed class CSharpSourceScannerTests
     {
         using var app = new TempAppFolder();
         var path = app.Write("Model.cs", "using System; class Model {}");
-        var scanner = new CSharpSourceScanner(Path.Join(app.Root, "App"));
+        var scanner = app.Scan();
         var original = Assert.Single(scanner.Files);
         File.WriteAllText(path, "class Changed {}");
 
@@ -74,7 +74,9 @@ public sealed class CSharpSourceScannerTests
             new System.Text.UTF8Encoding(true)
         );
         var appFolder = Path.Combine(app.Root, "App");
-        var scanner = semantic ? SemanticScannerFactory.CreateScanner(appFolder) : new CSharpSourceScanner(appFolder);
+        var scanner = semantic
+            ? SemanticScannerFactory.CreateScanner(appFolder)
+            : new CSharpSourceScanner(appFolder, TempAppFolder.DirectEdits);
         var original = Assert.Single(scanner.Files);
         var first = scanner.Update(original, original.Root.WithUsings(original.Root.Usings.RemoveAt(0)));
         var second = scanner.Update(first, first.Root.WithUsings(default));
@@ -101,7 +103,9 @@ public sealed class CSharpSourceScannerTests
         var encoding = System.Text.Encoding.Latin1;
         var path = app.WriteBytes("Model.cs", encoding.GetBytes(code));
         var dir = Path.Join(app.Root, "App");
-        var scanner = semantic ? SemanticScannerFactory.CreateScanner(dir) : new CSharpSourceScanner(dir);
+        var scanner = semantic
+            ? SemanticScannerFactory.CreateScanner(dir)
+            : new CSharpSourceScanner(dir, TempAppFolder.DirectEdits);
         var file = Assert.Single(scanner.Files);
         var method = Assert.Single(file.Root.DescendantNodes().OfType<MethodDeclarationSyntax>());
         var root = file.Root.ReplaceToken(
@@ -116,7 +120,7 @@ public sealed class CSharpSourceScannerTests
         );
         Assert.Equal(semantic, updated.SemanticModel is not null);
         Assert.Empty(scanner.UnsupportedEncoding);
-        Assert.Empty(new CSharpSourceScanner(dir).UnsupportedEncoding);
+        Assert.Empty(new CSharpSourceScanner(dir, TempAppFolder.DirectEdits).UnsupportedEncoding);
     }
 
     [Fact]
@@ -125,7 +129,7 @@ public sealed class CSharpSourceScannerTests
         using var app = new TempAppFolder();
         var bytes = System.Text.Encoding.Latin1.GetBytes("class Model { string Example() => \"ø\"; }");
         var path = app.WriteBytes("Model.cs", bytes);
-        var scanner = new CSharpSourceScanner(Path.Join(app.Root, "App"));
+        var scanner = app.Scan();
         var file = Assert.Single(scanner.Files);
         var type = Assert.Single(file.Root.Members.OfType<ClassDeclarationSyntax>());
         var proposal = file.Root.ReplaceNode(type, type.WithMembers(default));
@@ -144,7 +148,7 @@ public sealed class CSharpSourceScannerTests
         app.Write("Program.cs", "using Microsoft.OpenApi.Models;\nclass Program { }");
         var source = new CSharpMigrations(project, null);
         var report = new UpgradeReport();
-        var pipeline = new MigrationPipeline(app.Root, null, report, TestContext.Current.CancellationToken);
+        var pipeline = app.Pipeline(report, TestContext.Current.CancellationToken);
         await pipeline.Run(source.BeforeRestore());
         Assert.Equal(MigrationStatus.Manual, pipeline.Status);
         var manual = Assert.Single(report.Findings, finding => finding.RequiresManualWork);

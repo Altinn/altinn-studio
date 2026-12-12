@@ -21,7 +21,7 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
             _app.Write("config/applicationmetadata.json", metadata);
 
         var migrator = new ServiceOwnerPolicyMigrator(_app.Root);
-        return await migrator.Migrate();
+        return await migrator.Migrate(TempAppFolder.DirectEdits);
     }
 
     private async Task<IReadOnlyList<string>> Migrate(string policy, string? metadata = Metadata) =>
@@ -263,7 +263,7 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         var first = await MigrateResult(policy);
         var afterFirst = PolicyAfter();
 
-        var second = await new ServiceOwnerPolicyMigrator(_app.Root).Migrate();
+        var second = await new ServiceOwnerPolicyMigrator(_app.Root).Migrate(TempAppFolder.DirectEdits);
 
         var added = Assert.Single(first.Findings).RequireDetail<OwnerGrantAdded>();
         Assert.Equal("urn:altinn:example:ruleid:2", added.RuleId);
@@ -308,7 +308,7 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         );
         _app.Write("config/applicationmetadata.json", Metadata);
 
-        await new ServiceOwnerPolicyMigrator(_app.Root).Migrate();
+        await new ServiceOwnerPolicyMigrator(_app.Root).Migrate(TempAppFolder.DirectEdits);
 
         var bytes = _app.ReadBytes("config/authorization/policy.xml");
         Assert.True(bytes is [0xEF, 0xBB, 0xBF, ..], "expected the UTF-8 BOM to be preserved");
@@ -400,7 +400,7 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         _app.Write("config/applicationmetadata.json", Metadata);
         var bytesBefore = _app.ReadBytes("config/authorization/policy.xml");
 
-        var todos = (await new ServiceOwnerPolicyMigrator(_app.Root).Migrate()).Todos;
+        var todos = (await new ServiceOwnerPolicyMigrator(_app.Root).Migrate(TempAppFolder.DirectEdits)).Todos;
 
         Assert.Contains(todos, t => t.Contains("not valid UTF-8", StringComparison.Ordinal));
         Assert.Equal(bytesBefore, _app.ReadBytes("config/authorization/policy.xml"));
@@ -493,7 +493,7 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
 
         var first = await MigrateResult(policy);
         var afterFirst = PolicyAfter();
-        var second = await new ServiceOwnerPolicyMigrator(_app.Root).Migrate();
+        var second = await new ServiceOwnerPolicyMigrator(_app.Root).Migrate(TempAppFolder.DirectEdits);
 
         Assert.Equal(
             ["policy.checkEndEvents", "policy.addedOwnerGrant"],

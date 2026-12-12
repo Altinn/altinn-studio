@@ -72,6 +72,6 @@ internal static class Utf8TextFile
         return withBom ? [.. Encoding.UTF8.Preamble, .. bytes] : bytes;
     }
 
-    public static void Write(string path, string text, bool withBom, CandidateWriter edits = default) =>
+    public static void Write(string path, string text, bool withBom, CandidateWriter edits) =>
         edits.Write(path, Encode(text, withBom));
 }

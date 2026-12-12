@@ -6,7 +6,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 /// Captures the documents at the time of the layout conversion. Earlier steps may have edited both
 /// the process and the layouts since source analysis. Planning itself requires no checkout.
 /// </summary>
-internal sealed class LayoutSetsToTaskUiMigrator(AppFiles app, CandidateWriter edits = default) : AppSource
+internal sealed class LayoutSetsToTaskUiMigrator(AppFiles app, CandidateWriter edits) : AppSource
 {
     public LayoutSetPlan Migrate()
     {

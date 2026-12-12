@@ -54,7 +54,7 @@ internal static class SubformPdfConfigMigration
     /// subform folder whose data type needs checking, and what to do about it. No messages means there was no
     /// subform PDF task to migrate.
     /// </summary>
-    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
+    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits)
     {
         var log = new MigrationLog();
 

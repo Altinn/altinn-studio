@@ -20,7 +20,10 @@ public sealed class EFormidlingClientNamespaceMigrationTests : IDisposable
     private void Migrate()
     {
         var projectFile = Path.Combine(_app.Root, "App", "App.csproj");
-        var migration = new UsingNamespaceMigration(CSharpSourceScanner.ForProject(projectFile), new MigrationLog());
+        var migration = new UsingNamespaceMigration(
+            CSharpSourceScanner.ForProject(projectFile, TempAppFolder.DirectEdits),
+            new MigrationLog()
+        );
         foreach (var (oldNamespace, newNamespace) in CSharpMigrations.EFormidlingNamespaces)
         {
             migration.Migrate(oldNamespace, newNamespace, AllCs);

@@ -10,7 +10,7 @@ public sealed class AppMetadataPropertyMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private CSharpSourceScanner Scanner() => new(Path.Combine(_app.Root, "App"));
+    private CSharpSourceScanner Scanner() => _app.Scan();
 
     private (string Source, MigrationResult Result) Migrate(string source)
     {

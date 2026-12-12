@@ -47,7 +47,7 @@ internal sealed class CSharpMigrations
     internal CSharpMigrations(string projectFile, Microsoft.CodeAnalysis.Compilation? compilation)
     {
         this.projectFile = projectFile;
-        scanner = CSharpSourceScanner.ForProject(projectFile, compilation, new CandidateWriter(Collect));
+        scanner = CSharpSourceScanner.ForProject(projectFile, new CandidateWriter(Collect), compilation);
     }
 
     public CSharpSourceScanner Scanner => scanner;

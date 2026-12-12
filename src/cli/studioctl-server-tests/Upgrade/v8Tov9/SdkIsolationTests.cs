@@ -79,7 +79,7 @@ public sealed class SdkIsolationTests
             """
         );
 
-        var dependents = await DependentProjectsMigration.Migrate(app.Root, projectFile, default);
+        var dependents = await DependentProjectsMigration.Migrate(app.Root, projectFile, TempAppFolder.DirectEdits);
         Assert.Equal(MigrationStatus.Completed, dependents.Status);
         Assert.True(MSBuildLocator.IsRegistered);
         Assert.Contains("net11.0", await File.ReadAllTextAsync(tests, TestContext.Current.CancellationToken));
@@ -96,7 +96,7 @@ public sealed class SdkIsolationTests
 
         var (downgrades, api) = await new NuGetDowngradeResolver(
             new PackageTarget.Available(SemanticVersion.Parse("9.0.0-preview.10"))
-        ).ResolveAsync(app.Root, projectFile, TestContext.Current.CancellationToken);
+        ).ResolveAsync(app.Root, projectFile, TempAppFolder.DirectEdits, TestContext.Current.CancellationToken);
         Assert.Null(api);
         Assert.Empty(downgrades.Messages);
 

@@ -186,7 +186,9 @@ public sealed class UnusedPdfFormatterMigrationTests : IDisposable
     {
         var formatter = _app.Write("logic/Pdf/PdfFormatter.cs", Formatter(PassThrough));
 
-        var result = new UnusedPdfFormatterMigration(new CSharpSourceScanner(AppFolder)).Migrate();
+        var result = new UnusedPdfFormatterMigration(
+            new CSharpSourceScanner(AppFolder, TempAppFolder.DirectEdits)
+        ).Migrate();
 
         Assert.Empty(result.Messages);
         Assert.True(File.Exists(formatter));

@@ -50,7 +50,7 @@ internal sealed class UiFolderFiles
     /// Writes every planned file <paramref name="folder"/> does not have yet. Throws if a file there differs
     /// from its plan, which <see cref="CanWriteTo"/> rules out.
     /// </summary>
-    public IReadOnlyList<UiFileWrite> WriteTo(string folder, CandidateWriter edits = default)
+    public IReadOnlyList<UiFileWrite> WriteTo(string folder, CandidateWriter edits)
     {
         var written = new List<UiFileWrite>(_files.Count);
         foreach (var (relativePath, content) in _files)

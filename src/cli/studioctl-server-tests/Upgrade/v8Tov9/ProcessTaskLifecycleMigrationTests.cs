@@ -160,7 +160,9 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
         """;
 
     private CSharpSourceScanner Scanner(bool semantic) =>
-        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : new(AppFolder);
+        semantic
+            ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value)
+            : new(AppFolder, TempAppFolder.DirectEdits);
 
     private MigrationResult Migrate(bool semantic) =>
         new ProcessTaskLifecycleMigration(Scanner(semantic)).Migrate(TestContext.Current.CancellationToken);

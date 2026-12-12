@@ -134,7 +134,7 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
         var renamed = Assert.Single(first.Edits);
         Assert.NotNull(renamed.AcceptsLaterRevision);
 
-        await RequiredIndicatorTextMigration.Migrate(_app.Root);
+        await RequiredIndicatorTextMigration.Migrate(_app.Root, TempAppFolder.DirectEdits);
 
         var later = _app.ReadBytes(file);
         Assert.True(renamed.AcceptsLaterRevision(later));
@@ -144,7 +144,7 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
         Assert.Contains("pdf.default_file_name", _app.Read(file), StringComparison.Ordinal);
         Assert.Contains("Report", _app.Read(file), StringComparison.Ordinal);
         Assert.Empty((await Migrate()).Edits);
-        await RequiredIndicatorTextMigration.Migrate(_app.Root);
+        await RequiredIndicatorTextMigration.Migrate(_app.Root, TempAppFolder.DirectEdits);
         Assert.Equal(later, _app.ReadBytes(file));
     }
 

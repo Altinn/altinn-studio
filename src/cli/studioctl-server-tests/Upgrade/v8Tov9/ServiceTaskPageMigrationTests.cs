@@ -44,7 +44,7 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => ServiceTaskPageMigration.Migrate(_app.Root);
+    private Task<MigrationResult> Migrate() => ServiceTaskPageMigration.Migrate(_app.Root, TempAppFolder.DirectEdits);
 
     [Theory]
     [InlineData("PDF")]

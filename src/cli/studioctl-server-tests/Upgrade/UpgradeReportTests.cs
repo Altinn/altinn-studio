@@ -1,4 +1,5 @@
 using Altinn.Studio.Cli.Upgrade;
+using Studioctl.Tests.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -9,7 +10,8 @@ public sealed class UpgradeReportTests
     {
         var events = new List<UpgradeProgress>();
         var report = new UpgradeReport { Trace = new UpgradeTrace(events.Add) };
-        var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
+        using var app = new TempAppFolder();
+        var pipeline = app.Pipeline(report, TestContext.Current.CancellationToken);
         var site = new UpgradeEvidence("App/Program.cs", 3, "Method");
         var evidence = new List<UpgradeEvidence> { site };
         var review = UpgradeFinding.Manual("test.review", evidence: evidence);

@@ -50,7 +50,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
             """
         );
 
-        var change = await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features);
+        var change = await new ProjectFileRewriter(csproj, TempAppFolder.DirectEdits).EnableImplicitUsings(Features);
 
         Assert.True(change.EnabledImplicitUsings);
         Assert.Equal([Features], change.AddedNamespaces);
@@ -86,7 +86,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
         );
         var before = await File.ReadAllTextAsync(csproj, TestContext.Current.CancellationToken);
 
-        var change = await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features);
+        var change = await new ProjectFileRewriter(csproj, TempAppFolder.DirectEdits).EnableImplicitUsings(Features);
 
         Assert.False(change.Any);
         Assert.Equal(before, await File.ReadAllTextAsync(csproj, TestContext.Current.CancellationToken));
@@ -106,10 +106,14 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
             """
         );
 
-        Assert.True((await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features)).Any);
+        Assert.True(
+            (await new ProjectFileRewriter(csproj, TempAppFolder.DirectEdits).EnableImplicitUsings(Features)).Any
+        );
         var afterFirstRun = await File.ReadAllTextAsync(csproj, TestContext.Current.CancellationToken);
 
-        Assert.False((await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features)).Any);
+        Assert.False(
+            (await new ProjectFileRewriter(csproj, TempAppFolder.DirectEdits).EnableImplicitUsings(Features)).Any
+        );
         Assert.Equal(afterFirstRun, await File.ReadAllTextAsync(csproj, TestContext.Current.CancellationToken));
     }
 
@@ -130,7 +134,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
             """
         );
 
-        var change = await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features);
+        var change = await new ProjectFileRewriter(csproj, TempAppFolder.DirectEdits).EnableImplicitUsings(Features);
 
         Assert.True(change.EnabledImplicitUsings);
         var doc = XDocument.Load(csproj);
@@ -159,7 +163,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
             """
         );
 
-        var change = await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features);
+        var change = await new ProjectFileRewriter(csproj, TempAppFolder.DirectEdits).EnableImplicitUsings(Features);
 
         Assert.False(change.EnabledImplicitUsings);
         Assert.Equal([Features], change.AddedNamespaces);
@@ -189,7 +193,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
             """
         );
 
-        var change = await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features);
+        var change = await new ProjectFileRewriter(csproj, TempAppFolder.DirectEdits).EnableImplicitUsings(Features);
 
         Assert.Equal([Features], change.AddedNamespaces);
         var usings = XDocument.Load(csproj).Descendants("Using").ToList();
@@ -216,7 +220,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
             """
         );
 
-        var change = await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features);
+        var change = await new ProjectFileRewriter(csproj, TempAppFolder.DirectEdits).EnableImplicitUsings(Features);
 
         Assert.False(change.Any);
         Assert.Single(XDocument.Load(csproj).Descendants("Using"));
@@ -227,7 +231,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
     {
         var csproj = _app.Write("App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>");
 
-        var change = await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features);
+        var change = await new ProjectFileRewriter(csproj, TempAppFolder.DirectEdits).EnableImplicitUsings(Features);
 
         Assert.True(change.Any);
         var doc = XDocument.Load(csproj);

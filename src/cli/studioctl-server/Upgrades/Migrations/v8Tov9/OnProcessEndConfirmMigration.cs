@@ -26,7 +26,7 @@ internal static class OnProcessEndConfirmMigration
         CommentHandling = JsonCommentHandling.Skip,
     };
 
-    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
+    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits)
     {
         var log = new MigrationLog();
         var origin = ConfirmationTasks(projectFolder, log);

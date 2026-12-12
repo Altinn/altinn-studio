@@ -12,7 +12,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private CSharpSourceScanner Scanner() => new(Path.Combine(_app.Root, "App"));
+    private CSharpSourceScanner Scanner() => _app.Scan();
 
     /// <summary>
     /// The reported <c>path:line: symbol</c> lines only, excluding the leading guidance summary. Negative

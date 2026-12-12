@@ -14,7 +14,7 @@ public sealed class RemovedAppFilesApiDetectorTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private CSharpSourceScanner Scanner() => new(Path.Combine(_app.Root, "App"));
+    private CSharpSourceScanner Scanner() => _app.Scan();
 
     private static IEnumerable<string> Locations(MigrationResult result) =>
         result.Warnings.Where(static w => w.Contains(".cs:", StringComparison.Ordinal));

@@ -137,7 +137,9 @@ public sealed class CancellationTokenParameterMigrationTests : IDisposable
         """;
 
     private CSharpSourceScanner Scanner(bool semantic, MetadataReference? sdk = null) =>
-        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, sdk ?? _v8Sdk.Value) : new(AppFolder);
+        semantic
+            ? SemanticScannerFactory.CreateScanner(AppFolder, sdk ?? _v8Sdk.Value)
+            : new(AppFolder, TempAppFolder.DirectEdits);
 
     private MigrationResult Migrate(bool semantic, MetadataReference? sdk = null) =>
         new CancellationTokenParameterMigration(Scanner(semantic, sdk)).Migrate(TestContext.Current.CancellationToken);

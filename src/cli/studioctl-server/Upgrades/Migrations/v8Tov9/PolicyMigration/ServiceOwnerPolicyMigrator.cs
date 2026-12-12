@@ -56,7 +56,7 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// developer (e.g. the analysis was inconclusive, or a required grant could not be inserted). No
     /// warnings and no to-dos means the policy already covered everything.
     /// </summary>
-    public async Task<MigrationResult> Migrate(CandidateWriter edits = default)
+    public async Task<MigrationResult> Migrate(CandidateWriter edits)
     {
         var policyFile = AppFiles.Find(_projectFolder, AppPaths.Policy);
         if (policyFile is null)

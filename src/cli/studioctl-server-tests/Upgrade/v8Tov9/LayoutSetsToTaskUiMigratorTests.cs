@@ -14,6 +14,8 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
+    private LayoutSetPlan Migrate() => new LayoutSetsToTaskUiMigrator(_app.Files, TempAppFolder.DirectEdits).Migrate();
+
     [Fact]
     public void MigrationPreservesUnrelatedUncommittedWhitespaceInJsonStrings()
     {
@@ -24,7 +26,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         _app.Write("ui/extra.json", """{"title":"A B"}""");
         var before = _app.ReadBytes("ui/extra.json");
 
-        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+        var result = Migrate();
 
         Assert.True(result.LayoutSetsDeleted);
         Assert.Equal(before, _app.ReadBytes("ui/extra.json"));
@@ -63,7 +65,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         );
         Assert.Single(Assert.Single(report.RenderedSteps, step => step.RuleId == "layouts.tasks").Messages);
 
-        var repeat = new LayoutSetsToTaskUiMigrator(app.Files).Migrate();
+        var repeat = new LayoutSetsToTaskUiMigrator(app.Files, TempAppFolder.DirectEdits).Migrate();
         Assert.Empty(repeat.Transfers);
         Assert.Equal(action.Code, Assert.Single(repeat.Findings).Code);
     }
@@ -120,7 +122,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         const string before =
             "// { leading comment\r\n{\r\n  \"pages\" : { \"order\" : [\"A B\"] }, // comment\r\n}\r\n";
         _app.WriteBytes("ui/form/Settings.json", [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes(before)]);
-        var migrator = new LayoutSetsToTaskUiMigrator(_app.Files);
+        var migrator = new LayoutSetsToTaskUiMigrator(_app.Files, TempAppFolder.DirectEdits);
         var first = migrator.Migrate();
         var second = migrator.Migrate();
 
@@ -145,7 +147,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         const string mapping = """{"sets":[{"id":"form","dataType":"model","tasks":["First","Task_1"]}]}""";
         _app.Write("ui/layout-sets.json", mapping);
 
-        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+        var result = Migrate();
 
         var action = Assert.Single(result.Findings);
         Assert.Equal("task.defaultDataType.conflict", action.Code);
@@ -185,7 +187,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         const string settings = """{ "defaultDataType":"model", "extra" : "A B" }""";
         _app.Write("ui/form/Settings.json", settings);
 
-        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+        var result = Migrate();
 
         Assert.True(result.LayoutSetsDeleted);
         Assert.Equal(settings, _app.Read("ui/Task_1/Settings.json"));
@@ -203,7 +205,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         else
             _app.Write("config/applicationmetadata.json", metadata);
 
-        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+        var result = Migrate();
 
         Assert.False(result.LayoutSetsDeleted);
         var action = Assert.Single(result.Findings);
@@ -223,7 +225,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         _app.Write("config/applicationmetadata.json", metadata);
         _app.Write("ui/layout-sets.json", mapping);
 
-        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+        var result = Migrate();
 
         Assert.Equal(canCopy, result.LayoutSetsDeleted);
         Assert.Equal(metadata, _app.Read("config/applicationmetadata.json"));
@@ -285,7 +287,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         WriteBinding(taskType);
         _app.Write("ui/layout-sets.json", """{"sets":[{"id":"form","tasks":["Task_1"]}]}""");
 
-        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+        var result = Migrate();
 
         Assert.True(result.LayoutSetsDeleted);
         Assert.Empty(result.Findings);
@@ -313,7 +315,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         _app.Write("ui/second/layouts/Page.json", "{}");
         _app.Write("ui/Task_2", "Keep this file");
 
-        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+        var result = Migrate();
 
         Assert.Equal("resolveDestination", Assert.Single(result.Findings).ActionId);
         Assert.False(result.LayoutSetsDeleted);
@@ -336,7 +338,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         _app.Write("ui/layout-sets.json", layoutSets);
         _app.Write("ui/main/layouts/Page.json", "{}");
         _app.Write("ui/subform/layouts/Page.json", "{}");
-        var migrator = new LayoutSetsToTaskUiMigrator(_app.Files);
+        var migrator = new LayoutSetsToTaskUiMigrator(_app.Files, TempAppFolder.DirectEdits);
 
         var first = migrator.Migrate();
         var second = migrator.Migrate();
@@ -371,7 +373,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
     {
         WriteMainAndSubformSetsForTask1(mainPage);
 
-        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+        var result = Migrate();
 
         Assert.Empty(result.Findings);
         Assert.True(result.LayoutSetsDeleted);
@@ -390,7 +392,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         WriteMainAndSubformSetsForTask1(PageWithSubform);
         _app.Write("ui/main/layouts/Notes.json", notALayout);
 
-        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+        var result = Migrate();
 
         Assert.Empty(result.Findings);
         Assert.True(result.LayoutSetsDeleted);
@@ -415,7 +417,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         _app.Write("ui/main/layouts/Page.json", "{ \"data\": { \"layout\": [] } }");
         _app.Write("ui/subform/layouts/Page.json", "{ \"data\": { \"layout\": [] } }");
 
-        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+        var result = Migrate();
 
         Assert.Empty(result.Findings);
         Assert.True(result.LayoutSetsDeleted);
@@ -439,7 +441,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         _app.Write("ui/subform/layouts/Page.json", "{ \"data\": { \"layout\": [] } }");
 
         var original = _app.ReadBytes("ui/layout-sets.json");
-        var migrator = new LayoutSetsToTaskUiMigrator(_app.Files);
+        var migrator = new LayoutSetsToTaskUiMigrator(_app.Files, TempAppFolder.DirectEdits);
         var result = migrator.Migrate();
         var repeated = migrator.Migrate();
 
@@ -476,7 +478,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         );
         _app.Write("ui/legacy/layouts/Page.json", "{ \"data\": { \"layout\": [] } }");
         _app.Write("ui/Task_1/layouts/Page.json", "{ \"data\": { \"layout\": [] } }");
-        var migrator = new LayoutSetsToTaskUiMigrator(_app.Files);
+        var migrator = new LayoutSetsToTaskUiMigrator(_app.Files, TempAppFolder.DirectEdits);
 
         var resumed = migrator.Migrate();
         var repeated = migrator.Migrate();

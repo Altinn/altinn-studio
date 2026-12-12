@@ -576,7 +576,7 @@ internal sealed class EFormidlingProcessRewriter
             new XAttribute("y", y.ToString(CultureInfo.InvariantCulture))
         );
 
-    public async Task Write(CandidateWriter edits = default)
+    public async Task Write(CandidateWriter edits)
     {
         var settings = new XmlWriterSettings
         {

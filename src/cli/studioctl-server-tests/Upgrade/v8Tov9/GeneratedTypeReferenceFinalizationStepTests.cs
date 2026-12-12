@@ -21,14 +21,13 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
         Func<CancellationToken, Task<TargetProjectAnalysis>> loadTarget,
         CancellationToken token
     ) =>
-        new MigrationPipeline(_app.Root, null, report, token).Run(
-            GeneratedTypeReferenceFinalizer.Rule(scanner, skipSemanticAnalysis, loadTarget)
-        );
+        _app.Pipeline(report, token)
+            .Run(GeneratedTypeReferenceFinalizer.Rule(scanner, skipSemanticAnalysis, loadTarget));
 
     private CSharpSourceScanner CreateScanner(bool markReference)
     {
         _app.Write("Types.cs", "class C { global::System.Threading.CancellationToken token; }");
-        var scanner = new CSharpSourceScanner(Path.Combine(_app.Root, "App"));
+        var scanner = _app.Scan();
         if (markReference)
         {
             var file = Assert.Single(scanner.Files);

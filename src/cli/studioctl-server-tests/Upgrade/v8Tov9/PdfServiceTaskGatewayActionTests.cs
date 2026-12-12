@@ -23,7 +23,8 @@ public sealed class PdfServiceTaskGatewayActionTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> Migrate() =>
-        await new PdfServiceTaskMigrator(_app.Files, new CSharpSourceScanner(Path.Combine(_app.Root, "App"))).Migrate(
+        await new PdfServiceTaskMigrator(_app.Files, _app.Scan()).Migrate(
+            TempAppFolder.DirectEdits,
             token: TestContext.Current.CancellationToken
         );
 

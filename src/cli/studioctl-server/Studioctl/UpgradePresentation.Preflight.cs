@@ -15,10 +15,6 @@ internal static partial class UpgradePresentation
                 "The git repository has local changes. Commit or stash them before upgrading or run with --allow-dirty to ignore the check.",
             "checkout.statusFailed" =>
                 $"Could not determine whether the git repository has local changes: {problem.RequireDetail<GitDiagnostic>().Diagnostic}. Fix the repository before upgrading.",
-            "checkout.missingFolder" =>
-                $"Project folder does not exist: {problem.RequireDetail<CheckoutLocation>().Path}",
-            "checkout.notDirectory" =>
-                $"Project folder is not a directory: {problem.RequireDetail<CheckoutLocation>().Path}",
             "checkout.missingProject" =>
                 $"Project file does not exist: {problem.RequireDetail<CheckoutLocation>().Path}",
             "project.unsupportedSource" =>

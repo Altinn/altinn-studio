@@ -316,7 +316,9 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
         """;
 
     private MigrationResult Migrate() =>
-        new PreviewPipelineMigration(new CSharpSourceScanner(AppFolder)).Migrate(TestContext.Current.CancellationToken);
+        new PreviewPipelineMigration(new CSharpSourceScanner(AppFolder, TempAppFolder.DirectEdits)).Migrate(
+            TestContext.Current.CancellationToken
+        );
 
     private static IReadOnlyList<string> Oks(MigrationResult result) =>
         [.. result.Messages.Where(static m => m.Status == UpgradeMessageStatus.Ok).Select(static m => m.Text)];
@@ -776,7 +778,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
             }
             """
         );
-        var scanner = new CSharpSourceScanner(AppFolder);
+        var scanner = new CSharpSourceScanner(AppFolder, TempAppFolder.DirectEdits);
 
         var result = new PreviewPipelineMigration(scanner).Migrate(TestContext.Current.CancellationToken);
         var lifecycle = new ProcessTaskLifecycleMigration(scanner).Migrate(TestContext.Current.CancellationToken);

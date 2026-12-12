@@ -7,13 +7,12 @@ namespace Altinn.Studio.Cli.Upgrade;
 /// independent checks remain available. An unexpected failure invalidates the working copy itself.
 /// </summary>
 internal sealed class MigrationPipeline(
-    string root,
-    ChangeJournal? journal,
+    ChangeJournal journal,
     UpgradeReport report,
     CancellationToken cancellationToken
 )
 {
-    private readonly AppFiles _files = new(root);
+    private readonly AppFiles _files = new(journal.Root);
     private readonly Dictionary<string, UpgradeProgress> _rules = new(StringComparer.Ordinal);
 
     public MigrationStatus Status { get; private set; }
@@ -113,7 +112,7 @@ internal sealed class MigrationPipeline(
             cancellationToken,
             rule.Id
         );
-        var writer = journal?.For(rule.Id) ?? default;
+        var writer = journal.For(rule.Id);
         var pending = new PendingEdits();
         var context = new MigrationContext(
             _files,
@@ -140,8 +139,7 @@ internal sealed class MigrationPipeline(
                 || (rule.RequiredForApplication && result.Status == MigrationStatus.Manual)
             )
             {
-                if (journal is not null)
-                    UpgradeWorkspace.VerifyRecovery(root, journal, rule.Id, cancellationToken);
+                UpgradeWorkspace.VerifyRecovery(journal, rule.Id, cancellationToken);
                 report.Withhold(rule.Id);
             }
             else if (result.Status != MigrationStatus.Failed)
@@ -149,7 +147,7 @@ internal sealed class MigrationPipeline(
                 result = pending.Complete(result);
                 if (result.Edits.Count > 0)
                     writer.Apply(result.Edits);
-                pending.RetireDirectories(root, writer, result.RetireIfEmpty);
+                pending.RetireDirectories(journal.Root, writer, result.RetireIfEmpty);
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)

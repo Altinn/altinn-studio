@@ -21,7 +21,7 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
 
         var (result, api) = await new NuGetDowngradeResolver(
             new PackageTarget.Available(SemanticVersion.Parse("9.0.0-preview.10"))
-        ).ResolveAsync(_app.Root, projectFile, TestContext.Current.CancellationToken);
+        ).ResolveAsync(_app.Root, projectFile, TempAppFolder.DirectEdits, TestContext.Current.CancellationToken);
 
         Assert.Null(api);
         Assert.True(result.RequiresManualFollowUp);
@@ -53,7 +53,7 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
             """
         );
 
-        var updated = await new ProjectFileRewriter(csproj).SetPackageReferenceVersions(
+        var updated = await new ProjectFileRewriter(csproj, TempAppFolder.DirectEdits).SetPackageReferenceVersions(
             new Dictionary<string, string> { ["Azure.Identity"] = "1.21.0", ["Not.Referenced"] = "9.9.9" }
         );
 

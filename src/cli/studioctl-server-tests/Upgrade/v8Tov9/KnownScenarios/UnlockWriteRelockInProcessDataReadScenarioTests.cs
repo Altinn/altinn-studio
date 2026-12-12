@@ -1252,7 +1252,7 @@ public sealed class UnlockWriteRelockInProcessDataReadScenarioTests : IDisposabl
         _app.Write("Models.cs", Models);
         _app.Write(ProcessorPath, Kept);
 
-        var result = Apply(new CSharpSourceScanner(AppFolder));
+        var result = Apply(new CSharpSourceScanner(AppFolder, TempAppFolder.DirectEdits));
 
         Assert.Empty(result.Messages);
         Assert.Equal(Kept, _app.Read(ProcessorPath));

@@ -22,45 +22,18 @@ internal sealed class OfflineUpgrade : AppSource
     }
 
     public static Task<UpgradeOutcome> Run(UpgradeWorkspace workspace, UpgradeReport report, CancellationToken token) =>
-        Run(workspace.Root, workspace.Description, report, TextWriter.Null, workspace.Journal, token);
+        V8Tov9Upgrade.Run(workspace, new V9UpgradeMode.FilesOnly(), report, token);
 
-    public static Task<UpgradeOutcome> Run(string folder, UpgradeReport? report = null, TextWriter? error = null) =>
-        Run(
-            folder,
-            Describe(folder),
-            report ?? new UpgradeReport(),
-            error ?? TextWriter.Null,
-            null,
-            TestContext.Current.CancellationToken
-        );
-
-    private static async Task<UpgradeOutcome> Run(
-        string folder,
-        AppDescription source,
-        UpgradeReport report,
-        TextWriter error,
-        ChangeJournal? journal,
-        CancellationToken cancellationToken
-    )
+    public static async Task<UpgradeOutcome> Run(string folder, UpgradeReport? report = null, TextWriter? error = null)
     {
-        var outcome = await V8Tov9Upgrade.Run(
-            new V8Tov9UpgradeOptions(
-                folder,
-                AppPaths.Project,
-                9,
-                "net11.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                CancellationToken: cancellationToken,
-                Source: source,
-                SkipSemanticAnalysis: true,
-                Journal: journal
-            )
-        );
-        if (report.Problem is { } problem)
-            await error.WriteLineAsync(UpgradePresentation.Problem(problem));
+        var token = TestContext.Current.CancellationToken;
+        using var workspace = UpgradeWorkspace.Create(folder, token);
+        report ??= new UpgradeReport();
+        var outcome = await Run(workspace, report, token);
+        if (report.CanApply && outcome is UpgradeOutcome.Completed or UpgradeOutcome.Manual)
+            workspace.Apply(workspace.InspectCandidate(token), token);
+        if (error is not null && report.Problem is { } problem)
+            await error.WriteLineAsync(workspace.Paths.Local(UpgradePresentation.Problem(problem)));
         return outcome;
     }
 

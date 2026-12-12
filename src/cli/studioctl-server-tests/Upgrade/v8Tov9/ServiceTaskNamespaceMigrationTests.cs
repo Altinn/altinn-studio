@@ -22,7 +22,7 @@ public sealed class ServiceTaskNamespaceMigrationTests : IDisposable
     private void Migrate()
     {
         var projectFile = Path.Combine(_app.Root, "App", "App.csproj");
-        var scanner = CSharpSourceScanner.ForProject(projectFile);
+        var scanner = CSharpSourceScanner.ForProject(projectFile, TempAppFolder.DirectEdits);
         new UsingNamespaceMigration(scanner, new MigrationLog()).Migrate(OldNamespace, NewNamespace, AllCs);
     }
 

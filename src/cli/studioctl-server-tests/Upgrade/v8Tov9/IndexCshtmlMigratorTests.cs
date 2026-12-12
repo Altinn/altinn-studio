@@ -234,7 +234,7 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
             Directory.CreateDirectory(Path.Join(views, "Shared"));
         var token = TestContext.Current.CancellationToken;
         using var workspace = UpgradeWorkspace.Create(_app.Root, token);
-        var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, new UpgradeReport(), token);
+        var pipeline = new MigrationPipeline(workspace.Journal, new UpgradeReport(), token);
         var rule = Migration.Define(
             "index",
             async context => await new IndexCshtmlMigrator(context.Root).Plan(context.CancellationToken)

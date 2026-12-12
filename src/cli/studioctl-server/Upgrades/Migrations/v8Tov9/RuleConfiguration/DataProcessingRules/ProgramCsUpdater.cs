@@ -22,7 +22,7 @@ internal sealed class ProgramCsUpdater
     /// </summary>
     /// <param name="className">The class name (e.g., "ChangenameDataProcessor")</param>
     /// <returns>True if registration was added or already exists, false if Program.cs not found</returns>
-    public bool RegisterDataProcessor(string className, CandidateWriter edits = default)
+    public bool RegisterDataProcessor(string className, CandidateWriter edits)
     {
         var programCsPath = AppFiles.Find(_appBasePath, AppPaths.Program);
         if (programCsPath is null)

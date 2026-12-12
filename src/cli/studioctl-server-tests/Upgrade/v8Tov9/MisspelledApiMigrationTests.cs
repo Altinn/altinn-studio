@@ -18,7 +18,7 @@ public sealed class MisspelledApiMigrationTests : IDisposable
 
     private string AppFolder => Path.Combine(_app.Root, "App");
 
-    private CSharpSourceScanner SyntaxScanner() => new(AppFolder);
+    private CSharpSourceScanner SyntaxScanner() => new(AppFolder, TempAppFolder.DirectEdits);
 
     /// <summary>The v8 shapes of the renamed SDK surface, in their v8 namespaces.</summary>
     private static readonly Lazy<MetadataReference> _coreStub = new(static () =>

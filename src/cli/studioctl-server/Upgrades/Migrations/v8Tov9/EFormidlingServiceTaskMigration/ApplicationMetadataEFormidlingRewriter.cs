@@ -109,7 +109,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
     /// mismatched), and is only removed when it occupies whole lines by itself; otherwise the file
     /// is left unchanged with a warning. Verifies the result still parses.
     /// </summary>
-    public bool TryStripEFormidlingBlock(CandidateWriter edits = default)
+    public bool TryStripEFormidlingBlock(CandidateWriter edits)
     {
         var bytes = _source;
 

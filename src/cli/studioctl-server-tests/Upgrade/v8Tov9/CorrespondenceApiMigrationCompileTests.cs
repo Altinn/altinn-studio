@@ -94,7 +94,7 @@ public sealed class CorrespondenceApiMigrationCompileTests : IDisposable
         );
         var scanner = semantic
             ? SemanticScannerFactory.CreateScanner(AppFolder, V8Sdk(hasAuthenticationMethod))
-            : new CSharpSourceScanner(AppFolder);
+            : new CSharpSourceScanner(AppFolder, TempAppFolder.DirectEdits);
 
         var result = new CorrespondenceApiMigration(scanner).Migrate(TestContext.Current.CancellationToken);
 

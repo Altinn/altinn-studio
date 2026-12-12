@@ -96,7 +96,12 @@ internal sealed class BackendUpgrade(BackendUpgradeOptions options)
     private async Task<int> UpgradeProjectFile(string projectFile, string targetVersion, string targetFramework)
     {
         await options.Output.WriteLineAsync("Trying to upgrade nuget versions in project file");
-        var rewriter = new ProjectFileRewriter(projectFile, targetVersion, targetFramework);
+        var rewriter = new ProjectFileRewriter(
+            projectFile,
+            new CandidateWriter(DocumentEdit.ApplyAll),
+            targetVersion,
+            targetFramework
+        );
         await rewriter.Upgrade();
         await options.Output.WriteLineAsync("Nuget versions upgraded");
         return 0;

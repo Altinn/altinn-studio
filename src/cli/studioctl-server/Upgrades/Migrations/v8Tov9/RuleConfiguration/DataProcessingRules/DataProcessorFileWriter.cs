@@ -22,7 +22,7 @@ internal sealed class DataProcessorFileWriter(string appBasePath)
     public (ProcessorWrite Outcome, string RelativePath) WriteDataProcessor(
         string className,
         string code,
-        CandidateWriter edits = default
+        CandidateWriter edits
     )
     {
         var path = FilePath(appBasePath, className);

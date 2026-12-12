@@ -76,7 +76,7 @@ internal static class ServiceTaskPageMigration
     /// Runs the migration. A warning names each page and folder removed; a to-do names the pages a service task's
     /// folder still lists, or settings that could not be read. No messages means no service task lists a page.
     /// </summary>
-    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
+    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits)
     {
         var log = new MigrationLog();
 

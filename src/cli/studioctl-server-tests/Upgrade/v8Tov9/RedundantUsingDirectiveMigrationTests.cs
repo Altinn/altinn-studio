@@ -28,7 +28,10 @@ public sealed class RedundantUsingDirectiveMigrationTests : IDisposable
     private (int ChangedFiles, MigrationResult Result) Migrate()
     {
         var csproj = _app.Write("App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>");
-        var result = RedundantUsingDirectiveMigration.Run(CSharpSourceScanner.ForProject(csproj), _globalNamespaces);
+        var result = RedundantUsingDirectiveMigration.Run(
+            CSharpSourceScanner.ForProject(csproj, TempAppFolder.DirectEdits),
+            _globalNamespaces
+        );
         return (result.Findings.Single().Evidence.Count, result);
     }
 

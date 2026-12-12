@@ -760,7 +760,7 @@ internal sealed class PdfProcessRewriter
     /// Serializes the document back to the process file, preserving the source file's encoding
     /// (UTF-8, BOM iff the source had one), newline style and trailing-newline presence.
     /// </summary>
-    public async Task Write(CandidateWriter edits = default)
+    public async Task Write(CandidateWriter edits)
     {
         var settings = new XmlWriterSettings
         {

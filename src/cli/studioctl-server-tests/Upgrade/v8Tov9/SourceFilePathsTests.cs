@@ -63,7 +63,11 @@ public sealed class SourceFilePathsTests
             path: varied,
             cancellationToken: TestContext.Current.CancellationToken
         );
-        var scanner = new CSharpSourceScanner(Path.Combine(app.Root, "App"), CSharpCompilation.Create("App", [tree]));
+        var scanner = new CSharpSourceScanner(
+            Path.Combine(app.Root, "App"),
+            TempAppFolder.DirectEdits,
+            CSharpCompilation.Create("App", [tree])
+        );
 
         var model = Assert.IsAssignableFrom<SemanticModel>(Assert.Single(scanner.Files).SemanticModel);
         Assert.Same(tree, model.SyntaxTree);
@@ -92,6 +96,7 @@ public sealed class SourceFilePathsTests
         );
         var scanner = new CSharpSourceScanner(
             Path.Combine(app.Root, "App"),
+            TempAppFolder.DirectEdits,
             CSharpCompilation.Create("App", [upperTree, lowerTree])
         );
 

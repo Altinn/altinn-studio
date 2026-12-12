@@ -175,7 +175,9 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
     private const string AccessorType = "global::Altinn.App.Core.Features.IInstanceDataAccessor";
 
     private CSharpSourceScanner Scanner(bool semantic) =>
-        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : new(AppFolder);
+        semantic
+            ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value)
+            : new(AppFolder, TempAppFolder.DirectEdits);
 
     private MigrationResult Migrate(bool semantic, bool nullableAnnotations = true) =>
         new EFormidlingHookSignatureMigration(Scanner(semantic), nullableAnnotations).Migrate(

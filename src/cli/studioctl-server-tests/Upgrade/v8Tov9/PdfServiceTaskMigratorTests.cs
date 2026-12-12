@@ -18,7 +18,8 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> MigrateResult() =>
-        await new PdfServiceTaskMigrator(_app.Files, new CSharpSourceScanner(Path.Combine(_app.Root, "App"))).Migrate(
+        await new PdfServiceTaskMigrator(_app.Files, _app.Scan()).Migrate(
+            TempAppFolder.DirectEdits,
             token: TestContext.Current.CancellationToken
         );
 
@@ -95,7 +96,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         Assert.Empty(DataTypeTaskIdsMigration.Plan(await files.ReadMetadata(token)).Edits);
         var migrator = new PdfServiceTaskMigrator(
             files,
-            new CSharpSourceScanner(Path.Combine(workspace.Root, AppPaths.App))
+            new CSharpSourceScanner(Path.Combine(workspace.Root, AppPaths.App), TempAppFolder.DirectEdits)
         );
         await migrator.Migrate(workspace.Journal.For("pdf"), token);
         var contributors = AllowedContributorsMigration.Plan(await files.ReadMetadata(token));
@@ -434,10 +435,10 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         );
         second.Write("config/process/process.bpmn", bpmn);
 
-        await new PdfServiceTaskMigrator(
-            second.Files,
-            new CSharpSourceScanner(Path.Combine(second.Root, "App"))
-        ).Migrate(token: TestContext.Current.CancellationToken);
+        await new PdfServiceTaskMigrator(second.Files, second.Scan()).Migrate(
+            TempAppFolder.DirectEdits,
+            token: TestContext.Current.CancellationToken
+        );
         Assert.False(
             second.ReadBytes("config/process/process.bpmn") is [0xEF, 0xBB, 0xBF, ..],
             "expected no UTF-8 BOM to be introduced"
@@ -1293,7 +1294,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         );
         WriteTaskUi("ui/form", LayoutSettings(defaultDataType: null));
 
-        var layoutSets = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+        var layoutSets = new LayoutSetsToTaskUiMigrator(_app.Files, TempAppFolder.DirectEdits).Migrate();
         var result = await MigrateResult();
 
         Assert.True(layoutSets.LayoutSetsDeleted);
@@ -1329,7 +1330,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         Assert.Contains(heldBack.Warnings, w => w.Contains("layout set 'form'", StringComparison.Ordinal));
         Assert.Contains(heldBack.Todos, t => t.Contains("[Task_1]", StringComparison.Ordinal));
 
-        new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+        new LayoutSetsToTaskUiMigrator(_app.Files, TempAppFolder.DirectEdits).Migrate();
         var rerun = await MigrateResult();
 
         Assert.Empty(rerun.Todos);

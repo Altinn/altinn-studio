@@ -13,7 +13,8 @@ public sealed class ServiceTaskElementMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => ServiceTaskElementMigration.Migrate(_app.Root);
+    private Task<MigrationResult> Migrate() =>
+        ServiceTaskElementMigration.Migrate(_app.Root, TempAppFolder.DirectEdits);
 
     [Theory]
     [InlineData("pdf")]

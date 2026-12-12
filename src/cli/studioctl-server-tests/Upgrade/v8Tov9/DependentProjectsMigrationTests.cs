@@ -58,7 +58,11 @@ public sealed class DependentProjectsMigrationTests : IDisposable
             """;
 
     private Task<MigrationResult> Migrate() =>
-        DependentProjectsMigration.Migrate(_app.Root, Path.Combine(_app.Root, "App", "App.csproj"), default);
+        DependentProjectsMigration.Migrate(
+            _app.Root,
+            Path.Combine(_app.Root, "App", "App.csproj"),
+            TempAppFolder.DirectEdits
+        );
 
     [Fact]
     public async Task Migrate_OnAnAppWithOnlyTheAppProject_SkipsTheStepAndChangesNothing()

@@ -75,7 +75,7 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
 
     private CSharpSourceScanner SemanticScanner() => SemanticScannerFactory.CreateScanner(AppFolder, _coreStub.Value);
 
-    private CSharpSourceScanner SyntaxScanner() => new(AppFolder);
+    private CSharpSourceScanner SyntaxScanner() => new(AppFolder, TempAppFolder.DirectEdits);
 
     private void WriteApp(params string[] extraDataTypes)
     {
@@ -101,6 +101,7 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
 
     private async Task<MigrationResult> Migrate(CSharpSourceScanner? code = null) =>
         await new PdfServiceTaskMigrator(_app.Files, code ?? SyntaxScanner()).Migrate(
+            TempAppFolder.DirectEdits,
             token: TestContext.Current.CancellationToken
         );
 

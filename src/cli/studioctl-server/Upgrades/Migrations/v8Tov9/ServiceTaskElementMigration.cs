@@ -20,7 +20,7 @@ internal static class ServiceTaskElementMigration
     private static readonly XNamespace _bpmnNs = FormsProcess.BpmnNamespace;
     private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
-    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
+    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits)
     {
         var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
         if (processFile is null)

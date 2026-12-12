@@ -87,7 +87,7 @@ internal sealed class PdfServiceTaskMigrator
     /// required (e.g. a task that could not be migrated left the legacy flag in place). No warnings and
     /// no to-dos means a clean migration.
     /// </summary>
-    public async Task<MigrationResult> Migrate(CandidateWriter edits = default, CancellationToken token = default)
+    public async Task<MigrationResult> Migrate(CandidateWriter edits, CancellationToken token = default)
     {
         var log = new MigrationLog();
 

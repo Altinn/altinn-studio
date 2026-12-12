@@ -3,12 +3,12 @@ using System.Text;
 namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
-/// File transformations propose changes through this adapter. The pipeline collects them until
-/// the rule succeeds. Standalone transformations apply their edits immediately.
+/// The recipient of a rule's proposed edits. Ordinary rules submit to a collector. Only SDK
+/// operations that must see intermediate revisions submit directly to the change journal.
 /// </summary>
-internal readonly struct CandidateWriter(Action<IReadOnlyList<DocumentEdit>>? publish, Action<string>? retire = null)
+internal sealed class CandidateWriter(Action<IReadOnlyList<DocumentEdit>> publish, Action<string>? retire = null)
 {
-    public void Apply(IReadOnlyList<DocumentEdit> edits) => (publish ?? DocumentEdit.ApplyAll)(edits);
+    public void Apply(IReadOnlyList<DocumentEdit> edits) => publish(edits);
 
     public void Write(string path, byte[] content) =>
         Apply([new DocumentEdit(path, File.Exists(path) ? File.ReadAllBytes(path) : null, content)]);
@@ -24,22 +24,11 @@ internal readonly struct CandidateWriter(Action<IReadOnlyList<DocumentEdit>>? pu
             Apply([new DocumentEdit(path, File.ReadAllBytes(path), null)]);
     }
 
-    public void DeleteDirectory(string path)
-    {
-        var removals = Directory
-            .EnumerateFiles(path, "*", SearchOption.AllDirectories)
-            .Select(file => new DocumentEdit(file, File.ReadAllBytes(file), null))
-            .ToArray();
-        Apply(removals);
-        RetireDirectory(path);
-    }
-
     public void RetireDirectory(string path)
     {
-        if (retire is not null)
-            retire(path);
-        else
-            RemoveEmptyDirectories(path);
+        if (retire is null)
+            throw new InvalidOperationException("This writer cannot retire folders.");
+        retire(path);
     }
 
     // A concurrent addition or an unowned file must survive cleanup.

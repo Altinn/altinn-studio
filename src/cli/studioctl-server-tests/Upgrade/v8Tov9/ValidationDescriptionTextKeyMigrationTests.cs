@@ -33,7 +33,7 @@ public sealed class ValidationDescriptionTextKeyMigrationTests : IDisposable
         var appFolder = Path.Combine(_app.Root, "App");
         var scanner = semantic
             ? SemanticScannerFactory.CreateScanner(appFolder, _coreStub.Value)
-            : new CSharpSourceScanner(appFolder);
+            : new CSharpSourceScanner(appFolder, TempAppFolder.DirectEdits);
         var textIds = await AppTextResources.ReadIds(_app.Root, TestContext.Current.CancellationToken);
         Assert.NotNull(textIds);
         var renamed = TextResourceKeyMigration.KeyRenames.ToDictionary(r => r.Old, r => r.New);

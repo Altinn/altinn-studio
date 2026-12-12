@@ -33,7 +33,7 @@ internal static class SourcePdfLayoutRemoval
     public static async Task<PdfSourceChange> Remove(
         SourceTaskPdfLayout.Custom source,
         Func<string, string> displayPath,
-        CandidateWriter edits = default
+        CandidateWriter edits
     )
     {
         var name = source.PdfLayoutName;

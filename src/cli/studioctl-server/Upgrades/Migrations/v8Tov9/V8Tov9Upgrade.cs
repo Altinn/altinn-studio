@@ -3,55 +3,50 @@ using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
-internal sealed record V8Tov9UpgradeOptions(
-    string ProjectFolder,
-    string ProjectFile,
-    int TargetMajorVersion,
-    string TargetFramework,
-    bool SkipCsprojUpgrade,
-    bool ConvertPackageReferences,
-    string? StudioRoot,
-    UpgradeReport Report,
-    AppDescription Source,
-    CancellationToken CancellationToken,
-    bool SkipSemanticAnalysis = false,
-    string? OriginalProjectFolder = null,
-    ChangeJournal? Journal = null
-);
+/// <summary>How much of a v9 upgrade is available to this caller.</summary>
+internal abstract record V9UpgradeMode
+{
+    private V9UpgradeMode() { }
+
+    /// <summary>Upgrade the project using the app's existing kind of references.</summary>
+    internal sealed record UpdateProject : V9UpgradeMode;
+
+    /// <summary>Convert package references to projects in a local Studio checkout.</summary>
+    internal sealed record UseStudioProjects(string? Root) : V9UpgradeMode;
+
+    /// <summary>Exercise file and syntax rules without resolving dependencies or invoking the SDK.</summary>
+    internal sealed record FilesOnly : V9UpgradeMode;
+}
 
 /// <summary>
 /// Orders the v9 phases and their prerequisites. File edits and diagnostics belong to the rules.
 /// </summary>
 internal static class V8Tov9Upgrade
 {
-    internal static async Task<UpgradeOutcome> Run(V8Tov9UpgradeOptions options)
+    internal static async Task<UpgradeOutcome> Run(
+        UpgradeWorkspace workspace,
+        V9UpgradeMode mode,
+        UpgradeReport report,
+        CancellationToken token
+    )
     {
         UpgradeOutcome Reject(string code, string path, UpgradeOutcome outcome = UpgradeOutcome.Failed)
         {
-            options.Report.Problem = UpgradeFinding.Failed(code, new CheckoutLocation(path));
+            report.Problem = UpgradeFinding.Failed(code, new CheckoutLocation(path));
             return outcome;
         }
 
-        var projectFolder = options.ProjectFolder;
-        if (!Directory.Exists(projectFolder))
-            return Reject("checkout.missingFolder", projectFolder);
-
-        FileAttributes attr = File.GetAttributes(projectFolder);
-        if ((attr & FileAttributes.Directory) != FileAttributes.Directory)
-            return Reject("checkout.notDirectory", projectFolder);
-
-        var projectFile = Path.Combine(projectFolder, options.ProjectFile);
+        var projectFolder = workspace.Root;
+        var projectFile = Path.Combine(projectFolder, AppPaths.Project);
         if (!File.Exists(projectFile))
             return Reject("checkout.missingProject", projectFile);
 
-        var projectChecks = new ProjectChecks.ProjectChecks(options.Source);
+        var projectChecks = new ProjectChecks.ProjectChecks(workspace.Description);
+        var project = new ProjectMigrations(workspace.Paths, projectChecks, mode);
         var alreadyTargetsV9 = projectChecks.IsTargetVersion();
-        var usesProjectReferences = projectChecks.HasAltinnProjectReferences();
-        var report = options.Report;
-        report.Library = new UpgradeLibrary(Declared: projectChecks.DeclaredLibrary);
-        var token = options.CancellationToken;
-        var pipeline = new MigrationPipeline(projectFolder, options.Journal, report, token);
-        var project = new ProjectMigrations(options, projectFile, projectChecks);
+        var filesOnly = mode is V9UpgradeMode.FilesOnly;
+        report.Library = project.Library;
+        var pipeline = new MigrationPipeline(workspace.Journal, report, token);
 
         Migration? sourceBlocker = null;
         if (!projectChecks.SupportedSourceVersion() && !alreadyTargetsV9)
@@ -80,7 +75,7 @@ internal static class V8Tov9Upgrade
                 UpgradeActivityState.NotRun,
                 "csharp.analysis"
             );
-        else if (sourceBlocker is null && !alreadyTargetsV9 && !options.SkipSemanticAnalysis)
+        else if (sourceBlocker is null && !alreadyTargetsV9 && !filesOnly)
         {
             analysis = await V8CompilationLoader.LoadAsync(report, projectFolder, projectFile, token);
         }
@@ -95,19 +90,21 @@ internal static class V8Tov9Upgrade
         var source = new CSharpMigrations(projectFile, analysis?.Compilation);
 
         var app = new AppMigrations(projectFolder, projectFile, source);
-        var framework = options.SkipCsprojUpgrade ? null : project.Framework().Requires(sourceBlocker);
+        var framework = filesOnly ? null : project.Framework().Requires(sourceBlocker);
         var restore =
-            framework is not null && !options.ConvertPackageReferences && !usesProjectReferences
+            mode is V9UpgradeMode.UpdateProject && !projectChecks.HasAltinnProjectReferences()
                 ? project.ResolveDependencies().Requires(framework)
                 : null;
 
         await pipeline.Run(ProjectRules());
+        report.Library = project.Library;
 
         // The selected package floor is enough for the other conversions. Only schema URLs
         // need the actual API version from the last successful restore.
         if (restore is not null)
         {
             await pipeline.Run(restore);
+            report.Library = project.Library;
             report.Restore = pipeline.Check("restore", restore);
         }
         await pipeline.Run(
@@ -140,7 +137,7 @@ internal static class V8Tov9Upgrade
                 yield return rule;
             yield return GeneratedTypeReferenceFinalizer.Rule(
                 source.Scanner,
-                options.SkipSemanticAnalysis,
+                filesOnly,
                 ct => TargetProjectLoader.LoadAsync(projectFolder, projectFile, ct)
             );
         }

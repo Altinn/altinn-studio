@@ -11,7 +11,7 @@ public sealed class MaskinportenSettingsSectionDetectorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     /// <summary>
-    /// The detector is handed the app repo root (matching <c>V8Tov9UpgradeOptions.ProjectFolder</c>) and the
+    /// The detector is handed the app repo root and the
     /// section paths the code bound the built-in client to. The default section is always in scope.
     /// </summary>
     private MigrationResult Detect(params string[] boundSections)
@@ -23,7 +23,7 @@ public sealed class MaskinportenSettingsSectionDetectorTests : IDisposable
         return new MigrationResult(findings: detector.Detect().Findings);
     }
 
-    private CSharpSourceScanner Scanner() => new(Path.Combine(_app.Root, "App"));
+    private CSharpSourceScanner Scanner() => _app.Scan();
 
     private const string Command = "studioctl app maskinporten set";
 

@@ -18,7 +18,7 @@ public sealed class SemanticDetectionTests : IDisposable
 
     private string AppFolder => Path.Combine(_app.Root, "App");
 
-    private CSharpSourceScanner SyntaxScanner() => new(AppFolder);
+    private CSharpSourceScanner SyntaxScanner() => new(AppFolder, TempAppFolder.DirectEdits);
 
     private static readonly Lazy<MetadataReference> _coreStub = new(static () =>
         SemanticScannerFactory.EmitStubAssembly(

@@ -91,17 +91,7 @@ internal sealed class UpgradeEngine
                 workspace = UpgradeWorkspace.Create(source, cancellationToken);
                 copy.End();
             }
-            var outcome = await UpgradeMigrations.Run(
-                request with
-                {
-                    ProjectFolder = source,
-                },
-                workspace,
-                output,
-                error,
-                report,
-                cancellationToken
-            );
+            var outcome = await UpgradeMigrations.Run(request, workspace, output, error, report, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             UpgradeCandidate? candidate = null;
             if (report.CanApply && outcome is UpgradeOutcome.Completed or UpgradeOutcome.Manual)

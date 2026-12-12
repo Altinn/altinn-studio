@@ -24,8 +24,8 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
     public async Task<DependencyResolution> ResolveAsync(
         string projectFolder,
         string projectFile,
-        CancellationToken cancellationToken,
-        CandidateWriter edits = default
+        CandidateWriter edits,
+        CancellationToken cancellationToken
     )
     {
         var log = new MigrationLog();

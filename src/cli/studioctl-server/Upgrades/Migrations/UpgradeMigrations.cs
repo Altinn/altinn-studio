@@ -12,8 +12,6 @@ namespace Altinn.Studio.Cli.Upgrade;
 internal static class UpgradeMigrations
 {
     private const string DefaultBackendTargetFramework = "net8.0";
-    private const string DefaultV9TargetFramework = "net11.0";
-    private const int DefaultV9TargetMajorVersion = 9;
     private const string DefaultFrontendTargetVersion = "4";
     private const string DefaultBackendTargetVersion = "8.7.0";
     private const string DefaultLayoutSetName = "form";
@@ -30,20 +28,12 @@ internal static class UpgradeMigrations
     {
         if (request.Target == UpgradeTarget.V9)
             return await V8Tov9Upgrade.Run(
-                new V8Tov9UpgradeOptions(
-                    ProjectFolder: workspace.Root,
-                    ProjectFile: AppPaths.Project,
-                    TargetMajorVersion: DefaultV9TargetMajorVersion,
-                    TargetFramework: DefaultV9TargetFramework,
-                    SkipCsprojUpgrade: false,
-                    ConvertPackageReferences: request.ConvertPackageReferences,
-                    StudioRoot: request.StudioRoot,
-                    Report: report,
-                    CancellationToken: cancellationToken,
-                    OriginalProjectFolder: request.ProjectFolder,
-                    Journal: workspace.Journal,
-                    Source: workspace.Description
-                )
+                workspace,
+                request.ConvertPackageReferences
+                    ? new V9UpgradeMode.UseStudioProjects(request.StudioRoot)
+                    : new V9UpgradeMode.UpdateProject(),
+                report,
+                cancellationToken
             );
 
         var code = request.Target switch

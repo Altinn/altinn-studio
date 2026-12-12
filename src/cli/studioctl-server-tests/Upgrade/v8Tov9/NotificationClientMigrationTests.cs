@@ -101,7 +101,9 @@ public sealed class NotificationClientMigrationTests : IDisposable
     private (MigrationResult Result, string Migrated) Migrate(string relativePath, string source)
     {
         _app.Write(relativePath, source);
-        var result = new NotificationClientMigration(new CSharpSourceScanner(AppFolder)).Migrate();
+        var result = new NotificationClientMigration(
+            new CSharpSourceScanner(AppFolder, TempAppFolder.DirectEdits)
+        ).Migrate();
         return (result, _app.Read(relativePath));
     }
 
@@ -1099,7 +1101,9 @@ public sealed class NotificationClientMigrationTests : IDisposable
         );
         Assert.DoesNotContain("EmailNotificationException", migrated);
         Assert.Contains($"catch (NotificationOrderException error){filter}", migrated);
-        var repeated = new NotificationClientMigration(new CSharpSourceScanner(AppFolder)).Migrate();
+        var repeated = new NotificationClientMigration(
+            new CSharpSourceScanner(AppFolder, TempAppFolder.DirectEdits)
+        ).Migrate();
         Assert.Empty(repeated.Findings);
         Assert.Equal(migrated, _app.Read("logic/Notifier.cs"));
         AssertCompilesAgainstV9();

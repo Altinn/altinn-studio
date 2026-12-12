@@ -25,7 +25,7 @@ internal sealed class EFormidlingServiceTaskMigrator
     /// no to-dos means a clean migration (or nothing to migrate). Throws if a required file is
     /// malformed in a way we cannot recover from.
     /// </summary>
-    public async Task<MigrationResult> Migrate(CandidateWriter edits = default)
+    public async Task<MigrationResult> Migrate(CandidateWriter edits)
     {
         var findings = new List<UpgradeFinding>();
         var metadataFile = AppFiles.Find(_projectFolder, AppPaths.Metadata);
@@ -64,7 +64,7 @@ internal sealed class EFormidlingServiceTaskMigrator
                     UpgradeFinding.Review("eformidling.emptyBlock", evidence: [EFormidlingEvidence.Metadata()])
                 );
             var remaining = await AppSettingsEFormidlingRewriter.Read(appFolder, cleanupOnly: true);
-            remaining.CheckGateCleanup(retire: false);
+            remaining.CheckGateCleanup(retire: false, edits);
             findings.AddRange(remaining.Findings);
             return Finish(findings);
         }

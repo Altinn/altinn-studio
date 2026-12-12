@@ -105,13 +105,12 @@ internal sealed class ScannedCSharpFile
 /// </summary>
 internal sealed class CSharpSourceScanner
 {
-    private readonly CandidateWriter _edits;
+    private readonly CandidateWriter? _edits;
     private readonly List<string> _unsupportedEncoding = [];
     private readonly string _sourceDirectory;
     private readonly Lazy<List<ScannedCSharpFile>> _files;
     private readonly Dictionary<ScannedCSharpFile, SyntaxTree> _trees = new();
     private readonly Dictionary<ScannedCSharpFile, SemanticModel> _semanticModels = new();
-    private readonly bool _isPristineView;
     private CSharpSourceScanner? _pristine;
     private Compilation? _compilation;
 
@@ -124,7 +123,7 @@ internal sealed class CSharpSourceScanner
     /// scanning. Files on disk that are not part of the compilation (for example excluded by the
     /// csproj) still get syntax-based scanning; they just carry no semantic model.
     /// </param>
-    public CSharpSourceScanner(string sourceDirectory, Compilation? compilation = null, CandidateWriter edits = default)
+    public CSharpSourceScanner(string sourceDirectory, CandidateWriter edits, Compilation? compilation = null)
     {
         _edits = edits;
         _sourceDirectory = sourceDirectory;
@@ -135,9 +134,9 @@ internal sealed class CSharpSourceScanner
     /// <summary>Convenience overload that scans the directory containing <paramref name="projectFile"/>.</summary>
     public static CSharpSourceScanner ForProject(
         string projectFile,
-        Compilation? compilation = null,
-        CandidateWriter edits = default
-    ) => new(System.IO.Path.GetDirectoryName(projectFile) ?? projectFile, compilation, edits);
+        CandidateWriter edits,
+        Compilation? compilation = null
+    ) => new(System.IO.Path.GetDirectoryName(projectFile) ?? projectFile, edits, compilation);
 
     /// <summary>The parsed app source files (lazily loaded on first access).</summary>
     public IReadOnlyList<ScannedCSharpFile> Files => _files.Value;
@@ -190,7 +189,6 @@ internal sealed class CSharpSourceScanner
         _sourceDirectory = sourceDirectory;
         _compilation = compilation;
         _files = new Lazy<List<ScannedCSharpFile>>(() => files);
-        _isPristineView = true;
     }
 
     /// <summary>
@@ -200,7 +198,7 @@ internal sealed class CSharpSourceScanner
     /// </summary>
     public ScannedCSharpFile Update(ScannedCSharpFile file, CompilationUnitSyntax newRoot)
     {
-        if (_isPristineView)
+        if (_edits is null)
         {
             // Writing through the frozen view would put pre-rewrite content back on disk over the
             // rewriters' output. The view exists for read-only detection.
@@ -270,7 +268,7 @@ internal sealed class CSharpSourceScanner
     {
         if (!file.IsUtf8)
             throw new InvalidDataException($"Save {file.RelativePath} as UTF-8 before deleting it.");
-        if (_isPristineView || !_files.Value.Remove(file))
+        if (_edits is null || !_files.Value.Remove(file))
         {
             throw new ArgumentException($"File is not part of this scanner: {file.Path}", nameof(file));
         }
