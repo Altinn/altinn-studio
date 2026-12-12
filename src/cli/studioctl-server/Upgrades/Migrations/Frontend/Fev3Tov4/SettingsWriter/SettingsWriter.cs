@@ -36,7 +36,7 @@ internal sealed class SettingsCreator
                 continue;
             }
 
-            var layoutsFolder = Path.Combine(layoutSet, "layouts");
+            var layoutsFolder = Path.Combine(layoutSet, AppPaths.LayoutsFolderName);
             if (!Directory.Exists(layoutsFolder))
             {
                 var compactFilePath = string.Join(

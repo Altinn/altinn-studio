@@ -31,8 +31,14 @@ static class AppPaths
     /// <summary>The entry point in the template.</summary>
     public const string Program = App + "/Program.cs";
 
-    /// <summary>The settings shared by all environments.</summary>
-    public const string AppSettings = App + "/appsettings.json";
+    /// <summary>The project settings shared by all environments.</summary>
+    public const string AppSettingsFileName = "appsettings.json";
+
+    /// <summary>The base settings file in the app.</summary>
+    public const string AppSettings = App + "/" + AppSettingsFileName;
+
+    /// <summary>The file pattern for the base settings and environment-specific variants.</summary>
+    public const string AppSettingsFilePattern = "appsettings*.json";
 
     /// <summary>The Razor page that loads the frontend in older apps.</summary>
     public const string Index = App + "/views/Home/Index.cshtml";

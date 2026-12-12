@@ -1,4 +1,6 @@
 using System.Reflection;
+using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.RuleConfiguration.DataProcessingRules;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -208,6 +210,21 @@ public sealed class CalculationProcessorOrderingTests
                 .Select(processor => processor?.GetType().Name ?? throw new InvalidOperationException())
                 .ToArray();
         return (Names("IDataProcessor"), Names("IDataWriteProcessor"));
+    }
+
+    [Fact]
+    public void MissingAppEntryPointNeverRedirectsRegistrationToASiblingProgram()
+    {
+        using var app = new TempAppFolder();
+        var source = AppSource("services.AddAppProcessors();");
+        var repository = TestApp
+            .Empty()
+            .WithFile(AppPaths.Project, "<Project />")
+            .WithFile(AppPaths.ProjectRelative(AppPaths.Program), source);
+        app.WriteRepository(repository);
+
+        Assert.False(new ProgramCsUpdater(app.Root).RegisterDataProcessor("FormDataProcessor"));
+        Assert.Equal(source, File.ReadAllText(Path.Combine(app.Root, AppPaths.ProjectRelative(AppPaths.Program))));
     }
 
     private static string AppSource(string registrations) =>

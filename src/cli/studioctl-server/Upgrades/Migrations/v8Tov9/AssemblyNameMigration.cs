@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
 
@@ -36,9 +37,9 @@ internal static partial class AssemblyNameMigration
     private static readonly string[] _files =
     [
         "Dockerfile",
-        Path.Combine("App", "Dockerfile"),
+        Path.Combine(AppPaths.App, AppPaths.Dockerfile),
         Path.Combine(".vscode", "launch.json"),
-        Path.Combine("App", ".vscode", "launch.json"),
+        Path.Combine(AppPaths.App, ".vscode", "launch.json"),
     ];
 
     /// <param name="projectFolder">The app's root.</param>

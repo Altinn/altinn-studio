@@ -64,7 +64,7 @@ internal static class PdfTaskUiPlanner
     )
     {
         var settingsFile = Path.Combine(source.UiFolder, AppPaths.TaskSettingsFileName);
-        var layoutFile = Path.Combine(source.UiFolder, "layouts", $"{source.PdfLayoutName}.json");
+        var layoutFile = Path.Combine(source.UiFolder, AppPaths.LayoutsFolderName, $"{source.PdfLayoutName}.json");
         if (source.PdfLayoutName.IndexOfAny(['/', '\\']) >= 0 || !File.Exists(layoutFile))
         {
             return new PdfTaskUi.Unresolved(
@@ -162,7 +162,7 @@ internal static class PdfTaskUiPlanner
             )
                 return null;
 
-            var layouts = Path.Combine(pdfFolder, "layouts");
+            var layouts = Path.Combine(pdfFolder, AppPaths.LayoutsFolderName);
             var pdf = Path.Combine(layouts, $"{name}.json");
             if (!File.Exists(pdf) || !HasCopiedPage(taskFolder, layouts, pdf))
                 return null;
@@ -196,7 +196,7 @@ internal static class PdfTaskUiPlanner
             if (file == pdf)
                 continue;
 
-            var original = Path.Combine(taskFolder, "layouts", Path.GetFileName(file));
+            var original = Path.Combine(taskFolder, AppPaths.LayoutsFolderName, Path.GetFileName(file));
             if (File.Exists(original) && File.ReadAllBytes(file).AsSpan().SequenceEqual(File.ReadAllBytes(original)))
                 return true;
         }

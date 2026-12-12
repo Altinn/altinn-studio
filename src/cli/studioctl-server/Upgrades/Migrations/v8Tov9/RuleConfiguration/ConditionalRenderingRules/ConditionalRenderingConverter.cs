@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.RuleConfiguration.Models;
 
 namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
@@ -84,7 +85,7 @@ internal sealed class ConditionalRenderingConverter
         }
 
         // Initialize layout file manager
-        var layoutsPath = Path.Combine(layoutSetPath, "layouts");
+        var layoutsPath = Path.Combine(layoutSetPath, AppPaths.LayoutsFolderName);
         if (!Directory.Exists(layoutsPath))
         {
             _messages.Todo($"Layout set '{layoutSetName}': layouts directory not found; legacy rules were kept.");

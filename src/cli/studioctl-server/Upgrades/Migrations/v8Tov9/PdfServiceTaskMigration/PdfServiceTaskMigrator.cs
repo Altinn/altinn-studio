@@ -424,7 +424,7 @@ internal sealed class PdfServiceTaskMigrator
     )
     {
         var file = layoutResolver.DisplayPath(
-            Path.Combine(custom.PdfTaskUiFolder, "layouts", $"{custom.PdfLayoutName}.json")
+            Path.Combine(custom.PdfTaskUiFolder, AppPaths.LayoutsFolderName, $"{custom.PdfLayoutName}.json")
         );
         var message =
             $"Converted the legacy Summary component(s) [{string.Join(", ", retargeting.ConvertedSummaries)}] in "

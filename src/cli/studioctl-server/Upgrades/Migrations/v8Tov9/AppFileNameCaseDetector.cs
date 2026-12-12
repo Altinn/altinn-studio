@@ -106,7 +106,7 @@ internal sealed class AppFileNameCaseDetector
             {
                 var folder = ui.Directory(folderName);
                 ExpectFile(folder, AppPaths.TaskSettingsFileName, findings);
-                var layouts = ExpectDirectory(folder, "layouts", findings);
+                var layouts = ExpectDirectory(folder, AppPaths.LayoutsFolderName, findings);
                 if (layouts is not null)
                 {
                     foreach (var name in layouts.Files)

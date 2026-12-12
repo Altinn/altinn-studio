@@ -197,7 +197,9 @@ internal static class ServiceTaskPageMigration
             )
             .ToList();
         var removable = candidates
-            .Select(page => (Page: page, Components: ReadPage(Path.Combine(folder, "layouts", $"{page}.json"))))
+            .Select(page =>
+                (Page: page, Components: ReadPage(Path.Combine(folder, AppPaths.LayoutsFolderName, $"{page}.json")))
+            )
             .Where(page =>
                 page.Components is { } components
                 && (components.Count == 0 || JsonNode.DeepEquals(components, _generatedPage))
@@ -223,7 +225,7 @@ internal static class ServiceTaskPageMigration
                 Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
                 foreach (var (page, components) in removable)
                 {
-                    edits.Delete(Path.Combine(folder, "layouts", $"{page}.json"));
+                    edits.Delete(Path.Combine(folder, AppPaths.LayoutsFolderName, $"{page}.json"));
                     var description = components is { Count: 0 }
                         ? $"the empty page '{page}'"
                         : $"the page '{page}' Altinn Studio generated";

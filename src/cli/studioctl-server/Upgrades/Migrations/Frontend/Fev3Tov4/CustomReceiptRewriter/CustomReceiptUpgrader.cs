@@ -53,7 +53,11 @@ internal sealed class CustomReceiptUpgrader
                     {
                         _receiptLayoutName = receiptLayoutNameValue.GetValue<string>();
                         oldLayoutSetId = Path.GetFileName(layoutSet);
-                        _receiptLayoutPath = Path.Combine(layoutSet, "layouts", $"{_receiptLayoutName}.json");
+                        _receiptLayoutPath = Path.Combine(
+                            layoutSet,
+                            AppPaths.LayoutsFolderName,
+                            $"{_receiptLayoutName}.json"
+                        );
                     }
                     else
                     {
@@ -172,10 +176,10 @@ internal sealed class CustomReceiptUpgrader
             await File.WriteAllTextAsync(Path.Combine(_uiFolder, AppPaths.LayoutSetsFileName), layoutSetsText);
 
             // Move receiptLayout to its own layout-set
-            Directory.CreateDirectory(Path.Combine(_uiFolder, _receiptLayoutSetName, "layouts"));
+            Directory.CreateDirectory(Path.Combine(_uiFolder, _receiptLayoutSetName, AppPaths.LayoutsFolderName));
             File.Move(
                 _receiptLayoutPath,
-                Path.Combine(_uiFolder, _receiptLayoutSetName, "layouts", $"{_receiptLayoutName}.json")
+                Path.Combine(_uiFolder, _receiptLayoutSetName, AppPaths.LayoutsFolderName, $"{_receiptLayoutName}.json")
             );
         }
     }

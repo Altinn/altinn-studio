@@ -164,8 +164,8 @@ internal sealed class LayoutSetUpgrader
         Directory.CreateDirectory(Path.Combine(_uiFolder, _layoutSetName));
 
         // Move existing files to new layout set
-        var oldLayoutsPath = Path.Combine(_uiFolder, "layouts");
-        var newLayoutsPath = Path.Combine(_uiFolder, _layoutSetName, "layouts");
+        var oldLayoutsPath = Path.Combine(_uiFolder, AppPaths.LayoutsFolderName);
+        var newLayoutsPath = Path.Combine(_uiFolder, _layoutSetName, AppPaths.LayoutsFolderName);
         if (Directory.Exists(oldLayoutsPath))
         {
             if (Directory.Exists(newLayoutsPath))

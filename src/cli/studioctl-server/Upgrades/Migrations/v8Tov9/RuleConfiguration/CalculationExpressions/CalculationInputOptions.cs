@@ -22,7 +22,7 @@ internal static class CalculationInputOptions
     )
     {
         var fields = new Dictionary<string, IReadOnlyList<string>?>(StringComparer.Ordinal);
-        var layouts = Path.Combine(layoutFolder, "layouts");
+        var layouts = Path.Combine(layoutFolder, AppPaths.LayoutsFolderName);
         if (!Directory.Exists(layouts))
             return new Dictionary<string, IReadOnlyList<string>>();
         foreach (var path in Directory.GetFiles(layouts, "*.json").Order(StringComparer.Ordinal))

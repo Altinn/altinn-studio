@@ -24,17 +24,9 @@ internal sealed class ProgramCsUpdater
     /// <returns>True if registration was added or already exists, false if Program.cs not found</returns>
     public bool RegisterDataProcessor(string className, CandidateWriter edits = default)
     {
-        // Try with App folder first, then without
-        var programCsPath = Path.Combine(_appBasePath, AppPaths.Program);
-        if (!File.Exists(programCsPath))
-        {
-            programCsPath = Path.Combine(_appBasePath, "Program.cs");
-        }
-
-        if (!File.Exists(programCsPath))
-        {
+        var programCsPath = AppFiles.Find(_appBasePath, AppPaths.Program);
+        if (programCsPath is null)
             return false;
-        }
 
         var input = File.ReadAllBytes(programCsPath);
         if (!System.Text.Unicode.Utf8.IsValid(input))

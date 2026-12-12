@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.Frontend.Fev3Tov4.LayoutRewriter;
 
@@ -29,7 +30,7 @@ internal sealed class LayoutMutator
         var layoutSets = Directory.GetDirectories(_uiFolder);
         foreach (var layoutSet in layoutSets)
         {
-            var layoutsFolder = Path.Combine(layoutSet, "layouts");
+            var layoutsFolder = Path.Combine(layoutSet, AppPaths.LayoutsFolderName);
             if (!Directory.Exists(layoutsFolder))
             {
                 var compactLayoutsPath = string.Join(

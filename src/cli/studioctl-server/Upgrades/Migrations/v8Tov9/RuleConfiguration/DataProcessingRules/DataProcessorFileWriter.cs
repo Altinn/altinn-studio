@@ -23,7 +23,7 @@ internal sealed class DataProcessorFileWriter(string appBasePath)
     )
     {
         var app = Path.Combine(appBasePath, AppPaths.App);
-        var directory = Path.Combine(Directory.Exists(app) ? app : appBasePath, "logic", "ConvertedLegacyRules");
+        var directory = Path.Combine(app, "logic", "ConvertedLegacyRules");
         var path = Path.Combine(directory, $"{className}.cs");
         var relativePath = Path.GetRelativePath(appBasePath, path);
         var content = Encoding.UTF8.GetBytes(code);

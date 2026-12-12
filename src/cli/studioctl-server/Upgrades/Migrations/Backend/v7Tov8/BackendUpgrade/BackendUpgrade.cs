@@ -65,11 +65,7 @@ internal sealed class BackendUpgrade(BackendUpgradeOptions options)
             if (!Directory.Exists(appSettingsFolder))
                 return WriteError($"App settings folder does not exist: {appSettingsFolder}");
 
-            if (
-                !Directory
-                    .EnumerateFiles(appSettingsFolder, AppSettingsRewriter.AppSettingsRewriter.AppSettingsFilePattern)
-                    .Any()
-            )
+            if (!Directory.EnumerateFiles(appSettingsFolder, AppPaths.AppSettingsFilePattern).Any())
                 return WriteError($"No appsettings*.json files found in {appSettingsFolder}");
         }
 

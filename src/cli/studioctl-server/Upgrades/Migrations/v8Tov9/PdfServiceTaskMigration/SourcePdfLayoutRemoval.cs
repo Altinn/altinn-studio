@@ -39,7 +39,7 @@ internal static class SourcePdfLayoutRemoval
     {
         var name = source.PdfLayoutName;
         var settingsFile = Path.Combine(source.UiFolder, AppPaths.TaskSettingsFileName);
-        var layoutFile = Path.Combine(source.UiFolder, "layouts", $"{name}.json");
+        var layoutFile = Path.Combine(source.UiFolder, AppPaths.LayoutsFolderName, $"{name}.json");
         var what = $"{PropertyName} and layouts/{name}.json";
         string Kept(string reason) =>
             $"Kept {what} in {displayPath(source.UiFolder)}, which the PDF no longer uses, since {reason}.";
@@ -89,7 +89,7 @@ internal static class SourcePdfLayoutRemoval
     private static string? FindReference(SourceTaskPdfLayout.Custom source)
     {
         var literal = $"\"{source.PdfLayoutName}\"";
-        var layoutFile = Path.Combine(source.UiFolder, "layouts", $"{source.PdfLayoutName}.json");
+        var layoutFile = Path.Combine(source.UiFolder, AppPaths.LayoutsFolderName, $"{source.PdfLayoutName}.json");
         var pdfTaskUiFolder = source.PdfTaskUiFolder + Path.DirectorySeparatorChar;
         var uiFolder = Path.GetDirectoryName(source.UiFolder) ?? source.UiFolder;
         var appFolder = Path.GetDirectoryName(uiFolder) ?? uiFolder;

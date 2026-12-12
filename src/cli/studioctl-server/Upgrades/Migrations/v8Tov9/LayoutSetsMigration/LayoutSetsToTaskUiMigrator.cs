@@ -55,7 +55,7 @@ internal sealed class LayoutSetsToTaskUiMigrator(AppFiles app, Action<IReadOnlyL
         LayoutSetReader.SubformReferences(
             Directory
                 .EnumerateDirectories(uiPath)
-                .Select(folder => Path.Combine(folder, "layouts"))
+                .Select(folder => Path.Combine(folder, AppPaths.LayoutsFolderName))
                 .Where(Directory.Exists)
                 .SelectMany(folder => Directory.EnumerateFiles(folder, "*.json"))
                 .Select(File.ReadAllBytes)

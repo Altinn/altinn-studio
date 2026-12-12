@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
 
@@ -62,7 +63,7 @@ internal static class AppSettingsMigration
     {
         cancellationToken.ThrowIfCancellationRequested();
         var files = new List<(string Path, byte[] Content)>();
-        foreach (var path in Directory.EnumerateFiles(Path.GetFullPath(appFolder), "appsettings*.json"))
+        foreach (var path in Directory.EnumerateFiles(Path.GetFullPath(appFolder), AppPaths.AppSettingsFilePattern))
             files.Add((path, await File.ReadAllBytesAsync(path, cancellationToken)));
         return Plan(files, cancellationToken);
     }

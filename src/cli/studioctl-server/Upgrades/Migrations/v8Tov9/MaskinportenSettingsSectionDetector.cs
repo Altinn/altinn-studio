@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.CSharpApiMigration;
 
 namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
@@ -414,7 +415,7 @@ internal sealed class MaskinportenSettingsSectionDetector
         }
 
         var files = Directory
-            .EnumerateFiles(_projectFolder, "appsettings*.json", SearchOption.AllDirectories)
+            .EnumerateFiles(_projectFolder, AppPaths.AppSettingsFilePattern, SearchOption.AllDirectories)
             .Order(StringComparer.Ordinal);
 
         foreach (var file in files)

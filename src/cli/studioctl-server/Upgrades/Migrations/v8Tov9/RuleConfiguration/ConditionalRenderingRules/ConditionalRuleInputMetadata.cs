@@ -31,7 +31,7 @@ internal sealed class ConditionalRuleInputMetadata
                 _schema = CalculationSchema.Load(projectFolder, model.DataType);
             _types = inputs.Types(model, warn);
         }
-        var layouts = Path.Combine(layoutFolder, "layouts");
+        var layouts = Path.Combine(layoutFolder, AppPaths.LayoutsFolderName);
         if (!Directory.Exists(layouts))
             return;
         var unsafeFields = new HashSet<string>(StringComparer.Ordinal);

@@ -76,7 +76,8 @@ internal sealed class LayoutSetMigration
     }
 
     private static bool IsLayout(string path) =>
-        path.Split('/') is [_, "layouts", var name] && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+        path.Split('/') is [_, AppPaths.LayoutsFolderName, var name]
+        && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
 
     private LayoutSetPlan PlanFolders(UiFiles files, List<LayoutSet> layouts, JsonObject? global)
     {

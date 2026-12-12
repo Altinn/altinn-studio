@@ -19,7 +19,7 @@ internal static partial class NumericOptionInputs
     public static IReadOnlySet<string> Load(string projectFolder, string layoutFolder, string model)
     {
         var fields = new Dictionary<string, bool>(StringComparer.Ordinal);
-        var layouts = Path.Combine(layoutFolder, "layouts");
+        var layouts = Path.Combine(layoutFolder, AppPaths.LayoutsFolderName);
         if (!Directory.Exists(layouts))
             return new HashSet<string>(StringComparer.Ordinal);
         foreach (var path in Directory.GetFiles(layouts, "*.json").Order(StringComparer.Ordinal))

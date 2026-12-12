@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.EFormidlingServiceTaskMigration;
 
@@ -79,7 +80,7 @@ internal sealed class AppSettingsEFormidlingRewriter
     /// </summary>
     public EFormidlingGate ReadGate()
     {
-        var baseValue = ReadFlag(Path.Combine(_appFolder, "appsettings.json")) ?? false;
+        var baseValue = ReadFlag(Path.Combine(_appFolder, AppPaths.AppSettingsFileName)) ?? false;
         var buckets = new Dictionary<string, bool?>(StringComparer.Ordinal)
         {
             ["development"] = null,
@@ -205,7 +206,7 @@ internal sealed class AppSettingsEFormidlingRewriter
         if (!Directory.Exists(_appFolder))
             return [];
 
-        return Directory.EnumerateFiles(_appFolder, "appsettings*.json", SearchOption.TopDirectoryOnly);
+        return Directory.EnumerateFiles(_appFolder, AppPaths.AppSettingsFilePattern, SearchOption.TopDirectoryOnly);
     }
 
     /// <summary>Returns the environment part of appsettings.{Environment}.json, or null for appsettings.json.</summary>

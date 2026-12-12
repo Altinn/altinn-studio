@@ -161,7 +161,11 @@ internal sealed class LayoutMigrationWorkspace
         Directory
             .EnumerateFiles(uiDirectory, "*.json", SearchOption.AllDirectories)
             .Where(path =>
-                string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "layouts", StringComparison.Ordinal)
+                string.Equals(
+                    Path.GetFileName(Path.GetDirectoryName(path)),
+                    AppPaths.LayoutsFolderName,
+                    StringComparison.Ordinal
+                )
             )
             .Order(StringComparer.Ordinal);
 

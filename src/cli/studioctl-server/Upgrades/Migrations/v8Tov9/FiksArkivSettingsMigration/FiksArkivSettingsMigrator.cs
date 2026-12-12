@@ -296,7 +296,7 @@ internal sealed class FiksArkivSettingsMigrator
     {
         if (!Directory.Exists(appFolder))
             return [];
-        return Directory.EnumerateFiles(appFolder, "appsettings*.json", SearchOption.TopDirectoryOnly);
+        return Directory.EnumerateFiles(appFolder, AppPaths.AppSettingsFilePattern, SearchOption.TopDirectoryOnly);
     }
 
     /// <summary>Whether the setting belongs in the object named <paramref name="owner"/>.</summary>

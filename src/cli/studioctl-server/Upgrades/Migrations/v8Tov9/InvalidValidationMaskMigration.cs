@@ -32,7 +32,7 @@ internal static class InvalidValidationMaskMigration
         {
             if (
                 Path.GetFileName(file) != AppPaths.TaskSettingsFileName
-                && (settingsOnly || Path.GetFileName(Path.GetDirectoryName(file)) != "layouts")
+                && (settingsOnly || Path.GetFileName(Path.GetDirectoryName(file)) != AppPaths.LayoutsFolderName)
             )
                 continue;
 

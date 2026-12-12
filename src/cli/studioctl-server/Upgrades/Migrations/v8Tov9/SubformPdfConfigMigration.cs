@@ -228,9 +228,9 @@ internal static class SubformPdfConfigMigration
         }
 
         var taskFolder = Path.Combine(uiPath, taskId);
-        var copies = Directory.Exists(Path.Combine(taskFolder, "layouts"))
+        var copies = Directory.Exists(Path.Combine(taskFolder, AppPaths.LayoutsFolderName))
             ? Directory
-                .EnumerateFiles(Path.Combine(taskFolder, "layouts"), "*.json")
+                .EnumerateFiles(Path.Combine(taskFolder, AppPaths.LayoutsFolderName), "*.json")
                 .SelectMany(file => Components(file) ?? [])
                 .Where(component => IsSubform(component, componentId))
                 .ToList()
@@ -358,7 +358,7 @@ internal static class SubformPdfConfigMigration
     private static int RemoveCopy(LayoutMigrationWorkspace workspace, Plan plan)
     {
         var componentId = plan.ComponentIdElement.Value.Trim();
-        var layouts = workspace.DocumentsIn(Path.Combine(plan.TaskFolder, "layouts")).ToHashSet();
+        var layouts = workspace.DocumentsIn(Path.Combine(plan.TaskFolder, AppPaths.LayoutsFolderName)).ToHashSet();
         return workspace
             .ApplyDocuments(document =>
             {

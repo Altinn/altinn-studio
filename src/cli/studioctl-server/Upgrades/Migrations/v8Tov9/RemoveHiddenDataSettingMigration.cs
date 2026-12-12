@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
 
@@ -53,7 +54,7 @@ internal static partial class RemoveHiddenDataSettingMigration
 
         var listed = string.Join(", ", affected.Take(MaxListed));
         var messages = new List<UpgradeMessage>();
-        if (await TryAddSetting(Path.Combine(appFolder, "appsettings.json"), edits))
+        if (await TryAddSetting(Path.Combine(appFolder, AppPaths.AppSettingsFileName), edits))
         {
             messages.Add(
                 new UpgradeMessage(
@@ -131,7 +132,13 @@ internal static partial class RemoveHiddenDataSettingMigration
         if (!Directory.Exists(appFolder))
             return false;
 
-        foreach (var file in Directory.EnumerateFiles(appFolder, "appsettings*.json", SearchOption.TopDirectoryOnly))
+        foreach (
+            var file in Directory.EnumerateFiles(
+                appFolder,
+                AppPaths.AppSettingsFilePattern,
+                SearchOption.TopDirectoryOnly
+            )
+        )
         {
             JsonNode? root;
             try

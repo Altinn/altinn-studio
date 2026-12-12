@@ -155,7 +155,7 @@ internal sealed class SchemaRefUpgrader
             }
 
             // Layout files
-            var layoutsFolder = Path.Combine(layoutSet, "layouts");
+            var layoutsFolder = Path.Combine(layoutSet, AppPaths.LayoutsFolderName);
             if (Directory.Exists(layoutsFolder))
             {
                 var layoutFiles = Directory.GetFiles(layoutsFolder, "*.json");

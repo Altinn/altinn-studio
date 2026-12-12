@@ -17,7 +17,6 @@ internal static class OnProcessEndConfirmMigration
 {
     private const string PropertyName = "onProcessEnd";
     private const string ConfirmName = "confirm";
-    private const string BaseSettings = "appsettings.json";
     private static readonly XNamespace _altinnNs = "http://altinn.no/process";
 
     private static readonly JsonDocumentOptions _settingsOptions = new()
@@ -196,8 +195,8 @@ internal static class OnProcessEndConfirmMigration
                     );
                 }
                 // Where appsettings.json leaves it unset, v8's default (off) applied to every other environment.
-                if (!on.Contains(BaseSettings) && !off.Contains(BaseSettings))
-                    off.Insert(0, $"{BaseSettings} (not set, off by default)");
+                if (!on.Contains(AppPaths.AppSettingsFileName) && !off.Contains(AppPaths.AppSettingsFileName))
+                    off.Insert(0, $"{AppPaths.AppSettingsFileName} (not set, off by default)");
                 if (off.Count > 0)
                 {
                     messages.Warn(
@@ -249,7 +248,11 @@ internal static class OnProcessEndConfirmMigration
         var off = new List<string>();
         if (!Directory.Exists(appFolder))
             return (on, off);
-        foreach (var file in Directory.EnumerateFiles(appFolder, "appsettings*.json").Order(StringComparer.Ordinal))
+        foreach (
+            var file in Directory
+                .EnumerateFiles(appFolder, AppPaths.AppSettingsFilePattern)
+                .Order(StringComparer.Ordinal)
+        )
         {
             JsonDocument doc;
             try
