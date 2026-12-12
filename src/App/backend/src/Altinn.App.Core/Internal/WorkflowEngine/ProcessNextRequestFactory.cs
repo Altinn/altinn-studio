@@ -153,7 +153,8 @@ internal sealed class ProcessNextRequestFactory
         bool isInstantiation = false,
         Dictionary<string, string>? prefill = null,
         InstantiationNotification? notification = null,
-        string? language = null
+        string? language = null,
+        DateTimeOffset? deadline = null
     ) =>
         Create(
             instance,
@@ -166,7 +167,8 @@ internal sealed class ProcessNextRequestFactory
             dependsOn: null,
             prefill,
             notification,
-            idempotencyKey
+            idempotencyKey,
+            deadline
         );
 
     /// <summary>
@@ -247,7 +249,8 @@ internal sealed class ProcessNextRequestFactory
             dependsOn,
             prefill: null,
             notification: null,
-            idempotencyKey
+            idempotencyKey,
+            deadline: null
         );
 
     private async Task<WorkflowEnqueueEnvelope> Create(
@@ -261,7 +264,8 @@ internal sealed class ProcessNextRequestFactory
         IEnumerable<WorkflowRef>? dependsOn,
         Dictionary<string, string>? prefill,
         InstantiationNotification? notification,
-        string idempotencyKey
+        string idempotencyKey,
+        DateTimeOffset? deadline
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
@@ -344,6 +348,9 @@ internal sealed class ProcessNextRequestFactory
                 Steps = steps,
                 State = state,
                 DependsOn = dependsOn,
+                // A service task's first item runs in this workflow and may run longer than the deadline allows, so a deadline
+                // would fail it for no fault of its own.
+                Deadline = assembled.ServiceTaskFollowsCommit ? null : deadline,
             },
         ];
         var context = new AppWorkflowContext
@@ -408,7 +415,8 @@ internal sealed class ProcessNextRequestFactory
         List<StepRequest> ThroughTaskStart,
         List<StepRequest> PrimaryPostCommit,
         List<StepRequest> Auxiliary,
-        bool EndsProcess
+        bool EndsProcess,
+        bool ServiceTaskFollowsCommit
     );
 
     private AssembledSteps AssembleSteps(
@@ -510,7 +518,13 @@ internal sealed class ProcessNextRequestFactory
             primaryPostCommitSteps.Add(CreateStep(instanceGuid, ReleaseProcessingStatus.Key));
         }
 
-        return new AssembledSteps(throughTaskStart, primaryPostCommitSteps, auxiliarySteps, endsProcess);
+        return new AssembledSteps(
+            throughTaskStart,
+            primaryPostCommitSteps,
+            auxiliarySteps,
+            endsProcess,
+            serviceTaskFollowsCommit
+        );
     }
 
     private WorkflowStepSet? GetWorkflowStepsForInstanceEvent(

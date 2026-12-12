@@ -948,6 +948,11 @@
     "Name": "WorkflowRequest",
     "Fields": [
       {
+        "Name": "deadline",
+        "Kind": "datetimeoffset",
+        "Nullable": true
+      },
+      {
         "Name": "dependsOn",
         "Kind": "array<string>",
         "Nullable": true

@@ -22,6 +22,14 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     // Mutable so tests can shrink the windows; production always runs the defaults.
     internal int WorkflowWaitTimeoutMs = 100_000;
 
+    /// <summary>
+    /// How long the workflow that creates an instance may take, from when it is built. It ends well inside
+    /// <see cref="WorkflowWaitTimeoutMs"/>, so the engine has failed or completed the workflow by the time the request
+    /// stops waiting, and the request answers with the outcome. An instance that starts in a service task gets no
+    /// deadline, since the task's first item runs in that workflow.
+    /// </summary>
+    internal static readonly TimeSpan InstantiationDeadline = TimeSpan.FromSeconds(60);
+
     private readonly ProcessNextRequestFactory _processNextRequestFactory;
     private readonly IWorkflowEngineClient _workflowEngineClient;
     private readonly IInstanceClientWithStorageMetadata _instanceClient;
@@ -84,7 +92,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                     isInstantiation: isInstantiation,
                     prefill: prefill,
                     notification: notification,
-                    language: language
+                    language: language,
+                    deadline: isInstantiation ? _timeProvider.GetUtcNow().Add(InstantiationDeadline) : null
                 ),
             cancellationToken
         );
@@ -580,6 +589,10 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         return new ProcessNextWorkflowResult(freshInstance.Instance, freshInstance.Metadata, failure, parked);
     }
 
+    /// <summary>
+    /// The result of a wait that ended without a deciding snapshot. A chain that settled after the last snapshot is
+    /// reported as settled, so that a caller is not told to wait for a workflow that has already failed.
+    /// </summary>
     private async Task<ProcessNextWorkflowResult> CreateTimeoutResult(
         Instance instance,
         string collectionKey,
@@ -587,10 +600,6 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         CancellationToken cancellationToken
     )
     {
-        InstanceWithStorageMetadata freshInstance = await _instanceClient.GetInstanceWithStorageMetadata(
-            instance,
-            cancellationToken: cancellationToken
-        );
         IReadOnlyList<WorkflowStatusResponse> currentChain = ScopeToCurrentChain(
             await _workflowEngineClient.ListWorkflows(
                 GetNamespace(),
@@ -598,6 +607,22 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                 cancellationToken: cancellationToken
             ),
             sinceWorkflowId
+        );
+        if (currentChain.Count > 0 && !currentChain.Any(IsActiveWorkflowStatus))
+        {
+            return await RefetchInstance(
+                instance,
+                BuildWorkflowFailure(currentChain) is { } workflowFailure
+                    ? new ProcessNextWorkflowFailure(workflowFailure, HasCommittedProcessState(currentChain))
+                    : null,
+                parked: false,
+                cancellationToken
+            );
+        }
+
+        InstanceWithStorageMetadata freshInstance = await _instanceClient.GetInstanceWithStorageMetadata(
+            instance,
+            cancellationToken: cancellationToken
         );
         return new ProcessNextWorkflowResult(
             freshInstance.Instance,

@@ -34,6 +34,12 @@ internal enum WorkflowInitializationState
     /// The workflow engine accepted the workflow, but it failed during execution.
     /// </summary>
     WorkflowFailed,
+
+    /// <summary>
+    /// The workflow engine accepted the workflow, but it had not finished when the request stopped waiting. The engine
+    /// runs none of it after its deadline, unless the instance starts in a service task.
+    /// </summary>
+    WorkflowNotFinished,
 }
 
 /// <summary>

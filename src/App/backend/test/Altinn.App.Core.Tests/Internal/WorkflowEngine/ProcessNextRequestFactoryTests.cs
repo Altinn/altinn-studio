@@ -1789,6 +1789,72 @@ public class ProcessNextRequestFactoryTests
         Assert.Equal("value1", payload.Prefill["key1"]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Create_InitialTaskStart_TellsCommonTaskInitializationWhetherAnInstanceIsBeingCreated(
+        bool isInstantiation
+    )
+    {
+        var factory = CreateFactory();
+
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            CreateInitialTaskStart(),
+            "test-process-next-idempotency-key",
+            SignedTestState,
+            isInstantiation: isInstantiation
+        );
+
+        AppCommandData? commonInitStep = bundle
+            .Request.Workflows[0]
+            .Steps.Where(s => s.Command.Type == "app" && s.Command.Data is not null)
+            .Select(s => JsonSerializer.Deserialize<AppCommandData>(s.Command.Data!.Value))
+            .First(c => c?.CommandKey == CommonTaskInitialization.Key);
+
+        var payload = CommandPayloadSerializer.Deserialize<CommonTaskInitializationPayload>(commonInitStep?.Payload);
+        Assert.Equal(isInstantiation, payload?.IsInstantiation);
+    }
+
+    [Fact]
+    public async Task Create_WithADeadline_SetsItOnTheWorkflowAndLeavesTheRetriesToTheEngine()
+    {
+        var factory = CreateFactory();
+        var deadline = new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            CreateInitialTaskStart(),
+            "test-process-next-idempotency-key",
+            SignedTestState,
+            isInstantiation: true,
+            deadline: deadline
+        );
+
+        WorkflowRequest workflow = Assert.Single(bundle.Request.Workflows);
+        Assert.Equal(deadline, workflow.Deadline);
+        Assert.All(workflow.Steps, step => Assert.Null(step.RetryStrategy));
+    }
+
+    [Fact]
+    public async Task Create_WithADeadline_IntoAServiceTask_LeavesTheWorkflowWithoutOne()
+    {
+        var factory = CreateFactory(serviceTasks: new FakeServiceTask("signing"));
+
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            CreateInitialTaskStart(altinnTaskType: "signing"),
+            "test-process-next-idempotency-key",
+            SignedTestState,
+            isInstantiation: true,
+            deadline: new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero)
+        );
+
+        WorkflowRequest workflow = Assert.Single(bundle.Request.Workflows);
+        Assert.Single(ExtractExecuteServiceTaskSteps(bundle));
+        Assert.Null(workflow.Deadline);
+    }
+
     [Fact]
     public async Task Create_EncryptionOn_SendsEveryCommandPayloadEncryptedAndBoundToItsInstanceAndCommand()
     {

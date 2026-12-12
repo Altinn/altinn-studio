@@ -14,6 +14,7 @@ using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
+using Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskStart;
 using Altinn.App.Core.Internal.WorkflowEngine.Http;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
@@ -512,6 +513,57 @@ public partial class WorkflowEngineServiceTests
         Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EnqueueAndWaitForInitialProcessState_GivesOnlyTheInstantiationWorkflowADeadline(
+        bool isInstantiation
+    )
+    {
+        var now = new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+        var instance = CreateInstance(Guid.NewGuid());
+        var versions = new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 4);
+        WorkflowEnqueueRequest? enqueued = null;
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c =>
+                c.EnqueueWorkflows(
+                    Namespace,
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<WorkflowEnqueueRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<string, string, string?, WorkflowEnqueueRequest, CancellationToken>(
+                (_, _, _, request, _) => enqueued = request
+            )
+            .ThrowsAsync(new HttpRequestException("idempotency conflict", null, HttpStatusCode.Conflict));
+        var service = CreateService(
+            client,
+            Mock.Of<IInstanceClientWithStorageMetadata>(),
+            timeProvider: new FakeTimeProvider(now)
+        );
+
+        await Assert.ThrowsAsync<WorkflowSubmissionFailedException>(() =>
+            service.EnqueueAndWaitForInitialProcessState(
+                instance,
+                versions,
+                CreateProcessStateChange(instance),
+                isInstantiation: isInstantiation
+            )
+        );
+
+        Assert.NotNull(enqueued);
+        Assert.Equal(
+            isInstantiation ? now.Add(WorkflowEngineService.InstantiationDeadline) : null,
+            Assert.Single(enqueued.Workflows).Deadline
+        );
+        Assert.True(
+            WorkflowEngineService.InstantiationDeadline < TimeSpan.FromMilliseconds(service.WorkflowWaitTimeoutMs)
+        );
+    }
+
     [Fact]
     public async Task EnqueueAndWaitForInitialProcessState_SameVersionReusesKeyWhileTransitionAndActorRemainInRequest()
     {
@@ -955,6 +1007,89 @@ public partial class WorkflowEngineServiceTests
         Assert.False(result.Parked);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ResumeAndWaitForWorkflow_ChainSettlesAfterTheLastSnapshot_ReportsItAsSettledNotATimeout(
+        bool failed
+    )
+    {
+        Guid workflowId = Guid.NewGuid();
+        var instance = CreateInstance(Guid.NewGuid());
+        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
+
+        var time = new FakeTimeProvider();
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c => c.ResumeWorkflow(Namespace, workflowId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ResumeWorkflowResponse(workflowId, DateTimeOffset.UtcNow, []));
+        ServeEventStream(
+            client,
+            collectionKey,
+            () => CreateCollection(collectionKey, workflowId, PersistentItemStatus.Processing),
+            time
+        );
+        WorkflowStatusResponse settled = failed
+            ? CreateFailedWorkflow(
+                workflowId,
+                CommonTaskInitialization.Key,
+                processingOrder: 1,
+                httpStatusCode: StatusCodes.Status422UnprocessableEntity,
+                wasRetryable: false
+            )
+            : CreateWorkflowStatus(DateTimeOffset.UtcNow, databaseId: workflowId);
+        client
+            .Setup(c =>
+                c.ListWorkflows(
+                    Namespace,
+                    collectionKey,
+                    It.IsAny<Dictionary<string, string>?>(),
+                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync([settled]);
+
+        var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
+        instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    instance,
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new InstanceWithStorageMetadata(instance, StorageVersionMetadata.Empty));
+
+        var service = new WorkflowEngineService(
+            processNextRequestFactory: null!,
+            client.Object,
+            instanceClient.Object,
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance,
+            time
+        )
+        {
+            WorkflowWaitTimeoutMs = 500,
+        };
+
+        ProcessNextWorkflowResult result = await RunOnFakeClock(
+            time,
+            () => service.ResumeAndWaitForWorkflow(instance, workflowId, CancellationToken.None)
+        );
+
+        if (failed)
+        {
+            Assert.NotNull(result.Failure);
+            Assert.Equal(WorkflowFailureKind.StepFailed, result.Failure.WorkflowFailure.Kind);
+            Assert.Equal(CommonTaskInitialization.Key, result.Failure.WorkflowFailure.StepOperationId);
+        }
+        else
+        {
+            Assert.Null(result.Failure);
+        }
+    }
+
     [Fact]
     public async Task ResumeAndWaitForWorkflow_LaterStageWorkflowThatDefersAfterResume_ReleasesEarlyAsParked()
     {
@@ -1214,6 +1349,25 @@ public partial class WorkflowEngineServiceTests
         string detail = WorkflowEngineService.ExtractCallbackErrorDetail(engineMessage);
 
         Assert.Equal("Service task 'fail' failed: Form data requested the service task to fail.", detail);
+    }
+
+    [Theory]
+    [InlineData("The workflow's deadline 2026-12-11T15:40:37.0000000+00:00 comes before the next attempt. ")]
+    [InlineData(
+        "The workflow's deadline 2026-12-11T15:40:37.0000000+00:00 passed before the step could run. "
+            + "The step's last attempt failed: "
+    )]
+    public void ExtractCallbackErrorDetail_WhenTheDeadlineStoppedTheStep_ReturnsTheCallbacksDetail(string prefix)
+    {
+        string engineMessage =
+            prefix
+            + "AppCommand execution failed with status code InternalServerError: "
+            + "{\"title\":\"Internal Server Error\",\"status\":500,\"detail\":\"Scenario task start keeps failing.\"}";
+
+        Assert.Equal(
+            "Scenario task start keeps failing.",
+            WorkflowEngineService.ExtractCallbackErrorDetail(engineMessage)
+        );
     }
 
     [Fact]

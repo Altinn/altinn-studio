@@ -1832,6 +1832,21 @@ public class InstancesController : ControllerBase
         string app
     )
     {
+        if (exception.WorkflowFailure.Kind == WorkflowFailureKind.Timeout)
+        {
+            return WorkflowInitializationProblem.Create(
+                _logger,
+                exception,
+                message,
+                state: WorkflowInitializationState.WorkflowNotFinished,
+                instance: exception.Instance,
+                recommendedAction: WorkflowRecommendedAction.InspectInstance,
+                workflowFailure: exception.WorkflowFailure,
+                workflowAccepted: true,
+                processStateChanged: exception.ProcessStateChanged
+            );
+        }
+
         return WorkflowInitializationProblem.Create(
             _logger,
             exception,

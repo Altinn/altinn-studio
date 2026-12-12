@@ -68,6 +68,13 @@ and returns the re-signed state.
 - Every command is idempotent, because the engine retries steps.
 - A command reports a failure as a result. The callback does not catch a command's exception, so the engine gets a 500
   and retries it as transient.
+- `CommonTaskInitialization` runs the app's `IInstantiationProcessor.DataCreation`, which has no result to say whether
+  a retry would help. In the workflow that creates an instance, an exception from it fails the step permanently. The
+  request then gets its answer at once, as it did in v8, instead of after a minute of retries that app code rarely gets
+  past by itself. Everything else the step runs, such as prefill, is retried until the workflow's
+  [deadline](#waiting-and-failures).
+  `DataCreation` at any later task start is retried as any other step, also one that follows a service task in the
+  same chain, since a deploy of fixed code then lets the instance go on by itself.
 - Commands and app hooks stage changes on the instance data unit of work and never write to Storage. While the
   instance is processing, Storage rejects data and process writes that do not come from the workflow's own save.
 - A deferral saves nothing and returns the incoming state, so the next attempt starts where this one did. A deferring
@@ -266,7 +273,17 @@ remains. An enqueue from outside a step would break it. When every head is termi
 wait lists the chain to report the failure. A chain that the list shows active again, after a resume for example,
 keeps the wait going.
 
-- The wait answers 504 after a fixed time.
+- The wait answers 504 after a fixed time, except for an instantiation.
+- The workflow that creates an instance has a
+  [deadline](../../../Runtime/workflow-engine/docs/technical-guide.md#workflow-deadline) a minute after it is built,
+  well inside the wait. At the deadline the engine fails the step the workflow is on, cuts a running attempt short and
+  runs no more of the workflow, so a step that keeps failing fails the workflow while the request still waits, and the
+  request answers with the failure. A step that defers ends the deadline: the workflow parks, the request answers 201,
+  and the step waits within its wait budget. An instance that starts in a service task gets no deadline: the task's
+  first item runs in that workflow and may take longer than a minute, and the deadline would fail it for nothing.
+- When an instantiation's wait ends without an outcome, when the engine is behind or the event stream fails, the
+  answer is a 500 with `initializationState: workflowNotFinished`, since the engine runs none of the workflow after its
+  deadline, if it has one. The read shows a failure only after the first task has started. See [known gaps](#known-gaps).
 - When every active workflow in the chain is parked, on a deferring service task or as a receive workflow, the wait
   returns on the first snapshot that shows it. The transition has committed by then, and the task goes on without the
   request: process/next and process/resume answer 202 with the process state, and instantiation answers 201 as usual.
@@ -276,8 +293,8 @@ keeps the wait going.
 
 When the stream is refused, cannot be opened, breaks, ends before the wait is decided or stays silent for longer
 than a few missed sweeps, the wait opens it again, all within the same time limit. When the stream falls silent a
-second time, the wait answers 504 at once: a new stream gets past a hung replica or connection, but when the database
-fails every replica goes silent, and the old stream would have resumed as well.
+second time, the wait gives up at once and answers as when its time runs out: a new stream gets past a hung replica
+or connection, but when the database fails every replica goes silent, and the old stream would have resumed as well.
 [`CollectionEventFollower`](../src/Altinn.App.Core/Internal/WorkflowEngine/Http/CollectionEventFollower.cs) holds the
 silence limit and the delays.
 
@@ -393,6 +410,9 @@ app does not guard against it. Names would not help either, since a redeploy can
 - An ended process reports `idle` without asking the engine, and `process/resume` refuses it with a 409. A failure
   after the commit of the final transition therefore shows only in the failure alert, and an operator resumes the
   workflow with the engine's [resume API](../../../Runtime/workflow-engine/docs/technical-guide.md#resume).
+- An instance whose first task has not started reports `idle` without asking the engine too. When the workflow that
+  creates an instance fails before it commits the first task, and the request has stopped waiting, the failure shows
+  only in the failure alert.
 - The recovery from a 409 on a retried enqueue does not cover the receive and continuation workflows of a mailbox
   exchange.
 - If a service task's type is missing from dependency injection, its mint and service task steps fail as retryable
