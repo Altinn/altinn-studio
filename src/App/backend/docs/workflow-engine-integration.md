@@ -390,6 +390,8 @@ the instance again. v8 created the instance within the request and deleted it wh
 - Each read of the workflow while the cancellation lands gets the time that is left of the five seconds, and at
   least a polling interval of 200 ms. The read that starts as the wait ends shows whether the cancellation landed.
 - A read of the workflow that the engine does not answer while the cancellation lands is tried again.
+- A cancel that the engine does not answer may have been taken. The request reads the workflow, and goes on when
+  the workflow has stopped or shows the cancellation. Otherwise it leaves the instance alone.
 - A delete that Storage does not answer may have been applied. The request reads the instance again and reports it
   as deleted when it is gone. It does the same when Storage answers a write with 404, which it also gives when it
   is not the instance it does not find.

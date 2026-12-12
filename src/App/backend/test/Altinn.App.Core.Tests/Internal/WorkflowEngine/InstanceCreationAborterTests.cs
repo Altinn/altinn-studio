@@ -552,6 +552,39 @@ public class InstanceCreationAborterTests
         Assert.Empty(_deletes);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Abort_EngineDoesNotAnswerTheCancel_GoesByWhetherTheNextReadShowsItAccepted(bool accepted)
+    {
+        SetupWorkflowReads(
+            CreateWorkflow(PersistentItemStatus.Processing, _workflowSteps),
+            CreateWorkflow(PersistentItemStatus.Processing, _workflowSteps, cancellationRequested: accepted),
+            CreateWorkflow(
+                accepted ? PersistentItemStatus.Canceled : PersistentItemStatus.Processing,
+                _workflowSteps,
+                cancellationRequested: accepted
+            )
+        );
+        _engine
+            .Setup(c => c.CancelWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("the answer to the cancel was lost"));
+        SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        SetupStorageWrites();
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
+
+        InstanceCreationAbortResult result = await CreateAborter()
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
+
+        Assert.Equal(
+            accepted ? InstanceCreationAbortOutcome.Deleted : InstanceCreationAbortOutcome.NotStopped,
+            result.Outcome
+        );
+        Assert.Equal(accepted ? 1 : 0, _deletes.Count);
+    }
+
     [Fact]
     public async Task Abort_LateWriteMovesTheVersionsBeforeTheRelease_ReleasesFromAFreshRead()
     {
@@ -645,7 +678,7 @@ public class InstanceCreationAborterTests
     public async Task Abort_SomeoneWritesBetweenTheReleaseAndTheDelete_LeavesTheInstanceAsItIs()
     {
         SetupWorkflowStatuses(PersistentItemStatus.Failed);
-        SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        Instance stored = SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
         SetupStorageWrites(
             failFirstWith: new PlatformHttpException(HttpStatusCode.PreconditionFailed, "version mismatch")
         );
@@ -664,7 +697,7 @@ public class InstanceCreationAborterTests
             )
             .ReturnsAsync(() =>
                 new InstanceWithStorageMetadata(
-                    _stored!,
+                    stored,
                     _releases.Count == 0 ? _storedVersions : new StorageVersionMetadata(9, 4)
                 )
             );

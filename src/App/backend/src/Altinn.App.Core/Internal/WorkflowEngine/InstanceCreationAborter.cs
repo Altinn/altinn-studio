@@ -175,11 +175,6 @@ internal sealed class InstanceCreationAborter
             workflow,
             cancellationToken
         );
-        if (result.Outcome is InstanceCreationAbortOutcome.Deleted)
-        {
-            _telemetry?.InstanceDeleted(instance);
-        }
-
         if (
             result is
             {
@@ -215,6 +210,22 @@ internal sealed class InstanceCreationAborter
         catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.Conflict)
         {
             // The workflow became terminal between the read and the cancel. The next read says how.
+        }
+        catch (Exception exception) when (IsUnanswered(exception) && !cancellationToken.IsCancellationRequested)
+        {
+            // The engine may have taken the cancellation without answering. A read says whether it did.
+            WorkflowStatusResponse? latest = await _workflowEngineClient.GetWorkflow(ns, workflowId, cancellationToken);
+            if (latest is null)
+            {
+                return null;
+            }
+
+            if (IsActive(latest) && latest.CancellationRequestedAt is null)
+            {
+                throw;
+            }
+
+            workflow = latest;
         }
 
         return await WaitUntilStopped(workflow, cancellationToken);
@@ -468,9 +479,10 @@ internal sealed class InstanceCreationAborter
                 }
 
                 _logger.LogError(
-                    exception,
-                    "Could not delete instance {InstanceId} after its creation was aborted. Manual cleanup might be required.",
-                    instance.Id
+                    WithoutResponseBody(exception),
+                    "Could not delete instance {InstanceId} after its creation was aborted. Storage answered {StatusCode}. Manual cleanup might be required.",
+                    instance.Id,
+                    StorageStatusOf(exception)
                 );
                 return Kept();
             }
@@ -558,9 +570,9 @@ internal sealed class InstanceCreationAborter
                 )
             {
                 _logger.LogError(
-                    exception,
-                    "Storage refused the release of instance {InstanceId} when it was sent again after an attempt it did not answer. The first attempt may have been applied.",
-                    held.Instance.Id
+                    "Storage refused the release of instance {InstanceId} with {StatusCode} when it was sent again after an attempt it did not answer. The first attempt may have been applied.",
+                    held.Instance.Id,
+                    exception.StatusCode
                 );
                 return null;
             }
@@ -579,9 +591,10 @@ internal sealed class InstanceCreationAborter
                 if (attempt == MaxDeleteAttempts)
                 {
                     _logger.LogError(
-                        exception,
-                        "Storage did not answer the release of instance {InstanceId}, whose creation was given up.",
-                        held.Instance.Id
+                        WithoutResponseBody(exception),
+                        "Storage did not answer the release of instance {InstanceId}, whose creation was given up. Storage answered {StatusCode}.",
+                        held.Instance.Id,
+                        StorageStatusOf(exception)
                     );
                     return null;
                 }
@@ -602,7 +615,7 @@ internal sealed class InstanceCreationAborter
             ExpectedProcessStatus = ProcessStatus.Idle,
             DeleteInstance = new StorageInstanceMutationDeleteInstance { Hard = true },
         };
-        await _mutationClient.CommitInstanceMutationWithStorageMetadata(
+        InstanceMutationWithStorageMetadata deleted = await _mutationClient.CommitInstanceMutationWithStorageMetadata(
             instanceIdentifier.InstanceOwnerPartyId,
             instanceIdentifier.InstanceGuid,
             mutation,
@@ -615,6 +628,7 @@ internal sealed class InstanceCreationAborter
             ),
             cancellationToken
         );
+        _telemetry?.InstanceDeleted(deleted.Instance);
     }
 
     /// <summary>
@@ -715,6 +729,17 @@ internal sealed class InstanceCreationAborter
             return false;
         }
     }
+
+    /// <summary>
+    /// The exception to log for a call to Storage that failed. The message of a
+    /// <see cref="PlatformHttpException"/> holds Storage's response body, which does not go in a log, so the
+    /// exception is left out and <see cref="StorageStatusOf"/> gives its status code instead.
+    /// </summary>
+    private static Exception? WithoutResponseBody(Exception exception) =>
+        exception is PlatformHttpException ? null : exception;
+
+    private static HttpStatusCode? StorageStatusOf(Exception exception) =>
+        (exception as PlatformHttpException)?.StatusCode;
 
     /// <summary>
     /// Whether a call failed in a way that leaves open if the other side carried it out.

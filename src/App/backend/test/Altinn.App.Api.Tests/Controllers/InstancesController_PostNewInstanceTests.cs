@@ -692,7 +692,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             .Should()
             .Be("Simulated workflow callback failure.");
 
-        string instanceId = root.GetProperty("instanceId").GetString()!;
+        string? instanceId = root.GetProperty("instanceId").GetString();
+        Assert.NotNull(instanceId);
         Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
         Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
         storedInstance.Status?.IsHardDeleted.Should().BeTrue();
@@ -742,7 +743,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         root.GetProperty("instanceDeleted").GetBoolean().Should().BeFalse();
         root.GetProperty("recommendedAction").GetString().Should().Be("resumeCurrentTask");
 
-        string instanceId = root.GetProperty("instanceId").GetString()!;
+        string? instanceId = root.GetProperty("instanceId").GetString();
+        Assert.NotNull(instanceId);
         Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
         root.GetProperty("resumeEndpoint")
             .GetProperty("path")
@@ -868,7 +870,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         root.GetProperty("workflowFailure").GetProperty("kind").GetString().Should().Be("timeout");
         root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
 
-        string instanceId = root.GetProperty("instanceId").GetString()!;
+        string? instanceId = root.GetProperty("instanceId").GetString();
+        Assert.NotNull(instanceId);
         Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
         Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
         storedInstance.Status?.IsHardDeleted.Should().BeTrue();
@@ -997,7 +1000,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         Assert.NotNull(enqueuedWith);
         Assert.NotNull(created.ProcessStateVersion);
         Assert.Equal(created.ProcessStateVersion, enqueuedWith.ProcessStateVersion);
-        string instanceId = root.GetProperty("instanceId").GetString()!;
+        string? instanceId = root.GetProperty("instanceId").GetString();
+        Assert.NotNull(instanceId);
         Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
         Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
         storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
@@ -1141,7 +1145,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         Assert.NotNull(enqueuedWith);
         Assert.NotNull(created.ProcessStateVersion);
         Assert.Equal(created.ProcessStateVersion, enqueuedWith.ProcessStateVersion);
-        string instanceId = root.GetProperty("instanceId").GetString()!;
+        string? instanceId = root.GetProperty("instanceId").GetString();
+        Assert.NotNull(instanceId);
         Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
         Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
         storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
