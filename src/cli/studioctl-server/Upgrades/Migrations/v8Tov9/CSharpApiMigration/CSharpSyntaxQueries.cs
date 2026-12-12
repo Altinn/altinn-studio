@@ -9,6 +9,13 @@ namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.CSharpApiMigr
 /// <param name="Symbol">A short description of what matched (e.g. <c>"MyHandler : IProcessTaskEnd"</c>).</param>
 internal readonly record struct CSharpApiMatch(string RelativePath, int Line, string Symbol)
 {
+    // The buffered command locates a match in the file a developer will open. The original
+    // declaration remains the basis for evidence, even when preceding imports disappeared.
+    public CSharpApiMatch(ScannedCSharpFile file, SyntaxNode node, string symbol)
+        : this(file.RelativePath, file.GetLine(node), symbol) => OriginalLine = file.GetOriginalLine(node);
+
+    public int OriginalLine { get; } = Line;
+
     /// <summary>When the legacy description includes an argument value, keep only its API name in saved reports.</summary>
     public string? SymbolWithoutArguments { get; init; }
 
@@ -49,11 +56,7 @@ internal static class CSharpSyntaxQueries
                 var name = SimpleName(baseType.Type);
                 if (name is not null && interfaceSimpleNames.Contains(name))
                 {
-                    yield return new CSharpApiMatch(
-                        file.RelativePath,
-                        file.GetLine(type),
-                        $"{type.Identifier.Text} : {name}"
-                    );
+                    yield return new CSharpApiMatch(file, type, $"{type.Identifier.Text} : {name}");
                 }
             }
         }
@@ -100,7 +103,7 @@ internal static class CSharpSyntaxQueries
                 continue;
             }
 
-            yield return new CSharpApiMatch(file.RelativePath, file.GetLine(name), name.Identifier.Text);
+            yield return new CSharpApiMatch(file, name, name.Identifier.Text);
         }
     }
 
@@ -133,7 +136,7 @@ internal static class CSharpSyntaxQueries
                     symbol = $"{symbol}(\"{argument}\")";
                 }
 
-                yield return new CSharpApiMatch(file.RelativePath, file.GetLine(invokedName), symbol)
+                yield return new CSharpApiMatch(file, invokedName, symbol)
                 {
                     SymbolWithoutArguments = describeFirstStringArgument ? invokedName.Identifier.Text : null,
                 };
@@ -190,10 +193,7 @@ internal static class CSharpSyntaxQueries
             {
                 if (argument.Expression is LiteralExpressionSyntax { Token.Value: string value })
                 {
-                    yield return (
-                        new CSharpApiMatch(file.RelativePath, file.GetLine(invokedName), invokedName.Identifier.Text),
-                        value
-                    );
+                    yield return (new CSharpApiMatch(file, invokedName, invokedName.Identifier.Text), value);
                 }
             }
         }
@@ -235,10 +235,7 @@ internal static class CSharpSyntaxQueries
 
                 foreach (var value in DirectStringElements(assignment.Right))
                 {
-                    yield return (
-                        new CSharpApiMatch(file.RelativePath, file.GetLine(assignment), $"{typeName}.{memberName}"),
-                        value
-                    );
+                    yield return (new CSharpApiMatch(file, assignment, $"{typeName}.{memberName}"), value);
                 }
             }
         }
@@ -315,8 +312,8 @@ internal static class CSharpSyntaxQueries
             )
             {
                 yield return new CSharpApiMatch(
-                    file.RelativePath,
-                    file.GetLine(memberAccess.Name),
+                    file,
+                    memberAccess.Name,
                     $"{receiverSimpleName}.{memberAccess.Name.Identifier.Text}"
                 );
             }
@@ -340,11 +337,7 @@ internal static class CSharpSyntaxQueries
 
             if (invokedName?.Identifier.Text == methodName && invocation.ArgumentList.Arguments.Count == argumentCount)
             {
-                yield return new CSharpApiMatch(
-                    file.RelativePath,
-                    file.GetLine(invokedName),
-                    $"{methodName}({argumentCount} arg)"
-                );
+                yield return new CSharpApiMatch(file, invokedName, $"{methodName}({argumentCount} arg)");
             }
         }
     }
@@ -364,11 +357,7 @@ internal static class CSharpSyntaxQueries
         {
             if (method.Identifier.Text == methodName && method.ParameterList.Parameters.Count == parameterCount)
             {
-                yield return new CSharpApiMatch(
-                    file.RelativePath,
-                    file.GetLine(method),
-                    $"{methodName}({parameterCount} param)"
-                );
+                yield return new CSharpApiMatch(file, method, $"{methodName}({parameterCount} param)");
             }
         }
     }
@@ -385,11 +374,7 @@ internal static class CSharpSyntaxQueries
         {
             if (memberNames.Contains(access.Name.Identifier.Text))
             {
-                yield return new CSharpApiMatch(
-                    file.RelativePath,
-                    file.GetLine(access.Name),
-                    access.Name.Identifier.Text
-                );
+                yield return new CSharpApiMatch(file, access.Name, access.Name.Identifier.Text);
             }
         }
     }
@@ -424,11 +409,7 @@ internal static class CSharpSyntaxQueries
                     && memberNames.Contains(member.Identifier.Text)
                 )
                 {
-                    yield return new CSharpApiMatch(
-                        file.RelativePath,
-                        file.GetLine(assignment),
-                        $"{typeName}.{member.Identifier.Text}"
-                    );
+                    yield return new CSharpApiMatch(file, assignment, $"{typeName}.{member.Identifier.Text}");
                 }
             }
         }
@@ -463,11 +444,7 @@ internal static class CSharpSyntaxQueries
 
             if (arguments.Value[argumentIndex].Expression is AnonymousFunctionExpressionSyntax)
             {
-                yield return new CSharpApiMatch(
-                    file.RelativePath,
-                    file.GetLine(creation),
-                    $"new {typeName}(.., lambda)"
-                );
+                yield return new CSharpApiMatch(file, creation, $"new {typeName}(.., lambda)");
             }
         }
     }
@@ -519,11 +496,7 @@ internal static class CSharpSyntaxQueries
                 continue;
             }
 
-            yield return new CSharpApiMatch(
-                file.RelativePath,
-                file.GetLine(creation),
-                $"new {typeName}(.., {argument})"
-            )
+            yield return new CSharpApiMatch(file, creation, $"new {typeName}(.., {argument})")
             {
                 SymbolWithoutArguments = $"new {typeName}",
             };
@@ -590,7 +563,7 @@ internal static class CSharpSyntaxQueries
 
             if (isPrefixMatch)
             {
-                yield return new CSharpApiMatch(file.RelativePath, file.GetLine(directive), $"using {name}");
+                yield return new CSharpApiMatch(file, directive, $"using {name}");
             }
         }
     }
@@ -627,7 +600,7 @@ internal static class CSharpSyntaxQueries
             {
                 var symbol = directive.Alias is null ? $"using {name}" : $"using {directive.Alias.Name} = {name}";
 
-                yield return new CSharpApiMatch(file.RelativePath, file.GetLine(directive), symbol);
+                yield return new CSharpApiMatch(file, directive, symbol);
             }
         }
     }
@@ -664,7 +637,7 @@ internal static class CSharpSyntaxQueries
             var name = qualified.ToString();
             if (WithoutGlobalAlias(name).StartsWith(namespacePrefix + ".", StringComparison.Ordinal))
             {
-                yield return new CSharpApiMatch(file.RelativePath, file.GetLine(qualified), name);
+                yield return new CSharpApiMatch(file, qualified, name);
             }
         }
 
@@ -678,7 +651,7 @@ internal static class CSharpSyntaxQueries
             var name = access.ToString();
             if (WithoutGlobalAlias(name).StartsWith(namespacePrefix + ".", StringComparison.Ordinal))
             {
-                yield return new CSharpApiMatch(file.RelativePath, file.GetLine(access), name);
+                yield return new CSharpApiMatch(file, access, name);
             }
         }
     }

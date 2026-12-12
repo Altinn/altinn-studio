@@ -68,7 +68,7 @@ internal static class CSharpSemanticQueries
                 continue;
             }
 
-            yield return new CSharpApiMatch(file.RelativePath, file.GetLine(name), name.Identifier.Text);
+            yield return new CSharpApiMatch(file, name, name.Identifier.Text);
         }
     }
 
@@ -92,7 +92,7 @@ internal static class CSharpSemanticQueries
             var symbol = semanticModel.GetSymbolInfo(name).Symbol;
             if (symbol is INamedTypeSymbol type && IsAltinnAppSymbol(type))
             {
-                yield return new CSharpApiMatch(file.RelativePath, file.GetLine(name), name.Identifier.Text);
+                yield return new CSharpApiMatch(file, name, name.Identifier.Text);
             }
         }
     }
@@ -116,7 +116,7 @@ internal static class CSharpSemanticQueries
             var symbol = semanticModel.GetSymbolInfo(name).Symbol;
             if (symbol is (IPropertySymbol or IFieldSymbol) and { } member && IsAltinnAppSymbol(member))
             {
-                yield return new CSharpApiMatch(file.RelativePath, file.GetLine(name), name.Identifier.Text);
+                yield return new CSharpApiMatch(file, name, name.Identifier.Text);
             }
         }
     }

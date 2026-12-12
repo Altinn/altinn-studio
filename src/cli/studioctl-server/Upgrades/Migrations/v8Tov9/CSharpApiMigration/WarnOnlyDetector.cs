@@ -39,7 +39,11 @@ internal static class WarnOnlyDetector
         messages.WarnRange(distinct.Select(static match => $"{match.Location}: {match.Symbol}"));
         var evidence = distinct
             .Select(static match =>
-                UpgradeEvidence.InApp(match.RelativePath, match.Line, match.SymbolWithoutArguments ?? match.Symbol)
+                UpgradeEvidence.InApp(
+                    match.RelativePath,
+                    match.OriginalLine,
+                    match.SymbolWithoutArguments ?? match.Symbol
+                )
             )
             .Distinct()
             .ToList();

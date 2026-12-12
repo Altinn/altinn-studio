@@ -183,8 +183,8 @@ internal sealed class RemovedAppResourcesApiDetector
             }
 
             yield return new CSharpApiMatch(
-                file.RelativePath,
-                file.GetLine(invokedName),
+                file,
+                invokedName,
                 $"{UpdateBinaryDataMethodName}(.., {RequestArgumentName}, ..)"
             );
         }

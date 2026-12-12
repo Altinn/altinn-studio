@@ -82,7 +82,7 @@ internal sealed class DataElementCreationDetector
                 if (dataType is not null)
                     dataTypes.Add(dataType);
                 else
-                    unknown.Add(new CSharpApiMatch(file.RelativePath, file.GetLine(name), name.Identifier.Text));
+                    unknown.Add(new CSharpApiMatch(file, name, name.Identifier.Text));
             }
         }
 

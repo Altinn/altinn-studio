@@ -133,10 +133,6 @@ internal sealed class LegacyEFormidlingCodeDetector
                             is IdentifierNameSyntax { Identifier.Text: InstanceTypeName }
                                 or QualifiedNameSyntax { Right.Identifier.Text: InstanceTypeName }
                     )
-                    .Select(method => new CSharpApiMatch(
-                        file.RelativePath,
-                        file.GetLine(method),
-                        $"{LegacyShipmentMethod}(2 param)"
-                    ))
+                    .Select(method => new CSharpApiMatch(file, method, $"{LegacyShipmentMethod}(2 param)"))
             );
 }

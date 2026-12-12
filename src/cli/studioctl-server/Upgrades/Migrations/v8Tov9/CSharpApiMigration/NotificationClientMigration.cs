@@ -192,11 +192,7 @@ internal sealed class NotificationClientMigration
             .Root.DescendantNodes()
             .OfType<UsingDirectiveSyntax>()
             .Where(ImportsObsoleteNamespace)
-            .Select(directive => new CSharpApiMatch(
-                file.RelativePath,
-                file.GetLine(directive),
-                $"using {directive.Name}"
-            ));
+            .Select(directive => new CSharpApiMatch(file, directive, $"using {directive.Name}"));
 
     private static bool ImportsObsoleteNamespace(UsingDirectiveSyntax directive) =>
         ImportedNamespaces(directive).Any(ObsoleteNamespaces.Contains);

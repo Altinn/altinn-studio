@@ -118,11 +118,7 @@ internal sealed class PlatformHttpExceptionApiDetector
                     is LiteralExpressionSyntax { Token.ValueText: ResponseMemberName }
             )
             {
-                yield return new CSharpApiMatch(
-                    file.RelativePath,
-                    file.GetLine(invocation),
-                    "GetProperty(\"Response\")"
-                );
+                yield return new CSharpApiMatch(file, invocation, "GetProperty(\"Response\")");
             }
         }
 
@@ -139,7 +135,7 @@ internal sealed class PlatformHttpExceptionApiDetector
 
             if (castType == HttpResponseMessageTypeName)
             {
-                yield return new CSharpApiMatch(file.RelativePath, file.GetLine(node), "cast to HttpResponseMessage");
+                yield return new CSharpApiMatch(file, node, "cast to HttpResponseMessage");
             }
         }
     }
@@ -168,18 +164,14 @@ internal sealed class PlatformHttpExceptionApiDetector
             {
                 if (outer.Name.Identifier.Text != SafeMemberName)
                 {
-                    yield return new CSharpApiMatch(
-                        file.RelativePath,
-                        file.GetLine(outer.Name),
-                        $"Response.{outer.Name.Identifier.Text}"
-                    );
+                    yield return new CSharpApiMatch(file, outer.Name, $"Response.{outer.Name.Identifier.Text}");
                 }
 
                 continue;
             }
 
             // Bare `X.Response` used as a value.
-            yield return new CSharpApiMatch(file.RelativePath, file.GetLine(access.Name), "Response");
+            yield return new CSharpApiMatch(file, access.Name, "Response");
         }
     }
 

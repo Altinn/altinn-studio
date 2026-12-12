@@ -52,14 +52,17 @@ internal sealed class ScannedCSharpFile
     internal SyntaxTree Original { get; }
     private IList<TextChange>? _changes;
 
+    /// <summary>Line in the current revision used by the CLI.</summary>
+    public int GetLine(SyntaxNode node) => Root.SyntaxTree.GetLineSpan(node.Span).StartLinePosition.Line + 1;
+
     /// <summary>
     /// Evidence points into the checkout the user inspected, even after a rewrite removed imports.
     /// Map unchanged spans back through Roslyn's edits. Generated spans only have a file location.
     /// </summary>
-    public int GetLine(SyntaxNode node)
+    public int GetOriginalLine(SyntaxNode node)
     {
         if (Root.SyntaxTree == Original)
-            return node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+            return GetLine(node);
 
         _changes ??= Root.SyntaxTree.GetChanges(Original);
         var offset = 0;

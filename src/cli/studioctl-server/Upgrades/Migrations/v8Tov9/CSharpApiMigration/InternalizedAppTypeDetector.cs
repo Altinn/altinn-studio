@@ -81,7 +81,7 @@ internal sealed class InternalizedAppTypeDetector
                 continue;
             }
 
-            yield return new CSharpApiMatch(file.RelativePath, file.GetLine(name), name.Identifier.Text);
+            yield return new CSharpApiMatch(file, name, name.Identifier.Text);
         }
     }
 }
