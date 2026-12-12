@@ -121,13 +121,33 @@ sealed class TaskSettingsDocument
 
     private readonly string _text;
     private readonly int _insertAt;
-    private readonly bool _hasProperties;
+    private readonly string _separatorBefore = "";
+    private readonly string _separatorAfter = "";
 
     private TaskSettingsDocument(string text, NanoJsonValue root, NanoJsonValue dataType, NanoJsonValue layoutType)
     {
         _text = text;
         _insertAt = root.Start + 1;
-        _hasProperties = root.Count > 0;
+        if (root.Count > 0)
+        {
+            // Append new declarations in document order. A trailing comma or comment belongs to the
+            // last property, so insert at the opening brace instead of moving that trivia to a new field.
+            int lastEnd = _insertAt;
+            foreach (var property in root.EnumerateObject())
+            {
+                lastEnd = property.Value.End;
+            }
+            if (text.AsSpan(lastEnd, root.End - 1 - lastEnd).Trim().IsEmpty)
+            {
+                _insertAt = lastEnd;
+                _separatorBefore = ",";
+            }
+            else
+            {
+                _separatorAfter = ",";
+            }
+        }
+
         HasDefaultDataType = dataType.Type != NanoJsonType.Undefined;
         DefaultDataType = dataType.TryGetString(out var model) && !string.IsNullOrWhiteSpace(model) ? model : null;
         HasLayoutType = layoutType.Type != NanoJsonType.Undefined;
@@ -199,11 +219,9 @@ sealed class TaskSettingsDocument
             return new TaskSettings.Unchanged();
         }
 
-        // Insert at the parsed root brace, leaving the BOM, comments, trailing commas and every existing
-        // value (including its spelling) intact. Strict UTF-8 round-trips the original bytes.
+        // Strict UTF-8 round-trips the BOM and every byte outside the insertion.
         string indent = _text.AsSpan().Contains("\r\n".AsSpan(), StringComparison.Ordinal) ? "\r\n  " : "\n  ";
-        string comma = _hasProperties ? "," : "";
-        string insertion = indent + string.Join("," + indent, additions) + comma;
+        string insertion = _separatorBefore + indent + string.Join("," + indent, additions) + _separatorAfter;
         try
         {
             return new TaskSettings.Changed(AppFileText.Encode(_text.Insert(_insertAt, insertion)));

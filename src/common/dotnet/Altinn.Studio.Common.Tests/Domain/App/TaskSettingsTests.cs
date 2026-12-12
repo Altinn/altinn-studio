@@ -98,7 +98,7 @@ public sealed class TaskSettingsTests
         var edit = BindSubform(json);
         var changed = Assert.IsType<TaskSettings.Changed>(edit);
         Assert.Equal(
-            json.Insert(1, "\n  \"defaultDataType\": \"model\","),
+            json.Insert(json.Length - 1, ",\n  \"defaultDataType\": \"model\""),
             Encoding.UTF8.GetString(changed.Content.Span)
         );
     }

@@ -246,14 +246,17 @@ internal sealed class LayoutSetMigration
             _issues.Add(LayoutFindings.SettingsConflict(id, set, target is null ? set.Id : id));
             return;
         }
-        var proposed = edit is TaskSettings.Changed replacement ? replacement.Content.ToArray() : current;
+        var proposed = edit is TaskSettings.Changed replacement ? FormatSettings(replacement) : current;
         // A resumed destination must still contain all unrelated source settings. Otherwise deleting
         // the old folder would silently discard the developer's changes.
         if (source is not null && target is not null && !ReferenceEquals(source, target))
         {
             var fromSource = Bind(source);
-            var expected = fromSource is TaskSettings.Changed changed ? changed.Content.Span : source.AsSpan();
-            if (fromSource is TaskSettings.Conflict or TaskSettings.InvalidBinding || !expected.SequenceEqual(proposed))
+            var expected = fromSource is TaskSettings.Changed changed ? FormatSettings(changed) : source;
+            if (
+                fromSource is TaskSettings.Conflict or TaskSettings.InvalidBinding
+                || !expected.AsSpan().SequenceEqual(proposed)
+            )
             {
                 _issues.Add(LayoutFindings.SettingsConflict(id, set, id));
                 return;
@@ -261,6 +264,21 @@ internal sealed class LayoutSetMigration
         }
         if (proposed is not null && (target is null || !target.AsSpan().SequenceEqual(proposed)))
             _edits.Add(new DocumentEdit($"{id}/{Settings}", target, proposed));
+    }
+
+    // Keep the established v9 output for ordinary JSON. The lossless domain edit also supports
+    // comments, a BOM and trailing commas, which a JSON serializer would discard.
+    private static byte[] FormatSettings(TaskSettings.Changed replacement)
+    {
+        try
+        {
+            using var settings = JsonDocument.Parse(replacement.Content);
+            return JsonSerializer.SerializeToUtf8Bytes(settings.RootElement, _jsonOptions);
+        }
+        catch (JsonException)
+        {
+            return replacement.Content.ToArray();
+        }
     }
 
     private void PlanGlobalSettings(byte[]? existing, JsonObject global)

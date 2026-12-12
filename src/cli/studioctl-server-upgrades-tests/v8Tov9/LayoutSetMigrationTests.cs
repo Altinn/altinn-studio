@@ -20,6 +20,37 @@ public sealed class LayoutSetMigrationTests
         };
 
     [Fact]
+    public void ConvertedSettingsMatchTheEstablishedTaskFolderFormat()
+    {
+        var files = Documents();
+        files["form/Settings.json"] = """{"pages":{"order":["A","B"]},"custom":true}"""u8.ToArray();
+        var plan = LayoutSetMigration.Plan(files, _bindings);
+
+        const string expected = """
+            {
+              "pages": {
+                "order": [
+                  "A",
+                  "B"
+                ]
+              },
+              "custom": true,
+              "defaultDataType": "model"
+            }
+            """;
+        var bytes = Assert.Single(plan.Edits, edit => edit.Path == "A/Settings.json").Proposed;
+        Assert.Equal(Encoding.UTF8.GetBytes(expected.ReplaceLineEndings()), bytes);
+
+        // A partial copy from a previous run can be completed using exactly the same representation.
+        Assert.NotNull(bytes);
+        files["A/Settings.json"] = bytes;
+        var resumed = LayoutSetMigration.Plan(files, _bindings);
+        Assert.Empty(resumed.Findings);
+        Assert.DoesNotContain(resumed.Edits, edit => edit.Path == "A/Settings.json");
+        Assert.True(resumed.LayoutSetsDeleted);
+    }
+
+    [Fact]
     public void OneBatchBindsAllCopiesPreservesUnrelatedBytesAndHasNoWorkOnReplay()
     {
         var files = Documents();
