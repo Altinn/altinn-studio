@@ -11,6 +11,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
+- `studioctl app upgrade v9 --json-stream` writes progress updates and one final report as newline-delimited JSON. It also works with `--dry-run`. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9 --dry-run` previews changes and manual work in a standalone app checkout. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade report` reopens the latest v9 upgrade report offline. Specify a topic to see its locations, use `--run ID` to select an earlier report or use `--json` for machine-readable output. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - Localtest keeps the result a workflow step saves with its changes and returns it when the step repeats its save before the instance changes again, as Altinn Storage does. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
@@ -21,11 +22,13 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
+- If `studioctl app upgrade v9` cannot resolve the app’s packages, it still runs independent checks and identifies blocked migrations. It makes no changes to the app. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` shows live progress and groups related actions. Use `--verbose` for the full list of steps. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` removes every override of `form_filler.required_label`, with a warning that names the removed text, and keeps overrides of `form_filler.required_description`. ([#22356](https://github.com/Altinn/altinn-studio/issues/22356))
 
 ### Fixed
 
+- When `taskId` and `taskIds` conflict in `applicationmetadata.json`, `studioctl app upgrade v9` keeps both values and asks you to resolve the conflict. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - Rerunning `studioctl app upgrade v9` still reports conflicting layout requirements and unfinished custom PDF layouts. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` preserves C# files with unsupported encodings, ambiguous layout files and unreadable rule configurations for manual review. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` checks for conflicting browser assets before removing `Index.cshtml`. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
