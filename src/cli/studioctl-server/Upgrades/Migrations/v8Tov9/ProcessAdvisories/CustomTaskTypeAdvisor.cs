@@ -40,28 +40,29 @@ internal static class CustomTaskTypeAdvisor
             return new MigrationResult(messages);
         }
 
-        var customTypes = doc
+        var tasks = doc
             .Root?.Elements()
             .Where(e => e.Name.LocalName == "process")
             .Elements()
             .Select(task => (Id: task.Attribute("id")?.Value, Type: TaskType(task)))
             .Where(task => !string.IsNullOrEmpty(task.Type) && !IsBuiltIn(task.Type))
-            .GroupBy(task => task.Type, StringComparer.Ordinal)
-            .Select(group =>
+            .Select(task => new UpgradeEvidence(AppPaths.Process, 0, "")
             {
-                var ids = group.Select(task => task.Id).OfType<string>().ToList();
-                return ids.Count == 0 ? $"'{group.Key}'" : $"'{group.Key}' ({string.Join(", ", ids)})";
+                Task = new ProcessTaskLocation(task.Id, task.Type ?? string.Empty),
             })
-            .ToList();
-        if (customTypes is null or { Count: 0 })
-            return new MigrationResult(messages);
+            .ToArray();
+        if (tasks is null or { Length: 0 })
+            return new MigrationResult();
 
-        messages.Warn(
-            $"The process uses the custom task type(s) {string.Join(", ", customTypes)}. Instances started under v8 "
-                + "store their current task's type, so keep the same Type string when you port each task class to v9, "
-                + "or those instances can't finish the task."
+        var decision = UpgradeFinding.Decision(
+            "process.customTaskTypes",
+            "process",
+            "retainTaskType",
+            UpgradeSeverity.Review,
+            UpgradeDisposition.Advisory,
+            tasks
         );
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: [decision]);
     }
 
     private static bool IsBuiltIn(string taskType) =>

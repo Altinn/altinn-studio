@@ -37,12 +37,53 @@ internal static class UpgradePresentation
 
             var messages = decisions[step.RuleId]
                 .Where(finding => !AlreadyReported(step, finding))
-                .Select(finding => new UpgradeMessage(Text(finding), Status(finding)));
+                .SelectMany(Messages);
             yield return step with
             {
                 Messages = [.. messages, .. step.Messages],
             };
         }
+    }
+
+    private const string FileNameSummary =
+        "These app files and folders differ only in case from the names v9 reads, and v9 matches names "
+        + "case-sensitively on every operating system, as the Linux container always did. Rename them, with git mv "
+        + "on a case-insensitive file system so that git records the change:";
+
+    internal static IEnumerable<UpgradeMessage> Messages(UpgradeFinding finding)
+    {
+        if (finding.Code == "app.fileNameCase")
+        {
+            yield return new UpgradeMessage(FileNameSummary, UpgradeMessageStatus.Todo);
+            foreach (var site in finding.Evidence)
+            {
+                if (site.FileName is not { } correction)
+                    throw new InvalidDataException("Missing file name correction.");
+                var kind = correction.IsFolder ? "folder" : "file";
+                yield return new UpgradeMessage(
+                    $"{AppPaths.ProjectRelative(site.Path)}: rename the {kind} to {correction.ExpectedName}",
+                    UpgradeMessageStatus.Warning
+                );
+            }
+        }
+        else
+            yield return new UpgradeMessage(Text(finding), Status(finding));
+    }
+
+    private static string CustomTaskTypes(UpgradeFinding finding)
+    {
+        var customTypes = finding
+            .Evidence.Select(e => e.Task)
+            .OfType<ProcessTaskLocation>()
+            .GroupBy(task => task.Type, StringComparer.Ordinal)
+            .Select(group =>
+            {
+                var ids = group.Select(task => task.Id).OfType<string>().ToList();
+                return ids.Count == 0 ? $"'{group.Key}'" : $"'{group.Key}' ({string.Join(", ", ids)})";
+            });
+        return $"The process uses the custom task type(s) {string.Join(", ", customTypes)}. Instances started under v8 "
+            + "store their current task's type, so keep the same Type string when you port each task class to v9, "
+            + "or those instances can't finish the task.";
     }
 
     // Package resolution keeps the original tool error on the local step. Its
@@ -65,6 +106,7 @@ internal static class UpgradePresentation
     private static string Text(UpgradeFinding finding) =>
         finding.Code switch
         {
+            "process.customTaskTypes" => CustomTaskTypes(finding),
             "project.uneditableVersion" =>
                 "Review the shared package version. Use explicit v8 versions on the app project references or update the dependencies manually.",
             "project.packageSearchFailed" => "Package search failed. Check access to the configured NuGet sources.",

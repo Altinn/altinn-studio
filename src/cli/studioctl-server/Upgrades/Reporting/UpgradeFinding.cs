@@ -31,6 +31,9 @@ internal sealed record UpgradeFinding(
     /// <summary>The producing rule, shared with progress, steps and changed file owners.</summary>
     public string? RuleId { get; init; }
 
+    /// <summary>Zero-based position in the rule's local messages for a message-backed action.</summary>
+    public int? MessageIndex { get; init; }
+
     /// <summary>The outcome of a structured decision, independent of its diagnostic severity.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public UpgradeDisposition? Disposition { get; init; }
@@ -50,6 +53,9 @@ internal sealed record UpgradeFinding(
 /// <summary>A repository-relative location. Line is one-based, or zero for a whole file.</summary>
 internal sealed record UpgradeEvidence(string Path, int Line, string Symbol)
 {
+    public FileNameCorrection? FileName { get; init; }
+    public ProcessTaskLocation? Task { get; init; }
+
     /// <summary>The declaration and corresponding v9 check, when the evidence is a task binding.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TaskBindingLocation? Binding { get; init; }
@@ -70,6 +76,7 @@ internal sealed record UpgradeEvidence(string Path, int Line, string Symbol)
 internal enum UpgradeDisposition
 {
     Verified,
+    Advisory,
     Manual,
     Blocked,
     Failed,
@@ -106,3 +113,7 @@ internal sealed record PackageTargetLocation(int MajorVersion, string MinimumVer
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceVersion { get; init; }
 }
+
+internal sealed record FileNameCorrection(string ExpectedName, bool IsFolder);
+
+internal sealed record ProcessTaskLocation(string? Id, string Type);

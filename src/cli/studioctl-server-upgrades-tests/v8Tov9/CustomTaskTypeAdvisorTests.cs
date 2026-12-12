@@ -1,3 +1,4 @@
+using Altinn.Studio.StudioctlServer.Studioctl;
 using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
 using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.ProcessAdvisories;
 using static Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9.BpmnBuilder;
@@ -28,7 +29,11 @@ public sealed class CustomTaskTypeAdvisorTests : IDisposable
 
         var result = await Analyze();
 
-        var warning = Assert.Single(result.Warnings);
+        var decision = Assert.Single(result.Findings);
+        Assert.Equal("process.customTaskTypes", decision.Code);
+        Assert.Equal(UpgradeDisposition.Advisory, decision.Disposition);
+        Assert.All(decision.Evidence, entry => Assert.NotNull(entry.Task));
+        var warning = Assert.Single(result.Findings.SelectMany(UpgradePresentation.Messages)).Text;
         Assert.Equal(
             "The process uses the custom task type(s) 'sftp' (Task_Sftp), 'parallel_signing' (Task_Sign1, Task_Sign2). "
                 + "Instances started under v8 store their current task's type, so keep the same Type string when you "
@@ -58,6 +63,7 @@ public sealed class CustomTaskTypeAdvisorTests : IDisposable
         var result = await Analyze();
 
         Assert.Empty(result.Messages);
+        Assert.Empty(result.Findings);
     }
 
     [Theory]
@@ -69,7 +75,11 @@ public sealed class CustomTaskTypeAdvisorTests : IDisposable
 
         var result = await Analyze();
 
-        Assert.Contains($"'{type}' (Task_1)", Assert.Single(result.Warnings), StringComparison.Ordinal);
+        Assert.Contains(
+            $"'{type}' (Task_1)",
+            Assert.Single(result.Findings.SelectMany(UpgradePresentation.Messages)).Text,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -80,6 +90,7 @@ public sealed class CustomTaskTypeAdvisorTests : IDisposable
         var result = await Analyze();
 
         Assert.Empty(result.Messages);
+        Assert.Empty(result.Findings);
     }
 
     [Fact]
@@ -88,6 +99,7 @@ public sealed class CustomTaskTypeAdvisorTests : IDisposable
         var result = await Analyze();
 
         Assert.Empty(result.Messages);
+        Assert.Empty(result.Findings);
     }
 
     [Fact]

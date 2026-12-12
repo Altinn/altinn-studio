@@ -27,11 +27,6 @@ internal sealed class AppFileNameCaseDetector
         ".xsd",
     ];
 
-    private const string Summary =
-        "These app files and folders differ only in case from the names v9 reads, and v9 matches names "
-        + "case-sensitively on every operating system, as the Linux container always did. Rename them, with git mv "
-        + "on a case-insensitive file system so that git records the change:";
-
     private readonly string _appFolder;
 
     /// <param name="appFolder">The folder with the app's project file, which is the content root of the app</param>
@@ -42,7 +37,7 @@ internal sealed class AppFileNameCaseDetector
 
     public MigrationResult Detect()
     {
-        var findings = new List<string>();
+        var findings = new List<UpgradeEvidence>();
         if (!Directory.Exists(_appFolder))
         {
             return new MigrationResult();
@@ -129,18 +124,29 @@ internal sealed class AppFileNameCaseDetector
             return new MigrationResult();
         }
 
-        findings.Sort(StringComparer.Ordinal);
-        var messages = new List<UpgradeMessage>();
-        messages.Todo(Summary);
-        messages.WarnRange(findings);
-        return new MigrationResult(messages);
+        findings.Sort((left, right) => StringComparer.Ordinal.Compare(left.Path, right.Path));
+        var decision = UpgradeFinding.Decision(
+            "app.fileNameCase",
+            "app",
+            "rename",
+            UpgradeSeverity.Manual,
+            UpgradeDisposition.Manual,
+            findings
+        );
+        return new MigrationResult(findings: [decision]);
     }
+
+    private static UpgradeEvidence Correction(string path, string expected, bool folder) =>
+        UpgradeEvidence.InApp(path, 0, "") with
+        {
+            FileName = new FileNameCorrection(expected, folder),
+        };
 
     /// <summary>
     /// The folder with the exact name, or null. A folder that exists with another casing is reported, and not
     /// looked into, since v9 does not find it either.
     /// </summary>
-    private static Listing? ExpectDirectory(Listing parent, string name, List<string> findings)
+    private static Listing? ExpectDirectory(Listing parent, string name, List<UpgradeEvidence> findings)
     {
         if (parent.Directories.Contains(name))
         {
@@ -150,13 +156,13 @@ internal sealed class AppFileNameCaseDetector
         var other = parent.Directories.FirstOrDefault(d => string.Equals(d, name, StringComparison.OrdinalIgnoreCase));
         if (other is not null)
         {
-            findings.Add($"{parent.RelativePath(other)}: rename the folder to {name}");
+            findings.Add(Correction(parent.RelativePath(other), name, folder: true));
         }
 
         return null;
     }
 
-    private static void ExpectFile(Listing folder, string name, List<string> findings)
+    private static void ExpectFile(Listing folder, string name, List<UpgradeEvidence> findings)
     {
         if (folder.Files.Contains(name))
         {
@@ -166,7 +172,7 @@ internal sealed class AppFileNameCaseDetector
         var other = folder.Files.FirstOrDefault(f => string.Equals(f, name, StringComparison.OrdinalIgnoreCase));
         if (other is not null)
         {
-            findings.Add($"{folder.RelativePath(other)}: rename the file to {name}");
+            findings.Add(Correction(folder.RelativePath(other), name, folder: false));
         }
     }
 
@@ -174,7 +180,13 @@ internal sealed class AppFileNameCaseDetector
     /// A file that would be one of the app's files if its prefix and suffix were spelled in lower case, such as
     /// <c>Resource.nb.json</c> or <c>land.JSON</c>, is reported with the spelling v9 reads.
     /// </summary>
-    private static void ExpectSpelling(Listing folder, string name, string prefix, string suffix, List<string> findings)
+    private static void ExpectSpelling(
+        Listing folder,
+        string name,
+        string prefix,
+        string suffix,
+        List<UpgradeEvidence> findings
+    )
     {
         if (
             name.Length <= prefix.Length + suffix.Length
@@ -193,7 +205,7 @@ internal sealed class AppFileNameCaseDetector
         var expected = prefix + name[prefix.Length..^suffix.Length] + suffix;
         if (!folder.Files.Contains(expected))
         {
-            findings.Add($"{folder.RelativePath(name)}: rename the file to {expected}");
+            findings.Add(Correction(folder.RelativePath(name), expected, folder: false));
         }
     }
 

@@ -1,4 +1,4 @@
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using static Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9.BpmnBuilder;
 
 namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
@@ -31,7 +31,8 @@ public sealed class V8Tov9UpgradeCustomTaskTypeTests : IDisposable
         await OfflineUpgrade.Run(_app.Root, report);
 
         var step = Assert.Single(report.Steps, step => step.Name == "Custom task types");
-        var message = Assert.Single(step.Messages);
+        var finding = Assert.Single(report.Findings, item => item.RuleId == step.RuleId);
+        var message = Assert.Single(UpgradePresentation.Messages(finding));
         Assert.Equal(UpgradeMessageStatus.Warning, message.Status);
         Assert.StartsWith(
             "The process uses the custom task type(s) 'sftp' (Task_Sftp).",

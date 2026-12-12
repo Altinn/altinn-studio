@@ -1,3 +1,4 @@
+using Altinn.Studio.StudioctlServer.Studioctl;
 using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
 
 namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
@@ -11,7 +12,10 @@ public sealed class AppFileNameCaseDetectorTests : IDisposable
     private MigrationResult Detect() => new AppFileNameCaseDetector(Path.Combine(_app.Root, "App")).Detect();
 
     private static IEnumerable<string> Findings(MigrationResult result) =>
-        result.Warnings.Where(w => w.Contains("rename", StringComparison.Ordinal)).Select(f => f.Replace('\\', '/'));
+        result
+            .Findings.SelectMany(UpgradePresentation.Messages)
+            .Where(m => m.Status == UpgradeMessageStatus.Warning)
+            .Select(m => m.Text);
 
     [Fact]
     public void Is_quiet_for_an_app_with_the_names_v9_reads()
@@ -30,7 +34,7 @@ public sealed class AppFileNameCaseDetectorTests : IDisposable
         _app.Write("ui/Task_1/layouts/page1.json", "{}");
         _app.Write("wwwroot/custom-css/a.css", "");
 
-        Assert.Empty(Detect().Messages);
+        Assert.Empty(Detect().Findings);
     }
 
     /// <summary>
@@ -53,6 +57,10 @@ public sealed class AppFileNameCaseDetectorTests : IDisposable
         var result = Detect();
 
         Assert.True(result.RequiresManualFollowUp);
+        var issue = Assert.Single(result.Findings);
+        Assert.Empty(result.Messages);
+        Assert.Equal("app.fileNameCase", issue.Code);
+        Assert.All(issue.Evidence, e => Assert.NotNull(e.FileName));
         Assert.Equal(
             [
                 "config/texts/Resource.en.json: rename the file to resource.en.json",
@@ -82,6 +90,6 @@ public sealed class AppFileNameCaseDetectorTests : IDisposable
     [Fact]
     public void Is_quiet_for_an_app_folder_that_does_not_exist()
     {
-        Assert.Empty(new AppFileNameCaseDetector(Path.Combine(_app.Root, "missing")).Detect().Messages);
+        Assert.Empty(new AppFileNameCaseDetector(Path.Combine(_app.Root, "missing")).Detect().Findings);
     }
 }

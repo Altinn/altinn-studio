@@ -59,17 +59,16 @@ internal sealed class UpgradePlan : IDisposable
         string Relative(string text) => workspace is null ? text : text.Replace(prefix, "", StringComparison.Ordinal);
         Output = Relative(output);
         Error = Relative(error);
-        Steps = report
-            .Steps.Select(step =>
-                step with
-                {
-                    Messages = step.Messages.Select(m => m with { Text = Relative(m.Text) }).ToImmutableArray(),
-                }
-            )
-            .ToImmutableArray();
+        UpgradeStep Snapshot(UpgradeStep step) =>
+            step with
+            {
+                Messages = step.Messages.Select(m => m with { Text = Relative(m.Text) }).ToImmutableArray(),
+                Parts = step.Parts.Select(Snapshot).ToImmutableArray(),
+            };
+        Steps = report.Steps.Select(Snapshot).ToImmutableArray();
         Findings = report
             .Findings.Select(f => f with { Evidence = f.Evidence.ToImmutableArray() })
-            .Concat(LegacyFindings(Steps))
+            .Concat(OutstandingMessages(Steps))
             .ToImmutableArray();
         var source = workspace?.SourceFiles ?? FrozenDictionary<string, string>.Empty;
         EvidenceHashes = Findings
@@ -182,29 +181,34 @@ internal sealed class UpgradePlan : IDisposable
         workspace?.Dispose();
     }
 
-    // Unconverted rules still produce arbitrary prose. Retain outstanding work by step without
-    // copying potentially sensitive diagnostic details into a persistable finding.
-    private static IEnumerable<UpgradeFinding> LegacyFindings(IReadOnlyList<UpgradeStep> steps)
+    // Preserve every outstanding action from message-based rules without persisting app data
+    // or inventing instructions. The index refers to the immutable snapshot taken above.
+    private static IEnumerable<UpgradeFinding> OutstandingMessages(IReadOnlyList<UpgradeStep> steps)
     {
         foreach (var step in steps.Where(s => !s.Structured))
         {
-            var error = step.Messages.Any(m => m.Status == UpgradeMessageStatus.Failed);
-            if (!error && !step.Messages.Any(m => m.Status == UpgradeMessageStatus.Todo))
-                continue;
-            var severity = error ? UpgradeSeverity.Error : UpgradeSeverity.Manual;
-            yield return new UpgradeFinding(
-                error ? "legacy.error" : "legacy.manual",
-                "Other",
-                "review",
-                step.Name,
-                severity,
-                step.Name,
-                "See the original diagnostic or run studioctl app upgrade v9 --dry-run --verbose on the original checkout.",
-                []
-            )
+            for (var index = 0; index < step.Messages.Count; index++)
             {
-                RuleId = step.RuleId,
-            };
+                var status = step.Messages[index].Status;
+                if (status is not (UpgradeMessageStatus.Todo or UpgradeMessageStatus.Failed))
+                    continue;
+
+                var error = status == UpgradeMessageStatus.Failed;
+                yield return new UpgradeFinding(
+                    error ? "upgrade.failed" : "upgrade.manual",
+                    "Other",
+                    "review",
+                    step.RuleId ?? step.Name,
+                    error ? UpgradeSeverity.Error : UpgradeSeverity.Manual,
+                    null,
+                    null,
+                    []
+                )
+                {
+                    RuleId = step.RuleId,
+                    MessageIndex = index,
+                };
+            }
         }
     }
 }

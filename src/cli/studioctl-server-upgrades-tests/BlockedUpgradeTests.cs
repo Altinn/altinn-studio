@@ -84,7 +84,10 @@ public sealed class BlockedUpgradeTests
         Assert.Equal("ALTINNAPP0603", Assert.Single(finding.Evidence).Binding?.DiagnosticId);
         Assert.Contains(plan.Findings, f => f.RuleId == "app.appFileNameCase" && f.Severity == UpgradeSeverity.Manual);
         var process = Assert.Single(plan.Steps, s => s.RuleId == "app.customTaskTypes");
-        Assert.Contains(process.Messages, m => m.Text.Contains("custom", StringComparison.Ordinal));
+        Assert.Empty(process.Messages);
+        var processFinding = Assert.Single(plan.Findings, f => f.RuleId == "app.customTaskTypes");
+        Assert.Equal("process.customTaskTypes", processFinding.Code);
+        Assert.All(processFinding.Evidence, site => Assert.NotNull(site.Task));
 
         foreach (var path in files.Paths)
             Assert.Equal(files.ReadBytes(path), await File.ReadAllBytesAsync(Path.Join(app.Root, path), token));
