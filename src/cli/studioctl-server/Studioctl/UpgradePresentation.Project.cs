@@ -89,6 +89,8 @@ internal static partial class UpgradePresentation
                 "No .NET base image found in the Dockerfile. Update the .NET version by hand to match the app.",
             ("project.packageRaised", PackageDowngrade package) =>
                 $"Raised {package.PackageId} to {package.RequiredVersion} to satisfy the v9 dependency floor.",
+            ("project.checkPackage", PackageDowngrade package) =>
+                $"NuGet resolved {package.PackageId} {package.CurrentVersion}. Check which reference supplies the version and raise it to at least {package.RequiredVersion}.",
             ("project.addPackage", PackageDowngrade package) =>
                 $"{package.PackageId} is resolved below the v9 floor {package.RequiredVersion} but has no explicit "
                     + $"PackageReference to raise. Add <PackageReference Include=\"{package.PackageId}\" "

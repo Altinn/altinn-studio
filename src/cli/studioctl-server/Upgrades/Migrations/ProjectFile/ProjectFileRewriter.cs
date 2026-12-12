@@ -3,6 +3,7 @@ using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
+using NuGetVersion = NuGet.Versioning.NuGetVersion;
 
 namespace Altinn.Studio.Cli.Upgrade.ProjectFile;
 
@@ -191,38 +192,40 @@ internal sealed class ProjectFileRewriter
             .Contains(ns, StringComparer.Ordinal)
         ?? false;
 
-    /// <summary>
-    /// Sets the <c>Version</c> attribute of existing <c>PackageReference</c> elements. Used to raise
-    /// explicit package versions to the floors a newer Altinn.App version requires (NU1605 downgrades).
-    /// Only packages already referenced explicitly are updated; the returned set is those that were
-    /// found and changed, so the caller can report packages that need a manual reference added.
-    /// </summary>
-    /// <param name="versionsByPackage">Package id → required version.</param>
-    /// <returns>The package ids that had an explicit reference and were updated.</returns>
-    public IReadOnlyCollection<string> SetPackageReferenceVersions(
-        IReadOnlyDictionary<string, string> versionsByPackage
-    )
+    internal enum PackageRepair
     {
-        var updated = new List<string>();
-        foreach (var (packageName, version) in versionsByPackage)
+        Raised,
+        MissingReference,
+        NeedsReview,
+    }
+
+    /// <summary>
+    /// Raise literal pins below the required floor. NuGet reports the resolved dependency, not
+    /// which declaration supplied it. Preserve higher pins and leave indirect versions for review.
+    /// </summary>
+    internal PackageRepair RaisePackageVersion(string packageName, string requiredVersion)
+    {
+        if (GetPackageReferenceElement(packageName) is not { Count: > 0 } references)
+            return PackageRepair.MissingReference;
+
+        var floor = NuGetVersion.Parse(requiredVersion);
+        var changes = new List<XAttribute>();
+        foreach (var reference in references)
         {
-            var packageElements = GetPackageReferenceElement(packageName);
-            if (packageElements is null || packageElements.Count == 0)
-            {
-                continue;
-            }
-
-            foreach (var element in packageElements)
-            {
-                if (AltinnPackageReferences.VersionAttribute(element) is { } attribute)
-                    attribute.SetValue(version);
-                else
-                    element.Add(new XAttribute("Version", version));
-            }
-            updated.Add(packageName);
+            if (
+                AltinnPackageReferences.VersionAttribute(reference) is not { } attribute
+                || !NuGetVersion.TryParse(attribute.Value, out var current)
+            )
+                return PackageRepair.NeedsReview;
+            if (current < floor)
+                changes.Add(attribute);
         }
+        if (changes.Count == 0)
+            return PackageRepair.NeedsReview;
 
-        return updated;
+        foreach (var attribute in changes)
+            attribute.SetValue(requiredVersion);
+        return PackageRepair.Raised;
     }
 
     /// <summary>

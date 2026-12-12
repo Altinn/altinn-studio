@@ -1,6 +1,7 @@
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
+using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -38,7 +39,9 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var restore = await DotnetRestore.CheckDependencies(projectFolder, projectFile, edits, cancellationToken);
-            var pending = restore.Downgrades.Where(d => attempted.Add($"{d.PackageId}@{d.RequiredVersion}")).ToList();
+            var pending = RequiredFloors(restore.Downgrades)
+                .Where(d => attempted.Add($"{d.PackageId}@{d.RequiredVersion}"))
+                .ToList();
             if (pending.Count == 0)
             {
                 // A failed restore cannot establish that the dependency graph is clean.
@@ -48,7 +51,7 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
             }
 
             // A dependency diagnostic cannot choose a different app major for this migration.
-            if (iteration == MaxIterations || pending.Any(ChangesTargetMajor))
+            if (iteration == MaxIterations || restore.Downgrades.Any(ChangesTargetMajor))
             {
                 builder.Findings.Add(
                     UpgradeFinding.Manual(
@@ -61,36 +64,50 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
                 break;
             }
 
-            // Keep the first spelling of each ID and the last reported floor, in restore order.
-            var floors = pending
-                .GroupBy(d => d.PackageId, StringComparer.OrdinalIgnoreCase)
-                .Select(group => group.Last() with { PackageId = group.Key })
-                .ToArray();
-            var versions = floors.ToDictionary(
-                d => d.PackageId,
-                d => d.RequiredVersion,
-                StringComparer.OrdinalIgnoreCase
-            );
             var rewriter = new ProjectFileRewriter(projectFile);
-            var updated = rewriter.SetPackageReferenceVersions(versions);
-            // The next restore must see this iteration's package versions.
-            edits.Apply(rewriter.PlanEdits(cancellationToken));
-            foreach (var floor in floors)
+            foreach (var floor in pending)
             {
-                var finding = updated.Contains(floor.PackageId)
-                    ? UpgradeFinding.Changed("project.packageRaised", floor, floor.PackageId, [site]) with
+                var finding = rewriter.RaisePackageVersion(floor.PackageId, floor.RequiredVersion) switch
+                {
+                    ProjectFileRewriter.PackageRepair.Raised => UpgradeFinding.Changed(
+                        "project.packageRaised",
+                        floor,
+                        floor.PackageId,
+                        [site]
+                    ) with
                     {
                         Severity = UpgradeSeverity.Review,
-                    }
-                    : UpgradeFinding.Manual("project.addPackage", floor, floor.PackageId, [site]);
+                    },
+                    ProjectFileRewriter.PackageRepair.MissingReference => UpgradeFinding.Manual(
+                        "project.addPackage",
+                        floor,
+                        floor.PackageId,
+                        [site]
+                    ),
+                    _ => UpgradeFinding.Manual("project.checkPackage", floor, floor.PackageId, [site]),
+                };
                 builder.Findings.Add(finding);
             }
+            // The next restore must see this iteration's package versions.
+            edits.Apply(rewriter.PlanEdits(cancellationToken));
         }
 
         var result = builder.Build();
         var api = result.Status == MigrationStatus.Completed ? RestoredApi.Read(projectFile, target) : null;
         return new DependencyResolution(result, api);
     }
+
+    // Different dependency paths can report different floors. NuGet version order matters
+    // for both numeric components and prereleases. Preserve the first spelling of the ID.
+    internal static IEnumerable<PackageDowngrade> RequiredFloors(IEnumerable<PackageDowngrade> downgrades) =>
+        downgrades
+            .GroupBy(d => d.PackageId, StringComparer.OrdinalIgnoreCase)
+            .Select(group =>
+                group.OrderByDescending(d => NuGetVersion.Parse(d.RequiredVersion)).First() with
+                {
+                    PackageId = group.Key,
+                }
+            );
 
     private bool ChangesTargetMajor(PackageDowngrade downgrade) =>
         AltinnPackageReferences.PackageName(downgrade.PackageId) is { } name

@@ -39,10 +39,60 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
         Assert.Contains("Missing.Sdk", todo);
     }
 
+    [Fact]
+    public void RepairUsesTheHighestReportedVersionRegardlessOfOrder()
+    {
+        PackageDowngrade[] diagnostics =
+        [
+            new("Example", "1.9.0", "1.0.0"),
+            new("EXAMPLE", "1.10.0-preview.10", "1.0.0"),
+            new("Example", "1.10.0-preview.2", "1.0.0"),
+        ];
+
+        var expected = new PackageDowngrade("Example", "1.10.0-preview.10", "1.0.0");
+        Assert.Equal(expected, Assert.Single(NuGetDowngradeResolver.RequiredFloors(diagnostics)));
+        Assert.Equal(expected, Assert.Single(NuGetDowngradeResolver.RequiredFloors(diagnostics.Reverse())));
+    }
+
+    [Theory]
+    [InlineData("3.0.0", true)]
+    [InlineData("$(PackageVersion)", false)]
+    [InlineData("[2,4)", false)]
+    public void RepairKeepsNewerPinsAndLeavesIndirectReferencesForReview(string version, bool canRaise)
+    {
+        var project = _app.Write(
+            "App.csproj",
+            $"""
+            <Project><ItemGroup>
+              <PackageReference Include="Example" Version="1.0.0" Condition="'$(Configuration)' == 'Debug'" />
+              <PackageReference Include="Example" Version="{version}" Condition="'$(Configuration)' == 'Release'" />
+            </ItemGroup></Project>
+            """
+        );
+        var rewriter = new ProjectFileRewriter(project);
+
+        var status = rewriter.RaisePackageVersion("Example", "2.0.0");
+
+        Assert.Equal(
+            canRaise ? ProjectFileRewriter.PackageRepair.Raised : ProjectFileRewriter.PackageRepair.NeedsReview,
+            status
+        );
+        var edits = rewriter.PlanEdits(TestContext.Current.CancellationToken);
+        Assert.Equal(canRaise, edits.Count > 0);
+        FileInstallation.ApplyAll(edits);
+        Assert.Equal(
+            [canRaise ? "2.0.0" : "1.0.0", version],
+            XDocument
+                .Load(project)
+                .Descendants("PackageReference")
+                .Select(reference => reference.Attribute("Version")?.Value)
+        );
+    }
+
     [Theory]
     [InlineData("Version")]
     [InlineData("version")]
-    public void SetPackageReferenceVersions_RaisesExistingReferenceOnly(string metadataName)
+    public void RaisePackageVersion_UpdatesExistingAttributeOnly(string metadataName)
     {
         var csproj = _app.Write(
             "App.csproj",
@@ -56,13 +106,16 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
         );
 
         var rewriter = new ProjectFileRewriter(csproj);
-        var updated = rewriter.SetPackageReferenceVersions(
-            new Dictionary<string, string> { ["Azure.Identity"] = "1.21.0", ["Not.Referenced"] = "9.9.9" }
+        Assert.Equal(
+            ProjectFileRewriter.PackageRepair.Raised,
+            rewriter.RaisePackageVersion("Azure.Identity", "1.21.0")
+        );
+        Assert.Equal(
+            ProjectFileRewriter.PackageRepair.MissingReference,
+            rewriter.RaisePackageVersion("Not.Referenced", "9.9.9")
         );
 
         FileInstallation.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
-        Assert.Contains("Azure.Identity", updated);
-        Assert.DoesNotContain("Not.Referenced", updated);
 
         var doc = XDocument.Load(csproj);
         var reference = Assert.Single(doc.Descendants("PackageReference"));
