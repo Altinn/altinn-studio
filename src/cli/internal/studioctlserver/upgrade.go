@@ -96,12 +96,13 @@ type PackageTargetLocation struct {
 // TaskBindingLocation describes a declaration at [Start, End) in the decoded source,
 // using UTF-16 offsets without the encoding preamble, as in the app analyzer.
 type TaskBindingLocation struct {
-	DataTypeID    string `json:"dataTypeId,omitempty"`
-	TaskID        string `json:"taskId,omitempty"`
-	DiagnosticID  string `json:"diagnosticId,omitempty"`
-	DataTypeIndex int    `json:"dataTypeIndex"`
-	Start         int    `json:"start"`
-	End           int    `json:"end"`
+	DataTypeID    string   `json:"dataTypeId,omitempty"`
+	TaskID        string   `json:"taskId,omitempty"`
+	DiagnosticID  string   `json:"diagnosticId,omitempty"`
+	TaskIDs       []string `json:"taskIds,omitzero"`
+	DataTypeIndex int      `json:"dataTypeIndex"`
+	Start         int      `json:"start"`
+	End           int      `json:"end"`
 }
 
 // UpgradeCheck records the coverage of one verification step.

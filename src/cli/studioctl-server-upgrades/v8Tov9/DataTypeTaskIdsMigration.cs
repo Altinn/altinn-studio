@@ -112,7 +112,10 @@ internal static class DataTypeTaskIdsMigration
                             diagnostic,
                             start,
                             declaration.End
-                        ),
+                        )
+                        {
+                            TaskIds = binding.TaskIdsKind == TaskIdsKind.Array ? binding.ListedTasks : null,
+                        },
                     }
                 );
             }

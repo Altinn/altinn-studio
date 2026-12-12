@@ -87,7 +87,16 @@ func bindingLabel(site *studioctlserver.TaskBindingLocation) string {
 	if site.DataTypeID != "" {
 		label = strconv.Quote(site.DataTypeID)
 	}
-	if site.TaskID != "" {
+	if site.TaskIDs != nil {
+		ids := make([]string, len(site.TaskIDs))
+		for i, id := range site.TaskIDs {
+			ids[i] = strconv.Quote(id)
+		}
+		if site.TaskID != "" {
+			label += "  taskId=" + strconv.Quote(site.TaskID)
+		}
+		label += "  taskIds=[" + strings.Join(ids, ", ") + "]"
+	} else if site.TaskID != "" {
 		label += " → " + strconv.Quote(site.TaskID)
 	}
 	if site.DiagnosticID != "" {

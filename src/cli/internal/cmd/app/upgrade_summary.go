@@ -44,7 +44,7 @@ func (s SavedUpgrade) Print(out *ui.Output, checkout string, topic string) {
 	if topic == "" {
 		printChanges(out, s.Report)
 	}
-	if s.HasLegacyDiagnostics {
+	if s.HasLegacyDiagnostics && (topic == "" || strings.EqualFold(topic, "Other")) {
 		out.Println(
 			out.Styled("Some diagnostics were only available in the original command output.", ui.CellStyleWarning),
 		)

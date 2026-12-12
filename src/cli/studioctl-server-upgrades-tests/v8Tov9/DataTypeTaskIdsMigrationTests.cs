@@ -58,7 +58,10 @@ public sealed class DataTypeTaskIdsMigrationTests
         var finding = Assert.Single(result.Findings);
         Assert.Equal("metadata.conflictingBinding", finding.Code);
         Assert.Equal(UpgradeSeverity.Manual, finding.Severity);
-        Assert.Equal("ALTINNAPP0604", Assert.Single(finding.Evidence).Binding?.DiagnosticId);
+        var location = Assert.IsType<TaskBindingLocation>(Assert.Single(finding.Evidence).Binding);
+        Assert.Equal("ALTINNAPP0604", location.DiagnosticId);
+        Assert.Equal("Task_1", location.TaskId);
+        Assert.Equal("Task_2", Assert.Single(location.TaskIds.GetValueOrDefault()));
     }
 
     [Fact]

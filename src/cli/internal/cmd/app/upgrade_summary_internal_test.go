@@ -182,8 +182,8 @@ func TestBindingDecisionsRenderWithoutServerText(t *testing.T) {
 						Path: "App/config/applicationmetadata.json",
 						Line: 4,
 						Binding: &studioctlserver.TaskBindingLocation{
-							DataTypeID:   "model",
-							TaskID:       "Task_1",
+							DataTypeID: "model",
+							TaskID:     "Task_1", TaskIDs: []string{"Task_2", "Task_3"},
 							DiagnosticID: "ALTINNAPP0604",
 						},
 					},
@@ -201,7 +201,7 @@ func TestBindingDecisionsRenderWithoutServerText(t *testing.T) {
 	}
 	stdout.Reset()
 	printUpgradeSummary(out, report, offline)
-	for _, want := range []string{"applicationmetadata.json:4", "model", "Task_1", "ALTINNAPP0604", "Keep the intended tasks"} {
+	for _, want := range []string{"applicationmetadata.json:4", "model", `taskId="Task_1"`, `taskIds=["Task_2", "Task_3"]`, "ALTINNAPP0604", "Keep the intended tasks"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("missing %q in %q", want, stdout.String())
 		}

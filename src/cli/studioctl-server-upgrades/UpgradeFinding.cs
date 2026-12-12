@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Altinn.Studio.Common.Domain;
 
 namespace Altinn.Studio.AppUpgrade;
 
@@ -84,7 +85,12 @@ internal sealed record TaskBindingLocation(
     string? DiagnosticId,
     int Start,
     int End
-);
+)
+{
+    /// <summary>The existing taskIds list, including an explicit empty list, when the declaration is valid.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ValueList<string>? TaskIds { get; init; }
+}
 
 /// <summary>A source declaration in layout-sets.json. A subform may be inferred even when type is absent.</summary>
 internal sealed record LayoutSetLocation(string LayoutSetId, string? DataType, string? Type);
