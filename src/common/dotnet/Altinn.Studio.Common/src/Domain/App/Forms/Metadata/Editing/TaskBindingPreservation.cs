@@ -12,21 +12,31 @@ sealed partial class MetadataBindings
     /// <summary>
     /// Checks an unrelated change. Every data type must keep its task declarations, including conflicts.
     /// </summary>
-    public bool PreservesTaskBindings(MetadataBindings? candidate) => CheckBindings(candidate, default);
+    public bool PreservesTaskBindings(MetadataBindings? candidate)
+    {
+        if (candidate is null || !HasSameDataTypeEntries(candidate))
+        {
+            return false;
+        }
+        for (int i = 0; i < DataTypes.Count; i++)
+        {
+            if (!HasSameTaskDeclarations(candidate, i))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
 
     /// <summary>
-    /// Checks the result of <see cref="ApplyTaskIdEdits"/>, including any subsequent changes. Removing
-    /// a diagnostic alone would also succeed if a whole data type or a conflicting scalar disappeared.
+    /// Whether both documents have unambiguous arrays with the same data type identities in file order.
+    /// Two entries can have the same ID and still have separate task assignments.
     /// </summary>
-    public bool PreservesTaskBindings(MetadataBindings? candidate, ReadOnlySpan<TaskIdEdit> edits) =>
-        edits.Length == DataTypes.Count && CheckBindings(candidate, edits);
-
-    private bool CheckBindings(MetadataBindings? candidate, ReadOnlySpan<TaskIdEdit> edits)
+    public bool HasSameDataTypeEntries(MetadataBindings candidate)
     {
         if (
             HasInvalidDataTypes
             || HasDuplicateDataTypes
-            || candidate is null
             || candidate.HasDuplicateDataTypes
             || candidate.HasInvalidDataTypes
             || candidate.HasDataTypes != HasDataTypes
@@ -45,25 +55,6 @@ sealed partial class MetadataBindings
                 || before.IsObject != after.IsObject
                 || before.HasInvalidId != after.HasInvalidId
                 || before.HasDuplicateId != after.HasDuplicateId
-                || before.BoundTasks != after.BoundTasks
-            )
-            {
-                return false;
-            }
-
-            var edit = edits.IsEmpty ? TaskIdEdit.Keep : edits[i];
-            if (edit == TaskIdEdit.Keep)
-            {
-                if (!SameDeclarations(before, candidate.Source, after))
-                {
-                    return false;
-                }
-            }
-            else if (
-                edit != before.SafeTaskIdEdit
-                || after.TaskId is not null
-                || after.HasDuplicateTaskIds
-                || after.TaskIdsKind != (edit == TaskIdEdit.ReplaceWithList ? TaskIdsKind.Array : before.TaskIdsKind)
             )
             {
                 return false;
@@ -72,12 +63,16 @@ sealed partial class MetadataBindings
         return true;
     }
 
-    private bool SameDeclarations(DataTypeBinding before, string revised, DataTypeBinding after)
+    /// <summary>Compares both task properties at one position, including invalid and repeated declarations.</summary>
+    public bool HasSameTaskDeclarations(MetadataBindings candidate, int index)
     {
+        var before = DataTypes[index];
+        var after = candidate.DataTypes[index];
         var original = before.TaskIdDeclarations;
         var updated = after.TaskIdDeclarations;
         if (
             before.TaskIdsKind != after.TaskIdsKind
+            || before.ListedTasks != after.ListedTasks
             || before.HasDuplicateTaskIds != after.HasDuplicateTaskIds
             || original.Count != updated.Count
             || before.UnresolvedTaskLists.Count != after.UnresolvedTaskLists.Count
@@ -115,6 +110,6 @@ sealed partial class MetadataBindings
         bool SameToken((int Start, int End) left, (int Start, int End) right) =>
             Source
                 .AsSpan(left.Start, left.End - left.Start)
-                .SequenceEqual(revised.AsSpan(right.Start, right.End - right.Start));
+                .SequenceEqual(candidate.Source.AsSpan(right.Start, right.End - right.Start));
     }
 }

@@ -87,13 +87,13 @@ public sealed class MetadataBindingsTests
         Assert.False(entries[0].IsObject);
         Assert.True(entries[1].IsObject);
         Assert.Null(entries[1].Id);
-        Assert.Null(entries[1].CheckV9());
+        Assert.Null(V9TaskIdFinding.Check(entries[1]));
         Assert.Equal("model", entries[2].Id);
         Assert.True(entries[3].HasDuplicateId);
         Assert.True(entries[3].HasDuplicateTaskIds);
         Assert.Equal(["first", "second"], entries[3].TaskIdDeclarations.Select(item => item.Value));
         Assert.Equal(["task", "Task", "task"], entries[3].ListedTasks);
-        var finding = entries[3].CheckV9();
+        var finding = V9TaskIdFinding.Check(entries[3]);
         Assert.NotNull(finding);
         Assert.Equal("model", finding.DataTypeId);
         Assert.Equal("second", finding.TaskId);
@@ -114,7 +114,7 @@ public sealed class MetadataBindingsTests
         Assert.Equal(", /* before */ ", source[declaration.PreviousEnd..declaration.Start]);
         Assert.Equal("\"t\\u0061skId\"", source[declaration.Start..declaration.NameEnd]);
         Assert.Equal(" : /* after */ ", source[declaration.NameEnd..declaration.ValueStart]);
-        var finding = entry.CheckV9();
+        var finding = V9TaskIdFinding.Check(entry);
         Assert.NotNull(finding);
         Assert.Equal("\"T\\u0061sk\"", source[finding.Start..finding.End]);
         Assert.Equal("Task", finding.TaskId);
@@ -130,22 +130,22 @@ public sealed class MetadataBindingsTests
     {
         var binding = ParseSingle($$"""{"dataTypes":[{ "taskId": {{value}}, "id": "model" }]}""");
         Assert.Equal(kind, binding.TaskId?.Kind.ToString());
-        Assert.Empty(binding.BoundTasks);
-        Assert.Null(binding.CheckV9());
+        Assert.Null(new V8TaskBinding(binding).TaskId);
+        Assert.Null(V9TaskIdFinding.Check(binding));
     }
 
     [Theory]
     [InlineData("null", "Null", "ALTINNAPP0603")]
     [InlineData("false", "Invalid", "ALTINNAPP0603")]
     [InlineData("[]", "Array", "ALTINNAPP0604")]
-    [InlineData("[null]", "InvalidArray", "ALTINNAPP0604")]
+    [InlineData("[null]", "ArrayWithNulls", "ALTINNAPP0604")]
     [InlineData("[{}]", "InvalidArray", "ALTINNAPP0604")]
     public void AnExplicitListNeverFallsBackToTheScalar(string value, string kind, string code)
     {
         var binding = ParseSingle($$"""{"dataTypes":[{ "id":"model", "taskId":"Task_1", "taskIds":{{value}} }]}""");
         Assert.Equal(kind, binding.TaskIdsKind.ToString());
-        Assert.Empty(binding.BoundTasks);
-        Assert.Equal(code, binding.CheckV9()?.Code);
+        Assert.Empty(new V9TaskBinding(binding).TaskIds);
+        Assert.Equal(code, V9TaskIdFinding.Check(binding)?.Code);
     }
 
     [Fact]
@@ -155,23 +155,33 @@ public sealed class MetadataBindingsTests
         var binding = ParseSingle(text);
         Assert.Equal(TaskIdsKind.InvalidArray, binding.TaskIdsKind);
         Assert.Equal(["one", "two"], binding.ListedTasks);
-        Assert.Equal(binding.ListedTasks, binding.BoundTasks);
+        Assert.False(new V9TaskBinding(binding).IsReadable);
         var references = binding.TaskIds;
         Assert.NotNull(references);
         Assert.Equal(["\"one\"", "null", "\"two\""], references.Value.Select(r => text[r.Start..r.End]));
     }
 
     [Fact]
-    public void DistinguishesTheTasksToPreserveFromThoseAlreadyRecognizedInV9()
+    public void AVersionReadsOnlyItsOwnPropertyFromTheSameDocument()
     {
         var legacy = Binding(TaskBindingApps.Legacy);
         Assert.Equal(TaskIdsKind.Missing, legacy.TaskIdsKind);
         Assert.Empty(legacy.ListedTasks);
-        Assert.Equal(["Task_1"], legacy.BoundTasks);
-        Assert.Equal(["Task_1"], Binding(TaskBindingApps.Commented).BoundTasks);
-        Assert.Equal(["Task_2"], Binding(TaskBindingApps.Duplicate).BoundTasks);
-        Assert.Equal(["Task_2"], Binding(TaskBindingApps.Conflicting).BoundTasks);
-        Assert.Empty(Binding(TaskBindingApps.EmptyTaskId).BoundTasks);
+        Assert.Equal("Task_1", new V8TaskBinding(legacy).TaskId);
+        Assert.False(new V9TaskBinding(legacy).IsTaskBound);
+        Assert.Empty(new V9TaskBinding(legacy).TaskIds);
+        Assert.Equal("Task_1", new V8TaskBinding(Binding(TaskBindingApps.Commented)).TaskId);
+        Assert.Equal("Task_2", new V8TaskBinding(Binding(TaskBindingApps.Duplicate)).TaskId);
+        Assert.Null(new V8TaskBinding(Binding(TaskBindingApps.EmptyTaskId)).TaskId);
+
+        var conflicting = Binding(TaskBindingApps.Conflicting);
+        Assert.Equal("Task_1", new V8TaskBinding(conflicting).TaskId);
+        var target = new V9TaskBinding(conflicting);
+        Assert.True(target.IsTaskBound);
+        Assert.True(target.IsBoundTo("Task_2"));
+        Assert.False(target.IsBoundTo("task_2"));
+        Assert.False(target.IsBoundTo("Task_1"));
+        Assert.False(target.IsBoundTo(null));
 
         static DataTypeBinding Binding(TestApp app)
         {
@@ -179,6 +189,32 @@ public sealed class MetadataBindingsTests
             Assert.NotNull(metadata);
             return Assert.Single(metadata.DataTypes);
         }
+    }
+
+    [Theory]
+    [InlineData("""{"taskId":null,"taskIds":null}""", true, true)]
+    [InlineData("""{"taskId":3,"taskIds":[]}""", false, true)]
+    [InlineData("""{"taskId":"A","taskIds":["A",1,null]}""", true, false)]
+    [InlineData("""{"taskId":"A","taskIds":false}""", true, false)]
+    [InlineData("""{"taskIds":["A"]}""", true, true)]
+    [InlineData("null", false, false)]
+    public void EachViewChecksTheShapeOfItsOwnProperty(string item, bool v8, bool v9)
+    {
+        var binding = ParseSingle($$"""{"dataTypes":[{{item}}]}""");
+        Assert.Equal(v8, new V8TaskBinding(binding).IsReadable);
+        Assert.Equal(v9, new V9TaskBinding(binding).IsReadable);
+    }
+
+    [Fact]
+    public void AListWithANullReferenceIsBoundButCannotMatchTheNullTask()
+    {
+        var binding = ParseSingle("""{"dataTypes":[{"taskId":"A","taskIds":[null]}]}""");
+        var taskList = new V9TaskBinding(binding);
+        Assert.True(taskList.IsReadable);
+        Assert.True(taskList.IsTaskBound);
+        Assert.Empty(taskList.TaskIds);
+        Assert.False(taskList.IsBoundTo(null));
+        Assert.False(taskList.IsBoundTo("A"));
     }
 
     private static DataTypeBinding ParseSingle(string text) =>

@@ -44,13 +44,13 @@ internal static class DataTypeTaskIdsMigration
         foreach (var action in actions)
             edits[action.Index] = action.Edit;
         var text = document.ApplyTaskIdEdits(edits);
-        if (!document.PreservesTaskBindings(MetadataBindings.Parse(text), edits))
+        if (!TaskBindingPolicy.Preserves(document, MetadataBindings.Parse(text), edits))
             return DocumentIssue(source.Path, "metadata.verificationFailed", failed: true);
 
         var updated = source.Replace(text) with
         {
             AcceptsLaterRevision = candidate =>
-                document.PreservesTaskBindings(MetadataRevision.Parse(candidate), edits),
+                TaskBindingPolicy.Preserves(document, MetadataRevision.Parse(candidate), edits),
         };
         return new MigrationResult(findings: findings, edits: [updated]);
     }
@@ -73,7 +73,7 @@ internal static class DataTypeTaskIdsMigration
                 groups.Add(action.Code, locations);
             }
             var binding = document.DataTypes[action.Index];
-            var check = binding.CheckV9();
+            var check = V9TaskIdFinding.Check(binding);
             foreach (var declaration in binding.TaskIdDeclarations)
             {
                 var start = declaration.ValueStart;

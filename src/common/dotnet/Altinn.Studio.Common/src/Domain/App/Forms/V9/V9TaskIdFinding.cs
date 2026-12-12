@@ -6,9 +6,18 @@ public
 #else
 internal
 #endif
-sealed record TaskIdFinding
+sealed record V9TaskIdFinding
 {
-    internal TaskIdFinding(string dataTypeId, string taskId, int start, int end, bool hasTaskIds)
+    /// <summary>
+    /// Reports the last nonempty scalar when it is the effective declaration on a named data type.
+    /// The warning for a coexisting array applies even to an empty or partly unreadable array.
+    /// </summary>
+    public static V9TaskIdFinding? Check(DataTypeBinding dataType) =>
+        dataType.Id is { } id && dataType.TaskId is { Value: { Length: > 0 } task } property
+            ? new V9TaskIdFinding(id, task, property.ValueStart, property.End, dataType.TaskIds.HasValue)
+            : null;
+
+    private V9TaskIdFinding(string dataTypeId, string taskId, int start, int end, bool hasTaskIds)
     {
         DataTypeId = dataTypeId;
         TaskId = taskId;

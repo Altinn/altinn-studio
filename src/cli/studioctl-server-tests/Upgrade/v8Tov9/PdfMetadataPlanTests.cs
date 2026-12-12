@@ -63,6 +63,31 @@ public sealed class PdfMetadataPlanTests
         Assert.Null(PdfMetadataPlan.Create(document));
     }
 
+    [Theory]
+    [InlineData("\"taskId\":\"A\",\"taskIds\":[\"A\",\"B\"]")]
+    [InlineData("\"taskIds\":[\"A\",\"B\"]")]
+    public void AResumedUpgradeUsesEveryTaskInTheSurvivingList(string properties)
+    {
+        var plan = Assert.IsType<PdfMetadataPlan>(PdfMetadataPlan.Create(PdfModel(properties)));
+        Assert.Equal(["A", "B"], plan.Tasks.Select(t => t.TaskId));
+    }
+
+    [Theory]
+    [InlineData("\"taskIds\":[\"A\",null]")]
+    [InlineData("\"taskId\":\"A\",\"taskIds\":null")]
+    [InlineData("\"taskId\":\"A\",\"taskIds\":[\"a\"]")]
+    [InlineData("\"taskId\":\"A\",\"taskIds\":[\"A\"],\"TASKIDS\":[\"A\"]")]
+    public void AnUnresolvedListBlocksPdfRetirementWithOrWithoutAScalar(string properties) =>
+        Assert.Null(PdfMetadataPlan.Create(PdfModel(properties)));
+
+    private static MetadataBindings PdfModel(string properties)
+    {
+        var source = BpmnBuilder.Metadata(
+            $$"""{"id":"model","appLogic":{"classRef":"Model"},"enablePdfCreation":true,{{properties}} }"""
+        );
+        return Assert.IsType<MetadataBindings>(MetadataBindings.Parse(source));
+    }
+
     [Fact]
     public void AnUnrelatedConflictStaysVisibleWhileAnotherModelsPdfIsMigrated()
     {

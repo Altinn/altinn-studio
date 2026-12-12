@@ -13,7 +13,7 @@ public
 #else
 internal
 #endif
-sealed partial class DataTypeBinding
+sealed class DataTypeBinding
 {
     internal DataTypeBinding(NanoJsonValue dataType)
     {
@@ -84,7 +84,7 @@ sealed partial class DataTypeBinding
             : first is null ? []
             : [first];
         (TaskIdsKind, TaskIds, ListedTasks) = ReadTaskIds(taskIds);
-        if (TaskIdsKind is TaskIdsKind.Invalid or TaskIdsKind.InvalidArray)
+        if (TaskIdsKind is TaskIdsKind.Invalid or TaskIdsKind.InvalidArray or TaskIdsKind.ArrayWithNulls)
         {
             (unresolvedLists ??= []).Add((taskIds.Start, taskIds.End));
         }
@@ -92,7 +92,6 @@ sealed partial class DataTypeBinding
         {
             UnresolvedTaskLists = new ValueList<(int, int)>(unresolvedLists.ToArray());
         }
-        BoundTasks = TaskIdsKind == TaskIdsKind.Missing && TaskId?.Value is { Length: > 0 } task ? [task] : ListedTasks;
     }
 
     /// <summary>Whether this item in the data type array is an object.</summary>
@@ -113,14 +112,14 @@ sealed partial class DataTypeBinding
     /// <summary>The effective legacy <c>enablePdfCreation</c> declaration, when specified.</summary>
     public PdfCreationDeclaration? PdfCreation { get; }
 
-    /// <summary>Every declaration of the v8 <c>taskId</c> property in file order.</summary>
+    /// <summary>Every declaration of the scalar <c>taskId</c> property in file order.</summary>
     public ValueList<TaskIdDeclaration> TaskIdDeclarations { get; }
 
-    /// <summary>The effective v8 <c>taskId</c> declaration, if present.</summary>
+    /// <summary>The last <c>taskId</c> declaration, if present.</summary>
     public TaskIdDeclaration? TaskId =>
         TaskIdDeclarations.Count == 0 ? null : TaskIdDeclarations[TaskIdDeclarations.Count - 1];
 
-    /// <summary>Whether this entry declares the v9 <c>taskIds</c> property more than once.</summary>
+    /// <summary>Whether this entry declares the <c>taskIds</c> property more than once.</summary>
     public bool HasDuplicateTaskIds { get; }
 
     /// <summary>The shape of the last <c>taskIds</c> property.</summary>
@@ -133,22 +132,10 @@ sealed partial class DataTypeBinding
     internal ValueList<TaskIdReference>? TaskIds { get; }
 
     /// <summary>
-    /// The strings in the v9 <c>taskIds</c> array in file order. Check <see cref="TaskIdsKind"/> before
+    /// The strings in the last <c>taskIds</c> array in file order. Check <see cref="TaskIdsKind"/> before
     /// drawing conclusions about an empty list or editing an invalid one.
     /// </summary>
     public ValueList<string> ListedTasks { get; }
-
-    /// <summary>
-    /// The tasks named during a transition from v8 to v9. An explicit <c>taskIds</c> takes precedence.
-    /// Without it the nonempty scalar names the one task to preserve.
-    /// </summary>
-    public ValueList<string> BoundTasks { get; }
-
-    /// <summary>Checks the effective v8 declaration against the v9 rules, which ignore <c>taskId</c>.</summary>
-    public TaskIdFinding? CheckV9() =>
-        Id is { } id && TaskId is { Value: { Length: > 0 } task } property
-            ? new TaskIdFinding(id, task, property.ValueStart, property.End, TaskIds.HasValue)
-            : null;
 
     private static (TaskIdsKind Kind, ValueList<TaskIdReference>? Items, ValueList<string> Names) ReadTaskIds(
         NanoJsonValue value
@@ -176,15 +163,17 @@ sealed partial class DataTypeBinding
                 items[itemCount++] = new TaskIdReference(task, item.Start, item.End);
                 names[nameCount++] = task;
             }
+            else if (item.Type == NanoJsonType.Null)
+            {
+                items[itemCount++] = new TaskIdReference(null, item.Start, item.End);
+                if (kind == TaskIdsKind.Array)
+                {
+                    kind = TaskIdsKind.ArrayWithNulls;
+                }
+            }
             else
             {
                 kind = TaskIdsKind.InvalidArray;
-                // The app deserializes null as an entry that can never match a task. Other kinds fail
-                // deserialization, so process diagnostics cannot treat them as task references.
-                if (item.Type == NanoJsonType.Null)
-                {
-                    items[itemCount++] = new TaskIdReference(null, item.Start, item.End);
-                }
             }
         }
 
@@ -196,7 +185,7 @@ sealed partial class DataTypeBinding
     }
 }
 
-/// <summary>What the v9 <c>taskIds</c> property holds.</summary>
+/// <summary>What the <c>taskIds</c> property holds.</summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
 #else
@@ -216,7 +205,10 @@ enum TaskIdsKind
     /// <summary>An array of strings, possibly empty.</summary>
     Array,
 
-    /// <summary>An array with at least one non-string item, including a null reference.</summary>
+    /// <summary>An array of strings and null references with at least one null.</summary>
+    ArrayWithNulls,
+
+    /// <summary>An array with an item other than a string or null.</summary>
     InvalidArray,
 }
 

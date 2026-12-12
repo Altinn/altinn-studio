@@ -54,7 +54,7 @@ public sealed class DataTypeTaskIdsMigrationTests : AppSource
         var proposed = Assert.IsType<byte[]>(Assert.Single(result.Edits).Proposed);
         var updated = Assert.IsType<MetadataBindings>(Metadata(proposed).Bindings);
         Assert.Equal("x", Assert.Single(updated.DataTypes[0].ListedTasks));
-        Assert.Empty(updated.DataTypes[1].BoundTasks);
+        Assert.False(new V9TaskBinding(updated.DataTypes[1]).IsTaskBound);
     }
 
     [Fact]

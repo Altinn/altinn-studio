@@ -35,21 +35,19 @@ internal sealed record PdfMetadataPlan(
 
             // Retiring a flag while its task is unresolved would lose the link needed to move PDF generation.
             if (
-                TaskBindingPolicy.Decide(i, binding) is { Edit: TaskIdEdit.Keep }
+                TaskBindingPolicy.TasksForPdf(i, binding) is not { } taskIds
                 || binding.HasInvalidId
                 || binding.HasDuplicateId
                 || (binding.Id is { } id && string.IsNullOrWhiteSpace(id))
-                || binding.HasDuplicateTaskIds
-                || binding.TaskIdsKind is not (TaskIdsKind.Missing or TaskIdsKind.Array)
-                || binding.BoundTasks.Any(string.IsNullOrWhiteSpace)
+                || taskIds.Any(string.IsNullOrWhiteSpace)
             )
                 return null;
 
             if (string.IsNullOrWhiteSpace(binding.AppLogic?.ClassRef))
                 continue;
-            if (flag.Enabled == true && binding.BoundTasks.Count == 0)
+            if (flag.Enabled == true && taskIds.Count == 0)
                 unbound.Add(binding.Id);
-            foreach (var taskId in binding.BoundTasks.Distinct(StringComparer.Ordinal))
+            foreach (var taskId in taskIds.Distinct(StringComparer.Ordinal))
             {
                 // Task-specific decisions can coexist for a repeated model ID. Two declarations
                 // for the same model on the same task cannot be distinguished by a PDF task.

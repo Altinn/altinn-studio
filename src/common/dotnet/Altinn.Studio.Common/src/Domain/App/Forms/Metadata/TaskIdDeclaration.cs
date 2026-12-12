@@ -3,7 +3,10 @@ using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
 
-/// <summary>One v8 <c>taskId</c> property.</summary>
+/// <summary>
+/// One scalar <c>taskId</c> as written. Both versions need the declaration. The v8 reader uses its
+/// value to bind a task and the v9 check uses its position to report a property the app ignores.
+/// </summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
 #else
@@ -30,7 +33,7 @@ sealed class TaskIdDeclaration : MetadataProperty
     public string? Value { get; }
 }
 
-/// <summary>What a v8 <c>taskId</c> declaration holds.</summary>
+/// <summary>What a scalar <c>taskId</c> declaration holds.</summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
 #else

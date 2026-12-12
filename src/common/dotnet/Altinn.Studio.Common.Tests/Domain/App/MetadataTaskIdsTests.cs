@@ -1,5 +1,4 @@
 using System;
-using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 using Xunit;
 
@@ -75,14 +74,11 @@ public sealed class MetadataTaskIdsTests
     }
 
     [Fact]
-    public void ApplicationAndVerificationRequireAMatchingPlan()
+    public void RemovalChangesTheDeclarationsAndRequiresAMatchingPlan()
     {
         var original = Read("""{"taskId":"a","taskIds":["b"]}""");
         var lostTask = Read("""{"taskIds":["b"]}""");
         Assert.False(original.PreservesTaskBindings(lostTask));
-        Assert.False(original.PreservesTaskBindings(lostTask, [TaskIdEdit.Remove]));
-        Assert.False(original.PreservesTaskBindings(original, []));
-        Assert.False(original.PreservesTaskBindings(original, [TaskIdEdit.Keep, TaskIdEdit.Keep]));
         Assert.Throws<ArgumentException>(() => original.ApplyTaskIdEdits([]));
         Assert.Throws<ArgumentException>(() => original.ApplyTaskIdEdits([(TaskIdEdit)42]));
     }
@@ -107,7 +103,7 @@ public sealed class MetadataTaskIdsTests
     {
         var original = Read(item);
         var revised = Read(item.Replace("lost", "other", StringComparison.Ordinal));
-        Assert.Equal(original.DataTypes[0].BoundTasks, revised.DataTypes[0].BoundTasks);
+        Assert.Equal(new V9TaskBinding(original.DataTypes[0]), new V9TaskBinding(revised.DataTypes[0]));
         Assert.False(original.PreservesTaskBindings(revised));
         Assert.True(original.PreservesTaskBindings(Read("/* unrelated */" + item)));
     }
@@ -124,9 +120,8 @@ public sealed class MetadataTaskIdsTests
     {
         var original = Read(source);
         var revised = Read(candidate);
-        Assert.Equal(original.DataTypes[0].BoundTasks, revised.DataTypes[0].BoundTasks);
+        Assert.Equal(new V9TaskBinding(original.DataTypes[0]), new V9TaskBinding(revised.DataTypes[0]));
         Assert.False(original.PreservesTaskBindings(revised));
-        Assert.False(original.PreservesTaskBindings(revised, [TaskIdEdit.Keep]));
     }
 
     [Fact]
@@ -143,8 +138,7 @@ public sealed class MetadataTaskIdsTests
         var original = Read("""{"taskId":null,"taskIds":[]}""");
         var withList = Read("""{"taskIds":[]}""");
         Assert.Equal(withList.Source, original.ApplyTaskIdEdits([TaskIdEdit.Remove]));
-        Assert.True(original.PreservesTaskBindings(withList, [TaskIdEdit.Remove]));
-        Assert.False(original.PreservesTaskBindings(Read("{}"), [TaskIdEdit.Remove]));
+        Assert.Equal(TaskIdsKind.Array, Assert.Single(withList.DataTypes).TaskIdsKind);
     }
 
     [Fact]
@@ -166,24 +160,11 @@ public sealed class MetadataTaskIdsTests
         var combined = pdfFirst.ApplyTaskIdEdits(edits);
         Assert.Equal(combined, tasksFirst.RemovePdfCreation());
         var updated = Assert.IsType<MetadataBindings>(MetadataBindings.Parse(combined));
-        Assert.True(original.PreservesTaskBindings(updated, edits));
+        Assert.True(original.HasSameDataTypeEntries(updated));
         Assert.True(tasksFirst.PreservesTaskBindings(updated));
-        Assert.All(updated.DataTypes, binding => Assert.Equal(TaskIdEdit.Keep, binding.SafeTaskIdEdit));
+        Assert.Equal(["T"], updated.DataTypes[1].ListedTasks);
         Assert.Same(combined, updated.ApplyTaskIdEdits([TaskIdEdit.Keep, TaskIdEdit.Keep, TaskIdEdit.Keep]));
         Assert.Same(combined, updated.RemovePdfCreation());
-    }
-
-    [Theory]
-    [InlineData("""{"dataTypes":[]}""")]
-    [InlineData("""{"dataTypes":[{"id":"model","taskIds":["wrong"]}]}""")]
-    [InlineData("""{"dataTypes":[{"id":"different","taskIds":["Task_1"]}]}""")]
-    [InlineData("""{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""")]
-    public void DisappearanceOfADiagnosticIsNotProofOfPreservation(string candidate)
-    {
-        var original = Assert.IsType<MetadataBindings>(
-            MetadataBindings.Parse(TaskBindingApps.Legacy.ReadText(AppPaths.Metadata))
-        );
-        Assert.False(original.PreservesTaskBindings(MetadataBindings.Parse(candidate), [TaskIdEdit.ReplaceWithList]));
     }
 
     private static MetadataBindings Read(string items) =>

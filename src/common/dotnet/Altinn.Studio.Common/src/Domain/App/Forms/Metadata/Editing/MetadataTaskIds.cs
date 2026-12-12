@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 
 namespace Altinn.Studio.Common.Domain.App;
 
@@ -18,52 +19,6 @@ enum TaskIdEdit
 
     /// <summary>Remove an empty scalar or one already present in the explicit task list.</summary>
     Remove,
-}
-
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-sealed partial class DataTypeBinding
-{
-    /// <summary>
-    /// How this declaration can be rewritten without losing a task. An explicit list takes precedence,
-    /// but a conflicting scalar may be the only record of the author's intent. Leave both for review.
-    /// </summary>
-    public TaskIdEdit SafeTaskIdEdit
-    {
-        get
-        {
-            if (
-                TaskIdDeclarations.Count != 1
-                || TaskId is not { } property
-                || property.Kind == TaskIdKind.Invalid
-                || HasDuplicateTaskIds
-                || TaskIdsKind is not (TaskIdsKind.Missing or TaskIdsKind.Array)
-            )
-            {
-                return TaskIdEdit.Keep;
-            }
-            if (property.Value is not { Length: > 0 } task)
-            {
-                return TaskIdEdit.Remove;
-            }
-            if (TaskIdsKind == TaskIdsKind.Missing)
-            {
-                return TaskIdEdit.ReplaceWithList;
-            }
-
-            for (int i = 0; i < ListedTasks.Count; i++)
-            {
-                if (ListedTasks[i] == task)
-                {
-                    return TaskIdEdit.Remove;
-                }
-            }
-            return TaskIdEdit.Keep;
-        }
-    }
 }
 
 #if ALTINN_STUDIO_COMMON_PUBLIC
@@ -100,7 +55,7 @@ sealed partial class MetadataBindings
             }
 
             var binding = DataTypes[i];
-            if (binding.TaskId is not { } property || edit != binding.SafeTaskIdEdit)
+            if (binding.TaskId is not { } property || !CanApply(binding, property, edit))
             {
                 throw new ArgumentException(
                     $"The edit does not preserve the binding at dataTypes[{i}].",
@@ -118,5 +73,27 @@ sealed partial class MetadataBindings
             }
         }
         return writer.Finish();
+    }
+
+    // The caller selects the operation. The writer only accepts a single, well-formed value and
+    // cannot remove its text unless that text is empty or already present in the surviving list.
+    private static bool CanApply(DataTypeBinding binding, TaskIdDeclaration property, TaskIdEdit edit)
+    {
+        if (
+            binding.TaskIdDeclarations.Count != 1
+            || property.Kind == TaskIdKind.Invalid
+            || binding.HasDuplicateTaskIds
+            || binding.TaskIdsKind is not (TaskIdsKind.Missing or TaskIdsKind.Array)
+        )
+        {
+            return false;
+        }
+        return edit switch
+        {
+            TaskIdEdit.ReplaceWithList => binding.TaskIdsKind == TaskIdsKind.Missing
+                && property.Value is { Length: > 0 },
+            TaskIdEdit.Remove => string.IsNullOrEmpty(property.Value) || binding.ListedTasks.Contains(property.Value),
+            _ => false,
+        };
     }
 }

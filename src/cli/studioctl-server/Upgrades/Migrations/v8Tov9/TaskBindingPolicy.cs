@@ -1,3 +1,4 @@
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -18,26 +19,78 @@ internal static class TaskBindingPolicy
         return actions;
     }
 
-    internal static Decision? Decide(int index, DataTypeBinding binding)
+    private static Decision? Decide(int index, DataTypeBinding binding)
     {
-        if (binding.TaskId is not { } property)
+        if (binding.TaskId is null)
             return null;
-        // The edit and its verification are positional. Two array entries with the same ID
-        // keep their own bindings. Two ID properties on one entry are ambiguous.
+        // Two array entries with the same ID keep their own bindings. Two ID properties on one entry
+        // are ambiguous even if the app can read the last one.
         if (string.IsNullOrEmpty(binding.Id) || binding.HasDuplicateId)
             return new(index, "metadata.ambiguousDataType");
+        if (binding.TaskIdDeclarations.Count > 1 || binding.HasDuplicateTaskIds)
+            return new(index, "metadata.duplicateBinding");
 
-        var edit = binding.SafeTaskIdEdit;
-        var code = edit switch
+        var source = new V8TaskBinding(binding);
+        if (!source.IsReadable)
+            return new(index, "metadata.invalidTaskId");
+        if (binding.TaskIdsKind is not (TaskIdsKind.Missing or TaskIdsKind.Array))
+            return new(index, "metadata.invalidTaskIds");
+        if (source.TaskId is null)
+            return new(index, "metadata.emptyTaskId", TaskIdEdit.Remove);
+        if (binding.TaskIdsKind == TaskIdsKind.Missing)
+            return new(index, "metadata.convertTaskId", TaskIdEdit.ReplaceWithList);
+        return new V9TaskBinding(binding).IsBoundTo(source.TaskId)
+            ? new(index, "metadata.redundantTaskId", TaskIdEdit.Remove)
+            : new(index, "metadata.conflictingBinding");
+    }
+
+    // The PDF migration can run before conversion, after it, or on a partially upgraded app. It must
+    // never erase a flag when the two versions disagree about which task needs the PDF.
+    internal static ValueList<string>? TasksForPdf(int index, DataTypeBinding binding)
+    {
+        if (
+            binding.HasDuplicateTaskIds
+            || binding.TaskIdsKind is not (TaskIdsKind.Missing or TaskIdsKind.Array)
+            || Decide(index, binding) is { Edit: TaskIdEdit.Keep }
+        )
+            return null;
+
+        return TargetTasks(binding);
+    }
+
+    private static ValueList<string> TargetTasks(DataTypeBinding binding) =>
+        binding.TaskIdsKind == TaskIdsKind.Missing && new V8TaskBinding(binding).TaskId is { } task
+            ? [task]
+            : new V9TaskBinding(binding).TaskIds;
+
+    // A diagnostic can disappear because a model was deleted or a conflicting declaration was lost.
+    // Check the full set of entries and prove the selected transition at each position.
+    internal static bool Preserves(MetadataBindings source, MetadataBindings? candidate, ReadOnlySpan<TaskIdEdit> edits)
+    {
+        if (candidate is null || edits.Length != source.DataTypes.Count || !source.HasSameDataTypeEntries(candidate))
+            return false;
+
+        for (var i = 0; i < edits.Length; i++)
         {
-            TaskIdEdit.ReplaceWithList => "metadata.convertTaskId",
-            TaskIdEdit.Remove when property.Value is { Length: > 0 } => "metadata.redundantTaskId",
-            TaskIdEdit.Remove => "metadata.emptyTaskId",
-            _ when binding.TaskIdDeclarations.Count > 1 || binding.HasDuplicateTaskIds => "metadata.duplicateBinding",
-            _ when property.Kind == TaskIdKind.Invalid => "metadata.invalidTaskId",
-            _ when binding.TaskIdsKind is not (TaskIdsKind.Missing or TaskIdsKind.Array) => "metadata.invalidTaskIds",
-            _ => "metadata.conflictingBinding",
-        };
-        return new(index, code, edit);
+            if (edits[i] == TaskIdEdit.Keep)
+            {
+                if (!source.HasSameTaskDeclarations(candidate, i))
+                    return false;
+                continue;
+            }
+
+            var before = source.DataTypes[i];
+            var after = candidate.DataTypes[i];
+            var expectedKind = edits[i] == TaskIdEdit.ReplaceWithList ? TaskIdsKind.Array : before.TaskIdsKind;
+            if (
+                Decide(i, before)?.Edit != edits[i]
+                || after.TaskId is not null
+                || after.HasDuplicateTaskIds
+                || after.TaskIdsKind != expectedKind
+                || new V9TaskBinding(after).TaskIds != TargetTasks(before)
+            )
+                return false;
+        }
+        return true;
     }
 }
