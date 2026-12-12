@@ -47,6 +47,25 @@ internal static class Utf8TextFile
         return Write(path, text, hadBom, edits);
     }
 
+    /// <summary>Preserve the original encoding when replacing source. Never commit decoder fallback characters.</summary>
+    public static DocumentEdit ReplaceSource(string path, byte[] original, string updated)
+    {
+        try
+        {
+            _strictUtf8.GetCharCount(original);
+        }
+        catch (DecoderFallbackException exception)
+        {
+            throw new InvalidDataException($"Save {path} as UTF-8 before upgrading.", exception);
+        }
+        var bytes = _strictUtf8.GetBytes(updated);
+        return new DocumentEdit(
+            path,
+            original,
+            original.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? [.. Encoding.UTF8.Preamble, .. bytes] : bytes
+        );
+    }
+
     /// <summary>Writes <paramref name="text"/> as UTF-8, with a BOM iff <paramref name="withBom"/>.</summary>
     public static async Task Write(string path, string text, bool withBom, CandidateWriter edits = default)
     {

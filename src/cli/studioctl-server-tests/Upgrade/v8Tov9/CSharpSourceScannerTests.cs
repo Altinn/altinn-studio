@@ -1,5 +1,6 @@
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -36,5 +37,42 @@ public sealed class CSharpSourceScannerTests
             file.Root.GetDiagnostics(),
             static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error
         );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RewritesPreserveTheBomAndLocateEvidenceInTheInput(bool semantic)
+    {
+        using var app = new TempAppFolder();
+        var file = app.Write("Review.cs", "");
+        File.WriteAllText(
+            file,
+            "using System;\nusing System.Linq;\n\n// Keep this line\nclass Review : IProcessTaskEnd { }\ninterface IProcessTaskEnd { }",
+            new System.Text.UTF8Encoding(true)
+        );
+        var appFolder = Path.Combine(app.Root, "App");
+        var scanner = semantic ? SemanticScannerFactory.CreateScanner(appFolder) : new CSharpSourceScanner(appFolder);
+        var original = Assert.Single(scanner.Files);
+        var first = scanner.Update(original, original.Root.WithUsings(original.Root.Usings.RemoveAt(0)));
+        var second = scanner.Update(first, first.Root.WithUsings(default));
+        var declaration = Assert.Single(second.Root.DescendantNodes().OfType<ClassDeclarationSyntax>());
+        Assert.Equal(5, second.GetLine(declaration));
+        var finding = Assert.Single(new RemovedTaskEventInterfaceDetector(scanner).Detect().Findings);
+        Assert.All(finding.Evidence, evidence => Assert.Equal(5, evidence.Line));
+        Assert.True(File.ReadAllBytes(file).AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble));
+    }
+
+    [Fact]
+    public void ARewriteNeverPersistsReplacementCharactersFromInvalidUtf8()
+    {
+        using var app = new TempAppFolder();
+        var file = app.Write("Review.cs", "");
+        byte[] contents = [.. "using System;\n// "u8, 0xff, .. "\nclass Handler { }"u8];
+        File.WriteAllBytes(file, contents);
+        var scanner = new CSharpSourceScanner(Path.Combine(app.Root, "App"));
+        var original = Assert.Single(scanner.Files);
+        Assert.Throws<InvalidDataException>(() => scanner.Update(original, original.Root.WithUsings(default)));
+        Assert.Equal(contents, File.ReadAllBytes(file));
     }
 }

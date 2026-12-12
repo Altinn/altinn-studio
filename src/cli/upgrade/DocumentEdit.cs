@@ -21,7 +21,11 @@ internal sealed record DocumentEdit(string Path, byte[]? Expected, byte[]? Propo
         foreach (var edit in edits.OrderBy(e => e.Proposed is null))
         {
             if (edit.Proposed is null)
+            {
+                edit.Check(edit.Expected);
+                EnsureWritable(edit.Path);
                 File.Delete(edit.Path);
+            }
             else
                 edit.Install(edit.Proposed);
             edit.Check(edit.Proposed);

@@ -13,7 +13,7 @@ internal readonly record struct CSharpApiMatch(string RelativePath, int Line, st
     public string? SymbolWithoutArguments { get; init; }
 
     /// <summary>A <c>path:line</c> location string for use in warning messages.</summary>
-    public string Location => $"{RelativePath}:{Line}";
+    public string Location => Line == 0 ? RelativePath : $"{RelativePath}:{Line}";
 }
 
 /// <summary>

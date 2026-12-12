@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
@@ -12,12 +13,19 @@ internal sealed class ScannedCSharpFile
 {
     private readonly CSharpSourceScanner _owner;
 
-    internal ScannedCSharpFile(CSharpSourceScanner owner, string path, string relativePath, CompilationUnitSyntax root)
+    internal ScannedCSharpFile(
+        CSharpSourceScanner owner,
+        string path,
+        string relativePath,
+        CompilationUnitSyntax root,
+        SyntaxTree? original = null
+    )
     {
         _owner = owner;
         Path = path;
         RelativePath = relativePath;
         Root = root;
+        Original = original ?? root.SyntaxTree;
     }
 
     /// <summary>Absolute path to the file.</summary>
@@ -36,8 +44,32 @@ internal sealed class ScannedCSharpFile
     /// </summary>
     public SemanticModel? SemanticModel => _owner.GetSemanticModel(this);
 
-    /// <summary>The 1-based line number where <paramref name="node"/> starts.</summary>
-    public int GetLine(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+    internal SyntaxTree Original { get; }
+    private IList<TextChange>? _changes;
+
+    /// <summary>
+    /// Evidence points into the checkout the user inspected, even after a rewrite removed imports.
+    /// Map unchanged spans back through Roslyn's edits. Generated spans only have a file location.
+    /// </summary>
+    public int GetLine(SyntaxNode node)
+    {
+        if (Root.SyntaxTree == Original)
+            return node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+
+        _changes ??= Root.SyntaxTree.GetChanges(Original);
+        var offset = 0;
+        foreach (var change in _changes)
+        {
+            var start = change.Span.Start + offset;
+            if (node.SpanStart < start)
+                break;
+            var length = change.NewText?.Length ?? 0;
+            if (node.SpanStart < start + length)
+                return 0;
+            offset += length - change.Span.Length;
+        }
+        return Original.GetText().Lines.GetLineFromPosition(node.SpanStart - offset).LineNumber + 1;
+    }
 }
 
 /// <summary>
@@ -160,7 +192,7 @@ internal sealed class CSharpSourceScanner
             _pristine ??= Snapshot();
         }
 
-        _edits.Write(file.Path, newRoot.ToFullString());
+        _edits.Apply([Utf8TextFile.ReplaceSource(file.Path, File.ReadAllBytes(file.Path), newRoot.ToFullString())]);
 
         CompilationUnitSyntax canonicalRoot;
         if (_compilation is not null && _trees.Remove(file, out var oldTree))
@@ -172,13 +204,13 @@ internal sealed class CSharpSourceScanner
             canonicalRoot = (CompilationUnitSyntax)newTree.GetRoot();
             ChangeCompilation(_compilation.ReplaceSyntaxTree(oldTree, newTree));
 
-            var updatedFile = new ScannedCSharpFile(this, file.Path, file.RelativePath, canonicalRoot);
+            var updatedFile = new ScannedCSharpFile(this, file.Path, file.RelativePath, canonicalRoot, file.Original);
             _trees[updatedFile] = newTree;
             files[index] = updatedFile;
             return updatedFile;
         }
 
-        var updated = new ScannedCSharpFile(this, file.Path, file.RelativePath, newRoot);
+        var updated = new ScannedCSharpFile(this, file.Path, file.RelativePath, newRoot, file.Original);
         files[index] = updated;
         return updated;
     }
@@ -239,6 +271,7 @@ internal sealed class CSharpSourceScanner
         var paths = Directory
             .EnumerateFiles(_sourceDirectory, "*.cs", SearchOption.AllDirectories)
             .Where(path => !BuildOutputPaths.IsBuildOutput(Path.GetRelativePath(_sourceDirectory, path)))
+            .Order(StringComparer.Ordinal)
             .ToArray();
         var treesByPath = SourceFilePaths.Match(paths, _compilation?.SyntaxTrees ?? [], static tree => tree.FilePath);
         foreach (var path in paths)

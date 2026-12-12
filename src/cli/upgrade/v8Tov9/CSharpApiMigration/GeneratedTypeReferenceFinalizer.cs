@@ -92,7 +92,10 @@ internal static class GeneratedTypeReferenceFinalizer
             }
 
             var originalText = file.Root.ToFullString();
-            if (!File.Exists(file.Path) || await File.ReadAllTextAsync(file.Path, cancellationToken) != originalText)
+            if (!File.Exists(file.Path))
+                continue;
+            var inputBytes = await File.ReadAllBytesAsync(file.Path, cancellationToken);
+            if (Utf8TextFile.Decode(inputBytes).Text != originalText)
             {
                 continue;
             }
@@ -126,14 +129,16 @@ internal static class GeneratedTypeReferenceFinalizer
             }
 
             // A later migration can write outside the scanner. Never overwrite that work with our snapshot.
-            if (!File.Exists(file.Path) || await File.ReadAllTextAsync(file.Path, cancellationToken) != originalText)
+            if (!File.Exists(file.Path))
+                continue;
+            if (!(await File.ReadAllBytesAsync(file.Path, cancellationToken)).AsSpan().SequenceEqual(inputBytes))
             {
                 continue;
             }
 
             // Once the file is opened for writing, cancellation must not leave truncated source behind.
             cancellationToken.ThrowIfCancellationRequested();
-            edits.Write(file.Path, proposedText);
+            edits.Apply([Utf8TextFile.ReplaceSource(file.Path, inputBytes, proposedText)]);
             for (var i = 0; i < projects.Length; i++)
             {
                 projects[i] = proposals[i].Project;
