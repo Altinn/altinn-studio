@@ -1,43 +1,60 @@
-using Altinn.Studio.Common.AppEditing;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration;
 
 /// <summary>The upgrade's decisions about what to retain and how to fix a blocked conversion.</summary>
 internal static class LayoutFindings
 {
-    internal static UpgradeFinding Binding(string id, string source, string folder, TaskSettingsIssue issue) =>
+    internal static UpgradeFinding Binding(string id, string source, TaskBindingIssue issue) =>
         issue switch
         {
-            TaskSettingsIssue.MissingDataType => Blocked(
+            TaskBindingIssue.MissingDataType => Blocked(
                 id,
                 "missing",
                 $"Layout set '{source}' had no dataType in layout-sets.json. Connect a data model to '{id}' and rerun the upgrade."
             ),
-            TaskSettingsIssue.MetadataUnavailable => Blocked(
+            TaskBindingIssue.MetadataUnavailable => Blocked(
                 id,
                 "unavailable",
                 $"Cannot check the data type mapped to '{id}'. Restore a valid applicationmetadata.json and rerun the upgrade.",
                 new UpgradeEvidence(TaskBindingReader.Metadata, 0, "dataTypes")
             ),
-            TaskSettingsIssue.UndeclaredDataType => Blocked(
+            TaskBindingIssue.UndeclaredDataType => Blocked(
                 id,
                 "notFound",
                 $"The data type mapped to '{id}' is not declared in applicationmetadata.json. Correct the mapping and rerun the upgrade.",
                 new UpgradeEvidence(TaskBindingReader.Metadata, 0, "dataTypes")
             ),
-            TaskSettingsIssue.ProcessUnavailable => Blocked(
+            TaskBindingIssue.ProcessUnavailable => Blocked(
                 id,
                 "process",
                 $"The process definition is invalid or ambiguous. Check the declaration of '{id}' before rerunning the upgrade.",
                 new UpgradeEvidence(TaskBindingReader.Process, 0, id)
             ),
-            _ => Blocked(
-                id,
-                "conflict",
-                $"Settings.json for '{folder}' is invalid or conflicts with the layout mapping for '{id}'. Reconcile the files and rerun the upgrade.",
-                UpgradeEvidence.InApp($"ui/{folder}/Settings.json", 0, "defaultDataType")
-            ),
+            TaskBindingIssue.UnknownTaskType => UpgradeFinding.Decision(
+                "task.defaultDataType.unknownTaskType",
+                "Task settings",
+                "checkTaskType",
+                UpgradeSeverity.Manual,
+                UpgradeDisposition.Manual,
+                [
+                    new UpgradeEvidence(TaskBindingReader.Process, 0, id),
+                    UpgradeEvidence.InApp("ui/layout-sets.json", 0, id),
+                ]
+            ) with
+            {
+                Subject = id,
+            },
+            _ => throw new ArgumentOutOfRangeException(nameof(issue)),
         };
+
+    internal static UpgradeFinding SettingsConflict(string id, string folder) =>
+        Blocked(
+            id,
+            "conflict",
+            $"Settings.json for '{folder}' is invalid or conflicts with the layout mapping for '{id}'. Reconcile the files and rerun the upgrade.",
+            UpgradeEvidence.InApp($"ui/{folder}/Settings.json", 0, "defaultDataType")
+        );
 
     internal static UpgradeFinding DuplicateId(DuplicateDataType duplicate) =>
         new(

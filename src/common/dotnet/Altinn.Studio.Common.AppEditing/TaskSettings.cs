@@ -3,32 +3,18 @@ using System.Collections.Generic;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Common.AppEditing;
 
-/// <summary>Why an edit could not preserve or establish a valid task binding.</summary>
+/// <summary>Why an existing settings document could not be updated.</summary>
 public enum TaskSettingsIssue
 {
-    /// <summary>The task needs a model, or there is insufficient evidence that it is optional.</summary>
-    MissingDataType,
-
-    /// <summary>The process is malformed or ambiguous.</summary>
-    ProcessUnavailable,
-
-    /// <summary>The data types cannot be checked against the app's metadata.</summary>
-    MetadataUnavailable,
-
-    /// <summary>The data type is absent from the metadata.</summary>
-    UndeclaredDataType,
-
     /// <summary>The settings are malformed or ambiguous.</summary>
     InvalidSettings,
 
     /// <summary>An existing property has a different value.</summary>
     ConflictingValue,
-
-    /// <summary>The metadata declares at least one data type ID more than once.</summary>
-    DuplicateDataTypeId,
 }
 
 /// <summary>
@@ -44,7 +30,10 @@ public abstract record TaskSettings
     /// <summary>The entire replacement document, encoded as UTF-8.</summary>
     public sealed record Changed(ReadOnlyMemory<byte> Content) : TaskSettings;
 
-    /// <summary>No part of the requested edit can be published.</summary>
+    /// <summary>The process or metadata rules reject the requested binding before any edit.</summary>
+    public sealed record InvalidBinding(TaskBindingIssue Issue) : TaskSettings;
+
+    /// <summary>The document cannot accommodate the requested change.</summary>
     public sealed record Conflict(TaskSettingsIssue Issue) : TaskSettings;
 
     private static readonly UTF8Encoding _utf8 = new(false, true);
@@ -75,7 +64,7 @@ public abstract record TaskSettings
     )
     {
         if (bindings.CheckDefaultDataType(taskId, dataType) is { } issue)
-            return new Conflict(issue);
+            return new InvalidBinding(issue);
         return Edit(document, dataType, layoutType);
     }
 

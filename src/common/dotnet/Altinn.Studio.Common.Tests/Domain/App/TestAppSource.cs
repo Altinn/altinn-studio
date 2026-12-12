@@ -30,6 +30,12 @@ internal sealed class TestAppSource : AppSource
     public static AppDescription Describe(TestApp app)
     {
         var reader = new AppDescriptionReader();
+        Read(app, reader);
+        return reader.Build();
+    }
+
+    public static void Read(TestApp app, IAppSourceReader reader)
+    {
         foreach (string path in app.Paths)
         {
             AppFilePath parsed = Path(path);
@@ -38,8 +44,6 @@ internal sealed class TestAppSource : AppSource
                 reader.Read(parsed, app.ReadBytes(path));
             }
         }
-
-        return reader.Build();
     }
 
     /// <summary>What an app with only this <c>deployment/app.yaml</c> has there.</summary>

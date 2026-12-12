@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+
 namespace Altinn.Studio.Common.AppTesting;
 
 /// <summary>
@@ -28,4 +30,21 @@ public static class TaskBindingApps
     /// <summary>A redundant declaration that binds no task.</summary>
     public static TestApp EmptyTaskId { get; } =
         Legacy.WithFile(TestApp.MetadataPath, """{"dataTypes":[{"id":"model","taskId":""}]}""");
+
+    /// <summary>A single task and the model bound to it, with the type spelled exactly as supplied.</summary>
+    public static TestApp SingleTask(string taskType) =>
+        Legacy.WithFile(
+            "App/config/process/process.bpmn",
+            $"""
+            <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:a="http://altinn.no/process">
+              <process>
+                <task id="Task_1">
+                  <extensionElements>
+                    <a:taskExtension><a:taskType>{new XText(taskType)}</a:taskType></a:taskExtension>
+                  </extensionElements>
+                </task>
+              </process>
+            </definitions>
+            """
+        );
 }

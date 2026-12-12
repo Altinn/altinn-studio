@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.AppEditing;
+using Altinn.Studio.Common.Domain.App;
 using UiFiles = System.Collections.Generic.IReadOnlyDictionary<string, byte[]>;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration;
@@ -259,12 +260,17 @@ internal sealed class LayoutSetMigration
 
         var current = target ?? source;
         var edit = Bind(current);
-        if (edit is TaskSettings.Conflict conflict)
+        if (edit is TaskSettings.InvalidBinding binding)
         {
-            if (conflict.Issue == TaskSettingsIssue.DuplicateDataTypeId)
+            if (binding.Issue == TaskBindingIssue.DuplicateDataTypeId)
                 _duplicateDataTypesBlockBinding = true;
             else
-                _issues.Add(LayoutFindings.Binding(id, set.Id, target is null ? set.Id : id, conflict.Issue));
+                _issues.Add(LayoutFindings.Binding(id, set.Id, binding.Issue));
+            return;
+        }
+        if (edit is TaskSettings.Conflict)
+        {
+            _issues.Add(LayoutFindings.SettingsConflict(id, target is null ? set.Id : id));
             return;
         }
         var proposed = edit is TaskSettings.Changed replacement ? replacement.Content.ToArray() : current;
@@ -274,9 +280,9 @@ internal sealed class LayoutSetMigration
         {
             var fromSource = Bind(source);
             var expected = fromSource is TaskSettings.Changed changed ? changed.Content.Span : source.AsSpan();
-            if (fromSource is TaskSettings.Conflict || !expected.SequenceEqual(proposed))
+            if (fromSource is TaskSettings.Conflict or TaskSettings.InvalidBinding || !expected.SequenceEqual(proposed))
             {
-                _issues.Add(LayoutFindings.Binding(id, set.Id, id, TaskSettingsIssue.ConflictingValue));
+                _issues.Add(LayoutFindings.SettingsConflict(id, id));
                 return;
             }
         }
@@ -312,7 +318,7 @@ internal sealed class LayoutSetPlan
     public IReadOnlyList<DocumentEdit> Edits { get; init; } = [];
     public IReadOnlyList<string> RetiredFolders { get; init; } = [];
     public IReadOnlyList<UpgradeFinding> Findings { get; init; } = [];
-    public IReadOnlyList<string> Todos => [.. Findings.Select(f => f.Guidance)];
+    public IReadOnlyList<string> Todos => [.. Findings.Where(f => f.Disposition is null).Select(f => f.Guidance)];
     public bool LayoutSetsDeleted => Edits.Count > 0;
     public int MigratedFolderCount { get; init; }
     public int RenamedFolderCount { get; init; }

@@ -1,0 +1,115 @@
+using System.Collections.Generic;
+
+namespace Altinn.Studio.Common.Domain.App;
+
+/// <summary>Why the process and metadata could not establish a valid default data type for the UI.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+enum TaskBindingIssue
+{
+    /// <summary>The task needs a binding or there is no declaration to check.</summary>
+    MissingDataType,
+
+    /// <summary>The type is unknown, so only the app can establish whether a binding is optional.</summary>
+    UnknownTaskType,
+
+    /// <summary>The process is malformed or ambiguous.</summary>
+    ProcessUnavailable,
+
+    /// <summary>The data type declarations are missing, malformed or ambiguous.</summary>
+    MetadataUnavailable,
+
+    /// <summary>The data type is absent from the metadata.</summary>
+    UndeclaredDataType,
+
+    /// <summary>The metadata declares at least one data type ID more than once.</summary>
+    DuplicateDataTypeId,
+}
+
+/// <summary>The evidence available when connecting a task's UI to a model in an app.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class TaskBindings
+{
+    private readonly DataTypeDeclarations? _dataTypes;
+    private readonly Dictionary<string, string?>? _tasks;
+
+    internal TaskBindings(
+        AppFilePath? metadata,
+        DataTypeDeclarations? dataTypes,
+        AppFilePath? process,
+        Dictionary<string, string?>? tasks
+    )
+    {
+        Metadata = metadata;
+        _dataTypes = dataTypes;
+        Process = process;
+        _tasks = tasks;
+    }
+
+    /// <summary>The observed application metadata, including when it could not be read.</summary>
+    public AppFilePath? Metadata { get; }
+
+    /// <summary>Duplicate declarations in document order, when the metadata could be read.</summary>
+    public ValueList<DuplicateDataType> DuplicateDataTypes => _dataTypes?.Duplicates ?? [];
+
+    /// <summary>The observed process definition, including when it could not be read.</summary>
+    public AppFilePath? Process { get; }
+
+    /// <summary>Returns the type exactly as declared, or <c>null</c> when no declaration is available.</summary>
+    public string? TaskType(string taskId) =>
+        _tasks is not null && _tasks.TryGetValue(taskId, out var type) ? type : null;
+
+    /// <summary>
+    /// Checks a v9 UI binding against the available declarations. A null task represents a standalone
+    /// UI folder such as a subform. Only a known task type can establish that a binding is optional.
+    /// </summary>
+    public TaskBindingIssue? CheckDefaultDataType(string? taskId, string? dataType)
+    {
+        if (taskId is not null && Process is not null && _tasks is null)
+        {
+            return TaskBindingIssue.ProcessUnavailable;
+        }
+
+        var type = taskId is null ? null : TaskType(taskId);
+        bool? required = type is null ? null : BuiltInTaskTypes.RequiresDefaultDataType(type);
+        if (dataType is null || string.IsNullOrWhiteSpace(dataType))
+        {
+            if (taskId is null || required is false)
+            {
+                return null;
+            }
+
+            return type is not null && required is null
+                ? TaskBindingIssue.UnknownTaskType
+                : TaskBindingIssue.MissingDataType;
+        }
+
+        // Standalone UI files can be checked without an app. A malformed metadata file or a task that
+        // needs a binding must never be mistaken for this case.
+        if (_dataTypes is null)
+        {
+            return Metadata is not null || (type is not null && required is not false)
+                ? TaskBindingIssue.MetadataUnavailable
+                : null;
+        }
+
+        if (!_dataTypes.IsComplete)
+        {
+            return TaskBindingIssue.MetadataUnavailable;
+        }
+
+        if (_dataTypes.Duplicates.Count != 0)
+        {
+            return TaskBindingIssue.DuplicateDataTypeId;
+        }
+
+        return _dataTypes.Contains(dataType) ? null : TaskBindingIssue.UndeclaredDataType;
+    }
+}

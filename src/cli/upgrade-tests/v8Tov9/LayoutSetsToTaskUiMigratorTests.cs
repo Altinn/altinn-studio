@@ -1,5 +1,6 @@
 using Altinn.Studio.AppUpgrade.v8Tov9;
 using Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration;
+using Altinn.Studio.Common.AppTesting;
 
 namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
@@ -181,6 +182,38 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         Assert.True(repaired.LayoutSetsDeleted);
         Assert.Equal("{}", _app.Read("ui/Task_1/layouts/Page.json"));
         Assert.Equal("{}", _app.Read("ui/Task_2/layouts/Page.json"));
+    }
+
+    [Theory]
+    [InlineData("FEEDBACK")]
+    [InlineData(" pdf ")]
+    [InlineData("custom")]
+    public async Task AnUnknownTaskTypeCannotAuthorizeRemovalOfAnUnboundMapping(string type)
+    {
+        const string mapping = """{"sets":[{"id":"form","tasks":["Task_1"]}]}""";
+        _app.WriteRepository(
+            TaskBindingApps
+                .SingleTask(type)
+                .WithFile("App/ui/layout-sets.json", mapping)
+                .WithFile("App/ui/form/layouts/Page.json", """{"data":{"layout":[]}}""")
+        );
+        var report = new UpgradeReport();
+
+        var result = await OfflineUpgrade.Run(_app.Root, report);
+
+        Assert.Equal(UpgradeOutcome.Manual, result);
+        var action = Assert.Single(report.Findings, f => f.RuleId == "layouts.tasks");
+        Assert.Equal("task.defaultDataType.unknownTaskType", action.Code);
+        Assert.Equal("checkTaskType", action.ActionId);
+        Assert.Equal("Task_1", action.Subject);
+        Assert.Equal(UpgradeDisposition.Manual, action.Disposition);
+        Assert.Equal(
+            ["App/config/process/process.bpmn", "App/ui/layout-sets.json"],
+            action.Evidence.Select(e => e.Path)
+        );
+        Assert.Empty(Assert.Single(report.Steps, s => s.RuleId == "layouts.tasks").Messages);
+        Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
+        Assert.False(Directory.Exists(Path.Join(_app.Root, "App/ui/Task_1")));
     }
 
     [Theory]
