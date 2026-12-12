@@ -5,7 +5,10 @@ using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
 
-internal sealed record LayoutMutationResult(int FilesChanged, int Changes);
+internal sealed record LayoutMutationResult(int FilesChanged, int Changes)
+{
+    public IReadOnlyList<string> SkippedFiles { get; init; } = [];
+}
 
 /// <summary>
 /// Owns the layout-file lifecycle for the v8-to-v9 upgrade. Layout migrations operate on the
@@ -197,7 +200,13 @@ internal sealed class LayoutMigrationWorkspace
         public JsonNode Root { get; private set; }
         public bool IsModified { get; private set; }
 
-        public void MarkModified() => IsModified = true;
+        public bool RequiresManualConversion { get; private set; }
+
+        public void MarkModified(bool requiresManualConversion = false)
+        {
+            IsModified = true;
+            RequiresManualConversion |= requiresManualConversion;
+        }
 
         public void ReplaceRoot(JsonNode root)
         {

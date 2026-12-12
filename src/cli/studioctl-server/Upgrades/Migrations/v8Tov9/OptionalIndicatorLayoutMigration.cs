@@ -10,8 +10,21 @@ namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
 /// </summary>
 internal static class OptionalIndicatorLayoutMigration
 {
-    internal static LayoutMutationResult Apply(LayoutMigrationWorkspace workspace) =>
-        workspace.Apply(RemoveRedundantOptionalIndicators);
+    internal static LayoutMutationResult Apply(LayoutMigrationWorkspace workspace)
+    {
+        // This cleanup used to run after saving layout changes. A pending manual conversion
+        // would already have made the page unreadable, just as on a subsequent run.
+        var skipped = new List<string>(workspace.ManualConversionFiles);
+        var result = workspace.ApplyDocuments(document =>
+        {
+            if (!document.RequiresManualConversion)
+                return RemoveRedundantOptionalIndicators(document.Root);
+
+            skipped.Add(document.FilePath);
+            return 0;
+        });
+        return result with { SkippedFiles = skipped };
+    }
 
     private static int RemoveRedundantOptionalIndicators(JsonNode node)
     {

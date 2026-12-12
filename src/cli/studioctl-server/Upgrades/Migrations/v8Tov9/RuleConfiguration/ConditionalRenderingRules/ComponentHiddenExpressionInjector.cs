@@ -40,10 +40,11 @@ internal sealed class ComponentHiddenExpressionInjector
             };
         }
 
-        var (layoutFile, component) = componentLocation.Value;
+        var (document, component) = componentLocation.Value;
+        var layoutFile = Path.GetFileName(document.FilePath);
 
         // Check for existing hidden property
-        bool hasExistingHidden = _layoutManager.HasProperty(component, "hidden");
+        bool hasExistingHidden = component["hidden"] is not null;
         JsonNode? existingHiddenExpression = null;
         if (hasExistingHidden)
         {
@@ -110,7 +111,8 @@ internal sealed class ComponentHiddenExpressionInjector
                 finalExpression = placeholderNode;
             }
 
-            _layoutManager.UpdateComponentProperty(component, "hidden", finalExpression);
+            component["hidden"] = finalExpression;
+            document.MarkModified(requiresManualConversion: true);
 
             return new InjectionResult
             {
@@ -161,7 +163,8 @@ internal sealed class ComponentHiddenExpressionInjector
             finalHiddenExpression = expressionNode;
         }
 
-        _layoutManager.UpdateComponentProperty(component, "hidden", finalHiddenExpression);
+        component["hidden"] = finalHiddenExpression;
+        document.MarkModified();
 
         var status = hasExistingHidden ? InjectionStatus.ExistingHiddenConflict : InjectionStatus.Success;
         return new InjectionResult
