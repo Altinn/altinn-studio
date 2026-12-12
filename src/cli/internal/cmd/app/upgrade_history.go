@@ -1,0 +1,214 @@
+package app
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"altinn.studio/studioctl/internal/osutil"
+	"altinn.studio/studioctl/internal/studioctlserver"
+)
+
+const upgradeHistoryLimit = 10
+
+var (
+	errReportMissing     = errors.New("no matching saved upgrade report in this checkout")
+	errInvalidReport     = errors.New("invalid or unsupported upgrade report")
+	errHistoryInsideApp  = errors.New("cannot store upgrade history inside the app")
+	errInvalidHistoryDir = errors.New("upgrade history must use a private directory")
+)
+
+// SavedUpgrade holds the shareable report. Server output, diagnostics from
+// legacy steps, and proposed file contents must never enter the cache.
+type SavedUpgrade struct {
+	SavedAt              time.Time                      `json:"savedAt"`
+	Report               *studioctlserver.UpgradeReport `json:"report"`
+	HasLegacyDiagnostics bool                           `json:"hasLegacyDiagnostics"`
+}
+
+// A checkout's location distinguishes two independent copies at the same commit.
+func (s *Service) historyDir(checkout string) (string, error) {
+	root, err := canonicalPath(checkout)
+	if err != nil {
+		return "", fmt.Errorf("resolve app: %w", err)
+	}
+	home, err := canonicalPath(s.cfg.Home)
+	if err != nil {
+		return "", fmt.Errorf("resolve home: %w", err)
+	}
+	dir := filepath.Join(home, "upgrade-reports", fmt.Sprintf("%x", sha256.Sum256([]byte(root))))
+	if rel, relErr := filepath.Rel(root, dir); relErr == nil && filepath.IsLocal(rel) {
+		return "", errHistoryInsideApp
+	}
+	// Do not follow an existing history directory link into the checkout.
+	for _, path := range []string{filepath.Dir(dir), dir} {
+		info, statErr := os.Lstat(path)
+		if errors.Is(statErr, os.ErrNotExist) {
+			break
+		}
+		if statErr != nil || !info.IsDir() {
+			return "", errInvalidHistoryDir
+		}
+	}
+	return dir, nil
+}
+
+func canonicalPath(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve absolute path: %w", err)
+	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return "", fmt.Errorf("resolve links: %w", err)
+	}
+	return resolved, nil
+}
+
+func validRunID(id string) bool {
+	const guidLength = 32
+	if len(id) != guidLength {
+		return false
+	}
+	_, err := hex.DecodeString(id)
+	return err == nil
+}
+
+// StoreUpgrade retains a bounded history so a rerun doesn't erase the first
+// report. The timestamp prefix makes directory order the order of completion.
+func (s *Service) StoreUpgrade(checkout string, result studioctlserver.AppUpgradeResult) error {
+	report := result.Report
+	if report == nil || !validRunID(report.RunID) || report.SchemaVersion != studioctlserver.UpgradeReportVersion {
+		return errInvalidReport
+	}
+	dir, err := s.historyDir(checkout)
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(dir, osutil.DirPermOwnerOnly); err != nil {
+		return fmt.Errorf("create report history: %w", err)
+	}
+	saved := SavedUpgrade{SavedAt: time.Now().UTC(), Report: report, HasLegacyDiagnostics: hasLegacyDiagnostics(result)}
+	data, err := json.Marshal(saved)
+	if err != nil {
+		return fmt.Errorf("encode report: %w", err)
+	}
+	name := fmt.Sprintf("%019d-%s.json", saved.SavedAt.UnixNano(), report.RunID)
+	err = osutil.WriteFileAtomic(
+		filepath.Join(dir, name),
+		data,
+		osutil.AtomicWriteOptions{Perm: osutil.FilePermOwnerOnly, OwnerOnly: true},
+	)
+	if err != nil {
+		return fmt.Errorf("save report: %w", err)
+	}
+	files, err := historyFiles(dir)
+	if err != nil {
+		return err
+	}
+	for _, file := range files[:max(0, len(files)-upgradeHistoryLimit)] {
+		if err := osutil.RemoveIfExists(filepath.Join(dir, file)); err != nil {
+			return fmt.Errorf("prune reports: %w", err)
+		}
+	}
+	return nil
+}
+
+func historyFiles(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errReportMissing
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list reports: %w", err)
+	}
+	var files []string
+	for _, entry := range entries {
+		prefix, tail, ok := strings.Cut(entry.Name(), "-")
+		const timestampWidth = 19
+		if _, parseErr := strconv.ParseInt(prefix, 10, 64); parseErr != nil || len(prefix) != timestampWidth {
+			continue
+		}
+		if ok && entry.Type().IsRegular() && strings.HasSuffix(tail, ".json") &&
+			validRunID(strings.TrimSuffix(tail, ".json")) {
+			files = append(files, entry.Name())
+		}
+	}
+	return files, nil
+}
+
+// LoadUpgrade returns the latest local result unless the user named a run.
+func (s *Service) LoadUpgrade(checkout, runID string) (SavedUpgrade, error) {
+	dir, err := s.historyDir(checkout)
+	if err != nil {
+		return SavedUpgrade{}, err
+	}
+	files, err := historyFiles(dir)
+	if err != nil {
+		return SavedUpgrade{}, err
+	}
+	for _, name := range slices.Backward(files) {
+		if runID != "" && !strings.HasSuffix(name, "-"+runID+".json") {
+			continue
+		}
+		//nolint:gosec // Regular file enumerated in the checkout's report directory.
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return SavedUpgrade{}, fmt.Errorf("read report: %w", err)
+		}
+		var saved SavedUpgrade
+		if err := json.Unmarshal(data, &saved); err != nil {
+			return SavedUpgrade{}, fmt.Errorf("read report: %w", err)
+		}
+		report := saved.Report
+		if report == nil || report.SchemaVersion != studioctlserver.UpgradeReportVersion ||
+			!strings.HasSuffix(name, "-"+report.RunID+".json") {
+			return SavedUpgrade{}, errInvalidReport
+		}
+		return saved, nil
+	}
+	return SavedUpgrade{}, errReportMissing
+}
+
+// Stale reports whether a file in the upgrade changed since the run. A
+// preview expects the original bytes, an applied edit expects the new bytes.
+func (s *SavedUpgrade) Stale(checkout string) bool {
+	root, err := os.OpenRoot(checkout)
+	if err != nil {
+		return true
+	}
+	stale := slices.ContainsFunc(s.Report.Changes, func(change studioctlserver.UpgradeChange) bool {
+		hash := change.BeforeHash
+		if change.Applied {
+			hash = change.AfterHash
+		}
+		return !matchesFile(root, change.Path, hash)
+	})
+	return root.Close() != nil || stale
+}
+
+func matchesFile(root *os.Root, path, hash string) bool {
+	info, err := root.Lstat(path)
+	if hash == "" {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return false
+	}
+	sum := sha256.New()
+	_, err = io.Copy(sum, file)
+	return file.Close() == nil && err == nil && hex.EncodeToString(sum.Sum(nil)) == hash
+}

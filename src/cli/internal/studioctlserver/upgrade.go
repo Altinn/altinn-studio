@@ -23,6 +23,7 @@ var (
 // UpgradeReport is the durable, structured subset. Never persist free-form server output or steps.
 type UpgradeReport struct {
 	RunID           string           `json:"runId"`
+	EngineVersion   string           `json:"engineVersion,omitempty"`
 	Mode            string           `json:"mode"`
 	Kind            string           `json:"kind"`
 	SourceDigest    string           `json:"sourceDigest"`

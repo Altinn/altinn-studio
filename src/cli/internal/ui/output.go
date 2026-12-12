@@ -241,6 +241,13 @@ func (o *Output) ContainerPrefix(name string, colorIndex int) string {
 	return style.Render(fmt.Sprintf("%-20s", name)) + " | "
 }
 
+// Progress writes a plain milestone on stderr so stdout remains a complete result.
+func (o *Output) Progress(msg string) {
+	if err := o.write(o.err, msg, true); err != nil {
+		o.logWriteErr(err)
+	}
+}
+
 func (o *Output) recordWarning(msg string) {
 	if o.warnings == nil {
 		return
