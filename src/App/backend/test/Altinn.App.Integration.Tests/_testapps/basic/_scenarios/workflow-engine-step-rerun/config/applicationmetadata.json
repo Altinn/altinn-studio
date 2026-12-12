@@ -18,22 +18,6 @@
       "enabledFileValidators": []
     },
     {
-      "id": "attachment",
-      "allowedContentTypes": [
-        "application/pdf",
-        "image/jpeg",
-        "image/png",
-        "text/plain"
-      ],
-      "maxCount": 10,
-      "minCount": 0,
-      "taskIds": ["Task_2"],
-      "enableFileScan": false,
-      "validationErrorOnPendingFileScan": false,
-      "enabledFileAnalysers": [],
-      "enabledFileValidators": []
-    },
-    {
       "id": "model",
       "allowedContentTypes": [
         "application/xml"
@@ -47,25 +31,6 @@
       "taskIds": ["Task_1"],
       "maxCount": 1,
       "minCount": 1,
-      "enableFileScan": false,
-      "validationErrorOnPendingFileScan": false,
-      "enabledFileAnalysers": [],
-      "enabledFileValidators": []
-    },
-    {
-      "id": "rerun-model",
-      "allowedContentTypes": [
-        "application/xml"
-      ],
-      "appLogic": {
-        "autoCreate": false,
-        "classRef": "Altinn.App.Models.RerunModel.RerunModel",
-        "allowAnonymousOnStateless": false,
-        "autoDeleteOnProcessEnd": false
-      },
-      "taskIds": ["Task_2"],
-      "maxCount": 1,
-      "minCount": 0,
       "enableFileScan": false,
       "validationErrorOnPendingFileScan": false,
       "enabledFileAnalysers": [],

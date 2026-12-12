@@ -417,7 +417,7 @@ public class ProcessingStatusAcquirerTests
                         It.IsAny<string>(),
                         It.IsAny<string>(),
                         It.IsAny<Actor>(),
-                        null,
+                        It.IsAny<string>(),
                         It.IsAny<CancellationToken>()
                     )
                 )
