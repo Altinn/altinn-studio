@@ -103,7 +103,7 @@ public class InstanceDataAccessorFake : IInstanceDataAccessor, IEnumerable<KeyVa
         return Task.FromResult(FormDataWrapperFactory.Create(_dataById[dataElementIdentifier], dataType, dataElement));
     }
 
-    public IInstanceDataAccessor GetCleanAccessor(RowRemovalOption rowRemovalOption = RowRemovalOption.SetToNull)
+    public ICleanInstanceDataAccessor GetCleanAccessor()
     {
         throw new NotImplementedException("GetCleanAccessor is not yet implemented for InstanceDataAccessorFake");
     }

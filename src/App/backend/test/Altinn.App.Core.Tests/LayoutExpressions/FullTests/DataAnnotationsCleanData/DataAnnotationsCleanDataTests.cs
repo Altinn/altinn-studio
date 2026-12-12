@@ -154,9 +154,10 @@ public class DataAnnotationsCleanDataTests(ITestOutputHelper outputHelper, DataA
 
         foreach (var fields in new[] { incrementalFields, fullFields })
         {
-            // Visible fields are validated regardless of the setting
+            // Visible fields are validated regardless of the setting, and so is data that is kept while hidden
             Assert.Contains("VisibleRange", fields);
             Assert.Contains("Group[1].RowRange", fields);
+            Assert.Contains("HiddenRangeKeep", fields);
 
             if (removeHiddenData)
             {
@@ -172,8 +173,7 @@ public class DataAnnotationsCleanDataTests(ITestOutputHelper outputHelper, DataA
         }
 
         // The snapshot documents the remaining behaviour, which is a consequence of how the clean accessor works:
-        // * HiddenRangeKeep is removed for validation even with removeWhenHidden: false (the clean accessor
-        //   ignores removeWhenHidden, while ProcessTaskFinalizer honours it).
+        // * HiddenRangeKeep is validated while hidden, since removeWhenHidden: false keeps it in the stored data.
         // * HiddenRequired only fails when hidden data is removed, because the removed value is null.
         // * HiddenNonNullableRange fails in both modes, because a removed int is reset to 0, not null.
         await Verify(new { IncrementalIssues = incrementalIssues, FullIssues = fullIssues })

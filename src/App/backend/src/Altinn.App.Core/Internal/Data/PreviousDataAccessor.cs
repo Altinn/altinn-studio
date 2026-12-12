@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
-using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Expressions;
@@ -97,16 +96,9 @@ internal class PreviousDataAccessor : IInstanceDataAccessor
         return data.Copy();
     }
 
-    public IInstanceDataAccessor GetCleanAccessor(RowRemovalOption rowRemovalOption = RowRemovalOption.SetToNull)
+    public ICleanInstanceDataAccessor GetCleanAccessor()
     {
-        return new CleanInstanceDataAccessor(
-            this,
-            _appResources,
-            _translationService,
-            _frontEndSettings,
-            rowRemovalOption,
-            _telemetry
-        );
+        return new CleanInstanceDataAccessor(this, _appResources, _translationService, _frontEndSettings, _telemetry);
     }
 
     public IInstanceDataAccessor GetPreviousDataAccessor()

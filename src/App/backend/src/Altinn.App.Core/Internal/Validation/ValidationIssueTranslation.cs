@@ -53,8 +53,9 @@ internal static class ValidationIssueTranslation
     {
         if (string.IsNullOrEmpty(issue.Description) && !string.IsNullOrEmpty(issue.CustomTextKey))
         {
-            // File validation runs before the data element exists, and during instantiation before the instance exists.
-            // There is no instance data, data element or field to translate with, so only the language is used.
+            // TODO: Translate with the context from issue.DataElementId and issue.Field, like issues from validators.
+            // File validation and instantiation validation run before the data element or the instance exists, so
+            // they have no context, and only the language is used.
             issue.Description =
                 await translationService.TranslateTextKey(issue.CustomTextKey, language, issue.CustomTextParameters)
                 ?? issue.Description;
