@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
 
-internal sealed record TypeReferenceFinalizationResult(int ChangedFiles, string? SkipReason = null);
+internal sealed record TypeReferenceFinalizationResult(IReadOnlyList<DocumentEdit> Edits, string? SkipReason = null);
 
 /// <summary>
 /// Simplifies migration-generated type references after all rewrites, against the upgraded project's
@@ -29,24 +29,78 @@ internal static class GeneratedTypeReferenceFinalizer
     public static bool HasReferences(CSharpSourceScanner scanner) =>
         scanner.Files.Any(static file => file.Root.GetAnnotatedNodes(MarkerKind).Any());
 
+    // Lack of a target compilation only affects readability. Publication errors still fail the
+    // migration like any other rule, outside this optional analysis.
+    internal static Migration Rule(
+        CSharpSourceScanner scanner,
+        bool skipSemanticAnalysis,
+        Func<CancellationToken, Task<TargetProjectAnalysis>> loadTarget
+    ) =>
+        new(
+            "csharp.names",
+            "Generated type names",
+            "No generated references to simplify",
+            async context =>
+            {
+                if (!HasReferences(scanner))
+                    return new MigrationResult();
+                var log = new MigrationLog();
+                if (skipSemanticAnalysis)
+                {
+                    log.Skip("Kept generated type names qualified because semantic analysis is disabled.");
+                    return log.Result;
+                }
+
+                try
+                {
+                    using var target = await loadTarget(context.CancellationToken);
+                    if (target.Projects.Count == 0)
+                    {
+                        log.Warning(
+                            $"Kept generated type names qualified: target analysis is unavailable ({target.UnavailableReason})."
+                        );
+                        return log.Result;
+                    }
+                    var result = await PlanAsync(scanner, target.Projects, context.CancellationToken);
+                    if (result.Edits.Count == 0)
+                    {
+                        log.Skip(
+                            result.SkipReason is { } reason
+                                ? $"Kept generated type names qualified because {reason}."
+                                : "Kept generated type names qualified where simplification could not be verified."
+                        );
+                        return log.Result;
+                    }
+                    log.Ok(
+                        $"Simplified generated type names in {result.Edits.Count} file(s) against the upgraded project's Debug and Release configurations."
+                    );
+                    return log.Result with { Edits = result.Edits };
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    log.Warning(
+                        $"Could not finish simplifying generated type names ({exception.Message}). Remaining names were kept qualified."
+                    );
+                    return log.Result;
+                }
+            }
+        );
+
     /// <summary>
-    /// Uses Roslyn to propose readable names independently in every target configuration. A file is written
-    /// only when every configuration agrees. Conditional source remains qualified: Debug and Release alone
-    /// cannot establish what names mean under arbitrary application-defined preprocessor symbols.
-    /// This terminal pass writes target source directly. The scanner remains a v8 snapshot and must not
-    /// be used for subsequent rewrites or analysis after finalization.
+    /// Propose names only when all target configurations agree. Debug and Release cannot cover
+    /// arbitrary application-defined preprocessor symbols, so conditional source stays qualified.
+    /// This is the last pass. The scanner still represents the source before simplification.
     /// </summary>
-    public static async Task<TypeReferenceFinalizationResult> FinalizeAsync(
+    internal static async Task<TypeReferenceFinalizationResult> PlanAsync(
         CSharpSourceScanner scanner,
         IReadOnlyList<Project> targetProjects,
-        CancellationToken cancellationToken,
-        CandidateWriter edits = default
+        CancellationToken cancellationToken
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (targetProjects.Count == 0 || !HasReferences(scanner))
         {
-            return new(0);
+            return new([]);
         }
 
         var projects = targetProjects.ToArray();
@@ -54,7 +108,7 @@ internal static class GeneratedTypeReferenceFinalizer
         {
             if (await project.GetCompilationAsync(cancellationToken) is not { } compilation)
             {
-                return new(0, "the target project did not provide a compilation");
+                return new([], "the target project did not provide a compilation");
             }
 
             // A declaration in another file can shadow an introduced name, even if the edited file
@@ -68,7 +122,7 @@ internal static class GeneratedTypeReferenceFinalizer
                 )
                 {
                     return new(
-                        0,
+                        [],
                         "the app uses conditional compilation, so names cannot be verified for every set of preprocessor symbols"
                     );
                 }
@@ -81,7 +135,7 @@ internal static class GeneratedTypeReferenceFinalizer
                 SourceFilePaths.Match(sourcePaths, project.DocumentIds, id => project.GetDocument(id)?.FilePath)
             )
             .ToArray();
-        var changedFiles = 0;
+        var edits = new List<DocumentEdit>();
         foreach (var file in scanner.Files)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -128,27 +182,15 @@ internal static class GeneratedTypeReferenceFinalizer
                 continue;
             }
 
-            // A later migration can write outside the scanner. Never overwrite that work with our snapshot.
-            if (!File.Exists(file.Path))
-                continue;
-            if (!(await File.ReadAllBytesAsync(file.Path, cancellationToken)).AsSpan().SequenceEqual(inputBytes))
-            {
-                continue;
-            }
-
-            // Once the file is opened for writing, cancellation must not leave truncated source behind.
-            cancellationToken.ThrowIfCancellationRequested();
-            edits.Apply([Utf8TextFile.ReplaceSource(file.Path, inputBytes, proposedText)]);
+            edits.Add(Utf8TextFile.ReplaceSource(file.Path, inputBytes, proposedText));
             for (var i = 0; i < projects.Length; i++)
             {
                 projects[i] = proposals[i].Project;
             }
-
-            changedFiles++;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return new(changedFiles);
+        return new(edits);
     }
 
     private static async Task<Document?> ProposeAsync(

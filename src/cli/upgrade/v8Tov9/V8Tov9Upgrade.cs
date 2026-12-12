@@ -105,15 +105,13 @@ internal static class V8Tov9Upgrade
         await pipeline.Run(app.BeforeLayouts());
         await pipeline.Run(new LayoutMigrations(projectFolder).Rules());
         await pipeline.Run(app.AfterLayouts(appPackageVersion));
-        if (pipeline.Status != MigrationStatus.Failed)
-            await FinalizeGeneratedTypeReferencesAsync(
-                report,
+        await pipeline.Run(
+            GeneratedTypeReferenceFinalizer.Rule(
                 source.Scanner,
                 options.SkipSemanticAnalysis,
-                ct => TargetProjectLoader.LoadAsync(projectFolder, projectFile, ct),
-                token,
-                options.Journal?.For("csharp.names") ?? default
-            );
+                ct => TargetProjectLoader.LoadAsync(projectFolder, projectFile, ct)
+            )
+        );
         return Outcome(pipeline.Status);
     }
 
@@ -124,76 +122,4 @@ internal static class V8Tov9Upgrade
             MigrationStatus.Manual => UpgradeOutcome.Manual,
             _ => UpgradeOutcome.Failed,
         };
-
-    /// <summary>
-    /// Optional presentation cleanup. An unavailable target build leaves generated names qualified and
-    /// does not change the upgrade's outcome or the manual work reported by earlier steps.
-    /// </summary>
-    internal static async Task FinalizeGeneratedTypeReferencesAsync(
-        UpgradeReport report,
-        CSharpSourceScanner scanner,
-        bool skipSemanticAnalysis,
-        Func<CancellationToken, Task<TargetProjectAnalysis>> loadTarget,
-        CancellationToken cancellationToken,
-        CandidateWriter edits = default
-    )
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!GeneratedTypeReferenceFinalizer.HasReferences(scanner))
-        {
-            return;
-        }
-
-        var step = report.BeginStep("Generated type names", "csharp.names");
-        if (skipSemanticAnalysis)
-        {
-            step.Skip("Kept generated type names qualified because semantic analysis is disabled.");
-            return;
-        }
-
-        try
-        {
-            using var target = await loadTarget(cancellationToken);
-            if (target.Projects.Count == 0)
-            {
-                step.Warning(
-                    $"Kept generated type names qualified: target analysis is unavailable ({target.UnavailableReason})."
-                );
-                return;
-            }
-
-            var result = await GeneratedTypeReferenceFinalizer.FinalizeAsync(
-                scanner,
-                target.Projects,
-                cancellationToken,
-                edits
-            );
-            if (result.ChangedFiles == 0)
-            {
-                step.Skip(
-                    result.SkipReason is { } reason
-                        ? $"Kept generated type names qualified because {reason}."
-                        : "Kept generated type names qualified where simplification could not be verified."
-                );
-            }
-            else
-            {
-                step.Ok(
-                    $"Simplified generated type names in {result.ChangedFiles} file(s) against the upgraded project's "
-                        + "Debug and Release configurations."
-                );
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            step.Warning(
-                $"Could not finish simplifying generated type names ({exception.Message}). "
-                    + "Remaining names were kept qualified."
-            );
-        }
-    }
 }

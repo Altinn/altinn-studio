@@ -12,6 +12,17 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
+    private Task<MigrationStatus> Run(
+        UpgradeReport report,
+        CSharpSourceScanner scanner,
+        bool skipSemanticAnalysis,
+        Func<CancellationToken, Task<TargetProjectAnalysis>> loadTarget,
+        CancellationToken token
+    ) =>
+        new MigrationPipeline(_app.Root, null, report, token).Run(
+            GeneratedTypeReferenceFinalizer.Rule(scanner, skipSemanticAnalysis, loadTarget)
+        );
+
     private CSharpSourceScanner CreateScanner(bool markReference)
     {
         _app.Write("Types.cs", "class C { global::System.Threading.CancellationToken token; }");
@@ -40,7 +51,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
         var original = _app.Read("Types.cs");
         var report = new UpgradeReport();
 
-        await V8Tov9Upgrade.FinalizeGeneratedTypeReferencesAsync(
+        await Run(
             report,
             scanner,
             skipSemanticAnalysis,
@@ -67,7 +78,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
         var step = report.BeginStep("Earlier migration");
         step.Add("Finish the removed API migration", UpgradeMessageStatus.Todo);
 
-        await V8Tov9Upgrade.FinalizeGeneratedTypeReferencesAsync(
+        await Run(
             report,
             scanner,
             skipSemanticAnalysis: false,
@@ -98,7 +109,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
             .AddDocument("Conditional.cs", SourceText.From("#if DEBUG\nclass DebugOnly { }\n#endif\n"))
             .Project;
 
-        await V8Tov9Upgrade.FinalizeGeneratedTypeReferencesAsync(
+        await Run(
             report,
             scanner,
             skipSemanticAnalysis: false,
@@ -121,7 +132,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
         using var cancellation = new CancellationTokenSource();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            V8Tov9Upgrade.FinalizeGeneratedTypeReferencesAsync(
+            Run(
                 report,
                 scanner,
                 skipSemanticAnalysis: false,

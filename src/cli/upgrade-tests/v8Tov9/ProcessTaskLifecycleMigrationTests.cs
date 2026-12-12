@@ -343,13 +343,14 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
         new ProcessTaskLifecycleMigration(scanner).Migrate(TestContext.Current.CancellationToken);
         using var workspace = new AdhocWorkspace();
 
-        var finalized = await GeneratedTypeReferenceFinalizer.FinalizeAsync(
+        var finalized = await GeneratedTypeReferenceFinalizer.PlanAsync(
             scanner,
             [V9Project(workspace)],
             TestContext.Current.CancellationToken
         );
 
-        Assert.Equal(1, finalized.ChangedFiles);
+        Assert.Single(finalized.Edits);
+        DocumentEdit.ApplyAll(finalized.Edits);
         var migrated = await File.ReadAllTextAsync(task, TestContext.Current.CancellationToken);
         Assert.Contains("using Altinn.App.Core.Features.Process;\n", migrated);
         Assert.Contains("    public void DefineAbandon(PipelineBuilder.Lifecycle pipeline)\n", migrated);
