@@ -226,7 +226,7 @@ public sealed class InstanceDataUnitOfWorkTests
     }
 
     [Fact]
-    public async Task GetPersistedBinaryData_WithSnapshotBlobVersionIdStorageRejects_SendsQuotedIfMatchAndSurfacesStorageError()
+    public async Task GetPersistedBinaryData_InvalidBlobVersion_SendsQuotedIfMatchAndPropagatesBadRequest()
     {
         await using var setup = await BinaryDataUnitOfWorkSetup.Create(
             "content"u8.ToArray(),
@@ -238,6 +238,7 @@ public sealed class InstanceDataUnitOfWorkTests
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.Response.StatusCode);
+        Assert.Null(setup.DataMutator.ReadFailure);
         var request = Assert.Single(
             setup.Services.Storage.RequestsResponses,
             request => request.RequestMethod == HttpMethod.Get
@@ -246,7 +247,7 @@ public sealed class InstanceDataUnitOfWorkTests
     }
 
     [Fact]
-    public async Task GetPersistedBinaryData_WhenSnapshotBlobVersionIdIsStale_ThrowsTypedConflictAndKeepsBaseline()
+    public async Task GetPersistedBinaryData_StaleBlobVersion_RecordsConflictAndKeepsBaseline()
     {
         await using var setup = await BinaryDataUnitOfWorkSetup.Create(
             "content"u8.ToArray(),
@@ -262,57 +263,68 @@ public sealed class InstanceDataUnitOfWorkTests
         Assert.Equal(setup.DataMutator.Instance.Id, exception.InstanceId);
         Assert.Equal(Guid.Parse(setup.DataElement.Id), exception.DataElementId);
         Assert.IsType<PlatformHttpException>(exception.InnerException);
+        Assert.Equal(setup.DataElement.Id, setup.DataMutator.ReadFailure?.Element.Id);
         Assert.Equal(
             BlobVersion(1),
             Assert
                 .Single(setup.DataMutator.Instance.Data, dataElement => dataElement.Id == setup.DataElement.Id)
                 .BlobVersionId
         );
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestUrl?.AbsolutePath.Contains("/versions/", StringComparison.Ordinal) == true
+    }
+
+    [Fact]
+    public async Task GetPersistedBinaryData_DeletedUnversionedElement_RethrowsAndRecordsNotFound()
+    {
+        await using var setup = await BinaryDataUnitOfWorkSetup.Create("content"u8.ToArray(), withoutBlobVersion: true);
+        var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(
+            setup.InstanceOwnerPartyId,
+            setup.InstanceGuid
+        );
+        storedInstance.Data.RemoveAll(dataElement => dataElement.Id == setup.DataElement.Id);
+
+        PlatformHttpException exception = await Assert.ThrowsAsync<PlatformHttpException>(() =>
+            setup.DataMutator.GetPersistedBinaryData(setup.DataElement)
+        );
+
+        Assert.Equal(HttpStatusCode.NotFound, exception.Response.StatusCode);
+        Assert.Equal(
+            new DataElementReadFailure(setup.DataElement, HttpStatusCode.NotFound),
+            setup.DataMutator.ReadFailure
         );
     }
 
     [Fact]
-    public async Task GetPersistedBinaryData_ReadingCapturedBlobVersions_WhenContentWasReplaced_ReturnsTheVersionItLists()
+    public async Task GetPersistedBinaryData_WithoutABlobVersion_DoesNotTreat412AsAVersionMismatch()
     {
-        byte[] capturedBytes = "content"u8.ToArray();
-        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
-            capturedBytes,
-            blobVersionId: BlobVersion(1),
-            forWorkflowCallback: true
+        PlatformHttpException storageException = CreatePlatformException(HttpStatusCode.PreconditionFailed);
+        var dataClientMock = new Mock<IDataClientWithStorageMetadata>(MockBehavior.Strict);
+        dataClientMock
+            .Setup(x =>
+                x.GetDataBytesWithExpectedBlobVersionId(
+                    It.IsAny<int>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    null,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(storageException);
+        DataType dataType = CreateBinaryDataType("attachment");
+        var dataElement = new DataElement
+        {
+            Id = Guid.NewGuid().ToString(),
+            DataType = dataType.Id,
+            ContentType = "application/octet-stream",
+        };
+        InstanceDataUnitOfWork unitOfWork = CreateStorageWriteUnitOfWork(dataClientMock, [dataElement], dataType);
+
+        PlatformHttpException actual = await Assert.ThrowsAsync<PlatformHttpException>(() =>
+            unitOfWork.GetPersistedBinaryData(dataElement)
         );
-        setup.Services.Storage.AddDataRaw(Guid.Parse(setup.DataElement.Id), "replaced"u8.ToArray(), BlobVersion(2));
 
-        ReadOnlyMemory<byte> bytes = await setup.DataMutator.GetPersistedBinaryData(setup.DataElement);
-
-        Assert.True(bytes.Span.SequenceEqual(capturedBytes));
-    }
-
-    [Fact]
-    public async Task GetPersistedBinaryData_ReadingCapturedBlobVersions_ReadsByBlobVersionAlsoWhenContentIsUnchanged()
-    {
-        byte[] capturedBytes = "content"u8.ToArray();
-        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
-            capturedBytes,
-            blobVersionId: BlobVersion(1),
-            forWorkflowCallback: true
-        );
-
-        ReadOnlyMemory<byte> bytes = await setup.DataMutator.GetPersistedBinaryData(setup.DataElement);
-
-        Assert.True(bytes.Span.SequenceEqual(capturedBytes));
-        Assert.Contains(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Get
-                && request.RequestUrl?.AbsolutePath.Contains("/versions/", StringComparison.Ordinal) == true
-        );
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestMethod == HttpMethod.Get && request.RequestHeaders.IfMatch.Count > 0
-        );
+        Assert.Same(storageException, actual);
+        Assert.Null(unitOfWork.ReadFailure);
     }
 
     [Fact]
@@ -380,7 +392,6 @@ public sealed class InstanceDataUnitOfWorkTests
             StorageVersionMetadata.Empty,
             metadataClient.Object,
             mutationClient.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -988,7 +999,6 @@ public sealed class InstanceDataUnitOfWorkTests
             StorageVersionMetadata.Empty,
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -2128,7 +2138,6 @@ public sealed class InstanceDataUnitOfWorkTests
         var unitOfWork = CreateStorageWriteUnitOfWork(
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             CreateApplicationMetadata(),
             [],
             versions
@@ -2485,7 +2494,6 @@ public sealed class InstanceDataUnitOfWorkTests
             versions,
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -2599,7 +2607,6 @@ public sealed class InstanceDataUnitOfWorkTests
             new StorageVersionMetadata(InstanceVersion: 12, ProcessStateVersion: 8),
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -2697,7 +2704,6 @@ public sealed class InstanceDataUnitOfWorkTests
             versions,
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -2737,7 +2743,7 @@ public sealed class InstanceDataUnitOfWorkTests
     }
 
     [Fact]
-    public async Task SaveWorkflowOwnedAggregate_WhenStorageResponseIsReplayed_RebuildsFromStorage()
+    public async Task SaveWorkflowOwnedAggregate_WhenReplayed_UsesTheReturnedSnapshotAndDiscardsStagedChanges()
     {
         const int instanceOwnerPartyId = 1337;
         Guid instanceGuid = Guid.NewGuid();
@@ -2792,28 +2798,6 @@ public sealed class InstanceDataUnitOfWorkTests
                 },
             ],
         };
-        var replayedResponseInstance = new Instance
-        {
-            Id = authoritativeInstance.Id,
-            AppId = authoritativeInstance.AppId,
-            Org = authoritativeInstance.Org,
-            InstanceOwner = authoritativeInstance.InstanceOwner,
-            Process = authoritativeInstance.Process,
-            Data =
-            [
-                new DataElement
-                {
-                    Id = authoritativeDataElementId.ToString(),
-                    InstanceGuid = instanceGuid.ToString(),
-                    DataType = "payment",
-                    ContentType = "application/json",
-                    Filename = "attempt-one.json",
-                    BlobVersionId = "blob-version-replayed-response",
-                },
-            ],
-        };
-        authoritativeInstance.Data[0].BlobVersionId = "blob-version-fresh-instance";
-        var replayedResponseVersions = new StorageVersionMetadata(InstanceVersion: 8, ProcessStateVersion: 4);
         var authoritativeVersions = new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 5);
         var dataClientMock = new Mock<IDataClientWithStorageMetadata>(MockBehavior.Strict);
         Mock<IInstanceMutationClient> mutationClientMock = dataClientMock.As<IInstanceMutationClient>();
@@ -2831,31 +2815,17 @@ public sealed class InstanceDataUnitOfWorkTests
             )
             .ReturnsAsync(
                 new InstanceMutationWithStorageMetadata(
-                    replayedResponseInstance,
-                    replayedResponseVersions,
+                    authoritativeInstance,
+                    authoritativeVersions,
                     [authoritativeDataElementId],
                     replayed: true
                 )
             );
-        var instanceClientMock = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
-        instanceClientMock
-            .Setup(x =>
-                x.GetInstanceWithStorageMetadata(
-                    "test-app",
-                    "ttd",
-                    instanceOwnerPartyId,
-                    instanceGuid,
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(new InstanceWithStorageMetadata(authoritativeInstance, authoritativeVersions));
         var unitOfWork = new InstanceDataUnitOfWork(
             instance,
             versions,
             dataClientMock.Object,
             mutationClientMock.Object,
-            instanceClientMock.Object,
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -2891,7 +2861,7 @@ public sealed class InstanceDataUnitOfWorkTests
         Assert.Equal(ProcessStatus.Processing, unitOfWork.Instance.Process?.Status);
         Assert.Equal(9, unitOfWork.StorageVersions.InstanceVersion);
         Assert.Equal(5, unitOfWork.StorageVersions.ProcessStateVersion);
-        Assert.Equal("blob-version-fresh-instance", Assert.Single(unitOfWork.Instance.Data).BlobVersionId);
+        Assert.Equal("blob-version-replay", Assert.Single(unitOfWork.Instance.Data).BlobVersionId);
         Assert.Equal(stagedDataElementId.ToString(), createdChange.DataElement?.Id);
         WorkflowAggregateSaveOutcome replayRebuildOutcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             unitOfWork.GetDataElementChanges(initializeAltinnRowId: false),
@@ -3733,19 +3703,6 @@ public sealed class InstanceDataUnitOfWorkTests
                 )
             )
             .ReturnsAsync(replayedBytes);
-        var instanceClientMock = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
-        instanceClientMock
-            .Setup(x =>
-                x.GetInstanceWithStorageMetadata(
-                    "test-app",
-                    "ttd",
-                    instanceOwnerPartyId,
-                    instanceGuid,
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(new InstanceWithStorageMetadata(authoritativeInstance, replayedMetadata));
         var appMetadata = new ApplicationMetadata(instance.AppId)
         {
             DataTypes =
@@ -3764,7 +3721,6 @@ public sealed class InstanceDataUnitOfWorkTests
             versions,
             dataClientMock.Object,
             mutationClientMock.Object,
-            instanceClientMock.Object,
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -3901,11 +3857,9 @@ public sealed class InstanceDataUnitOfWorkTests
         DataElement[] dataElements = dataTypes.Select(dataType => CreateDataElement(dataType.Id)).ToArray();
         var dataClientMock = new Mock<IDataClientWithStorageMetadata>(MockBehavior.Strict);
         Mock<IInstanceMutationClient> mutationClientMock = dataClientMock.As<IInstanceMutationClient>();
-        var instanceClientMock = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
         InstanceDataUnitOfWork unitOfWork = CreateStorageWriteUnitOfWork(
             dataClientMock.Object,
             mutationClientMock.Object,
-            instanceClientMock.Object,
             CreateApplicationMetadata(dataTypes),
             dataElements,
             storageVersionMetadata
@@ -3946,7 +3900,6 @@ public sealed class InstanceDataUnitOfWorkTests
             UnitOfWork = unitOfWork,
             DataClientMock = dataClientMock,
             MutationClientMock = mutationClientMock,
-            InstanceClientMock = instanceClientMock,
             DataTypes = dataTypes,
             DataElements = dataElements,
         };
@@ -3978,7 +3931,6 @@ public sealed class InstanceDataUnitOfWorkTests
                 ),
             Times.Once
         );
-        setup.InstanceClientMock.VerifyNoOtherCalls();
     }
 
     private static void VerifyNoStorageIo(AuthenticationResolutionSetup setup)
@@ -3997,7 +3949,6 @@ public sealed class InstanceDataUnitOfWorkTests
             Times.Never
         );
         setup.DataClientMock.VerifyNoOtherCalls();
-        setup.InstanceClientMock.VerifyNoOtherCalls();
     }
 
     private static InstanceDataUnitOfWork CreateStorageWriteUnitOfWork(
@@ -4009,7 +3960,6 @@ public sealed class InstanceDataUnitOfWorkTests
         return CreateStorageWriteUnitOfWork(
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             CreateApplicationMetadata(dataTypes),
             []
         );
@@ -4025,7 +3975,6 @@ public sealed class InstanceDataUnitOfWorkTests
         return CreateStorageWriteUnitOfWork(
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             CreateApplicationMetadata(dataTypes),
             dataElements
         );
@@ -4033,7 +3982,6 @@ public sealed class InstanceDataUnitOfWorkTests
 
     private static InstanceDataUnitOfWork CreateStorageWriteUnitOfWork(
         Mock<IDataClientWithStorageMetadata> dataClientMock,
-        IInstanceClientWithStorageMetadata instanceClient,
         ApplicationMetadata appMetadata,
         IReadOnlyList<DataElement> dataElements
     )
@@ -4042,7 +3990,6 @@ public sealed class InstanceDataUnitOfWorkTests
         return CreateStorageWriteUnitOfWork(
             dataClientMock.Object,
             mutationClientMock.Object,
-            instanceClient,
             appMetadata,
             dataElements
         );
@@ -4051,7 +3998,6 @@ public sealed class InstanceDataUnitOfWorkTests
     private static InstanceDataUnitOfWork CreateStorageWriteUnitOfWork(
         IDataClientWithStorageMetadata dataClient,
         IInstanceMutationClient mutationClient,
-        IInstanceClientWithStorageMetadata instanceClient,
         ApplicationMetadata appMetadata,
         IReadOnlyList<DataElement> dataElements,
         StorageVersionMetadata? storageVersionMetadata = null
@@ -4078,7 +4024,6 @@ public sealed class InstanceDataUnitOfWorkTests
             storageVersionMetadata ?? StorageVersionMetadata.Empty,
             dataClient,
             mutationClient,
-            instanceClient,
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -4184,7 +4129,6 @@ public sealed class InstanceDataUnitOfWorkTests
             StorageVersionMetadata.Empty,
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -4233,7 +4177,6 @@ public sealed class InstanceDataUnitOfWorkTests
         public required InstanceDataUnitOfWork UnitOfWork { get; init; }
         public required Mock<IDataClientWithStorageMetadata> DataClientMock { get; init; }
         public required Mock<IInstanceMutationClient> MutationClientMock { get; init; }
-        public required Mock<IInstanceClientWithStorageMetadata> InstanceClientMock { get; init; }
         public required IReadOnlyList<DataType> DataTypes { get; init; }
         public required IReadOnlyList<DataElement> DataElements { get; init; }
         public StorageAuthenticationMethod? AuthenticationMethod { get; set; }
@@ -4258,8 +4201,7 @@ public sealed class InstanceDataUnitOfWorkTests
             string? blobVersionId = null,
             bool lastBlobVersionIdEmpty = false,
             bool withoutBlobVersion = false,
-            Action<Instance>? configureInstance = null,
-            bool forWorkflowCallback = false
+            Action<Instance>? configureInstance = null
         )
         {
             var services = new MockedServiceCollection();
@@ -4362,11 +4304,8 @@ public sealed class InstanceDataUnitOfWorkTests
                 );
             }
             StorageVersionMetadata versions = storageVersionMetadata ?? StorageVersionMetadata.Empty;
-            InstanceDataUnitOfWork dataMutator = (
-                forWorkflowCallback
-                    ? initializer.InitForWorkflowCallback(instanceCopy, versions, taskId, language: null)
-                    : initializer.Init(instanceCopy, versions, taskId, language: null)
-            )
+            InstanceDataUnitOfWork dataMutator = initializer
+                .Init(instanceCopy, versions, taskId, language: null)
                 .GetAwaiter()
                 .GetResult();
 

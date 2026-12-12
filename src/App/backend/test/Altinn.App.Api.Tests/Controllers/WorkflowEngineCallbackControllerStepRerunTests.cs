@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using Altinn.App.Api.Controllers;
 using Altinn.App.Api.Tests.Data;
 using Altinn.App.Api.Tests.Mocks;
+using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Helpers;
@@ -31,6 +32,7 @@ using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Moq;
 using Xunit;
@@ -545,6 +547,168 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
         Assert.Equal("next", (await ReadStoredInstance()).DataValues?.GetValueOrDefault(RunKey));
     }
 
+    [Fact]
+    public async Task ReplyThatCatchesAStaleRead_FollowsTheCommittedVerdictWithoutSaving()
+    {
+        var task = new ScriptedTask();
+        task.Reply.Enqueue(context =>
+        {
+            var data = context.InstanceDataMutator;
+            data.UpdateBinaryDataElement(Assert.Single(data.Instance.Data), FileContentType, "v2"u8.ToArray());
+            return Task.FromResult(ServiceTaskReplyResult.AwaitNextReply());
+        });
+        Exception? readFailure = null;
+        task.Reply.Enqueue(async context =>
+        {
+            var data = context.InstanceDataMutator;
+            readFailure = await Record.ExceptionAsync(() => data.GetBinaryData(Assert.Single(data.Instance.Data)));
+            return ServiceTaskReplyResult.EndTask("confirm");
+        });
+        await Start(task, file: "v1"u8.ToArray());
+
+        RunOutcome first = await RunStep(SendIndex);
+        RunOutcome overlapping = await RunStep(SendIndex);
+
+        Assert.IsType<DataElementContentConflictException>(readFailure);
+        var storage = Services.GetRequiredService<ApiTestStorageMetadata>();
+        Assert.Equal(1, storage.AggregateMutationRequestCount);
+        Assert.Equal(1, storage.CommittedMutationLookupCount);
+        await AssertAgreement(null, Receiver(), mailboxClosed: false, first, overlapping);
+    }
+
+    [Fact]
+    public async Task VersionConflictInASeparateUnitOfWork_RemainsAConflict()
+    {
+        var task = new ScriptedTask(Shape.SingleStage);
+        task.Stage.Enqueue(async context =>
+        {
+            var instance = context.InstanceDataMutator.Instance;
+            var reader = await Services
+                .GetRequiredService<InstanceDataUnitOfWorkInitializer>()
+                .Init(
+                    instance,
+                    StorageVersionMetadata.Empty,
+                    "Task_1",
+                    language: null,
+                    StorageAuthenticationMethod.ServiceOwner()
+                );
+            await reader.GetBinaryData(Assert.Single(instance.Data));
+            return ServiceTaskResult.Completed();
+        });
+        await Start(task, file: "v1"u8.ToArray());
+        ReplaceFileOnNextRead();
+
+        RunOutcome run = await RunStep(FirstStageIndex, delivered: false);
+
+        Assert.Equal(HttpStatusCode.Conflict, run.Status);
+        Assert.Equal("Data element content conflict", ProblemTitle(run));
+    }
+
+    // An unhandled read conflict would reach the global filter and return 409.
+    [Fact]
+    public async Task StaleReadThatEscapesTheCommand_IsSettledByTheLookupAndLogged()
+    {
+        await Start(new ScriptedTask(Shape.SingleStage), file: "v1"u8.ToArray());
+        ReplaceFileOnNextRead();
+
+        var payload = new AppCallbackPayload
+        {
+            CommandKey = UncaughtReadCommand.Key,
+            ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
+            WorkflowId = _workflowId,
+            StepId = _stepId,
+            State = _incomingState,
+        };
+        RunOutcome run = await Post(payload);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, run.Status);
+        Assert.Equal("Stale Read", ProblemTitle(run));
+        var storage = Services.GetRequiredService<ApiTestStorageMetadata>();
+        Assert.Equal(1, storage.CommittedMutationLookupCount);
+        Assert.Equal(0, storage.AggregateMutationRequestCount);
+        var log = Assert.Single(
+            Services.GetRequiredService<FakeLogCollector>().GetSnapshot(),
+            record =>
+                record.Level == LogLevel.Error
+                && record.StructuredState?.Contains(new("ReadFailureOutcome", "NoMatchingSave")) == true
+        );
+        Assert.Null(log.Exception);
+        Assert.NotNull(log.StructuredState);
+        Assert.Contains(new("HandlerExceptionType", nameof(DataElementContentConflictException)), log.StructuredState);
+        Assert.Contains(nameof(UncaughtReadCommand), log.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(nameof(PlatformHttpException), log.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Replay_WithFormCaching_DoesNotFetchUncachedVersionedForms()
+    {
+        await Start(new ScriptedTask(Shape.TwoStages), formData: true);
+        await CommitAsAnotherRun("""{"kind":"completed"}""");
+        DataElement form = Assert.Single(ReadState(_incomingState!).Instance.Data);
+        var storage = Services.GetRequiredService<ApiTestStorageMetadata>();
+
+        RunOutcome run = await RunStep(FirstStageIndex, delivered: false, earlierAttemptUnsettled: true);
+
+        Assert.Equal(HttpStatusCode.OK, run.Status);
+        Assert.Equal(ProcessStatus.Processing, run.Returned!.Instance.Process!.Status);
+        Assert.Equal(form.BlobVersionId, Assert.Single(run.Returned.Instance.Data).BlobVersionId);
+        Assert.Empty(run.Returned.FormData);
+        Assert.Equal(0, storage.ContentReadCount);
+    }
+
+    [Fact]
+    public async Task Release_ReplayedWithFormCaching_DoesNotReadFormsAfterReleasingTheInstance()
+    {
+        await Start(new ScriptedTask(), formData: true);
+        var storage = Services.GetRequiredService<ApiTestStorageMetadata>();
+        var form = Assert.Single(ReadState(_incomingState!).Instance.Data);
+        storage.SetDataElementWithoutBlobVersion(
+            new InstanceIdentifier(InstanceOwnerPartyId, _instanceGuid),
+            Guid.Parse(form.Id)
+        );
+        var payload = new AppCallbackPayload
+        {
+            CommandKey = ReleaseProcessingStatus.Key,
+            ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
+            WorkflowId = _workflowId,
+            StepId = _stepId,
+            State = _incomingState,
+        };
+        RunOutcome committed = await Post(payload);
+        RunOutcome followed = await Post(payload with { EarlierAttemptUnsettled = true });
+
+        Assert.Equal(HttpStatusCode.OK, committed.Status);
+        Assert.Equal(HttpStatusCode.OK, followed.Status);
+        Assert.Equal(ProcessStatus.Idle, followed.Returned!.Instance.Process!.Status);
+        Assert.Equal(committed.Returned!.InstanceVersion, followed.Returned.InstanceVersion);
+        Assert.Empty(followed.Returned.FormData);
+        Assert.Equal(0, storage.ContentReadCount);
+    }
+
+    private void ReplaceFileOnNextRead()
+    {
+        DataElement file = Assert.Single(ReadState(_incomingState!).Instance.Data);
+        Services
+            .GetRequiredService<ApiTestStorageMetadata>()
+            .BumpDataElementBeforeNextContentRead(
+                new InstanceIdentifier(InstanceOwnerPartyId, _instanceGuid),
+                Guid.Parse(file.Id)
+            );
+    }
+
+    private sealed class UncaughtReadCommand : IWorkflowEngineCommand
+    {
+        public const string Key = "ReadsTheFileWithoutCatching";
+
+        public string GetKey() => Key;
+
+        public async Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context)
+        {
+            await context.InstanceDataMutator.GetBinaryData(Assert.Single(context.InstanceDataMutator.Instance.Data));
+            return new SuccessfulWorkflowEngineCommandResult();
+        }
+    }
+
     private static void WriteTheFileThroughACustomToken(StageContext context)
     {
         DataElement file = Assert.Single(context.InstanceDataMutator.Instance.Data);
@@ -813,7 +977,7 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
     private static string ProblemDetail(RunOutcome run) =>
         JsonDocument.Parse(run.Body).RootElement.GetProperty("detail").GetString()!;
 
-    private async Task Start(ScriptedTask task, byte[]? file = null)
+    private async Task Start(ScriptedTask task, byte[]? file = null, bool formData = false)
     {
         _client = GetRootedClient(
             Org,
@@ -821,6 +985,8 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
             configureServices: services =>
             {
                 services.AddSingleton<IServiceTask>(task);
+                services.Configure<AppSettings>(settings => settings.CacheFormDataInWorkflowState = formData);
+                services.AddSingleton<IWorkflowEngineCommand>(new UncaughtReadCommand());
                 services.AddSingleton<IWorkflowEngineClient>(_engine);
                 var processEngine = new Mock<IProcessEngine>();
                 processEngine
@@ -858,7 +1024,10 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
         _client.DefaultRequestHeaders.Add("Collection-Key", $"{InstanceOwnerPartyId}/{_instanceGuid}");
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
-            Services.GenerateCallbackToken(_instanceGuid, commandKeys: [ExecuteServiceTask.Key])
+            Services.GenerateCallbackToken(
+                _instanceGuid,
+                commandKeys: [ExecuteServiceTask.Key, UncaughtReadCommand.Key, ReleaseProcessingStatus.Key]
+            )
         );
 
         var instance = new Instance
@@ -885,6 +1054,25 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
                     FileDataType,
                     FileContentType,
                     "file.json",
+                    content,
+                    generatedFromTask: null,
+                    StorageAuthenticationMethod.ServiceOwner(),
+                    preconditions: null,
+                    CancellationToken.None
+                );
+            instance.Data.Add(inserted.DataElement);
+        }
+
+        if (formData)
+        {
+            using var content = new MemoryStream("<Skjema />"u8.ToArray());
+            DataElementWithStorageMetadata inserted = await Services
+                .GetRequiredService<IDataClientWithStorageMetadata>()
+                .InsertBinaryDataWithStorageMetadata(
+                    instance.Id,
+                    "default",
+                    "application/xml",
+                    "default.xml",
                     content,
                     generatedFromTask: null,
                     StorageAuthenticationMethod.ServiceOwner(),

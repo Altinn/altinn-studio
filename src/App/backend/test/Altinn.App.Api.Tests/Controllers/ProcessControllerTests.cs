@@ -132,7 +132,7 @@ public class ProcessControllerTests : ApiTestBase
         bool authenticationReadAfterCallbackStarted = false;
         bool formReadAfterCallbackStarted = false;
         int formReads = 0;
-        var callbackVersionReads = new List<(string BlobVersionId, StorageAuthenticationMethod? Auth)>();
+        var callbackVersionReads = new List<(string? BlobVersionId, StorageAuthenticationMethod? Auth)>();
         var requestReadVersions = new HashSet<string?>();
         using var client = GetRootedUserClient(
             Org,
@@ -173,41 +173,6 @@ public class ProcessControllerTests : ApiTestBase
                     var guard = new Mock<IDataClientWithStorageMetadata>(MockBehavior.Strict);
                     guard
                         .Setup(d =>
-                            d.GetBlobVersionBytes(
-                                It.IsAny<int>(),
-                                It.IsAny<Guid>(),
-                                It.IsAny<Guid>(),
-                                It.IsAny<string>(),
-                                It.IsAny<StorageAuthenticationMethod?>(),
-                                It.IsAny<CancellationToken>()
-                            )
-                        )
-                        .Returns(
-                            (
-                                int partyId,
-                                Guid instanceId,
-                                Guid dataId,
-                                string version,
-                                StorageAuthenticationMethod? auth,
-                                CancellationToken cancellationToken
-                            ) =>
-                            {
-                                if (callbackStarted)
-                                {
-                                    callbackVersionReads.Add((version, auth));
-                                }
-                                return underlying.GetBlobVersionBytes(
-                                    partyId,
-                                    instanceId,
-                                    dataId,
-                                    version,
-                                    auth,
-                                    cancellationToken
-                                );
-                            }
-                        );
-                    guard
-                        .Setup(d =>
                             d.GetDataBytesWithExpectedBlobVersionId(
                                 It.IsAny<int>(),
                                 It.IsAny<Guid>(),
@@ -229,7 +194,11 @@ public class ProcessControllerTests : ApiTestBase
                             {
                                 formReadAfterCallbackStarted |= callbackStarted;
                                 formReads++;
-                                if (!callbackStarted)
+                                if (callbackStarted)
+                                {
+                                    callbackVersionReads.Add((version, auth));
+                                }
+                                else
                                 {
                                     requestReadVersions.Add(version);
                                 }
