@@ -66,8 +66,9 @@ public sealed class AppFilesTests
         Assert.Null(after.CheckDefaultDataType(null, "other"));
         Assert.Null(bindings.CheckDefaultDataType(null, "first"));
         var result = DataTypeTaskIdsMigration.Plan(current);
-        Assert.Equal(file, Assert.Single(result.Edits).Path);
+        Assert.Equal(Path.GetFullPath(file), Path.GetFullPath(Assert.Single(result.Edits).Path));
         var location = Assert.Single(Assert.Single(result.Findings).Evidence);
+        Assert.Equal(current.Path.Value, location.Path);
         Assert.Equal("other", location.Binding?.DataTypeId);
 
         File.Delete(file);
