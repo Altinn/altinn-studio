@@ -49,6 +49,7 @@ internal sealed class ScannedCSharpFile
     // Bind the edit to the bytes that were parsed. A later read could accidentally claim
     // a concurrent change as the input to a rewrite of an older syntax tree.
     internal byte[] Content { get; }
+    internal bool IsUtf8 { get; init; } = true;
     internal SyntaxTree Original { get; }
     private IList<TextChange>? _changes;
 
@@ -163,7 +164,10 @@ internal sealed class CSharpSourceScanner
         var snapshot = new CSharpSourceScanner(_sourceDirectory, _compilation, files);
         foreach (var file in Files)
         {
-            var copy = new ScannedCSharpFile(snapshot, file.Path, file.RelativePath, file.Root, file.Content);
+            var copy = new ScannedCSharpFile(snapshot, file.Path, file.RelativePath, file.Root, file.Content)
+            {
+                IsUtf8 = file.IsUtf8,
+            };
             files.Add(copy);
             if (_trees.TryGetValue(file, out var tree))
             {
@@ -210,7 +214,9 @@ internal sealed class CSharpSourceScanner
             _pristine ??= Snapshot();
         }
 
-        var edit = Utf8TextFile.RewriteCSharp(file.Path, file.Content, newRoot.ToFullString());
+        var edit = file.IsUtf8
+            ? Utf8TextFile.RewriteCSharp(file.Path, file.Content, newRoot.ToFullString())
+            : AsciiSourceEdits.Rewrite(file, newRoot);
         var content =
             edit.Proposed ?? throw new InvalidOperationException("A syntax rewrite cannot delete its source.");
         _edits.Apply([edit]);
@@ -232,13 +238,19 @@ internal sealed class CSharpSourceScanner
                 canonicalRoot,
                 content,
                 file.Original
-            );
+            )
+            {
+                IsUtf8 = file.IsUtf8,
+            };
             _trees[updatedFile] = newTree;
             files[index] = updatedFile;
             return updatedFile;
         }
 
-        var updated = new ScannedCSharpFile(this, file.Path, file.RelativePath, newRoot, content, file.Original);
+        var updated = new ScannedCSharpFile(this, file.Path, file.RelativePath, newRoot, content, file.Original)
+        {
+            IsUtf8 = file.IsUtf8,
+        };
         files[index] = updated;
         return updated;
     }
@@ -249,6 +261,8 @@ internal sealed class CSharpSourceScanner
     /// </summary>
     public void Remove(ScannedCSharpFile file)
     {
+        if (!file.IsUtf8)
+            throw new InvalidDataException($"Save {file.RelativePath} as UTF-8 before deleting it.");
         if (_isPristineView || !_files.Value.Remove(file))
         {
             throw new ArgumentException($"File is not part of this scanner: {file.Path}", nameof(file));
@@ -308,24 +322,23 @@ internal sealed class CSharpSourceScanner
             // A compiler can recover from bad input using replacement characters. A source
             // editor must never persist that recovery or delete a file it could not read.
             var bytes = File.ReadAllBytes(path);
-            if (!System.Text.Unicode.Utf8.IsValid(bytes))
+            treesByPath.TryGetValue(path, out var tree);
+            var root = tree?.GetCompilationUnitRoot();
+            var isUtf8 = System.Text.Unicode.Utf8.IsValid(bytes);
+            if (!isUtf8)
             {
-                _unsupportedEncoding.Add(relativePath);
-                continue;
+                root = AsciiSourceEdits.TryRead(bytes, root);
+                if (root is null)
+                {
+                    _unsupportedEncoding.Add(relativePath);
+                    continue;
+                }
             }
-            ScannedCSharpFile file;
-            if (treesByPath.TryGetValue(path, out var tree))
-            {
-                file = new ScannedCSharpFile(this, path, relativePath, tree.GetCompilationUnitRoot(), bytes);
-                files.Add(file);
+            root ??= CSharpSyntaxTree.ParseText(Utf8TextFile.Decode(bytes).Text).GetCompilationUnitRoot();
+            var file = new ScannedCSharpFile(this, path, relativePath, root, bytes) { IsUtf8 = isUtf8 };
+            files.Add(file);
+            if (tree is not null)
                 _trees[file] = tree;
-            }
-            else
-            {
-                var (content, _) = Utf8TextFile.Decode(bytes);
-                var root = CSharpSyntaxTree.ParseText(content).GetCompilationUnitRoot();
-                files.Add(new ScannedCSharpFile(this, path, relativePath, root, bytes));
-            }
         }
 
         return files;

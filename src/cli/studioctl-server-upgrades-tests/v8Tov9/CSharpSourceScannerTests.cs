@@ -87,12 +87,55 @@ public sealed class CSharpSourceScannerTests
         Assert.False(File.ReadAllBytes(file).AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AsciiRewritesKeepTheOriginalBytesAroundTheEdit(bool semantic)
+    {
+        using var app = new TempAppFolder();
+        const string code = "// Før\nclass Model { string Example() => \"ø\"; } // Etter å\n";
+        var encoding = System.Text.Encoding.Latin1;
+        var path = app.WriteBytes("Model.cs", encoding.GetBytes(code));
+        var dir = Path.Join(app.Root, "App");
+        var scanner = semantic ? SemanticScannerFactory.CreateScanner(dir) : new CSharpSourceScanner(dir);
+        var file = Assert.Single(scanner.Files);
+        var method = Assert.Single(file.Root.DescendantNodes().OfType<MethodDeclarationSyntax>());
+        var root = file.Root.ReplaceToken(
+            method.Identifier,
+            Microsoft.CodeAnalysis.CSharp.SyntaxFactory.Identifier("ReadAsync")
+        );
+        var updated = scanner.Update(file, root);
+
+        Assert.Equal(
+            encoding.GetBytes(code.Replace("Example", "ReadAsync", StringComparison.Ordinal)),
+            File.ReadAllBytes(path)
+        );
+        Assert.Equal(semantic, updated.SemanticModel is not null);
+        Assert.Empty(scanner.UnsupportedEncoding);
+        Assert.Empty(new CSharpSourceScanner(dir).UnsupportedEncoding);
+    }
+
+    [Fact]
+    public void AnEditCannotRewriteAnOpaqueByteAsAReplacementCharacter()
+    {
+        using var app = new TempAppFolder();
+        var bytes = System.Text.Encoding.Latin1.GetBytes("class Model { string Example() => \"ø\"; }");
+        var path = app.WriteBytes("Model.cs", bytes);
+        var scanner = new CSharpSourceScanner(Path.Join(app.Root, "App"));
+        var file = Assert.Single(scanner.Files);
+        var type = Assert.Single(file.Root.Members.OfType<ClassDeclarationSyntax>());
+        var proposal = file.Root.ReplaceNode(type, type.WithMembers(default));
+        Assert.Throws<InvalidDataException>(() => scanner.Update(file, proposal));
+        Assert.Throws<InvalidDataException>(() => scanner.Remove(file));
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+    }
+
     [Fact]
     public async Task UnreadableSourceIsLeftForManualReviewWhileSafeEditsProceed()
     {
         using var app = new TempAppFolder();
         var project = app.Write("App.csproj", "<Project/>");
-        var file = app.WriteBytes("Review.cs", [.. "using System;\n// "u8, 0xff, .. "\nclass Handler { }"u8]);
+        var file = app.WriteBytes("Review.cs", [.. "using System;\n// "u8, 0xff, 0x00, .. "\nclass Handler { }"u8]);
         var before = app.ReadBytes("Review.cs");
         app.Write("Program.cs", "using Microsoft.OpenApi.Models;\nclass Program { }");
         var source = new CSharpMigrations(project, null);

@@ -140,7 +140,7 @@ internal static class GeneratedTypeReferenceFinalizer
         {
             cancellationToken.ThrowIfCancellationRequested();
             var references = file.Root.GetAnnotatedNodes(MarkerKind).ToArray();
-            if (references.Length == 0)
+            if (references.Length == 0 || !file.IsUtf8)
             {
                 continue;
             }

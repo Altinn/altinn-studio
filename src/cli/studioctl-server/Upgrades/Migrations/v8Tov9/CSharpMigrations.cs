@@ -90,7 +90,20 @@ internal sealed class CSharpMigrations
             {
                 var skipped = scanner.UnsupportedEncoding;
                 if (skipped.Count == 0)
-                    return new MigrationResult();
+                {
+                    var legacy = scanner.Files.Where(f => !f.IsUtf8).ToArray();
+                    if (legacy.Length == 0)
+                        return new MigrationResult();
+                    var finding = UpgradeFinding.Decision(
+                        "csharp.asciiEdits",
+                        "csharp",
+                        "preserveEncoding",
+                        UpgradeSeverity.Info,
+                        UpgradeDisposition.Advisory,
+                        [.. legacy.Select(f => UpgradeEvidence.InApp(f.RelativePath, 0, ""))]
+                    );
+                    return new MigrationResult(findings: [finding]);
+                }
 
                 const string guidance =
                     "Save the listed files as UTF-8 and rerun the upgrade. Their C# rewrites and API checks were skipped.";

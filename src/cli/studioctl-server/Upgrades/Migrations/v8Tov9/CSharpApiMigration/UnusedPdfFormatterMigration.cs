@@ -84,7 +84,8 @@ internal sealed class UnusedPdfFormatterMigration
     private Removal? FindRemoval(ScannedCSharpFile file)
     {
         if (
-            file.SemanticModel is not { } model
+            !file.IsUtf8
+            || file.SemanticModel is not { } model
             || Declarations(file.Root.Members).ToList()
                 is not [ClassDeclarationSyntax { BaseList.Types.Count: 1 } declaration]
             || model.GetDeclaredSymbol(declaration) is not { DeclaringSyntaxReferences.Length: 1 } type

@@ -122,6 +122,8 @@ internal static class UpgradePresentation
         finding.Code switch
         {
             "process.customTaskTypes" => CustomTaskTypes(finding),
+            "csharp.asciiEdits" =>
+                $"Limited C# edits to ASCII in {finding.Evidence.Count} file(s) with a legacy encoding.",
             "assets.reviewIndex" => $"Review {AppPaths.Index}. The browser assets cannot be migrated automatically.",
             "pdf.reviewLayout" when finding.Evidence is [{ Pdf: { } pdf }] =>
                 $"Review the custom PDF layout '{pdf.LayoutName}' for task '{pdf.TaskId}'. It cannot be moved automatically to its own service task layout.",
