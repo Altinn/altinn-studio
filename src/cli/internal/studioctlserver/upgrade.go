@@ -1,0 +1,178 @@
+package studioctlserver
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+)
+
+const (
+	upgradeStreamType = "application/x-ndjson"
+	// UpgradeReportVersion identifies the common CLI and server report contract.
+	UpgradeReportVersion = 1
+)
+
+var (
+	errPreviewUnsupported = errors.New("studioctl-server does not support upgrade preview")
+	errIncompleteUpgrade  = errors.New("invalid or incomplete upgrade response, completion unknown")
+)
+
+// UpgradeReport is the durable, structured subset. Never persist free-form server output or steps.
+type UpgradeReport struct {
+	RunID           string           `json:"runId"`
+	Mode            string           `json:"mode"`
+	Kind            string           `json:"kind"`
+	SourceDigest    string           `json:"sourceDigest"`
+	CandidateDigest string           `json:"candidateDigest"`
+	Target          string           `json:"target"`
+	Outcome         string           `json:"outcome"`
+	Changes         []UpgradeChange  `json:"changes"`
+	Findings        []UpgradeFinding `json:"findings"`
+	Checks          []UpgradeCheck   `json:"checks"`
+	SchemaVersion   int              `json:"schemaVersion"`
+}
+
+// UpgradeChange distinguishes proposed edits from actual effects.
+type UpgradeChange struct {
+	Path       string `json:"path"`
+	Operation  string `json:"operation"`
+	BeforeHash string `json:"beforeHash"`
+	AfterHash  string `json:"afterHash"`
+	Applied    bool   `json:"applied"`
+	Staged     bool   `json:"staged"`
+}
+
+// UpgradeFinding represents one decision with zero or more supporting locations.
+type UpgradeFinding struct {
+	Code     string            `json:"code"`
+	Topic    string            `json:"topic"`
+	ActionID string            `json:"actionId"`
+	Subject  string            `json:"subject"`
+	Severity string            `json:"severity"`
+	Title    string            `json:"title"`
+	Guidance string            `json:"guidance"`
+	Evidence []UpgradeEvidence `json:"evidence"`
+}
+
+// UpgradeEvidence locates a finding relative to the app root.
+type UpgradeEvidence struct {
+	Path   string `json:"path"`
+	Symbol string `json:"symbol"`
+	Line   int    `json:"line"`
+}
+
+// UpgradeCheck records the coverage of one verification step.
+type UpgradeCheck struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Reason string `json:"reason"`
+}
+
+// UpgradeProgress describes the current activity of an in-flight upgrade.
+type UpgradeProgress struct {
+	Phase    string `json:"phase"`
+	Activity string `json:"activity"`
+}
+
+// A missing or null exit code must never be mistaken for success.
+type wireUpgradeResult struct {
+	*AppUpgradeResult
+
+	Code *int `json:"exitCode"`
+}
+
+type upgradeFrame struct {
+	Result        *wireUpgradeResult `json:"result"`
+	Phase         string             `json:"phase"`
+	Activity      string             `json:"activity"`
+	Type          string             `json:"type"`
+	RunID         string             `json:"runId"`
+	SchemaVersion int                `json:"schemaVersion"`
+	Sequence      int                `json:"sequence"`
+}
+
+func (r *wireUpgradeResult) checked() (AppUpgradeResult, error) {
+	if r == nil || r.AppUpgradeResult == nil || r.Code == nil || *r.Code < 0 || *r.Code > AppUpgradeExitManualRequired {
+		return AppUpgradeResult{}, errIncompleteUpgrade
+	}
+	r.ExitCode = *r.Code
+	return *r.AppUpgradeResult, nil
+}
+
+func decodeUpgradeResponse(resp *http.Response, upgrade AppUpgrade) (AppUpgradeResult, error) {
+	mediaType, _, mediaErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	decoder := json.NewDecoder(resp.Body)
+	if mediaErr == nil && mediaType == upgradeStreamType {
+		return decodeUpgradeStream(decoder, upgrade)
+	}
+	if upgrade.Preview {
+		return AppUpgradeResult{}, errPreviewUnsupported
+	}
+	// Older servers answer the same POST with a buffered object.
+	var result wireUpgradeResult
+	if err := decoder.Decode(&result); err != nil {
+		return AppUpgradeResult{}, fmt.Errorf("%w: %w", errIncompleteUpgrade, err)
+	}
+	return result.checked()
+}
+
+func decodeUpgradeStream(decoder *json.Decoder, upgrade AppUpgrade) (AppUpgradeResult, error) {
+	var runID string
+	var sequence int
+	for {
+		var frame upgradeFrame
+		if err := decoder.Decode(&frame); err != nil {
+			return AppUpgradeResult{}, fmt.Errorf("%w: %w", errIncompleteUpgrade, err)
+		}
+		if frame.SchemaVersion != UpgradeReportVersion || frame.RunID == "" || runID != "" && frame.RunID != runID {
+			return AppUpgradeResult{}, errIncompleteUpgrade
+		}
+		runID = frame.RunID
+		switch frame.Type {
+		case "progress":
+			if frame.Sequence <= sequence || frame.Result != nil {
+				return AppUpgradeResult{}, errIncompleteUpgrade
+			}
+			sequence = frame.Sequence
+			if upgrade.OnProgress != nil {
+				upgrade.OnProgress(UpgradeProgress{Phase: frame.Phase, Activity: frame.Activity})
+			}
+		case "result":
+			if err := decoder.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+				return AppUpgradeResult{}, errIncompleteUpgrade
+			}
+			return frame.finalResult(upgrade)
+		default:
+			return AppUpgradeResult{}, errIncompleteUpgrade
+		}
+	}
+}
+
+func (f *upgradeFrame) finalResult(upgrade AppUpgrade) (AppUpgradeResult, error) {
+	result, err := f.Result.checked()
+	if err != nil {
+		return AppUpgradeResult{}, err
+	}
+	report := result.Report
+	if report == nil || report.SchemaVersion != UpgradeReportVersion || report.RunID != f.RunID ||
+		report.Kind != upgrade.Kind {
+		return AppUpgradeResult{}, errIncompleteUpgrade
+	}
+	mode := "apply"
+	if upgrade.Preview {
+		mode = "preview"
+	}
+	outcomes := [...]string{
+		AppUpgradeExitSuccess:            "completed",
+		AppUpgradeExitUnsupportedVersion: "unsupported",
+		AppUpgradeExitError:              "failed",
+		AppUpgradeExitManualRequired:     "manual",
+	}
+	if report.Mode != mode || outcomes[result.ExitCode] != report.Outcome {
+		return AppUpgradeResult{}, errIncompleteUpgrade
+	}
+	return result, nil
+}
