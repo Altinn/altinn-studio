@@ -15,7 +15,7 @@ public class WorkflowEngineStepRerunTests(ITestOutputHelper output)
     private const string Scenario = "workflow-engine-step-rerun";
 
     [Fact]
-    public async Task ProcessNext_ServiceTaskSendWhoseAnswerIsLost_GoesOnAsItsFirstRunDecided()
+    public async Task ProcessNext_ServiceTaskSendWhoseAnswerIsLost_GoesOnAsItsFirstRunDecidedWithoutRunningAgain()
     {
         await using var fixture = await AppFixture.Create(output, TestApps.Basic, scenario: Scenario);
         string token = await fixture.Auth.GetUserToken(userId: 1337);
@@ -27,7 +27,7 @@ public class WorkflowEngineStepRerunTests(ITestOutputHelper output)
 
         string logs = await fixture.GetSnapshotAppLogs();
         Assert.Contains("StepRerun.AnswerLost", logs);
-        Assert.Contains("StepRerun.Decide.Run2", logs);
+        Assert.DoesNotContain("StepRerun.Decide.Run2", logs);
         Assert.DoesNotContain("StepRerun.Decide.Unexpected", logs);
 
         using var download = await fixture.Instances.Download(token, instance);

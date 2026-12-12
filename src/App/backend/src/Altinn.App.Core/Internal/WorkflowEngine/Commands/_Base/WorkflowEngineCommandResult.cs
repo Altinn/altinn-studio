@@ -20,6 +20,11 @@ internal sealed class DecidedWorkflowEngineCommandResult : WorkflowEngineCommand
     public required Func<ServiceTaskVerdict, WorkflowEngineCommandResult> Derive { get; init; }
 }
 
+internal sealed class CommittedRunWorkflowEngineCommandResult : WorkflowEngineCommandResult
+{
+    public required Func<ServiceTaskVerdict, WorkflowEngineCommandResult> Derive { get; init; }
+}
+
 /// <summary>
 /// The command ran without error, but the outcome it awaits is not available yet. The engine runs
 /// the command again after the delay. The controller returns the incoming state without saving changes.

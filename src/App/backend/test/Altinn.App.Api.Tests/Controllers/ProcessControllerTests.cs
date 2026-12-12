@@ -368,6 +368,21 @@ public class ProcessControllerTests : ApiTestBase
                 cancellationToken
             );
         }
+
+        public Task<InstanceMutationWithStorageMetadata?> LookUpCommittedInstanceMutation(
+            int instanceOwnerPartyId,
+            Guid instanceGuid,
+            StorageAuthenticationMethod authenticationMethod,
+            StorageWritePreconditions preconditions,
+            CancellationToken cancellationToken = default
+        ) =>
+            inner.LookUpCommittedInstanceMutation(
+                instanceOwnerPartyId,
+                instanceGuid,
+                authenticationMethod,
+                preconditions,
+                cancellationToken
+            );
     }
 
     [Fact]

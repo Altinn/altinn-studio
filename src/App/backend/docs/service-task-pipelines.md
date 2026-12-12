@@ -106,6 +106,7 @@ at the failed step. Give a send its own stage so a retry of a later polling step
 - A handler that returns a failure or defers saves nothing. If you need to keep a change across retries,
   make it in a separate stage that completes before the work that may fail.
 - A step can fail after Storage commits, for example when the app cannot enqueue the next workflow.
+  If the retry finds the committed save, it skips the handler and continues from that save.
 - A lifecycle stage that changes no data has no save to replay. A service task always saves the result of
   a completed stage, send, reply or timeout handler, even if no data changed. The handler can run again
   after the [record expires](workflow-engine-integration.md#known-gaps).

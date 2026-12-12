@@ -8,6 +8,7 @@ using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
+using Altinn.App.Core.Internal.WorkflowEngine.Commands.AltinnEvents;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
@@ -636,10 +637,16 @@ public class WorkflowEngineCallbackController : ControllerBase
 
     private const string CommittedResultMissingCode = "ServiceTaskCommittedResultMissing";
 
+    private const string LookupRejection =
+        "Storage rejected the lookup of the workflow callback's save with 403 Forbidden.";
+
     private const string SaveRejection = "Storage rejected workflow callback save with 403 Forbidden.";
 
     private async Task<StepOutcome> Run(StepRun run)
     {
+        if (run.ShouldLookUpSave && await TryFollow(run) is { } previous)
+            return previous;
+
         var result = await run.Command.Execute(run.CommandContext());
         if (result is not (DecidedWorkflowEngineCommandResult or SuccessfulWorkflowEngineCommandResult))
             return new StepOutcome.Done(result);
@@ -648,6 +655,37 @@ public class WorkflowEngineCallbackController : ControllerBase
             return new StepOutcome.DataAbandoned();
 
         return await Save(run, result);
+    }
+
+    private async Task<StepOutcome?> TryFollow(StepRun run)
+    {
+        WorkflowAggregateSaveOutcome? committed;
+        try
+        {
+            committed = await run.UnitOfWork.LookUpCommittedWorkflowOwnedAggregate(
+                run.Payload.StepId.ToString(),
+                run.CancellationToken
+            );
+        }
+        catch (PlatformHttpException ex) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(ex))
+        {
+            return new StepOutcome.StorageForbidden(LookupRejection);
+        }
+
+        if (committed is null)
+            return null;
+
+        _logger.LogInformation(
+            "Using the save committed by an earlier attempt. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+            run.CommandKey,
+            run.InstanceId,
+            run.TaskId
+        );
+
+        var result = await run.Command.FollowCommittedRun(run.CommandContext());
+        return result is CommittedRunWorkflowEngineCommandResult follow
+            ? Derive(follow.Derive, decided: null, committed, run)
+            : new StepOutcome.Done(result);
     }
 
     private async Task<StepOutcome> Save(StepRun run, WorkflowEngineCommandResult result)
@@ -708,7 +746,7 @@ public class WorkflowEngineCallbackController : ControllerBase
 
     private StepOutcome.Done Derive(
         Func<ServiceTaskVerdict, WorkflowEngineCommandResult> derive,
-        ServiceTaskVerdict decided,
+        ServiceTaskVerdict? decided,
         WorkflowAggregateSaveOutcome saved,
         StepRun run
     )
@@ -718,7 +756,7 @@ public class WorkflowEngineCallbackController : ControllerBase
             return new StepOutcome.Done(CommittedVerdictFailure(run.CommandKey, saved));
         }
 
-        if (saved.Kind == WorkflowAggregateSaveKind.Replayed && committed != decided)
+        if (decided is not null && saved.Kind == WorkflowAggregateSaveKind.Replayed && committed != decided)
         {
             _logger.LogInformation(
                 "Following committed verdict {CommittedKind} instead of {OwnKind}. Actions differ: {ActionsDiffer}. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
@@ -791,6 +829,18 @@ public class WorkflowEngineCallbackController : ControllerBase
     )
     {
         internal string CommandKey { get; } = Command.GetKey();
+
+        // Events and notifications can be enqueued or retried after Storage has deleted the instance.
+        internal bool ShouldLookUpSave =>
+            Payload.EarlierAttemptUnsettled
+            && Command
+                is not (
+                    EnqueueAuxiliaryWorkflows
+                    or InstanceCreatedAltinnEvent
+                    or MovedToAltinnEvent
+                    or CompletedAltinnEvent
+                    or NotifyInstanceOwnerOnInstantiation
+                );
 
         // A replay can replace the instance and its current task.
         internal string? TaskId { get; } = UnitOfWork.Instance.Process?.CurrentTask?.ElementId;
