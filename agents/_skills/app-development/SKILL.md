@@ -81,6 +81,10 @@ Run `studioctl app upgrade v9` to apply the upgrade. Check which files were stag
 Use `studioctl app upgrade report` to reopen the latest result without running the upgrade again. Add a topic such
 as `"Task settings"` to inspect its evidence, or `--run ID` to revisit an earlier run in the same checkout.
 
+Use `--json-stream` for machine-readable progress and the final v9 report. A blocked prerequisite can leave the
+checkout untouched while independent checks still report manual work. Review `studioctl app upgrade report metadata`
+for conflicting task bindings. Include every intended task in `taskIds` before removing `taskId`.
+
 For navigation validation TODOs, keep the reported settings until you have reviewed the intended behavior. In v9,
 explicit component settings take priority over page, task and app validation. Keep a component setting if its
 validation is intended, or remove the reported forward setting to inherit validation again. Removing the reported
