@@ -19,11 +19,15 @@ public sealed class LayoutSetMigrationTests
             ["form/assets/file.bin"] = [0, 255, 10],
         };
 
-    [Fact]
-    public void ConvertedSettingsMatchTheEstablishedTaskFolderFormat()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConvertedSettingsMatchTheEstablishedTaskFolderFormat(bool withBom)
     {
         var files = Documents();
         files["form/Settings.json"] = """{"pages":{"order":["A","B"]},"custom":true}"""u8.ToArray();
+        if (withBom)
+            files["form/Settings.json"] = [.. Encoding.UTF8.Preamble, .. files["form/Settings.json"]];
         var plan = LayoutSetMigration.Plan(files, _bindings);
 
         const string expected = """
@@ -48,6 +52,18 @@ public sealed class LayoutSetMigrationTests
         Assert.Empty(resumed.Findings);
         Assert.DoesNotContain(resumed.Edits, edit => edit.Path == "A/Settings.json");
         Assert.True(resumed.LayoutSetsDeleted);
+    }
+
+    [Fact]
+    public void SettingsWithCommentsRetainTheirPreambleAndOriginalText()
+    {
+        var files = Documents();
+        files["form/Settings.json"] = [.. Encoding.UTF8.Preamble, .. files["form/Settings.json"]];
+        var plan = LayoutSetMigration.Plan(files, _bindings);
+        var settings = Assert.Single(plan.Edits, edit => edit.Path == "A/Settings.json").Proposed;
+        Assert.NotNull(settings);
+        Assert.True(settings.AsSpan().StartsWith("\uFEFF// custom\r\n"u8));
+        Assert.Contains("\"unknown\" : \"A B\",\r\n", Encoding.UTF8.GetString(settings), StringComparison.Ordinal);
     }
 
     [Fact]

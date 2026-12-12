@@ -287,13 +287,16 @@ internal sealed class LayoutSetMigration
         return true;
     }
 
-    // Keep the established v9 output for ordinary JSON. The lossless domain edit also supports
-    // comments, a BOM and trailing commas, which a JSON serializer would discard.
+    // The v9 upgrader emits indented UTF-8 without a preamble for ordinary JSON.
+    // Keep the lossless domain edit for comments and trailing commas.
     private static byte[] FormatSettings(TaskSettings.Changed replacement)
     {
         try
         {
-            using var settings = JsonDocument.Parse(replacement.Content);
+            var content = replacement.Content;
+            if (content.Span.StartsWith(Encoding.UTF8.Preamble))
+                content = content[Encoding.UTF8.Preamble.Length..];
+            using var settings = JsonDocument.Parse(content);
             return JsonSerializer.SerializeToUtf8Bytes(settings.RootElement, _jsonOptions);
         }
         catch (JsonException)
