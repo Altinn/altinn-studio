@@ -169,15 +169,11 @@ internal sealed class RuleHandlerParser
                     // Reconstruct the function implementation from the AST
                     var functionImpl = ReconstructFunction(function);
 
-                    // Extract the return expression for potential inlining
-                    var returnExpression = ExtractReturnExpression(function);
-
                     targetDict[functionName] = new JavaScriptFunction
                     {
                         Name = functionName,
                         Implementation = functionImpl,
                         ParameterName = paramName,
-                        ReturnExpression = returnExpression,
                         FunctionAst = function,
                     };
                 }
@@ -351,35 +347,5 @@ internal sealed class RuleHandlerParser
                     yield return name;
             }
         }
-    }
-
-    /// <summary>
-    /// Extract the return expression from a function for inlining purposes
-    /// </summary>
-    private Expression? ExtractReturnExpression(IFunction function)
-    {
-        // Get the function body
-        var body = function.Body;
-
-        // Arrow function with expression body: (obj) => expression
-        if (body is Expression expr)
-        {
-            return expr;
-        }
-
-        // Arrow function or regular function with block body
-        if (body is BlockStatement blockBody)
-        {
-            // Find the return statement
-            foreach (var statement in blockBody.Body)
-            {
-                if (statement is ReturnStatement returnStmt)
-                {
-                    return returnStmt.Argument;
-                }
-            }
-        }
-
-        return null;
     }
 }

@@ -457,6 +457,15 @@ public sealed class NotificationClientMigrationTests : IDisposable
         var (result, migrated) = Migrate("logic/EmailOnSend.cs", source);
 
         Assert.Equal(source, migrated);
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("csharp.rewrite.notifications.portOrders", action.Code);
+        Assert.Equal(UpgradeSeverity.Manual, action.Severity);
+        var site = Assert.IsType<BlockedNotification>(Assert.Single(Assert.IsType<CSharpSites>(action.Detail).Items));
+        Assert.Equal(new NotificationBlocker.RecipientCount(2), site.Reason);
+        Assert.Equal(
+            new UpgradeEvidence("App/logic/EmailOnSend.cs", 16, "IEmailNotificationClient.Order"),
+            Assert.Single(action.Evidence)
+        );
         Assert.Contains(Locations(result), w => w.Contains("EmailOnSend.cs:16") && w.Contains("2 recipients"));
         Assert.DoesNotContain(Locations(result), w => w.Contains("EmailOnSend.cs:25"));
     }
@@ -1029,12 +1038,15 @@ public sealed class NotificationClientMigrationTests : IDisposable
     /// <summary>
     /// The app already orders SMS through the new client, so the renamed email catch may also catch those failures.
     /// </summary>
-    [Fact]
-    public void Migration_ListsChannelCatchesInAnAppThatAlreadyUsesTheNewClient()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Migration_ListsChannelCatchesInAnAppThatAlreadyUsesTheNewClient(bool checksMessage)
     {
+        var filter = checksMessage ? " when (error.Message.Contains(\"NotFound\"))" : "";
         var (result, _) = Migrate(
             "logic/Notifier.cs",
-            """
+            $$"""
             using System.Threading.Tasks;
             using Altinn.App.Core.Features;
             using Altinn.App.Core.Models.Notifications.Email;
@@ -1056,7 +1068,7 @@ public sealed class NotificationClientMigrationTests : IDisposable
                         await email.Order(mail, default);
                         await orders.Order(text, default);
                     }
-                    catch (EmailNotificationException)
+                    catch (EmailNotificationException error){{filter}}
                     {
                     }
                 }
@@ -1064,7 +1076,25 @@ public sealed class NotificationClientMigrationTests : IDisposable
             """
         );
 
-        Assert.Contains(Locations(result), w => w.Contains("was catch (EmailNotificationException)"));
+        var channel = Assert.Single(
+            result.Findings,
+            static action => action.Code == "csharp.rewrite.notifications.checkChannels"
+        );
+        Assert.True(channel.RequiresManualWork);
+        if (checksMessage)
+        {
+            var message = Assert.Single(
+                result.Findings,
+                static action => action.Code == "csharp.rewrite.notifications.checkMessage"
+            );
+            Assert.True(message.RequiresManualWork);
+            Assert.NotEqual(channel.ActionId, message.ActionId);
+            Assert.Equal(channel.Evidence, message.Evidence);
+        }
+        Assert.Equal(
+            checksMessage ? 2 : 1,
+            Locations(result).Count(w => w.Contains("was catch (EmailNotificationException)"))
+        );
         AssertCompilesAgainstV9();
     }
 
@@ -1299,6 +1329,16 @@ public sealed class NotificationClientMigrationTests : IDisposable
         var line = int.Parse(check.Split(':')[1], System.Globalization.CultureInfo.InvariantCulture);
         var lines = migrated.Split('\n');
         Assert.Contains("catch (", lines[line - 1]);
+        var review = Assert.Single(
+            result.Findings,
+            static action => action.Code == "csharp.rewrite.notifications.checkMessage"
+        );
+        var site = Assert.Single(Assert.IsType<CSharpSites>(review.Detail).Items);
+        Assert.Equal(new CSharpLocation("logic/Mailer.cs", line, 20), site.Location);
+        Assert.Equal(
+            new UpgradeEvidence("App/logic/Mailer.cs", 20, "EmailNotificationException"),
+            Assert.Single(review.Evidence)
+        );
     }
 
     /// <summary>

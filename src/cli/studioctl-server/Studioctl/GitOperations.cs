@@ -3,6 +3,9 @@ using LibGit2Sharp;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
 
+/// <summary>The number Git presents after considering renames. Receipts retain both paths.</summary>
+internal sealed record StagedChanges(int Count) : UpgradeDetail;
+
 /// <summary>
 /// Git helpers on top of LibGit2Sharp.
 /// </summary>
@@ -39,17 +42,18 @@ internal static class GitOperations
     /// Add only verified app paths, even if another file changed after the clean-tree check.
     /// Build the index in memory and write it once after checking every path.
     /// </summary>
-    public static UpgradeMessage StageChanges(string root, IEnumerable<UpgradeReceipt> changes)
+    public static UpgradeFinding StageChanges(string root, IEnumerable<UpgradeReceipt> changes, CancellationToken token)
     {
         using var repo = TryOpenRepository(root);
         if (repo is null)
         {
-            return new UpgradeMessage("Not a git repository - leaving changes unstaged", UpgradeMessageStatus.Skip);
+            return UpgradeFinding.Skip("git.noRepository");
         }
 
         var staged = new Dictionary<string, UpgradeReceipt>(StringComparer.Ordinal);
         foreach (var change in changes.Where(change => change.Applied))
         {
+            token.ThrowIfCancellationRequested();
             var file = Path.Combine(root, change.Path);
             var path = Path.GetRelativePath(repo.Info.WorkingDirectory, file).Replace(Path.DirectorySeparatorChar, '/');
             var status = repo.RetrieveStatus(path);
@@ -63,7 +67,7 @@ internal static class GitOperations
                 | FileStatus.TypeChangeInIndex
                 | FileStatus.Conflicted;
             if ((status & inIndex) != 0 || !change.Proposal.MatchesProposedContent(root))
-                throw new IOException($"Cannot stage {change.Path} because it changed during the upgrade.");
+                return UpgradeFinding.Failed("git.concurrentEdit", subject: change.Path);
 
             if (change.AfterHash is null)
                 repo.Index.Remove(path);
@@ -72,6 +76,7 @@ internal static class GitOperations
             staged.Add(path, change);
         }
 
+        token.ThrowIfCancellationRequested();
         if (staged.Count != 0)
             repo.Index.Write();
         foreach (var change in staged.Values)
@@ -81,10 +86,7 @@ internal static class GitOperations
         // while counting the same changes the developer sees in the index.
         using var diff = repo.Diff.Compare<TreeChanges>(repo.Head.Tip?.Tree, DiffTargets.Index);
         var count = diff.Count(change => staged.ContainsKey(change.Path) || staged.ContainsKey(change.OldPath));
-        return new UpgradeMessage(
-            $"Staged the {count} updated file(s) - run 'git status' for overview and 'git diff --cached' to review them",
-            UpgradeMessageStatus.Ok
-        );
+        return UpgradeFinding.Checked("git.staged", new StagedChanges(count));
     }
 
     /// <summary>

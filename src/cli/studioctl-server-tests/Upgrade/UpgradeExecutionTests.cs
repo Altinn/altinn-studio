@@ -59,6 +59,9 @@ public sealed class UpgradeExecutionTests
         }
         Assert.Equal(proposed.SourceDigest, applied.SourceDigest);
         Assert.Equal(proposed.CandidateDigest, applied.CandidateDigest);
+        var staged = Assert.IsType<UpgradeFinding>(applied.Staging);
+        Assert.Equal("git.staged", staged.Code);
+        Assert.True(staged.RequireDetail<StagedChanges>().Count > 0);
         Assert.All(applied.Changes, change => Assert.True(change.Applied && change.Staged, change.Path));
         using var repo = new Repository(app.Root);
         Assert.Equal(FileStatus.ModifiedInWorkdir, repo.RetrieveStatus("Sibling.txt"));
@@ -119,6 +122,9 @@ public sealed class UpgradeExecutionTests
         var summary = Assert.IsType<UpgradeSummary>(result.Summary);
         Assert.Equal(UpgradeOutcome.Failed, summary.Outcome);
         Assert.Contains(new UpgradeCheck("staging", "failed"), summary.Checks);
+        Assert.Equal("git.concurrentEdit", summary.Problem?.Code);
+        Assert.Equal("App/App.csproj", summary.Problem?.Subject);
+        Assert.Equal(summary.Staging, summary.Problem);
         Assert.Equal(UpgradeOperation.Stage, events[^1].Operation);
         Assert.Equal(UpgradeActivityState.Failed, events[^1].State);
         Assert.Contains(summary.Changes, c => c.Path == "App/App.csproj");

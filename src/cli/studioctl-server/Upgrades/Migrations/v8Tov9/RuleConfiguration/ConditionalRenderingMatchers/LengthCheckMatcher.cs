@@ -16,30 +16,29 @@ internal class LengthCheckMatcher : IExpressionMatcher
         return !memberExpr.Computed && memberExpr.Property is Identifier { Name: "length" };
     }
 
-    public object? Match(Expression expression, ConversionContext context, List<string> debugInfo)
+    public object? Match(Expression expression, ConversionContext context)
     {
         if (expression is not MemberExpression memberExpr)
             return null;
 
         if (context.TryGetInputName(memberExpr, out _))
-            return new PropertyAccessMatcher().Match(expression, context, debugInfo);
+            return new PropertyAccessMatcher().Match(expression, context);
         if (context.GetValueType(memberExpr.Object) != "string")
         {
-            return context.Reject("Only string length has a matching expression operation", debugInfo);
+            return context.Reject("Only string length has a matching expression operation");
         }
         if (!context.HasSafeStringDomain(memberExpr.Object))
         {
             return context.Reject(
-                "String length requires a bounded domain because reserved text values are normalized",
-                debugInfo
+                "String length requires a bounded domain because reserved text values are normalized"
             );
         }
 
         // Convert the object being accessed (e.g., obj.value in obj.value.length)
-        var targetObject = context.ConvertExpression(memberExpr.Object, debugInfo);
+        var targetObject = context.ConvertExpression(memberExpr.Object);
         if (targetObject == null)
         {
-            return context.Reject("❌ Failed to convert target of .length access", debugInfo);
+            return context.Reject("❌ Failed to convert target of .length access");
         }
 
         return new object[] { "stringLength", targetObject };

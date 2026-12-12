@@ -17,7 +17,7 @@ internal class LiteralMatcher : IExpressionMatcher
         return expression is Identifier { Name: "undefined" };
     }
 
-    public object? Match(Expression expression, ConversionContext context, List<string> debugInfo)
+    public object? Match(Expression expression, ConversionContext context)
     {
         // Handle undefined identifier (treat as null)
         if (expression is Identifier { Name: "undefined" })

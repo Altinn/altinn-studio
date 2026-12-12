@@ -9,6 +9,8 @@ internal static partial class UpgradePresentation
         problem.Code switch
         {
             "checkout.missing" => $"projectFolder does not exist: {problem.RequireDetail<CheckoutLocation>().Path}",
+            "checkout.publicationFailed" => problem.RequireDetail<GitDiagnostic>().Diagnostic,
+            "git.concurrentEdit" => $"Cannot stage {problem.Subject} because it changed during the upgrade.",
             "checkout.dirty" =>
                 "The git repository has local changes. Commit or stash them before upgrading or run with --allow-dirty to ignore the check.",
             "checkout.statusFailed" =>

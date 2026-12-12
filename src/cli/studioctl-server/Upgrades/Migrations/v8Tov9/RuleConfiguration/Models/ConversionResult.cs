@@ -17,24 +17,9 @@ internal class ConversionResult
     public object? Expression { get; set; }
 
     /// <summary>
-    /// Detailed debug information about the conversion process
-    /// </summary>
-    public List<string> DebugInfo { get; set; } = new();
-
-    /// <summary>
-    /// Warnings about the conversion (e.g., potential edge cases)
-    /// </summary>
-    public List<string> Warnings { get; set; } = new();
-
-    /// <summary>
     /// Primary reason for failure or reduced confidence
     /// </summary>
     public string? FailureReason { get; set; }
-
-    /// <summary>
-    /// The original JavaScript code that was analyzed
-    /// </summary>
-    public string OriginalJavaScript { get; set; } = string.Empty;
 
     /// <summary>
     /// Whether the expression was inverted due to "Show" action

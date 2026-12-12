@@ -73,7 +73,6 @@ internal class JavaScriptExpressionParser
                 Success = true,
                 ReturnExpression = expressionResult,
                 ObjectParameterName = parameter,
-                OriginalCode = functionCode,
                 AllStatements = statements,
                 EvaluatedExpressions = evaluated,
             };
@@ -204,7 +203,6 @@ internal class JavaScriptExpressionParser
             {
                 Success = false,
                 ErrorMessage = $"Could not lower conditional function: {exception.Message}",
-                OriginalCode = functionCode,
             };
         }
     }
@@ -378,8 +376,6 @@ internal class ParseResult
     public Expression? ReturnExpression { get; set; }
     public string ObjectParameterName { get; set; } = "obj";
     public string? ErrorMessage { get; set; }
-    public string OriginalCode { get; set; } = string.Empty;
     public List<Statement>? AllStatements { get; set; }
     public List<Expression> EvaluatedExpressions { get; set; } = [];
-    public Dictionary<string, string> VariableMappings { get; set; } = new();
 }

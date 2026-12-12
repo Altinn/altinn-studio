@@ -210,6 +210,9 @@ internal static partial class UpgradePresentation
         finding.Code switch
         {
             _ when finding.Code.StartsWith("analysis.", StringComparison.Ordinal) => AnalysisText(finding),
+            "git.noRepository" => "Not a git repository - leaving changes unstaged",
+            "git.staged" =>
+                $"Staged the {finding.RequireDetail<StagedChanges>().Count} updated file(s) - run 'git status' for overview and 'git diff --cached' to review them",
             "process.customTaskTypes" => CustomTaskTypes(finding),
             "csharp.noGlobalUsings" => "The project file declares no global usings",
             "csharp.noRedundantUsings" => "No using directive duplicates the project's global usings",

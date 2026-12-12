@@ -23,9 +23,6 @@ internal readonly record struct CSharpApiMatch(string RelativePath, int Line, st
 
     /// <summary>Facts needed by the local client, including any argument values.</summary>
     public ApiUsage? Usage { get; init; }
-
-    /// <summary>A <c>path:line</c> location string for use in warning messages.</summary>
-    public string Location => Line == 0 ? RelativePath : $"{RelativePath}:{Line}";
 }
 
 /// <summary>

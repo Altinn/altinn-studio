@@ -25,7 +25,7 @@ internal class UnaryPlusMatcher : IExpressionMatcher
         return false;
     }
 
-    public object? Match(Expression expression, ConversionContext context, List<string> debugInfo)
+    public object? Match(Expression expression, ConversionContext context)
     {
         if (expression is not UnaryExpression unaryExpr)
             return null;
@@ -35,19 +35,17 @@ internal class UnaryPlusMatcher : IExpressionMatcher
         // Handle logical negation (!)
         if (op == "!" || op == "LogicalNot")
         {
-            var argument = context.ConvertBoolean(unaryExpr.Argument, debugInfo);
+            var argument = context.ConvertBoolean(unaryExpr.Argument);
             return argument == null ? null : new object[] { "not", argument };
         }
 
         // Handle unary minus for negative numbers
         if (op == "-" || op == "UnaryMinus" || op == "UnaryNegation")
         {
-            debugInfo.Add("Converting unary - (negative number)");
-
-            var argument = context.ConvertExpression(unaryExpr.Argument, debugInfo);
+            var argument = context.ConvertExpression(unaryExpr.Argument);
             if (argument == null)
             {
-                return context.Reject("❌ Failed to convert argument of unary - expression", debugInfo);
+                return context.Reject("❌ Failed to convert argument of unary - expression");
             }
 
             // If the argument is a number, negate it
@@ -63,7 +61,7 @@ internal class UnaryPlusMatcher : IExpressionMatcher
             if (context.GetValueType(unaryExpr.Argument) == "number")
                 return new object[] { "minus", 0, argument };
 
-            return context.Reject("⚠️ Unary minus applied to non-numeric value", debugInfo);
+            return context.Reject("⚠️ Unary minus applied to non-numeric value");
         }
 
         // Numeric coercion must remain numeric. Returning the input unchanged loses
@@ -71,11 +69,10 @@ internal class UnaryPlusMatcher : IExpressionMatcher
         if (context.GetValueType(unaryExpr.Argument) != "number")
         {
             return context.Reject(
-                "Unary numeric coercion requires a present numeric input so undefined does not become zero",
-                debugInfo
+                "Unary numeric coercion requires a present numeric input so undefined does not become zero"
             );
         }
-        var positiveArgument = context.ConvertExpression(unaryExpr.Argument, debugInfo);
+        var positiveArgument = context.ConvertExpression(unaryExpr.Argument);
         return positiveArgument == null ? null : new object[] { "plus", positiveArgument, 0 };
     }
 }

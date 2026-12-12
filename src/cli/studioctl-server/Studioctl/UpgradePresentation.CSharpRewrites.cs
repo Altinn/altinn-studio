@@ -111,6 +111,8 @@ internal static partial class UpgradePresentation
                 "These `WithData` call sites could not be rewritten automatically - the removed "
                     + "ReadOnlyMemory<byte> overload and the surviving Stream overload share a name and an arity, "
                     + "so rewriting blindly could break working code:",
+            _ when finding.Code.StartsWith("csharp.rewrite.notifications.", StringComparison.Ordinal) =>
+                NotificationSummary(finding.Code),
             _ when finding.Detail is SignatureDecision signature => SignatureText(finding.Code, signature),
             _ => null,
         };
@@ -142,7 +144,12 @@ internal static partial class UpgradePresentation
                 "the synchronous LayoutEvaluator.RemoveHiddenData(state, rowRemovalOption) was "
                     + "removed - await LayoutEvaluator.RemoveHiddenData(state, rowRemovalOption, "
                     + "evaluateRemoveWhenHidden: false) instead",
-            _ when code == "csharp.rewrite.checkSpelling" => site.Symbol,
+            _ when code is "csharp.rewrite.checkSpelling" or "csharp.rewrite.notifications.removeReferences" =>
+                site.Symbol,
+            BlockedNotification blocked => NotificationReason(blocked.Reason),
+            _ when code
+                    is "csharp.rewrite.notifications.checkMessage"
+                        or "csharp.rewrite.notifications.checkChannels" => $"was catch ({site.Symbol})",
             TextMethodRename method => $".{method.Symbol}(..) -> .{method.Replacement}(..)",
             TextServiceReference { ImplementsInterface: true } implementation =>
                 $"{implementation.Symbol} - implements IText directly. Port it to implement "

@@ -16,6 +16,7 @@ internal sealed record UpgradeSummary(
 )
 {
     public UpgradeFinding? Problem { get; init; }
+    public UpgradeFinding? Staging { get; init; }
 }
 
 internal sealed record GitDiagnostic(string Diagnostic) : UpgradeDetail;
@@ -38,7 +39,7 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
 {
     private UpgradePlan? _plan;
     private UpgradeReceipt[] _receipts = [];
-    private UpgradeStep? _staging;
+    private UpgradeFinding? _staging;
 
     public UpgradeTrace Trace { get; } = new(progress);
 
@@ -61,20 +62,27 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
         _receipts = [.. plan.Changes.Select(c => new UpgradeReceipt(c, applied.Contains(c.Path)))];
     }
 
-    public void Stage(string projectFolder, CancellationToken token)
+    public UpgradeFinding Stage(string projectFolder, CancellationToken token)
     {
-        const string name = "Staging changes";
         using var activity = Trace.Start(UpgradePhase.Finish, UpgradeOperation.Stage, token);
         token.ThrowIfCancellationRequested();
-        _staging = new UpgradeStep(name, [GitOperations.StageChanges(projectFolder, _receipts)]);
+        _staging = GitOperations.StageChanges(projectFolder, _receipts, token);
         activity.End(
-            _staging.Messages[0].Status == UpgradeMessageStatus.Skip
-                ? UpgradeActivityState.Skipped
-                : UpgradeActivityState.Completed
+            _staging.Disposition switch
+            {
+                UpgradeDisposition.Failed => UpgradeActivityState.Failed,
+                UpgradeDisposition.Unchanged => UpgradeActivityState.Skipped,
+                _ => UpgradeActivityState.Completed,
+            }
         );
+        return _staging;
     }
 
-    public AppUpgradeResult Finish(UpgradeOutcome outcome, string? failure = null, UpgradeCheck? failureCheck = null)
+    public AppUpgradeResult Finish(
+        UpgradeOutcome outcome,
+        UpgradeFinding? failure = null,
+        UpgradeCheck? failureCheck = null
+    )
     {
         var (code, message) = outcome switch
         {
@@ -85,22 +93,23 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
         };
         var output = _plan?.Output ?? "";
         var error = _plan?.Error ?? "";
-        if (_plan?.Problem is { } problem)
+        if ((failure ?? _plan?.Problem) is { } problem)
         {
             var diagnostic = UpgradePresentation.Problem(problem);
-            error += (_plan.Paths?.Local(diagnostic) ?? diagnostic) + Environment.NewLine;
+            error += (_plan?.Paths?.Local(diagnostic) ?? diagnostic) + Environment.NewLine;
         }
-        if (failure is not null)
-            error += failure + Environment.NewLine;
         IReadOnlyList<UpgradeStep> steps = _plan?.Steps ?? [];
-        if (_staging is not null)
+        if (_staging is { IsFailure: false })
         {
             if (steps.Count > 0)
-                steps = [.. steps, _staging];
+                steps = [.. steps, new UpgradeStep("Staging changes", [], true) { Findings = [_staging] }];
             else
             {
-                output += _staging.Name + Environment.NewLine;
-                output += string.Concat(_staging.Messages.Select(entry => entry.Text + Environment.NewLine));
+                // The older frontend and backend commands return a flat transcript.
+                output += "Staging changes" + Environment.NewLine;
+                output += string.Concat(
+                    UpgradePresentation.Messages(_staging).Select(entry => entry.Text + Environment.NewLine)
+                );
             }
         }
         if (_plan is { MigrationBlocked: true })
@@ -108,7 +117,7 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
         return new AppUpgradeResult(true, code, message, output, error, steps)
         {
             Paths = _plan?.Paths,
-            Summary = Summary(outcome, failureCheck),
+            Summary = Summary(outcome, failureCheck) with { Problem = failure ?? _plan?.Problem, Staging = _staging },
         };
     }
 
@@ -125,9 +134,6 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
             _plan?.Findings ?? [],
             _plan?.EvidenceHashes ?? new Dictionary<string, string>(),
             failureCheck is null ? checks : [.. checks, failureCheck]
-        )
-        {
-            Problem = _plan?.Problem,
-        };
+        );
     }
 }

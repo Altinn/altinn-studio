@@ -346,7 +346,7 @@ public sealed class ConditionalExpressionConversionTests
             "Hide",
             new Dictionary<string, string> { ["amount"] = "number" }
         );
-        Assert.True(result.Status == ConversionStatus.Success, string.Join("\n", result.DebugInfo));
+        Assert.Equal(ConversionStatus.Success, result.Status);
     }
 
     [Fact]
@@ -636,7 +636,7 @@ public sealed class ConditionalExpressionConversionTests
 
     private static void AssertExpression(string expected, ConversionResult result)
     {
-        Assert.True(result.Status == ConversionStatus.Success, string.Join("\n", result.DebugInfo));
+        Assert.Equal(ConversionStatus.Success, result.Status);
         Assert.True(
             JsonNode.DeepEquals(JsonNode.Parse(expected), JsonSerializer.SerializeToNode(result.Expression)),
             JsonSerializer.Serialize(result.Expression)

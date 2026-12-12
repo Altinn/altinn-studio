@@ -38,18 +38,18 @@ internal class WindowLocationMatcher : IExpressionMatcher
         return false;
     }
 
-    public object? Match(Expression expression, ConversionContext context, List<string> debugInfo)
+    public object? Match(Expression expression, ConversionContext context)
     {
         // Handle binary comparison (e.g., window.location.host == "local.altinn.cloud")
         if (expression is BinaryExpression binaryExpr)
         {
-            return MatchBinaryComparison(binaryExpr, context, debugInfo);
+            return MatchBinaryComparison(binaryExpr, context);
         }
 
         // Handle .endsWith() call (e.g., window.location.host.endsWith("tt02.altinn.no"))
         if (expression is CallExpression callExpr)
         {
-            return MatchEndsWithCall(callExpr, context, debugInfo);
+            return MatchEndsWithCall(callExpr, context);
         }
 
         return null;
@@ -108,18 +108,13 @@ internal class WindowLocationMatcher : IExpressionMatcher
     /// <summary>
     /// Match binary comparison like window.location.host == "local.altinn.cloud"
     /// </summary>
-    private object? MatchBinaryComparison(
-        BinaryExpression binaryExpr,
-        ConversionContext context,
-        List<string> debugInfo
-    )
+    private object? MatchBinaryComparison(BinaryExpression binaryExpr, ConversionContext context)
     {
         var op = binaryExpr.Operator.ToString();
 
         // Only handle equality comparisons
         if (op != "==" && op != "===" && op != "Equality" && op != "StrictEquality")
         {
-            debugInfo.Add($"❌ WindowLocationMatcher only handles equality comparisons, got: {op}");
             return null;
         }
 
@@ -135,7 +130,6 @@ internal class WindowLocationMatcher : IExpressionMatcher
         }
         else
         {
-            debugInfo.Add("❌ Could not find domain literal in window.location.host comparison");
             return null;
         }
 
@@ -143,19 +137,15 @@ internal class WindowLocationMatcher : IExpressionMatcher
         var domain = (domainLiteral as Literal)?.Value as string;
         if (string.IsNullOrEmpty(domain))
         {
-            debugInfo.Add("❌ Domain literal is not a string");
             return null;
         }
 
         // Map domain to environment
         if (!_domainToEnvironment.TryGetValue(domain, out var environment))
         {
-            debugInfo.Add($"⚠️ Unknown domain '{domain}' - cannot map to environment");
-            debugInfo.Add($"   Known domains: {string.Join(", ", _domainToEnvironment.Keys)}");
             return null;
         }
 
-        debugInfo.Add($"✅ Converted window.location.host == \"{domain}\" → environment == \"{environment}\"");
         context.RequiresEnvironmentSettings = true;
 
         return new object[] { "equals", new object[] { "frontendSettings", "environment" }, environment };
@@ -164,7 +154,7 @@ internal class WindowLocationMatcher : IExpressionMatcher
     /// <summary>
     /// Match .endsWith() call like window.location.host.endsWith("tt02.altinn.no")
     /// </summary>
-    private object? MatchEndsWithCall(CallExpression callExpr, ConversionContext context, List<string> debugInfo)
+    private object? MatchEndsWithCall(CallExpression callExpr, ConversionContext context)
     {
         if (!IsWindowLocationEndsWith(callExpr))
             return null;
@@ -172,14 +162,12 @@ internal class WindowLocationMatcher : IExpressionMatcher
         // Get the domain suffix from the first argument
         if (callExpr.Arguments.Count != 1 || callExpr.Arguments[0] is not Literal literal)
         {
-            debugInfo.Add("❌ .endsWith() call missing domain suffix argument");
             return null;
         }
 
         var suffix = literal.Value as string;
         if (string.IsNullOrEmpty(suffix))
         {
-            debugInfo.Add("❌ .endsWith() suffix is not a string");
             return null;
         }
 
@@ -190,7 +178,6 @@ internal class WindowLocationMatcher : IExpressionMatcher
             .ToList();
         if (environments.Count == 0)
         {
-            debugInfo.Add($"Unknown domain suffix '{suffix}' - cannot map to environment");
             return null;
         }
         context.RequiresEnvironmentSettings = true;

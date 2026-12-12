@@ -12,7 +12,7 @@ internal class PropertyAccessMatcher : IExpressionMatcher
         return expression is MemberExpression;
     }
 
-    public object? Match(Expression expression, ConversionContext context, List<string> debugInfo)
+    public object? Match(Expression expression, ConversionContext context)
     {
         if (expression is not MemberExpression memberExpr)
             return null;
@@ -21,12 +21,11 @@ internal class PropertyAccessMatcher : IExpressionMatcher
         {
             if (context.InputParams.TryGetValue(propertyName, out var dataModelPath))
                 return new object[] { "dataModel", dataModelPath };
-            debugInfo.Add($"Unconfigured input '{propertyName}' is undefined in the legacy object");
             return new object?[] { null };
         }
 
         var propertyPath = ExtractPropertyPath(memberExpr);
-        return context.Reject($"❌ Could not resolve property access: {propertyPath}", debugInfo);
+        return context.Reject($"❌ Could not resolve property access: {propertyPath}");
     }
 
     private string ExtractPropertyPath(MemberExpression memberExpr)

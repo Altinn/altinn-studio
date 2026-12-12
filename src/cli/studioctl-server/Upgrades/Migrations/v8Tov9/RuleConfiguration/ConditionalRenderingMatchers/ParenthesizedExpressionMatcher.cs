@@ -12,14 +12,12 @@ internal class ParenthesizedExpressionMatcher : IExpressionMatcher
         return expression is ParenthesizedExpression;
     }
 
-    public object? Match(Expression expression, ConversionContext context, List<string> debugInfo)
+    public object? Match(Expression expression, ConversionContext context)
     {
         if (expression is not ParenthesizedExpression parenExpr)
             return null;
 
-        debugInfo.Add("Unwrapping parenthesized expression");
-
         // Just convert the inner expression
-        return context.ConvertExpression(parenExpr.Expression, debugInfo);
+        return context.ConvertExpression(parenExpr.Expression);
     }
 }

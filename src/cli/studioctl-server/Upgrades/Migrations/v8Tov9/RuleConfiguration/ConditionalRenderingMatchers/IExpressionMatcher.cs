@@ -18,9 +18,8 @@ internal interface IExpressionMatcher
     /// </summary>
     /// <param name="expression">The JavaScript AST expression</param>
     /// <param name="context">Context containing input parameter mappings</param>
-    /// <param name="debugInfo">List to append debug information to</param>
     /// <returns>Expression language array structure, or null if conversion fails</returns>
-    object? Match(Expression expression, ConversionContext context, List<string> debugInfo);
+    object? Match(Expression expression, ConversionContext context);
 }
 
 /// <summary>
@@ -30,10 +29,9 @@ internal partial class ConversionContext
 {
     public string? FailureReason { get; private set; }
 
-    public object? Reject(string reason, List<string> debugInfo)
+    public object? Reject(string reason)
     {
         FailureReason ??= reason;
-        debugInfo.Add(reason);
         return null;
     }
 
@@ -59,22 +57,10 @@ internal partial class ConversionContext
     public bool RequiresEnvironmentSettings { get; set; }
 
     /// <summary>
-    /// Maps destructured variable names to their original property paths
-    /// For example: { "summertRisiko" => "obj.summertRisiko" }
-    /// </summary>
-    public Dictionary<string, string> VariableMappings { get; set; } = new();
-
-    /// <summary>
     /// Global constants extracted from the JavaScript file (e.g., var ShouldNotParticipate = 0;)
     /// Maps constant names to their literal values
     /// </summary>
     public IReadOnlyDictionary<string, object?> GlobalConstants { get; set; } = new Dictionary<string, object?>();
-
-    /// <summary>
-    /// Dictionary of available conditional functions for inlining cross-function calls
-    /// Maps function name to its AST representation
-    /// </summary>
-    public Dictionary<string, Acornima.Ast.Expression> AvailableFunctions { get; set; } = new();
 
     public Dictionary<string, JavaScriptFunction> FunctionDefinitions { get; set; } = new();
     public HashSet<string> ActiveFunctions { get; set; } = new(StringComparer.Ordinal);
@@ -196,43 +182,35 @@ internal partial class ConversionContext
         && (!value.Equals("true", StringComparison.OrdinalIgnoreCase) || value == "true")
         && (!value.Equals("false", StringComparison.OrdinalIgnoreCase) || value == "false");
 
-    public object? ConvertBoolean(Expression expression, List<string> debugInfo)
+    public object? ConvertBoolean(Expression expression)
     {
         if (--Budget.Remaining < 0)
-            return Reject("Expanded conditional expression exceeds the conversion size limit", debugInfo);
+            return Reject("Expanded conditional expression exceeds the conversion size limit");
         if (
             expression is UnaryExpression numeric
             && numeric.Operator.ToString() is "UnaryPlus" or "+" or "UnaryNegation" or "-"
             && GetValueType(numeric.Argument) == "number"
         )
-            return ConvertBoolean(numeric.Argument, debugInfo);
+            return ConvertBoolean(numeric.Argument);
         if (expression is CallExpression call && CallExpressionMatcher.IsConditionalCall(call))
-            return CallExpressionMatcher.InlineConditional(call, this, debugInfo, true);
+            return CallExpressionMatcher.InlineConditional(call, this, true);
         if (expression is ParenthesizedExpression parentheses)
-            return ConvertBoolean(parentheses.Expression, debugInfo);
+            return ConvertBoolean(parentheses.Expression);
         if (expression is ConditionalExpression conditional)
         {
             if (
                 conditional.Consequent is Literal { Value: false }
                 && GuardIsImpliedBy(conditional.Test, conditional.Alternate, false)
             )
-                return ConvertBoolean(conditional.Alternate, debugInfo);
+                return ConvertBoolean(conditional.Alternate);
             if (
                 conditional.Alternate is Literal { Value: false }
                 && GuardIsImpliedBy(conditional.Test, conditional.Consequent)
             )
-                return ConvertBoolean(conditional.Consequent, debugInfo);
-            var test = ConvertBoolean(conditional.Test, debugInfo);
-            var consequent = WithAssumption(
-                conditional.Test,
-                true,
-                () => ConvertBoolean(conditional.Consequent, debugInfo)
-            );
-            var alternate = WithAssumption(
-                conditional.Test,
-                false,
-                () => ConvertBoolean(conditional.Alternate, debugInfo)
-            );
+                return ConvertBoolean(conditional.Consequent);
+            var test = ConvertBoolean(conditional.Test);
+            var consequent = WithAssumption(conditional.Test, true, () => ConvertBoolean(conditional.Consequent));
+            var alternate = WithAssumption(conditional.Test, false, () => ConvertBoolean(conditional.Alternate));
             return test == null || consequent == null || alternate == null
                 ? null
                 : new object[] { "if", test, consequent, "else", alternate };
@@ -246,16 +224,16 @@ internal partial class ConversionContext
                 _ => null,
             };
             if (function == "and" && GuardIsImpliedBy(logical.Left, logical.Right))
-                return ConvertBoolean(logical.Right, debugInfo);
+                return ConvertBoolean(logical.Right);
             if (function == "and" && GuardIsImpliedBy(logical.Right, logical.Left))
-                return ConvertBoolean(logical.Left, debugInfo);
-            var left = ConvertBoolean(logical.Left, debugInfo);
-            var right = WithAssumption(logical.Left, function == "and", () => ConvertBoolean(logical.Right, debugInfo));
+                return ConvertBoolean(logical.Left);
+            var left = ConvertBoolean(logical.Left);
+            var right = WithAssumption(logical.Left, function == "and", () => ConvertBoolean(logical.Right));
             return function == null || left == null || right == null ? null : new object[] { function, left, right };
         }
         if (expression is UnaryExpression unary && unary.Operator.ToString() is "LogicalNot" or "!")
         {
-            var argument = ConvertBoolean(unary.Argument, debugInfo);
+            var argument = ConvertBoolean(unary.Argument);
             return argument == null ? null : new object[] { "not", argument };
         }
         if (expression is Literal literal)
@@ -287,7 +265,7 @@ internal partial class ConversionContext
                 _ => null,
             };
         var valueType = GetValueType(expression);
-        var converted = ConvertExpression(expression, debugInfo);
+        var converted = ConvertExpression(expression);
         if (converted == null)
             return null;
         if (valueType == "boolean")
@@ -310,27 +288,24 @@ internal partial class ConversionContext
                 new object?[] { "notEquals", converted, null },
                 new object[] { "notEquals", converted, "" },
             };
-        return Reject(
-            "Cannot preserve JavaScript truthiness for an untyped value or an unrestricted string",
-            debugInfo
-        );
+        return Reject("Cannot preserve JavaScript truthiness for an untyped value or an unrestricted string");
     }
 
     /// <summary>
     /// Try to convert any expression using the matcher chain
     /// </summary>
-    public object? ConvertExpression(Expression expression, List<string> debugInfo)
+    public object? ConvertExpression(Expression expression)
     {
         if (--Budget.Remaining < 0)
-            return Reject("Expanded conditional expression exceeds the conversion size limit", debugInfo);
+            return Reject("Expanded conditional expression exceeds the conversion size limit");
         foreach (var matcher in Matchers)
         {
             if (matcher.CanMatch(expression))
             {
-                return matcher.Match(expression, this, debugInfo);
+                return matcher.Match(expression, this);
             }
         }
 
-        return Reject($"Unsupported conditional expression: {expression.GetType().Name}", debugInfo);
+        return Reject($"Unsupported conditional expression: {expression.GetType().Name}");
     }
 }

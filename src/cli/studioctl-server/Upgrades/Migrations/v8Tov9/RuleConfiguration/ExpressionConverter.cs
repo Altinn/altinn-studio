@@ -65,13 +65,6 @@ internal class ExpressionConverter
         IReadOnlyDictionary<string, IReadOnlyList<string>>? inputOptions = null
     )
     {
-        var debugInfo = new List<string>();
-        var warnings = new List<string>();
-
-        debugInfo.Add("=== Starting Conversion ===");
-        debugInfo.Add($"Action: {selectedAction}");
-        debugInfo.Add($"Input Parameters: {string.Join(", ", inputParams.Select(kvp => $"{kvp.Key}={kvp.Value}"))}");
-
         // Strip legacy placeholders [{0}], [{1}], {0}, and {1} from input parameter values
         var cleanedInputParams = inputParams.ToDictionary(
             kvp => kvp.Key,
@@ -82,13 +75,7 @@ internal class ExpressionConverter
         var parseResult = _parser.ParseFunction(functionBody);
         if (!parseResult.Success || parseResult.ReturnExpression is not { } returnExpression)
         {
-            return new ConversionResult
-            {
-                Status = ConversionStatus.Failed,
-                FailureReason = parseResult.ErrorMessage,
-                DebugInfo = debugInfo,
-                OriginalJavaScript = functionBody,
-            };
+            return new ConversionResult { Status = ConversionStatus.Failed, FailureReason = parseResult.ErrorMessage };
         }
 
         // Step 2: Convert the return expression
@@ -97,31 +84,22 @@ internal class ExpressionConverter
             InputParams = cleanedInputParams,
             ObjectParameterName = parseResult.ObjectParameterName,
             Matchers = _matchers,
-            VariableMappings = parseResult.VariableMappings,
             GlobalConstants = _globalConstants,
             InputTypes = inputTypes ?? new Dictionary<string, string>(),
             InputOptions = inputOptions ?? new Dictionary<string, IReadOnlyList<string>>(),
             FunctionDefinitions = _availableFunctions,
-            AvailableFunctions = _availableFunctions
-                .SelectMany(kvp =>
-                    kvp.Value.ReturnExpression != null
-                        ? new[] { KeyValuePair.Create(kvp.Key, kvp.Value.ReturnExpression) }
-                        : Array.Empty<KeyValuePair<string, Acornima.Ast.Expression>>()
-                )
-                .ToDictionary(kvp => kvp.Key, kvp => kvp.Value),
         };
 
         object? expression;
         bool shouldInvert = selectedAction.Equals("Show", StringComparison.OrdinalIgnoreCase);
         try
         {
-            debugInfo.Add("=== Converting Return Expression ===");
             // Validate evaluated initializers as well, including values that the final return does not use.
             // Dropping an unsupported call here could hide side effects from the original rule.
             var unsupportedEvaluation = parseResult.EvaluatedExpressions.Any(evaluated =>
-                !context.IsPureValue(evaluated) && context.ConvertExpression(evaluated, debugInfo) == null
+                !context.IsPureValue(evaluated) && context.ConvertExpression(evaluated) == null
             );
-            expression = unsupportedEvaluation ? null : context.ConvertBoolean(returnExpression, debugInfo);
+            expression = unsupportedEvaluation ? null : context.ConvertBoolean(returnExpression);
 
             if (expression == null)
             {
@@ -130,9 +108,6 @@ internal class ExpressionConverter
                     Status = ConversionStatus.Failed,
                     FailureReason =
                         context.FailureReason ?? "Could not convert return expression to expression language",
-                    DebugInfo = debugInfo,
-                    Warnings = warnings,
-                    OriginalJavaScript = functionBody,
                 };
             }
 
@@ -142,12 +117,7 @@ internal class ExpressionConverter
             // Show rules: function returns true when component should be shown → wrap in "not"
             if (shouldInvert)
             {
-                debugInfo.Add("Action is 'Show' - inverting expression with 'not'");
                 expression = new object[] { "not", expression };
-            }
-            else
-            {
-                debugInfo.Add("Action is 'Hide' - using expression as-is");
             }
 
             expression = ExpressionSimplifier.Simplify(JsonSerializer.SerializeToNode(expression));
@@ -158,8 +128,6 @@ internal class ExpressionConverter
             {
                 Status = ConversionStatus.Failed,
                 FailureReason = "Expanded conditional expression exceeds the JSON depth limit",
-                DebugInfo = debugInfo,
-                OriginalJavaScript = functionBody,
             };
         }
 
@@ -167,9 +135,6 @@ internal class ExpressionConverter
         {
             Status = ConversionStatus.Success,
             Expression = expression,
-            DebugInfo = debugInfo,
-            Warnings = warnings,
-            OriginalJavaScript = functionBody,
             WasInverted = shouldInvert,
             RequiresEnvironmentSettings = context.RequiresEnvironmentSettings,
         };
