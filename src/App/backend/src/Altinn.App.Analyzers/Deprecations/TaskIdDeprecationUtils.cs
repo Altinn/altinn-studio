@@ -1,5 +1,4 @@
-using Altinn.App.Analyzers.Metadata;
-using Altinn.App.Analyzers.Utils;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Altinn.App.Analyzers.Deprecations;
 
@@ -14,27 +13,25 @@ internal static class TaskIdDeprecationUtils
     internal static void CollectDiagnostics(AdditionalText text, CancellationToken token, List<Diagnostic> diagnostics)
     {
         // Unreadable files are reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
-        if (MetadataFile.TryRead(text, token) is not { } metadata)
+        if (text.GetText(token) is not { } source || MetadataBindings.Parse(source.ToString()) is not { } metadata)
         {
             return;
         }
 
-        foreach (var dataType in metadata.DataTypes.All)
+        foreach (var dataType in metadata.DataTypes)
         {
-            // An empty taskId binds the data type to no task in v8 too.
-            if (dataType.TaskId is not { Value.Length: > 0 } taskId)
+            if (dataType.CheckV9() is not { } finding)
             {
                 continue;
             }
 
+            var span = TextSpan.FromBounds(finding.Start, finding.End);
             diagnostics.Add(
                 Diagnostic.Create(
-                    dataType.TaskIds is null
-                        ? Diagnostics.Deprecations.TaskId
-                        : Diagnostics.Deprecations.TaskIdNextToTaskIds,
-                    FileLocationHelper.GetLocation(text, taskId.Start, taskId.End),
-                    dataType.Id,
-                    taskId.Value
+                    finding.HasTaskIds ? Diagnostics.Deprecations.TaskIdNextToTaskIds : Diagnostics.Deprecations.TaskId,
+                    Location.Create(text.Path, span, source.Lines.GetLinePositionSpan(span)),
+                    finding.DataTypeId,
+                    finding.TaskId
                 )
             );
         }

@@ -1,4 +1,5 @@
 using Altinn.App.Analyzers.Utils;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.App.Analyzers.Metadata;
@@ -44,9 +45,10 @@ internal static class MetadataFile
         var all = new List<MetadataDataType>();
         foreach (var dataType in dataTypes.EnumerateArray())
         {
-            if (dataType.GetPropertyIgnoreCase("id").TryGetString(out var id))
+            var binding = new DataTypeBinding(dataType);
+            if (binding.Id is { } id)
             {
-                all.Add(ReadDataType(id, dataType));
+                all.Add(ReadDataType(id, dataType, binding.TaskIds));
             }
         }
 
@@ -60,7 +62,7 @@ internal static class MetadataFile
         return new MetadataContent(new MetadataDataTypes(all), statelessFolder);
     }
 
-    private static MetadataDataType ReadDataType(string id, NanoJsonValue dataType)
+    private static MetadataDataType ReadDataType(string id, NanoJsonValue dataType, ValueList<TaskIdReference>? taskIds)
     {
         // InstanceDataUnitOfWork.AddBinaryDataElement rejects any classRef that is not null, an empty one included.
         var hasClassRef =
@@ -81,16 +83,12 @@ internal static class MetadataFile
                 .GetPropertyIgnoreCase("prefix")
                 .Type == NanoJsonType.String;
 
-        var taskId = dataType.GetPropertyIgnoreCase("taskId") is { Type: NanoJsonType.String } value
-            ? new MetadataTaskId(value.GetString(), value.Start, value.End)
-            : null;
         return new MetadataDataType(
             id,
             hasClassRef,
             ReadStringList(dataType.GetPropertyIgnoreCase("allowedContentTypes")),
             allowedContributors,
-            taskId,
-            ReadTaskIds(dataType.GetPropertyIgnoreCase("taskIds")),
+            taskIds,
             ReadMinCount(dataType.GetPropertyIgnoreCase("minCount")),
             ReadAction(dataType.GetPropertyIgnoreCase("actionRequiredToRead")),
             ReadAction(dataType.GetPropertyIgnoreCase("actionRequiredToWrite")),
@@ -115,33 +113,6 @@ internal static class MetadataFile
         }
 
         return value.TryGetInt32(out var count) ? count : null;
-    }
-
-    /// <summary>
-    /// The string and null entries of a <c>taskIds</c> array, or null when it is not an array. The app cannot read
-    /// applicationmetadata.json with any other entry in <c>taskIds</c>, so those are left out.
-    /// </summary>
-    private static List<MetadataTaskId>? ReadTaskIds(NanoJsonValue value)
-    {
-        if (value.Type != NanoJsonType.Array)
-        {
-            return null;
-        }
-
-        var list = new List<MetadataTaskId>();
-        foreach (var item in value.EnumerateArray())
-        {
-            if (item.Type == NanoJsonType.String)
-            {
-                list.Add(new MetadataTaskId(item.GetString(), item.Start, item.End));
-            }
-            else if (item.Type == NanoJsonType.Null)
-            {
-                list.Add(new MetadataTaskId(null, item.Start, item.End));
-            }
-        }
-
-        return list;
     }
 
     /// <summary>
@@ -195,9 +166,6 @@ internal sealed record MetadataDataTypes(List<MetadataDataType> All)
 /// The contributor list the runtime uses: <c>allowedContributers</c> when it lists anything, otherwise
 /// <c>allowedContributors</c>, or null when neither is an array.
 /// </param>
-/// <param name="TaskId">
-/// The v8 <c>taskId</c>, which v9 does not read, or null when absent or not a string.
-/// </param>
 /// <param name="TaskIds">
 /// The string and null entries of <c>taskIds</c>, or null when it is absent or not an array. Null or empty binds the
 /// data type to no task.
@@ -218,19 +186,10 @@ internal sealed record MetadataDataType(
     bool HasClassRef,
     List<string?>? AllowedContentTypes,
     List<string?>? AllowedContributors,
-    MetadataTaskId? TaskId,
-    List<MetadataTaskId>? TaskIds,
+    ValueList<TaskIdReference>? TaskIds,
     int? MinCount,
     string? ActionRequiredToRead,
     string? ActionRequiredToWrite,
     bool HasAppLogic,
     bool HasShadowFields
 );
-
-/// <summary>
-/// A task id in <c>taskId</c> or <c>taskIds</c>.
-/// </summary>
-/// <param name="Value">The task id, or null for a null entry in <c>taskIds</c>.</param>
-/// <param name="Start">Where the value starts in the file.</param>
-/// <param name="End">Where the value ends in the file.</param>
-internal sealed record MetadataTaskId(string? Value, int Start, int End);

@@ -380,7 +380,7 @@ internal static class ProcessDataTypeUtils
         }
 
         static bool IsAllowedInTask(MetadataDataType dataType, string task) =>
-            dataType.TaskIds is not { Count: > 0 } taskIds || taskIds.Exists(t => t.Value == task);
+            dataType.TaskIds is not { Count: > 0 } taskIds || taskIds.Any(t => t.Value == task);
     }
 
     /// <summary>
@@ -503,7 +503,7 @@ internal static class ProcessDataTypeUtils
                 continue;
             }
 
-            var namesATask = dataTypeTaskIds.Exists(t => t.Value is { } value && taskIds.Contains(value));
+            var namesATask = dataTypeTaskIds.Any(t => t.Value is { } value && taskIds.Contains(value));
             foreach (var dataTypeTaskId in dataTypeTaskIds)
             {
                 var taskId = dataTypeTaskId.Value;

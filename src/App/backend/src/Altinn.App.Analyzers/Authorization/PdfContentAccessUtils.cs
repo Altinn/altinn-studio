@@ -456,7 +456,7 @@ internal static class PdfContentAccessUtils
             if (
                 includeAll
                 || selectors.Contains(dataType.Id)
-                || (fromTask && dataType.TaskIds?.Exists(taskId => taskId.Value == pdfTaskId) == true)
+                || (fromTask && dataType.TaskIds?.Any(taskId => taskId.Value == pdfTaskId) == true)
             )
             {
                 yield return dataType.Id;
