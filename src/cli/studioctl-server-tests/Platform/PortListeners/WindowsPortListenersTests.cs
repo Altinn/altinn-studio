@@ -1,28 +1,40 @@
+using System.Net;
+using System.Net.Sockets;
 using Altinn.Studio.StudioctlServer.Platform.PortListeners;
 
 namespace Studioctl.Tests.Platform.PortListeners;
 
 public sealed class WindowsPortListenersTests
 {
-    private const uint Listen = 2;
-    private const uint Established = 5;
-    private const uint UnknownState = 0x4000_0000;
-
     [Theory]
-    [InlineData(Listen, 1234u, true, true)]
-    [InlineData(UnknownState, 1234u, true, true)]
-    [InlineData(Established, 1234u, true, true)]
-    [InlineData(Listen, 0u, true, true)]
-    [InlineData(UnknownState, 0u, true, false)]
-    [InlineData(UnknownState, 1234u, false, false)]
-    [InlineData(Established, 1234u, false, false)]
-    public void IsListenerRow_AcceptsListenStateOrOwnedRowWithoutRemoteEndpoint(
-        uint state,
-        uint owningPid,
-        bool remoteIsUnspecified,
-        bool expected
-    )
+    [InlineData(AddressFamily.InterNetwork)]
+    [InlineData(AddressFamily.InterNetworkV6)]
+    public async Task Get_OnlyReportsTheListenerWhileItIsOpen(AddressFamily family)
     {
-        Assert.Equal(expected, WindowsPortListeners.IsListenerRow(state, owningPid, remoteIsUnspecified));
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires the Windows TCP table.");
+        Assert.SkipWhen(family == AddressFamily.InterNetworkV6 && !Socket.OSSupportsIPv6, "Requires IPv6.");
+
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var address = family == AddressFamily.InterNetwork ? IPAddress.Loopback : IPAddress.IPv6Loopback;
+        using var listener = new TcpListener(address, 0);
+        listener.Start();
+        var endpoint = (IPEndPoint)listener.LocalEndpoint;
+
+        using var client = new TcpClient(family);
+        await client.ConnectAsync(endpoint, cancellationToken);
+        using var accepted = await listener.AcceptTcpClientAsync(cancellationToken);
+        var clientPort = Assert.IsType<IPEndPoint>(accepted.Client.RemoteEndPoint).Port;
+
+        bool IsTestSocket(PortListener row) =>
+            row.ProcessId == Environment.ProcessId && (row.Port == endpoint.Port || row.Port == clientPort);
+
+        var source = new WindowsPortListeners();
+        var found = Assert.Single(await source.Get(cancellationToken), IsTestSocket);
+        Assert.Equal(endpoint.Port, found.Port);
+        Assert.Equal(ListenerBindScope.Loopback, found.BindScope);
+
+        // The accepted connection still uses the server port after the listener closes.
+        listener.Stop();
+        Assert.DoesNotContain(await source.Get(cancellationToken), IsTestSocket);
     }
 }
