@@ -169,32 +169,39 @@ func (f *upgradeFrame) finalResult(upgrade AppUpgrade) (AppUpgradeResult, error)
 		return AppUpgradeResult{}, err
 	}
 	report := result.Report
-	if report == nil || report.SchemaVersion != UpgradeReportVersion || report.RunID != f.RunID ||
-		report.Kind != upgrade.Kind {
-		return AppUpgradeResult{}, errIncompleteUpgrade
-	}
-	mode := "apply"
-	if upgrade.Preview {
-		mode = "preview"
-	}
-	outcomes := [...]string{
-		AppUpgradeExitSuccess:            "completed",
-		AppUpgradeExitUnsupportedVersion: "unsupported",
-		AppUpgradeExitError:              "failed",
-		AppUpgradeExitManualRequired:     "manual",
-	}
-	if report.Mode != mode || outcomes[result.ExitCode] != report.Outcome || !report.validChanges() {
+	if !report.Valid() || report.RunID != f.RunID || report.Kind != upgrade.Kind ||
+		report.Preview() != upgrade.Preview || report.exitCode() != result.ExitCode {
 		return AppUpgradeResult{}, errIncompleteUpgrade
 	}
 	return result, nil
 }
 
-// A preview cannot have published files, and staging a file implies it was applied.
-func (r *UpgradeReport) validChanges() bool {
+// Valid checks the same report invariants on the wire and in saved history.
+func (r *UpgradeReport) Valid() bool {
+	if r == nil || r.SchemaVersion != UpgradeReportVersion || r.RunID == "" || r.Kind == "" ||
+		(r.Mode != "apply" && !r.Preview()) || r.exitCode() < 0 {
+		return false
+	}
 	for _, change := range r.Changes {
+		// A preview cannot publish files. Staging implies the file was applied.
 		if change.Path == "" || change.Applied && r.Preview() || change.Staged && !change.Applied {
 			return false
 		}
 	}
 	return true
+}
+
+func (r *UpgradeReport) exitCode() int {
+	switch r.Outcome {
+	case "completed":
+		return AppUpgradeExitSuccess
+	case "unsupported":
+		return AppUpgradeExitUnsupportedVersion
+	case "failed":
+		return AppUpgradeExitError
+	case "manual":
+		return AppUpgradeExitManualRequired
+	default:
+		return -1
+	}
 }

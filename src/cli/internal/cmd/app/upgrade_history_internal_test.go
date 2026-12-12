@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +16,16 @@ import (
 	"altinn.studio/studioctl/internal/studioctlserver"
 )
 
+func completedReport(id string) *studioctlserver.UpgradeReport {
+	return &studioctlserver.UpgradeReport{
+		SchemaVersion: 1,
+		Kind:          "v9",
+		Mode:          "apply",
+		Outcome:       "completed",
+		RunID:         id,
+	}
+}
+
 func TestUpgradeHistoryIsBoundedAndLocal(t *testing.T) {
 	t.Parallel()
 	service := NewService(&config.Config{Home: t.TempDir()})
@@ -22,14 +33,14 @@ func TestUpgradeHistoryIsBoundedAndLocal(t *testing.T) {
 	id := func(n int) string { return fmt.Sprintf("%032x", n) }
 	for i := range upgradeHistoryLimit + 1 {
 		result := studioctlserver.AppUpgradeResult{
-			Report: &studioctlserver.UpgradeReport{SchemaVersion: 1, RunID: id(i)},
+			Report: completedReport(id(i)),
 			Output: "private log",
 			Error:  "private error",
 			Steps: []studioctlserver.AppUpgradeStep{
 				{Messages: []studioctlserver.AppUpgradeMessage{{Status: "TODO", Text: "private value"}}},
 			},
 		}
-		if err := service.StoreUpgrade(checkout, result); err != nil {
+		if _, err := service.StoreUpgrade(checkout, result); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -108,9 +119,9 @@ func TestUpgradeHistoryCannotWriteIntoCheckout(t *testing.T) {
 	checkout := t.TempDir()
 	service := NewService(&config.Config{Home: checkout})
 	result := studioctlserver.AppUpgradeResult{
-		Report: &studioctlserver.UpgradeReport{SchemaVersion: 1, RunID: "0123456789abcdef0123456789abcdef"},
+		Report: completedReport("0123456789abcdef0123456789abcdef"),
 	}
-	if err := service.StoreUpgrade(checkout, result); !errors.Is(err, errHistoryInsideApp) {
+	if _, err := service.StoreUpgrade(checkout, result); !errors.Is(err, errHistoryInsideApp) {
 		t.Fatalf("home inside app: %v", err)
 	}
 	home := t.TempDir()
@@ -118,7 +129,7 @@ func TestUpgradeHistoryCannotWriteIntoCheckout(t *testing.T) {
 	if err := os.Symlink(checkout, filepath.Join(home, "upgrade-reports")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if err := service.StoreUpgrade(checkout, result); !errors.Is(err, errInvalidHistoryDir) {
+	if _, err := service.StoreUpgrade(checkout, result); !errors.Is(err, errInvalidHistoryDir) {
 		t.Fatalf("link to checkout: %v", err)
 	}
 }
@@ -149,5 +160,36 @@ func TestSavedUpgradeChecksEvidenceAndPartialReceipt(t *testing.T) {
 	write("settings.json", "edited by hand")
 	if !saved.Stale(checkout) {
 		t.Fatal("missing stale warning for an unmodified file cited by a finding")
+	}
+}
+
+func TestSavedUpgradeRejectsInconsistentReceipt(t *testing.T) {
+	t.Parallel()
+	checkout := t.TempDir()
+	service := NewService(&config.Config{Home: t.TempDir()})
+	report := completedReport("0123456789abcdef0123456789abcdef")
+	report.Mode = "preview"
+	report.Changes = []studioctlserver.UpgradeChange{{Path: "file.cs", Applied: true}}
+	result := studioctlserver.AppUpgradeResult{Report: report}
+	if _, err := service.StoreUpgrade(checkout, result); !errors.Is(err, errInvalidReport) {
+		t.Fatalf("saved a preview with published changes: %v", err)
+	}
+	dir, err := service.historyDir(checkout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(dir, osutil.DirPermOwnerOnly); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(SavedUpgrade{Report: report})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(dir, "1000000000000000000-"+report.RunID+".json")
+	if err = os.WriteFile(name, data, osutil.FilePermOwnerOnly); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.LoadUpgrade(checkout, ""); !errors.Is(err, errInvalidReport) {
+		t.Fatalf("loaded a preview with published changes: %v", err)
 	}
 }

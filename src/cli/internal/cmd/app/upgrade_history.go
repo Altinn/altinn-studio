@@ -85,24 +85,29 @@ func validRunID(id string) bool {
 	return err == nil
 }
 
-// StoreUpgrade retains a bounded history so a rerun doesn't erase the first
-// report. The timestamp prefix makes directory order the order of completion.
-func (s *Service) StoreUpgrade(checkout string, result studioctlserver.AppUpgradeResult) error {
+// StoreUpgrade reports whether the run is available for later inspection.
+// A request rejected before inspection (for example, a dirty checkout) must
+// leave the last run intact. Keep failures with evidence.
+func (s *Service) StoreUpgrade(checkout string, result studioctlserver.AppUpgradeResult) (bool, error) {
 	report := result.Report
-	if report == nil || !validRunID(report.RunID) || report.SchemaVersion != studioctlserver.UpgradeReportVersion {
-		return errInvalidReport
+	if report == nil || (report.Outcome == "failed" && report.SourceDigest == "" &&
+		len(report.Changes) == 0 && len(report.Findings) == 0) {
+		return false, nil
+	}
+	if !report.Valid() || !validRunID(report.RunID) {
+		return false, errInvalidReport
 	}
 	dir, err := s.historyDir(checkout)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err = os.MkdirAll(dir, osutil.DirPermOwnerOnly); err != nil {
-		return fmt.Errorf("create report history: %w", err)
+		return false, fmt.Errorf("create report history: %w", err)
 	}
 	saved := SavedUpgrade{SavedAt: time.Now().UTC(), Report: report, HasLegacyDiagnostics: hasLegacyDiagnostics(result)}
 	data, err := json.Marshal(saved)
 	if err != nil {
-		return fmt.Errorf("encode report: %w", err)
+		return false, fmt.Errorf("encode report: %w", err)
 	}
 	name := fmt.Sprintf("%019d-%s.json", saved.SavedAt.UnixNano(), report.RunID)
 	err = osutil.WriteFileAtomic(
@@ -111,8 +116,12 @@ func (s *Service) StoreUpgrade(checkout string, result studioctlserver.AppUpgrad
 		osutil.AtomicWriteOptions{Perm: osutil.FilePermOwnerOnly, OwnerOnly: true},
 	)
 	if err != nil {
-		return fmt.Errorf("save report: %w", err)
+		return false, fmt.Errorf("save report: %w", err)
 	}
+	return true, pruneUpgradeHistory(dir)
+}
+
+func pruneUpgradeHistory(dir string) error {
 	files, err := historyFiles(dir)
 	if err != nil {
 		return err
@@ -172,8 +181,7 @@ func (s *Service) LoadUpgrade(checkout, runID string) (SavedUpgrade, error) {
 			return SavedUpgrade{}, fmt.Errorf("read report: %w", err)
 		}
 		report := saved.Report
-		if report == nil || report.SchemaVersion != studioctlserver.UpgradeReportVersion ||
-			!strings.HasSuffix(name, "-"+report.RunID+".json") {
+		if !report.Valid() || !strings.HasSuffix(name, "-"+report.RunID+".json") {
 			return SavedUpgrade{}, errInvalidReport
 		}
 		return saved, nil

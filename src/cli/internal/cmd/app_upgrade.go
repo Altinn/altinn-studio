@@ -74,7 +74,7 @@ func (c *AppCommand) executeUpgrade(ctx context.Context, flags appUpgradeFlags, 
 	if err != nil {
 		return fmt.Errorf("upgrade app: %w", err)
 	}
-	if err := c.printUpgrade(flags, detection.AppRoot, result); err != nil {
+	if err := c.finishUpgrade(flags, detection.AppRoot, result); err != nil {
 		return err
 	}
 	if result.Failed() {
@@ -83,25 +83,14 @@ func (c *AppCommand) executeUpgrade(ctx context.Context, flags appUpgradeFlags, 
 	return nil
 }
 
-// A request rejected before inspection (for example, a dirty checkout) has
-// no report to revisit. Preserve the last run, including failures with evidence.
-func shouldSaveUpgrade(report *studioctlserver.UpgradeReport) bool {
-	return report != nil && (report.Outcome != "failed" || report.SourceDigest != "" ||
-		len(report.Changes) > 0 || len(report.Findings) > 0)
-}
-
-func (c *AppCommand) printUpgrade(flags appUpgradeFlags, root string, result studioctlserver.AppUpgradeResult) error {
-	saved := false
-	if shouldSaveUpgrade(result.Report) {
-		if err := c.service.StoreUpgrade(root, result); err != nil {
-			c.out.Diagnostic(
-				"Could not save the upgrade report. Details are available only in this output.",
-				ui.CellStyleWarning,
-			)
-			c.out.Verbosef("%v", err)
-		} else {
-			saved = true
-		}
+func (c *AppCommand) finishUpgrade(flags appUpgradeFlags, root string, result studioctlserver.AppUpgradeResult) error {
+	saved, err := c.service.StoreUpgrade(root, result)
+	if err != nil {
+		c.out.Diagnostic(
+			"Could not update upgrade history. Keep this output for details.",
+			ui.CellStyleWarning,
+		)
+		c.out.Verbosef("%v", err)
 	}
 	if flags.jsonOutput {
 		if !flags.preview {

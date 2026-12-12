@@ -115,10 +115,16 @@ func TestUpgradeJSONPreservesExistingShape(t *testing.T) {
 	cfg := testConfig(t)
 	command := AppCommand{out: ui.NewOutput(&stdout, &stderr, false), cfg: cfg, service: appsvc.NewService(cfg)}
 	result := studioctlserver.AppUpgradeResult{
-		Report: &studioctlserver.UpgradeReport{RunID: "0123456789abcdef0123456789abcdef", SchemaVersion: 1},
-		Steps:  []studioctlserver.AppUpgradeStep{{Name: "Check", Structured: true}},
+		Report: &studioctlserver.UpgradeReport{
+			RunID:         "0123456789abcdef0123456789abcdef",
+			SchemaVersion: 1,
+			Kind:          "v9",
+			Mode:          "apply",
+			Outcome:       "completed",
+		},
+		Steps: []studioctlserver.AppUpgradeStep{{Name: "Check", Structured: true}},
 	}
-	if err := command.printUpgrade(appUpgradeFlags{jsonOutput: true}, t.TempDir(), result); err != nil {
+	if err := command.finishUpgrade(appUpgradeFlags{jsonOutput: true}, t.TempDir(), result); err != nil {
 		t.Fatal(err)
 	}
 	const want = `{"message":"","output":"","error":"","steps":[{"name":"Check","messages":null}],"exitCode":0}`
@@ -150,10 +156,12 @@ func TestPreviewJSONIncludesReportAndSteps(t *testing.T) {
 			RunID:         "0123456789abcdef0123456789abcdef",
 			SchemaVersion: 1,
 			Mode:          "preview",
+			Kind:          "v9",
+			Outcome:       "completed",
 		},
 		Steps: []studioctlserver.AppUpgradeStep{{Name: "Check", Structured: true}},
 	}
-	if err := command.printUpgrade(flags, t.TempDir(), result); err != nil {
+	if err := command.finishUpgrade(flags, t.TempDir(), result); err != nil {
 		t.Fatal(err)
 	}
 	var got studioctlserver.AppUpgradeResult
@@ -176,10 +184,15 @@ func TestRejectedUpgradePreservesLastReport(t *testing.T) {
 	result := studioctlserver.AppUpgradeResult{
 		ExitCode: studioctlserver.AppUpgradeExitError,
 		Report: &studioctlserver.UpgradeReport{
-			RunID: previousID, SchemaVersion: 1, Outcome: "failed", SourceDigest: "inspected",
+			RunID:         previousID,
+			SchemaVersion: 1,
+			Kind:          "v9",
+			Mode:          "apply",
+			Outcome:       "failed",
+			SourceDigest:  "inspected",
 		},
 	}
-	if err := command.printUpgrade(appUpgradeFlags{}, root, result); err != nil {
+	if err := command.finishUpgrade(appUpgradeFlags{}, root, result); err != nil {
 		t.Fatal(err)
 	}
 	stdout.Reset()
@@ -187,7 +200,7 @@ func TestRejectedUpgradePreservesLastReport(t *testing.T) {
 	result.Report.RunID = "1123456789abcdef0123456789abcdef"
 	result.Report.SourceDigest = ""
 	result.Error = "The checkout has local changes."
-	if err := command.printUpgrade(appUpgradeFlags{}, root, result); err != nil {
+	if err := command.finishUpgrade(appUpgradeFlags{}, root, result); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(stdout.String(), "Details") || !strings.Contains(stderr.String(), result.Error) {
