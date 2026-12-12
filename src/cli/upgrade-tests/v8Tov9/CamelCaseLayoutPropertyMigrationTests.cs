@@ -22,11 +22,11 @@ public sealed class CamelCaseLayoutPropertyMigrationTests : IDisposable
             """
         );
 
-        var result = await new DeprecatedLayoutPropertiesMigrator(_app.Root).Migrate();
+        var result = await _app.ApplyLayouts(new DeprecatedLayoutPropertiesMigrator().Apply);
         Assert.Equal(1, result.QueryParametersConverted);
         var converted = _app.Read(path);
 
-        Assert.Equal(0, await CamelCaseLayoutPropertyMigration.Migrate(_app.Root, default, new MigrationLog()));
+        await _app.ApplyLayouts(CamelCaseLayoutPropertyMigration.Apply);
         Assert.Equal(converted, _app.Read(path));
     }
 
@@ -48,7 +48,7 @@ public sealed class CamelCaseLayoutPropertyMigrationTests : IDisposable
             """
         );
 
-        Assert.Equal(0, await CamelCaseLayoutPropertyMigration.Migrate(_app.Root, default, new MigrationLog()));
+        await _app.ApplyLayouts(CamelCaseLayoutPropertyMigration.Apply);
 
         var layout = _app.Read("ui/Task_1/layouts/Page1.json");
         var legacyProperties = new[]
@@ -109,7 +109,7 @@ public sealed class CamelCaseLayoutPropertyMigrationTests : IDisposable
         );
         _app.Write(before.Item1, before.Item2);
 
-        Assert.Equal(0, await CamelCaseLayoutPropertyMigration.Migrate(_app.Root, default, new MigrationLog()));
+        await _app.ApplyLayouts(CamelCaseLayoutPropertyMigration.Apply);
         Assert.Equal(before.Item2, _app.Read(before.Item1));
     }
 
@@ -122,7 +122,7 @@ public sealed class CamelCaseLayoutPropertyMigrationTests : IDisposable
             """{ "data": { "layout": [{ "id": "group", "type": "RepeatingGroup", "textResourceBindings": { "\u0061dd_button": "add" } }] } }"""
         );
 
-        Assert.Equal(0, await CamelCaseLayoutPropertyMigration.Migrate(_app.Root, default, new MigrationLog()));
+        await _app.ApplyLayouts(CamelCaseLayoutPropertyMigration.Apply);
 
         var layout = _app.Read(layoutPath);
         using var document = System.Text.Json.JsonDocument.Parse(layout);

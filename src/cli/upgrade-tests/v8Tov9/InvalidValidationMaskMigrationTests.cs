@@ -45,11 +45,11 @@ public sealed class InvalidValidationMaskMigrationTests : IDisposable
         Assert.Equal(migrated, _app.Read("ui/book/layouts/page.json"));
 
         _app.Write("ui/book/layouts/page.json", content);
-        var workspace = await LayoutMigrationWorkspace.Load(_app.Root);
+        var workspace = await LayoutMigrationWorkspace.Load(_app.Root, TestContext.Current.CancellationToken);
         Assert.NotNull(workspace);
         Assert.Equal(1, InvalidValidationMaskMigration.Apply(workspace).Changes);
         Assert.Equal(0, InvalidValidationMaskMigration.Apply(workspace).Changes);
-        await workspace.Save();
+        DocumentEdit.ApplyAll(workspace.PlanEdits(TestContext.Current.CancellationToken));
         Assert.True(
             JsonNode.DeepEquals(JsonNode.Parse(migrated), JsonNode.Parse(_app.Read("ui/book/layouts/page.json")))
         );

@@ -7,28 +7,8 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9.DatepickerMigration;
 /// In v9 the runtime default is <c>false</c> (date only); upgrading apps must keep the old
 /// timestamp-with-time behavior unless they already set the flag.
 /// </summary>
-internal sealed record DatepickerTimeStampMigrationResult(int FilesChanged, int PropertiesAdded);
-
-internal sealed class DatepickerTimeStampMigrator
+internal static class DatepickerTimeStampMigrator
 {
-    private readonly string _projectFolder;
-
-    public DatepickerTimeStampMigrator(string projectFolder)
-    {
-        _projectFolder = projectFolder;
-    }
-
-    public async Task<DatepickerTimeStampMigrationResult> Migrate(CandidateWriter edits = default)
-    {
-        var workspace = await LayoutMigrationWorkspace.Load(_projectFolder);
-        if (workspace is null)
-            return new DatepickerTimeStampMigrationResult(0, 0);
-
-        var result = Apply(workspace);
-        await workspace.Save(edits);
-        return new DatepickerTimeStampMigrationResult(result.FilesChanged, result.Changes);
-    }
-
     internal static LayoutMutationResult Apply(LayoutMigrationWorkspace workspace) =>
         workspace.Apply(AddMissingTimeStampTrue);
 

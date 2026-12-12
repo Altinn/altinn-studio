@@ -8,7 +8,7 @@ internal sealed record LayoutMutationResult(int FilesChanged, int Changes);
 
 /// <summary>
 /// Owns the layout-file lifecycle for the v8-to-v9 upgrade. Layout migrations operate on the
-/// already-parsed documents; this type alone discovers, decodes, serializes and writes them.
+/// already-parsed documents; this type alone discovers, decodes, serializes and proposes replacements for them.
 /// </summary>
 internal sealed class LayoutMigrationWorkspace
 {
@@ -41,7 +41,10 @@ internal sealed class LayoutMigrationWorkspace
     public IReadOnlyList<LayoutFileIssue> UnreadableFiles => _unreadableFiles;
     public List<LayoutFileIssue> Conflicts { get; } = [];
 
-    public static async Task<LayoutMigrationWorkspace?> Load(string projectFolder)
+    public static async Task<LayoutMigrationWorkspace?> Load(
+        string projectFolder,
+        CancellationToken cancellationToken = default
+    )
     {
         var uiDirectory = ResolveUiDirectory(projectFolder);
         if (uiDirectory is null)
@@ -52,7 +55,7 @@ internal sealed class LayoutMigrationWorkspace
         var unreadableFiles = new List<LayoutFileIssue>();
         foreach (var path in FindLayoutFiles(uiDirectory))
         {
-            var (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(path));
+            var (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(path, cancellationToken));
             JsonNode? root;
             try
             {
@@ -128,15 +131,18 @@ internal sealed class LayoutMigrationWorkspace
     public bool HasUnreadableFileIn(string layoutsDirectory) =>
         IsPathInDirectory(_unreadableFiles.Select(issue => issue.FilePath), layoutsDirectory);
 
-    public async Task Save(CandidateWriter edits = default)
+    public IReadOnlyList<DocumentEdit> PlanEdits(CancellationToken cancellationToken = default)
     {
+        var edits = new List<DocumentEdit>();
         foreach (var document in _documents.Where(static document => document.IsModified))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var text = document.Root.ToJsonString(_jsonOptions);
             text = LayoutJsonComments.Restore(document.OriginalText, text);
             text = document.AddManualConversionComments(text);
-            await Utf8TextFile.WriteUpdatedJson(document.FilePath, text, document.OriginalText, document.HadBom, edits);
+            edits.Add(Utf8TextFile.ReplaceJson(document.FilePath, text, document.OriginalText, document.HadBom));
         }
+        return edits;
     }
 
     private static string? ResolveUiDirectory(string projectFolder)

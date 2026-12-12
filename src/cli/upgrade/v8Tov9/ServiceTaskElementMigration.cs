@@ -72,7 +72,7 @@ internal static class ServiceTaskElementMigration
             return new MigrationResult(messages);
         }
 
-        await Utf8TextFile.Write(processFile, updated, hadBom, edits);
+        Utf8TextFile.Write(processFile, updated, hadBom, edits);
         messages.Warn(
             $"Changed task(s) {described} in {ProcessPath} from bpmn:task to bpmn:serviceTask, the element v9 "
                 + "requires for a built-in service task type."

@@ -94,7 +94,7 @@ internal static partial class AssemblyNameMigration
             var renamed = OldFile().Replace(text, NewName + ".dll");
             if (renamed == text)
                 continue;
-            await Utf8TextFile.Write(path, renamed, hadBom, edits);
+            Utf8TextFile.Write(path, renamed, hadBom, edits);
             log.Ok($"{file} starts {NewName}.dll");
         }
         return result;
@@ -131,7 +131,7 @@ internal static partial class AssemblyNameMigration
             var matches = OldAssemblyInCode().Matches(text);
             if (matches.Count == 0)
                 continue;
-            await Utf8TextFile.Write(path, OldAssemblyInCode().Replace(text, NewName), hadBom, edits);
+            Utf8TextFile.Write(path, OldAssemblyInCode().Replace(text, NewName), hadBom, edits);
             foreach (Match match in matches)
             {
                 var line = text.AsSpan(0, match.Index).Count('\n') + 1;

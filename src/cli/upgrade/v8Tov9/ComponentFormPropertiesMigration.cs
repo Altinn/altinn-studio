@@ -14,7 +14,7 @@ internal sealed record ComponentFormPropertiesMigrationResult(
 /// support them in v9. For count-based components, retain conflicting requirements so the
 /// evidence and the request for a decision survive a rerun.
 /// </summary>
-internal sealed class ComponentFormPropertiesMigration(string projectFolder)
+internal static class ComponentFormPropertiesMigration
 {
     private static readonly HashSet<string> _knownUnsupportedRequiredComponentTypes = new(StringComparer.Ordinal)
     {
@@ -71,17 +71,6 @@ internal sealed class ComponentFormPropertiesMigration(string projectFolder)
         "SimpleTable",
         "Subform",
     };
-
-    public async Task<ComponentFormPropertiesMigrationResult> Migrate(CandidateWriter edits = default)
-    {
-        var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
-        if (workspace is null)
-            return new ComponentFormPropertiesMigrationResult(0, 0, new MigrationResult());
-
-        var result = Apply(workspace);
-        await workspace.Save(edits);
-        return result;
-    }
 
     internal static ComponentFormPropertiesMigrationResult Apply(LayoutMigrationWorkspace workspace)
     {

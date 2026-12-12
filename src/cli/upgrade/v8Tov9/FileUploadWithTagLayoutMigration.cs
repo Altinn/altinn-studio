@@ -8,28 +8,6 @@ internal static class FileUploadWithTagLayoutMigration
     private const string OldComponentType = "FileUploadWithTag";
     private const string NewComponentType = "FileUpload";
 
-    public static async Task<int> Migrate(string projectFolder, CandidateWriter edits, MigrationLog log)
-    {
-        var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
-        if (workspace is null)
-        {
-            log.Skip("No UI directory found, skipping FileUploadWithTag migration");
-            return 0;
-        }
-
-        var result = Apply(workspace);
-        await workspace.Save(edits);
-
-        if (result.FilesChanged == 0)
-            log.Skip("No FileUploadWithTag layout component types found to migrate");
-        else
-            log.Ok(
-                $"Migrated {result.Changes} FileUploadWithTag components to FileUpload across {result.FilesChanged} layout file(s)"
-            );
-
-        return 0;
-    }
-
     internal static LayoutMutationResult Apply(LayoutMigrationWorkspace workspace) =>
         workspace.Apply(RenameLegacyComponents);
 

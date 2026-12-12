@@ -135,7 +135,7 @@ internal sealed class FiksArkivSettingsMigrator
             return;
         }
 
-        await Utf8TextFile.Write(file, result, hadBom, edits);
+        Utf8TextFile.Write(file, result, hadBom, edits);
 
         foreach (var (handler, setting, value) in removed)
         {

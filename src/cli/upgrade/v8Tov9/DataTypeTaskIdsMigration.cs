@@ -55,7 +55,7 @@ internal static class DataTypeTaskIdsMigration
         if (replacements.Count > 0)
         {
             var edited = Apply(json, replacements.SelectMany(finding => Edits(json, finding)));
-            await Utf8TextFile.Write(metadataFile, edited, hadBom, edits);
+            Utf8TextFile.Write(metadataFile, edited, hadBom, edits);
         }
 
         foreach (var outcome in findings.GroupBy(finding => finding.Outcome).OrderBy(group => group.Key))

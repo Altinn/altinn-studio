@@ -17,8 +17,7 @@ public sealed class OrganizationLookupLayoutMigrationTests : IDisposable
 
     private async Task Migrate()
     {
-        var exitCode = await OrganizationLookupLayoutMigration.Migrate(_app.Root, default, new MigrationLog());
-        Assert.Equal(0, exitCode);
+        await _app.ApplyLayouts(OrganizationLookupLayoutMigration.Apply);
     }
 
     [Fact]

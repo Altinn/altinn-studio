@@ -43,27 +43,6 @@ internal static class CamelCaseLayoutPropertyMigration
         ["multipage_next_button"] = "multipageNextButton",
     };
 
-    public static async Task<int> Migrate(string projectFolder, CandidateWriter edits, MigrationLog log)
-    {
-        var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
-        if (workspace is null)
-        {
-            log.Skip("No UI directory found");
-            return 0;
-        }
-
-        var result = Apply(workspace);
-        await workspace.Save(edits);
-
-        if (result.FilesChanged == 0)
-            log.Skip("No snake_case layout property contracts found");
-        else
-            log.Ok(
-                $"Migrated {result.Changes} camelCase layout property name(s) across {result.FilesChanged} layout file(s)"
-            );
-        return 0;
-    }
-
     internal static LayoutMutationResult Apply(LayoutMigrationWorkspace workspace) =>
         workspace.ApplyDocuments(document =>
             RenameLegacyProperties(

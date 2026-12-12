@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Altinn.Studio.AppUpgrade.v8Tov9;
 using Altinn.Studio.AppUpgrade.v8Tov9.DatepickerMigration;
 
 namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
@@ -10,7 +11,7 @@ public sealed class DatepickerTimeStampMigratorTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<DatepickerTimeStampMigrationResult> Migrate() => new DatepickerTimeStampMigrator(_app.Root).Migrate();
+    private Task<LayoutMutationResult> Migrate() => _app.ApplyLayouts(DatepickerTimeStampMigrator.Apply);
 
     [Fact]
     public async Task AddsTimeStampTrueWhenPropertyIsMissing()
@@ -41,7 +42,7 @@ public sealed class DatepickerTimeStampMigratorTests : IDisposable
         var result = await Migrate();
 
         Assert.Equal(1, result.FilesChanged);
-        Assert.Equal(1, result.PropertiesAdded);
+        Assert.Equal(1, result.Changes);
         var after = _app.Read("ui/Task_1/layouts/Side1.json");
         Assert.Contains("\"timeStamp\": true", after, StringComparison.Ordinal);
         Assert.Contains("\"type\": \"Paragraph\"", after, StringComparison.Ordinal);
@@ -70,7 +71,7 @@ public sealed class DatepickerTimeStampMigratorTests : IDisposable
         var result = await Migrate();
 
         Assert.Equal(0, result.FilesChanged);
-        Assert.Equal(0, result.PropertiesAdded);
+        Assert.Equal(0, result.Changes);
         Assert.Equal(before, _app.Read("ui/Task_1/layouts/Side1.json"));
     }
 
@@ -96,7 +97,7 @@ public sealed class DatepickerTimeStampMigratorTests : IDisposable
         var result = await Migrate();
 
         Assert.Equal(0, result.FilesChanged);
-        Assert.Equal(0, result.PropertiesAdded);
+        Assert.Equal(0, result.Changes);
         Assert.Equal(before, _app.Read("ui/Task_1/layouts/Side1.json"));
     }
 
@@ -143,13 +144,5 @@ public sealed class DatepickerTimeStampMigratorTests : IDisposable
         Assert.True(bytes.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
         var after = Encoding.UTF8.GetString(bytes.AsSpan(Encoding.UTF8.GetPreamble().Length));
         Assert.Contains("\"timeStamp\": true", after, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task ReturnsEmptyResultWhenNoUiDirectoryExists()
-    {
-        var result = await new DatepickerTimeStampMigrator(Path.Combine(_app.Root, "missing")).Migrate();
-        Assert.Equal(0, result.FilesChanged);
-        Assert.Equal(0, result.PropertiesAdded);
     }
 }

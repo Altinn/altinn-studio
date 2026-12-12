@@ -29,13 +29,7 @@ internal static class Utf8TextFile
     }
 
     /// <summary>Use the actual input as the formatting baseline, including any uncommitted changes.</summary>
-    public static Task WriteUpdatedJson(
-        string path,
-        string updated,
-        string original,
-        bool hadBom,
-        CandidateWriter edits = default
-    )
+    public static DocumentEdit ReplaceJson(string path, string updated, string original, bool hadBom)
     {
         // Only normalize CRLF and LF. Unicode line separators may be part of JSON string values.
         var newline = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
@@ -44,7 +38,7 @@ internal static class Utf8TextFile
             text = text.Replace("\n", newline, StringComparison.Ordinal);
         if (original.EndsWith('\n'))
             text += newline;
-        return Write(path, text, hadBom, edits);
+        return new DocumentEdit(path, Encode(original, hadBom), Encode(text, hadBom));
     }
 
     /// <summary>Preserve the original encoding when replacing source. Never commit decoder fallback characters.</summary>
@@ -58,18 +52,15 @@ internal static class Utf8TextFile
         {
             throw new InvalidDataException($"Save {path} as UTF-8 before upgrading.", exception);
         }
-        var bytes = _strictUtf8.GetBytes(updated);
-        return new DocumentEdit(
-            path,
-            original,
-            original.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? [.. Encoding.UTF8.Preamble, .. bytes] : bytes
-        );
+        return new DocumentEdit(path, original, Encode(updated, original.AsSpan().StartsWith(Encoding.UTF8.Preamble)));
     }
 
-    /// <summary>Writes <paramref name="text"/> as UTF-8, with a BOM iff <paramref name="withBom"/>.</summary>
-    public static async Task Write(string path, string text, bool withBom, CandidateWriter edits = default)
+    private static byte[] Encode(string text, bool withBom)
     {
-        var bytes = Encoding.UTF8.GetBytes(text);
-        edits.Write(path, withBom ? [0xEF, 0xBB, 0xBF, .. bytes] : bytes);
+        var bytes = _strictUtf8.GetBytes(text);
+        return withBom ? [.. Encoding.UTF8.Preamble, .. bytes] : bytes;
     }
+
+    public static void Write(string path, string text, bool withBom, CandidateWriter edits = default) =>
+        edits.Write(path, Encode(text, withBom));
 }

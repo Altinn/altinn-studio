@@ -177,7 +177,7 @@ internal sealed class ApplicationMetadataPdfRewriter
         }
 
         if (!string.Equals(result, original, StringComparison.Ordinal))
-            await Utf8TextFile.Write(_metadataFile, result, withBom: hadBom, edits: edits);
+            Utf8TextFile.Write(_metadataFile, result, withBom: hadBom, edits: edits);
     }
 
     private static bool IsEnablePdfCreationLine(string line)

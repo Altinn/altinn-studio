@@ -60,7 +60,7 @@ internal static class SourcePdfLayoutRemoval
 
         // Settings first: should the run stop in between, a layout file nothing names is harmless, while a
         // pdfLayoutName naming a missing layout is not.
-        await Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
+        Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
         edits.Delete(layoutFile);
         return $"Removed {what} from {displayPath(source.UiFolder)}, which the PDF no longer uses.";
     }

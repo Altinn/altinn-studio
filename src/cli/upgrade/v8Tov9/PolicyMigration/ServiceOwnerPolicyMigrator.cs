@@ -144,7 +144,7 @@ internal sealed class ServiceOwnerPolicyMigrator
             var updatedText = InsertOrgRule(policyFile, text, root, orgValue, appValue, missingActions);
             if (updatedText is not null)
             {
-                await Utf8TextFile.Write(policyFile, updatedText, withBom: hadBom, edits: edits);
+                Utf8TextFile.Write(policyFile, updatedText, withBom: hadBom, edits: edits);
                 _messages.Warn(
                     $"Added a policy rule granting the app owner '{orgValue}' the action(s) "
                         + $"[{string.Join(", ", missingActions)}] on {orgValue}/{appValue} in any process state. "

@@ -11,17 +11,6 @@ internal static class SaveWhileTypingMigration
 {
     private const int DisabledSaveWhileTypingTimeout = 4000;
 
-    public static async Task<string?> Migrate(string projectFolder, CandidateWriter edits = default)
-    {
-        var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
-        if (workspace is null)
-            return null;
-
-        var warning = Apply(workspace);
-        await workspace.Save(edits);
-        return warning;
-    }
-
     internal static string? Apply(LayoutMigrationWorkspace workspace)
     {
         var disabledComponents = new List<DisabledComponent>();

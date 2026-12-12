@@ -42,7 +42,7 @@ internal static class InvalidValidationMaskMigration
             if (migrated == decoded.Text)
                 continue;
 
-            await Utf8TextFile.Write(file, migrated, decoded.HadBom, edits);
+            Utf8TextFile.Write(file, migrated, decoded.HadBom, edits);
             changedFiles++;
             log.Ok($"Added Invalid to explicit Schema validation lists in {file}");
         }

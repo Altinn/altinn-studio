@@ -116,7 +116,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
             return Result();
         }
 
-        await Utf8TextFile.Write(policyFile, updatedText, withBom: hadBom, edits: edits);
+        Utf8TextFile.Write(policyFile, updatedText, withBom: hadBom, edits: edits);
         var added = extensions.Select(e =>
             $"added rule {e.RuleId} giving the subjects of rule {e.Rule.Label} {string.Join(", ", e.Actions)} on "
             + string.Join(", ", e.Targets.Select(t => t.TaskId))

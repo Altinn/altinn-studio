@@ -135,7 +135,7 @@ internal static class GeneratedFileContentTypesMigration
         }
         result.AddRange(json.AsSpan(copied));
 
-        await Utf8TextFile.Write(metadataFile, Encoding.UTF8.GetString([.. result]), hadBom, edits);
+        Utf8TextFile.Write(metadataFile, Encoding.UTF8.GetString([.. result]), hadBom, edits);
         return new MigrationResult(messages);
     }
 

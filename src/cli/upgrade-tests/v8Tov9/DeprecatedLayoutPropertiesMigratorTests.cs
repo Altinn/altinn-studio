@@ -11,7 +11,7 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private Task<DeprecatedLayoutPropertiesMigrationResult> Migrate() =>
-        new DeprecatedLayoutPropertiesMigrator(_app.Root).Migrate();
+        _app.ApplyLayouts(new DeprecatedLayoutPropertiesMigrator().Apply);
 
     /// <summary>Reads the component at <paramref name="index"/> in a written layout file.</summary>
     private JsonObject Component(string relativePath, int index)
@@ -624,17 +624,6 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
 
         Assert.Equal(0, result.FilesChanged);
         Assert.Equal(before, _app.Read("ui/Task_1/Settings.json"));
-    }
-
-    [Fact]
-    public async Task SkipsAppsWithoutAUiFolder()
-    {
-        var result = await Migrate();
-
-        Assert.Equal(0, result.FilesChanged);
-        Assert.Equal(0, result.QueryParametersConverted);
-        Assert.Equal(0, result.SummaryBindingsConverted);
-        Assert.Empty(result.Warnings);
     }
 
     [Fact]

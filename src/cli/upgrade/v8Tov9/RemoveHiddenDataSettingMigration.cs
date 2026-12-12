@@ -193,7 +193,7 @@ internal static partial class RemoveHiddenDataSettingMigration
             return false;
         }
 
-        await Utf8TextFile.Write(file, candidate, hadBom, edits);
+        Utf8TextFile.Write(file, candidate, hadBom, edits);
         return true;
     }
 

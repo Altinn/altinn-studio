@@ -93,30 +93,7 @@ internal sealed class DeprecatedLayoutPropertiesMigrator
         RegexOptions.Compiled | RegexOptions.CultureInvariant
     );
 
-    private readonly string _projectFolder;
     private readonly List<string> _warnings = [];
-
-    public DeprecatedLayoutPropertiesMigrator(string projectFolder)
-    {
-        _projectFolder = projectFolder;
-    }
-
-    public async Task<DeprecatedLayoutPropertiesMigrationResult> Migrate(CandidateWriter edits = default)
-    {
-        var workspace = await LayoutMigrationWorkspace.Load(_projectFolder);
-        if (workspace is null)
-            return new DeprecatedLayoutPropertiesMigrationResult(0, 0, 0, false, []);
-
-        var result = Apply(workspace);
-        await workspace.Save(edits);
-        return result with
-        {
-            ManualActionRequired = result.ManualActionRequired || workspace.UnreadableFiles.Count > 0,
-            Warnings = result
-                .Warnings.Concat(workspace.UnreadableFiles.Select(issue => $"{issue.FilePath}: {issue.Reason}"))
-                .ToList(),
-        };
-    }
 
     internal DeprecatedLayoutPropertiesMigrationResult Apply(LayoutMigrationWorkspace workspace)
     {

@@ -141,7 +141,7 @@ internal static class SubformPdfConfigMigration
         }
 
         // The process is written before any copy is removed, so a failure leaves the v8 setup working.
-        await Utf8TextFile.Write(processFile, rewritten, hadBom, edits);
+        Utf8TextFile.Write(processFile, rewritten, hadBom, edits);
 
         var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
         foreach (var plan in applied)
@@ -167,7 +167,7 @@ internal static class SubformPdfConfigMigration
         }
 
         if (workspace is not null)
-            await workspace.Save(edits);
+            edits.Apply(workspace.PlanEdits());
 
         messages.Warn(
             $"The PDFs that subform PDF task(s) [{string.Join(", ", applied.Select(p => p.TaskId))}] create carry the "
@@ -433,7 +433,7 @@ internal static class SubformPdfConfigMigration
             .Replace("\n", lineEnding, StringComparison.Ordinal);
         if (text.EndsWith('\n'))
             updated += lineEnding;
-        await Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
+        Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
         return added;
     }
 

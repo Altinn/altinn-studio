@@ -95,7 +95,7 @@ internal static class TextResourceKeyMigration
                 continue;
             }
 
-            await Utf8TextFile.Write(resourceFile, migrated, decoded.HadBom, edits);
+            Utf8TextFile.Write(resourceFile, migrated, decoded.HadBom, edits);
             log.Ok($"Renamed {fileRenames} text key(s) in {resourceFile}");
         }
 

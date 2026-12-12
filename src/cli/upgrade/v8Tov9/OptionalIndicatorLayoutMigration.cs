@@ -79,13 +79,9 @@ internal static class OptionalIndicatorLayoutMigration
                 continue;
             }
 
-            await Utf8TextFile.WriteUpdatedJson(
-                layoutFile,
-                root.ToJsonString(_jsonOptions),
-                decoded.Text,
-                decoded.HadBom,
-                edits
-            );
+            edits.Apply([
+                Utf8TextFile.ReplaceJson(layoutFile, root.ToJsonString(_jsonOptions), decoded.Text, decoded.HadBom),
+            ]);
             filesChanged++;
             propertiesRemoved += removedInFile;
         }

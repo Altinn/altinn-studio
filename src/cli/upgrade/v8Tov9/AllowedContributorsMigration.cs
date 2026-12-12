@@ -72,7 +72,7 @@ internal static class AllowedContributorsMigration
         }
         result.AddRange(json.AsSpan(copied));
 
-        await Utf8TextFile.Write(metadataFile, Encoding.UTF8.GetString([.. result]), hadBom, edits);
+        Utf8TextFile.Write(metadataFile, Encoding.UTF8.GetString([.. result]), hadBom, edits);
         messages.Warn(
             $"Renamed {OldName} to {NewName} on data type(s) {Ids(renamed)} in {MetadataPath}, the spelling the "
                 + "application metadata schema accepts."

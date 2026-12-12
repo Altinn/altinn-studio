@@ -93,13 +93,9 @@ internal static class RequiredIndicatorTextMigration
                 );
             }
 
-            await Utf8TextFile.WriteUpdatedJson(
-                resourceFile,
-                root.ToJsonString(_jsonOptions),
-                decoded.Text,
-                decoded.HadBom,
-                edits
-            );
+            edits.Apply([
+                Utf8TextFile.ReplaceJson(resourceFile, root.ToJsonString(_jsonOptions), decoded.Text, decoded.HadBom),
+            ]);
             filesChanged++;
             labelOverridesRemoved += labelOverrides.Count;
         }

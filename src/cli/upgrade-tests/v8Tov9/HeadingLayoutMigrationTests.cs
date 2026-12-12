@@ -12,8 +12,7 @@ public sealed class HeadingLayoutMigrationTests : IDisposable
 
     private async Task Migrate()
     {
-        var exitCode = await HeadingLayoutMigration.Migrate(_app.Root, default, new MigrationLog());
-        Assert.Equal(0, exitCode);
+        await _app.ApplyLayouts(HeadingLayoutMigration.Apply);
     }
 
     [Fact]
@@ -145,16 +144,5 @@ public sealed class HeadingLayoutMigrationTests : IDisposable
         Assert.True(bytes.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
         var after = Encoding.UTF8.GetString(bytes.AsSpan(Encoding.UTF8.GetPreamble().Length));
         Assert.Contains("\"type\": \"Heading\"", after, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task ReturnsSuccessWhenNoUiDirectoryExists()
-    {
-        var exitCode = await HeadingLayoutMigration.Migrate(
-            Path.Combine(_app.Root, "missing"),
-            default,
-            new MigrationLog()
-        );
-        Assert.Equal(0, exitCode);
     }
 }

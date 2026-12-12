@@ -12,8 +12,7 @@ public sealed class DatepickerFormatMigrationTests : IDisposable
 
     private async Task Migrate()
     {
-        var exitCode = await DatepickerFormatMigration.Migrate(_app.Root, default, new MigrationLog());
-        Assert.Equal(0, exitCode);
+        await _app.ApplyLayouts(DatepickerFormatMigration.Apply);
     }
 
     [Theory]
@@ -219,16 +218,5 @@ public sealed class DatepickerFormatMigrationTests : IDisposable
         Assert.True(bytes.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
         var after = Encoding.UTF8.GetString(bytes.AsSpan(Encoding.UTF8.GetPreamble().Length));
         Assert.Contains("\"format\": \"dd/MM/yyyy\"", after, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task ReturnsSuccessWhenNoUiDirectoryExists()
-    {
-        var exitCode = await DatepickerFormatMigration.Migrate(
-            Path.Combine(_app.Root, "missing"),
-            default,
-            new MigrationLog()
-        );
-        Assert.Equal(0, exitCode);
     }
 }

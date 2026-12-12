@@ -52,7 +52,7 @@ internal sealed class LayoutMigrations(string projectFolder)
     private async ValueTask<MigrationResult> ConvertLayouts(MigrationContext context)
     {
         var log = new MigrationLog();
-        var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
+        var workspace = await LayoutMigrationWorkspace.Load(projectFolder, context.CancellationToken);
         if (workspace is null)
         {
             log.Skip("No UI directory found");
@@ -77,7 +77,7 @@ internal sealed class LayoutMigrations(string projectFolder)
             messages.Warn(saveWhileTypingWarning);
         foreach (var issue in workspace.Conflicts)
             messages.Todo($"{issue.FilePath}: {issue.Reason} Resolve the conflicting bindings before rerunning.");
-        var deprecatedResult = new DeprecatedLayoutPropertiesMigrator(projectFolder).Apply(workspace);
+        var deprecatedResult = new DeprecatedLayoutPropertiesMigrator().Apply(workspace);
         messages.WarnRange(deprecatedResult.Warnings);
         if (deprecatedResult.ManualActionRequired)
         {
@@ -97,11 +97,7 @@ internal sealed class LayoutMigrations(string projectFolder)
             layoutSetsToKeep.Add(LayoutSetNameFor(path));
         foreach (var path in workspace.ManualConversionFiles)
         {
-            var layoutsDirectory = Path.GetDirectoryName(path);
-            var layoutSet = layoutsDirectory is null
-                ? "<unknown>"
-                : Directory.GetParent(layoutsDirectory)?.Name ?? "<unknown>";
-            layoutSetsToKeep.Add(layoutSet);
+            layoutSetsToKeep.Add(LayoutSetNameFor(path));
             messages.Todo(
                 $"{path} still contains a MANUAL CONVERSION REQUIRED marker. Replace it with a valid hidden "
                     + "expression and remove the corresponding rule from RuleConfiguration.json before rerunning."
@@ -114,9 +110,8 @@ internal sealed class LayoutMigrations(string projectFolder)
             messages.Todo($"{issue.FilePath} was left untouched: {issue.Reason}");
         }
 
-        await workspace.Save(context.Edits);
-
-        var changedFiles = workspace.Documents.Count(static document => document.IsModified);
+        var edits = workspace.PlanEdits(context.CancellationToken);
+        var changedFiles = edits.Count;
         if (changedFiles > 0)
         {
             log.Ok($"Applied v9 layout changes across {changedFiles} layout file(s)");
@@ -130,7 +125,10 @@ internal sealed class LayoutMigrations(string projectFolder)
         if (changedFiles == 0 && stats.TotalRules == 0 && messages.Count == 0)
             log.Skip("No v9 layout changes found");
 
-        return log.Result;
+        return log.Result with
+        {
+            Edits = edits,
+        };
     }
 
     private static string LayoutSetNameFor(string layoutFile)

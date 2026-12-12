@@ -221,7 +221,7 @@ internal static class ServiceTaskPageMigration
             if (WithoutPages(text, settings, leaving) is { } updated)
             {
                 // Settings first: should the run stop in between, a layout file no order lists is harmless.
-                await Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
+                Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
                 foreach (var (page, components) in removable)
                 {
                     edits.Delete(Path.Combine(folder, "layouts", $"{page}.json"));

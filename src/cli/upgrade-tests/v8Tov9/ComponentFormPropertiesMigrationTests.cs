@@ -28,7 +28,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             """
         );
 
-        var result = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
+        var result = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
         var root = Assert.IsType<JsonObject>(JsonNode.Parse(_app.Read("ui/Task_1/layouts/form.json")));
         var data = Assert.IsType<JsonObject>(root["data"]);
         var components = Assert.IsType<JsonArray>(data["layout"]);
@@ -45,7 +45,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
         Assert.Null(required["minNumberOfAttachments"]);
         Assert.Equal(2, Assert.IsAssignableFrom<JsonValue>(requiredTwo["minNumberOfAttachments"]).GetValue<int>());
 
-        var secondResult = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
+        var secondResult = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
         Assert.Equal(0, secondResult.FilesChanged);
         Assert.Equal(0, secondResult.PropertiesRemoved);
         Assert.Equal(result.Messages.Todos, secondResult.Messages.Todos);
@@ -75,8 +75,8 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             """;
         _app.Write(file, before);
 
-        var first = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
-        var second = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
+        var first = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
+        var second = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
 
         Assert.Equal(before, _app.Read(file));
         Assert.Equal(0, first.FilesChanged);
@@ -106,7 +106,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             """
         );
 
-        var result = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
+        var result = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
         var root = Assert.IsType<JsonObject>(JsonNode.Parse(_app.Read("ui/Task_1/layouts/form.json")));
         var data = Assert.IsType<JsonObject>(root["data"]);
         var components = Assert.IsType<JsonArray>(data["layout"]);
@@ -136,7 +136,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             """;
         _app.Write("ui/Task_1/layouts/form.json", before);
 
-        var result = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
+        var result = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
 
         Assert.Equal(before, _app.Read("ui/Task_1/layouts/form.json"));
         Assert.Equal(0, result.FilesChanged);
@@ -156,7 +156,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             """
         );
 
-        var result = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
+        var result = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
         var root = Assert.IsType<JsonObject>(JsonNode.Parse(_app.Read("ui/Task_1/layouts/form.json")));
         var data = Assert.IsType<JsonObject>(root["data"]);
         var components = Assert.IsType<JsonArray>(data["layout"]);
@@ -187,7 +187,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             """
         );
 
-        var result = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
+        var result = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
         var root = Assert.IsType<JsonObject>(JsonNode.Parse(_app.Read("ui/Task_1/layouts/form.json")));
         var data = Assert.IsType<JsonObject>(root["data"]);
         var components = Assert.IsType<JsonArray>(data["layout"]);
@@ -220,7 +220,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             """
         );
 
-        var result = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
+        var result = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
 
         var root = Assert.IsType<JsonObject>(JsonNode.Parse(_app.Read("ui/Task_1/layouts/form.json")));
         var data = Assert.IsType<JsonObject>(root["data"]);
@@ -247,7 +247,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             """;
         _app.Write("ui/Task_1/layouts/form.json", before);
 
-        var result = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
+        var result = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
 
         Assert.Equal(before, _app.Read("ui/Task_1/layouts/form.json"));
         Assert.Equal(0, result.FilesChanged);
@@ -276,7 +276,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             """
         );
 
-        var result = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
+        var result = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
         var root = Assert.IsType<JsonObject>(JsonNode.Parse(_app.Read("ui/Task_1/layouts/form.json")));
         var data = Assert.IsType<JsonObject>(root["data"]);
         var components = Assert.IsType<JsonArray>(data["layout"]);
@@ -291,7 +291,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             Assert.False(component.ContainsKey("required"));
         Assert.Empty(result.Messages.Messages);
 
-        var secondResult = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
+        var secondResult = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
         Assert.Equal(0, secondResult.FilesChanged);
         Assert.Equal(0, secondResult.PropertiesRemoved);
         Assert.Empty(secondResult.Messages.Messages);
@@ -316,7 +316,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             """
         );
 
-        var result = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
+        var result = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
         var root = Assert.IsType<JsonObject>(JsonNode.Parse(_app.Read("ui/Task_1/layouts/form.json")));
         var data = Assert.IsType<JsonObject>(root["data"]);
         var components = Assert.IsType<JsonArray>(data["layout"]);
@@ -339,7 +339,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
         else
             Assert.Empty(result.Messages.Todos);
 
-        var secondResult = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
+        var secondResult = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
         Assert.Equal(0, secondResult.FilesChanged);
         Assert.Equal(result.Messages.Todos, secondResult.Messages.Todos);
     }
@@ -370,7 +370,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             """
         );
 
-        var result = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
+        var result = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
         var root = Assert.IsType<JsonObject>(JsonNode.Parse(_app.Read("ui/Task_1/layouts/form.json")));
         var data = Assert.IsType<JsonObject>(root["data"]);
         var components = Assert.IsType<JsonArray>(data["layout"]);
@@ -402,7 +402,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             """
         );
 
-        var result = await new ComponentFormPropertiesMigration(_app.Root).Migrate();
+        var result = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
         var updated = _app.Read("ui/Task_1/layouts/form.json");
 
         Assert.Equal(1, result.PropertiesRemoved);

@@ -13,6 +13,37 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     [Fact]
+    public async Task MissingUiSkipsAllLayoutTransforms()
+    {
+        var rule = new LayoutMigrations(_app.Root).Rules().First();
+        var result = await rule.Execute(
+            new MigrationContext(_app.Root, default, TestContext.Current.CancellationToken)
+        );
+        Assert.Equal(MigrationStatus.Completed, result.Status);
+        Assert.Equal(UpgradeMessageStatus.Skip, Assert.Single(result.Messages).Status);
+        Assert.Empty(result.Edits);
+    }
+
+    [Fact]
+    public async Task StaleLastLayoutPreventsTheEntireBatchFromBeingWritten()
+    {
+        const string original = """{"data":{"layout":[{"type":"Header"}]}}""";
+        const string other = "ui/Task_1/layouts/Page2.json";
+        _app.Write(LayoutPath, original);
+        _app.Write(other, original);
+        var rule = new LayoutMigrations(_app.Root).Rules().First();
+        var result = await rule.Execute(
+            new MigrationContext(_app.Root, default, TestContext.Current.CancellationToken)
+        );
+        Assert.Equal(2, result.Edits.Count);
+        Assert.Equal(original, _app.Read(LayoutPath));
+        _app.Write(other, "{}");
+        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(result.Edits));
+        Assert.Equal(original, _app.Read(LayoutPath));
+        Assert.Equal("{}", _app.Read(other));
+    }
+
+    [Fact]
     public async Task RemovesSummaryPropertiesAfterLegacyComponentRenamesOnV9Reruns()
     {
         WriteV9Project();
@@ -277,12 +308,12 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
             };
             """
         );
-        var workspace = await LayoutMigrationWorkspace.Load(_app.Root);
+        var workspace = await LayoutMigrationWorkspace.Load(_app.Root, TestContext.Current.CancellationToken);
         Assert.NotNull(workspace);
 
         new ConditionalRenderingConverter(_app.Root, workspace).ConvertAllLayoutSets();
         new ConditionalRenderingConverter(_app.Root, workspace).ConvertAllLayoutSets();
-        await workspace.Save();
+        DocumentEdit.ApplyAll(workspace.PlanEdits(TestContext.Current.CancellationToken));
 
         var root = JsonNode.Parse(_app.Read(LayoutPath));
         var hidden = root?["data"]?["layout"]?[0]?["hidden"]?.AsArray();

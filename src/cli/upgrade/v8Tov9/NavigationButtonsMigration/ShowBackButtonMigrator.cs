@@ -2,28 +2,8 @@ using System.Text.Json.Nodes;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.NavigationButtonsMigration;
 
-internal sealed record ShowBackButtonMigrationResult(int FilesChanged, int PropertiesRemoved);
-
-internal sealed class ShowBackButtonMigrator
+internal static class ShowBackButtonMigrator
 {
-    private readonly string _projectFolder;
-
-    public ShowBackButtonMigrator(string projectFolder)
-    {
-        _projectFolder = projectFolder;
-    }
-
-    public async Task<ShowBackButtonMigrationResult> Migrate(CandidateWriter edits = default)
-    {
-        var workspace = await LayoutMigrationWorkspace.Load(_projectFolder);
-        if (workspace is null)
-            return new ShowBackButtonMigrationResult(0, 0);
-
-        var result = Apply(workspace);
-        await workspace.Save(edits);
-        return new ShowBackButtonMigrationResult(result.FilesChanged, result.Changes);
-    }
-
     internal static LayoutMutationResult Apply(LayoutMigrationWorkspace workspace) =>
         workspace.Apply(RemoveRedundantProperties);
 

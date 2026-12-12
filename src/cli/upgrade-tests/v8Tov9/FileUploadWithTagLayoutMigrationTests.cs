@@ -20,10 +20,9 @@ public sealed class FileUploadWithTagLayoutMigrationTests : IDisposable
             """
         );
 
-        var exitCode = await FileUploadWithTagLayoutMigration.Migrate(_app.Root, default, new MigrationLog());
+        await _app.ApplyLayouts(FileUploadWithTagLayoutMigration.Apply);
 
         var after = _app.Read("ui/Task_1/layouts/form.json");
-        Assert.Equal(0, exitCode);
         Assert.Contains("\"type\": \"FileUpload\"", after, StringComparison.Ordinal);
         Assert.DoesNotContain("FileUploadWithTag", after, StringComparison.Ordinal);
         Assert.Contains("\"optionsId\": \"tags\"", after, StringComparison.Ordinal);
@@ -40,7 +39,7 @@ public sealed class FileUploadWithTagLayoutMigrationTests : IDisposable
         );
         _app.Write("ui/Task_1/Settings.json", "{ \"type\": \"FileUploadWithTag\" }");
 
-        await FileUploadWithTagLayoutMigration.Migrate(_app.Root, default, new MigrationLog());
+        await _app.ApplyLayouts(FileUploadWithTagLayoutMigration.Apply);
 
         var bytes = _app.ReadBytes("ui/Task_1/layouts/form.json");
         Assert.True(bytes.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
@@ -56,7 +55,7 @@ public sealed class FileUploadWithTagLayoutMigrationTests : IDisposable
             "{\r\n  \"data\": { \"layout\": [{ \"type\": \"FileUploadWithTag\" }] }\r\n}\r\n"
         );
 
-        await FileUploadWithTagLayoutMigration.Migrate(_app.Root, default, new MigrationLog());
+        await _app.ApplyLayouts(FileUploadWithTagLayoutMigration.Apply);
 
         var after = _app.Read("ui/Task_1/layouts/form.json");
         Assert.DoesNotContain("\n", after.Replace("\r\n", string.Empty, StringComparison.Ordinal));

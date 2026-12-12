@@ -27,7 +27,7 @@ public sealed class SaveWhileTypingMigrationTests : IDisposable
             """
         );
 
-        var warning = await SaveWhileTypingMigration.Migrate(_app.Root);
+        var warning = await _app.ApplyLayouts(SaveWhileTypingMigration.Apply);
 
         var root = Assert.IsType<JsonObject>(JsonNode.Parse(_app.Read("ui/Task_1/layouts/Side1.json")));
         var layout = Assert.IsType<JsonArray>(root["data"]?["layout"]);
