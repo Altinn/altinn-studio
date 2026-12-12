@@ -34,6 +34,10 @@ internal static class Utf8TextFile
         // Only normalize CRLF and LF. Unicode line separators may be part of JSON string values.
         var newline = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var text = updated.TrimEnd('\r', '\n').Replace("\r\n", "\n", StringComparison.Ordinal);
+        text = JsonFormatting.Preserve(
+            original.TrimEnd('\r', '\n').Replace("\r\n", "\n", StringComparison.Ordinal),
+            text
+        );
         if (newline == "\r\n")
             text = text.Replace("\n", newline, StringComparison.Ordinal);
         if (original.EndsWith('\n'))
