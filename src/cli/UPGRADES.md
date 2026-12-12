@@ -75,6 +75,8 @@ The rules answer different questions. A visibility condition can consider the un
 
 [CSharpMigrations](studioctl-server/Upgrades/Migrations/v8Tov9/CSharpMigrations.cs) binds the source against the app's original dependencies before replacing them. [The scanner](studioctl-server/Upgrades/Migrations/v8Tov9/CSharpApiMigration/CSharpSourceScanner.cs) keeps the bytes it parsed. If a rewrite removes two imports, a usage on line 5 may now appear on line 3. [API matches](studioctl-server/Upgrades/Migrations/v8Tov9/CSharpApiMigration/CSharpSyntaxQueries.cs) preserve line 5 for source evidence and report line 3 in the edited file. A generated span has no original line.
 
+On a v9 rerun the v8 compilation is unavailable. A syntax-only detector still needs to find outstanding work in the edited code. For example, both `settings.FooterFileName` and `settings?.FooterFileName` refer to a removed setting. Test both the original symbol and the syntax the user will see on retry.
+
 ## Add a rule
 
 Put reusable app facts and document operations in Common. Put the transition in the appropriate [v9 rule family](studioctl-server/Upgrades/Migrations/v8Tov9). For example, [AppMigrations](studioctl-server/Upgrades/Migrations/v8Tov9/AppMigrations.cs) registers the binding rule with a read-only fallback.
@@ -95,6 +97,7 @@ yield return Migration.Define(
 - Use `Migration.CheckSource` for an independent inspection. Only `Migration.RunTool` receives a writer. Use it when the SDK must observe intermediate revisions on disk, such as retrying restore after a package repair.
 - Emit a stable [decision](studioctl-server/Upgrades/Reporting/UpgradeFinding.cs) with a code, action, severity, disposition and typed evidence. Add labels in [UpgradePresentation.Steps](studioctl-server/Studioctl/UpgradePresentation.Steps.cs) and render the detail in the [presentation adapter](studioctl-server/Studioctl/UpgradePresentation.cs). Test the decision independently of its wording. Keep tool diagnostics local. They may contain application data.
 - Declare the prerequisite that actually supplies the input. A missing target version prevents application. Independent checks can continue if the journal is intact. A failed dependency restore after selecting a target leaves a manual action. Other verified edits can proceed, but schema URLs require a confirmed package version. Unexpected failures stop execution.
+- For JSON rewrites prefer a targeted edit to the source document. When serialization is necessary, [JSON formatting](studioctl-server/Upgrades/Execution/JsonFormatting.cs) can reuse spacing between matching keys and elements. Values, comments and separators come from the proposal.
 - Test the proposed bytes, a conflicting destination, a second run and the existing JSON projection. See the [pipeline tests](studioctl-server-tests/Upgrade/MigrationPipelineTests.cs) and [journal tests](studioctl-server-tests/Upgrade/ChangeJournalTests.cs).
 
 ## Progress and failures
@@ -118,6 +121,8 @@ yield return Migration.Define(
 The [assessment](studioctl-server/Upgrades/Planning/UpgradeAssessment.cs) is the immutable part of the plan. It retains the input and candidate digests, checks, operations, decisions and proposed changes. Only the plan can publish the verified working copy. [UpgradeRun](studioctl-server/Studioctl/UpgradeRun.cs) retains that assessment and adds the host outcome and a receipt per proposed path. If Git staging fails, the caller can still see that planning succeeded and which files reached disk.
 
 Retained plans revalidate the full source snapshot. The server applies immediately and checks the destinations, allowing unrelated edits to coexist. Both modes check the entire write set before the first write and each destination again before replacement. Replacements precede deletions. Only explicitly retired, still-empty directories are removed. Cancellation or an I/O error can interrupt publication between files. Inspect the receipt and the checkout before retrying. A verified proposal, an applied change and a staged change are separate facts.
+
+With automatic staging the host checks new paths against Git's ignore rules before applying any change. A move to an ignored path could otherwise leave only the source deletion in the next commit. The host checks again when preparing the index. If the ignore rules changed in the meantime, the working copy can contain the upgrade, but the index remains unchanged. The failure identifies the affected path. `--allow-dirty` skips automatic staging and both checks.
 
 ## Verify a change
 
