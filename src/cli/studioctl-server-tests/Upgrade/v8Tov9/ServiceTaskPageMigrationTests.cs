@@ -444,6 +444,25 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
         Assert.Equal(Settings(order: ""), _app.Read("ui/PdfTask/Settings.json"));
     }
 
+    [Theory]
+    [InlineData("""{"sets":[{"id":"form","tasks":["PdfTask"]}]}""", true)]
+    [InlineData("""{"sets":[{"id":"form","tasks":["Other"]}]}""", false)]
+    [InlineData("""{"sets":[{"id":"PdfTask","tasks":["Other"]}]}""", true)]
+    [InlineData("{", true)]
+    public async Task ACustomPdfWithoutWaitingPagesOnlyWaitsForItsOwnMapping(string mapping, bool blocked)
+    {
+        _app.Write(ProcessPath, Process(PdfServiceTask("PdfTask")));
+        _app.Write("ui/layout-sets.json", mapping);
+        _app.Write("ui/PdfTask/Settings.json", Settings(order: ""));
+        _app.Write("ui/PdfTask/layouts/PdfLayout.json", "{}");
+
+        var result = await Migrate();
+
+        Assert.Equal(blocked, result.RequiresManualFollowUp);
+        Assert.Empty(result.Edits);
+        Assert.Empty(result.Retirements);
+    }
+
     [Fact]
     public async Task WaitsForTheLayoutSetConversion()
     {

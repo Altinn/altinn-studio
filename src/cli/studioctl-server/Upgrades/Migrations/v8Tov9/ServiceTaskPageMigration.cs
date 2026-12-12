@@ -106,14 +106,36 @@ internal static class ServiceTaskPageMigration
             return builder.Build();
 
         var uiPath = AppFiles.UiDirectory(files.Root);
-        if (files.ReadLayoutSets() is { } mapping)
-        {
-            // Automatic PDF tasks created by an earlier pass have no pages of their own. Do not
-            // manufacture a new manual action on every retry of an unrelated layout conversion.
-            if (!tasks.Any(task => HasPendingUi(uiPath, mapping, task.TaskId)))
-                return builder.Build();
+        var mapping = files.ReadLayoutSets();
+        if (
+            mapping is not null
+            && (
+                mapping.Document is not { } document
+                || tasks.Any(t =>
+                    !TaskUiSettings.IsPlainFolderName(t.TaskId)
+                    || document.FirstForTask(t.TaskId) is not null
+                    || document.FirstWithId(t.TaskId) is not null
+                )
+            )
+        )
+            return WaitForLayouts(tasks);
 
-            builder.Findings.Add(
+        foreach (var (taskId, taskType) in tasks)
+            await PlanTask(Path.Combine(uiPath, taskId), taskId, taskType, builder);
+
+        // A generated PDF task can have a complete custom layout and no waiting pages.
+        // Inspect the ordinary proposal before deciding whether a retained mapping blocks
+        // any work. Never apply page edits while the mapping is still in use.
+        var proposal = builder.Build();
+        return mapping is not null && (proposal.HasChanges || proposal.Findings.Count > 0)
+            ? WaitForLayouts(tasks)
+            : proposal;
+    }
+
+    private static MigrationResult WaitForLayouts(IEnumerable<(string TaskId, string? TaskType)> tasks) =>
+        new(
+            findings:
+            [
                 UpgradeFinding.Manual(
                     "process.pendingServiceLayouts",
                     evidence:
@@ -121,23 +143,9 @@ internal static class ServiceTaskPageMigration
                         new(AppPaths.LayoutSets, 0, "sets"),
                         .. tasks.Select(t => ProcessEvidence.Task(t.TaskId, t.TaskType ?? "")),
                     ]
-                )
-            );
-            return builder.Build();
-        }
-
-        foreach (var (taskId, taskType) in tasks)
-            await PlanTask(Path.Combine(uiPath, taskId), taskId, taskType, builder);
-
-        return builder.Build();
-    }
-
-    private static bool HasPendingUi(string uiPath, LayoutSetRevision mapping, string taskId) =>
-        // An unreadable mapping cannot rule out a task's pages.
-        mapping.Document
-            is null
-        || mapping.Document.FirstForTask(taskId) is not null
-        || File.Exists(Path.Combine(uiPath, taskId, AppPaths.TaskSettingsFileName));
+                ),
+            ]
+        );
 
     private static IEnumerable<(string TaskId, string? TaskType)> ServiceTasks(XDocument doc)
     {

@@ -1355,6 +1355,9 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         Assert.Equal(original, _app.ReadBytes($"{DataTaskFolder}/layouts/pdfReceipt.json"));
         Assert.Equal(copyRequired, result.RequiresManualFollowUp);
         Assert.Empty(_app.MoveLayouts().Edits);
+        var servicePages = await ServiceTaskPageMigration.Plan(_app.Files);
+        Assert.Empty(servicePages.Findings);
+        Assert.Empty(servicePages.Edits);
         var repeat = await MigrateResult();
         Assert.Empty(repeat.Edits);
         Assert.Equal(copyRequired, repeat.RequiresManualFollowUp);
