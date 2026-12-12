@@ -87,6 +87,18 @@ public sealed class UpgradePresentationTests
     }
 
     [Fact]
+    public void SharedLayoutPassKeepsTheOriginalStepOrder()
+    {
+        var pages = new UpgradeStep("Layout files", []);
+        var markers = new UpgradeStep("Required and optional field markers", []);
+        var texts = new UpgradeStep("Required field marker texts", [], RuleId: "app.requiredIndicatorTexts");
+        var layouts = new UpgradeStep("Layouts", [], RuleId: "layouts.documents") { Parts = [pages, markers] };
+        var result = new AppUpgradeResult(true, 0, "", "", "", [layouts, texts]);
+
+        Assert.Equal([pages, texts, markers], UpgradePresentation.Steps(result));
+    }
+
+    [Fact]
     public void AFailedLookupKeepsTheDiagnosticWithoutASecondFailureMessage()
     {
         var report = new UpgradeReport();

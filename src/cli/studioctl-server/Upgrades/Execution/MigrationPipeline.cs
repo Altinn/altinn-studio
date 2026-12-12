@@ -133,11 +133,11 @@ internal sealed class MigrationPipeline(
             step.Add(message.Text, message.Status);
         if (result.Findings.Count != 0)
             step.Describe(result.Findings);
-        else if (result.Messages.Count == 0 && result.Edits.Count > 0)
+        else if (result.Messages.Count == 0 && result.Edits.Count > 0 && rule.CleanStatus != UpgradeMessageStatus.Ok)
             step.Ok($"Updated {result.Edits.Count} file(s)");
         else if (result.Messages.Count == 0)
         {
-            step.IsUnchanged = true;
+            step.IsUnchanged = result.Edits.Count == 0;
             step.Add(rule.Unchanged, rule.CleanStatus);
         }
 

@@ -22,7 +22,7 @@ public sealed class UpgradeReportSnapshotTests
         var snapshot = Assert.Single(plan.Steps);
         var message = Assert.Single(Assert.Single(snapshot.Parts).Messages);
         Assert.Equal(Assert.Single(snapshot.Messages), message);
-        Assert.Equal("App/ui/task/layouts/Broken.json could not be read", message.Text);
+        Assert.Equal($"{Path.Join(app.Root, "App/ui/task/layouts/Broken.json")} could not be read", message.Text);
     }
 
     [Fact]

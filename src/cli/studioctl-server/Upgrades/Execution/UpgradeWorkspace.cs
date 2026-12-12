@@ -25,6 +25,16 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
     public ChangeJournal Journal { get; }
     public IReadOnlyDictionary<string, string> SourceFiles => _source.Files;
     public string Root => _scratch.FullName;
+
+    // Raw local diagnostics may refer to absolute paths. Resolve them to the user's checkout
+    // while leaving repository-relative locations in structured evidence untouched.
+    public string CheckoutText(string text) =>
+        text.Replace(
+            Root + Path.DirectorySeparatorChar,
+            Path.TrimEndingDirectorySeparator(_sourceRoot) + Path.DirectorySeparatorChar,
+            StringComparison.Ordinal
+        );
+
     public string SourceDigest => _source.Digest;
     public AppDescription Description => _source.Description;
 

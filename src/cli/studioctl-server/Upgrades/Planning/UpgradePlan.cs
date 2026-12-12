@@ -55,14 +55,13 @@ internal sealed class UpgradePlan : IDisposable
         Changes = (candidate?.Changes ?? [])
             .Select(change => change with { Owners = change.Owners.ToImmutableArray() })
             .ToImmutableArray();
-        var prefix = workspace?.Root + Path.DirectorySeparatorChar;
-        string Relative(string text) => workspace is null ? text : text.Replace(prefix, "", StringComparison.Ordinal);
-        Output = Relative(output);
-        Error = Relative(error);
+        string Local(string text) => workspace?.CheckoutText(text) ?? text;
+        Output = Local(output);
+        Error = Local(error);
         UpgradeStep Snapshot(UpgradeStep step) =>
             step with
             {
-                Messages = step.Messages.Select(m => m with { Text = Relative(m.Text) }).ToImmutableArray(),
+                Messages = step.Messages.Select(m => m with { Text = Local(m.Text) }).ToImmutableArray(),
                 Parts = step.Parts.Select(Snapshot).ToImmutableArray(),
             };
         Steps = report.Steps.Select(Snapshot).ToImmutableArray();

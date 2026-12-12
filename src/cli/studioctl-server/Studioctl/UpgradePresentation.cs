@@ -16,8 +16,23 @@ internal static class UpgradePresentation
         var decisions = (result.Summary?.Findings ?? [])
             .Where(f => f.Disposition.HasValue && f.RuleId is not null)
             .ToLookup(f => f.RuleId, StringComparer.Ordinal);
-        foreach (var step in result.Steps)
+        var i = 0;
+        while (i < result.Steps.Count)
         {
+            var step = result.Steps[i++];
+            // Layouts are now parsed and saved once. Keep the text-resource check between
+            // the two layout checks in the public contract, including on a no-op rerun.
+            if (
+                step is { RuleId: "layouts.documents", Parts: [var layouts, var markers] }
+                && i < result.Steps.Count
+                && result.Steps[i].RuleId == "app.requiredIndicatorTexts"
+            )
+            {
+                yield return layouts;
+                yield return result.Steps[i++];
+                yield return markers;
+                continue;
+            }
             if (step.IsUnchanged && step.RuleId is "csharp.encoding" or "csharp.names")
                 continue;
 
