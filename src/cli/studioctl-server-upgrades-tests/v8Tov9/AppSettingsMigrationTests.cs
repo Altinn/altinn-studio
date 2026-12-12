@@ -14,6 +14,27 @@ public sealed class AppSettingsMigrationTests
     }
 
     [Fact]
+    public void ASharedEditKeepsTheIndividualDecisionsAndUnchangedChecksInOrder()
+    {
+        var result = AppSettingsMigration
+            .Plan(
+                [("appsettings.json", """{"GeneralSettings":{"HostName":"example.org"}}"""u8.ToArray())],
+                TestContext.Current.CancellationToken
+            )
+            .AsResult();
+
+        Assert.Single(result.Edits);
+        Assert.Equal([true, false, true, true], result.Parts.Select(step => step.IsUnchanged));
+        var changed = result.Parts[1];
+        Assert.Equal("GeneralSettings host name", changed.Name);
+        Assert.Equal(UpgradeMessageStatus.Warning, Assert.Single(changed.Messages).Status);
+        Assert.All(
+            result.Parts.Where(step => step.IsUnchanged),
+            step => Assert.Equal(UpgradeMessageStatus.Skip, Assert.Single(step.Messages).Status)
+        );
+    }
+
+    [Fact]
     public void Independent_rules_share_one_edit_and_retain_unowned_bytes()
     {
         const string before = """

@@ -6,27 +6,6 @@ namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
 /// <summary>Rules ordered by the app documents they consume.</summary>
 internal sealed class AppMigrations(string projectFolder, string projectFile, CSharpMigrations source)
 {
-    /// <summary>These checks do not require a selected target framework or restored packages.</summary>
-    public IEnumerable<Migration> SourceChecks()
-    {
-        yield return Migration.Define(
-            "app.appFileNameCase",
-            "App file name casing",
-            "App file and folder names match the names v9 reads",
-            _ =>
-            {
-                var appFolder = Path.GetDirectoryName(projectFile) ?? projectFile;
-                return new AppFileNameCaseDetector(appFolder).Detect();
-            }
-        );
-        yield return Migration.Define(
-            "app.customTaskTypes",
-            "Custom task types",
-            "No custom task types in the process",
-            async _ => await ProcessAdvisories.CustomTaskTypeAdvisor.Analyze(projectFolder)
-        );
-    }
-
     public IEnumerable<Migration> BeforeLayouts()
     {
         var scanner = source.Scanner;
@@ -52,11 +31,17 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
                     Path.GetDirectoryName(projectFile) ?? projectFile,
                     context.CancellationToken
                 );
-                return new MigrationResult(
-                    [.. plan.Steps.SelectMany(step => step.Result.Messages)],
-                    edits: plan.Edits,
-                    findings: [.. plan.Steps.SelectMany(step => step.Result.Findings)]
-                );
+                return plan.AsResult();
+            }
+        );
+        yield return Migration.CheckSource(
+            "app.appFileNameCase",
+            "App file name casing",
+            "App file and folder names match the names v9 reads",
+            _ =>
+            {
+                var appFolder = Path.GetDirectoryName(projectFile) ?? projectFile;
+                return ValueTask.FromResult(new AppFileNameCaseDetector(appFolder).Detect());
             }
         );
         yield return Migration.Define(
@@ -236,6 +221,12 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
             "Confirmation at process end",
             "No eFormidling or Fiks Arkiv task confirmed instances in v8",
             async context => await OnProcessEndConfirmMigration.Migrate(projectFolder, context.Edits)
+        );
+        yield return Migration.CheckSource(
+            "app.customTaskTypes",
+            "Custom task types",
+            "No custom task types in the process",
+            async _ => await ProcessAdvisories.CustomTaskTypeAdvisor.Analyze(projectFolder)
         );
         yield return Migration.Define(
             "app.removeHiddenDataSetting",

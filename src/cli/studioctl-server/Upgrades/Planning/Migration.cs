@@ -41,6 +41,16 @@ internal sealed record Migration
     public UpgradeMessageStatus CleanStatus { get; }
     public string? FailureGuidance { get; init; }
 
+    /// <summary>A read-only check which needs no restored target.</summary>
+    internal bool SourceOnly { get; private init; }
+
+    public static Migration CheckSource(
+        string id,
+        string name,
+        string unchanged,
+        Func<AppFiles, ValueTask<MigrationResult>> inspect
+    ) => new(id, name, unchanged, context => inspect(context.Files), UpgradeMessageStatus.Skip) { SourceOnly = true };
+
     /// <summary>Manual work here must withhold the entire proposal, including independent changes.</summary>
     public bool RequiredForApplication { get; init; }
 

@@ -38,7 +38,11 @@ internal sealed record UpgradeStep(
     IReadOnlyList<UpgradeMessage> Messages,
     bool Structured = false,
     string? RuleId = null
-);
+)
+{
+    internal bool IsUnchanged { get; init; }
+    internal IReadOnlyList<UpgradeStep> Parts { get; init; } = [];
+}
 
 /// <summary>
 /// Collects the structured result of an upgrade run: every step in the order it began, each with the
@@ -90,8 +94,7 @@ internal sealed class UpgradeReport
     public IReadOnlyList<UpgradeFinding> Findings => [.. _steps.SelectMany(step => step.Findings)];
 
     /// <summary>Steps, in the order they began.</summary>
-    public IReadOnlyList<UpgradeStep> Steps =>
-        [.. _steps.Select(step => new UpgradeStep(step.Name, [.. step.Messages], step.Structured, step.RuleId))];
+    public IReadOnlyList<UpgradeStep> Steps => [.. _steps.Select(step => step.Snapshot())];
 
     /// <summary>The caller keeps the handle for the step it started.</summary>
     internal StepState BeginStep(string name, string? ruleId = null)
@@ -113,6 +116,12 @@ internal sealed class UpgradeReport
         internal IReadOnlyList<UpgradeFinding> Findings { get; private set; } = [];
 
         internal bool Structured { get; private set; }
+
+        internal IReadOnlyList<UpgradeStep> Parts { get; set; } = [];
+        internal bool IsUnchanged { get; set; }
+
+        internal UpgradeStep Snapshot() =>
+            new(Name, Messages.ToImmutableArray(), Structured, RuleId) { Parts = Parts, IsUnchanged = IsUnchanged };
 
         internal void Ok(string text) => Add(text, UpgradeMessageStatus.Ok);
 

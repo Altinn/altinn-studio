@@ -1,11 +1,29 @@
 using System.Collections.Frozen;
+using System.Collections.Immutable;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
 
-internal sealed record SettingsStep(string Name, MigrationResult Result);
+internal sealed record SettingsStep(string Name, MigrationResult Result, string Unchanged = "")
+{
+    internal UpgradeStep AsStep() =>
+        Result.Messages.Count > 0
+            ? new UpgradeStep(Name, Result.Messages)
+            : new UpgradeStep(Name, [new UpgradeMessage(Unchanged, UpgradeMessageStatus.Skip)]) { IsUnchanged = true };
+}
 
-internal sealed record SettingsPlan(IReadOnlyList<DocumentEdit> Edits, IReadOnlyList<SettingsStep> Steps);
+internal sealed record SettingsPlan(IReadOnlyList<DocumentEdit> Edits, IReadOnlyList<SettingsStep> Steps)
+{
+    internal MigrationResult AsResult() =>
+        new(
+            [.. Steps.SelectMany(step => step.Result.Messages)],
+            findings: [.. Steps.SelectMany(step => step.Result.Findings)],
+            edits: Edits
+        )
+        {
+            Parts = Steps.Select(step => step.AsStep()).ToImmutableArray(),
+        };
+}
 
 /// <summary>
 /// Independent rules on appsettings share a source revision and produce at most one edit per file.
@@ -23,6 +41,7 @@ internal static class AppSettingsMigration
     private sealed record Rule(
         string Key,
         string Name,
+        string Unchanged,
         string Reason,
         string? WhenDisabled = null,
         bool ReviewUnknownValue = false
@@ -39,10 +58,16 @@ internal static class AppSettingsMigration
 
     private static readonly Rule[] _rules =
     [
-        new("GeneralSettings:HostName", "GeneralSettings host name", "The platform and studioctl set the host name."),
+        new(
+            "GeneralSettings:HostName",
+            "GeneralSettings host name",
+            "No GeneralSettings:HostName in the appsettings files",
+            "The platform and studioctl set the host name."
+        ),
         new(
             "FeatureManagement:JsonObjectInDataResponse",
             "JsonObjectInDataResponse feature flag",
+            "No JsonObjectInDataResponse feature flag in the appsettings files",
             "v9 always returns validation issues from the data API as JSON.",
             "A client of the obsolete POST .../data?dataType= now gets a list of validation issues instead of a text.",
             ReviewUnknownValue: true
@@ -50,6 +75,7 @@ internal static class AppSettingsMigration
         new(
             "AppSettings:EnforceDataTypeTaskId",
             "EnforceDataTypeTaskId setting",
+            "No AppSettings:EnforceDataTypeTaskId in the appsettings files",
             "v9 always refuses changes through the app APIs to a data type's data outside the tasks it is bound to.",
             "If the app writes such data in another task, fix the data binding or add that task to the data type's taskIds in applicationmetadata.json."
         ),
@@ -161,7 +187,7 @@ internal static class AppSettingsMigration
             messages,
             findings: [.. groups.Select(group => DescribeAction(rule, group.Key, group.Value))]
         );
-        return new SettingsStep(rule.Name, result);
+        return new SettingsStep(rule.Name, result, rule.Unchanged);
     }
 
     private static UpgradeFinding DescribeAction(

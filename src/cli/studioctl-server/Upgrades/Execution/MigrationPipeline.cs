@@ -117,6 +117,7 @@ internal sealed class MigrationPipeline(
 
     private void Record(Migration rule, UpgradeReport.StepState step, MigrationResult result)
     {
+        step.Parts = result.Parts;
         foreach (var message in result.Messages)
             step.Add(message.Text, message.Status);
         if (result.Findings.Count != 0)
@@ -124,7 +125,10 @@ internal sealed class MigrationPipeline(
         else if (result.Messages.Count == 0 && result.Edits.Count > 0)
             step.Ok($"Updated {result.Edits.Count} file(s)");
         else if (result.Messages.Count == 0)
+        {
+            step.IsUnchanged = true;
             step.Add(rule.Unchanged, rule.CleanStatus);
+        }
 
         var status = result.Status;
         _executed.Add(rule.Id, status);

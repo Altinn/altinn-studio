@@ -37,6 +37,8 @@ internal sealed class MigrationResult
     internal static MigrationResult Unavailable(string reason, params UpgradeFinding[] findings) =>
         new(reason, findings);
 
+    // Several decisions may share one edit batch. Keep each decision visible to callers.
+    internal IReadOnlyList<UpgradeStep> Parts { get; init; } = [];
     public MigrationStatus Status { get; }
     public IReadOnlyList<UpgradeMessage> Messages { get; }
     public IReadOnlyList<UpgradeFinding> Findings { get; }
@@ -48,7 +50,7 @@ internal sealed class MigrationResult
             return this;
         if (Edits.Count != 0 || Status is MigrationStatus.Unavailable or MigrationStatus.Failed)
             throw new InvalidOperationException("Only a successful plan without an edit batch can accept edits.");
-        return new MigrationResult(Messages, Findings, edits);
+        return new MigrationResult(Messages, Findings, edits) { Parts = Parts };
     }
 
     // Keep the compatibility mapping for older text-producing rules at their boundary.
