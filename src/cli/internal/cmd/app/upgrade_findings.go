@@ -28,7 +28,7 @@ func findingText(f studioctlserver.UpgradeFinding) (string, string) {
 	case "project.noCompatibleTarget":
 		return "No compatible package version found", "Check whether the required app packages are available from the configured NuGet sources."
 	case "project.uneditableVersion":
-		return "Update the app library version manually", "Update the version where it is defined, including any central package pin, then rerun the upgrade."
+		return "Update the app library version manually", "Review the shared package version. Use explicit v8 versions on the app project references before retrying, or upgrade the dependencies manually."
 	default:
 		return metadataText(f)
 	}
