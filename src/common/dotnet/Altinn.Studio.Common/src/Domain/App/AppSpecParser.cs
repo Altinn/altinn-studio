@@ -34,14 +34,12 @@ internal sealed class AppSpecParser
 
     private AppSpecParser() { }
 
-    private static readonly UTF8Encoding _utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-
     public static AppSpecFile.Present Read(ReadOnlyMemory<byte> content)
     {
         string text;
         try
         {
-            text = _utf8.GetString(content.ToArray());
+            text = AppFileText.Decode(content);
         }
         catch (DecoderFallbackException)
         {
