@@ -1,3 +1,5 @@
+using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -64,15 +66,20 @@ public sealed class CSharpSourceScannerTests
     }
 
     [Fact]
-    public void ARewriteNeverPersistsReplacementCharactersFromInvalidUtf8()
+    public async Task UnreadableSourceIsLeftForManualReviewWhileSafeEditsProceed()
     {
         using var app = new TempAppFolder();
-        var file = app.Write("Review.cs", "");
-        byte[] contents = [.. "using System;\n// "u8, 0xff, .. "\nclass Handler { }"u8];
-        File.WriteAllBytes(file, contents);
-        var scanner = new CSharpSourceScanner(Path.Combine(app.Root, "App"));
-        var original = Assert.Single(scanner.Files);
-        Assert.Throws<InvalidDataException>(() => scanner.Update(original, original.Root.WithUsings(default)));
-        Assert.Equal(contents, File.ReadAllBytes(file));
+        var project = app.Write("App.csproj", "<Project/>");
+        var file = app.WriteBytes("Review.cs", [.. "using System;\n// "u8, 0xff, .. "\nclass Handler { }"u8]);
+        var before = app.ReadBytes("Review.cs");
+        app.Write("Program.cs", "using Microsoft.OpenApi.Models;\nclass Program { }");
+        var source = new CSharpMigrations(project, null);
+        var report = new UpgradeReport();
+        var pipeline = new MigrationPipeline(app.Root, null, report, TestContext.Current.CancellationToken);
+        await pipeline.Run(source.BeforeRestore());
+        Assert.Equal(MigrationStatus.Manual, pipeline.Status);
+        Assert.Equal("App/Review.cs", Assert.Single(Assert.Single(report.Findings).Evidence).Path);
+        Assert.Equal(before, await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken));
+        Assert.Contains("using Microsoft.OpenApi;", app.Read("Program.cs"));
     }
 }

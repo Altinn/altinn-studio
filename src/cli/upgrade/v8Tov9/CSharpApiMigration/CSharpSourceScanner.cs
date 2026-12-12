@@ -90,6 +90,7 @@ internal sealed class ScannedCSharpFile
 internal sealed class CSharpSourceScanner
 {
     private readonly CandidateWriter _edits;
+    private readonly List<string> _unsupportedEncoding = [];
     private readonly string _sourceDirectory;
     private readonly Lazy<List<ScannedCSharpFile>> _files;
     private readonly Dictionary<ScannedCSharpFile, SyntaxTree> _trees = new();
@@ -124,6 +125,15 @@ internal sealed class CSharpSourceScanner
 
     /// <summary>The parsed app source files (lazily loaded on first access).</summary>
     public IReadOnlyList<ScannedCSharpFile> Files => _files.Value;
+
+    internal IReadOnlyList<string> UnsupportedEncoding
+    {
+        get
+        {
+            _ = Files;
+            return _unsupportedEncoding;
+        }
+    }
 
     /// <summary>Whether files carry semantic models (see <see cref="ScannedCSharpFile.SemanticModel"/>).</summary>
     public bool HasSemanticModels => _compilation is not null;
@@ -277,6 +287,14 @@ internal sealed class CSharpSourceScanner
         foreach (var path in paths)
         {
             var relativePath = Path.GetRelativePath(_sourceDirectory, path);
+            // A compiler can recover from bad input using replacement characters. A source
+            // editor must never persist that recovery or delete a file it could not read.
+            var bytes = File.ReadAllBytes(path);
+            if (!System.Text.Unicode.Utf8.IsValid(bytes))
+            {
+                _unsupportedEncoding.Add(relativePath);
+                continue;
+            }
             ScannedCSharpFile file;
             if (treesByPath.TryGetValue(path, out var tree))
             {
@@ -286,7 +304,7 @@ internal sealed class CSharpSourceScanner
             }
             else
             {
-                var content = File.ReadAllText(path);
+                var (content, _) = Utf8TextFile.Decode(bytes);
                 var root = CSharpSyntaxTree.ParseText(content).GetCompilationUnitRoot();
                 files.Add(new ScannedCSharpFile(this, path, relativePath, root));
             }

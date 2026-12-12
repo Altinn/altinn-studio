@@ -35,7 +35,10 @@ internal sealed class ProgramCsUpdater
             return false;
         }
 
-        var content = File.ReadAllText(programCsPath);
+        var input = File.ReadAllBytes(programCsPath);
+        if (!System.Text.Unicode.Utf8.IsValid(input))
+            return false;
+        var (content, _) = Utf8TextFile.Decode(input);
 
         // Parse the file using Roslyn
         var tree = CSharpSyntaxTree.ParseText(content);
@@ -87,7 +90,7 @@ internal sealed class ProgramCsUpdater
 
         // Write back the updated content
         // Use ToFullString() to preserve original formatting as much as possible
-        edits.Write(programCsPath, newRoot.ToFullString());
+        edits.Apply([Utf8TextFile.ReplaceSource(programCsPath, input, newRoot.ToFullString())]);
 
         return true;
     }

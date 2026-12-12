@@ -70,8 +70,43 @@ internal sealed class CSharpMigrations
     private Migration Rule(string id, string name, string unchanged, Func<MigrationContext, MigrationResult> run) =>
         Migration.Sync(id, name, unchanged, context => Finish(run(context)));
 
+    internal Migration CheckEncoding() =>
+        Migration.Sync(
+            "csharp.encoding",
+            "C# source files",
+            "All C# sources use UTF-8",
+            _ =>
+            {
+                var skipped = scanner.UnsupportedEncoding;
+                if (skipped.Count == 0)
+                    return new MigrationResult();
+
+                const string guidance =
+                    "Save the listed files as UTF-8 and rerun the upgrade. Their C# rewrites and API checks were skipped.";
+                return new MigrationResult([
+                    new($"{guidance} Files: {string.Join(", ", skipped)}", UpgradeMessageStatus.Todo),
+                ])
+                {
+                    Findings =
+                    [
+                        new UpgradeFinding(
+                            "v9.csharp.encoding",
+                            "C#",
+                            "convertEncoding",
+                            "",
+                            "manual",
+                            "Convert unreadable C# files to UTF-8",
+                            guidance,
+                            [.. skipped.Select(path => UpgradeEvidence.InApp(path, 0, ""))]
+                        ),
+                    ],
+                };
+            }
+        );
+
     public IEnumerable<Migration> BeforeRestore()
     {
+        yield return CheckEncoding();
         yield return Rule(
             "csharp.removeUnusedPdfFormatters",
             "Unused IPdfFormatter",
