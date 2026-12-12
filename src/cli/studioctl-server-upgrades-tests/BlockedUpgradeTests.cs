@@ -80,7 +80,15 @@ public sealed class BlockedUpgradeTests
                 """
             )
             .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""")
-            .WithFile("App/config/process/process.bpmn", BpmnBuilder.Process(BpmnBuilder.Task("Task_1", "custom")))
+            .WithFile(
+                AppPaths.Process,
+                BpmnBuilder.Process(
+                    BpmnBuilder.Task("Task_1", "custom"),
+                    BpmnBuilder.ServiceTask("Task_Send", "eFormidling"),
+                    BpmnBuilder.Task("Task_Wait", "feedback"),
+                    BpmnBuilder.Flow("f1", "Task_Send", "Task_Wait")
+                )
+            )
             .WithFile("App/ui/Task_1/settings.json", "{}");
         using var app = new TempAppFolder();
         app.WriteRepository(files);
@@ -134,6 +142,10 @@ public sealed class BlockedUpgradeTests
         Assert.Equal(UpgradeDisposition.Blocked, finding.Disposition);
         Assert.Equal("ALTINNAPP0603", Assert.Single(finding.Evidence).Binding?.DiagnosticId);
         Assert.Contains(plan.Findings, f => f.RuleId == "app.appFileNameCase" && f.Severity == UpgradeSeverity.Manual);
+        Assert.Contains(
+            plan.Findings,
+            f => f.RuleId == "app.feedbackTasksBehindServiceTasks" && f.Severity == UpgradeSeverity.Manual
+        );
         var process = Assert.Single(plan.Steps, s => s.RuleId == "app.customTaskTypes");
         Assert.Empty(process.Messages);
         var processFinding = Assert.Single(plan.Findings, f => f.RuleId == "app.customTaskTypes");

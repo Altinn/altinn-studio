@@ -216,11 +216,11 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
                 await new PolicyMigration.InsertedServiceTaskPolicyMigrator(projectFolder).Migrate(context.Edits),
             UpgradeMessageStatus.Ok
         );
-        yield return Migration.Define(
+        yield return Migration.CheckSource(
             "app.feedbackTasksBehindServiceTasks",
             "Feedback tasks",
             "No feedback tasks found",
-            _ => new ProcessAdvisories.FeedbackAfterServiceTaskAdvisor(projectFolder).Analyze()
+            _ => ValueTask.FromResult(new ProcessAdvisories.FeedbackAfterServiceTaskAdvisor(projectFolder).Analyze())
         );
         yield return Migration.Define(
             "app.onProcessEndConfirm",
