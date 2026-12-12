@@ -321,6 +321,19 @@ internal sealed class InstanceCreationAborter
                     : InstanceCreationAbortOutcome.ReleasedButNotDeleted
             );
 
+        // A delete that Storage took without answering shows only on a later read. It counts as the abort's own, like
+        // one Storage answered. An instance that was gone before the abort sent a delete does not.
+        bool deleteSent = false;
+        InstanceCreationAbortResult Deleted()
+        {
+            if (deleteSent)
+            {
+                _telemetry?.InstanceDeleted(instance);
+            }
+
+            return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
+        }
+
         for (int attempt = 1; ; attempt++)
         {
             try
@@ -331,7 +344,7 @@ internal sealed class InstanceCreationAborter
                 );
                 if (current.Instance.Status?.IsHardDeleted == true)
                 {
-                    return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
+                    return Deleted();
                 }
 
                 if (releasedAt is not null)
@@ -345,8 +358,9 @@ internal sealed class InstanceCreationAborter
                         return Kept();
                     }
 
+                    deleteSent = true;
                     await Delete(instanceIdentifier, releasedAt, cancellationToken);
-                    return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
+                    return Deleted();
                 }
 
                 // Read after the instance, so that a workflow that has not created the instance here had not
@@ -442,15 +456,14 @@ internal sealed class InstanceCreationAborter
                     deleteAt = releasedAt;
                 }
 
+                deleteSent = true;
                 await Delete(instanceIdentifier, deleteAt, cancellationToken);
-                return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
+                return Deleted();
             }
             catch (PlatformHttpException exception) when (exception.StatusCode == HttpStatusCode.NotFound)
             {
                 // Storage answers a write with 404 also when it is something else than the instance it does not find.
-                return await IsDeleted(instance, cancellationToken)
-                    ? new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted)
-                    : Kept();
+                return await IsDeleted(instance, cancellationToken) ? Deleted() : Kept();
             }
             catch (PlatformHttpException exception)
                 when (exception.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.Conflict
@@ -475,7 +488,7 @@ internal sealed class InstanceCreationAborter
                     && await IsDeleted(instance, cancellationToken)
                 )
                 {
-                    return new InstanceCreationAbortResult(InstanceCreationAbortOutcome.Deleted);
+                    return Deleted();
                 }
 
                 _logger.LogError(
@@ -576,10 +589,9 @@ internal sealed class InstanceCreationAborter
                 );
                 return null;
             }
-            catch (Newtonsoft.Json.JsonException exception)
+            catch (Newtonsoft.Json.JsonException)
             {
                 _logger.LogError(
-                    exception,
                     "Storage took the release of instance {InstanceId}, but its answer could not be read.",
                     held.Instance.Id
                 );
@@ -615,7 +627,7 @@ internal sealed class InstanceCreationAborter
             ExpectedProcessStatus = ProcessStatus.Idle,
             DeleteInstance = new StorageInstanceMutationDeleteInstance { Hard = true },
         };
-        InstanceMutationWithStorageMetadata deleted = await _mutationClient.CommitInstanceMutationWithStorageMetadata(
+        await _mutationClient.CommitInstanceMutationWithStorageMetadata(
             instanceIdentifier.InstanceOwnerPartyId,
             instanceIdentifier.InstanceGuid,
             mutation,
@@ -628,7 +640,6 @@ internal sealed class InstanceCreationAborter
             ),
             cancellationToken
         );
-        _telemetry?.InstanceDeleted(deleted.Instance);
     }
 
     /// <summary>
@@ -732,11 +743,12 @@ internal sealed class InstanceCreationAborter
 
     /// <summary>
     /// The exception to log for a call to Storage that failed. The message of a
-    /// <see cref="PlatformHttpException"/> holds Storage's response body, which does not go in a log, so the
-    /// exception is left out and <see cref="StorageStatusOf"/> gives its status code instead.
+    /// <see cref="PlatformHttpException"/> holds Storage's response body, and that of a deserialization failure may
+    /// hold parts of it. A response body does not go in a log, so such an exception is left out, and
+    /// <see cref="StorageStatusOf"/> gives the status code instead.
     /// </summary>
     private static Exception? WithoutResponseBody(Exception exception) =>
-        exception is PlatformHttpException ? null : exception;
+        exception is PlatformHttpException or Newtonsoft.Json.JsonException ? null : exception;
 
     private static HttpStatusCode? StorageStatusOf(Exception exception) =>
         (exception as PlatformHttpException)?.StatusCode;

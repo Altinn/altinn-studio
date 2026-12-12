@@ -1047,6 +1047,7 @@ public class InstanceCreationAborterTests
     [Fact]
     public async Task Abort_StorageAppliedTheDeleteButDidNotAnswer_ReportsTheInstanceAsDeleted()
     {
+        using var telemetry = new TelemetrySink();
         SetupWorkflowStatuses(PersistentItemStatus.Failed);
         SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
         SetupStorageWrites(
@@ -1057,13 +1058,44 @@ public class InstanceCreationAborterTests
             .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
 
-        InstanceCreationAbortResult result = await CreateAborter()
-            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
+        Instance instance = CreateInstance();
+        instance.Created = DateTime.UtcNow.AddMinutes(-1);
+
+        InstanceCreationAbortResult result = await CreateAborter(telemetry.Object)
+            .Abort(instance, _versionsAtEnqueue, _workflowId, default);
 
         Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
         Assert.Single(_releases);
         Assert.Single(_deletes);
+        Assert.Equal(1, DeletionsCounted(telemetry));
+        Assert.Single(Measurements(telemetry, Telemetry.Instances.MetricNameInstancesDuration));
         _engine.Verify(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Abort_CountsADeletionOnlyWhenItDeletedTheInstanceItself(bool alreadyDeleted)
+    {
+        using var telemetry = new TelemetrySink();
+        SetupWorkflowStatuses(PersistentItemStatus.Failed);
+        Instance stored = SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
+        if (alreadyDeleted)
+        {
+            stored.Status = new InstanceStatus { IsHardDeleted = true };
+        }
+
+        SetupStorageWrites();
+        _engine
+            .Setup(c => c.AbandonWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AbandonWorkflowResponse(_workflowId, DateTimeOffset.UtcNow));
+
+        InstanceCreationAbortResult result = await CreateAborter(telemetry.Object)
+            .Abort(CreateInstance(), _versionsAtEnqueue, _workflowId, default);
+
+        Assert.Equal(InstanceCreationAbortOutcome.Deleted, result.Outcome);
+        Assert.Equal(alreadyDeleted ? 0 : 1, _deletes.Count);
+        Assert.Equal(alreadyDeleted ? 0 : 1, DeletionsCounted(telemetry));
     }
 
     [Fact]
@@ -1163,7 +1195,17 @@ public class InstanceCreationAborterTests
         Assert.Equal(["cancel", "delete", "abandon"], calls);
     }
 
-    private InstanceCreationAborter CreateAborter() =>
+    private static double DeletionsCounted(TelemetrySink telemetry) =>
+        Measurements(telemetry, Telemetry.Instances.MetricNameInstancesDeleted).Sum(measurement => measurement.Value);
+
+    private static IReadOnlyList<MetricMeasurement> Measurements(TelemetrySink telemetry, string metricName) =>
+        [
+            .. telemetry
+                .CapturedMetrics.Where(metric => metric.Key.Name == metricName)
+                .SelectMany(metric => metric.Value),
+        ];
+
+    private InstanceCreationAborter CreateAborter(Telemetry? telemetry = null) =>
         new(
             _engine.Object,
             _instanceClient.Object,
@@ -1172,7 +1214,8 @@ public class InstanceCreationAborterTests
             new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = _caller } },
             new AppIdentifier(Org, App),
             NullLogger<InstanceCreationAborter>.Instance,
-            new TimeSkippingTimeProvider()
+            new TimeSkippingTimeProvider(),
+            telemetry
         )
         {
             WorkflowStopTimeoutMs = 1_000,
