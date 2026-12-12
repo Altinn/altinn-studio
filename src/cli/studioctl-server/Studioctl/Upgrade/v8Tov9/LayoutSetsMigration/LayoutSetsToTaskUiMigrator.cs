@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Altinn.Studio.Cli.Upgrade.JsonWhitespaceRestoration;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 
@@ -130,17 +129,6 @@ internal sealed class LayoutSetsToTaskUiMigrator
             var options = new JsonSerializerOptions { WriteIndented = true };
             File.WriteAllText(globalSettingsPath, uiSettingsObject.ToJsonString(options));
             migratedGlobalSettings = true;
-        }
-
-        // Restore whitespace-only changes to preserve original formatting in Settings.json files.
-        try
-        {
-            var whitespaceRestorer = new WhitespaceRestorationProcessor(uiPath);
-            whitespaceRestorer.RestoreWhitespaceOnlyChanges();
-        }
-        catch
-        {
-            // Non-fatal: whitespace restoration is best-effort
         }
 
         File.Delete(layoutSetsPath);

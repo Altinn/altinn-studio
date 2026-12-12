@@ -12,6 +12,22 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     [Fact]
+    public void MigrationPreservesUnrelatedUncommittedWhitespaceInJsonStrings()
+    {
+        _app.Write("ui/layout-sets.json", """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""");
+        _app.Write("ui/form/layouts/Page.json", "{}");
+        _app.Write("ui/extra.json", """{"title":"AB"}""");
+        _app.CommitEverything();
+        _app.Write("ui/extra.json", """{"title":"A B"}""");
+        var before = _app.ReadBytes("ui/extra.json");
+
+        var result = new LayoutSetsToTaskUiMigrator(_app.Root).Migrate();
+
+        Assert.True(result.LayoutSetsDeleted);
+        Assert.Equal(before, _app.ReadBytes("ui/extra.json"));
+    }
+
+    [Fact]
     public void FileAtDestinationPreventsEveryCopy()
     {
         const string mapping = """
