@@ -462,17 +462,6 @@ public partial class WorkflowEngineServiceTests
         Assert.NotEqual(firstVersion, otherInstance);
     }
 
-    [Fact]
-    public void CreateDependentWorkflowIdempotencyKey_RemainsWorkflowBased()
-    {
-        Guid workflowId = Guid.NewGuid();
-
-        Assert.Equal(
-            $"process-next-dependent-{workflowId:N}",
-            WorkflowEngineService.CreateDependentWorkflowIdempotencyKey(workflowId)
-        );
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

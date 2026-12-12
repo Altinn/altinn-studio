@@ -53,9 +53,7 @@ internal interface IProcessEngine
     /// Does not mutate the instance the <paramref name="dataAccessor"/> exposes.
     /// </summary>
     /// <remarks>
-    /// <c>idempotencyKey</c> defaults to one derived from <c>dependsOnWorkflowId</c>; the mailbox
-    /// relay passes its own, derived from the step that ended the task, so every call it
-    /// makes from inside one callback keys off the same executing step.
+    /// The executing step ID keys every successor the step can enqueue.
     /// The callback's <c>executionReferenceTime</c> supplies event and process timestamps so retries
     /// reconstruct the same logical transition.
     /// </remarks>
@@ -66,8 +64,8 @@ internal interface IProcessEngine
         string collectionKey,
         string state,
         DateTimeOffset executionReferenceTime,
-        string? action = null,
-        string? idempotencyKey = null,
+        string? action,
+        string idempotencyKey,
         CancellationToken cancellationToken = default
     );
 }

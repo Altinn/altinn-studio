@@ -7,9 +7,12 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.App.Api.Tests.Data;
+using Altinn.App.Api.Tests.Mocks;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
@@ -17,6 +20,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Http;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
+using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -44,8 +48,25 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
     /// </summary>
     private const int StageIndex = 0;
 
+    private readonly List<Guid> _writtenInstances = [];
+
     public WorkflowEngineCallbackControllerMailboxTests(ITestOutputHelper outputHelper)
         : base(outputHelper) { }
+
+    public override async Task DisposeAsync()
+    {
+        try
+        {
+            foreach (Guid instanceGuid in _writtenInstances)
+            {
+                TestData.DeleteInstanceAndData(Org, App, InstanceOwnerPartyId, instanceGuid);
+            }
+        }
+        finally
+        {
+            await base.DisposeAsync();
+        }
+    }
 
     /// <summary>One external stage whose send and handlers return whatever the test wants.</summary>
     /// <param name="onTimeout">The stage's timeout handler, or <c>null</c> to compose none.</param>
@@ -263,7 +284,7 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
                             It.IsAny<string>(),
                             It.IsAny<DateTimeOffset>(),
                             It.IsAny<string?>(),
-                            It.IsAny<string?>(),
+                            It.IsAny<string>(),
                             It.IsAny<CancellationToken>()
                         )
                     )
@@ -275,7 +296,7 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
                         string,
                         DateTimeOffset,
                         string?,
-                        string?,
+                        string,
                         CancellationToken
                     >(
                         (_, _, _, _, state, _, action, idempotencyKey, _) =>
@@ -296,11 +317,17 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
         );
         var signer = Services.GetRequiredService<WorkflowStateSigner>();
 
+        // In Storage, since a step whose handler completes saves its result even when it changed nothing.
+        Instance instance = CreateInstance(instanceGuid);
+        _writtenInstances.Add(instanceGuid);
+        await TestData.WriteInstance(instance);
+        StorageVersionMetadata versions = Services.GetRequiredService<ApiTestStorageMetadata>().GetVersions(instance);
+
         var incoming = new WorkflowCallbackState
         {
-            Instance = CreateInstance(instanceGuid),
-            InstanceVersion = 9,
-            ProcessStateVersion = 4,
+            Instance = instance,
+            InstanceVersion = versions.InstanceVersion!.Value,
+            ProcessStateVersion = versions.ProcessStateVersion!.Value,
             FormData = [],
             Mailboxes = new Dictionary<string, CarriedMailbox>
             {
@@ -352,7 +379,11 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
             Org = Org,
             InstanceOwner = new InstanceOwner { PartyId = InstanceOwnerPartyId.ToString() },
             Data = [],
-            Process = new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = "Task_1" } },
+            Process = new ProcessState
+            {
+                Status = ProcessStatus.Processing,
+                CurrentTask = new ProcessElementInfo { ElementId = "Task_1" },
+            },
         };
 
     /// <summary>

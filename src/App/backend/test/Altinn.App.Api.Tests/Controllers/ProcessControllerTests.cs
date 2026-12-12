@@ -292,7 +292,7 @@ public class ProcessControllerTests : ApiTestBase
         Assert.False(acquireWorkflow.Labels.ContainsKey(ProcessNextRequestFactory.ProcessNextTargetTaskLabel));
         Assert.Equal(PersistentItemStatus.Completed, acquireWorkflow.OverallStatus);
         Assert.Equal(PersistentItemStatus.Completed, continuation.OverallStatus);
-        Assert.Equal($"process-next-dependent-{acquireWorkflow.DatabaseId:N}", continuation.IdempotencyKey);
+        Assert.Equal(acquireWorkflow.Steps.Single().DatabaseId.ToString(), continuation.IdempotencyKey);
     }
 
     [Fact]

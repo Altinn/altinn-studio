@@ -79,7 +79,7 @@ public class WorkflowEngineCallbackControllerTests
                     "acquire-chain",
                     It.IsAny<string>(),
                     It.IsAny<Actor>(),
-                    null,
+                    It.IsAny<string>(),
                     It.IsAny<CancellationToken>()
                 )
             )
@@ -266,7 +266,7 @@ public class WorkflowEngineCallbackControllerTests
             rotateSigningSecret || updateMetadata ? Times.Once() : Times.Never()
         );
         Assert.Equal(2, requests.Count);
-        Assert.Equal($"process-next-dependent-{setup.WorkflowId:N}", acceptedKey);
+        Assert.Equal(stepId.ToString(), acceptedKey);
         Assert.NotEqual(
             requests[0].Context!.Value.GetProperty("callbackToken").GetString(),
             requests[1].Context!.Value.GetProperty("callbackToken").GetString()
@@ -491,7 +491,7 @@ public class WorkflowEngineCallbackControllerTests
                     It.IsAny<string>(),
                     It.IsAny<DateTimeOffset>(),
                     null,
-                    null,
+                    It.IsAny<string>(),
                     It.IsAny<CancellationToken>()
                 )
             )
@@ -609,7 +609,7 @@ public class WorkflowEngineCallbackControllerTests
                     It.IsAny<string>(),
                     executionReferenceTime,
                     null,
-                    null,
+                    stepId.ToString(),
                     It.IsAny<CancellationToken>()
                 )
             )
@@ -688,7 +688,7 @@ public class WorkflowEngineCallbackControllerTests
                     It.IsAny<string>(),
                     It.IsAny<DateTimeOffset>(),
                     action,
-                    It.IsAny<string?>(),
+                    It.IsAny<string>(),
                     It.IsAny<CancellationToken>()
                 )
             )
@@ -700,7 +700,7 @@ public class WorkflowEngineCallbackControllerTests
                 string,
                 DateTimeOffset,
                 string?,
-                string?,
+                string,
                 CancellationToken
             >(
                 (dataAccessor, _, _, _, state, _, _, _, _) =>
@@ -881,6 +881,7 @@ public class WorkflowEngineCallbackControllerTests
         var problem = Assert.IsType<ProblemDetails>(objectResult.Value);
         Assert.False(problem.Extensions.ContainsKey("nonRetryable"));
         AssertDenialReported(setup);
+        Assert.DoesNotContain(setup.ServiceProvider.Logs, log => log.Exception is PlatformHttpException);
 
         setup.Services.Storage.ForbidMutations = false;
 
@@ -891,11 +892,16 @@ public class WorkflowEngineCallbackControllerTests
         Assert.Single(storedInstance.Data);
     }
 
-    [Fact]
-    public async Task ExecuteCommand_WhenWorkflowOwnedSaveGetsAnotherStorageFailure_PropagatesWithoutTheDiagnosis()
+    [Theory]
+    [InlineData(HttpStatusCode.Conflict)]
+    [InlineData(HttpStatusCode.BadRequest)]
+    public async Task ExecuteCommand_WhenWorkflowOwnedSaveGetsAnotherStorageFailure_PropagatesWithoutTheDiagnosis(
+        HttpStatusCode status
+    )
     {
         await using ControllerSetup setup = CreateSetup(new AddBinaryDataCommand());
-        setup.Services.Storage.ForcedMutationConflictMessage = "unrelated conflict";
+        setup.Services.Storage.ForcedMutationFailureMessage = "unrelated failure";
+        setup.Services.Storage.ForcedMutationFailureStatus = status;
 
         await Assert.ThrowsAsync<PlatformHttpException>(() => setup.Execute(AddBinaryDataCommand.Key, Guid.NewGuid()));
 
@@ -911,11 +917,17 @@ public class WorkflowEngineCallbackControllerTests
             services.Services.AddTelemetrySink();
         });
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             setup.Execute(ThrowWrappedForbiddenCommand.Key, Guid.NewGuid())
         );
 
-        AssertDenialReported(setup);
+        Activity callback = AssertDenialReported(setup);
+        Assert.DoesNotContain(exception.Message, callback.StatusDescription, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            Assert.IsType<PlatformHttpException>(exception.InnerException).Message,
+            callback.StatusDescription,
+            StringComparison.Ordinal
+        );
         Assert.Empty(GetMutationRequests(setup.Services));
     }
 
@@ -930,7 +942,8 @@ public class WorkflowEngineCallbackControllerTests
         );
 
         Assert.Equal(HttpStatusCode.Forbidden, exception.StatusCode);
-        AssertDenialReported(setup);
+        Activity callback = AssertDenialReported(setup);
+        Assert.DoesNotContain(exception.Message, callback.StatusDescription, StringComparison.Ordinal);
         var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
         Assert.True(ProcessStatusHelper.IsIdle(storedInstance));
     }
@@ -994,7 +1007,7 @@ public class WorkflowEngineCallbackControllerTests
     public async Task ExecuteCommand_WhenAcquireGetsUnrelatedStorageConflict_PropagatesForTheEngineToRetry()
     {
         await using ControllerSetup setup = CreateSetup(_ => { });
-        setup.Services.Storage.ForcedMutationConflictMessage = "unrelated conflict";
+        setup.Services.Storage.ForcedMutationFailureMessage = "unrelated conflict";
 
         PlatformHttpException exception = await Assert.ThrowsAsync<PlatformHttpException>(() =>
             setup.Execute(ProcessingStatusAcquirer.Key, stepId: Guid.NewGuid())
@@ -1029,7 +1042,12 @@ public class WorkflowEngineCallbackControllerTests
 
         Assert.IsType<OkObjectResult>(result);
         Assert.Equal("captured"u8.ToArray(), serviceTask.ReadData);
-        Assert.Empty(GetMutationRequests(setup.Services));
+        // A read changes nothing, so the step's save carries its result alone.
+        StorageInstanceMutationRequest mutation = DeserializeMutationRequest(
+            Assert.Single(GetMutationRequests(setup.Services)).RequestBody!
+        );
+        Assert.Equal("""{"kind":"completed"}""", mutation.CallerResult);
+        Assert.Empty(mutation.UpdateDataElements);
     }
 
     [Fact]
@@ -1330,6 +1348,18 @@ public class WorkflowEngineCallbackControllerTests
     }
 
     [Fact]
+    public async Task ExecuteCommand_StepThatRunsNoServiceTask_SavesWithoutACallerResult()
+    {
+        await using ControllerSetup setup = CreateSetup(new StageEndedProcessCommand(DateTime.UtcNow));
+
+        IActionResult result = await setup.Execute(StageEndedProcessCommand.Key, stepId: Guid.NewGuid());
+
+        Assert.IsType<OkObjectResult>(result);
+        string requestBody = Assert.Single(GetMutationRequests(setup.Services)).RequestBody!;
+        Assert.DoesNotContain("callerResult", requestBody, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ExecuteCommand_AcquireProcessingStatus_PersistsAndRoundTripsThroughReplay()
     {
         await using ControllerSetup setup = CreateSetup(
@@ -1559,6 +1589,7 @@ public class WorkflowEngineCallbackControllerTests
         await using ControllerSetup setup = CreateSetup(
             services =>
             {
+                services.Services.AddTelemetrySink();
                 services.Services.AddSingleton<IServiceTask>(new FailingServiceTask());
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
                     serviceProvider.GetRequiredService<AppImplementationFactory>(),
@@ -1586,6 +1617,16 @@ public class WorkflowEngineCallbackControllerTests
 
         var error = Assert.IsType<ObjectResult>(result);
         Assert.Equal(StatusCodes.Status500InternalServerError, error.StatusCode);
+        Assert.Contains(
+            FailingServiceTask.Failure,
+            Assert.IsType<ProblemDetails>(error.Value).Detail,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(
+            FailingServiceTask.Failure,
+            CallbackActivity(setup).StatusDescription,
+            StringComparison.Ordinal
+        );
         Assert.Empty(GetMutationRequests(setup.Services));
         var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
         Assert.Equal(ProcessStatus.Processing, storedInstance.Process?.Status);
@@ -1767,16 +1808,20 @@ public class WorkflowEngineCallbackControllerTests
 
     private static Guid GetInstanceGuid(Instance instance) => Guid.Parse(instance.Id!.Split('/')[1]);
 
-    // Needs AddTelemetrySink in the setup.
-    private static void AssertDenialReported(ControllerSetup setup)
-    {
-        Assert.True(LoggedDenialDiagnosis(setup));
-        Activity callback = Assert.Single(
+    private static Activity CallbackActivity(ControllerSetup setup) =>
+        Assert.Single(
             setup.ServiceProvider.GetRequiredService<TelemetrySink>().CapturedActivities,
             activity => activity.OperationName.EndsWith(".Callback", StringComparison.Ordinal)
         );
+
+    private static Activity AssertDenialReported(ControllerSetup setup)
+    {
+        Assert.True(LoggedDenialDiagnosis(setup));
+        Activity callback = CallbackActivity(setup);
         Assert.Equal(true, callback.GetTagItem(Telemetry.InternalLabels.ServiceOwnerAuthorizationDenied));
+        Assert.Equal("service_owner_authorization_denied", callback.GetTagItem("error.type"));
         Assert.Equal(ActivityStatusCode.Error, callback.Status);
+        return callback;
     }
 
     private static bool LoggedDenialDiagnosis(ControllerSetup setup)
@@ -1961,13 +2006,14 @@ public class WorkflowEngineCallbackControllerTests
     private sealed class FailingServiceTask : IServiceTask
     {
         public const string ServiceTaskType = "FailDurableServiceTaskForCallbackTest";
+        public const string Failure = "Expected failure";
 
         public string Type => ServiceTaskType;
 
         public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
 
         public Task<ServiceTaskResult> Execute(StageContext context) =>
-            Task.FromResult(ServiceTaskResult.FailedRetryable("Expected failure"));
+            Task.FromResult(ServiceTaskResult.FailedRetryable(Failure));
     }
 
     private sealed class StageEndedProcessCommand(DateTime ended) : IWorkflowEngineCommand

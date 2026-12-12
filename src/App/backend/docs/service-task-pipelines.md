@@ -93,11 +93,8 @@ The build reports a method named after one of these members that does not implem
 
 ## Stages: durability and idempotency
 
-Each stage runs as its own workflow-engine step, with its own retry budget, timeout, wait budget and
-idempotency key. It is also the last step of a workflow of its own, so its completion starts the workflow of
-whatever the pipeline composes next. A completed stage **never runs again**: a retry or an operational resume
-re-enters the pipeline at the failed stage, not at the beginning. That step ledger, not anything you track
-yourself, is the durable guard for send-then-poll work: give the send its own stage.
+Each workflow step has its own retry budget, timeout, wait budget and idempotency key. The engine resumes
+at the failed step. Give a send its own stage so a retry of a later polling step cannot repeat the send.
 
 - **Every stage may be retried on failure, so its work MUST be idempotent.** Use
   `StageContext.StepId` as the idempotency key for an outbound call the stage must not repeat — it
@@ -106,12 +103,17 @@ yourself, is the durable guard for send-then-poll work: give the send its own st
   side effect: an attempt that sends and then crashes re-runs with all of those unchanged.
 - Stages share state through `StageContext.InstanceDataMutator` and nothing else: a completed
   stage's data changes are saved into the workflow state and visible to every stage after it.
-- A failed attempt saves nothing — the retry starts from exactly the state the attempt received. A stage
-  that must _record_ something records it and returns `Completed()` or `EndTask`.
-- A stage also runs again when its save committed but the app's answer never reached the engine. The retry
-  starts from the state the first attempt received, and Storage discards the retry's save because the step
-  id is the same. The stages after it see what the first attempt saved. Work outside Storage runs a second
-  time, which is why it must be idempotent.
+- A handler that returns a failure or defers saves nothing. If you need to keep a change across retries,
+  make it in a separate stage that completes before the work that may fail.
+- A step can fail after Storage commits, for example when the app cannot enqueue the next workflow.
+- A lifecycle stage that changes no data has no save to replay. A service task always saves the result of
+  a completed stage, send, reply or timeout handler, even if no data changed. The handler can run again
+  after the [record expires](workflow-engine-integration.md#known-gaps).
+- Two attempts can overlap if the engine times out while the first is still running. Both can call external
+  systems. The first save to commit determines the data and the next step. A concurrent attempt can still
+  fail the step or defer it. Deferring on the final wait check fails the step.
+- If you use `OverrideAuthenticationMethod` with a custom token to save a service task result, the token must
+  identify the organization that owns the instance. Any 403 on that save fails the step permanently.
 
 ## Results
 
@@ -122,7 +124,7 @@ A service task's stage, an external stage's send and its `onTimeout` return a `S
 | `Completed()`                                   | The step is done and its data changes are saved. The next item runs, or, after the last item, the task ends with the default flow. From a send, the stage waits for its replies first. |
 | `EndTask(action?)`                              | The task ends now. Later items never run, and the action, when given, picks the next flow, such as `reject`.                                                                           |
 | `Defer(delay, reason?)`                         | The step runs again after the delay. See [Waiting](#waiting-defer-and-wait-budgets).                                                                                                   |
-| `FailedRetryable(msg)` / `FailedPermanent(msg)` | The step fails, retried with backoff or at once for good. Nothing is saved.                                                                                                            |
+| `FailedRetryable(msg)` / `FailedPermanent(msg)` | The handler saves no changes. The engine retries with backoff for `FailedRetryable` and stops for `FailedPermanent`.                                                                   |
 
 An external stage's reply handler returns a `ServiceTaskReplyResult`, which is the same vocabulary plus
 `AwaitNextReply()`. `ServiceTaskResult` derives from it, so a reply handler can return either. Each factory returns
