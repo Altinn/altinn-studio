@@ -81,4 +81,86 @@ sealed partial class FormsMetadata
         }
         return writer.Finish();
     }
+
+    /// <summary>Checks that every contributor value survived and only its legacy spelling changed.</summary>
+    public bool HasRenamedContributors(FormsMetadata candidate)
+    {
+        if (!HasSameDataTypeEntries(candidate))
+        {
+            return false;
+        }
+        for (int i = 0; i < DataTypes.Count; i++)
+        {
+            var before = DataTypes[i].Contributors;
+            var after = candidate.DataTypes[i].Contributors;
+            if (before.Count != after.Count)
+            {
+                return false;
+            }
+            for (int j = 0; j < before.Count; j++)
+            {
+                var left = before[j];
+                var right = after[j];
+                if (
+                    right.IsLegacy
+                    || (left.IsLegacy && before.Count != 1)
+                    || !SameToken((left.ValueStart, left.End), candidate.Source, (right.ValueStart, right.End))
+                )
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// <summary>Checks that each existing restriction was extended by exactly the requested content types.</summary>
+    public bool HasAppendedContentTypes(FormsMetadata candidate, ReadOnlySpan<ValueList<string>> additions)
+    {
+        if (additions.Length != DataTypes.Count || !HasSameDataTypeEntries(candidate))
+        {
+            return false;
+        }
+        for (int i = 0; i < DataTypes.Count; i++)
+        {
+            var before = DataTypes[i].ContentTypes;
+            var after = candidate.DataTypes[i].ContentTypes;
+            var added = additions[i];
+            if (before is null || after is null)
+            {
+                if (before != after || added.Count != 0)
+                {
+                    return false;
+                }
+                continue;
+            }
+            if (added.Count == 0)
+            {
+                if (!SameToken((before.ValueStart, before.End), candidate.Source, (after.ValueStart, after.End)))
+                {
+                    return false;
+                }
+                continue;
+            }
+
+            if (
+                before.IsInvalid
+                || before.Values.Count == 0
+                || after.IsInvalid
+                || after.Values.Count != before.Values.Count + added.Count
+            )
+            {
+                return false;
+            }
+            for (int j = 0; j < after.Values.Count; j++)
+            {
+                var expected = j < before.Values.Count ? before.Values[j] : added[j - before.Values.Count];
+                if (after.Values[j] != expected)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
 }

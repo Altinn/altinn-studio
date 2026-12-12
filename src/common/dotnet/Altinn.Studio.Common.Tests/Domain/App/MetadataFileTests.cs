@@ -20,7 +20,10 @@ public sealed class MetadataFileTests
         var document = Assert.IsType<FormsMetadata>(FormsMetadata.Parse(source));
         var text = document.RenameLegacyContributors();
         Assert.NotNull(text);
-        Assert.Equal(source.Replace("allowed\\u0043ontributers", "allowedContributors", StringComparison.Ordinal), text);
+        Assert.Equal(
+            source.Replace("allowed\\u0043ontributers", "allowedContributors", StringComparison.Ordinal),
+            text
+        );
         var candidate = Assert.IsType<FormsMetadata>(FormsMetadata.Parse(text));
         Assert.True(document.PreservesTaskBindings(candidate));
         Assert.Same(text, candidate.RenameLegacyContributors());
@@ -48,10 +51,13 @@ public sealed class MetadataFileTests
     [Fact]
     public void AppendsOnlyToTheLastDeclarationAndPreservesWhitespaceAndEscapes()
     {
-        const string prefix = "{\"dataTypes\":[{\"id\":\"🏔\",\"allowedContentTypes\":[\"shadowed\"],\"AllowedContentTypes\":[\r\n  \"text/plain\"";
+        const string prefix =
+            "{\"dataTypes\":[{\"id\":\"🏔\",\"allowedContentTypes\":[\"shadowed\"],\"AllowedContentTypes\":[\r\n  \"text/plain\"";
         const string suffix = " /* keep */,\r\n]}]}";
         var document = Assert.IsType<FormsMetadata>(FormsMetadata.Parse(prefix + suffix));
-        var edited = document.AddAllowedContentTypes([["application/pdf", "application/json"]]);
+        var edited = document.AddAllowedContentTypes([
+            ["application/pdf", "application/json"],
+        ]);
         Assert.Equal(prefix + ",\r\n  \"application/pdf\",\r\n  \"application/json\"" + suffix, edited);
         var candidate = Assert.IsType<FormsMetadata>(FormsMetadata.Parse(edited));
         Assert.True(document.PreservesTaskBindings(candidate));
@@ -77,8 +83,16 @@ public sealed class MetadataFileTests
     {
         const string json = """{"dataTypes":[{"id":"a","allowedContentTypes":["text/plain"]}]}""";
         var document = Assert.IsType<FormsMetadata>(FormsMetadata.Parse(json));
-        Assert.Throws<ArgumentException>(() => document.AddAllowedContentTypes([["text/plain"]]));
-        Assert.Throws<ArgumentException>(() => document.AddAllowedContentTypes([["a", "a"]]));
+        Assert.Throws<ArgumentException>(() =>
+            document.AddAllowedContentTypes([
+                ["text/plain"],
+            ])
+        );
+        Assert.Throws<ArgumentException>(() =>
+            document.AddAllowedContentTypes([
+                ["a", "a"],
+            ])
+        );
         Assert.Throws<ArgumentException>(() => document.AddAllowedContentTypes([]));
     }
 
@@ -92,7 +106,16 @@ public sealed class MetadataFileTests
     {
         var document = FormsMetadata.Parse($$"""{"dataTypes":[{"id":"a","allowedContentTypes":{{value}} }]}""");
         Assert.NotNull(document);
-        Assert.Throws<ArgumentException>(() => document.AddAllowedContentTypes([["application/pdf"]]));
-        Assert.Same(document.Source, document.AddAllowedContentTypes([[]]));
+        Assert.Throws<ArgumentException>(() =>
+            document.AddAllowedContentTypes([
+                ["application/pdf"],
+            ])
+        );
+        Assert.Same(
+            document.Source,
+            document.AddAllowedContentTypes([
+                [],
+            ])
+        );
     }
 }

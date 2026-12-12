@@ -228,14 +228,15 @@ internal static partial class UpgradePresentation
                     || finding.Code == "v9.assets.conflict" => AssetsText(finding),
             "pdf.reviewLayout" when finding.Evidence is [{ Pdf: { } pdf }] =>
                 $"Review the custom PDF layout '{pdf.LayoutName}' for task '{pdf.TaskId}'. It cannot be moved automatically to its own service task layout.",
-            _ when finding.Code.StartsWith("metadata.", StringComparison.Ordinal) => MetadataText(finding),
+            _ when finding.Code.StartsWith("metadata.", StringComparison.Ordinal) => MetadataFileText(finding)
+                ?? MetadataText(finding),
             _ when finding.RuleId == "layouts.tasks" => LayoutText(finding),
             _ => ProcessText(finding) ?? PdfText(finding) ?? EFormidlingText(finding) ?? Fallback(finding),
         };
 
     private static string MetadataText(UpgradeFinding finding)
     {
-        var file = AppPaths.Metadata[(AppPaths.App.Length + 1)..];
+        var file = AppPaths.ProjectRelative(AppPaths.Metadata);
         var bindings = finding.Evidence.Select(e => e.Binding).OfType<TaskBindingLocation>();
         var ids = string.Join(", ", bindings.Select(b => $"'{b.DataTypeId ?? "<unknown>"}'").Distinct());
         if (finding.Disposition == UpgradeDisposition.Blocked)

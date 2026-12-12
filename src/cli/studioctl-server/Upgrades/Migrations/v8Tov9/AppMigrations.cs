@@ -224,13 +224,14 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
             "app.allowedContributors",
             "allowedContributors spelling",
             "No allowedContributers to rename",
-            async context => await AllowedContributorsMigration.Migrate(projectFolder, context.Edits)
+            async context =>
+                AllowedContributorsMigration.Plan(await context.Files.ReadMetadata(context.CancellationToken))
         );
         yield return Migration.Define(
             "app.generatedFileContentTypes",
             "Content types for generated files",
             "The data types for generated files accept their content types",
-            async context => await GeneratedFileContentTypesMigration.Migrate(projectFolder, context.Edits)
+            async context => await GeneratedFileContentTypesMigration.Plan(context.Files, context.CancellationToken)
         );
         yield return Migration.Define(
             "app.schemaRefs",

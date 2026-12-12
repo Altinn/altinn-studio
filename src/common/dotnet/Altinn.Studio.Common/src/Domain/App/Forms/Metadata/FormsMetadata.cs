@@ -38,14 +38,14 @@ sealed partial class FormsMetadata
         HasInvalidDataTypes = !HasDataTypes && dataTypes.Type != NanoJsonType.Undefined;
         if (HasDataTypes)
         {
-            var bindings = new DataTypeDeclaration[dataTypes.Count];
+            var declarations = new DataTypeDeclaration[dataTypes.Count];
             var index = 0;
             foreach (var dataType in dataTypes.EnumerateArray())
             {
-                bindings[index++] = new DataTypeDeclaration(dataType);
+                declarations[index++] = new DataTypeDeclaration(dataType);
             }
 
-            DataTypes = new ValueList<DataTypeDeclaration>(bindings);
+            DataTypes = new ValueList<DataTypeDeclaration>(declarations);
         }
     }
 

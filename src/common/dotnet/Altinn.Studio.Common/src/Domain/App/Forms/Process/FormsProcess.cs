@@ -70,12 +70,16 @@ sealed class FormsProcess
             var extension = element.Element(_bpmn + "extensionElements")?.Element(_altinn + "taskExtension");
             var type = extension?.Element(_altinn + "taskType");
             Type = type?.Value;
-            HasAmbiguousType = element.Elements(_bpmn + "extensionElements")
+            HasAmbiguousType = element
+                .Elements(_bpmn + "extensionElements")
                 .Elements(_altinn + "taskExtension")
                 .Elements(_altinn + "taskType")
                 .Any(other => other != type);
 
-            PaymentReceipt = extension?.Element(_altinn + "paymentConfig")?.Element(_altinn + "paymentReceiptPdfDataType")?.Value;
+            PaymentReceipt = extension
+                ?.Element(_altinn + "paymentConfig")
+                ?.Element(_altinn + "paymentReceiptPdfDataType")
+                ?.Value;
             var signature = extension?.Element(_altinn + "signatureConfig");
             SigningPdf = signature?.Element(_altinn + "signingPdfDataType")?.Value;
             HasSigneeProvider = signature?.Element(_altinn + "signeeProviderId") is not null;

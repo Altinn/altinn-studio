@@ -98,7 +98,8 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
             new CSharpSourceScanner(Path.Combine(workspace.Root, AppPaths.App))
         );
         await migrator.Migrate(workspace.Journal.For("pdf"), token);
-        await AllowedContributorsMigration.Migrate(workspace.Root, workspace.Journal.For("contributors"));
+        var contributors = AllowedContributorsMigration.Plan(await files.ReadMetadata(token));
+        workspace.Journal.For("contributors").Apply(contributors.Edits);
 
         var file = Path.Combine(workspace.Root, AppPaths.Metadata);
         var revised = await File.ReadAllTextAsync(file, token);
