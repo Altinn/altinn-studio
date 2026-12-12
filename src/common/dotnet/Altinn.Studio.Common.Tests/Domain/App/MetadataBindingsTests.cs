@@ -111,6 +111,20 @@ public sealed class MetadataBindingsTests
     }
 
     [Fact]
+    public void KeepsValidNamesAndLocationsFromAPartlyUnreadableList()
+    {
+        const string text = """{"taskIds": ["one", 42, null, "two", {}]}""";
+        var binding = DataTypeBinding.Parse(text);
+        Assert.NotNull(binding);
+        Assert.Equal(TaskIdsKind.InvalidArray, binding.TaskIdsKind);
+        Assert.Equal(["one", "two"], binding.ListedTasks);
+        Assert.Equal(binding.ListedTasks, binding.BoundTasks);
+        var references = binding.TaskIds;
+        Assert.NotNull(references);
+        Assert.Equal(["\"one\"", "null", "\"two\""], references.Value.Select(r => text[r.Start..r.End]));
+    }
+
+    [Fact]
     public void DistinguishesTheTasksToPreserveFromThoseAlreadyRecognizedInV9()
     {
         var legacy = Binding(TaskBindingApps.Legacy);
