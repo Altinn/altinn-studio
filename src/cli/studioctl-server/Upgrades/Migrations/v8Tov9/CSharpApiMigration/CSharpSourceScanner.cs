@@ -18,6 +18,7 @@ internal sealed class ScannedCSharpFile
         string path,
         string relativePath,
         CompilationUnitSyntax root,
+        byte[] content,
         SyntaxTree? original = null
     )
     {
@@ -25,6 +26,7 @@ internal sealed class ScannedCSharpFile
         Path = path;
         RelativePath = relativePath;
         Root = root;
+        Content = content;
         Original = original ?? root.SyntaxTree;
     }
 
@@ -44,6 +46,9 @@ internal sealed class ScannedCSharpFile
     /// </summary>
     public SemanticModel? SemanticModel => _owner.GetSemanticModel(this);
 
+    // Bind the edit to the bytes that were parsed. A later read could accidentally claim
+    // a concurrent change as the input to a rewrite of an older syntax tree.
+    internal byte[] Content { get; }
     internal SyntaxTree Original { get; }
     private IList<TextChange>? _changes;
 
@@ -155,7 +160,7 @@ internal sealed class CSharpSourceScanner
         var snapshot = new CSharpSourceScanner(_sourceDirectory, _compilation, files);
         foreach (var file in Files)
         {
-            var copy = new ScannedCSharpFile(snapshot, file.Path, file.RelativePath, file.Root);
+            var copy = new ScannedCSharpFile(snapshot, file.Path, file.RelativePath, file.Root, file.Content);
             files.Add(copy);
             if (_trees.TryGetValue(file, out var tree))
             {
@@ -175,7 +180,7 @@ internal sealed class CSharpSourceScanner
     }
 
     /// <summary>
-    /// Writes a rewritten root back to disk and updates the scanner's view of the file — including the
+    /// Proposes a rewritten root and updates the scanner's view of the file — including the
     /// compilation, so semantic models stay current for every step that runs after a rewriter. Returns
     /// the replacement <see cref="ScannedCSharpFile"/>; the argument instance is stale afterwards.
     /// </summary>
@@ -202,7 +207,10 @@ internal sealed class CSharpSourceScanner
             _pristine ??= Snapshot();
         }
 
-        _edits.Apply([Utf8TextFile.ReplaceSource(file.Path, File.ReadAllBytes(file.Path), newRoot.ToFullString())]);
+        var edit = Utf8TextFile.RewriteCSharp(file.Path, file.Content, newRoot.ToFullString());
+        var content =
+            edit.Proposed ?? throw new InvalidOperationException("A syntax rewrite cannot delete its source.");
+        _edits.Apply([edit]);
 
         CompilationUnitSyntax canonicalRoot;
         if (_compilation is not null && _trees.Remove(file, out var oldTree))
@@ -214,19 +222,26 @@ internal sealed class CSharpSourceScanner
             canonicalRoot = (CompilationUnitSyntax)newTree.GetRoot();
             ChangeCompilation(_compilation.ReplaceSyntaxTree(oldTree, newTree));
 
-            var updatedFile = new ScannedCSharpFile(this, file.Path, file.RelativePath, canonicalRoot, file.Original);
+            var updatedFile = new ScannedCSharpFile(
+                this,
+                file.Path,
+                file.RelativePath,
+                canonicalRoot,
+                content,
+                file.Original
+            );
             _trees[updatedFile] = newTree;
             files[index] = updatedFile;
             return updatedFile;
         }
 
-        var updated = new ScannedCSharpFile(this, file.Path, file.RelativePath, newRoot, file.Original);
+        var updated = new ScannedCSharpFile(this, file.Path, file.RelativePath, newRoot, content, file.Original);
         files[index] = updated;
         return updated;
     }
 
     /// <summary>
-    /// Deletes a file from disk and from the scanner's view, including the compilation and the pristine
+    /// Proposes deletion and removes a file from the scanner's view, including the compilation and the pristine
     /// detection view, so no detector reports code that no longer exists.
     /// </summary>
     public void Remove(ScannedCSharpFile file)
@@ -236,7 +251,7 @@ internal sealed class CSharpSourceScanner
             throw new ArgumentException($"File is not part of this scanner: {file.Path}", nameof(file));
         }
 
-        _edits.Delete(file.Path);
+        _edits.Apply([new DocumentEdit(file.Path, file.Content, null)]);
         if (_compilation is not null && _trees.Remove(file, out var tree))
         {
             ChangeCompilation(_compilation.RemoveSyntaxTrees(tree));
@@ -298,7 +313,7 @@ internal sealed class CSharpSourceScanner
             ScannedCSharpFile file;
             if (treesByPath.TryGetValue(path, out var tree))
             {
-                file = new ScannedCSharpFile(this, path, relativePath, tree.GetCompilationUnitRoot());
+                file = new ScannedCSharpFile(this, path, relativePath, tree.GetCompilationUnitRoot(), bytes);
                 files.Add(file);
                 _trees[file] = tree;
             }
@@ -306,7 +321,7 @@ internal sealed class CSharpSourceScanner
             {
                 var (content, _) = Utf8TextFile.Decode(bytes);
                 var root = CSharpSyntaxTree.ParseText(content).GetCompilationUnitRoot();
-                files.Add(new ScannedCSharpFile(this, path, relativePath, root));
+                files.Add(new ScannedCSharpFile(this, path, relativePath, root, bytes));
             }
         }
 

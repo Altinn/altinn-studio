@@ -41,8 +41,15 @@ internal static class Utf8TextFile
         return new DocumentEdit(path, Encode(original, hadBom), Encode(text, hadBom));
     }
 
-    /// <summary>Preserve the original encoding when replacing source. Never commit decoder fallback characters.</summary>
-    public static DocumentEdit ReplaceSource(string path, byte[] original, string updated)
+    public static DocumentEdit ReplaceSource(string path, byte[] original, string updated) =>
+        Replace(path, original, updated, original.AsSpan().StartsWith(Encoding.UTF8.Preamble));
+
+    // The v9 C# rewriters have always emitted UTF-8 without a preamble. Only rewritten files
+    // use this policy. Other document types keep their original encoding.
+    public static DocumentEdit RewriteCSharp(string path, byte[] original, string updated) =>
+        Replace(path, original, updated, withBom: false);
+
+    private static DocumentEdit Replace(string path, byte[] original, string updated, bool withBom)
     {
         try
         {
@@ -52,7 +59,7 @@ internal static class Utf8TextFile
         {
             throw new InvalidDataException($"Save {path} as UTF-8 before upgrading.", exception);
         }
-        return new DocumentEdit(path, original, Encode(updated, original.AsSpan().StartsWith(Encoding.UTF8.Preamble)));
+        return new DocumentEdit(path, original, Encode(updated, withBom));
     }
 
     private static byte[] Encode(string text, bool withBom)

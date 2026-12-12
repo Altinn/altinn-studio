@@ -43,7 +43,26 @@ public sealed class CSharpSourceScannerTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void RewritesPreserveTheBomAndLocateEvidenceInTheInput(bool semantic)
+    public void AStaleSyntaxTreeCannotReplaceOrRemoveANewerRevision(bool remove)
+    {
+        using var app = new TempAppFolder();
+        var path = app.Write("Model.cs", "using System; class Model {}");
+        var scanner = new CSharpSourceScanner(Path.Join(app.Root, "App"));
+        var original = Assert.Single(scanner.Files);
+        File.WriteAllText(path, "class Changed {}");
+
+        if (remove)
+            Assert.Throws<IOException>(() => scanner.Remove(original));
+        else
+            Assert.Throws<IOException>(() => scanner.Update(original, original.Root.WithUsings(default)));
+
+        Assert.Equal("class Changed {}", app.Read("Model.cs"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RewritesMatchTheExistingUtf8OutputAndLocateEvidenceInTheInput(bool semantic)
     {
         using var app = new TempAppFolder();
         var file = app.Write("Review.cs", "");
@@ -61,7 +80,7 @@ public sealed class CSharpSourceScannerTests
         Assert.Equal(5, second.GetLine(declaration));
         var finding = Assert.Single(new RemovedTaskEventInterfaceDetector(scanner).Detect().Findings);
         Assert.All(finding.Evidence, evidence => Assert.Equal(5, evidence.Line));
-        Assert.True(File.ReadAllBytes(file).AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble));
+        Assert.False(File.ReadAllBytes(file).AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble));
     }
 
     [Fact]

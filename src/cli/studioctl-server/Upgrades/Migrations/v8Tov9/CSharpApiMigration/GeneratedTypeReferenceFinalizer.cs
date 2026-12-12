@@ -182,7 +182,7 @@ internal static class GeneratedTypeReferenceFinalizer
                 continue;
             }
 
-            edits.Add(Utf8TextFile.ReplaceSource(file.Path, inputBytes, proposedText));
+            edits.Add(Utf8TextFile.RewriteCSharp(file.Path, inputBytes, proposedText));
             for (var i = 0; i < projects.Length; i++)
             {
                 projects[i] = proposals[i].Project;

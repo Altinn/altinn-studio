@@ -83,7 +83,7 @@ internal sealed class ProgramCsUpdater
 
         // Write back the updated content
         // Use ToFullString() to preserve original formatting as much as possible
-        edits.Apply([Utf8TextFile.ReplaceSource(programCsPath, input, newRoot.ToFullString())]);
+        edits.Apply([Utf8TextFile.RewriteCSharp(programCsPath, input, newRoot.ToFullString())]);
 
         return true;
     }

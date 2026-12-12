@@ -55,7 +55,18 @@ internal sealed class CSharpMigrations
     private void Collect(IReadOnlyList<DocumentEdit> edits)
     {
         foreach (var edit in edits)
-            _pending[edit.Path] = edit;
+        {
+            // Several syntax passes within one rule can update the same tree. Each pass must
+            // consume the previous proposal. Only the original and final bytes touch disk.
+            if (_pending.TryGetValue(edit.Path, out var prior))
+            {
+                if (prior.Proposed is null || !prior.Proposed.AsSpan().SequenceEqual(edit.Expected))
+                    throw new InvalidDataException($"Conflicting C# revisions for {edit.Path}.");
+                _pending[edit.Path] = prior with { Proposed = edit.Proposed };
+            }
+            else
+                _pending.Add(edit.Path, edit);
+        }
     }
 
     private MigrationResult Finish(MigrationResult result)
