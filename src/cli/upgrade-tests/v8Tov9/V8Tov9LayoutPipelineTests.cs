@@ -447,6 +447,56 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task ConflictingMinimumsSurviveOtherLayoutUpgradesUntilReconciled()
+    {
+        WriteV9Project();
+        _app.Write(
+            LayoutPath,
+            """
+            { "data": { "layout": [
+              { "id": "uploads", "type": "FileUploadWithTag", "required": false, "minNumberOfAttachments": 2 },
+              { "id": "rows", "type": "RepeatingGroup", "required": true, "minCount": 0 },
+              { "id": "attachment", "type": "FileUpload", "required": true },
+              { "id": "optional", "type": "FileUpload", "required": false },
+              { "id": "heading", "type": "Header" }
+            ] } }
+            """
+        );
+
+        var first = await RunUpgrade();
+        Assert.Equal(UpgradeOutcome.Manual, first.Outcome);
+        var migrated = _app.Read(LayoutPath);
+        var document = Assert.IsType<JsonObject>(JsonNode.Parse(migrated));
+        var components = Assert
+            .IsType<JsonArray>(document["data"]?["layout"])
+            .Select(component => Assert.IsType<JsonObject>(component))
+            .ToArray();
+        Assert.Equal("FileUpload", components[0]["type"]?.GetValue<string>());
+        Assert.False(components[0]["required"]?.GetValue<bool>());
+        Assert.True(components[1]["required"]?.GetValue<bool>());
+        Assert.True(components[2]["required"]?.GetValue<bool>());
+        Assert.Null(components[3]["required"]);
+        Assert.Equal("Heading", components[4]["type"]?.GetValue<string>());
+
+        var repeated = await RunUpgrade();
+        Assert.Equal(UpgradeOutcome.Manual, repeated.Outcome);
+        Assert.Equal(migrated, _app.Read(LayoutPath));
+        var unresolved = first.Messages.Where(m => m.Status == UpgradeMessageStatus.Todo).ToArray();
+        Assert.Equal(3, unresolved.Length);
+        Assert.Equal(unresolved, repeated.Messages.Where(m => m.Status == UpgradeMessageStatus.Todo));
+
+        components[0]["minNumberOfAttachments"] = 0;
+        components[1]["minCount"] = 1;
+        components[2]["minNumberOfAttachments"] = 1;
+        _app.Write(LayoutPath, document.ToJsonString());
+
+        var resolved = await RunUpgrade();
+        Assert.Equal(UpgradeOutcome.Completed, resolved.Outcome);
+        Assert.DoesNotContain(resolved.Messages, m => m.Status == UpgradeMessageStatus.Todo);
+        Assert.DoesNotContain("\"required\"", _app.Read(LayoutPath), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task CommentedLayoutMigratesAndIsStableOnRepeatedRuns()
     {
         WriteV9Project();

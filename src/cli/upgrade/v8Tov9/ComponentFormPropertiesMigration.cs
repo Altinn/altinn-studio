@@ -11,19 +11,11 @@ internal sealed record ComponentFormPropertiesMigrationResult(
 
 /// <summary>
 /// Removes <c>required</c> and <c>readOnly</c> properties from known components that no longer
-/// support them in v9. Supported properties and unknown component types are left alone.
+/// support them in v9. For count-based components, retain conflicting requirements so the
+/// evidence and the request for a decision survive a rerun.
 /// </summary>
 internal sealed class ComponentFormPropertiesMigration(string projectFolder)
 {
-    private static readonly IReadOnlyDictionary<string, string> _minimumProperties = new Dictionary<string, string>(
-        StringComparer.Ordinal
-    )
-    {
-        ["FileUpload"] = "minNumberOfAttachments",
-        ["FileUploadWithTag"] = "minNumberOfAttachments",
-        ["RepeatingGroup"] = "minCount",
-    };
-
     private static readonly HashSet<string> _knownUnsupportedRequiredComponentTypes = new(StringComparer.Ordinal)
     {
         "Accordion",
@@ -131,9 +123,22 @@ internal sealed class ComponentFormPropertiesMigration(string projectFolder)
                 && component.TryGetPropertyValue("required", out var requiredNode)
             )
             {
-                ReportConflict(component, type, requiredNode, fileName, uiDirectory, messages);
-                component.Remove("required");
-                propertiesRemoved++;
+                if (RequiredConflict(component, type, requiredNode, uiDirectory) is { } conflict)
+                {
+                    var componentId =
+                        component["id"] is JsonValue value && value.TryGetValue<string>(out var id)
+                            ? id
+                            : "<missing id>";
+                    messages.Todo(
+                        $"{fileName}: {type} '{componentId}' {conflict} "
+                            + "Kept `required` for review. Set the intended minimum, then remove `required`."
+                    );
+                }
+                else
+                {
+                    component.Remove("required");
+                    propertiesRemoved++;
+                }
             }
 
             if (_knownUnsupportedReadOnlyComponentTypes.Contains(type) && component.Remove("readOnly"))
@@ -143,65 +148,51 @@ internal sealed class ComponentFormPropertiesMigration(string projectFolder)
         return propertiesRemoved;
     }
 
-    private static void ReportConflict(
+    private static string? RequiredConflict(
         JsonObject component,
         string type,
         JsonNode? requiredNode,
-        string fileName,
-        string uiDirectory,
-        List<UpgradeMessage> messages
+        string uiDirectory
     )
     {
-        if (requiredNode is not JsonValue requiredValue || !requiredValue.TryGetValue<bool>(out var required))
+        var property = type switch
         {
-            return;
-        }
+            "FileUpload" or "FileUploadWithTag" => "minNumberOfAttachments",
+            "RepeatingGroup" or "Subform" => "minCount",
+            _ => null,
+        };
+        if (property is null)
+            return null;
 
-        var componentId =
-            component["id"] is JsonValue idValue && idValue.TryGetValue<string>(out var id) ? id : "<missing id>";
+        if (requiredNode is JsonArray)
+            return $"uses an expression for `required`. Check whether `{property}` enforces the same condition.";
+        if (requiredNode is not JsonValue requiredValue || !requiredValue.TryGetValue<bool>(out var required))
+            return null;
+
         int minimum;
-        string minimumDescription;
+        string description;
         if (type == "Subform")
         {
             if (!TryGetSubformMinimum(uiDirectory, component, out var dataType, out minimum))
-            {
-                messages.Todo(
-                    $"{fileName}: Subform '{componentId}' had `required` set to {required.ToString().ToLowerInvariant()}. "
-                        + "The upgrade removed `required`, but could not resolve its data type's `minCount` through "
-                        + "`layoutSet`, Settings.json and config/applicationmetadata.json. These files were left "
-                        + "unchanged. Check that the target data type's minimum expresses what the app should require."
-                );
-                return;
-            }
-            minimumDescription = $"`minCount` for data type '{dataType}' in config/applicationmetadata.json";
+                return "could not resolve `minCount` through `layoutSet`, Settings.json and config/applicationmetadata.json.";
+            description = $"`minCount` for data type '{dataType}' in config/applicationmetadata.json";
+        }
+        else if (!component.TryGetPropertyValue(property, out var minimumNode))
+        {
+            minimum = 0;
+            description = $"the default `{property}`";
         }
         else
         {
-            if (!_minimumProperties.TryGetValue(type, out var minimumProperty))
-                return;
-
-            if (!component.TryGetPropertyValue(minimumProperty, out var minimumNode))
-            {
-                minimum = 0;
-                minimumDescription = $"the default `{minimumProperty}`";
-            }
-            else
-            {
-                if (minimumNode is not JsonValue minimumValue || !minimumValue.TryGetValue<int>(out minimum))
-                    return;
-                minimumDescription = $"`{minimumProperty}`";
-            }
+            if (minimumNode is not JsonValue value || !value.TryGetValue(out minimum))
+                return $"has a `{property}` value that cannot be compared to `required` automatically.";
+            description = $"`{property}`";
         }
 
         if ((minimum > 0) == required)
-            return;
+            return null;
 
-        messages.Todo(
-            $"{fileName}: {type} '{componentId}' had conflicting requiredness: `required` is "
-                + $"{required.ToString().ToLowerInvariant()} but {minimumDescription} is {minimum}. The upgrade removed "
-                + "`required` and kept the minimum-count setting unchanged. Check that the remaining minimum expresses "
-                + "what the app should require."
-        );
+        return $"has conflicting requiredness. `required` is {required.ToString().ToLowerInvariant()} but {description} is {minimum}.";
     }
 
     private static bool TryGetSubformMinimum(
