@@ -1,43 +1,54 @@
 # Compare two installed v9 upgrade commands
 
-The normal Go suite runs the comparator against synthetic results. The opt-in test runs both installed CLIs on
-each snapshot. Use it to check a refactor against a known commit or to find the apps affected by a rule change.
+Use a short manifest to test a change to a rule. Use the full corpus when preparing for review.
+The normal Go suite exercises the comparator on synthetic results. The installed comparison is opt-in.
 
-## Prepare a private Linux worker
+## Set up the comparison
 
-Run the test inside a disposable sandbox. An app, its build targets and its dependencies can execute code even
-during an upgrade. Use a worker without credentials or deployment access. Limit network access to a pinned
-package source, or mount an offline feed read-only and put a NuGet.Config in the parent of the temporary
-directories. Use the same SDKs, feed and target versions throughout a comparison. The test creates temporary
-homes and Git checkouts. It does not sandbox the commands or isolate malicious apps from one another.
-Run one case per sandbox when comparing untrusted apps.
+Run inside a disposable Linux worker suitable for the apps you are testing. The commands inherit the
+worker's environment. Restore, build targets and dependencies can execute code. Use a worker without
+credentials or deployment access. Keep app sources, paths, output and diffs private.
 
 Build each CLI with `make dev-install` in [src/cli](../../README.md) at the commit being compared. Supply the two
-`build/dev-home` directories. Keep the installations and snapshots read-only. The manifest contains one absolute
-path to a snapshot root per line, without a Git directory or symbolic links. Keep the manifest and app data out
-of the repository.
+`build/dev-home` directories. The manifest contains one absolute path per line to a repository snapshot
+without a Git directory or symbolic links. Keep the installations and snapshots read-only.
 
-From src/cli run the following command inside the worker.
+Each worker reuses one server per installation and shares the normal .NET caches. Every case starts with
+fresh copies of the same input. Use the same SDKs and package sources throughout. A private or incomplete
+feed can make two commands appear to agree by forcing both to take the syntax-only path. First try a
+manifest that includes an app known to build with additional dependencies, a manual outcome, an interrupted
+upgrade and an unsupported version. Investigate unexpected failures before expanding the run.
+
+Run from src/cli. Start with one worker. Increase the count if the machine has enough memory for more
+servers and concurrent builds. Go's `-parallel` limit also applies.
 
 ```sh
 STUDIOCTL_PARITY_BASELINE=/installs/main \
 STUDIOCTL_PARITY_CANDIDATE=/installs/candidate \
 STUDIOCTL_PARITY_MANIFEST=/private/snapshots.txt \
-go test -count=1 -timeout=1h -run '^TestPairedUpgrades$' -v ./internal/upgradeparity
+STUDIOCTL_PARITY_WORKERS=2 \
+go test -count=1 -timeout=2h -run '^TestPairedUpgrades$' -v ./internal/upgradeparity
 ```
 
-## Read the result
+## Interpret a difference
 
-Case numbers are one-based manifest line numbers. Failures list the differing checks without printing source
-paths, tool output or app data. Use a single-entry manifest to investigate a difference in a private worker.
+The last number of a case name is the one-based manifest line. Failures name the differing checks.
+Use a single-entry manifest to investigate a difference in private.
 
-The test builds the original project once and runs `studioctl app upgrade v9 --json` on fresh copies of the same
-input. It compares process and upgrade exit codes, output, warnings and manual actions including duplicates,
-file paths, modes and bytes, empty directories, and the Git index. Only the semantic analysis timer and new
-untracked build products in a project’s `bin` and `obj` directories are excluded. Each successful or manual
-upgrade gets a build of its staged commit and a second upgrade. Different compiler diagnostics or a change
-in rerun coverage also fail the test.
+The test builds the original app project when present and runs `studioctl app upgrade v9 --json` on
+both copies. It compares exits, output, warnings and manual actions including duplicates, files, modes,
+empty directories and the Git index. It excludes the semantic analysis timer and new untracked build
+products under each project's `bin` and `obj`. A command that stops before returning JSON leaves a gap
+in coverage, even if both commands stopped.
 
-Matching failures establish that both versions handled the input alike. Count failed original builds separately
-when reporting coverage. For quicker investigation, set `STUDIOCTL_PARITY_SKIP_BUILD=1` to omit the explicit
-builds. The upgrade itself can still restore packages and run app code.
+After a completed or manual upgrade the test builds a clean clone of the staged commit and repeats
+the upgrade on the working copy. It compares compiler diagnostics and the package versions and hashes
+available in `App/obj/project.assets.json`. A change to the selected target, a missing restore result
+or a difference in rerun coverage warrants investigation. Apps that place their build output elsewhere
+need a separate package check.
+
+Read the passing build counts for the original, baseline and candidate separately. A lost passing build
+needs investigation even if other builds improved. Matching failures establish how the commands handled
+an input. They do not establish that the app works. For quicker investigation, set
+`STUDIOCTL_PARITY_SKIP_BUILD=1` to omit the explicit builds. The upgrade can still restore packages and
+run app code.

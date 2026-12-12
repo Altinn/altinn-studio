@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -36,6 +37,7 @@ func snapshotSources(t *testing.T) []string {
 }
 
 func TestPairedUpgrades(t *testing.T) {
+	t.Parallel()
 	sources := snapshotSources(t)
 	baseline := os.Getenv("STUDIOCTL_PARITY_BASELINE")
 	candidate := os.Getenv("STUDIOCTL_PARITY_CANDIDATE")
@@ -43,44 +45,114 @@ func TestPairedUpgrades(t *testing.T) {
 		t.Fatal("set STUDIOCTL_PARITY_BASELINE and STUDIOCTL_PARITY_CANDIDATE to distinct absolute installation paths")
 	}
 	buildApps := os.Getenv("STUDIOCTL_PARITY_SKIP_BUILD") != "1"
-	var cases, matched, built, bothBuilt, failedOriginal int
-	for i, line := range sources {
-		t.Run(strconv.Itoa(i+1), func(t *testing.T) {
-			cases++
-			source := strings.TrimSuffix(line, "\r")
-			validateSnapshot(t, source)
-			// The CLI includes absolute paths in its output. Recreate the same path for both sides.
-			work := t.TempDir()
-			var original snapshot
-			if buildApps {
-				input := prepare(t, work, source)
-				original = input.snapshot(t, snapshot{})
-				if input.compile(t).code != 0 {
-					failedOriginal++
-				}
-				clearWork(t, work)
+	workers := 1
+	if value := os.Getenv("STUDIOCTL_PARITY_WORKERS"); value != "" {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 1 {
+			t.Fatal("STUDIOCTL_PARITY_WORKERS must be a positive integer")
+		}
+		workers = min(n, len(sources))
+	}
+
+	results := make([]comparison, len(sources))
+	t.Cleanup(func() { logCoverage(t, results) })
+	for lane := range workers {
+		t.Run("worker-"+strconv.Itoa(lane+1), func(t *testing.T) {
+			t.Parallel()
+			old, next := startWorker(t, baseline), startWorker(t, candidate)
+			defer old.stop(t)
+			defer next.stop(t)
+			for i := lane; i < len(sources); i += workers {
+				t.Run(strconv.Itoa(i+1), func(t *testing.T) {
+					source := strings.TrimSuffix(sources[i], "\r")
+					results[i].compare(t, source, old, next, buildApps)
+				})
 			}
-			before := measure(t, work, source, baseline, buildApps)
-			if buildApps && !original.equal(before.input) {
-				t.Fatal("original build used a different input")
-			}
-			clearWork(t, work)
-			after := measure(t, work, source, candidate, buildApps)
-			if before.build != nil && after.build != nil {
-				built++
-				if before.build.code == 0 && after.build.code == 0 {
-					bothBuilt++
-				}
-			}
-			if reasons := differences(before, after); len(reasons) != 0 {
-				t.Error(strings.Join(reasons, ", "))
-				return
-			}
-			matched++
 		})
 	}
-	t.Logf("matched %d/%d, builds enabled %t, failed original builds %d, both upgraded copies built %d/%d",
-		matched, cases, buildApps, failedOriginal, bothBuilt, built)
+}
+
+type comparison struct {
+	original, before, after buildOutcome
+	matched                 bool
+}
+
+type buildOutcome int
+
+const (
+	notBuilt buildOutcome = iota
+	failed
+	passed
+)
+
+func (b *build) outcome() buildOutcome {
+	if b == nil {
+		return notBuilt
+	}
+	if b.code != 0 {
+		return failed
+	}
+	return passed
+}
+
+func (r *comparison) compare(t *testing.T, source string, old, next worker, buildApps bool) {
+	t.Helper()
+	validateSnapshot(t, source)
+	// The CLI includes absolute paths in its output. Recreate the same path for both sides.
+	work := t.TempDir()
+	var original snapshot
+	if buildApps {
+		var result *build
+		original, result = buildOriginal(t, work, source)
+		r.original = result.outcome()
+		clearWork(t, work)
+	}
+	before := old.measure(t, work, source, buildApps)
+	if buildApps && !original.equal(before.input) {
+		t.Fatal("original build used a different input")
+	}
+	clearWork(t, work)
+	after := next.measure(t, work, source, buildApps)
+	r.before, r.after = before.build.outcome(), after.build.outcome()
+	if reasons := differences(before, after); len(reasons) != 0 {
+		t.Error(strings.Join(reasons, ", "))
+		return
+	}
+	r.matched = true
+}
+
+type buildCounts struct {
+	attempted, passing int
+}
+
+func (c *buildCounts) add(outcome buildOutcome) {
+	if outcome != notBuilt {
+		c.attempted++
+	}
+	if outcome == passed {
+		c.passing++
+	}
+}
+
+func (c *buildCounts) ratio() string { return fmt.Sprintf("%d/%d", c.passing, c.attempted) }
+
+func logCoverage(t *testing.T, results []comparison) {
+	t.Helper()
+	var original, before, after buildCounts
+	var matched, lost int
+	for _, r := range results {
+		original.add(r.original)
+		before.add(r.before)
+		after.add(r.after)
+		if r.matched {
+			matched++
+		}
+		if r.before == passed && r.after != passed {
+			lost++
+		}
+	}
+	t.Logf("matched %d/%d, passing builds (original, baseline, candidate) %s, %s, %s, lost %d",
+		matched, len(results), original.ratio(), before.ratio(), after.ratio(), lost)
 }
 
 func validateSnapshot(t *testing.T, source string) {
@@ -118,24 +190,15 @@ func prepare(t *testing.T, work, source string) checkout {
 		t.Fatal("cannot copy the snapshot")
 	}
 
-	home := filepath.Join(work, "home")
-	if os.Mkdir(home, 0o700) != nil {
-		t.Fatal("cannot create a temporary home")
-	}
-	env := []string{
-		"HOME=" + home, "TMPDIR=" + home, "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "TZ=UTC",
-		"MSBUILDDISABLENODEREUSE=1", "UseSharedCompilation=false", "NuGetAudit=false",
-		"DOTNET_CLI_TELEMETRY_OPTOUT=1", "DOTNET_NOLOGO=1", "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=1",
-		"STUDIOCTL_HOME=" + home, "STUDIOCTL_SOCKET_DIR=" + home, "STUDIOCTL_NO_UPDATE_CHECK=1",
-		"GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_DATE=2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2026-01-01T00:00:00Z",
-	}
-	if dotnet, ok := os.LookupEnv("DOTNET_ROOT"); ok {
-		env = append(env, "DOTNET_ROOT="+dotnet)
-	}
+	// Use the worker's normal SDK, package sources and caches. An empty HOME changes
+	// what restores, and therefore which symbols the migration can see.
+	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0",
+		"GIT_AUTHOR_DATE=2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2026-01-01T00:00:00Z")
 	c := checkout{root: root, env: env}
 	c.git(t, "init", "-q", "--initial-branch=main")
 	c.git(t, "config", "user.name", "Test")
 	c.git(t, "config", "user.email", "test@localhost")
+	c.git(t, "config", "core.autocrlf", "false")
 	c.git(t, "add", "-f", "--", ".")
 	c.commit(t)
 	return c
@@ -253,9 +316,21 @@ func readFile(root fs.FS, path string, entry fs.DirEntry) (file, error) {
 	return file{mode: info.Mode(), digest: [sha256.Size]byte(hash.Sum(nil))}, errors.Join(err, reader.Close())
 }
 
+const appProject = "App/App.csproj"
+
+func buildOriginal(t *testing.T, work, source string) (snapshot, *build) {
+	t.Helper()
+	input := prepare(t, work, source)
+	original := input.snapshot(t, snapshot{})
+	if _, exists := original.files[appProject]; !exists {
+		return original, nil
+	}
+	return original, input.compile(t)
+}
+
 func (c checkout) compile(t *testing.T) *build {
 	t.Helper()
-	result := c.execute(t, "dotnet", "build", "App/App.csproj", "--disable-build-servers", "--nologo", "-v:q")
+	result := c.execute(t, "dotnet", "build", appProject, "--nologo", "-v:q")
 	var diagnostics []string
 	for line := range strings.SplitSeq(result.stdout+"\n"+result.stderr, "\n") {
 		if strings.Contains(line, ": error ") || strings.Contains(line, ": warning ") {
@@ -263,29 +338,76 @@ func (c checkout) compile(t *testing.T) *build {
 		}
 	}
 	if result.code != 0 && len(diagnostics) == 0 {
-		t.Fatal("build failed without a diagnostic")
+		// An unavailable SDK can fail before MSBuild emits diagnostics.
+		diagnostics = []string{result.stdout, result.stderr}
 	}
 	slices.Sort(diagnostics)
-	return &build{code: result.code, diagnostics: diagnostics}
+	return &build{code: result.code, diagnostics: diagnostics, packages: c.packages(t)}
 }
 
-func measure(t *testing.T, work, source, installation string, buildApps bool) run {
+// Include the resolved package versions and content hashes. Two successful
+// builds can use different packages, even with identical project files.
+func (c checkout) packages(t *testing.T) map[string]string {
 	t.Helper()
-	c := prepare(t, work, source)
+	data, err := os.ReadFile(filepath.Join(c.root, "App", "obj", "project.assets.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	var assets struct {
+		Libraries map[string]struct {
+			Type   string `json:"type"`
+			SHA512 string `json:"sha512"`
+		} `json:"libraries"`
+	}
+	if err != nil || json.Unmarshal(data, &assets) != nil || assets.Libraries == nil {
+		t.Fatal("could not read the package graph")
+	}
+	packages := make(map[string]string)
+	for name, library := range assets.Libraries {
+		if library.Type == "package" {
+			packages[name] = library.SHA512
+		}
+	}
+	return packages
+}
+
+// Reuse one server per installation for the whole manifest. Only the checkout
+// and the build clone belong to a single case.
+type worker struct {
+	home string
+	cli  string
+}
+
+func startWorker(t *testing.T, installation string) worker {
+	t.Helper()
+	home := t.TempDir()
 	bin := filepath.Join(installation, "bin")
-	if os.Symlink(bin, filepath.Join(work, "home", "bin")) != nil {
+	if os.Symlink(bin, filepath.Join(home, "bin")) != nil {
 		t.Fatal("cannot link the installed binaries")
 	}
-	cli := filepath.Join(bin, "studioctl")
-	defer func() {
-		if c.execute(t, cli, "server", "down").code != 0 {
-			t.Error("could not stop the isolated server")
-		}
-	}()
+	return worker{home: home, cli: filepath.Join(bin, "studioctl")}
+}
 
+func (w worker) command(t *testing.T, c checkout, args ...string) process {
+	t.Helper()
+	c.env = append(c.env, "STUDIOCTL_HOME="+w.home, "STUDIOCTL_SOCKET_DIR="+w.home, "STUDIOCTL_NO_UPDATE_CHECK=1")
+	return c.execute(t, w.cli, args...)
+}
+
+func (w worker) stop(t *testing.T) {
+	t.Helper()
+	c := checkout{root: w.home, env: os.Environ()}
+	if w.command(t, c, "server", "down").code != 0 {
+		t.Error("could not stop the server")
+	}
+}
+
+func (w worker) measure(t *testing.T, work, source string, buildApps bool) run {
+	t.Helper()
+	c := prepare(t, work, source)
 	r := run{input: c.snapshot(t, snapshot{})}
 	upgrade := func() pass {
-		output := c.execute(t, cli, "app", "upgrade", "v9", "--json")
+		output := w.command(t, c, "app", "upgrade", "v9", "--json")
 		return observe(t, output, c.snapshot(t, r.input))
 	}
 	r.first = upgrade()
@@ -360,5 +482,23 @@ func TestSnapshotDistinguishesEmptyTaskFoldersFromBuildProducts(t *testing.T) {
 	c.git(t, "add", "-f", output)
 	if _, ok := c.snapshot(t, initial).files[output]; !ok {
 		t.Fatal("missed a staged build product")
+	}
+}
+
+func TestBuildPackageEvidence(t *testing.T) {
+	c := checkout{root: t.TempDir()}
+	if c.packages(t) != nil {
+		t.Fatal("inferred package resolution without a restore")
+	}
+	dir := filepath.Join(c.root, "App", "obj")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const data = `{"libraries":{"App/1.0":{"type":"project"},"Altinn.App.Api/9.0.0":{"type":"package","sha512":"digest"}}}`
+	if err := os.WriteFile(filepath.Join(dir, "project.assets.json"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(c.packages(t), map[string]string{"Altinn.App.Api/9.0.0": "digest"}) {
+		t.Error("expected the restored package version and hash")
 	}
 }

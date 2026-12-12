@@ -55,6 +55,7 @@ type run struct {
 }
 
 type build struct {
+	packages    map[string]string
 	diagnostics []string
 	code        int
 }
@@ -64,8 +65,13 @@ var analysisTimer = regexp.MustCompile(
 	`("text":\s*"(?:Compiled the app against its current packages in|Semantic analysis unavailable after) )[0-9]+\.[0-9]+s - `,
 )
 
+const noResult = -1
+
 func observe(t *testing.T, cli process, state snapshot) pass {
 	t.Helper()
+	if cli.code != 0 && strings.TrimSpace(cli.stdout) == "" {
+		return pass{cli: cli, state: state, outcome: noResult}
+	}
 	cli.stdout = analysisTimer.ReplaceAllString(cli.stdout, "${1}<elapsed> - ")
 	var result struct {
 		ExitCode *int                             `json:"exitCode"`
@@ -107,6 +113,7 @@ func differences(before, after run) []string {
 		}
 	}
 	compare := func(label string, a, b pass) {
+		check(a.outcome != noResult && b.outcome != noResult, label+" missing result")
 		check(a.cli.code == b.cli.code, label+" process exit")
 		check(a.outcome == b.outcome, label+" upgrade outcome")
 		check(maps.Equal(a.actions, b.actions), label+" actions")
@@ -117,6 +124,7 @@ func differences(before, after run) []string {
 	compare("first", before.first, after.first)
 	if a, b := before.build, after.build; a != nil && b != nil {
 		check(a.code == b.code && slices.Equal(a.diagnostics, b.diagnostics), "build")
+		check((a.packages == nil) == (b.packages == nil) && maps.Equal(a.packages, b.packages), "packages")
 	} else {
 		check(a == b, "build coverage")
 	}
@@ -148,6 +156,7 @@ func TestDifferences(t *testing.T) {
 		"build":                  func(r *run) { r.build.diagnostics = []string{"CS0002"} },
 		"second upgrade outcome": func(r *run) { r.second.outcome = 1 },
 		"rerun coverage":         func(r *run) { r.second = nil },
+		"packages":               func(r *run) { r.build.packages = map[string]string{"Altinn.App.Core/9.0.0": "content"} },
 	}
 	for reason, change := range cases {
 		want, got := newRun(), newRun()
@@ -181,5 +190,13 @@ func TestIgnoreOnlyAnalysisTime(t *testing.T) {
 	}
 	if diff := differences(want, read("1.0", "7.2s")); !slices.Contains(diff, "first output") {
 		t.Error("ignored a change outside the analysis timer")
+	}
+}
+
+func TestPreflightFailureCannotCountAsAMatch(t *testing.T) {
+	stopped := observe(t, process{code: 1, stderr: "missing SDK"}, snapshot{})
+	r := run{first: stopped}
+	if !slices.Contains(differences(r, r), "first missing result") {
+		t.Error("counted two missing reports as an upgrade")
 	}
 }
