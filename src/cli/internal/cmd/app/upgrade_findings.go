@@ -62,6 +62,8 @@ func metadataText(f studioctlserver.UpgradeFinding) (string, string) {
 		return "Check invalid taskId values", "Replace each invalid taskId with the intended list of task IDs in taskIds."
 	case "metadata.invalidTaskIds":
 		return "Check invalid taskIds lists", "Use an array of task ID strings and remove the obsolete taskId."
+	case "metadata.duplicateEFormidling":
+		return "Resolve repeated eFormidling blocks", "Keep one eFormidling configuration in applicationmetadata.json and rerun the upgrade."
 	case "metadata.duplicateDataTypes":
 		return "Resolve repeated dataTypes properties", "Combine the declarations into a single dataTypes array."
 	case "metadata.unreadable":

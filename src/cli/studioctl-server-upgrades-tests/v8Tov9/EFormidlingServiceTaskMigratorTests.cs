@@ -310,6 +310,28 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
     }
 
     [Fact]
+    public async Task ACommaInsideACommentIsNeverASeparator()
+    {
+        const string file = "config/applicationmetadata.json";
+        _app.Write(file, "{\n  \"dataTypes\": [], // keep,\n  \"eFormidling\": {}\n}");
+        var result = await MigrateResult();
+        Assert.False(result.RequiresManualFollowUp);
+        Assert.Equal("{\n  \"dataTypes\": [] // keep,\n}", _app.Read(file));
+    }
+
+    [Fact]
+    public async Task DuplicateBlocksDoNotMigrateOneAndRemoveTheOther()
+    {
+        const string file = "config/applicationmetadata.json";
+        const string source = """{"eFormidling":{"receiver":"A"},"eFormidling":{}}""";
+        _app.Write(file, source);
+        var result = await MigrateResult();
+        Assert.True(result.RequiresManualFollowUp);
+        Assert.Equal("metadata.duplicateEFormidling", Assert.Single(result.Findings).Code);
+        Assert.Equal(source, _app.Read(file));
+    }
+
+    [Fact]
     public async Task EmptyBlock_IsStripped_NoTask_NoManualAction()
     {
         _app.Write(

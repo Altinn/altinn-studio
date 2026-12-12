@@ -16,6 +16,9 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9.EFormidlingServiceTaskMigration;
 internal sealed class ApplicationMetadataEFormidlingRewriter
 {
     private readonly string _metadataFile;
+    private readonly byte[] _source;
+
+    public bool HasDuplicateBlocks { get; private set; }
     private readonly List<string> _warnings = new();
 
     /// <summary>
@@ -41,6 +44,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
     public ApplicationMetadataEFormidlingRewriter(string metadataFile)
     {
         _metadataFile = metadataFile;
+        _source = File.ReadAllBytes(metadataFile);
     }
 
     public IReadOnlyList<string> GetWarnings() => _warnings;
@@ -51,12 +55,19 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
     /// </summary>
     public LegacyEFormidlingConfiguration? ReadLegacyConfiguration()
     {
-        using var doc = JsonDocument.Parse(File.ReadAllText(_metadataFile), AppFileJson.Document);
+        using var doc = JsonDocument.Parse(StripUtf8Bom(_source), AppFileJson.Document);
         if (
             doc.RootElement.ValueKind != JsonValueKind.Object
             || !doc.RootElement.TryGetProperty("eFormidling", out var block)
         )
         {
+            return null;
+        }
+
+        // TryGetProperty reads the last declaration. Never migrate one block and delete another.
+        if (doc.RootElement.EnumerateObject().Count(property => property.NameEquals("eFormidling")) > 1)
+        {
+            HasDuplicateBlocks = true;
             return null;
         }
 
@@ -102,11 +113,11 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
     /// mismatched), and is only removed when it occupies whole lines by itself; otherwise the file
     /// is left unchanged with a warning. Verifies the result still parses.
     /// </summary>
-    public async Task StripEFormidlingBlock(CandidateWriter edits = default)
+    public void StripEFormidlingBlock(CandidateWriter edits = default)
     {
-        var bytes = await File.ReadAllBytesAsync(_metadataFile);
+        var bytes = _source;
 
-        if (!TryLocateBlock(bytes, out var propertyStart, out var valueEnd))
+        if (!TryLocateBlock(bytes, out var propertyStart, out var valueEnd, out var previousEnd))
             return;
 
         // The property must start its own line (only whitespace before it).
@@ -152,24 +163,13 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
             return;
         }
 
-        // If the removed property was the last one in the root object, the previous content now ends
-        // with a trailing comma before the closing brace - drop that single comma byte.
-        int removeStart = lineStart;
-        int danglingCommaIndex = -1;
-        if (!hadTrailingComma)
-        {
-            for (int i = removeStart - 1; i >= 0; i--)
-            {
-                var b = bytes[i];
-                if (b == (byte)' ' || b == (byte)'\t' || b == (byte)'\r' || b == (byte)'\n')
-                    continue;
-                if (b == (byte)',')
-                    danglingCommaIndex = i;
-                break;
-            }
-        }
-
-        var resultBytes = RemoveSpan(bytes, removeStart, removeEnd, danglingCommaIndex);
+        // Start at the previous token, since the last comma on the preceding line
+        // could be part of a comment. When a comment comes first the remaining separator
+        // is a legal trailing comma. Keep it and the complete comment together.
+        while (previousEnd < lineStart && bytes[previousEnd] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            previousEnd++;
+        int comma = !hadTrailingComma && previousEnd < lineStart && bytes[previousEnd] == (byte)',' ? previousEnd : -1;
+        var resultBytes = RemoveSpan(bytes, lineStart, removeEnd, comma);
         try
         {
             using var _ = JsonDocument.Parse(StripUtf8Bom(resultBytes), AppFileJson.Document);
@@ -184,14 +184,14 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
             return;
         }
 
-        edits.Write(_metadataFile, resultBytes);
+        edits.Apply([new DocumentEdit(_metadataFile, bytes, resultBytes)]);
     }
 
     /// <summary>
     /// Locates the exact byte span of the top-level <c>eFormidling</c> property: from the opening
     /// quote of the property name through the end of its value.
     /// </summary>
-    private static bool TryLocateBlock(byte[] bytes, out int propertyStart, out int valueEnd)
+    private static bool TryLocateBlock(byte[] bytes, out int propertyStart, out int valueEnd, out int previousEnd)
     {
         propertyStart = 0;
         valueEnd = 0;
@@ -199,6 +199,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
         var memory = StripUtf8Bom(bytes);
         var bomLength = bytes.Length - memory.Length;
         var reader = new Utf8JsonReader(memory.Span, AppFileJson.Reader);
+        previousEnd = bomLength;
         while (reader.Read())
         {
             if (
@@ -213,6 +214,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
                 valueEnd = bomLength + (int)reader.BytesConsumed;
                 return true;
             }
+            previousEnd = bomLength + (int)reader.BytesConsumed;
         }
 
         return false;

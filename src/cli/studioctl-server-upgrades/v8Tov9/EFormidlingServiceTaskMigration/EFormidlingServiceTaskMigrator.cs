@@ -37,6 +37,21 @@ internal sealed class EFormidlingServiceTaskMigrator
 
         var metadataRewriter = new ApplicationMetadataEFormidlingRewriter(metadataFile);
         var config = metadataRewriter.ReadLegacyConfiguration();
+        if (metadataRewriter.HasDuplicateBlocks)
+            return new MigrationResult
+            {
+                Findings =
+                [
+                    UpgradeFinding.Decision(
+                        "metadata.duplicateEFormidling",
+                        "metadata",
+                        "checkMetadata",
+                        UpgradeSeverity.Manual,
+                        UpgradeDisposition.Manual,
+                        [UpgradeEvidence.InApp("config/applicationmetadata.json", 0, "eFormidling")]
+                    ),
+                ],
+            };
         if (config is null)
         {
             // No eFormidling block at all - nothing to migrate.
@@ -47,7 +62,7 @@ internal sealed class EFormidlingServiceTaskMigrator
         {
             // An empty (or null) block never configured anything; removing it clears the analyzer
             // error without adding a service task.
-            await metadataRewriter.StripEFormidlingBlock(edits);
+            metadataRewriter.StripEFormidlingBlock(edits);
             messages.WarnRange(metadataRewriter.GetWarnings());
             messages.Warn(
                 "Removed an empty legacy eFormidling block from applicationmetadata.json; no eFormidling "
@@ -137,7 +152,7 @@ internal sealed class EFormidlingServiceTaskMigrator
         }
 
         // Strip the legacy configuration last, so a failure above leaves it untouched.
-        await metadataRewriter.StripEFormidlingBlock(edits);
+        metadataRewriter.StripEFormidlingBlock(edits);
         await settingsRewriter.StripEnableEFormidling(edits);
         messages.WarnRange(metadataRewriter.GetWarnings().Skip(reportedMetadataWarnings));
         messages.WarnRange(settingsRewriter.GetWarnings());
