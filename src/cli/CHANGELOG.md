@@ -26,6 +26,9 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- Rerunning `studioctl app upgrade v9` still reports conflicting layout requirements and unfinished custom PDF layouts. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- `studioctl app upgrade v9` preserves C# files with unsupported encodings, ambiguous layout files and unreadable rule configurations for manual review. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- `studioctl app upgrade v9` checks for conflicting browser assets before removing `Index.cshtml`. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` keeps hand edits to generated calculation processors on rerun and preserves uncommitted JSON values in layout and text files. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` keeps the original settings when an existing task conflicts with the eFormidling migration. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade` no longer stages unrelated files edited while the upgrade runs. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
