@@ -16,8 +16,11 @@ internal enum ProcessorWrite
 /// </summary>
 internal sealed class DataProcessorFile(string appBasePath)
 {
+    private const string Folder = "ConvertedLegacyRules";
+    internal const string GeneratedNamespace = "Altinn.App.Logic." + Folder;
+
     internal static string FilePath(string root, string className) =>
-        Path.Combine(root, AppPaths.App, "logic", "ConvertedLegacyRules", $"{className}.cs");
+        Path.Combine(root, AppPaths.App, "logic", Folder, $"{className}.cs");
 
     public (ProcessorWrite Outcome, string RelativePath, DocumentEdit? Creation) Plan(string className, string code)
     {

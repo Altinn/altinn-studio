@@ -79,7 +79,7 @@ internal sealed class CSharpCodeGenerator(
         code.AppendLine("using Altinn.App.Core.Models;");
         code.AppendLine("using Microsoft.Extensions.Logging;");
         code.AppendLine("#nullable enable");
-        code.AppendLine("namespace Altinn.App.Logic.ConvertedLegacyRules;");
+        code.AppendLine($"namespace {DataProcessorFile.GeneratedNamespace};");
         // IDataProcessor runs before the app's own processors, which may use the calculated values.
         code.AppendLine($"public class {className}(ILogger<{className}> logger) : IDataProcessor, IDataWriteProcessor");
         code.OpenBrace();

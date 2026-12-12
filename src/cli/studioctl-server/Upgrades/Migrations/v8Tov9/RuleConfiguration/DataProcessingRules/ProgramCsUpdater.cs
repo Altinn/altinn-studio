@@ -6,81 +6,62 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 
 /// <summary>
-/// Updates Program.cs to register IDataProcessor implementations
+/// One registration document for all layout sets in the calculation rule. Rewrites compose
+/// in discovery order. The caller receives at most one edit against the original bytes.
 /// </summary>
-internal sealed class ProgramCsUpdater
+internal sealed class ProgramCsUpdater(string root)
 {
-    private readonly string _appBasePath;
+    private readonly Lazy<Source?> _source = new(() => Read(root));
+    private CompilationUnitSyntax? _updated;
 
-    public ProgramCsUpdater(string appBasePath)
+    internal bool TryRegister(string className)
     {
-        _appBasePath = appBasePath;
+        if (_source.Value is not { } source)
+            return false;
+        var rewriter = new ProgramCsRewriter(className);
+        if (rewriter.Visit(_updated ?? source.Root) is not CompilationUnitSyntax next || !rewriter.RegistrationAdded)
+            return false;
+        _updated = next;
+        return true;
     }
 
-    /// <summary>
-    /// Plan a data processor registration in Program.cs.
-    /// </summary>
-    /// <param name="className">The class name (e.g., "ChangenameDataProcessor")</param>
-    /// <returns>The proposed file, or null if the entry point cannot be updated.</returns>
-    public DocumentEdit? PlanRegistration(string className)
+    internal DocumentEdit? PlanEdit()
     {
-        var programCsPath = AppFiles.Find(_appBasePath, AppPaths.Program);
-        if (programCsPath is null)
+        if (_updated is null || _source.Value is not { } source)
             return null;
+        var updated = AddNamespace(_updated).ToFullString();
+        var edit = Utf8TextFile.RewriteCSharp(source.Path, source.Original, updated);
+        return source.Original.AsSpan().SequenceEqual(edit.Proposed) ? null : edit;
+    }
 
-        var input = File.ReadAllBytes(programCsPath);
+    private sealed record Source(string Path, byte[] Original, CompilationUnitSyntax Root);
+
+    private static Source? Read(string root)
+    {
+        if (AppFiles.Find(root, AppPaths.Program) is not { } path)
+            return null;
+        var input = File.ReadAllBytes(path);
         if (!System.Text.Unicode.Utf8.IsValid(input))
             return null;
+
         var (content, _) = Utf8TextFile.Decode(input);
+        return new Source(path, input, CSharpSyntaxTree.ParseText(content).GetCompilationUnitRoot());
+    }
 
-        // Parse the file using Roslyn
-        var tree = CSharpSyntaxTree.ParseText(content);
-        var root = tree.GetRoot();
+    private static CompilationUnitSyntax AddNamespace(CompilationUnitSyntax root)
+    {
+        if (root.Usings.Any(directive => directive.Name?.ToString() == DataProcessorFile.GeneratedNamespace))
+            return root;
 
-        // Use the rewriter to add the registration
-        var rewriter = new ProgramCsRewriter(className);
-        var newRoot = rewriter.Visit(root);
+        var directive = SyntaxFactory
+            .UsingDirective(SyntaxFactory.ParseName(DataProcessorFile.GeneratedNamespace))
+            .WithUsingKeyword(SyntaxFactory.Token(SyntaxKind.UsingKeyword).WithTrailingTrivia(SyntaxFactory.Space));
+        if (root.Usings.Count == 0)
+            return root.AddUsings(directive.WithTrailingTrivia(SyntaxFactory.LineFeed));
 
-        if (!rewriter.RegistrationAdded)
-        {
-            return null;
-        }
-
-        // Check if the using statement needs to be added
-        var compilationUnit = newRoot as CompilationUnitSyntax;
-        if (compilationUnit != null)
-        {
-            var hasUsingStatement = compilationUnit.Usings.Any(u =>
-                u.Name?.ToString() == "Altinn.App.Logic.ConvertedLegacyRules"
-            );
-
-            if (!hasUsingStatement)
-            {
-                // Add the using statement - copy trivia from an existing using statement
-                var newUsing = SyntaxFactory
-                    .UsingDirective(SyntaxFactory.ParseName("Altinn.App.Logic.ConvertedLegacyRules"))
-                    .WithUsingKeyword(
-                        SyntaxFactory.Token(SyntaxKind.UsingKeyword).WithTrailingTrivia(SyntaxFactory.Space)
-                    );
-
-                // If there are existing usings, copy the trivia pattern from the last one
-                if (compilationUnit.Usings.Count > 0)
-                {
-                    var lastUsing = compilationUnit.Usings[^1];
-                    newUsing = newUsing
-                        .WithLeadingTrivia(lastUsing.GetLeadingTrivia())
-                        .WithTrailingTrivia(lastUsing.GetTrailingTrivia());
-                }
-                else
-                {
-                    newUsing = newUsing.WithTrailingTrivia(SyntaxFactory.LineFeed);
-                }
-
-                compilationUnit = compilationUnit.AddUsings(newUsing);
-                newRoot = compilationUnit;
-            }
-        }
-
-        return Utf8TextFile.RewriteCSharp(programCsPath, input, newRoot.ToFullString());
+        var last = root.Usings[^1];
+        return root.AddUsings(
+            directive.WithLeadingTrivia(last.GetLeadingTrivia()).WithTrailingTrivia(last.GetTrailingTrivia())
+        );
     }
 }

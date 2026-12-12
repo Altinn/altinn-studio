@@ -59,6 +59,7 @@ internal static class DataProcessorMigration
                 StringComparer.OrdinalIgnoreCase
             );
 
+        var program = new ProgramCsUpdater(context.Root);
         var followUps = new List<UpgradeFinding>();
         foreach (var plan in plans)
         {
@@ -79,12 +80,14 @@ internal static class DataProcessorMigration
             if (plan.Pending.Count > 0)
             {
                 collisions.TryGetValue(plan.ClassName, out var peers);
-                GenerateProcessor(context, inputs, plan, peers, builder, followUps);
+                GenerateProcessor(program, inputs, plan, peers, builder, followUps);
             }
             if (followUps.Skip(first).Any(finding => finding.RequiresManualWork))
                 layoutSetsToKeep.Add(set.Name);
         }
 
+        if (program.PlanEdit() is { } registration)
+            builder.Edits.Add(registration);
         builder.Findings.AddRange(followUps);
         return builder.Build();
     }
@@ -127,7 +130,7 @@ internal static class DataProcessorMigration
     }
 
     private static void GenerateProcessor(
-        MigrationContext context,
+        ProgramCsUpdater program,
         LegacyRuleInputs inputs,
         ProcessorPlan plan,
         LegacyRuleSet[]? collisions,
@@ -174,7 +177,7 @@ internal static class DataProcessorMigration
             handler,
             inputs.Types(model, builder.Findings.Add)
         ).Generate();
-        var (outcome, path, creation) = new DataProcessorFile(context.Root).Plan(
+        var (outcome, path, creation) = new DataProcessorFile(inputs.Root).Plan(
             generated.ClassName,
             generated.GeneratedCode
         );
@@ -204,9 +207,7 @@ internal static class DataProcessorMigration
             );
         }
 
-        if (new ProgramCsUpdater(context.Root).PlanRegistration(generated.ClassName) is { } registration)
-            builder.Edits.Add(registration);
-        else
+        if (!program.TryRegister(generated.ClassName))
             followUps.Add(
                 UpgradeFinding.Manual(
                     "layouts.processorRegistration",

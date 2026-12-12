@@ -832,6 +832,47 @@ public sealed class CalculationExpressionMigrationTests
         );
     }
 
+    [Fact]
+    public void MultipleProcessorsShareOneRegistrationProposalAndRepeatWithoutChanges()
+    {
+        using var app = CreateApp();
+        app.Write(
+            "ui/layout-sets.json",
+            """
+            {"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]},
+                     {"id":"other","dataType":"model","tasks":["Task_2"]}]}
+            """
+        );
+        app.Write("ui/other/layouts/page.json", """{"data":{"layout":[]}}""");
+        const string function = "round: function(obj) { return Math.floor(obj.a); }";
+        WriteRules(app, new() { ["first"] = Rule("round", "result") }, function);
+        WriteRules(app, new() { ["second"] = Rule("round", "other") }, function, "other");
+
+        MigrationResult Plan() =>
+            DataProcessorMigration.Convert(
+                app.Context,
+                new LegacyRuleInputs(app.Files),
+                new HashSet<string>(StringComparer.Ordinal)
+            );
+
+        var program = app.Read("Program.cs");
+        var proposal = Plan();
+        Assert.Equal(program, app.Read("Program.cs"));
+        Assert.Equal(2, proposal.Findings.Count(finding => finding.Code == "layouts.processorCreated"));
+        Assert.Single(proposal.Edits, edit => Path.GetFileName(edit.Path) == "Program.cs");
+        TempAppFolder.Apply(proposal);
+        var registered = app.Read("Program.cs");
+        Assert.Contains("IDataProcessor, FormDataProcessor>", registered);
+        Assert.Contains("IDataProcessor, OtherDataProcessor>", registered);
+        Assert.Single(
+            registered.Split('\n'),
+            line => line.Contains("using Altinn.App.Logic.ConvertedLegacyRules;", StringComparison.Ordinal)
+        );
+
+        Assert.Empty(Plan().Edits);
+        Assert.Equal(registered, app.Read("Program.cs"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
