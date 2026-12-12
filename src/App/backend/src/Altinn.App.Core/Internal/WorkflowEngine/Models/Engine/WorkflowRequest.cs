@@ -33,8 +33,8 @@ internal sealed record WorkflowRequest
     public DateTimeOffset? StartAt { get; init; }
 
     /// <summary>
-    /// An optional time by which the workflow must be done. At that time the engine fails the step the workflow is on,
-    /// and no step is retried, waits or starts after it.
+    /// An optional time by which the workflow must be done or parked. At that time the engine fails the step the
+    /// workflow is on, and no step is retried or starts after it. A step that defers removes the deadline.
     /// </summary>
     [JsonPropertyName("deadline")]
     public DateTimeOffset? Deadline { get; init; }
