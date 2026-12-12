@@ -14,7 +14,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// </summary>
 internal sealed class LayoutMigrations(string projectFolder)
 {
-    private readonly LegacyRuleInputs _inputs = new(projectFolder);
+    private LegacyRuleInputs? _inputs;
+
+    private LegacyRuleInputs Inputs(MigrationContext context) => _inputs ??= new LegacyRuleInputs(context.Files);
+
     private readonly HashSet<string> layoutSetsToKeep = new(StringComparer.Ordinal);
 
     internal IEnumerable<Migration> Rules()
@@ -28,7 +31,7 @@ internal sealed class LayoutMigrations(string projectFolder)
             yield return migration;
         yield return Migration.Define(
             "layouts.calculations",
-            context => DataProcessorMigration.Convert(context, _inputs, layoutSetsToKeep)
+            context => DataProcessorMigration.Convert(context, Inputs(context), layoutSetsToKeep)
         ) with
         {
             FailureAction = retained,
@@ -55,7 +58,7 @@ internal sealed class LayoutMigrations(string projectFolder)
         ShowBackButtonMigrator.Apply(workspace);
         InvalidValidationMaskMigration.Apply(workspace);
         var deprecated = DeprecatedLayoutPropertiesMigrator.Apply(workspace);
-        var rules = new ConditionalRenderingConverter(projectFolder, workspace).ConvertAllLayoutSets(_inputs);
+        var rules = new ConditionalRenderingConverter(projectFolder, workspace).ConvertAllLayoutSets(Inputs(context));
         var indicators = OptionalIndicatorLayoutMigration.Apply(workspace);
         var edits = workspace.PlanEdits(context.CancellationToken);
 
@@ -162,7 +165,7 @@ internal sealed class LayoutMigrations(string projectFolder)
         var log = new MigrationLog();
         var removals = new List<DocumentEdit>();
         var kept = new List<LegacyRuleSet>();
-        foreach (var set in _inputs.Sets)
+        foreach (var set in Inputs(context).Sets)
         {
             context.CancellationToken.ThrowIfCancellationRequested();
             if (layoutSetsToKeep.Contains(set.Name))

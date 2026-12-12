@@ -42,28 +42,20 @@ internal abstract record SourceTaskPdfLayout
 /// (<c>ui/&lt;taskId&gt;/Settings.json</c>) - unless that migration was held back, in which case
 /// <c>layout-sets.json</c> still maps the task to its layout set folder.
 /// </summary>
-internal sealed class SourceTaskPdfLayoutResolver
+internal sealed class SourceTaskPdfLayoutResolver(TaskUiSettings taskUiSettings)
 {
-    private readonly TaskUiSettings _taskUiSettings;
-
-    public SourceTaskPdfLayoutResolver(string projectFolder)
-    {
-        _taskUiSettings = new TaskUiSettings(projectFolder);
-    }
-
     /// <summary>A path as the upgrade reports it: relative to the project folder, with forward slashes.</summary>
-    public string DisplayPath(string path) => _taskUiSettings.DisplayPath(path);
+    public string DisplayPath(string path) => taskUiSettings.DisplayPath(path);
 
     public SourceTaskPdfLayout Resolve(string taskId)
     {
         // A task id that is not a plain folder name cannot have a task folder (and must not be used to
         // build paths to copy from or to).
-        if (_taskUiSettings.UiFolder is not { } uiFolder || !TaskUiSettings.IsPlainFolderName(taskId))
+        if (taskUiSettings.UiFolder is not { } uiFolder || !TaskUiSettings.IsPlainFolderName(taskId))
             return new SourceTaskPdfLayout.Automatic();
 
-        var layoutSetsFile = Path.Combine(uiFolder, AppPaths.LayoutSetsFileName);
-        return File.Exists(layoutSetsFile)
-            ? ResolveFromLayoutSets(uiFolder, layoutSetsFile, taskId)
+        return taskUiSettings.LayoutSets is { } mapping
+            ? ResolveFromLayoutSets(uiFolder, mapping, taskId)
             : ResolveFromFolder(uiFolder, taskId, taskId);
     }
 
@@ -71,18 +63,13 @@ internal sealed class SourceTaskPdfLayoutResolver
     /// The layout-set migration was held back, so the task's UI is still in a v8 layout set. A custom
     /// layout cannot be copied for the PDF service task until that migration has moved it to a task folder.
     /// </summary>
-    private SourceTaskPdfLayout ResolveFromLayoutSets(string uiFolder, string layoutSetsFile, string taskId)
+    private SourceTaskPdfLayout ResolveFromLayoutSets(string uiFolder, LayoutSetRevision mapping, string taskId)
     {
-        string? layoutSetId;
-        try
-        {
-            layoutSetId = TaskUiSettings.FindLayoutSetForTask(layoutSetsFile, taskId)?.Id;
-        }
-        catch (JsonException ex)
-        {
-            return Unreadable(layoutSetsFile, taskId, ex);
-        }
+        var layoutSetsFile = Path.Combine(uiFolder, AppPaths.LayoutSetsFileName);
+        if (mapping.Document is not { } document)
+            return Unreadable(layoutSetsFile, taskId, TaskUiSettings.MappingFailure(mapping));
 
+        var layoutSetId = document.FirstForTask(taskId)?.Id;
         if (layoutSetId is null || !TaskUiSettings.IsPlainFolderName(layoutSetId))
             return new SourceTaskPdfLayout.Automatic();
 
@@ -162,7 +149,7 @@ internal sealed class SourceTaskPdfLayoutResolver
         }
         catch (JsonException ex)
         {
-            return Unreadable(settingsFile, taskId, ex);
+            return Unreadable(settingsFile, taskId, ProcessReadFailure.From(ex));
         }
         catch (DecoderFallbackException)
         {
@@ -176,13 +163,6 @@ internal sealed class SourceTaskPdfLayoutResolver
         }
     }
 
-    private SourceTaskPdfLayout.Unresolved Unreadable(string file, string taskId, JsonException ex) =>
-        new(
-            UpgradeFinding.Review(
-                "pdf.unreadableSettings",
-                ProcessReadFailure.From(ex),
-                taskId,
-                [new(DisplayPath(file), 0, "")]
-            )
-        );
+    private SourceTaskPdfLayout.Unresolved Unreadable(string file, string taskId, ProcessReadFailure failure) =>
+        new(UpgradeFinding.Review("pdf.unreadableSettings", failure, taskId, [new(DisplayPath(file), 0, "")]));
 }

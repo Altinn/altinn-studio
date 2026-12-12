@@ -29,6 +29,28 @@ public static class TaskBindingApps
     public static TestApp EmptyTaskId { get; } =
         Legacy.WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","taskId":""}]}""");
 
+    /// <summary>A v8 layout referring to the second of two models whose IDs differ only by case.</summary>
+    public static TestApp FormLayout { get; } =
+        SingleTask("data")
+            .WithFile(
+                AppPaths.Metadata,
+                """
+                {"dataTypes":[
+                    {"id":"Model","appLogic":{"classRef":"Other.Model"}},
+                    {"id":"model","taskId":"Task_1",/* model for the form */"appLogic":{"classRef":"TestModels.Root"}},
+                ]}
+                """
+            )
+            .WithFile(
+                AppPaths.LayoutSets,
+                """
+                {"sets":[
+                    {"id":"fo\u0072m","dataType":"model","tasks":["Task_1", "Task_1"]},
+                ],"uiSettings":{/* keep */"compact":true}}
+                """
+            )
+            .WithFile("App/ui/form/layouts/Page.json", """{"data":{"layout":[]}}""");
+
     /// <summary>A single task and the model bound to it, with the type spelled exactly as supplied.</summary>
     public static TestApp SingleTask(string taskType) =>
         Legacy.WithFile(

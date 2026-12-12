@@ -1,16 +1,18 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 
-internal sealed record LayoutSet(string Id, string? DataType, string? Type, bool IsSubform, IReadOnlyList<string> Tasks)
+/// <summary>A v8 declaration with the destination choices for the v9 folder migration.</summary>
+internal sealed record LayoutSet(V8LayoutSet Source, bool IsSubform)
 {
-    public IReadOnlyList<string> Destinations { get; } = IsSubform || Tasks.Count == 0 ? [Id] : Tasks;
+    internal string Id => Source.Id;
+    internal IReadOnlyList<string> Tasks { get; } = Source.Tasks.Distinct(StringComparer.Ordinal).ToArray();
+    internal IReadOnlyList<string> Destinations => IsSubform || Tasks.Count == 0 ? [Id] : Tasks;
 }
 
-/// <summary>Reads the v8 UI mapping and references from layouts without resolving any paths on disk.</summary>
+/// <summary>Collects subform references and checks whether a layout set can move to task folders.</summary>
 internal static class LayoutSetReader
 {
     private static readonly JsonDocumentOptions _options = TaskUiSettings.JsonOptions with
@@ -21,26 +23,13 @@ internal static class LayoutSetReader
     internal static JsonObject? ReadObject(byte[] file) =>
         JsonNode.Parse(Utf8TextFile.Decode(file).Text, documentOptions: _options) as JsonObject;
 
-    internal static LayoutSet? ReadSet(JsonNode? item, IReadOnlySet<string> subforms)
+    internal static LayoutSet? PlanSet(V8LayoutSet source, IReadOnlySet<string> subforms)
     {
-        if (item is not JsonObject obj || !TryString(obj["id"], out var id) || !ValidFolder(id))
+        if (!ValidFolder(source.Id) || !source.Tasks.All(ValidFolder))
             return null;
-        if (obj["tasks"] is not (null or JsonArray))
-            return null;
-        var tasks = new List<string>();
-        if (obj["tasks"] is JsonArray taskIds)
-        {
-            foreach (var node in taskIds)
-            {
-                if (!TryString(node, out var task) || !ValidFolder(task))
-                    return null;
-                tasks.Add(task);
-            }
-        }
-        if (!TryString(obj["type"], out var type) || !TryString(obj["dataType"], out var dataType))
-            return null;
-        bool subform = subforms.Contains(id) || string.Equals(type, "subform", StringComparison.OrdinalIgnoreCase);
-        return new LayoutSet(id, dataType, type, subform, tasks.Distinct(StringComparer.Ordinal).ToList());
+        bool subform =
+            subforms.Contains(source.Id) || string.Equals(source.Type, "subform", StringComparison.OrdinalIgnoreCase);
+        return new LayoutSet(source, subform);
     }
 
     private static bool TryString(JsonNode? node, out string? value)
@@ -50,7 +39,7 @@ internal static class LayoutSetReader
     }
 
     // Check the portable names even on Linux, since the result may later be checked out on Windows.
-    private static bool ValidFolder([NotNullWhen(true)] string? id) =>
+    private static bool ValidFolder(string id) =>
         !string.IsNullOrWhiteSpace(id)
         && TaskUiSettings.IsPlainFolderName(id)
         && !id.EndsWith('.')

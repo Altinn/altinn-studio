@@ -6,6 +6,8 @@ using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -1208,6 +1210,51 @@ public sealed class CalculationExpressionMigrationTests
         Assert.Empty(migration.ConvertedRules);
         Assert.Equal(2, migration.ManualRules["form"].Count);
         Assert.Equal(before, File.ReadAllBytes(CalculationPath(app)));
+    }
+
+    [Fact]
+    public async Task ProcessorAndMigratedUiUseTheSameCaseSensitiveModel()
+    {
+        using var app = CreateApp();
+        var source = TaskBindingApps.FormLayout;
+        app.WriteBytes("config/applicationmetadata.json", source.ReadBytes(AppPaths.Metadata));
+        app.WriteBytes("ui/layout-sets.json", source.ReadBytes(AppPaths.LayoutSets));
+        WriteRules(
+            app,
+            new() { ["rounded"] = Rule("rounded", "other") },
+            "rounded: function(obj) { return Math.floor(obj.a); }"
+        );
+
+        await RunUpgrade(app);
+
+        var processor = app.Read("logic/ConvertedLegacyRules/FormDataProcessor.cs");
+        Assert.Contains("using TestModels;", processor);
+        Assert.Contains("if (data is Root model)", processor);
+        var settings = V9TaskSettingsDocument.Parse(app.Read("ui/Task_1/Settings.json"));
+        Assert.Equal("model", settings?.DefaultDataType);
+        Assert.Null(app.Files.ReadLayoutSets());
+    }
+
+    [Fact]
+    public async Task AmbiguousModelDeclarationsKeepTheProcessorSources()
+    {
+        using var app = CreateApp();
+        app.Write(
+            "config/applicationmetadata.json",
+            """{"dataTypes":[{"id":"model","appLogic":{"classRef":"Other.Model","ClassRef":"TestModels.Root"}}]}"""
+        );
+        WriteRules(app, new() { ["sum"] = Rule("sum", "result") }, "sum: function(obj) { " + Sum + " }");
+        var handler = app.ReadBytes("ui/form/RuleHandler.js");
+        var config = app.ReadBytes("ui/form/RuleConfiguration.json");
+        var report = new UpgradeReport();
+
+        await RunUpgrade(app, report);
+
+        Assert.Contains(report.Findings, f => f.Code == "layouts.processorModel" && f.Subject == "form");
+        Assert.Equal(handler, app.ReadBytes("ui/form/RuleHandler.js"));
+        Assert.Equal(config, app.ReadBytes("ui/form/RuleConfiguration.json"));
+        Assert.NotNull(app.Files.ReadLayoutSets());
+        Assert.False(File.Exists(CalculationPath(app)));
     }
 
     [Fact]

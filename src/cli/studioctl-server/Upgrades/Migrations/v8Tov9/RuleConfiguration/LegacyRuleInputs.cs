@@ -9,15 +9,15 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 /// Conditional expressions, calculations and generated processors consume the same revisions.
 /// Never rediscover files during cleanup. Only documents in this snapshot may be retired.
 /// </summary>
-internal sealed class LegacyRuleInputs(string projectFolder)
+internal sealed class LegacyRuleInputs(AppFiles files)
 {
-    private readonly Lazy<IReadOnlyList<LegacyRuleSet>> _sets = new(() => ReadSets(projectFolder));
+    internal LegacyRuleInputs(string projectFolder)
+        : this(new AppFiles(projectFolder)) { }
+
+    private readonly Lazy<IReadOnlyList<LegacyRuleSet>> _sets = new(() => ReadSets(files.Root));
     private readonly Lazy<DataModelResolver> _models = new(() =>
-    {
-        var models = new DataModelResolver(projectFolder);
-        models.LoadConfiguration();
-        return models;
-    });
+        new DataModelResolver(files.ReadLayoutSets()?.Document, files.ReadMetadata()?.Document)
+    );
     private readonly Dictionary<string, DataModelTypeResolver?> _types = new(StringComparer.Ordinal);
 
     public IReadOnlyList<LegacyRuleSet> Sets => _sets.Value;
@@ -28,7 +28,7 @@ internal sealed class LegacyRuleInputs(string projectFolder)
     {
         if (!_types.TryGetValue(model.FullClassRef, out var types))
         {
-            var resolver = new DataModelTypeResolver(projectFolder, warn);
+            var resolver = new DataModelTypeResolver(files.Root, warn);
             types = resolver.LoadDataModelType(model) ? resolver : null;
             _types.Add(model.FullClassRef, types);
         }

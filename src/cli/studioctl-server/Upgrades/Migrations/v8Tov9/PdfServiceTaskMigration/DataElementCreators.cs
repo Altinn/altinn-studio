@@ -40,12 +40,12 @@ internal sealed class DataElementCreators
         _code = code;
     }
 
-    /// <param name="projectFolder">The app's folder.</param>
+    /// <param name="taskUiSettings">The task and layout set bindings for this pass.</param>
     /// <param name="code">The app's C# source.</param>
     /// <param name="metadata">The content of applicationmetadata.json.</param>
     /// <param name="process">process.bpmn.</param>
     public static DataElementCreators Find(
-        string projectFolder,
+        TaskUiSettings taskUiSettings,
         CSharpSourceScanner code,
         FormsMetadata metadata,
         XDocument process
@@ -56,7 +56,7 @@ internal sealed class DataElementCreators
         [
             .. CreatedByBackend(metadata),
             .. PaymentDataTypes(process),
-            .. SubformDataTypes(projectFolder),
+            .. SubformDataTypes(taskUiSettings),
             .. codeCreated.DataTypes,
         ];
         return new DataElementCreators(created, codeCreated);
@@ -112,9 +112,8 @@ internal sealed class DataElementCreators
         ?? [];
 
     /// <summary>The data types of the layout sets Subform components name.</summary>
-    private static IEnumerable<string> SubformDataTypes(string projectFolder)
+    private static IEnumerable<string> SubformDataTypes(TaskUiSettings taskUiSettings)
     {
-        var taskUiSettings = new TaskUiSettings(projectFolder);
         if (taskUiSettings.UiFolder is not { } uiFolder)
             return [];
 

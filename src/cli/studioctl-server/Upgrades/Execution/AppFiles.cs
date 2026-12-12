@@ -1,14 +1,16 @@
+using System.Text;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
 /// The files visible to one run, including the changes made by earlier rules. Keep only the
-/// latest metadata revision. A fresh read also detects changes made outside the candidate writer.
+/// latest revision of each document. A fresh read also detects changes made outside the candidate writer.
 /// </summary>
 internal sealed class AppFiles(string root) : AppSource
 {
     private MetadataRevision? _metadata;
+    private LayoutSetRevision? _layoutSets;
 
     internal string Root => root;
 
@@ -19,14 +21,26 @@ internal sealed class AppFiles(string root) : AppSource
         return file is null ? null : ObserveMetadata(file, await File.ReadAllBytesAsync(file, token));
     }
 
+    internal MetadataRevision? ReadMetadata() =>
+        Find(root, AppPaths.Metadata) is { } file ? ObserveMetadata(file, File.ReadAllBytes(file)) : null;
+
+    internal LayoutSetRevision? ReadLayoutSets()
+    {
+        var file = Path.Combine(UiDirectory(root), AppPaths.LayoutSetsFileName);
+        if (!File.Exists(file))
+            return null;
+
+        var bytes = File.ReadAllBytes(file);
+        if (_layoutSets is null || !_layoutSets.Matches(bytes))
+            _layoutSets = new LayoutSetRevision(bytes);
+        return _layoutSets;
+    }
+
     internal V9UiBindings ReadBindings()
     {
         var reader = new V9UiBindingReader();
-        if (Find(root, AppPaths.Metadata) is { } file)
-        {
-            var revision = ObserveMetadata(file, File.ReadAllBytes(file));
+        if (ReadMetadata() is { } revision)
             reader.ReadMetadata(revision.Path, revision.Document);
-        }
         if (Find(root, AppPaths.Process) is { } process)
             reader.Read(ObservedPath(process), File.ReadAllBytes(process));
         return reader.Build();
@@ -61,4 +75,33 @@ internal sealed class AppFiles(string root) : AppSource
         var file = SafePath.Resolve(repository, path);
         return File.Exists(file) ? file : null;
     }
+}
+
+/// <summary>The mapping used to select a model and the exact bytes a folder conversion may retire.</summary>
+internal sealed class LayoutSetRevision
+{
+    private readonly byte[] _content;
+
+    internal LayoutSetRevision(byte[] content)
+    {
+        _content = content;
+        try
+        {
+            Document = V8LayoutSets.Parse(Utf8TextFile.Decode(content).Text, out var error);
+            if (Document is null && error != default)
+                Diagnostic = error.ToString();
+        }
+        catch (DecoderFallbackException)
+        {
+            InvalidEncoding = true;
+        }
+    }
+
+    internal V8LayoutSets? Document { get; }
+    internal string? Diagnostic { get; }
+    internal bool InvalidEncoding { get; }
+
+    internal bool Matches(ReadOnlySpan<byte> content) => content.SequenceEqual(_content);
+
+    internal DocumentEdit Retire() => new(AppPaths.LayoutSetsFileName, [.. _content], null);
 }

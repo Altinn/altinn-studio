@@ -106,8 +106,7 @@ internal static class ServiceTaskPageMigration
             return log.Result;
 
         var uiPath = AppFiles.UiDirectory(projectFolder);
-        var mapping = Path.Combine(uiPath, AppPaths.LayoutSetsFileName);
-        if (File.Exists(mapping))
+        if (new AppFiles(projectFolder).ReadLayoutSets() is { } mapping)
         {
             // Automatic PDF tasks created by an earlier pass have no pages of their own. Do not
             // manufacture a new manual action on every retry of an unrelated layout conversion.
@@ -133,20 +132,12 @@ internal static class ServiceTaskPageMigration
         return log.Result;
     }
 
-    private static bool HasPendingUi(string uiPath, string mapping, string taskId)
-    {
-        if (File.Exists(Path.Combine(uiPath, taskId, AppPaths.TaskSettingsFileName)))
-            return true;
-        try
-        {
-            return TaskUiSettings.FindLayoutSetForTask(mapping, taskId) is not null;
-        }
-        catch (JsonException)
-        {
-            // The mapping is unavailable, so a task's pages cannot be ruled out.
-            return true;
-        }
-    }
+    private static bool HasPendingUi(string uiPath, LayoutSetRevision mapping, string taskId) =>
+        // An unreadable mapping cannot rule out a task's pages.
+        mapping.Document
+            is null
+        || mapping.Document.FirstForTask(taskId) is not null
+        || File.Exists(Path.Combine(uiPath, taskId, AppPaths.TaskSettingsFileName));
 
     private static IEnumerable<(string TaskId, string? TaskType)> ServiceTasks(XDocument doc)
     {

@@ -49,7 +49,7 @@ internal sealed class PdfServiceTaskMigrator
         if (revision?.Document is not { } metadata || PdfMetadataPlan.Create(metadata) is not { } plan)
             return [];
 
-        var resolver = new SourceTaskPdfLayoutResolver(files.Root);
+        var resolver = new SourceTaskPdfLayoutResolver(new TaskUiSettings(files));
         var findings = new List<UpgradeFinding>();
         foreach (var task in plan.Tasks)
         {
@@ -141,7 +141,7 @@ internal sealed class PdfServiceTaskMigrator
             );
         }
 
-        var taskUi = new TaskUiSettings(ProjectFolder);
+        var taskUi = new TaskUiSettings(_files);
         var needsInsertion = plan.Tasks.Count > 0;
         var checkCopies =
             taskUi.UiFolder is { } folder
@@ -158,12 +158,12 @@ internal sealed class PdfServiceTaskMigrator
             if (processRewriter is null)
                 return log.Result;
 
-            var creators = DataElementCreators.Find(ProjectFolder, _code, metadata, processRewriter.Document);
+            var creators = DataElementCreators.Find(taskUi, _code, metadata, processRewriter.Document);
             var (tasks, uncertain) = PlanPdfTasks(plan.Tasks, creators, taskUi, log);
 
             // Decide how each task's PDF must render before changing anything. A task whose legacy PDF
             // came from a custom layout gets a layout set of its own for its PDF service task.
-            var layoutResolver = new SourceTaskPdfLayoutResolver(ProjectFolder);
+            var layoutResolver = new SourceTaskPdfLayoutResolver(taskUi);
             var pdfTaskUis = new Dictionary<string, (SourceTaskPdfLayout.Custom Source, PdfTaskUi Ui)>(
                 StringComparer.Ordinal
             );

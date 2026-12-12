@@ -13,7 +13,6 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 /// </summary>
 internal sealed class LayoutSetMigration
 {
-    private const string Mapping = AppPaths.LayoutSetsFileName;
     private const string Settings = AppPaths.TaskSettingsFileName;
     private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
 
@@ -44,37 +43,29 @@ internal sealed class LayoutSetMigration
         }
     }
 
-    internal static LayoutSetPlan Plan(UiFiles files, V9UiBindings bindings)
+    internal static LayoutSetPlan Plan(UiFiles files, V9UiBindings bindings, LayoutSetRevision? mapping)
     {
-        if (!files.TryGetValue(Mapping, out var mapping))
+        if (mapping is null)
             return new LayoutSetPlan();
-
-        try
-        {
-            var parsed = LayoutSetReader.ReadObject(mapping);
-            if (parsed?["sets"] is not JsonArray sets || parsed["uiSettings"] is not (null or JsonObject))
-                return LayoutSetPlan.Blocked([LayoutFindings.InvalidMapping()]);
-
-            var subforms = LayoutSetReader.SubformReferences(
-                files.Where(pair => IsLayout(pair.Key)).Select(pair => pair.Value)
-            );
-            var layouts = new List<LayoutSet>(sets.Count);
-            foreach (var item in sets)
-            {
-                if (LayoutSetReader.ReadSet(item, subforms) is not { } layout)
-                    return LayoutSetPlan.Blocked([LayoutFindings.InvalidMapping()]);
-                layouts.Add(layout);
-            }
-            return new LayoutSetMigration(files, bindings).PlanFolders(
-                files,
-                layouts,
-                parsed["uiSettings"] as JsonObject
-            );
-        }
-        catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
-        {
+        if (mapping.Document is not { } document)
             return LayoutSetPlan.Blocked([LayoutFindings.InvalidMapping()]);
+
+        var subforms = LayoutSetReader.SubformReferences(
+            files.Where(pair => IsLayout(pair.Key)).Select(pair => pair.Value)
+        );
+        var layouts = new List<LayoutSet>(document.Sets.Count);
+        foreach (var set in document.Sets)
+        {
+            if (LayoutSetReader.PlanSet(set, subforms) is not { } layout)
+                return LayoutSetPlan.Blocked([LayoutFindings.InvalidMapping()]);
+            layouts.Add(layout);
         }
+
+        // Only the global settings object needs the target writer's JSON representation.
+        var global = document.UiSettingsJson is { } json
+            ? JsonNode.Parse(json, documentOptions: TaskUiSettings.JsonOptions)?.AsObject()
+            : null;
+        return new LayoutSetMigration(files, bindings).PlanFolders(files, layouts, global, mapping);
     }
 
     private static bool IsLayout(string path)
@@ -83,7 +74,12 @@ internal sealed class LayoutSetMigration
         return separator >= 0 && LayoutPageTransfer.IsPage(path[(separator + 1)..]);
     }
 
-    private LayoutSetPlan PlanFolders(UiFiles files, List<LayoutSet> layouts, JsonObject? global)
+    private LayoutSetPlan PlanFolders(
+        UiFiles files,
+        List<LayoutSet> layouts,
+        JsonObject? global,
+        LayoutSetRevision mapping
+    )
     {
         var conflicts = FindCollisions(files, layouts);
         if (conflicts.Count > 0)
@@ -137,7 +133,7 @@ internal sealed class LayoutSetMigration
             foreach (var (path, content) in _folders[id])
                 _edits.Add(new DocumentEdit($"{id}/{path}", content, null));
         }
-        _edits.Add(new DocumentEdit(Mapping, files[Mapping], null));
+        _edits.Add(mapping.Retire());
         var removed = _edits
             .Where(edit => edit.Proposed is null)
             .Select(edit => $"{AppPaths.Ui}/{edit.Path}")
@@ -245,14 +241,14 @@ internal sealed class LayoutSetMigration
 
     private bool PlanSettings(LayoutSet set, string id, byte[]? source, byte[]? target)
     {
-        var taskId = set.IsSubform || (set.Tasks.Count == 0 && set.Type == "receipt") ? null : id;
+        var taskId = set.IsSubform || (set.Tasks.Count == 0 && set.Source.Type == "receipt") ? null : id;
         V9TaskSettingsEdit Bind(byte[]? bytes) =>
             V9TaskSettingsEdit.CarryForwardDefaultDataType(
                 _bindings,
                 taskId,
-                set.DataType,
+                set.Source.DataType,
                 bytes is null ? default(ReadOnlyMemory<byte>?) : new ReadOnlyMemory<byte>(bytes),
-                set.Type
+                set.Source.Type
             );
 
         var current = target ?? source;

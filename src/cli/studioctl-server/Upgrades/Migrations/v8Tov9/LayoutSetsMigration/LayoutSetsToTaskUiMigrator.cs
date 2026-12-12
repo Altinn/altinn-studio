@@ -10,12 +10,11 @@ internal sealed class LayoutSetsToTaskUiMigrator(AppFiles app, CandidateWriter e
 {
     public LayoutSetPlan Migrate()
     {
-        var ui = new TaskUiSettings(app.Root).UiFolder;
-        if (ui is null || !File.Exists(Path.Combine(ui, AppPaths.LayoutSetsFileName)))
+        if (app.ReadLayoutSets() is not { } mapping)
             return new LayoutSetPlan();
 
-        var files = ReadUi(ui);
-        var plan = LayoutSetMigration.Plan(files, app.ReadBindings());
+        var ui = AppFiles.UiDirectory(app.Root);
+        var plan = LayoutSetMigration.Plan(ReadUi(ui), app.ReadBindings(), mapping);
         if (plan.Edits.Count == 0)
             return plan;
 
@@ -32,6 +31,8 @@ internal sealed class LayoutSetsToTaskUiMigrator(AppFiles app, CandidateWriter e
         foreach (var file in Directory.EnumerateFiles(ui, "*", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(ui, file).Replace(Path.DirectorySeparatorChar, '/');
+            if (relative == AppPaths.LayoutSetsFileName)
+                continue;
             if (!TryCreatePath($"{AppPaths.Ui}/{relative}", out _))
                 throw new IOException($"Invalid layout document path: {relative}");
             files.Add(relative, File.ReadAllBytes(file));

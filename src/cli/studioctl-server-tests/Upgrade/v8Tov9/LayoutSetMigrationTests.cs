@@ -10,6 +10,13 @@ public sealed class LayoutSetMigrationTests
 {
     private static readonly V9UiBindings _bindings = new V9UiBindingReader().Build();
 
+    private static LayoutSetPlan Plan(Dictionary<string, byte[]> files)
+    {
+        var ui = new Dictionary<string, byte[]>(files, StringComparer.Ordinal);
+        var mapping = ui.Remove(AppPaths.LayoutSetsFileName, out var bytes) ? new LayoutSetRevision(bytes) : null;
+        return LayoutSetMigration.Plan(ui, _bindings, mapping);
+    }
+
     private static Dictionary<string, byte[]> Documents() =>
         new(StringComparer.Ordinal)
         {
@@ -29,7 +36,7 @@ public sealed class LayoutSetMigrationTests
         files["form/Settings.json"] = """{"pages":{"order":["A","B"]},"custom":true}"""u8.ToArray();
         if (withBom)
             files["form/Settings.json"] = [.. Encoding.UTF8.Preamble, .. files["form/Settings.json"]];
-        var plan = LayoutSetMigration.Plan(files, _bindings);
+        var plan = Plan(files);
 
         const string expected = """
             {
@@ -49,7 +56,7 @@ public sealed class LayoutSetMigrationTests
         // A partial copy from a previous run can be completed using exactly the same representation.
         Assert.NotNull(bytes);
         files["A/Settings.json"] = bytes;
-        var resumed = LayoutSetMigration.Plan(files, _bindings);
+        var resumed = Plan(files);
         Assert.Empty(resumed.Findings);
         Assert.DoesNotContain(resumed.Edits, edit => edit.Path == "A/Settings.json");
         Assert.True(resumed.LayoutSetsDeleted);
@@ -60,7 +67,7 @@ public sealed class LayoutSetMigrationTests
     {
         var files = Documents();
         files["form/Settings.json"] = [.. Encoding.UTF8.Preamble, .. files["form/Settings.json"]];
-        var plan = LayoutSetMigration.Plan(files, _bindings);
+        var plan = Plan(files);
         var settings = Assert.Single(plan.Edits, edit => edit.Path == "A/Settings.json").Proposed;
         Assert.NotNull(settings);
         Assert.True(settings.AsSpan().StartsWith("\uFEFF// custom\r\n"u8));
@@ -71,7 +78,7 @@ public sealed class LayoutSetMigrationTests
     public void OneBatchBindsAllCopiesPreservesUnrelatedBytesAndHasNoWorkOnReplay()
     {
         var files = Documents();
-        var plan = LayoutSetMigration.Plan(files, _bindings);
+        var plan = Plan(files);
 
         Assert.Empty(plan.Findings);
         Assert.Equal(2, plan.CopiedFolderCount);
@@ -102,7 +109,7 @@ public sealed class LayoutSetMigrationTests
         }
         using var global = JsonDocument.Parse(result["Settings.json"]);
         Assert.True(global.RootElement.GetProperty("compact").GetBoolean());
-        Assert.Empty(LayoutSetMigration.Plan(result, _bindings).Edits);
+        Assert.Empty(Plan(result).Edits);
     }
 
     [Theory]
@@ -114,7 +121,7 @@ public sealed class LayoutSetMigrationTests
     {
         var files = Documents();
         files["Settings.json"] = Encoding.UTF8.GetBytes(current);
-        var plan = LayoutSetMigration.Plan(files, _bindings);
+        var plan = Plan(files);
 
         Assert.Empty(plan.Edits);
         Assert.Empty(plan.RetiredFolders);
@@ -129,7 +136,7 @@ public sealed class LayoutSetMigrationTests
     {
         var files = Documents();
         files["Settings.json"] = "\uFEFF// keep\r\n{ \"compact\" : true, }\r\n"u8.ToArray();
-        var plan = LayoutSetMigration.Plan(files, _bindings);
+        var plan = Plan(files);
 
         Assert.Empty(plan.Findings);
         Assert.True(plan.LayoutSetsDeleted);
@@ -160,7 +167,7 @@ public sealed class LayoutSetMigrationTests
         {
             var files = Documents();
             files["layout-sets.json"] = Encoding.UTF8.GetBytes($$"""{"sets":[{{set}}]}""");
-            var plan = LayoutSetMigration.Plan(files, _bindings);
+            var plan = Plan(files);
             Assert.Empty(plan.Edits);
             Assert.Equal("layout.mapping.invalid", Assert.Single(plan.Findings).Code);
         }
@@ -175,7 +182,7 @@ public sealed class LayoutSetMigrationTests
     {
         var files = Documents();
         files["layout-sets.json"] = Encoding.UTF8.GetBytes(mapping);
-        var plan = LayoutSetMigration.Plan(files, _bindings);
+        var plan = Plan(files);
         Assert.Empty(plan.Edits);
         Assert.Empty(plan.RetiredFolders);
         var finding = Assert.Single(plan.Findings);
@@ -195,7 +202,7 @@ public sealed class LayoutSetMigrationTests
     {
         var files = Documents();
         files[path] = "{}"u8.ToArray();
-        var plan = LayoutSetMigration.Plan(files, _bindings);
+        var plan = Plan(files);
         Assert.Empty(plan.Edits);
         Assert.Single(plan.Findings);
     }
@@ -208,7 +215,7 @@ public sealed class LayoutSetMigrationTests
     {
         var files = Documents();
         files[path] = """{"custom":42}"""u8.ToArray();
-        var plan = LayoutSetMigration.Plan(files, _bindings);
+        var plan = Plan(files);
         Assert.Empty(plan.Edits);
         Assert.Equal("B", Assert.Single(plan.Findings).Subject);
     }

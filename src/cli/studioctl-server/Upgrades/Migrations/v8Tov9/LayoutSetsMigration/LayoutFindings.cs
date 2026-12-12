@@ -108,7 +108,7 @@ internal static class LayoutFindings
     private static UpgradeEvidence Mapping(LayoutSet set) =>
         new UpgradeEvidence(AppPaths.LayoutSets, 0, set.Id) with
         {
-            Layout = new LayoutSetLocation(set.Id, set.DataType, set.Type),
+            Layout = new LayoutSetLocation(set.Id, set.Source.DataType, set.Source.Type),
         };
 
     private static UpgradeFinding Manual(

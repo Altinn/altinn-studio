@@ -17,13 +17,29 @@ internal sealed class TaskUiSettings
     };
 
     private readonly string _projectFolder;
+    private readonly Lazy<LayoutSetRevision?> _layoutSets;
 
     public TaskUiSettings(string projectFolder)
+        : this(new AppFiles(projectFolder)) { }
+
+    internal TaskUiSettings(AppFiles files)
     {
-        _projectFolder = projectFolder;
-        var ui = AppFiles.UiDirectory(projectFolder);
+        _projectFolder = files.Root;
+        _layoutSets = new Lazy<LayoutSetRevision?>(files.ReadLayoutSets);
+        var ui = AppFiles.UiDirectory(files.Root);
         UiFolder = Directory.Exists(ui) ? ui : null;
     }
+
+    // One task or PDF pass may resolve many folders against the same retained v8 mapping.
+    internal LayoutSetRevision? LayoutSets => _layoutSets.Value;
+
+    internal static ProcessReadFailure MappingFailure(LayoutSetRevision mapping) =>
+        mapping switch
+        {
+            { InvalidEncoding: true } => new(ProcessReadError.InvalidEncoding),
+            { Diagnostic: { } diagnostic } => new(ProcessReadError.InvalidJson, diagnostic),
+            _ => new(ProcessReadError.UnexpectedValue),
+        };
 
     /// <summary>The app's ui folder; null when it has none.</summary>
     public string? UiFolder { get; }
@@ -38,12 +54,7 @@ internal sealed class TaskUiSettings
     /// skipped.
     /// </summary>
     public string? FindDataTypeForTask(string taskId, List<UpgradeFinding>? findings = null) =>
-        FindDataType(
-            taskId,
-            TaskUiOwner.Task,
-            layoutSetsFile => FindLayoutSetForTask(layoutSetsFile, taskId)?.DataType,
-            findings
-        );
+        FindDataType(taskId, TaskUiOwner.Task, findings);
 
     /// <summary>
     /// The data model of the layout set <paramref name="layoutSetId"/>, as <see cref="FindDataTypeForTask"/> finds
@@ -51,19 +62,9 @@ internal sealed class TaskUiSettings
     /// its <c>dataType</c> in layout-sets.json.
     /// </summary>
     public string? FindDataTypeForLayoutSet(string layoutSetId, List<UpgradeFinding>? findings = null) =>
-        FindDataType(
-            layoutSetId,
-            TaskUiOwner.LayoutSet,
-            layoutSetsFile => FindLayoutSet(layoutSetsFile, set => StringValue(set, "id") == layoutSetId)?.DataType,
-            findings
-        );
+        FindDataType(layoutSetId, TaskUiOwner.LayoutSet, findings);
 
-    private string? FindDataType(
-        string folderName,
-        TaskUiOwner owner,
-        Func<string, string?> fromLayoutSets,
-        List<UpgradeFinding>? findings
-    )
+    private string? FindDataType(string folderName, TaskUiOwner owner, List<UpgradeFinding>? findings)
     {
         if (UiFolder is not { } uiFolder)
             return null;
@@ -89,79 +90,26 @@ internal sealed class TaskUiSettings
             }
         }
 
-        var layoutSetsFile = Path.Combine(uiFolder, AppPaths.LayoutSetsFileName);
-        if (!File.Exists(layoutSetsFile))
+        if (LayoutSets is not { } mapping)
             return null;
-
-        try
-        {
-            return fromLayoutSets(layoutSetsFile);
-        }
-        catch (JsonException ex)
+        if (mapping.Document is not { } document)
         {
             findings?.Add(
                 UpgradeFinding.Review(
                     "process.unreadableModelMapping",
-                    new TaskUiModelIssue(owner, ProcessReadFailure.From(ex)),
+                    new TaskUiModelIssue(owner, MappingFailure(mapping)),
                     folderName,
-                    [new(DisplayPath(layoutSetsFile), 0, "sets")]
+                    [new(DisplayPath(Path.Combine(uiFolder, AppPaths.LayoutSetsFileName)), 0, "sets")]
                 )
             );
             return null;
         }
+
+        var layout = owner == TaskUiOwner.Task ? document.FirstForTask(folderName) : document.FirstWithId(folderName);
+        return string.IsNullOrWhiteSpace(layout?.DataType) ? null : layout.DataType;
     }
 
     /// <summary>Whether a path built from <paramref name="name"/> stays a folder directly in the ui folder.</summary>
     public static bool IsPlainFolderName(string name) =>
         name.Length > 0 && name is not ("." or "..") && name.IndexOfAny(['/', '\\']) < 0;
-
-    /// <summary>
-    /// The id and data model of the first layout set whose <c>tasks</c> include <paramref name="taskId"/>, which is
-    /// the set the v8 frontend rendered the task with; null when no set does.
-    /// </summary>
-    public static (string? Id, string? DataType)? FindLayoutSetForTask(string layoutSetsFile, string taskId) =>
-        FindLayoutSet(
-            layoutSetsFile,
-            set =>
-                set.TryGetProperty("tasks", out var tasks)
-                && tasks.ValueKind == JsonValueKind.Array
-                && tasks.EnumerateArray().Any(t => t.ValueKind == JsonValueKind.String && t.GetString() == taskId)
-        );
-
-    /// <summary>The id and data model of the first layout set that <paramref name="matches"/>.</summary>
-    private static (string? Id, string? DataType)? FindLayoutSet(string layoutSetsFile, Func<JsonElement, bool> matches)
-    {
-        using var layoutSets = JsonDocument.Parse(File.ReadAllText(layoutSetsFile), JsonOptions);
-        if (
-            layoutSets.RootElement.ValueKind != JsonValueKind.Object
-            || !layoutSets.RootElement.TryGetProperty("sets", out var sets)
-            || sets.ValueKind != JsonValueKind.Array
-        )
-        {
-            return null;
-        }
-
-        foreach (var set in sets.EnumerateArray())
-        {
-            if (set.ValueKind == JsonValueKind.Object && StringValue(set, "id") is { } id && matches(set))
-            {
-                var dataType = set.TryGetProperty("dataType", out var dataTypeValue)
-                    ? NonBlankString(dataTypeValue)
-                    : null;
-                return (id, dataType);
-            }
-        }
-
-        return null;
-    }
-
-    private static string? StringValue(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
-
-    private static string? NonBlankString(JsonElement value) =>
-        value.ValueKind == JsonValueKind.String && value.GetString() is { } text && !string.IsNullOrWhiteSpace(text)
-            ? text
-            : null;
 }
