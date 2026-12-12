@@ -4,6 +4,16 @@ Run `studioctl app upgrade v9` in an app checkout. By default the command requir
 
 **Run untrusted apps inside a sandbox.** Restore, MSBuild, analyzers and dependencies can execute code. A hosted caller needs its own sandbox and checkout, including for planning. It owns the branch and any subsequent commit or push. The upgrade's temporary directory protects the checkout from migration edits. It cannot isolate code running in the process.
 
+## Review the design
+
+Start with [one task binding](#a-task-binding). Follow it through the [executable example](studioctl-server-tests/Upgrade/MetadataUpgradeTests.cs), then read the [entry point](studioctl-server/Upgrades/Migrations/v8Tov9/V8Tov9Upgrade.cs) and the [execution tests](studioctl-server-tests/Upgrade/UpgradeExecutionTests.cs). Three questions drive the design.
+
+1. Can a caller ask what a document means in two library versions without running an upgrade?
+2. Can a rule propose an edit or explain a problem without taking responsibility for writing the checkout?
+3. Can a consumer distinguish what the engine proposed, what reached disk and what reached Git, even if it missed progress?
+
+The server still owns execution. A hosted client can eventually consume the same decisions through a sandboxed command. The current CLI still uses its buffered response. Preview, streaming over the wire and a persisted report each need an explicit public contract.
+
 ## Who owns what
 
 | Component | Responsibility |
@@ -29,6 +39,10 @@ The domain distinguishes v7, v8 and v9 when the evidence establishes a major. Pr
 
 Read each forms document once per revision. Keep the declaration, its location and any repetitions. Share that representation across versions. Give each major its own interpretation where the meaning changes. The migration can then check that the target preserves what the source meant. This works for a single document supplied by an analyzer and for a full app checkout.
 
+[ProjectChecks](studioctl-server/Upgrades/Migrations/v8Tov9/ProjectChecks.cs) decides which declarations this editor can change. Common may resolve a property from an imported file even when the editor cannot safely change the reference. [UpgradeLibrary](studioctl-server/Upgrades/Reporting/UpgradeLibrary.cs) carries the source declaration, selected package floor and restored API version separately. The candidate declaration is also available on the assessment. For example, a restore can succeed without proving a version for a project reference.
+
+[Schema planning](studioctl-server/Upgrades/Migrations/v8Tov9/SchemaRefMigration.cs) uses [RestoredApi](studioctl-server/Upgrades/Migrations/v8Tov9/RestoredApi.cs). The assets must belong to this project and agree on the API package across targets, within the selected major and at or above its floor. The reader currently looks in the project's conventional `obj` directory. Missing or inconclusive evidence leaves the schema references alone and explains why.
+
 A reusable check describes a fact with typed evidence. The migration decides whether to propose an edit, request manual work or wait for another check. The renderer chooses the words. External tools can supply diagnostics as text. A future client can group the decisions by rule, action and subject without interpreting those diagnostics.
 
 ## Follow a change
@@ -45,7 +59,9 @@ Suppose a data type declares `{"id":"model","taskId":"Task_1"}`.
 
 ### A shared layout and a PDF
 
-[LayoutMigrations](studioctl-server/Upgrades/Migrations/v8Tov9/LayoutMigrations.cs) shares a document pass across transformations. It tracks inputs needed for manual work before retiring old rule files. [LayoutSetMigration](studioctl-server/Upgrades/Migrations/v8Tov9/LayoutSetsMigration/LayoutSetMigration.cs) computes task copies and checks collisions. [TaskSettings](../common/dotnet/Altinn.Studio.Common/src/Domain/App/TaskSettings.cs) reads the model selection used by the layout and PDF rules. An unresolved task can retain the original mapping while another task gets its own copy. The mapping is retired after the old pages.
+[V8LayoutSets](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/V8/V8LayoutSets.cs) describes the mappings in `layout-sets.json`. Data processor generation, task-folder conversion, service pages and PDF planning all use this representation. [LayoutMigrations](studioctl-server/Upgrades/Migrations/v8Tov9/LayoutMigrations.cs) shares the captured legacy inputs between consumers. It keeps source files needed for manual work. [LayoutSetMigration](studioctl-server/Upgrades/Migrations/v8Tov9/LayoutSetsMigration/LayoutSetMigration.cs) computes task copies and checks collisions.
+
+An interrupted upgrade can have both a v8 mapping and v9 task folders. [TaskUiSettings](studioctl-server/Upgrades/Migrations/v8Tov9/TaskUiSettings.cs) knows when to consult the retained mapping. The [v9 settings document and edits](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/V9/V9TaskSettingsEdit.cs) and [v9 model binding checks](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/V9/V9UiBindings.cs) operate on the supplied v9 documents. Transitional fallback belongs to the migration.
 
 ### A removed C# API
 
@@ -58,8 +74,6 @@ Put reusable app facts and document operations in Common. Put the transition in 
 ```csharp
 yield return Migration.Define(
     "app.dataTypeTaskIds",
-    "Data type taskIds",
-    "No data type has a taskId",
     async context => DataTypeTaskIdsMigration.Plan(await context.Files.ReadMetadata(context.CancellationToken))
 ) with
 {
@@ -69,14 +83,30 @@ yield return Migration.Define(
 ```
 
 - Return a [MigrationResult](studioctl-server/Upgrades/Planning/MigrationResult.cs) with a [DocumentEdit](studioctl-server/Upgrades/Planning/DocumentEdit.cs) for each changed path. Include expected bytes, proposed bytes and any condition that later revisions must satisfy. Absence differs from an empty file.
-- A transform may also collect proposals through `context.Edits`. [PendingEdits](studioctl-server/Upgrades/Execution/PendingEdits.cs) holds them until the rule succeeds. Use `Migration.CheckSource` for an independent inspection. Reserve `Migration.RunTool` for SDK operations that must observe intermediate file revisions, such as retrying restore after a package repair.
-- Emit a stable [decision](studioctl-server/Upgrades/Reporting/UpgradeFinding.cs) with a code, action, severity, disposition and typed evidence. Add wording in the presentation adapter. Test the decision independently of its wording. Existing message-based rules can still supply local text. For those rules the plan indexes each outstanding action separately. Free-form diagnostics may contain application data.
+- Alternatively, collect proposals through `context.Edits`. A writer is an explicit input. [PendingEdits](studioctl-server/Upgrades/Execution/PendingEdits.cs) holds them until the rule succeeds. Use `Migration.CheckSource` for an independent inspection. Reserve `Migration.RunTool` for SDK operations that must observe intermediate file revisions, such as retrying restore after a package repair.
+- Emit a stable [decision](studioctl-server/Upgrades/Reporting/UpgradeFinding.cs) with a code, action, severity, disposition and typed evidence. Add labels in [UpgradePresentation.Steps](studioctl-server/Studioctl/UpgradePresentation.Steps.cs) and render the detail in the [presentation adapter](studioctl-server/Studioctl/UpgradePresentation.cs). Test the decision independently of its wording. Keep tool diagnostics local. They may contain application data.
 - Declare the prerequisite that actually supplies the input. A missing target version prevents application. Independent checks can continue if the journal is intact. A failed dependency restore after selecting a target leaves a manual action. Other verified edits can proceed, but schema URLs require a confirmed package version. Unexpected failures stop execution.
 - Test the proposed bytes, a conflicting destination, a second run and the existing JSON projection. See the [pipeline tests](studioctl-server-tests/Upgrade/MigrationPipelineTests.cs) and [journal tests](studioctl-server-tests/Upgrade/ChangeJournalTests.cs).
+
+## Progress and failures
+
+[MigrationPipeline](studioctl-server/Upgrades/Execution/MigrationPipeline.cs) validates unique IDs and prerequisite order before each batch. It runs the rules sequentially. `Requires` adds prerequisites. A rule can depend on earlier batches. The caller can choose project upgrade, local Studio references or a file-only run. All three use the same pipeline and journal.
+
+| Situation | Work the engine can still do |
+| --- | --- |
+| A rule needs manual work | Carry the decision forward. Independent verified changes can proceed. A rule marked `RequiredForApplication` withholds the proposal. |
+| A prerequisite is missing | Propagate the original causes. Run an optional `AnalyzeIfBlocked` inspection without a writer. Its findings and the blocked edit remain visible together. |
+| A required tool input is unavailable | Withhold publication. Check that the journal still accounts for the tree before continuing independent work. |
+| A rule fails unexpectedly | Stop executing rules. Record the remaining registered work as unexamined. |
+| The caller cancels | Propagate cancellation and dispose of the workspace. Publication can have already written files. |
+
+[UpgradeTrace](studioctl-server/Upgrades/Reporting/UpgradeProgress.cs) sends transient starts and retains one terminal observation per operation even without a listener. Each completed rule carries an immutable [step](studioctl-server/Upgrades/Reporting/UpgradeStep.cs). A step can group parts that share an edit batch. The same rule ID connects decisions, progress and file ownership. A consumer can group evidence under an action and subject, then expand individual locations. Rendering never determines whether a rule succeeded.
 
 ## Publication
 
 [UpgradeEngine](studioctl-server/Upgrades/Planning/UpgradeEngine.cs) creates a private tree from the working files. [ChangeJournal](studioctl-server/Upgrades/Execution/ChangeJournal.cs) checks ownership and expected input revisions. The final tree must match the journal, including after tools run. Unexpected writes outside excluded build directories invalidate the proposal. Disposing an unapplied [plan](studioctl-server/Upgrades/Planning/UpgradePlan.cs) discards it.
+
+The [assessment](studioctl-server/Upgrades/Planning/UpgradeAssessment.cs) is the immutable part of the plan. It retains the input and candidate digests, checks, operations, decisions and proposed changes. Only the plan can publish the verified working copy. [UpgradeRun](studioctl-server/Studioctl/UpgradeRun.cs) retains that assessment and adds the host outcome and a receipt per proposed path. If Git staging fails, the caller can still see that planning succeeded and which files reached disk.
 
 Retained plans revalidate the full source snapshot. The server applies immediately and checks the destinations, allowing unrelated edits to coexist. Both modes check the entire write set before the first write and each destination again before replacement. Replacements precede deletions. Only explicitly retired, still-empty directories are removed. Cancellation or an I/O error can interrupt publication between files. Inspect the receipt and the checkout before retrying. A verified proposal, an applied change and a staged change are separate facts.
 
@@ -105,8 +135,8 @@ STUDIOCTL_UPGRADE_CORPUS=/private/roots.txt dotnet test studioctl-server-tests \
   --logger 'console;verbosity=detailed'
 ```
 
-The [offline test](studioctl-server-tests/Upgrade/OfflineUpgradeCorpusTests.cs) checks ownership, input integrity and repeatability. It skips project targeting and semantic analysis. For staging, diagnostics, package resolution and build comparisons, run the [paired CLI test](internal/upgradeparity/README.md) on disposable copies. Keep source, identities, logs and diffs private. Matching failures establish equivalent handling only.
+The [file-only test](studioctl-server-tests/Upgrade/OfflineUpgradeCorpusTests.cs) checks ownership, input integrity and repeatability, including outstanding manual actions. It skips project targeting, semantic compilation and restore. This test uses no package feed. The installed comparison uses normal NuGet resolution. For staging, diagnostics, package resolution and build comparisons, run the [paired CLI test](internal/upgradeparity/README.md) on disposable copies. Keep source, identities, logs and diffs private. Matching failures establish equivalent handling only.
 
-Start with a short manifest that includes apps known to build, additional dependencies, an interrupted upgrade and known manual work. Use normal package sources and a warm cache. Check the actual target, package resolution and coverage of semantic analysis before expanding the run. A restricted feed can force both commands down the same fallback path and conceal differences.
+Start with a short manifest that includes apps known to build, additional dependencies, an interrupted upgrade and known manual work. Use normal package sources and a warm cache. Check the actual target, package resolution and coverage of semantic analysis before expanding the run. A cache avoids repeated downloads. A restricted feed changes what the resolver can find and can force both commands down the same fallback path. Establish a representative pilot before expanding the comparison.
 
 Count the original build, the command outcome and the build of the staged commit separately. Investigate every lost passing build, lost manual action, new fallback or edit on a rerun. An upgrade can complete its checks while the app still fails to compile. Keep those cases visible even when both versions behave alike.
