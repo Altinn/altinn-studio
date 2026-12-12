@@ -76,13 +76,17 @@ internal static class AppSettingsMigration
         var edits = new List<DocumentEdit>();
         var actions = new List<(string File, SettingDecision Decision)>();
         var unused = new AppSettingsRemovedKeysDetector();
+        var unreadable = new List<UpgradeEvidence>();
         foreach (var (path, content) in files.OrderBy(file => file.Path, StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (AppSettingsDocument.Read(content) is not { } document)
-                continue;
-
             var file = Path.GetFileName(path);
+            if (AppSettingsDocument.Read(content) is not { } document)
+            {
+                unreadable.Add(UpgradeEvidence.InApp(file, 0, ""));
+                continue;
+            }
+
             unused.Inspect(file, document);
             var edit = document.Remove(_keys);
             if (edit.Replacement is not null)
@@ -97,7 +101,37 @@ internal static class AppSettingsMigration
             var matches = actions.Where(a => a.Decision.Key.Equals(rule.Key, StringComparison.OrdinalIgnoreCase));
             steps.Add(Describe(rule, matches));
         }
+        if (unreadable.Count != 0)
+            steps.Add(UncheckedFiles(unreadable));
         return new SettingsPlan(edits, steps);
+    }
+
+    private static SettingsStep UncheckedFiles(List<UpgradeEvidence> files)
+    {
+        const string guidance =
+            "Check for invalid UTF-8, duplicate keys or malformed JSON. Save a JSON object in each file and rerun the upgrade.";
+        var result = new MigrationResult([
+            new(
+                $"Could not check {string.Join(", ", files.Select(file => file.Path))}. {guidance}",
+                UpgradeMessageStatus.Warning
+            ),
+        ])
+        {
+            Findings =
+            [
+                new UpgradeFinding(
+                    "v9.settings.unreadable",
+                    "Settings",
+                    "checkFile",
+                    "",
+                    "review",
+                    "Some settings files could not be checked",
+                    guidance,
+                    files
+                ),
+            ],
+        };
+        return new SettingsStep("Unchecked settings", "", result);
     }
 
     private static SettingsStep Describe(Rule rule, IEnumerable<(string File, SettingDecision Decision)> matches)

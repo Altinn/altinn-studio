@@ -188,7 +188,7 @@ public sealed class AppSettingsMigrationTests
     }
 
     [Fact]
-    public void Invalid_input_produces_no_edits()
+    public void Invalid_input_is_reported_without_editing_or_disclosing_contents()
     {
         var plan = AppSettingsMigration.Plan(
             [
@@ -200,7 +200,11 @@ public sealed class AppSettingsMigrationTests
             TestContext.Current.CancellationToken
         );
         Assert.Empty(plan.Edits);
-        Assert.All(plan.Steps, step => Assert.Empty(step.Result.Findings));
+        var uncheckedFiles = Assert.Single(plan.Steps.SelectMany(step => step.Result.Findings));
+        Assert.Equal("review", uncheckedFiles.Severity);
+        Assert.Equal("v9.settings.unreadable", uncheckedFiles.Code);
+        Assert.Equal(4, uncheckedFiles.Evidence.Count);
+        Assert.DoesNotContain("HostName", JsonSerializer.Serialize(uncheckedFiles));
     }
 
     [Fact]
