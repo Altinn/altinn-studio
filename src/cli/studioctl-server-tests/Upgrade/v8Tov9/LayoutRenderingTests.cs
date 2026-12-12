@@ -94,6 +94,24 @@ public sealed class LayoutRenderingTests
     }
 
     [Fact]
+    public void UnreadablePageReportsTheSkippedConversionEvenWhenAnotherRuleCanUpdateItsSchema()
+    {
+        var finding = UpgradeFinding.Manual(
+            "layouts.unreadable",
+            new LayoutJsonFailure("Duplicate property", null),
+            "Page.json"
+        );
+
+        var message = Assert.Single(UpgradePresentation.Messages(finding));
+
+        Assert.Equal(UpgradeMessageStatus.Todo, message.Status);
+        Assert.Equal(
+            "Skipped component conversion in Page.json. Fix the layout and rerun the upgrade. Duplicate property",
+            message.Text
+        );
+    }
+
+    [Fact]
     public async Task OptionalIndicatorCleanupSkipsOnlyThePageNeedingManualConversionOnBothRuns()
     {
         using var app = new TempAppFolder();

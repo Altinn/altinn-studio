@@ -151,7 +151,7 @@ internal static partial class UpgradePresentation
                 $"{CheckoutFile(root, path)}: {BindingConflictText(conflict)} Resolve the conflicting bindings before rerunning.",
             ("layouts.pending", _) => PendingPageText(root, path),
             ("layouts.unreadable", LayoutJsonFailure error) =>
-                $"{CheckoutFile(root, path)} was left untouched: {error.Diagnostic}",
+                $"Skipped component conversion in {CheckoutFile(root, path)}. Fix the layout and rerun the upgrade. {error.Diagnostic}",
             ("layouts.markersRemoved", MarkersRemoved removed) =>
                 $"Removed {removed.Count} redundant labelSettings.optionalIndicator setting(s) from {finding.Evidence.Count} layout file(s)",
             ("layouts.markersUnchanged", _) => "No redundant labelSettings.optionalIndicator settings found",

@@ -32,7 +32,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` protects existing files and local edits. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
   - Missing files under `App/` no longer cause edits at the repository root.
   - C# edits preserve non-UTF-8 bytes.
-  - Ambiguous layouts and unreadable rule configurations remain unchanged.
+  - Component conversion skips pages with duplicate properties. Unreadable rule files stay intact.
   - Conflicting browser assets leave `Index.cshtml` in place.
   - Layouts and text files keep uncommitted JSON values and spacing in unchanged sections.
 - Rerunning `studioctl app upgrade v9` keeps hand edits to generated calculation processors. It still reports conflicting layout requirements, unfinished custom PDF layouts and references to removed settings such as `settings?.FooterFileName`. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
