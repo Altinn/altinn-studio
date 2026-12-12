@@ -8,7 +8,7 @@ public sealed class EnforceDataTypeTaskIdMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => EnforceDataTypeTaskIdMigration.Migrate(Path.Combine(_app.Root, "App"));
+    private Task<MigrationResult> Migrate() => AppSettingsMigrationTests.Apply(_app, "EnforceDataTypeTaskId setting");
 
     [Theory]
     [InlineData("true", false)]

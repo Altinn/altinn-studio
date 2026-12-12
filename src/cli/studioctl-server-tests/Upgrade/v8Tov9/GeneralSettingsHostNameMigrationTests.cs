@@ -8,7 +8,7 @@ public sealed class GeneralSettingsHostNameMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => GeneralSettingsHostNameMigration.Migrate(Path.Combine(_app.Root, "App"));
+    private Task<MigrationResult> Migrate() => AppSettingsMigrationTests.Apply(_app, "GeneralSettings host name");
 
     [Fact]
     public async Task Removes_the_host_name_and_keeps_the_rest_of_the_file()

@@ -9,7 +9,7 @@ public sealed class JsonObjectInDataResponseMigrationTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private Task<MigrationResult> Migrate() =>
-        JsonObjectInDataResponseMigration.Migrate(Path.Combine(_app.Root, "App"));
+        AppSettingsMigrationTests.Apply(_app, "JsonObjectInDataResponse feature flag");
 
     [Fact]
     public async Task Removes_the_flag_and_keeps_the_other_flags()

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -40,107 +39,74 @@ internal sealed class AppSettingsRemovedKeysDetector
         + "content root of the host in the folder layout Studio creates. A key with a value other than the default "
         + "is marked, since the app's files may then be somewhere v9 does not look. Keys found:";
 
-    private readonly string _appFolder;
+    private readonly List<UpgradeMessage> _messages = [];
+    private readonly List<UpgradeEvidence> _defaultsFound = [];
+    private readonly List<UpgradeEvidence> _overridesFound = [];
 
-    /// <param name="appFolder">The folder with the app's project file and appsettings files</param>
-    public AppSettingsRemovedKeysDetector(string appFolder)
+    internal void Inspect(string file, AppSettingsDocument document)
     {
-        _appFolder = appFolder;
-    }
+        if (document.Section(SectionName) is not { } section)
+            return;
 
-    public MigrationResult Detect()
-    {
-        var found = new List<string>();
-        foreach (var file in EnumerateAppSettingsFiles())
+        foreach (var (key, property) in section)
         {
-            using var document = TryParse(file);
-            if (document is null || document.RootElement.ValueKind != JsonValueKind.Object)
-            {
+            if (!_defaults.TryGetValue(key, out var defaultValue))
                 continue;
-            }
 
-            if (
-                !TryGetProperty(document.RootElement, SectionName, out var section)
-                || section.ValueKind != JsonValueKind.Object
-            )
-            {
-                continue;
-            }
-
-            var relativeFile = Path.GetRelativePath(_appFolder, file);
-            foreach (var property in section.EnumerateObject())
-            {
-                if (!_defaults.TryGetValue(property.Name, out var defaultValue))
-                {
-                    continue;
-                }
-
-                var value = property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() : null;
-                var isDefault = string.Equals(
-                    (value ?? "").Trim('/', '\\'),
-                    defaultValue.Trim('/', '\\'),
-                    StringComparison.OrdinalIgnoreCase
-                );
-                found.Add(
-                    isDefault
-                        ? $"{relativeFile}: {SectionName}:{property.Name}"
-                        : $"{relativeFile}: {SectionName}:{property.Name} = {property.Value.GetRawText()} "
-                            + $"(not the default '{defaultValue}' - check where the app's files are)"
-                );
-            }
-        }
-
-        if (found.Count == 0)
-        {
-            return new MigrationResult();
-        }
-
-        var messages = new List<UpgradeMessage>();
-        messages.Warn(Summary);
-        messages.WarnRange(found);
-        return new MigrationResult(messages);
-    }
-
-    private IEnumerable<string> EnumerateAppSettingsFiles()
-    {
-        if (!Directory.Exists(_appFolder))
-        {
-            return [];
-        }
-
-        return Directory
-            .EnumerateFiles(_appFolder, "appsettings*.json", SearchOption.TopDirectoryOnly)
-            .Order(StringComparer.Ordinal);
-    }
-
-    private static JsonDocument? TryParse(string file)
-    {
-        try
-        {
-            return JsonDocument.Parse(
-                File.ReadAllBytes(file),
-                new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }
+            if (_messages.Count == 0)
+                _messages.Warn(Summary);
+            var value = property?.GetValueKind() == JsonValueKind.String ? property.GetValue<string>() : null;
+            var isDefault = string.Equals(
+                (value ?? "").Trim('/', '\\'),
+                defaultValue.Trim('/', '\\'),
+                StringComparison.OrdinalIgnoreCase
             );
-        }
-        catch (JsonException)
-        {
-            return null;
+            var name = $"{SectionName}:{key}";
+            _messages.Warn(
+                isDefault
+                    ? $"{file}: {name}"
+                    : $"{file}: {name} = {property?.ToJsonString() ?? "null"} "
+                        + $"(not the default '{defaultValue}' - check where the app's files are)"
+            );
+            var evidence = isDefault ? _defaultsFound : _overridesFound;
+            evidence.Add(UpgradeEvidence.InApp(file, 0, name));
         }
     }
 
-    /// <summary>Configuration keys are case-insensitive, so the section is looked up that way too.</summary>
-    private static bool TryGetProperty(JsonElement element, string name, out JsonElement value)
+    internal SettingsStep Report()
     {
-        foreach (var property in element.EnumerateObject())
-        {
-            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
-            {
-                value = property.Value;
-                return true;
-            }
-        }
-
-        value = default;
-        return false;
+        var findings = new List<UpgradeFinding>();
+        if (_defaultsFound.Count > 0)
+            findings.Add(
+                new UpgradeFinding(
+                    "v9.settings.defaultPaths",
+                    "Settings",
+                    "deleteUnusedPaths",
+                    "",
+                    "info",
+                    "Unused file and folder settings",
+                    "v9 reads the files from the standard folders. You can delete these settings.",
+                    _defaultsFound
+                )
+            );
+        if (_overridesFound.Count > 0)
+            findings.Add(
+                new UpgradeFinding(
+                    "v9.settings.customPaths",
+                    "Settings",
+                    "checkPaths",
+                    "",
+                    "review",
+                    "Check the app's custom file and folder paths",
+                    "v9 ignores these settings. Verify that the files are in the standard folders before deleting the overrides.",
+                    _overridesFound
+                )
+            );
+        var result = new MigrationResult(_messages) { Findings = findings };
+        return new SettingsStep(
+            "Removed AppSettings keys",
+            "No removed AppSettings keys in the appsettings files",
+            result
+        );
     }
 }
