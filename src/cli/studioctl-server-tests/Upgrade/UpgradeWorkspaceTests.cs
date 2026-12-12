@@ -1,0 +1,76 @@
+using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Common.Domain.App;
+using Studioctl.Tests.Upgrade.v8Tov9;
+
+namespace Studioctl.Tests.Upgrade;
+
+public sealed class UpgradeWorkspaceTests
+{
+    [Fact]
+    public void PreviewUsesTheWorkingTreeAndDiscardsAllWrites()
+    {
+        using var app = new TempAppFolder();
+        app.Write(
+            "App.csproj",
+            """<Project><ItemGroup><PackageReference Include="Altinn.App.Api" Version="8.8.0"/></ItemGroup></Project>"""
+        );
+        app.Write("Program.cs", "original");
+        app.CommitEverything();
+        app.Write("Program.cs", "local edit");
+        app.Write("untracked.json", "{}");
+        app.Write("obj/source.txt", "original artifact");
+        string scratch;
+        using (var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None))
+        {
+            scratch = workspace.Root;
+            Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(workspace.Description);
+            Assert.False(Directory.Exists(Path.Join(scratch, ".git")));
+            Assert.False(Directory.Exists(Path.Join(scratch, "App", "obj")));
+            var file = Path.Join(scratch, "App", "Program.cs");
+            Assert.Equal("local edit", File.ReadAllText(file));
+            File.WriteAllText(file, "proposed edit");
+            File.Delete(Path.Join(scratch, "App", "untracked.json"));
+            var plan = workspace.InspectCandidate(CancellationToken.None);
+            Assert.NotEqual(workspace.SourceDigest, plan.Digest);
+            Assert.Equal(["replace", "delete"], plan.Changes.Select(change => change.Operation));
+            Assert.All(plan.Changes, change => Assert.False(change.Applied));
+        }
+        Assert.False(Directory.Exists(scratch));
+        Assert.Equal("local edit", app.Read("Program.cs"));
+        Assert.Equal("{}", app.Read("untracked.json"));
+        Assert.Equal("original artifact", app.Read("obj/source.txt"));
+    }
+
+    [Fact]
+    public void ConcurrentEditsRejectTheWholePlanBeforeWriting()
+    {
+        using var app = new TempAppFolder();
+        app.Write("a", "original");
+        app.Write("z", "original");
+        using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
+        File.Delete(Path.Join(workspace.Root, "App", "a"));
+        File.WriteAllText(Path.Join(workspace.Root, "App", "z"), "candidate");
+        var plan = workspace.InspectCandidate(CancellationToken.None);
+        app.Write("z", "concurrent");
+        Assert.Throws<IOException>(() => workspace.Apply(plan, CancellationToken.None));
+        Assert.Equal("concurrent", app.Read("z"));
+        Assert.Equal("original", app.Read("a"));
+    }
+
+    [Fact]
+    public void ApplicationRecordsActualChangesAndASecondPlanIsEmpty()
+    {
+        using var app = new TempAppFolder();
+        app.Write("old", "original");
+        using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
+        File.Move(Path.Join(workspace.Root, "App", "old"), Path.Join(workspace.Root, "App", "new"));
+        var plan = workspace.InspectCandidate(CancellationToken.None);
+        workspace.Apply(plan, CancellationToken.None);
+        Assert.All(plan.Changes, change => Assert.True(change.Applied));
+        Assert.False(File.Exists(Path.Join(app.Root, "App", "old")));
+        Assert.Equal("original", app.Read("new"));
+        using var second = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
+        Assert.Equal(plan.Digest, second.SourceDigest);
+        Assert.Empty(second.InspectCandidate(CancellationToken.None).Changes);
+    }
+}
