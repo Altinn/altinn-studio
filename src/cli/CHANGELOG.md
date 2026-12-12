@@ -11,6 +11,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
+- `studioctl app upgrade v9 --dry-run` previews changes and manual work in a standalone app checkout. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- `studioctl app upgrade report` reopens the latest v9 upgrade report offline. Specify a topic to see its locations, use `--run ID` to select an earlier report or use `--json` for machine-readable output. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - Localtest keeps the result a workflow step saves with its changes and returns it when the step repeats its save before the instance changes again, as Altinn Storage does. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
 - `studioctl app upgrade v9` renames an app's assembly from `Altinn.App` to `Altinn.Application`, the name the template has, together with the Dockerfile and VS Code launch configuration that start it, and C# code that loads it by name. Namespaces stay `Altinn.App`. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786))
 - `studioctl app upgrade v9` reports each use of `IAppEvents`, which version 9 removes, and says which version 9 handler the code moves to. ([#21877](https://github.com/Altinn/altinn-studio/pull/21877))
@@ -19,10 +21,15 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
+- `studioctl app upgrade v9` shows live progress and groups related actions. Use `--verbose` for the full list of steps. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` removes every override of `form_filler.required_label`, with a warning that names the removed text, and keeps overrides of `form_filler.required_description`. ([#22356](https://github.com/Altinn/altinn-studio/issues/22356))
 
 ### Fixed
 
+- `studioctl app upgrade v9` keeps hand edits to generated calculation processors on rerun and preserves uncommitted JSON values in layout and text files. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- `studioctl app upgrade v9` keeps the original settings when an existing task conflicts with the eFormidling migration. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- `studioctl app upgrade` no longer stages unrelated files edited while the upgrade runs. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- `studioctl app upgrade backend-v8` refuses to downgrade newer versions of the app library. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
 - Localtest no longer half applies a save, or blocks its idempotency key, when the request is aborted during the save. A step that retries its save is no longer applied twice or refused. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
 
