@@ -12,6 +12,7 @@ on:
       - "src/common/go/**"
       - "src/common/dotnet/Altinn.Studio.Common/**"
       - "src/common/dotnet/Altinn.Studio.Common.AppEditing*/**"
+      - "src/common/dotnet/Altinn.Studio.Common.AppTesting/**"
       - "src/tools/releaser/**"
       # studioctl's tests check the names its v9 upgrade writes against the App library's public API.
       - "src/App/backend/test/Altinn.App.Core.Tests/PublicApiTests.PublicApi_ShouldNotChange_Unintentionally.verified.txt"
