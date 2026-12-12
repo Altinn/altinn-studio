@@ -33,9 +33,10 @@ paths, tool output or app data. Use a single-entry manifest to investigate a dif
 
 The test builds the original project once and runs `studioctl app upgrade v9 --json` on fresh copies of the same
 input. It compares process and upgrade exit codes, output, warnings and manual actions including duplicates,
-file paths, modes and bytes, and the Git index. Only the semantic analysis timer and new untracked build
-products under bin and obj are excluded. Each successful or manual upgrade gets a build of its staged commit
-and a second upgrade. Different compiler diagnostics or a change in rerun coverage also fail the test.
+file paths, modes and bytes, empty directories, and the Git index. Only the semantic analysis timer and new
+untracked build products in a project’s `bin` and `obj` directories are excluded. Each successful or manual
+upgrade gets a build of its staged commit and a second upgrade. Different compiler diagnostics or a change
+in rerun coverage also fail the test.
 
 Matching failures establish that both versions handled the input alike. Count failed original builds separately
 when reporting coverage. For quicker investigation, set `STUDIOCTL_PARITY_SKIP_BUILD=1` to omit the explicit

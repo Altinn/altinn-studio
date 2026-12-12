@@ -5,10 +5,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
+	pathpkg "path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -175,35 +178,79 @@ func (c checkout) commit(t *testing.T) {
 func (c checkout) snapshot(t *testing.T, input snapshot) snapshot {
 	t.Helper()
 	state := snapshot{index: c.git(t, "write-tree"), files: make(map[string]file)}
-	tracked := strings.Split(c.git(t, "ls-files", "-z"), "\x00")
-	for path := range strings.SplitSeq(c.git(t, "ls-files", "--others", "-z"), "\x00") {
-		// Restore and design-time builds write scratch files. Inputs and staged files
-		// remain observable even when they live inside a build directory.
-		_, existed := input.files[path]
-		if !existed && (strings.Contains("/"+path, "/obj/") || strings.Contains("/"+path, "/bin/")) {
-			continue
-		}
-		tracked = append(tracked, path)
+	tracked := make(map[string]bool)
+	for path := range strings.SplitSeq(c.git(t, "ls-files", "-z"), "\x00") {
+		tracked[path] = true
 	}
-	for _, path := range tracked {
-		if path == "" {
-			continue
-		}
-		name := filepath.Join(c.root, path)
-		info, err := os.Lstat(name)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil || !info.Mode().IsRegular() {
-			t.Fatal("unsupported file in checkout")
-		}
-		data, err := os.ReadFile(name)
+	// Git has no entry for an empty folder. Its presence still changes how a later
+	// rule finds task UIs, so inspect the checkout independently of the index.
+	root := os.DirFS(c.root)
+	generated := input.buildOutputFilter()
+	err := fs.WalkDir(root, ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			t.Fatal("could not read a file")
+			return err
 		}
-		state.files[path] = file{mode: info.Mode(), digest: sha256.Sum256(data)}
+		if path == ".git" {
+			return fs.SkipDir
+		}
+		if path == "." || (!tracked[path] && generated(path)) {
+			return nil
+		}
+		f, err := readFile(root, path, entry)
+		if err != nil {
+			return err
+		}
+		state.files[path] = f
+		return nil
+	})
+	if err != nil {
+		t.Fatal("cannot snapshot working tree")
 	}
 	return state
+}
+
+// An app can have a UI folder named bin or obj. Only ignore newly generated,
+// untracked paths under the build directories of actual projects.
+func (s snapshot) buildOutputFilter() func(string) bool {
+	roots := make(map[string]bool)
+	for name := range s.files {
+		if strings.HasSuffix(name, ".csproj") {
+			dir := pathpkg.Dir(name)
+			roots[pathpkg.Join(dir, "bin")] = true
+			roots[pathpkg.Join(dir, "obj")] = true
+		}
+	}
+	return func(name string) bool {
+		if _, existed := s.files[name]; existed {
+			return false
+		}
+		for p := name; p != "."; p = pathpkg.Dir(p) {
+			if roots[p] {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+func readFile(root fs.FS, path string, entry fs.DirEntry) (file, error) {
+	info, err := entry.Info()
+	if err != nil {
+		return file{}, fmt.Errorf("stat app entry: %w", err)
+	}
+	if entry.IsDir() {
+		return file{mode: info.Mode()}, nil
+	}
+	if !info.Mode().IsRegular() {
+		return file{}, fs.ErrInvalid
+	}
+	reader, err := root.Open(path)
+	if err != nil {
+		return file{}, fmt.Errorf("open app file: %w", err)
+	}
+	hash := sha256.New()
+	_, err = io.Copy(hash, reader)
+	return file{mode: info.Mode(), digest: [sha256.Size]byte(hash.Sum(nil))}, errors.Join(err, reader.Close())
 }
 
 func (c checkout) compile(t *testing.T) *build {
@@ -283,5 +330,35 @@ func TestStagingIsIndependentOfFileContent(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(source, "sibling.txt"))
 	if err != nil || string(data) != "original" {
 		t.Error("edited the snapshot")
+	}
+}
+
+func TestSnapshotDistinguishesEmptyTaskFoldersFromBuildProducts(t *testing.T) {
+	source := t.TempDir()
+	if err := os.WriteFile(filepath.Join(source, "App.csproj"), []byte("<Project/>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := prepare(t, t.TempDir(), source)
+	initial := c.snapshot(t, snapshot{})
+	if err := os.MkdirAll(filepath.Join(c.root, "obj", "Release"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const output = "obj/Release/app.dll"
+	if err := os.WriteFile(filepath.Join(c.root, output), []byte("generated"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !initial.equal(c.snapshot(t, initial)) {
+		t.Fatal("unexpected build products in snapshot")
+	}
+	if err := os.MkdirAll(filepath.Join(c.root, "ui", "bin", "layouts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	after := c.snapshot(t, initial)
+	if initial.index != after.index || !after.files["ui/bin/layouts"].mode.IsDir() {
+		t.Fatal("missed an empty UI folder")
+	}
+	c.git(t, "add", "-f", output)
+	if _, ok := c.snapshot(t, initial).files[output]; !ok {
+		t.Fatal("missed a staged build product")
 	}
 }
