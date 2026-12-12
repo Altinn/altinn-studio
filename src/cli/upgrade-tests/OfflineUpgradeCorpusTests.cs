@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Studioctl.Tests.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade;
@@ -72,7 +71,12 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         int Errors
     );
 
-    private readonly record struct Observation(int First, int Files = 0, int? Second = null, bool ChangedAgain = false);
+    private readonly record struct Observation(
+        UpgradeOutcome? First,
+        int Files = 0,
+        UpgradeOutcome? Second = null,
+        bool ChangedAgain = false
+    );
 
     private static async Task<Totals> Measure(string manifest, CancellationToken token)
     {
@@ -101,22 +105,27 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
                 {
                     cancellation.ThrowIfCancellationRequested();
                     // Paths, exceptions and report messages may identify an app. Never forward them to xUnit.
-                    results.Add(new Observation(-1));
+                    results.Add(new Observation(null));
                 }
             }
         );
 
         return new Totals(
             Inputs: results.Count,
-            Completed: results.Count(r => r.First == 0),
-            Manual: results.Count(r => r.First == 3),
-            Failed: results.Count(r => r.First == 1),
-            Unsupported: results.Count(r => r.First == 2),
+            Completed: results.Count(r => r.First == UpgradeOutcome.Completed),
+            Manual: results.Count(r => r.First == UpgradeOutcome.Manual),
+            Failed: results.Count(r => r.First == UpgradeOutcome.Failed),
+            Unsupported: results.Count(r => r.First == UpgradeOutcome.Unsupported),
             VerifiedFiles: results.Sum(r => r.Files),
-            ManualToCompleted: results.Count(r => r is { First: 3, Second: 0 }),
+            ManualToCompleted: results.Count(r =>
+                r is { First: UpgradeOutcome.Manual, Second: UpgradeOutcome.Completed }
+            ),
             RepeatedEdits: results.Count(r => r.ChangedAgain),
-            Regressions: results.Count(r => r.Second is 1 or 2 || r is { First: 0, Second: 3 }),
-            Errors: results.Count(r => r.First == -1)
+            Regressions: results.Count(r =>
+                r.Second is UpgradeOutcome.Failed or UpgradeOutcome.Unsupported
+                || r is { First: UpgradeOutcome.Completed, Second: UpgradeOutcome.Manual }
+            ),
+            Errors: results.Count(r => r.First is null)
         );
     }
 
@@ -126,52 +135,37 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
             throw new InvalidDataException();
 
         using var first = UpgradeWorkspace.Create(root, token);
-        var (code, candidate) = await Run(first, token);
-        if (code is 1 or 2)
-            return new Observation(code);
+        var (outcome, candidate) = await Run(first, token);
+        if (outcome is UpgradeOutcome.Failed or UpgradeOutcome.Unsupported)
+            return new Observation(outcome);
 
         // An independent journal must start from exactly the tree that passed verification.
         using var second = UpgradeWorkspace.Create(first.Root, token);
         if (second.SourceDigest != candidate.Digest)
             throw new InvalidDataException();
         var (again, repeated) = await Run(second, token);
-        return new Observation(code, candidate.Changes.Count, again, repeated.Digest != candidate.Digest);
+        return new Observation(outcome, candidate.Changes.Count, again, repeated.Digest != candidate.Digest);
     }
 
-    private static async Task<(int Code, UpgradeCandidate Candidate)> Run(
+    private static async Task<(UpgradeOutcome Outcome, UpgradeCandidate Candidate)> Run(
         UpgradeWorkspace copy,
         CancellationToken token
     )
     {
         var report = new UpgradeReport();
-        var code = await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                copy.Root,
-                UpgradeMigrations.ProjectFile,
-                9,
-                "net11.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: TextWriter.Null,
-                CancellationToken: token,
-                SkipSemanticAnalysis: true,
-                Journal: copy.Journal
-            )
-        );
+        var outcome = await OfflineUpgrade.Run(copy.Root, report, TextWriter.Null, copy.Journal, token);
         copy.EnsureSourceUnchanged(token);
         var candidate = copy.InspectCandidate(token, requireOwnership: true);
         var hasTodo =
             report.Steps.SelectMany(s => s.Messages).Any(m => m.Status == UpgradeMessageStatus.Todo)
             || report.Findings.Any(f => f.Severity == "manual");
         if (
-            code is < 0 or > 3
-            || (code == 0 && hasTodo)
-            || (code == 2 && candidate.Digest != copy.SourceDigest)
+            outcome == UpgradeOutcome.Refused
+            || (outcome == UpgradeOutcome.Completed && hasTodo)
+            || (outcome == UpgradeOutcome.Unsupported && candidate.Digest != copy.SourceDigest)
             || candidate.Changes.Any(c => c.Owners.Count == 0)
         )
             throw new InvalidDataException();
-        return (code, candidate);
+        return (outcome, candidate);
     }
 }

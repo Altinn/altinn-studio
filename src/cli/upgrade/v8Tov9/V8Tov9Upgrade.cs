@@ -20,20 +20,15 @@ internal sealed record V8Tov9UpgradeOptions(
 
 /// <summary>
 /// Orders the v9 phases and their prerequisites. File edits and diagnostics belong to the rules.
-/// Only the adapter to the existing command translates the outcome into an exit code.
 /// </summary>
 internal static class V8Tov9Upgrade
 {
-    private const int ExitUnsupportedVersion = 2;
-
-    internal static bool IsError(int code) => code is not (0 or 3);
-
-    internal static async Task<int> RunAsync(V8Tov9UpgradeOptions options)
+    internal static async Task<UpgradeOutcome> Run(V8Tov9UpgradeOptions options)
     {
-        int WriteError(string message, int exitCode = 1)
+        UpgradeOutcome WriteError(string message, UpgradeOutcome outcome = UpgradeOutcome.Failed)
         {
             options.Error.WriteLine(message);
-            return exitCode;
+            return outcome;
         }
 
         var projectFolder = options.ProjectFolder;
@@ -56,7 +51,7 @@ internal static class V8Tov9Upgrade
                 $"Version(s) in project file {projectFile} are not supported for the 'v8Tov9' upgrade. "
                     + "This upgrade starts with apps on version 8.x.x and can resume apps already moved to 9.x.x. "
                     + "Please ensure Altinn.App.Api and any explicit Altinn.App.Core reference use the same supported major version.",
-                exitCode: ExitUnsupportedVersion
+                UpgradeOutcome.Unsupported
             );
 
         var report = options.Report;
@@ -65,7 +60,7 @@ internal static class V8Tov9Upgrade
         var project = new ProjectMigrations(options, projectFile, projectChecks);
         await pipeline.Run(project.AssemblyName());
         if (pipeline.Status == MigrationStatus.Failed)
-            return 1;
+            return UpgradeOutcome.Failed;
 
         // The original references are needed for semantic analysis. A resumed v9 project no longer
         // has a v8 compilation and uses syntax-only detection.
@@ -85,21 +80,21 @@ internal static class V8Tov9Upgrade
         if (!options.SkipCsprojUpgrade && await pipeline.Run(project.Framework()) != MigrationStatus.Completed)
         {
             report.CanApply = false;
-            return ExitCode(pipeline.Status);
+            return Outcome(pipeline.Status);
         }
         await pipeline.Run(project.References());
         await pipeline.Run(source.BeforeRestore());
 
         string? appPackageVersion = null;
         if (pipeline.Status == MigrationStatus.Failed)
-            return 1;
+            return UpgradeOutcome.Failed;
         if (!options.SkipCsprojUpgrade && !options.ConvertPackageReferences && !usesProjectReferences)
         {
             if (await pipeline.Run(project.ResolveDependencies()) != MigrationStatus.Completed)
             {
                 report.Restore = new UpgradeCheck("restore", "failed");
                 report.CanApply = false;
-                return ExitCode(pipeline.Status);
+                return Outcome(pipeline.Status);
             }
             report.Restore = new UpgradeCheck("restore", "passed");
             appPackageVersion = new ProjectChecks.ProjectChecks(projectFile).AppPackageVersion();
@@ -119,15 +114,15 @@ internal static class V8Tov9Upgrade
                 token,
                 options.Journal?.For("csharp.names") ?? default
             );
-        return ExitCode(pipeline.Status);
+        return Outcome(pipeline.Status);
     }
 
-    private static int ExitCode(MigrationStatus status) =>
+    private static UpgradeOutcome Outcome(MigrationStatus status) =>
         status switch
         {
-            MigrationStatus.Completed => 0,
-            MigrationStatus.Manual => 3,
-            _ => 1,
+            MigrationStatus.Completed => UpgradeOutcome.Completed,
+            MigrationStatus.Manual => UpgradeOutcome.Manual,
+            _ => UpgradeOutcome.Failed,
         };
 
     /// <summary>

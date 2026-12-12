@@ -359,21 +359,7 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
         );
         var report = new UpgradeReport();
 
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: TextWriter.Null,
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(_app.Root, report);
 
         Assert.Contains(
             AddedRule(

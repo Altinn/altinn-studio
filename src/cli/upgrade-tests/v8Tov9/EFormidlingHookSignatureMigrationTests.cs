@@ -726,21 +726,7 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
         var receivers = Write("logic/EFormidlingReceivers.cs", ModelUsings + "\n\n" + V8Receivers);
         var report = new UpgradeReport();
 
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: new StringWriter(),
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(_app.Root, report);
 
         var step = Assert.Single(report.Steps, static step => step.Name == "eFormidling metadata and receivers");
         Assert.Equal(2, step.Messages.Count(static message => message.Status == UpgradeMessageStatus.Warning));

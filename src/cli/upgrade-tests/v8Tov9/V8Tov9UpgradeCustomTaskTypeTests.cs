@@ -29,21 +29,7 @@ public sealed class V8Tov9UpgradeCustomTaskTypeTests : IDisposable
         _app.Write("config/process/process.bpmn", Process(Task("Task_1", "data"), Task("Task_Sftp", "sftp")));
 
         var report = new UpgradeReport();
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: new StringWriter(),
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(_app.Root, report);
 
         var step = Assert.Single(report.Steps, step => step.Name == "Custom task types");
         var message = Assert.Single(step.Messages);

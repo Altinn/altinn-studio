@@ -61,21 +61,7 @@ public sealed class V8Tov9UpgradeNavigationValidationTests : IDisposable
             );
         var report = new UpgradeReport();
 
-        var exitCode = await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: new StringWriter(),
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        var outcome = await OfflineUpgrade.Run(_app.Root, report);
 
         var step = Assert.Single(report.Steps, step => step.Name == "Navigation validation");
         var message = Assert.Single(step.Messages);
@@ -86,7 +72,7 @@ public sealed class V8Tov9UpgradeNavigationValidationTests : IDisposable
         Assert.Equal("All", validation?["show"]?[0]?.GetValue<string>());
         if (requiresReview)
         {
-            Assert.Equal(3, exitCode);
+            Assert.Equal(UpgradeOutcome.Manual, outcome);
             Assert.Contains("App/ui/Task_1/layouts/B.json", message.Text, StringComparison.Ordinal);
             Assert.Contains("App/ui/Settings.json", message.Text, StringComparison.Ordinal);
         }

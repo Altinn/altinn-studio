@@ -37,23 +37,9 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         app.Write("ui/layout-sets.json", mapping);
         var report = new UpgradeReport();
 
-        var result = await V8Tov9Upgrade.RunAsync(
-            new(
-                app.Root,
-                "App/App.csproj",
-                9,
-                "net11.0",
-                true,
-                false,
-                null,
-                report,
-                TextWriter.Null,
-                TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        var result = await OfflineUpgrade.Run(app.Root, report);
 
-        Assert.Equal(3, result);
+        Assert.Equal(UpgradeOutcome.Manual, result);
         var action = Assert.Single(report.Findings, f => f.Code == "task.defaultDataType.missing");
         Assert.Equal("connectDataModel", action.ActionId);
         Assert.Equal("manual", action.Severity);

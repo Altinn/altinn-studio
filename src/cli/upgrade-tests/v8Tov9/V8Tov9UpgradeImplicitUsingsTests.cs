@@ -19,21 +19,7 @@ public sealed class V8Tov9UpgradeImplicitUsingsTests : IDisposable
         var report = new UpgradeReport();
         var error = new StringWriter();
 
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: error,
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(_app.Root, report, error);
 
         var reported = report.Steps.SelectMany(step =>
             step.Messages.Select(message => message.Text).Prepend(step.Name)

@@ -794,7 +794,7 @@ public sealed class CalculationExpressionMigrationTests
         var file = Path.Combine(app.Root, "App/logic/ConvertedLegacyRules/FormDataProcessor.cs");
         if (bothNeedProcessor)
         {
-            Assert.Equal(3, exit);
+            Assert.Equal(UpgradeOutcome.Manual, exit);
             Assert.Contains(
                 report.Steps.SelectMany(step => step.Messages),
                 message =>
@@ -852,7 +852,7 @@ public sealed class CalculationExpressionMigrationTests
             "manual: function(obj) { return new Date(); }"
         );
         app.CommitEverything();
-        Assert.Equal(3, await RunUpgrade(app));
+        Assert.Equal(UpgradeOutcome.Manual, await RunUpgrade(app));
         const string path = "logic/ConvertedLegacyRules/FormDataProcessor.cs";
         var generated = app.Read(path);
         Assert.Contains("TODO: Manual conversion required", generated);
@@ -868,7 +868,7 @@ public sealed class CalculationExpressionMigrationTests
         var rules = app.ReadBytes("ui/form/RuleConfiguration.json");
         var handler = app.ReadBytes("ui/form/RuleHandler.js");
         var report = new UpgradeReport();
-        Assert.Equal(3, await RunUpgrade(app, report));
+        Assert.Equal(UpgradeOutcome.Manual, await RunUpgrade(app, report));
 
         Assert.Equal(processor, app.ReadBytes(path));
         Assert.Equal(program, app.ReadBytes("Program.cs"));
@@ -899,7 +899,7 @@ public sealed class CalculationExpressionMigrationTests
         app.CommitEverything();
         var report = new UpgradeReport();
         var exit = await RunUpgrade(app, report);
-        Assert.Equal(3, exit);
+        Assert.Equal(UpgradeOutcome.Manual, exit);
         Assert.Contains(
             report.Steps.SelectMany(step => step.Messages),
             message =>
@@ -1075,21 +1075,7 @@ public sealed class CalculationExpressionMigrationTests
         );
         app.CommitEverything();
         var report = new UpgradeReport();
-        await V8Tov9Upgrade.RunAsync(
-            new(
-                app.Root,
-                "App/App.csproj",
-                9,
-                "net10.0",
-                true,
-                false,
-                null,
-                report,
-                new StringWriter(),
-                TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(app.Root, report);
         Assert.Equal(5d, Evaluate(Calculations(app)["result"]?["expression"], new() { ["a"] = 2, ["b"] = 3 }));
         var processor = app.Read("logic/ConvertedLegacyRules/FormDataProcessor.cs");
         Assert.Contains("model.other = ", processor);
@@ -1288,22 +1274,8 @@ public sealed class CalculationExpressionMigrationTests
         Assert.False(File.Exists(CalculationPath(app)));
     }
 
-    private static Task<int> RunUpgrade(TempAppFolder app, UpgradeReport? report = null) =>
-        V8Tov9Upgrade.RunAsync(
-            new(
-                app.Root,
-                "App/App.csproj",
-                9,
-                "net10.0",
-                true,
-                false,
-                null,
-                report ?? new UpgradeReport(),
-                new StringWriter(),
-                TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+    private static Task<UpgradeOutcome> RunUpgrade(TempAppFolder app, UpgradeReport? report = null) =>
+        OfflineUpgrade.Run(app.Root, report);
 
     internal static TempAppFolder CreateApp(bool integerInputs = false)
     {

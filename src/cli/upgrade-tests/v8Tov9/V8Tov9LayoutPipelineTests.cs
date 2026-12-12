@@ -32,7 +32,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
 
         var result = await RunUpgrade();
 
-        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(UpgradeOutcome.Completed, result.Outcome);
         var text = _app.Read(LayoutPath);
         Assert.Contains("// Keep ordinary titles and supported receipt rendering.", text);
         var components = JsonNode
@@ -54,7 +54,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         Assert.Null(components[1]?["renderAsSummary"]);
         Assert.True(components[2]?["renderAsSummary"]?.GetValue<bool>());
         Assert.DoesNotContain("forceShowInSummary", text);
-        Assert.Equal(0, (await RunUpgrade()).ExitCode);
+        Assert.Equal(UpgradeOutcome.Completed, (await RunUpgrade()).Outcome);
         Assert.Equal(text, _app.Read(LayoutPath));
     }
 
@@ -127,7 +127,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
 
         var first = await RunUpgrade();
 
-        Assert.Equal(3, first.ExitCode);
+        Assert.Equal(UpgradeOutcome.Manual, first.Outcome);
         var firstBytes = _app.ReadBytes(LayoutPath);
         var firstText = Encoding.UTF8.GetString(firstBytes);
         Assert.True(firstBytes.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
@@ -162,7 +162,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         _app.Write("App.csproj", _app.Read("App.csproj").Replace("8.8.0", "9.0.0", StringComparison.Ordinal));
         var second = await RunUpgrade();
 
-        Assert.Equal(3, second.ExitCode);
+        Assert.Equal(UpgradeOutcome.Manual, second.Outcome);
         Assert.Equal(firstBytes, _app.ReadBytes(LayoutPath));
         Assert.DoesNotContain("not supported", second.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(
@@ -230,7 +230,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
 
         var first = await RunUpgrade();
 
-        Assert.Equal(0, first.ExitCode);
+        Assert.Equal(UpgradeOutcome.Completed, first.Outcome);
         var firstLayout = _app.ReadBytes(LayoutPath);
         Assert.Equal(1, _app.Read(LayoutPath).Split("\"hidden\"", StringSplitOptions.None).Length - 1);
         Assert.False(File.Exists(Path.Combine(_app.Root, "App", "ui", "Task_1", "RuleConfiguration.json")));
@@ -239,7 +239,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         _app.Write("App.csproj", _app.Read("App.csproj").Replace("8.8.0", "9.0.0", StringComparison.Ordinal));
         var second = await RunUpgrade();
 
-        Assert.Equal(0, second.ExitCode);
+        Assert.Equal(UpgradeOutcome.Completed, second.Outcome);
         Assert.Equal(firstLayout, _app.ReadBytes(LayoutPath));
         Assert.DoesNotContain("not supported", second.Error, StringComparison.OrdinalIgnoreCase);
     }
@@ -296,25 +296,11 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
     {
         var report = new UpgradeReport();
         var error = new StringWriter();
-        var exitCode = await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: error,
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
-        return new UpgradeRun(exitCode, report.Steps.SelectMany(step => step.Messages).ToList(), error.ToString());
+        var outcome = await OfflineUpgrade.Run(_app.Root, report, error);
+        return new UpgradeRun(outcome, report.Steps.SelectMany(step => step.Messages).ToList(), error.ToString());
     }
 
-    private sealed record UpgradeRun(int ExitCode, IReadOnlyList<UpgradeMessage> Messages, string Error);
+    private sealed record UpgradeRun(UpgradeOutcome Outcome, IReadOnlyList<UpgradeMessage> Messages, string Error);
 
     [Theory]
     [InlineData("instantiate", "InstantiationButton")]
@@ -327,7 +313,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
 
         var first = await RunUpgrade();
 
-        Assert.Equal(0, first.ExitCode);
+        Assert.Equal(UpgradeOutcome.Completed, first.Outcome);
         Assert.Contains(
             first.Messages,
             message => message.Status == UpgradeMessageStatus.Ok && message.Text.Contains("Applied v9 layout changes")
@@ -339,7 +325,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         );
         var firstBytes = _app.ReadBytes(LayoutPath);
         var second = await RunUpgrade();
-        Assert.Equal(0, second.ExitCode);
+        Assert.Equal(UpgradeOutcome.Completed, second.Outcome);
         Assert.Equal(firstBytes, _app.ReadBytes(LayoutPath));
         Assert.Contains(
             second.Messages,
@@ -391,7 +377,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
 
         var first = await RunUpgrade();
 
-        Assert.Equal(0, first.ExitCode);
+        Assert.Equal(UpgradeOutcome.Completed, first.Outcome);
         var firstLayout = _app.ReadBytes(LayoutPath);
         Assert.True(firstLayout.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
         var text = Encoding.UTF8.GetString(firstLayout);
@@ -422,7 +408,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         _app.Write("App.csproj", _app.Read("App.csproj").Replace("8.8.0", "9.0.0", StringComparison.Ordinal));
         var second = await RunUpgrade();
 
-        Assert.Equal(0, second.ExitCode);
+        Assert.Equal(UpgradeOutcome.Completed, second.Outcome);
         Assert.Equal(firstLayout, _app.ReadBytes(LayoutPath));
         Assert.Equal(calculator, _app.Read("logic/OrderCalculator.cs"));
         Assert.Equal(texts, _app.Read("logic/Texts.cs"));
@@ -446,7 +432,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
 
         var result = await RunUpgrade();
 
-        Assert.Equal(3, result.ExitCode);
+        Assert.Equal(UpgradeOutcome.Manual, result.Outcome);
         Assert.Contains("Heading", _app.Read(LayoutPath));
         Assert.Contains("Old", _app.Read(LayoutPath));
         Assert.Contains("New", _app.Read(LayoutPath));
@@ -456,7 +442,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         );
         var first = _app.Read(LayoutPath);
         var repeated = await RunUpgrade();
-        Assert.Equal(3, repeated.ExitCode);
+        Assert.Equal(UpgradeOutcome.Manual, repeated.Outcome);
         Assert.Equal(first, _app.Read(LayoutPath));
     }
 
@@ -474,7 +460,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         for (var run = 0; run < 2; run++)
         {
             var result = await RunUpgrade();
-            Assert.Equal(0, result.ExitCode);
+            Assert.Equal(UpgradeOutcome.Completed, result.Outcome);
             var after = _app.Read(LayoutPath);
             Assert.Contains("/* Keep this explanation */", after);
             Assert.Contains("Heading", after);
@@ -500,7 +486,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         for (var run = 0; run < 2; run++)
         {
             var result = await RunUpgrade();
-            Assert.Equal(3, result.ExitCode);
+            Assert.Equal(UpgradeOutcome.Manual, result.Outcome);
             Assert.Equal("{}", _app.Read("ui/Task_1/RuleConfiguration.json"));
             Assert.Equal("// Keep until manual work is complete", _app.Read("ui/Task_1/RuleHandler.js"));
             Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "layout-sets.json")));
@@ -519,7 +505,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
 
         var result = await RunUpgrade();
 
-        Assert.Equal(1, result.ExitCode);
+        Assert.Equal(UpgradeOutcome.Failed, result.Outcome);
         Assert.Equal("{}", _app.Read("ui/Task_1/RuleConfiguration.json"));
         Assert.Equal("// Legacy source", _app.Read("ui/Task_1/RuleHandler.js"));
         Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "Task_2")));
@@ -550,23 +536,9 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
             TestContext.Current.CancellationToken
         );
 
-        var exitCode = await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                app.Root,
-                "App/App.csproj",
-                9,
-                "net11.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                new UpgradeReport(),
-                new StringWriter(),
-                TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        var outcome = await OfflineUpgrade.Run(app.Root);
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(UpgradeOutcome.Completed, outcome);
         Assert.Contains("<TargetFramework>net10.0</TargetFramework>", app.Read("App.csproj"));
         Assert.Equal(
             dockerfile,

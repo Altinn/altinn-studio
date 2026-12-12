@@ -34,6 +34,24 @@ internal static class UpgradeMigrations
         CancellationToken cancellationToken
     )
     {
+        if (request.Target == UpgradeTarget.V9)
+            return await V8Tov9Upgrade.Run(
+                new V8Tov9UpgradeOptions(
+                    ProjectFolder: workspace.Root,
+                    ProjectFile: ProjectFile,
+                    TargetMajorVersion: DefaultV9TargetMajorVersion,
+                    TargetFramework: DefaultV9TargetFramework,
+                    SkipCsprojUpgrade: false,
+                    ConvertPackageReferences: request.ConvertPackageReferences,
+                    StudioRoot: request.StudioRoot,
+                    Report: report,
+                    Error: error,
+                    CancellationToken: cancellationToken,
+                    OriginalProjectFolder: request.ProjectFolder,
+                    Journal: workspace.Journal
+                )
+            );
+
         var code = request.Target switch
         {
             UpgradeTarget.FrontendV4 => await FrontendUpgrade.RunAsync(
@@ -76,22 +94,6 @@ internal static class UpgradeMigrations
                     Output: output,
                     Error: error,
                     CancellationToken: cancellationToken
-                )
-            ),
-            UpgradeTarget.V9 => await V8Tov9Upgrade.RunAsync(
-                new V8Tov9UpgradeOptions(
-                    ProjectFolder: workspace.Root,
-                    ProjectFile: ProjectFile,
-                    TargetMajorVersion: DefaultV9TargetMajorVersion,
-                    TargetFramework: DefaultV9TargetFramework,
-                    SkipCsprojUpgrade: false,
-                    ConvertPackageReferences: request.ConvertPackageReferences,
-                    StudioRoot: request.StudioRoot,
-                    Report: report,
-                    Error: error,
-                    CancellationToken: cancellationToken,
-                    OriginalProjectFolder: request.ProjectFolder,
-                    Journal: workspace.Journal
                 )
             ),
             _ => throw new InvalidOperationException($"Unsupported upgrade kind: {request.Target}"),
