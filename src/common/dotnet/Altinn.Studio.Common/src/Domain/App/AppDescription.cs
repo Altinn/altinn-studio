@@ -1,12 +1,8 @@
-using System;
-using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
-
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// What an app's source files say about it: which kind of app it is, for a forms app which generation of the forms app
-/// library it is written for, and what it has at <c>deployment/app.yaml</c>. A case says only what the files prove.
+/// What an app's source files say about it: which kind of app it is, for a forms app which library version
+/// it targets, and what it has at <c>deployment/app.yaml</c>. A case says only what the files prove.
 /// </summary>
 /// <remarks>
 /// Only <see cref="AppDescriptionReader"/> creates one, so a case holds what the reader found and nothing that
@@ -71,16 +67,9 @@ abstract record AppDescription
             _ => null,
         };
 
-    // The Altinn.App package of a forms app whose files show one. A v8 app that gets the libraries through a package of
-    // its own has none, and neither has a forms app whose generation the files do not show.
-    internal FormsAppLibrary? LibraryOfApp =>
-        this switch
-        {
-            FormsApp.LibraryV8OrEarlier v8 => v8.Library,
-            FormsApp.LibraryV9OrLater v9 => v9.Library,
-            FormsApp.Inconsistent inconsistent => inconsistent.Library,
-            _ => null,
-        };
+    // Release decisions use the actual range of the primary library reference. They can sometimes decide the
+    // runtime even when the files do not establish a single library major.
+    internal FormsAppLibrary? LibraryOfApp => (this as FormsApp.WithLibrary)?.Library;
 
     /// <summary>
     /// A forms app: an app built on the forms app library, with or without a user interface. It is the kind of app
@@ -88,7 +77,8 @@ abstract record AppDescription
     /// page that loads the app frontend.
     /// </summary>
     /// <remarks>
-    /// It has what the files say, and each case adds what that proves.
+    /// Only select a major's rules when the files establish that major. The frontend version, deployment contract
+    /// and the version of the library that the SDK will actually restore are separate questions.
     /// </remarks>
     public abstract record FormsApp : AppDescription
     {
@@ -97,6 +87,9 @@ abstract record AppDescription
         /// From v9 the backend serves the frontend itself.
         /// </summary>
         public const int LastV8FrontendMajor = 4;
+
+        /// <summary>The last library major that loads the app frontend from the CDN.</summary>
+        public const int LastLibraryWithCdnFrontend = 8;
 
         private FormsApp(ProjectDescription? appProject, ValueList<ProjectDescription> projects, AppSpecFile specFile)
             : base(appProject, projects)
@@ -120,106 +113,124 @@ abstract record AppDescription
         /// <summary>What the app has at <c>deployment/app.yaml</c>.</summary>
         public AppSpecFile SpecFile { get; }
 
-        /// <summary>
-        /// A forms app written for v8 or earlier of the library. The package proves it. When no project in the
-        /// repository references an Altinn.App package, the index page does, by loading an app frontend of version
-        /// <see cref="LastV8FrontendMajor"/> or lower.
-        /// </summary>
-        public sealed record LibraryV8OrEarlier : FormsApp
+        internal sealed record LibrarySource(
+            ProjectDescription? AppProject,
+            ValueList<ProjectDescription> Projects,
+            AppSpecFile SpecFile,
+            PackageReference Reference,
+            FormsAppLibrary Library
+        );
+
+        /// <summary>A project names a readable library version, which may still be a range.</summary>
+        public abstract record WithLibrary : FormsApp
         {
-            internal LibraryV8OrEarlier(
-                ProjectDescription? appProject,
-                ValueList<ProjectDescription> projects,
-                PackageReference? libraryReference,
-                AppFrontendVersion? frontendVersion,
-                AppSpecFile specFile,
-                FormsAppLibrary? library
-            )
-                : base(appProject, projects, specFile)
+            private protected WithLibrary(LibrarySource source, AppFrontendVersion? frontend)
+                : base(source.AppProject, source.Projects, source.SpecFile)
             {
-                LibraryReference = libraryReference;
-                FrontendVersion = frontendVersion;
-                Library = library;
+                LibraryReference = source.Reference;
+                FrontendVersion = frontend;
+                Library = source.Library;
             }
 
-            /// <inheritdoc />
-            public override PackageReference? LibraryReference { get; }
-
-            /// <inheritdoc />
-            public override AppFrontendVersion? FrontendVersion { get; }
-
-            /// <summary>
-            /// The Altinn.App package, or <c>null</c> when the index page is the proof: the app then gets
-            /// Altinn.App through a package of its own.
-            /// </summary>
-            public FormsAppLibrary? Library { get; }
-        }
-
-        /// <summary>
-        /// A forms app written for v9 or later of the library, which the package proves and no index page contradicts.
-        /// </summary>
-        public sealed record LibraryV9OrLater : FormsApp
-        {
-            internal LibraryV9OrLater(
-                ProjectDescription? appProject,
-                ValueList<ProjectDescription> projects,
-                PackageReference libraryReference,
-                AppFrontendVersion? frontendVersion,
-                AppSpecFile specFile,
-                FormsAppLibrary library,
-                V9Description v9
-            )
-                : base(appProject, projects, specFile)
-            {
-                LibraryReference = libraryReference;
-                FrontendVersion = frontendVersion;
-                Library = library;
-                V9 = v9;
-            }
-
-            /// <summary>The reference to the Altinn.App package.</summary>
+            /// <summary>The reference to the primary Altinn.App package.</summary>
             public override PackageReference LibraryReference { get; }
 
             /// <inheritdoc />
             public override AppFrontendVersion? FrontendVersion { get; }
 
-            /// <summary>The Altinn.App package.</summary>
+            /// <summary>The package the app asks for, before restore.</summary>
             public FormsAppLibrary Library { get; }
+        }
 
-            /// <summary>What only this generation has.</summary>
-            public V9Description V9 { get; }
+        /// <summary>A forms app written for v7 of the library.</summary>
+        public sealed record V7 : WithLibrary
+        {
+            internal V7(LibrarySource source, AppFrontendVersion? frontend)
+                : base(source, frontend) { }
+        }
+
+        /// <summary>A forms app written for v8 of the library.</summary>
+        public sealed record V8 : WithLibrary
+        {
+            internal V8(LibrarySource source, AppFrontendVersion? frontend)
+                : base(source, frontend) { }
+        }
+
+        /// <summary>A forms app written for v9 of the library.</summary>
+        public sealed record V9 : WithLibrary
+        {
+            internal V9(LibrarySource source, AppFrontendVersion? frontend, V9Description details)
+                : base(source, frontend)
+            {
+                Details = details;
+            }
+
+            /// <summary>The app's task UIs as v9 reads them.</summary>
+            public V9Description Details { get; }
+        }
+
+        /// <summary>The project targets a single major for which the model has no version-specific rules.</summary>
+        public sealed record OtherVersion : WithLibrary
+        {
+            internal OtherVersion(LibrarySource source, AppFrontendVersion? frontend)
+                : base(source, frontend) { }
+        }
+
+        /// <summary>The package range can give versions from more than one major.</summary>
+        public sealed record AmbiguousVersion : WithLibrary
+        {
+            internal AmbiguousVersion(LibrarySource source, AppFrontendVersion? frontend)
+                : base(source, frontend) { }
         }
 
         /// <summary>
-        /// A forms app whose files contradict each other, so that it is of no generation: the package is of v9 or
-        /// later, and the index page loads an app frontend that goes with v8. An upgrade to v9 that kept a
-        /// customized index page leaves an app like this.
+        /// Another Altinn.App package in the same project cannot be confirmed to target the primary package's major.
+        /// Both declarations are available on the project.
         /// </summary>
-        public sealed record Inconsistent : FormsApp
+        public sealed record MixedReferences : WithLibrary
         {
-            internal Inconsistent(
-                ProjectDescription? appProject,
-                ValueList<ProjectDescription> projects,
-                PackageReference libraryReference,
-                AppFrontendVersion frontendVersion,
-                AppSpecFile specFile,
-                FormsAppLibrary library
-            )
-                : base(appProject, projects, specFile)
-            {
-                LibraryReference = libraryReference;
-                FrontendVersion = frontendVersion;
-                Library = library;
-            }
+            internal MixedReferences(LibrarySource source, AppFrontendVersion? frontend)
+                : base(source, frontend) { }
+        }
 
-            /// <summary>The reference to the Altinn.App package, of v9 or later.</summary>
-            public override PackageReference LibraryReference { get; }
+        /// <summary>
+        /// The package is of v9 or later and the index page loads an app frontend that goes with v8. An upgrade to
+        /// v9 that kept a customized index page leaves an app like this.
+        /// </summary>
+        public sealed record Inconsistent : WithLibrary
+        {
+            internal Inconsistent(LibrarySource source, AppFrontendVersion frontend)
+                : base(source, frontend)
+            {
+                FrontendVersion = frontend;
+            }
 
             /// <summary>The app frontend the index page loads, which goes with v8.</summary>
             public override AppFrontendVersion FrontendVersion { get; }
+        }
 
-            /// <summary>The Altinn.App package, of v9 or later.</summary>
-            public FormsAppLibrary Library { get; }
+        /// <summary>
+        /// Only an index page proves this is a forms app. The page loads an app frontend of version
+        /// <see cref="LastV8FrontendMajor"/> or lower. It cannot establish the library's major.
+        /// </summary>
+        public sealed record LegacyFrontend : FormsApp
+        {
+            internal LegacyFrontend(
+                ProjectDescription? appProject,
+                ValueList<ProjectDescription> projects,
+                AppFrontendVersion frontend,
+                AppSpecFile specFile
+            )
+                : base(appProject, projects, specFile)
+            {
+                FrontendVersion = frontend;
+            }
+
+            /// <inheritdoc />
+            public override PackageReference? LibraryReference => null;
+
+            /// <summary>The older app frontend the index page loads.</summary>
+            public override AppFrontendVersion FrontendVersion { get; }
         }
 
         /// <summary>
@@ -397,143 +408,3 @@ public
 internal
 #endif
 sealed record PackageReference(string Name, string? Version);
-
-/// <summary>An Altinn.App package that a project references, with a version NuGet reads.</summary>
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-sealed record FormsAppLibrary
-{
-    private FormsAppLibrary(string name, string version, PackageVersionRange versions)
-    {
-        Name = name;
-        Version = version;
-        Versions = versions;
-        SemanticVersion = versions.Exact;
-        Major = (versions.Exact ?? versions.Lowest)?.Major ?? 0;
-    }
-
-    /// <summary>The Altinn.App packages, in the order an app's package is chosen from.</summary>
-    public static IReadOnlyList<string> PackageNames { get; } =
-    ["Altinn.App.Api", "Altinn.App.Api.Experimental", "Altinn.App.Core", "Altinn.App.Core.Experimental"];
-
-    /// <summary>
-    /// The packages that a version of the Altinn.App libraries is published as, <c>Altinn.App.Api</c> first, which
-    /// every version has. A version has those that existed then: <c>Altinn.App.Common</c> and
-    /// <c>Altinn.App.PlatformServices</c> until v7, <c>Altinn.App.Core</c> from v7 and <c>Altinn.App.Clients.Fiks</c>
-    /// in v8. Each carries the assembly of its name, also in a build of a pull request.
-    /// </summary>
-    public static IReadOnlyList<string> LibraryPackageNames { get; } =
-    [
-        "Altinn.App.Api",
-        "Altinn.App.Core",
-        "Altinn.App.Clients.Fiks",
-        "Altinn.App.Common",
-        "Altinn.App.PlatformServices",
-    ];
-
-    /// <summary>
-    /// What a build of a pull request adds to the name of each package it publishes, as in
-    /// <c>Altinn.App.Api.Experimental</c>. Its versions name the pull request, such as <c>8.7.0-pr.1973.name.hash</c>.
-    /// </summary>
-    public const string ExperimentalSuffix = ".Experimental";
-
-    /// <summary>The package, such as <c>Altinn.App.Api</c> or <c>Altinn.App.Core.Experimental</c>.</summary>
-    public string Name { get; }
-
-    /// <summary>Whether the package is from a build of a pull request. See <see cref="ExperimentalSuffix"/>.</summary>
-    public bool IsExperimental => Name.EndsWith(ExperimentalSuffix, StringComparison.Ordinal);
-
-    /// <summary>
-    /// The packages of the version this package belongs to: <see cref="LibraryPackageNames"/>, with
-    /// <see cref="ExperimentalSuffix"/> when <see cref="IsExperimental"/>.
-    /// </summary>
-    public IReadOnlyList<string> VersionPackageNames
-    {
-        get
-        {
-            if (!IsExperimental)
-            {
-                return LibraryPackageNames;
-            }
-
-            var names = new List<string>(LibraryPackageNames.Count);
-            foreach (string name in LibraryPackageNames)
-            {
-                names.Add(name + ExperimentalSuffix);
-            }
-
-            return names;
-        }
-    }
-
-    /// <summary>The version, as <see cref="PackageReference.Version"/> gives it.</summary>
-    public string Version { get; }
-
-    /// <summary>
-    /// The major of the lowest version the reference can give, such as 8 for <c>8.5.0</c>, <c>8.*</c> or
-    /// <c>[8.0.0,10.0.0)</c>, and 0 for a range without a lowest version.
-    /// </summary>
-    public int Major { get; }
-
-    /// <summary>
-    /// The one version the reference gives, as NuGet writes it, such as <c>8.11.0</c> for <c>8.11</c> or
-    /// <c>[08.11.0.0]</c>, or <c>null</c> when it can give more, as <c>8.*</c> or <c>[8.0.0,9.0.0)</c> can.
-    /// </summary>
-    public SemanticVersion? SemanticVersion { get; }
-
-    /// <summary>The versions the reference can give.</summary>
-    internal PackageVersionRange Versions { get; }
-
-    /// <summary>
-    /// Reads a reference to one of <see cref="PackageNames"/> whose version NuGet reads: an exact version, a range in
-    /// brackets or a floating version. A reference to any other package is not an Altinn.App package, whatever its
-    /// version.
-    /// </summary>
-    public static bool TryParse(PackageReference reference, [NotNullWhen(true)] out FormsAppLibrary? package)
-    {
-        package =
-            FindName(reference.Name) is { } name
-            && reference.Version is { } version
-            && PackageVersionRange.Read(version) is { } versions
-                ? new FormsAppLibrary(name, version, versions)
-                : null;
-        return package is not null;
-    }
-
-    /// <summary>
-    /// Whether an assembly is one of the Altinn.App libraries', of any version: its name is one of
-    /// <see cref="LibraryPackageNames"/>. Assembly names are compared exactly.
-    /// </summary>
-    public static bool IsLibraryAssembly(string? name)
-    {
-        foreach (string package in LibraryPackageNames)
-        {
-            if (string.Equals(package, name, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Returns the name in <see cref="PackageNames"/> that a package ID is, in that casing, or <c>null</c> when the ID
-    /// is not an Altinn.App package. NuGet compares package IDs without regard to case.
-    /// </summary>
-    internal static string? FindName(string packageId)
-    {
-        foreach (string name in PackageNames)
-        {
-            if (string.Equals(name, packageId, StringComparison.OrdinalIgnoreCase))
-            {
-                return name;
-            }
-        }
-
-        return null;
-    }
-}

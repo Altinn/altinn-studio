@@ -86,7 +86,7 @@ public sealed class UpgradeWorkspaceTests
         using (var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None))
         {
             scratch = workspace.Root;
-            Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(workspace.Description);
+            Assert.IsType<AppDescription.FormsApp.V8>(workspace.Description);
             Assert.False(Directory.Exists(Path.Join(scratch, ".git")));
             Assert.False(Directory.Exists(Path.Join(scratch, "App", "obj")));
             var file = Path.Join(scratch, "App", "Program.cs");

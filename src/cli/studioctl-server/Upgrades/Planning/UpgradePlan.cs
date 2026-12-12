@@ -49,7 +49,7 @@ internal sealed class UpgradePlan : IDisposable
         Outcome = outcome;
         SourceDigest = workspace?.SourceDigest;
         CandidateDigest = candidate?.Digest;
-        TargetVersion = (candidate?.Description as AppDescription.FormsApp.LibraryV9OrLater)?.Library.Version;
+        TargetVersion = (candidate?.Description as AppDescription.FormsApp.V9)?.Library.Version;
 
         // Keep the observations independent of both the mutable collector and the private write set.
         Changes = (candidate?.Changes ?? [])

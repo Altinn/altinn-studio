@@ -19,7 +19,7 @@ public sealed class TestAppTests
 
         Assert.Contains(AppPaths.Program, original.Paths);
         Assert.DoesNotContain(AppPaths.Program, partial.Paths);
-        Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(TestAppSource.Describe(original));
+        Assert.IsType<AppDescription.FormsApp.V8>(TestAppSource.Describe(original));
         Assert.Equal("<Project/>", partial.ReadText(AppPaths.Project));
         Assert.Equal(original.ReadText(AppPaths.Dockerfile), partial.ReadText(AppPaths.Dockerfile));
     }

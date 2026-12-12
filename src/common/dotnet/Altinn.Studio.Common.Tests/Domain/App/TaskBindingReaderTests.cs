@@ -36,7 +36,7 @@ public sealed class TaskBindingReaderTests
         }
 
         var bindings = reader.Build();
-        Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(description.Build());
+        Assert.IsType<AppDescription.FormsApp.V8>(description.Build());
         Assert.Equal("App/Config/ApplicationMetadata.json", bindings.Metadata?.Value);
         Assert.Equal(AppPaths.Process, bindings.Process?.Value);
         Assert.Null(bindings.CheckDefaultDataType("Task_1", "model"));

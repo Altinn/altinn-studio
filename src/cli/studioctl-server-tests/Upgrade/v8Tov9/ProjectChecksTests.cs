@@ -28,7 +28,11 @@ public sealed class ProjectChecksTests : IDisposable
 
     [Theory]
     [InlineData("[8.11.3]")]
+    [InlineData(" [ 08.11.3.0 ] ")]
+    [InlineData("8.11")]
+    [InlineData("[8.5,8.99]")]
     [InlineData("[8.0,9.0)")]
+    [InlineData("[8.0,9.0.0-0)")]
     [InlineData("8.*")]
     [InlineData("8.11.3")]
     public void SupportedSourceVersion_AcceptsVariousNuGetVersionSyntaxes_WhenBothPackagesDeclared(string apiVersion)
@@ -79,8 +83,14 @@ public sealed class ProjectChecksTests : IDisposable
     [InlineData("[7.0,8.0)")]
     [InlineData("[8.0,9.0]")]
     [InlineData("[8.0,10.0)")]
+    [InlineData("[8.0,9.0.0-preview.2)")]
+    [InlineData(" [8.0,10.0) ")]
     [InlineData("[8.0,)")]
-    public void SupportedSourceVersion_Rejects_WhenApiIsOutsideThe8xRange(string apiVersion)
+    [InlineData("(,9.0)")]
+    [InlineData("[8.*,10)")]
+    [InlineData("8.5.0.1")]
+    [InlineData("$(Version)")]
+    public void SupportedSourceVersion_Rejects_WhenApiDoesNotEstablishAV8Target(string apiVersion)
     {
         var path = CreateTempProject(apiVersion);
         var checks = new ProjectChecks(path);
@@ -141,6 +151,8 @@ public sealed class ProjectChecksTests : IDisposable
     [InlineData("8.8.0", "9.0.0")]
     [InlineData("9.0.0", "8.8.0")]
     [InlineData("10.0.0", "10.0.0")]
+    [InlineData("[9,11)", "9.*")]
+    [InlineData("9.*", "[9,10]")]
     public void IsTargetVersion_RejectsMixedOrDifferentMajorVersions(string apiVersion, string coreVersion)
     {
         var path = CreateTempProject(apiVersion, coreVersion);

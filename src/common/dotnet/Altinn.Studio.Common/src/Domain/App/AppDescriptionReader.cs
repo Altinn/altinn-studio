@@ -31,7 +31,6 @@ sealed class AppDescriptionReader : IAppSourceReader
 {
     private const string BuildPropsName = "Directory.Build.props";
     private const string PackagesPropsName = "Directory.Packages.props";
-    private const int LastV8Major = 8;
 
     // What describing one app may cost: an element applied to a project costs one, and so does each character of a
     // property's value and of the names an item lists. The project files of an app need a few thousand. Projects
@@ -164,34 +163,30 @@ sealed class AppDescriptionReader : IAppSourceReader
 
         ProjectDescription? appProject = appProjectPath is null ? null : described[appProjectPath];
         ValueList<ProjectDescription> all = [.. projects];
-        (PackageReference? reference, bool disagree) = FindLibraryReference(appProject, described);
-        FormsAppLibrary? package = null;
-        _ = reference is not null && !disagree && FormsAppLibrary.TryParse(reference, out package);
+        var (reference, disagree, mixed) = FindLibraryReference(appProject, described);
         AppFrontendVersion? frontend = _frontendVersion;
-        bool frontendOfV8 = frontend is { Major: <= AppDescription.FormsApp.LastV8FrontendMajor };
-
-        // The package says which generation the app is written for. A page that loads an app frontend of v8
-        // contradicts a package of v9, and is the proof of v8 when the repository has no reference to Altinn.App at
-        // all.
+        var legacyFrontend = frontend is { Major: <= AppDescription.FormsApp.LastV8FrontendMajor } ? frontend : null;
         AppSpecFile spec = _specFile;
-        if (reference is not null && package is { Major: > LastV8Major })
+        if (reference is not null && !disagree && FormsAppLibrary.TryParse(reference, out var package))
         {
-            return frontend is not null && frontendOfV8
-                ? new AppDescription.FormsApp.Inconsistent(appProject, all, reference, frontend, spec, package)
-                : new AppDescription.FormsApp.LibraryV9OrLater(
-                    appProject,
-                    all,
-                    reference,
-                    frontend,
-                    spec,
-                    package,
-                    _v9.Build()
-                );
-        }
+            var source = new AppDescription.FormsApp.LibrarySource(appProject, all, spec, reference, package);
+            if (
+                legacyFrontend is not null
+                && package.LowestMajor is > AppDescription.FormsApp.LastLibraryWithCdnFrontend
+            )
+            {
+                return new AppDescription.FormsApp.Inconsistent(source, legacyFrontend);
+            }
 
-        if (package is not null)
-        {
-            return new AppDescription.FormsApp.LibraryV8OrEarlier(appProject, all, reference, frontend, spec, package);
+            return package.Major switch
+            {
+                null => new AppDescription.FormsApp.AmbiguousVersion(source, frontend),
+                _ when mixed => new AppDescription.FormsApp.MixedReferences(source, frontend),
+                7 => new AppDescription.FormsApp.V7(source, frontend),
+                8 => new AppDescription.FormsApp.V8(source, frontend),
+                9 => new AppDescription.FormsApp.V9(source, frontend, _v9.Build()),
+                _ => new AppDescription.FormsApp.OtherVersion(source, frontend),
+            };
         }
 
         if (reference is not null)
@@ -208,9 +203,9 @@ sealed class AppDescriptionReader : IAppSourceReader
             return Unknown(UnknownGenerationReason.NotReferencedByAppProject);
         }
 
-        if (frontendOfV8)
+        if (legacyFrontend is not null)
         {
-            return new AppDescription.FormsApp.LibraryV8OrEarlier(appProject, all, null, frontend, spec, null);
+            return new AppDescription.FormsApp.LegacyFrontend(appProject, all, legacyFrontend, spec);
         }
 
         if (frontend is not null)
@@ -591,14 +586,14 @@ sealed class AppDescriptionReader : IAppSourceReader
     // The Altinn.App reference of the app's project, or else of the nearest projects it references, also through
     // other projects. Nearest projects whose versions give different versions disagree: NuGet takes the highest of them,
     // and which one that is depends on which versions exist.
-    private static (PackageReference? Reference, bool Disagree) FindLibraryReference(
+    private static (PackageReference? Reference, bool Disagree, bool Mixed) FindLibraryReference(
         ProjectDescription? appProject,
         Dictionary<AppFilePath, ProjectDescription> projects
     )
     {
         if (appProject is null)
         {
-            return (null, false);
+            return (null, false, false);
         }
 
         var seen = new HashSet<AppFilePath> { appProject.Path };
@@ -606,17 +601,19 @@ sealed class AppDescriptionReader : IAppSourceReader
         while (level.Count > 0)
         {
             var found = new List<PackageReference>();
+            bool mixed = false;
             var next = new List<ProjectDescription>();
             foreach (ProjectDescription project in level)
             {
-                if (FindLibraryReference(project) is { } reference)
-                {
-                    found.Add(reference);
-                }
-
                 if (project is not ProjectDescription.WellFormed wellFormed)
                 {
                     continue;
+                }
+
+                if (FindLibraryReference(wellFormed) is { } reference)
+                {
+                    found.Add(reference);
+                    mixed |= HasMixedReferences(wellFormed, reference);
                 }
 
                 foreach (AppFilePath path in wellFormed.ProjectReferences)
@@ -631,13 +628,36 @@ sealed class AppDescriptionReader : IAppSourceReader
             if (found.Count > 0)
             {
                 string? version = found[0].Version;
-                return (found[0], found.Exists(r => !SameVersions(r.Version, version)));
+                return (found[0], found.Exists(r => !SameVersions(r.Version, version)), mixed);
             }
 
             level = next;
         }
 
-        return (null, false);
+        return (null, false, false);
+    }
+
+    // The API package still determines the release contract. Adopting its editing rules also requires any
+    // explicit Core package to target the same major. A conditional reference can leave that undecidable.
+    private static bool HasMixedReferences(ProjectDescription.WellFormed project, PackageReference primary)
+    {
+        foreach (PackageReference other in project.PackageReferences)
+        {
+            if (other.Version == primary.Version || FormsAppLibrary.FindName(other.Name) is null)
+            {
+                continue;
+            }
+
+            if (
+                PackageVersionRange.Read(other.Version)?.SingleMajor is not { } major
+                || PackageVersionRange.Read(primary.Version)?.SingleMajor != major
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Whether two versions give the same versions, however they are written, as 9.0 and [9.0.0] do.
