@@ -24,6 +24,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- `studioctl app upgrade v9` accepts both `version` and `Version` in package references and preserves newer pins. It checks `Altinn.App.Api` and `Altinn.App.Core` against the selected version before applying changes and lists required versions for packages that need manual review. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` preserves app settings when it converts tasks. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
   - PDF and eFormidling tasks keep their data model even when `defaultDataType` uses different capitalization.
   - When `taskId` and `taskIds` disagree in `applicationmetadata.json`, both values remain available for review.
