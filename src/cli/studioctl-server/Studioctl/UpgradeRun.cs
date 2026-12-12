@@ -20,7 +20,7 @@ internal sealed record UpgradeSummary(
 );
 
 /// <summary>Records host actions separately from the immutable proposal supplied by the engine.</summary>
-internal sealed class UpgradeReceipt(UpgradeChange change)
+internal sealed class UpgradeReceipt(UpgradeChange change, bool applied)
 {
     internal UpgradeChange Proposal { get; } = change;
     public string Path => Proposal.Path;
@@ -28,39 +28,38 @@ internal sealed class UpgradeReceipt(UpgradeChange change)
     public string? AfterHash => Proposal.AfterHash;
     public string Operation => Proposal.Operation;
     public IReadOnlyList<string> Owners => Proposal.Owners;
-    public bool Applied { get; set; }
+    public bool Applied { get; } = applied;
     public bool Staged { get; set; }
 }
 
 /// <summary>One run owns its identity, observer and receipts, including partial application on failure.</summary>
-internal sealed class UpgradeRun(string kind, bool preview, Action<string, string>? progress = null)
+internal sealed class UpgradeRun(string kind, bool preview, Action<UpgradeProgress>? progress = null)
 {
     private UpgradePlan? _plan;
-    private Dictionary<string, UpgradeReceipt> _receipts = new(StringComparer.Ordinal);
+    private UpgradeReceipt[] _receipts = [];
     private UpgradeStep? _staging;
     public bool Preview { get; } = preview;
     public string Id { get; } = Guid.NewGuid().ToString("N");
 
-    public void Activity(string phase, string activity) => progress?.Invoke(phase, activity);
+    public void Activity(UpgradeProgress activity) => progress?.Invoke(activity);
 
     public void Record(UpgradePlan plan)
     {
         _plan = plan;
-        _receipts = plan.Changes.ToDictionary(c => c.Path, c => new UpgradeReceipt(c), StringComparer.Ordinal);
+        var applied = plan.AppliedPaths.ToHashSet(StringComparer.Ordinal);
+        _receipts = [.. plan.Changes.Select(c => new UpgradeReceipt(c, applied.Contains(c.Path)))];
     }
-
-    public void Applied(string path) => _receipts[path].Applied = true;
 
     public void Stage(string projectFolder)
     {
         const string name = "Staging changes";
-        Activity("Finish", name);
+        Activity(new("Finish", name));
         _staging = new UpgradeStep(name, []);
-        if (GitOperations.StageChanges(projectFolder, _receipts.Values) is { } message)
+        if (GitOperations.StageChanges(projectFolder, _receipts) is { } message)
             _staging = new UpgradeStep(name, [message]);
     }
 
-    public AppUpgradeResult Finish(UpgradeOutcome outcome, string? failure = null)
+    public AppUpgradeResult Finish(UpgradeOutcome outcome, string? failure = null, UpgradeCheck? failureCheck = null)
     {
         var (code, message, status) = outcome switch
         {
@@ -86,11 +85,16 @@ internal sealed class UpgradeRun(string kind, bool preview, Action<string, strin
         }
         if (_plan is { MigrationBlocked: true })
             message = "Upgrade stopped before application";
-        return new AppUpgradeResult(true, code, message, output, error, steps) { Summary = Summary(status) };
+        return new AppUpgradeResult(true, code, message, output, error, steps)
+        {
+            Summary = Summary(status, failureCheck),
+        };
     }
 
-    public UpgradeSummary Summary(string outcome) =>
-        new(
+    public UpgradeSummary Summary(string outcome, UpgradeCheck? failureCheck = null)
+    {
+        var checks = _plan?.Checks ?? [new("analysis", "not run"), new("restore", "not run"), new("build", "not run")];
+        return new(
             1,
             StudioctlUserAgent.Version,
             Id,
@@ -100,9 +104,10 @@ internal sealed class UpgradeRun(string kind, bool preview, Action<string, strin
             _plan?.CandidateDigest ?? "",
             _plan?.TargetVersion ?? kind,
             outcome,
-            [.. _receipts.Values],
+            _receipts,
             _plan?.Findings ?? [],
             _plan?.EvidenceHashes ?? new Dictionary<string, string>(),
-            _plan?.Checks ?? [new("analysis", "not run"), new("restore", "not run"), new("build", "not run")]
+            failureCheck is null ? checks : [.. checks, failureCheck]
         );
+    }
 }

@@ -51,6 +51,7 @@ public sealed class UpgradeEngineTests
         var applied = new List<string>();
         plan.Apply(applied.Add, token);
         Assert.Equivalent(plan.Changes.Select(c => c.Path), applied);
+        Assert.Equal(applied, plan.AppliedPaths);
         Assert.Contains("net11.0", app.Read("App.csproj"), StringComparison.Ordinal);
         Assert.Equal("before", app.Read("../Sibling.txt"));
         Assert.False(Directory.Exists(Path.Join(app.Root, ".git")));
@@ -83,6 +84,7 @@ public sealed class UpgradeEngineTests
             )
         );
         var installed = Assert.Single(applied);
+        Assert.Equal(installed, Assert.Single(plan.AppliedPaths));
         foreach (var change in plan.Changes)
         {
             var path = Path.Combine(app.Root, change.Path);
@@ -93,6 +95,80 @@ public sealed class UpgradeEngineTests
         }
         Assert.False(plan.CanApply);
         Assert.Throws<InvalidOperationException>(() => plan.Apply(cancellationToken: token));
+    }
+
+    [Theory]
+    [InlineData("new file")]
+    [InlineData("edit")]
+    [InlineData("delete")]
+    public async Task RetainedPlansRejectSourceDriftOutsideTheWriteSet(string mutation)
+    {
+        using var app = new TempAppFolder();
+        app.WriteSourceApp();
+        const string resource = "config/texts/resource.nb.json";
+        var path = app.Write(resource, """{"resources":[{"id":"custom","value":"first"}]}""");
+        var token = TestContext.Current.CancellationToken;
+        using var plan = await new UpgradeEngine().Plan(
+            new UpgradeRequest(app.Root, UpgradeTarget.V9),
+            cancellationToken: token
+        );
+        Assert.True(plan.CanApply, plan.Error);
+        Assert.DoesNotContain(plan.Changes, c => c.Path == "App/" + resource);
+        switch (mutation)
+        {
+            case "new file":
+                app.Write("config/texts/resource.en.json", "{}");
+                break;
+            case "edit":
+                app.Write(resource, "{}");
+                break;
+            case "delete":
+                File.Delete(path);
+                break;
+        }
+
+        Assert.Throws<IOException>(() => plan.Apply(cancellationToken: token));
+        Assert.Empty(plan.AppliedPaths);
+        Assert.False(plan.CanApply);
+        Assert.Contains("net10.0", app.Read("App.csproj"), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PublicationOwnsTheWorkspaceAndReceiptEvenWhenAnObserverDisposesThePlan(bool fail)
+    {
+        using var app = new TempAppFolder();
+        app.WriteSourceApp();
+        var token = TestContext.Current.CancellationToken;
+        using var plan = await new UpgradeEngine().Plan(
+            new UpgradeRequest(app.Root, UpgradeTarget.V9),
+            cancellationToken: token
+        );
+        Assert.True(plan.Changes.Count >= 2, plan.Error);
+
+        void Observe(string path)
+        {
+            Assert.False(plan.CanApply);
+            Assert.Equal(path, plan.AppliedPaths[^1]);
+            plan.Dispose();
+            if (fail)
+                throw new IOException("observer failed");
+        }
+
+        if (fail)
+        {
+            var error = Assert.Throws<IOException>(() => plan.Apply(Observe, token));
+            Assert.Equal("observer failed", error.Message);
+            var path = Assert.Single(plan.AppliedPaths);
+            Assert.True(plan.Changes.Single(c => c.Path == path).MatchesProposedContent(app.Root));
+        }
+        else
+        {
+            plan.Apply(Observe, token);
+            Assert.Equivalent(plan.Changes.Select(c => c.Path), plan.AppliedPaths);
+        }
+        Assert.Throws<ObjectDisposedException>(() => plan.Apply(cancellationToken: token));
     }
 
     [Fact]

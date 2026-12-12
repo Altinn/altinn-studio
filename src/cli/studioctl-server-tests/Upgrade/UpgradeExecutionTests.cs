@@ -33,9 +33,9 @@ public sealed class UpgradeExecutionTests
         var run = new UpgradeRun(
             "v9",
             false,
-            (phase, _) =>
+            activity =>
             {
-                if (phase == "Apply")
+                if (activity.Phase == "Apply")
                     app.Write("../Sibling.txt", "concurrent");
             }
         );
@@ -51,6 +51,39 @@ public sealed class UpgradeExecutionTests
     }
 
     [Fact]
+    public async Task ApplyConflictIdentifiesTheFailurePhaseWithoutStoringTheDiagnostic()
+    {
+        using var app = new TempAppFolder();
+        app.WriteSourceApp();
+        app.CommitEverything();
+        var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        var run = new UpgradeRun(
+            "v9",
+            false,
+            activity =>
+            {
+                if (activity.Phase == "Apply")
+                    app.Write("App.csproj", "concurrent edit");
+            }
+        );
+        using var service = new AppUpgradeService();
+        var result = await service.RunAsync(request, run, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, result.ExitCode);
+        var summary = Assert.IsType<UpgradeSummary>(result.Summary);
+        Assert.Contains(new UpgradeCheck("apply", "failed"), summary.Checks);
+        Assert.NotEmpty(summary.Changes);
+        Assert.All(summary.Changes, c => Assert.False(c.Applied || c.Staged, c.Path));
+        Assert.Equal("concurrent edit", app.Read("App.csproj"));
+        Assert.Contains("App/App.csproj", result.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "The file changed during the upgrade",
+            JsonSerializer.Serialize(summary),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public async Task StagingFailurePreservesTheReceiptForEveryAppliedFile()
     {
         using var app = new TempAppFolder();
@@ -60,9 +93,9 @@ public sealed class UpgradeExecutionTests
         var run = new UpgradeRun(
             "v9",
             false,
-            (phase, _) =>
+            activity =>
             {
-                if (phase == "Finish")
+                if (activity.Phase == "Finish")
                     app.Write("App.csproj", "concurrent edit");
             }
         );
@@ -72,6 +105,7 @@ public sealed class UpgradeExecutionTests
         Assert.Equal(1, result.ExitCode);
         var summary = Assert.IsType<UpgradeSummary>(result.Summary);
         Assert.Equal("failed", summary.Outcome);
+        Assert.Contains(new UpgradeCheck("staging", "failed"), summary.Checks);
         Assert.Contains(summary.Changes, c => c.Path == "App/App.csproj");
         Assert.All(summary.Changes, c => Assert.True(c.Applied && !c.Staged, c.Path));
         Assert.Equal("concurrent edit", app.Read("App.csproj"));
@@ -92,9 +126,9 @@ public sealed class UpgradeExecutionTests
         var run = new UpgradeRun(
             "v9",
             preview,
-            (phase, _) =>
+            activity =>
             {
-                if (phase == "Verify")
+                if (activity.Phase == "Verify")
                     cancellation.Cancel();
             }
         );
@@ -136,6 +170,43 @@ public sealed class UpgradeExecutionTests
         Assert.Empty(Assert.IsType<UpgradeSummary>(result.Summary).Changes);
         using var repo = new Repository(app.Root);
         Assert.False(repo.RetrieveStatus().IsDirty);
+    }
+
+    [Fact]
+    public async Task ProgressAndResultStepsShareRuleIds()
+    {
+        using var app = new TempAppFolder();
+        app.WriteSourceApp();
+        var token = TestContext.Current.CancellationToken;
+        using var service = new AppUpgradeService();
+        var context = new DefaultHttpContext();
+        await using var body = new MemoryStream();
+        context.Response.Body = body;
+
+        var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        await Endpoints.StreamUpgrade(service, request, context.Response, true, token);
+        body.Position = 0;
+        using var reader = new StreamReader(body);
+        var observed = new HashSet<string>(StringComparer.Ordinal);
+        while (await reader.ReadLineAsync(token) is { } line)
+        {
+            using var frame = JsonDocument.Parse(line);
+            var root = frame.RootElement;
+            if (root.GetProperty("type").GetString() == "progress")
+            {
+                if (root.TryGetProperty("ruleId", out var rule))
+                    observed.Add(Assert.IsType<string>(rule.GetString()));
+                continue;
+            }
+            var steps = root.GetProperty("result").GetProperty("steps").EnumerateArray();
+            var completed = steps
+                .Where(s => s.TryGetProperty("ruleId", out _))
+                .Select(s => Assert.IsType<string>(s.GetProperty("ruleId").GetString()));
+            Assert.NotEmpty(observed);
+            Assert.True(observed.IsSubsetOf(completed));
+            return;
+        }
+        Assert.Fail("Missing terminal upgrade result");
     }
 
     [Fact]

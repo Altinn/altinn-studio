@@ -73,6 +73,21 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
         return new UpgradeCandidate(proposed.Description, proposed.Digest, changes);
     }
 
+    // Compare the original manifest directly, without materializing another copy or app model.
+    public void EnsureSourceUnchanged(CancellationToken cancellationToken)
+    {
+        var count = 0;
+        foreach (var file in Enumerate(_sourceRoot, null, cancellationToken))
+        {
+            var path = Path.GetRelativePath(_sourceRoot, file).Replace(Path.DirectorySeparatorChar, '/');
+            if (!_source.Files.TryGetValue(path, out var expected) || Hash(file) != expected)
+                throw new IOException($"The source changed since planning: {path}. Create a new upgrade plan.");
+            count++;
+        }
+        if (count != _source.Files.Count)
+            throw new IOException("A source file was removed since planning. Create a new upgrade plan.");
+    }
+
     /// <summary>
     /// Check the entire write set before touching the first file. Install replacements before
     /// retiring inputs. The per-file receipt also describes partial application after an I/O error.

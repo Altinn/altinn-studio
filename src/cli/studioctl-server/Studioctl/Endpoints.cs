@@ -150,7 +150,7 @@ internal static class Endpoints
     )
     {
         response.ContentType = "application/x-ndjson";
-        var events = Channel.CreateBounded<(string Phase, string Activity)>(
+        var events = Channel.CreateBounded<UpgradeProgress>(
             new BoundedChannelOptions(16)
             {
                 FullMode = BoundedChannelFullMode.DropOldest,
@@ -158,7 +158,7 @@ internal static class Endpoints
                 SingleWriter = true,
             }
         );
-        var run = new UpgradeRun(request.Kind, preview, (phase, activity) => events.Writer.TryWrite((phase, activity)));
+        var run = new UpgradeRun(request.Kind, preview, activity => events.Writer.TryWrite(activity));
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var work = Task.Run(
             async () =>
@@ -178,19 +178,11 @@ internal static class Endpoints
         try
         {
             var sequence = 0;
-            await foreach (var (phase, activity) in events.Reader.ReadAllAsync(cancellationToken))
+            await foreach (var progress in events.Reader.ReadAllAsync(cancellationToken))
             {
                 await WriteFrame(
                     response,
-                    new
-                    {
-                        type = "progress",
-                        schemaVersion = 1,
-                        runId = run.Id,
-                        sequence = ++sequence,
-                        phase,
-                        activity,
-                    },
+                    new ProgressFrame(run.Id, ++sequence, progress.Phase, progress.Activity, progress.RuleId),
                     cancellationToken
                 );
             }
@@ -241,7 +233,8 @@ internal static class Endpoints
                             ToWire(message.Status)
                         )),
                     ],
-                    summary is not null && step.Structured
+                    summary is not null && step.Structured,
+                    summary is null ? null : step.RuleId
                 )),
             ],
             summary
@@ -302,6 +295,16 @@ internal static class Endpoints
 
     private sealed record CommandResponse(string Message);
 
+    private sealed record ProgressFrame(
+        string RunId,
+        int Sequence,
+        string Phase,
+        string Activity,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RuleId,
+        string Type = "progress",
+        int SchemaVersion = 1
+    );
+
     private sealed record UpgradeResponse(
         string Message,
         int ExitCode,
@@ -314,7 +317,8 @@ internal static class Endpoints
     private sealed record UpgradeStepResponse(
         string Name,
         IReadOnlyList<UpgradeMessageResponse> Messages,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Structured
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Structured,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RuleId
     );
 
     /// <summary>Status carries the wire spelling produced by <see cref="ToWire"/>.</summary>

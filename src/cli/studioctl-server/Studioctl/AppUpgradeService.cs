@@ -36,7 +36,7 @@ internal sealed class AppUpgradeService : IDisposable
         if (run.Preview && (request.Kind != UpgradeKinds.V9 || request.ConvertPackageReferences))
             return AppUpgradeResult.Invalid("Preview requires a standalone v9 upgrade.");
 
-        run.Activity("Inspect", "Waiting for the upgrade service");
+        run.Activity(new("Inspect", "Waiting for the upgrade service"));
         await _upgradeLock.WaitAsync(cancellationToken);
         try
         {
@@ -62,6 +62,7 @@ internal sealed class AppUpgradeService : IDisposable
     )
     {
         var projectFolder = request.ProjectFolder;
+        var phase = "planning";
         try
         {
             if (!run.Preview && !allowDirty && !GitOperations.IsWorkingTreeClean(projectFolder, out var gitError))
@@ -71,23 +72,36 @@ internal sealed class AppUpgradeService : IDisposable
                         : $"Could not determine whether the git repository has local changes: {gitError}. Fix the repository before upgrading."
                 );
 
-            using var plan = await _engine.Plan(request, p => run.Activity(p.Phase, p.Activity), cancellationToken);
+            using var plan = await _engine.Plan(request, run.Activity, cancellationToken);
             if (plan.Outcome == UpgradeOutcome.Refused)
                 return AppUpgradeResult.Invalid(plan.Error);
 
-            run.Record(plan);
-            if (!run.Preview && plan.CanApply && plan.Changes.Count > 0)
+            var publish = !run.Preview && plan.CanApply && plan.Changes.Count > 0;
+            try
             {
-                run.Activity("Apply", "Applying verified changes");
-                plan.Apply(run.Applied, cancellationToken);
-                if (!allowDirty)
-                    run.Stage(projectFolder);
+                if (publish)
+                {
+                    phase = "apply";
+                    run.Activity(new("Apply", "Applying verified changes"));
+                    // This host publishes immediately. Leave unrelated concurrent edits alone.
+                    plan.Apply(UpgradeValidation.Destinations, cancellationToken: cancellationToken);
+                }
+            }
+            finally
+            {
+                run.Record(plan);
+            }
+
+            if (publish && !allowDirty)
+            {
+                phase = "staging";
+                run.Stage(projectFolder);
             }
             return run.Finish(plan.Outcome);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return run.Finish(UpgradeOutcome.Failed, ex.Message);
+            return run.Finish(UpgradeOutcome.Failed, ex.Message, new UpgradeCheck(phase, "failed"));
         }
     }
 
