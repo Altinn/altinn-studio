@@ -1,5 +1,5 @@
+using System.Text;
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 
@@ -19,19 +19,30 @@ internal sealed class IndexCshtmlMigrator
         _configOutputPath = Path.Combine(projectFolder, "App", "config", "assets.json");
     }
 
-    /// <summary>
-    /// Migrates Index.cshtml to assets.json configuration
-    /// </summary>
-    /// <returns>0 on success, 1 on failure, 3 on manual follow up</returns>
-    public async Task<int> Migrate(CandidateWriter edits, MigrationLog log)
+    /// <summary>Check every output before retiring the exact index revision we parsed.</summary>
+    public async Task<MigrationResult> Plan(CancellationToken cancellationToken)
     {
+        var log = new MigrationLog();
         if (!File.Exists(_indexCshtmlPath))
         {
             log.Skip("No Index.cshtml found");
-            return 0;
+            return log.Result;
         }
 
-        var parser = new IndexFileParser(_indexCshtmlPath);
+        var source = await File.ReadAllBytesAsync(_indexCshtmlPath, cancellationToken);
+        string text;
+        try
+        {
+            text = Utf8TextFile.Decode(source).Text;
+        }
+        catch (DecoderFallbackException)
+        {
+            log.Todo(
+                "Kept Index.cshtml because it could not be read as UTF-8. Check its encoding and rerun the upgrade."
+            );
+            return log.Result;
+        }
+        var parser = new IndexFileParser(text);
         await parser.Parse();
 
         // Check for Razor directives FIRST - these block migration
@@ -44,14 +55,14 @@ internal sealed class IndexCshtmlMigrator
                     + "to a static config file):"
                     + string.Concat(parser.DetectedRazorDirectives.Select(directive => $"\n- {directive}"))
             );
-            return 3;
+            return log.Result;
         }
 
         var document = parser.GetDocument();
         if (document == null)
         {
             log.Failed("Failed to parse Index.cshtml, document is null");
-            return 1;
+            return log.Result;
         }
 
         var categorizer = new ElementCategorizer();
@@ -62,17 +73,75 @@ internal sealed class IndexCshtmlMigrator
             log.Todo(
                 "Keeping Index.cshtml due to unexpected elements (please review it manually and delete it if you want the auto-generated one)"
             );
-            return 3;
+            return log.Result;
         }
 
         var frameworkValidationError = ValidateFrameworkFileConsistency(categorizationResult);
         if (frameworkValidationError != null)
         {
             log.Todo($"Keeping Index.cshtml: {frameworkValidationError}");
-            return 3;
+            return log.Result;
         }
 
-        return await PerformMigration(categorizationResult, edits, log);
+        var edits = new List<DocumentEdit>();
+        var orgApp = await ReadOrgAndAppFromMetadata(cancellationToken);
+        var config = new AssetsConfigGenerator(categorizationResult, orgApp?.Org, orgApp?.App).Generate();
+        if (config.HasContent)
+        {
+            if (Directory.Exists(_configOutputPath))
+                return ConflictingAssets();
+            if (File.Exists(_configOutputPath))
+            {
+                var existing = await File.ReadAllBytesAsync(_configOutputPath, cancellationToken);
+                if (!AssetsConfigGenerator.Matches(existing, config))
+                    return ConflictingAssets();
+                log.Skip("Kept the matching assets.json");
+            }
+            else
+            {
+                edits.Add(new DocumentEdit(_configOutputPath, null, AssetsConfigGenerator.Serialize(config)));
+                var urlCount = config.Stylesheets.Count + config.Scripts.Count;
+                log.Ok($"Generated assets.json with {urlCount} external URL(s)");
+            }
+        }
+
+        var extractor = new InlineContentExtractor(_projectFolder, categorizationResult);
+        var styles = extractor.Styles();
+        var scripts = extractor.Scripts();
+        if (styles.Count > 0)
+            log.Ok($"Extracted {styles.Count} inline CSS block(s) to /App/wwwroot/custom-css/");
+        if (scripts.Count > 0)
+            log.Ok($"Extracted {scripts.Count} inline JS block(s) to /App/wwwroot/custom-js/");
+        edits.AddRange(styles);
+        edits.AddRange(scripts);
+        edits.Add(new DocumentEdit(_indexCshtmlPath, source, null));
+        log.Ok("Deleted Index.cshtml");
+        return log.Result with { Edits = edits };
+    }
+
+    private static MigrationResult ConflictingAssets()
+    {
+        const string guidance =
+            "Kept Index.cshtml and the existing App/config/assets.json. Reconcile the external stylesheets and scripts in both files before removing the index.";
+        return new MigrationResult([new(guidance, UpgradeMessageStatus.Todo)])
+        {
+            Findings =
+            [
+                new UpgradeFinding(
+                    "v9.assets.conflict",
+                    "Browser assets",
+                    "reconcileAssets",
+                    "assets.json",
+                    "manual",
+                    "Reconcile the browser assets",
+                    guidance,
+                    [
+                        UpgradeEvidence.InApp("views/Home/Index.cshtml", 0, ""),
+                        UpgradeEvidence.InApp("config/assets.json", 0, ""),
+                    ]
+                ),
+            ],
+        };
     }
 
     /// <summary>
@@ -101,117 +170,11 @@ internal sealed class IndexCshtmlMigrator
         return null; // Valid: either both present or both absent
     }
 
-    private async Task<int> PerformMigration(
-        CategorizationResult categorizationResult,
-        CandidateWriter edits,
-        MigrationLog log
-    )
-    {
-        var createdFiles = new List<string>();
-
-        var hasInlineContent = categorizationResult.KnownCustomizations.Any(c =>
-            c.CustomizationType == CustomizationType.InlineStylesheet
-            || c.CustomizationType == CustomizationType.InlineScript
-        );
-
-        try
-        {
-            if (hasInlineContent)
-            {
-                var extractor = new InlineContentExtractor(_projectFolder, categorizationResult);
-                var (cssFiles, jsFiles) = await extractor.Extract(edits);
-
-                createdFiles.AddRange(cssFiles);
-                createdFiles.AddRange(jsFiles);
-
-                if (cssFiles.Count > 0)
-                {
-                    log.Ok($"Extracted {cssFiles.Count} inline CSS block(s) to /App/wwwroot/custom-css/");
-                }
-
-                if (jsFiles.Count > 0)
-                {
-                    log.Ok($"Extracted {jsFiles.Count} inline JS block(s) to /App/wwwroot/custom-js/");
-                }
-            }
-
-            var orgApp = await ReadOrgAndAppFromMetadata();
-
-            var configGenerator = new AssetsConfigGenerator(categorizationResult, orgApp?.Org, orgApp?.App);
-            var config = configGenerator.Generate();
-
-            if (config.HasContent)
-            {
-                await configGenerator.WriteToFile(_configOutputPath, edits);
-                var urlCount = config.Stylesheets.Count + config.Scripts.Count;
-                log.Ok($"Generated assets.json with {urlCount} external URL(s)");
-            }
-
-            if (File.Exists(_indexCshtmlPath))
-            {
-                var fileName = Path.GetFileName(_indexCshtmlPath);
-                if (fileName != "Index.cshtml")
-                {
-                    log.Warning($"Refusing to delete file with unexpected name: {fileName}");
-                    return 1;
-                }
-
-                edits.Delete(_indexCshtmlPath);
-                log.Ok("Deleted Index.cshtml");
-            }
-
-            CleanupEmptyDirectories(log);
-
-            return 0;
-        }
-        catch (Exception ex)
-        {
-            log.Failed($"Index.cshtml migration failed: {ex.Message}");
-
-            foreach (var file in createdFiles)
-            {
-                if (File.Exists(file))
-                {
-                    edits.Delete(file);
-                }
-            }
-
-            if (File.Exists(_configOutputPath))
-            {
-                edits.Delete(_configOutputPath);
-            }
-            return 1;
-        }
-    }
-
-    private void CleanupEmptyDirectories(MigrationLog log)
-    {
-        try
-        {
-            var homeDir = Path.Combine(_projectFolder, "App", "views", "Home");
-            if (Directory.Exists(homeDir) && !Directory.EnumerateFileSystemEntries(homeDir).Any())
-            {
-                Directory.Delete(homeDir);
-            }
-
-            var viewsDir = Path.Combine(_projectFolder, "App", "views");
-            if (Directory.Exists(viewsDir) && !Directory.EnumerateFileSystemEntries(viewsDir).Any())
-            {
-                Directory.Delete(viewsDir);
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log warning but don't fail migration
-            log.Warning($"Failed to clean up empty directories: {ex.Message}");
-        }
-    }
-
     /// <summary>
     /// Reads org and app values from applicationmetadata.json
     /// </summary>
     /// <returns>Tuple of (org, app) or null if not found</returns>
-    private async Task<(string Org, string App)?> ReadOrgAndAppFromMetadata()
+    private async Task<(string Org, string App)?> ReadOrgAndAppFromMetadata(CancellationToken cancellationToken)
     {
         var metadataPath = Path.Combine(_projectFolder, "App", "config", "applicationmetadata.json");
         if (!File.Exists(metadataPath))
@@ -219,7 +182,7 @@ internal sealed class IndexCshtmlMigrator
             return null;
         }
 
-        var json = await File.ReadAllTextAsync(metadataPath);
+        var json = await File.ReadAllTextAsync(metadataPath, cancellationToken);
         using var doc = JsonDocument.Parse(json);
 
         if (doc.RootElement.TryGetProperty("id", out var idElement))

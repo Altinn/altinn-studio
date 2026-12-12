@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 
@@ -107,19 +109,26 @@ internal sealed class AssetsConfigGenerator
         return url;
     }
 
-    /// <summary>
-    /// Writes the configuration to a JSON file
-    /// </summary>
-    /// <param name="outputPath">Path to write the assets.json file</param>
-    public async Task WriteToFile(string outputPath, CandidateWriter edits = default)
-    {
-        var config = Generate();
-        if (!config.HasContent)
-        {
-            return;
-        }
+    public static byte[] Serialize(BrowserAssetsConfiguration config) =>
+        JsonSerializer.SerializeToUtf8Bytes(config, _jsonOptions);
 
-        var json = JsonSerializer.Serialize(config, _jsonOptions);
-        edits.Write(outputPath, json);
+    /// <summary>Compare the whole object. Deserializing to the generated type would drop unknown properties.</summary>
+    public static bool Matches(byte[] existing, BrowserAssetsConfiguration generated)
+    {
+        try
+        {
+            var options = new JsonDocumentOptions
+            {
+                AllowDuplicateProperties = false,
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip,
+            };
+            var document = JsonNode.Parse(Utf8TextFile.Decode(existing).Text, documentOptions: options);
+            return JsonNode.DeepEquals(document, JsonSerializer.SerializeToNode(generated, _jsonOptions));
+        }
+        catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
+        {
+            return false;
+        }
     }
 }

@@ -9,13 +9,12 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 /// </summary>
 internal sealed partial class IndexFileParser
 {
-    private readonly string _filePath;
     private IHtmlDocument? _document;
-    private string _rawContent = string.Empty;
+    private readonly string _rawContent;
 
-    public IndexFileParser(string filePath)
+    public IndexFileParser(string content)
     {
-        _filePath = filePath;
+        _rawContent = content;
     }
 
     /// <summary>
@@ -33,8 +32,6 @@ internal sealed partial class IndexFileParser
     /// </summary>
     public async Task Parse()
     {
-        _rawContent = await File.ReadAllTextAsync(_filePath);
-
         // Detect Razor control flow directives BEFORE parsing with AngleSharp
         // These are invisible to the HTML parser but represent logic we can't migrate
         DetectRazorControlFlow();

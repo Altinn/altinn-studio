@@ -188,13 +188,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
             "app.indexCshtml",
             "Index.cshtml",
             "No changes",
-            async context =>
-            {
-                var log = new MigrationLog();
-                var migrator = new IndexCshtmlMigrator(projectFolder);
-                await migrator.Migrate(context.Edits, log);
-                return log.Result;
-            }
+            async context => await new IndexCshtmlMigrator(projectFolder).Plan(context.CancellationToken)
         );
         yield return new Migration(
             "app.serviceTaskPages",
