@@ -4,6 +4,58 @@ namespace Altinn.Studio.StudioctlServer.Upgrades.Tests;
 
 public sealed class MigrationPipelineTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProposalsStayPrivateUntilTheEntireRuleHasSucceeded(bool fail)
+    {
+        using var app = new TempAppFolder();
+        app.Write("value", "input");
+        var token = TestContext.Current.CancellationToken;
+        using var workspace = UpgradeWorkspace.Create(app.Root, token);
+        var file = Path.Combine(workspace.Root, "App", "value");
+        var report = new UpgradeReport();
+        var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, token);
+        string? observed = null;
+        var rule = Migration.Define(
+            "batch",
+            "Batch",
+            "Unchanged",
+            context =>
+            {
+                context.Edits.Write(file, "candidate");
+                observed = File.ReadAllText(file);
+                if (fail)
+                    throw new InvalidDataException("A later transformation was unsafe");
+                return new MigrationResult();
+            }
+        );
+
+        await pipeline.Run(rule);
+
+        Assert.Equal("input", observed);
+        Assert.Equal(fail ? MigrationStatus.Failed : MigrationStatus.Completed, pipeline.Status);
+        Assert.Equal(fail ? "input" : "candidate", await File.ReadAllTextAsync(file, token));
+        Assert.Equal("input", app.Read("value"));
+    }
+
+    [Fact]
+    public async Task SourceChecksCannotReturnEdits()
+    {
+        using var app = new TempAppFolder();
+        var token = TestContext.Current.CancellationToken;
+        var pipeline = new MigrationPipeline(app.Root, null, new UpgradeReport(), token);
+        var path = Path.Combine(app.Root, "must-not-exist");
+        var rule = Migration.CheckSource(
+            "source",
+            "Source",
+            "No changes",
+            _ => ValueTask.FromResult(new MigrationResult(edits: [new DocumentEdit(path, null, [1])]))
+        );
+        Assert.Equal(MigrationStatus.Failed, await pipeline.Run(rule));
+        Assert.False(File.Exists(path));
+    }
+
     [Fact]
     public async Task RulesConsumeThePreviousRevisionAndRetainManualFindingsAcrossCleanSteps()
     {
@@ -190,10 +242,19 @@ public sealed class MigrationPipelineTests
 
         await pipeline.Run([failed, inspect]);
 
-        var message = Assert.Single(Assert.Single(report.Steps).Messages);
-        Assert.Equal(UpgradeMessageStatus.Failed, message.Status);
-        Assert.Contains(declared ? "partial changes" : "undeclared write", message.Text, StringComparison.Ordinal);
-        Assert.Equal("not run", pipeline.Check("inspect", inspect).Status);
+        if (declared)
+        {
+            Assert.False(File.Exists(Path.Join(workspace.Root, "output")));
+            Assert.Equal(MigrationStatus.Unavailable, pipeline.Status);
+            Assert.Equal("passed", pipeline.Check("inspect", inspect).Status);
+        }
+        else
+        {
+            var message = Assert.Single(Assert.Single(report.Steps).Messages);
+            Assert.Equal(UpgradeMessageStatus.Failed, message.Status);
+            Assert.Contains("undeclared write", message.Text, StringComparison.Ordinal);
+            Assert.Equal("not run", pipeline.Check("inspect", inspect).Status);
+        }
     }
 
     [Fact]

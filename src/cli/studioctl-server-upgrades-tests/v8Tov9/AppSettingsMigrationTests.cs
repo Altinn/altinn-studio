@@ -16,11 +16,16 @@ public sealed class AppSettingsMigrationTests
     [Fact]
     public void ASharedEditKeepsTheIndividualDecisionsAndUnchangedChecksInOrder()
     {
+        const string settings = """
+            {
+              "GeneralSettings": {
+                "HostName": "example.org",
+                "Keep": 1
+              }
+            }
+            """;
         var result = AppSettingsMigration
-            .Plan(
-                [("appsettings.json", """{"GeneralSettings":{"HostName":"example.org"}}"""u8.ToArray())],
-                TestContext.Current.CancellationToken
-            )
+            .Plan([("appsettings.json", Encoding.UTF8.GetBytes(settings))], TestContext.Current.CancellationToken)
             .AsResult();
 
         Assert.Single(result.Edits);

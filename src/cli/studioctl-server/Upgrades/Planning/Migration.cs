@@ -1,8 +1,7 @@
 namespace Altinn.Studio.StudioctlServer.Upgrades;
 
 /// <summary>
-/// Input to one migration. Rules return a batch of edits. File-based transformations can
-/// instead publish revisions as they work, for instance to keep a Roslyn compilation in sync.
+/// Input to one migration. A rule returns its edits directly or proposes them through the edit collector.
 /// </summary>
 internal sealed record MigrationContext(AppFiles Files, CandidateWriter Edits, CancellationToken CancellationToken)
 {
@@ -50,6 +49,9 @@ internal sealed record Migration
         string unchanged,
         Func<AppFiles, ValueTask<MigrationResult>> inspect
     ) => new(id, name, unchanged, context => inspect(context.Files), UpgradeMessageStatus.Skip) { SourceOnly = true };
+
+    /// <summary>Each restore attempt must see the dependency edits from the preceding attempt.</summary>
+    internal bool RequiresIntermediateRestore { get; init; }
 
     /// <summary>Manual work here must withhold the entire proposal, including independent changes.</summary>
     public bool RequiredForApplication { get; init; }

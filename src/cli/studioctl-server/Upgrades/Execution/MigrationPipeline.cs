@@ -79,22 +79,28 @@ internal sealed class MigrationPipeline(
     private async Task Execute(Migration rule, InspectSource? inspect)
     {
         var step = report.BeginStep(rule.Name, rule.Id);
-        var context = new MigrationContext(_files, journal?.For(rule.Id) ?? default, cancellationToken);
+        var writer = journal?.For(rule.Id) ?? default;
+        var pending = new PendingEdits();
+        var context = new MigrationContext(
+            _files,
+            rule.RequiresIntermediateRestore ? writer : pending.Collector,
+            cancellationToken
+        );
         MigrationResult result;
         try
         {
             if (inspect is not null)
             {
-                var findings = await inspect(_files, cancellationToken);
-                if (findings.Any(finding => finding.Disposition == UpgradeDisposition.Verified))
-                    throw new InvalidOperationException(
-                        $"The read-only check for '{rule.Id}' claimed a verified edit."
-                    );
-                result = new MigrationResult(findings: findings);
+                result = new MigrationResult(findings: await inspect(_files, cancellationToken));
             }
             else
                 result = await rule.Execute(context);
             cancellationToken.ThrowIfCancellationRequested();
+            if (
+                (inspect is not null || rule.SourceOnly)
+                && (result.Edits.Count > 0 || result.Findings.Any(f => f.Disposition == UpgradeDisposition.Verified))
+            )
+                throw new InvalidOperationException($"The read-only check for '{rule.Id}' claimed a verified edit.");
             if (
                 result.Status == MigrationStatus.Unavailable
                 || (rule.RequiredForApplication && result.Status == MigrationStatus.Manual)
@@ -104,8 +110,13 @@ internal sealed class MigrationPipeline(
                     UpgradeWorkspace.VerifyRecovery(root, journal, rule.Id, cancellationToken);
                 report.Withhold(rule.Id);
             }
-            else if (result.Edits.Count != 0)
-                context.Edits.Apply(result.Edits);
+            else if (result.Status != MigrationStatus.Failed)
+            {
+                result = pending.Complete(result);
+                if (result.Edits.Count > 0)
+                    writer.Apply(result.Edits);
+                pending.RetireDirectories(root, writer);
+            }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

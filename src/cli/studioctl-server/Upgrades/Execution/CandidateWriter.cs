@@ -3,10 +3,10 @@ using System.Text;
 namespace Altinn.Studio.StudioctlServer.Upgrades;
 
 /// <summary>
-/// The adapter for rules that still operate on files. The upgrade supplies a writer bound to a
-/// rule and a private candidate. A standalone transformation can use a writer without a journal.
+/// File transformations propose changes through this adapter. The pipeline collects them until
+/// the rule succeeds. Standalone transformations apply their edits immediately.
 /// </summary>
-internal readonly struct CandidateWriter(Action<IReadOnlyList<DocumentEdit>>? publish)
+internal readonly struct CandidateWriter(Action<IReadOnlyList<DocumentEdit>>? publish, Action<string>? retire = null)
 {
     public void Apply(IReadOnlyList<DocumentEdit> edits) => (publish ?? DocumentEdit.ApplyAll)(edits);
 
@@ -31,12 +31,19 @@ internal readonly struct CandidateWriter(Action<IReadOnlyList<DocumentEdit>>? pu
             .Select(file => new DocumentEdit(file, File.ReadAllBytes(file), null))
             .ToArray();
         Apply(removals);
-        foreach (
-            var child in Directory
-                .EnumerateDirectories(path, "*", SearchOption.AllDirectories)
-                .OrderByDescending(p => p.Length)
-        )
-            Directory.Delete(child);
-        Directory.Delete(path);
+        RetireDirectory(path);
+    }
+
+    public void RetireDirectory(string path) => (retire ?? RemoveEmptyDirectories)(path);
+
+    // A concurrent addition or an unowned file must survive cleanup.
+    private static void RemoveEmptyDirectories(string path)
+    {
+        if (!Directory.Exists(path) || new DirectoryInfo(path).LinkTarget is not null)
+            return;
+        foreach (var child in Directory.EnumerateDirectories(path))
+            RemoveEmptyDirectories(child);
+        if (!Directory.EnumerateFileSystemEntries(path).Any())
+            Directory.Delete(path);
     }
 }

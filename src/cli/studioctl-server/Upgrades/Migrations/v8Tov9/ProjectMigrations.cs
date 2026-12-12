@@ -315,6 +315,7 @@ internal sealed class ProjectMigrations(
             UpgradeMessageStatus.Ok
         ) with
         {
+            RequiresIntermediateRestore = true,
             RequiredForApplication = true,
         };
 
