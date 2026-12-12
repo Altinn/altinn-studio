@@ -1,0 +1,173 @@
+using System.Text.Json;
+using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.StudioctlServer.Studioctl;
+using LibGit2Sharp;
+using Microsoft.AspNetCore.Http;
+using Studioctl.Tests.Upgrade.v8Tov9;
+
+namespace Studioctl.Tests.Upgrade;
+
+public sealed class UpgradeExecutionTests
+{
+    private static void WriteApp(TempAppFolder app)
+    {
+        app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Library/Altinn.App.Api.csproj"/></ItemGroup>
+            </Project>
+            """
+        );
+        app.Write(
+            "../Library/Altinn.App.Api.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>
+            """
+        );
+        app.Write("../Library/Features.cs", "namespace Altinn.App.Core.Features { public sealed class Feature { } }");
+        app.Write("../NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>");
+        app.Write("../Dockerfile", "FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS build\n");
+        app.Write("../Sibling.txt", "before");
+        app.Write("Program.cs", "internal static class Program { public static void Main() { } }");
+        app.CommitEverything();
+    }
+
+    [Fact]
+    public async Task PreviewAndApplyAgreeAndStageOnlyTheProposedChanges()
+    {
+        using var app = new TempAppFolder();
+        WriteApp(app);
+        var token = TestContext.Current.CancellationToken;
+        var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        using var service = new AppUpgradeService();
+        var index = Path.Combine(app.Root, ".git", "index");
+        var originalIndex = await File.ReadAllBytesAsync(index, token);
+        var preview = await service.RunAsync(request, new UpgradeRun("v9", true), token);
+        var proposed = Assert.IsType<UpgradeSummary>(preview.Summary);
+        Assert.False(V8Tov9Upgrade.IsError(preview.ExitCode), preview.Error);
+        Assert.NotEmpty(proposed.Changes);
+        Assert.All(proposed.Changes, c => Assert.False(c.Applied || c.Staged));
+        Assert.Equal(originalIndex, await File.ReadAllBytesAsync(index, token));
+        Assert.False(Directory.Exists(Path.Combine(app.Root, "App", "obj")));
+        Assert.Contains("net10.0", app.Read("App.csproj"));
+
+        var run = new UpgradeRun(
+            "v9",
+            false,
+            (phase, _) =>
+            {
+                if (phase == "Apply")
+                    app.Write("../Sibling.txt", "concurrent");
+            }
+        );
+        var result = await service.RunAsync(request, run, token);
+        Assert.Equal(preview.ExitCode, result.ExitCode);
+        var applied = Assert.IsType<UpgradeSummary>(result.Summary);
+        Assert.Equal(proposed.SourceDigest, applied.SourceDigest);
+        Assert.Equal(proposed.CandidateDigest, applied.CandidateDigest);
+        Assert.All(applied.Changes, change => Assert.True(change.Applied && change.Staged, change.Path));
+        using var repo = new Repository(app.Root);
+        Assert.Equal(FileStatus.ModifiedInWorkdir, repo.RetrieveStatus("Sibling.txt"));
+        Assert.Equal(FileStatus.ModifiedInIndex, repo.RetrieveStatus("App/App.csproj"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancellationBeforePublicationLeavesTheWorkingCopyAndIndexAlone(bool preview)
+    {
+        using var app = new TempAppFolder();
+        WriteApp(app);
+        var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var run = new UpgradeRun(
+            "v9",
+            preview,
+            (phase, _) =>
+            {
+                if (phase == "Verify")
+                    cancellation.Cancel();
+            }
+        );
+        using var service = new AppUpgradeService();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.RunAsync(request, run, cancellation.Token)
+        );
+        Assert.True(cancellation.IsCancellationRequested);
+        using var repo = new Repository(app.Root);
+        Assert.False(repo.RetrieveStatus().IsDirty);
+        Assert.False(Directory.Exists(Path.Combine(app.Root, "App", "obj")));
+    }
+
+    [Fact]
+    public async Task UnavailableTargetLeavesAllApplicationFilesIntact()
+    {
+        using var app = new TempAppFolder();
+        app.Write("../NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>");
+        app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="8.8.0" />
+                <PackageReference Include="Swashbuckle.AspNetCore" Version="6.5.0" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        app.Write("ui/form/layouts/Page.json", """{"data":{"layout":[{"id":"a","type":"Header"}]}}""");
+        app.CommitEverything();
+        using var service = new AppUpgradeService();
+        var result = await service.RunAsync(
+            new AppUpgradeRequest("v9", app.Root, null, false, false),
+            TestContext.Current.CancellationToken
+        );
+        Assert.Equal(1, result.ExitCode);
+        Assert.Empty(Assert.IsType<UpgradeSummary>(result.Summary).Changes);
+        using var repo = new Repository(app.Root);
+        Assert.False(repo.RetrieveStatus().IsDirty);
+    }
+
+    [Fact]
+    public async Task FlushesProgressBeforeTheSdkCheckCompletes()
+    {
+        using var app = new TempAppFolder();
+        app.Write("App.csproj", "<Project/>");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        var gate = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var service = new AppUpgradeService((_, _, ct) => gate.Task.WaitAsync(ct));
+        var context = new DefaultHttpContext();
+        var pipe = new System.IO.Pipelines.Pipe();
+        await using var writer = pipe.Writer.AsStream();
+        using var reader = new StreamReader(pipe.Reader.AsStream());
+        context.Response.Body = writer;
+        var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        var response = Endpoints.StreamUpgrade(service, request, context.Response, true, token);
+        var first = await reader.ReadLineAsync(token);
+        Assert.NotNull(first);
+        using var progress = JsonDocument.Parse(first);
+        Assert.Equal("progress", progress.RootElement.GetProperty("type").GetString());
+        Assert.False(response.IsCompleted);
+        gate.SetResult("SDK unavailable");
+        await response;
+        await writer.FlushAsync(token);
+        await pipe.Writer.CompleteAsync();
+        var lines = (await reader.ReadToEndAsync(token)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        using var final = JsonDocument.Parse(lines[^1]);
+        Assert.Equal("result", final.RootElement.GetProperty("type").GetString());
+        var result = final.RootElement.GetProperty("result");
+        Assert.Equal("SDK unavailable", result.GetProperty("error").GetString());
+        Assert.Equal(1, result.GetProperty("exitCode").GetInt32());
+        Assert.Equal("failed", result.GetProperty("report").GetProperty("outcome").GetString());
+        Assert.Equal(
+            progress.RootElement.GetProperty("runId").GetString(),
+            final.RootElement.GetProperty("runId").GetString()
+        );
+    }
+}

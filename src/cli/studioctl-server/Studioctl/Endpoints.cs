@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading.Channels;
 using Altinn.Studio.EnvTopology;
 using Altinn.Studio.StudioctlServer.Discovery;
 using Altinn.Studio.StudioctlServer.HostBridge;
@@ -15,6 +18,8 @@ internal static class Endpoints
         studioctl.MapDelete("/apps", UnregisterApp);
         studioctl.MapPost("/shutdown", Shutdown);
         studioctl.MapPost("/apps/upgrades", RunUpgrade);
+        // A server predating preview must reject it, even if it ignores unknown JSON fields.
+        studioctl.MapPost("/apps/upgrades/preview", PreviewUpgrade);
         return studioctl;
     }
 
@@ -105,31 +110,141 @@ internal static class Endpoints
     private static async Task<IResult> RunUpgrade(
         AppUpgradeService upgrades,
         AppUpgradeRequest? request,
+        HttpContext context,
         CancellationToken cancellationToken
     )
     {
         if (request is null)
             return Results.BadRequest(new CommandResponse("request body is required"));
+        if (request.Kind == UpgradeKinds.V9 && context.Request.Headers.Accept.Contains("application/x-ndjson"))
+            return await StreamUpgrade(upgrades, request, context.Response, false, cancellationToken);
 
         var result = await upgrades.RunAsync(request, cancellationToken);
-        if (!result.IsValid)
-            return Results.BadRequest(new CommandResponse(result.Message));
-
-        return Results.Ok(
-            new UpgradeResponse(
-                result.Message,
-                result.ExitCode,
-                result.Output,
-                result.Error,
-                [.. result.Steps.Select(ToResponse)]
-            )
-        );
+        return result.IsValid
+            ? Results.Ok(ToResponse(result, null))
+            : Results.BadRequest(new CommandResponse(result.Message));
     }
 
-    private static UpgradeStepResponse ToResponse(UpgradeStep step) =>
+    private static Task<IResult> PreviewUpgrade(
+        AppUpgradeService upgrades,
+        AppUpgradeRequest? request,
+        HttpContext context,
+        CancellationToken cancellationToken
+    )
+    {
+        if (request is null || request.Kind != UpgradeKinds.V9 || request.ConvertPackageReferences)
+            return Task.FromResult(
+                Results.BadRequest(new CommandResponse("Preview requires a standalone v9 upgrade."))
+            );
+        return StreamUpgrade(upgrades, request, context.Response, true, cancellationToken);
+    }
+
+    // The migration has synchronous phases. Keep the socket writer independent of them, and never
+    // queue unbounded work for a slow reader. The terminal response bypasses the progress queue.
+    internal static async Task<IResult> StreamUpgrade(
+        AppUpgradeService upgrades,
+        AppUpgradeRequest request,
+        HttpResponse response,
+        bool preview,
+        CancellationToken cancellationToken
+    )
+    {
+        response.ContentType = "application/x-ndjson";
+        var events = Channel.CreateBounded<(string Phase, string Activity)>(
+            new BoundedChannelOptions(16)
+            {
+                FullMode = BoundedChannelFullMode.DropOldest,
+                SingleReader = true,
+                SingleWriter = true,
+            }
+        );
+        var run = new UpgradeRun(request.Kind, preview, (phase, activity) => events.Writer.TryWrite((phase, activity)));
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var work = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    return await upgrades.RunAsync(request, run, lifetime.Token);
+                }
+                finally
+                {
+                    events.Writer.Complete();
+                }
+            },
+            CancellationToken.None
+        );
+
+        try
+        {
+            var sequence = 0;
+            await foreach (var (phase, activity) in events.Reader.ReadAllAsync(cancellationToken))
+            {
+                await WriteFrame(
+                    response,
+                    new
+                    {
+                        type = "progress",
+                        schemaVersion = 1,
+                        runId = run.Id,
+                        sequence = ++sequence,
+                        phase,
+                        activity,
+                    },
+                    cancellationToken
+                );
+            }
+            var result = await work;
+            if (!result.IsValid)
+                result = result with { Error = result.Message };
+            var summary = result.Summary ?? run.Finish(1);
+            await WriteFrame(
+                response,
+                new
+                {
+                    type = "result",
+                    schemaVersion = 1,
+                    runId = run.Id,
+                    result = ToResponse(result, summary),
+                },
+                cancellationToken
+            );
+            return Results.Empty;
+        }
+        finally
+        {
+            if (!work.IsCompleted)
+                await lifetime.CancelAsync();
+            await work;
+        }
+    }
+
+    private static async Task WriteFrame<T>(HttpResponse response, T frame, CancellationToken cancellationToken)
+    {
+        await JsonSerializer.SerializeAsync(response.Body, frame, JsonSerializerOptions.Web, cancellationToken);
+        await response.WriteAsync("\n", cancellationToken);
+        await response.Body.FlushAsync(cancellationToken);
+    }
+
+    private static UpgradeResponse ToResponse(AppUpgradeResult result, UpgradeSummary? summary) =>
         new(
-            step.Name,
-            [.. step.Messages.Select(message => new UpgradeMessageResponse(message.Text, ToWire(message.Status)))]
+            result.Message,
+            result.ExitCode,
+            result.Output,
+            result.Error,
+            [
+                .. result.Steps.Select(step => new UpgradeStepResponse(
+                    step.Name,
+                    [
+                        .. step.Messages.Select(message => new UpgradeMessageResponse(
+                            message.Text,
+                            ToWire(message.Status)
+                        )),
+                    ],
+                    summary is not null && step.Structured
+                )),
+            ],
+            summary
         );
 
     /// <summary>
@@ -192,10 +307,15 @@ internal static class Endpoints
         int ExitCode,
         string Output,
         string Error,
-        IReadOnlyList<UpgradeStepResponse> Steps
+        IReadOnlyList<UpgradeStepResponse> Steps,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UpgradeSummary? Report
     );
 
-    private sealed record UpgradeStepResponse(string Name, IReadOnlyList<UpgradeMessageResponse> Messages);
+    private sealed record UpgradeStepResponse(
+        string Name,
+        IReadOnlyList<UpgradeMessageResponse> Messages,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Structured
+    );
 
     /// <summary>Status carries the wire spelling produced by <see cref="ToWire"/>.</summary>
     private sealed record UpgradeMessageResponse(string Text, string Status);
