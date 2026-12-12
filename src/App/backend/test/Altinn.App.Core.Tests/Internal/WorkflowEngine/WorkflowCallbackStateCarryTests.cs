@@ -323,7 +323,6 @@ public class WorkflowCallbackStateCarryTests
         return new InstanceDataUnitOfWorkInitializer(
             metadataClient.Object,
             mutationClient.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
             // Only reached for form data, and every blob here carries none.

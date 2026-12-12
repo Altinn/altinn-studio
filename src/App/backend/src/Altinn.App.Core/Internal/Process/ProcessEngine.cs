@@ -1155,8 +1155,8 @@ internal class ProcessEngine : IProcessEngine
         string collectionKey,
         string state,
         DateTimeOffset executionReferenceTime,
-        string? action = null,
-        string? idempotencyKey = null,
+        string? action,
+        string idempotencyKey,
         CancellationToken cancellationToken = default
     )
     {

@@ -186,27 +186,6 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         );
     }
 
-    public Task<Guid> EnqueueDependentProcessNext(
-        Instance instance,
-        ProcessStateChange processStateChange,
-        Guid dependsOnWorkflowId,
-        string collectionKey,
-        string state,
-        Actor actor,
-        string? idempotencyKey = null,
-        CancellationToken cancellationToken = default
-    ) =>
-        EnqueueDependentWorkflow(
-            instance,
-            processStateChange,
-            dependsOnWorkflowId,
-            collectionKey,
-            state,
-            actor,
-            idempotencyKey,
-            cancellationToken
-        );
-
     public async Task<WorkflowTaskStatus> ResolveWorkflowTaskStatus(
         Instance instance,
         CancellationToken cancellationToken = default
@@ -339,15 +318,15 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         );
     }
 
-    private async Task<Guid> EnqueueDependentWorkflow(
+    public async Task<Guid> EnqueueDependentProcessNext(
         Instance instance,
         ProcessStateChange processStateChange,
         Guid dependsOnWorkflowId,
         string collectionKey,
         string state,
         Actor actor,
-        string? idempotencyKey,
-        CancellationToken cancellationToken
+        string idempotencyKey,
+        CancellationToken cancellationToken = default
     )
     {
         WorkflowEnqueueEnvelope bundle = await _processNextRequestFactory.CreateDependent(
@@ -356,7 +335,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             state,
             actor,
             [WorkflowRef.FromDatabaseId(dependsOnWorkflowId)],
-            idempotencyKey ?? CreateDependentWorkflowIdempotencyKey(dependsOnWorkflowId)
+            idempotencyKey
         );
         try
         {
@@ -928,9 +907,6 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         InstanceIdentifier instanceIdentifier = new(instance);
         return $"process-next-operation-{instanceIdentifier.InstanceGuid:N}-{instanceVersion}";
     }
-
-    internal static string CreateDependentWorkflowIdempotencyKey(Guid dependsOnWorkflowId) =>
-        $"process-next-dependent-{dependsOnWorkflowId:N}";
 
     private static bool IsDefinitiveNotAccepted(Exception exception, out HttpStatusCode? statusCode)
     {

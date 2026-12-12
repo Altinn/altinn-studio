@@ -81,7 +81,6 @@ public sealed class ValidationServiceTests : IDisposable
     private readonly Mock<IDataClient> _dataClientMock = new(MockBehavior.Strict);
     private readonly Mock<IDataClientWithStorageMetadata> _dataClientWithStorageMetadataMock;
     private readonly Mock<IInstanceMutationClient> _mutationClientMock;
-    private readonly Mock<IInstanceClientWithStorageMetadata> _instanceClientMock = new(MockBehavior.Strict);
     private readonly Mock<IDataElementAccessChecker> _dataElementAccessCheckerMock = new(MockBehavior.Strict);
     private readonly Mock<IHostEnvironment> _hostEnvironmentMock = new(MockBehavior.Strict);
 
@@ -151,7 +150,6 @@ public sealed class ValidationServiceTests : IDisposable
             StorageVersionMetadata.Empty,
             _dataClientWithStorageMetadataMock.Object,
             _mutationClientMock.Object,
-            _instanceClientMock.Object,
             _defaultAppMetadata,
             _translationServiceMock.Object,
             _modelSerialization,
@@ -444,7 +442,6 @@ public sealed class ValidationServiceTests : IDisposable
             StorageVersionMetadata.Empty,
             _dataClientWithStorageMetadataMock.Object,
             _mutationClientMock.Object,
-            _instanceClientMock.Object,
             _defaultAppMetadata,
             _translationServiceMock.Object,
             _modelSerialization,
@@ -530,7 +527,6 @@ public sealed class ValidationServiceTests : IDisposable
             StorageVersionMetadata.Empty,
             _dataClientWithStorageMetadataMock.Object,
             _mutationClientMock.Object,
-            _instanceClientMock.Object,
             _defaultAppMetadata,
             _translationServiceMock.Object,
             _modelSerialization,
