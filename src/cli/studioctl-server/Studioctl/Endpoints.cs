@@ -116,7 +116,7 @@ internal static class Endpoints
     {
         if (request is null)
             return Results.BadRequest(new CommandResponse("request body is required"));
-        if (request.Kind == UpgradeKinds.V9 && context.Request.Headers.Accept.Contains("application/x-ndjson"))
+        if (request.Kind == UpgradeKinds.V9)
             return await StreamUpgrade(upgrades, request, context.Response, false, cancellationToken);
 
         var result = await upgrades.RunAsync(request, cancellationToken);
