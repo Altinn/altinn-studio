@@ -8,7 +8,7 @@ internal static class UpgradeResponseAssertions
 {
     extension(UpgradeReport report)
     {
-        internal IReadOnlyList<UpgradeStep> RenderedSteps
+        internal IReadOnlyList<RenderedUpgradeStep> RenderedSteps
         {
             get
             {
@@ -22,10 +22,7 @@ internal static class UpgradeResponseAssertions
 
     extension(MigrationResult result)
     {
-        internal IReadOnlyList<UpgradeMessage> Messages =>
-            result.LegacyMessages.Count > 0
-                ? result.LegacyMessages
-                : [.. UpgradePresentation.RenderFindings(result.Findings)];
+        internal IReadOnlyList<UpgradeMessage> Messages => [.. UpgradePresentation.RenderFindings(result.Findings)];
 
         internal IReadOnlyList<string> Todos => result.TextsOfStatus(UpgradeMessageStatus.Todo);
         internal IReadOnlyList<string> Warnings => result.TextsOfStatus(UpgradeMessageStatus.Warning);

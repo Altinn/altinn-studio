@@ -87,7 +87,7 @@ public sealed class UpgradeExecutionTests
 
         Assert.Equal(1, result.ExitCode);
         var summary = Assert.IsType<UpgradeSummary>(result.Summary);
-        Assert.Contains(new UpgradeCheck("apply", "failed"), summary.Checks);
+        Assert.Contains(new UpgradeCheck("apply", UpgradeCheckStatus.Failed), summary.Checks);
         Assert.Equal(UpgradeOperation.Apply, events[^1].Operation);
         Assert.Equal(UpgradeActivityState.Failed, events[^1].State);
         Assert.NotEmpty(summary.Changes);
@@ -121,10 +121,13 @@ public sealed class UpgradeExecutionTests
         Assert.Equal(1, result.ExitCode);
         var summary = Assert.IsType<UpgradeSummary>(result.Summary);
         Assert.Equal(UpgradeOutcome.Failed, summary.Outcome);
-        Assert.Contains(new UpgradeCheck("staging", "failed"), summary.Checks);
-        Assert.Equal("git.concurrentEdit", summary.Problem?.Code);
-        Assert.Equal("App/App.csproj", summary.Problem?.Subject);
-        Assert.Equal(summary.Staging, summary.Problem);
+        Assert.Contains(new UpgradeCheck("staging", UpgradeCheckStatus.Failed), summary.Checks);
+        Assert.NotNull(summary.Problem);
+        Assert.Equal("git.concurrentEdit", summary.Problem.Code);
+        Assert.Equal("App/App.csproj", summary.Problem.Subject);
+        Assert.Same(summary.Staging, summary.Problem);
+        Assert.Equal("git.staging", summary.Problem.RuleId);
+        Assert.Same(summary.Problem, Assert.Single(Assert.IsType<UpgradeStep>(events[^1].Step).Findings));
         Assert.Equal(UpgradeOperation.Stage, events[^1].Operation);
         Assert.Equal(UpgradeActivityState.Failed, events[^1].State);
         Assert.Contains(summary.Changes, c => c.Path == "App/App.csproj");
@@ -237,7 +240,7 @@ public sealed class UpgradeExecutionTests
         var result = await service.RunAsync(request, TestContext.Current.CancellationToken);
         Assert.False(result.IsValid);
         var report = Assert.IsType<UpgradeSummary>(result.Summary);
-        var check = Assert.Single(report.Checks, check => check.Status == "failed");
+        var check = Assert.Single(report.Checks, check => check.Status == UpgradeCheckStatus.Failed);
         Assert.Equal("checkout.dirty", check.Code);
         Assert.Empty(report.SourceDigest);
         Assert.Empty(report.Changes);

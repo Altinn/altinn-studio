@@ -1,6 +1,7 @@
 using System.Text;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 

@@ -86,41 +86,98 @@ public sealed class UpgradePresentationTests
         );
     }
 
+    [Theory]
+    [InlineData("app.pdfServiceTasks", "No enablePdfCreation flags remain")]
+    [InlineData("app.eFormidlingServiceTasks", "No legacy eFormidling configuration remains")]
+    [InlineData("app.launchSettings", "Updated 1 file(s)")]
+    public void SuccessfulEditsKeepTheSpecificConfirmationWhenThereIsOne(string ruleId, string expected)
+    {
+        var result = new MigrationResult(edits: [new DocumentEdit("file", [1], [2])]);
+        var step = new UpgradeStep(ruleId, result);
+
+        Assert.False(step.IsUnchanged);
+        var message = Assert.Single(UpgradePresentation.Render(step).Messages);
+        Assert.Equal(new UpgradeMessage(expected, UpgradeMessageStatus.Ok), message);
+    }
+
+    [Fact]
+    public void SettingsAcrossFilesStayInFileOrderWithoutHidingAnIndependentFailure()
+    {
+        const string key = AppSettingsMigration.HostName;
+        var later = UpgradeFinding.Manual($"v9.settings.{key}.remove") with
+        {
+            Subject = key,
+            Detail = new SettingChanges([new SettingChange("z.json", null)]),
+        };
+        var earlier = UpgradeFinding.Changed($"v9.settings.{key}.removed") with
+        {
+            Subject = key,
+            Detail = new SettingChanges([new SettingChange("a.json", null)]),
+        };
+        var failure = UpgradeFinding.Failed("migration.failed", new FileFailure("file missing", false));
+
+        var settings = UpgradePresentation.RenderFindings([later, earlier]).ToArray();
+        Assert.Equal([UpgradeMessageStatus.Warning, UpgradeMessageStatus.Todo], settings.Select(m => m.Status));
+        Assert.Contains("a.json", settings[0].Text, StringComparison.Ordinal);
+        Assert.Contains("z.json", settings[1].Text, StringComparison.Ordinal);
+
+        var mixed = UpgradePresentation.RenderFindings([later, failure]).ToArray();
+        Assert.Equal([UpgradeMessageStatus.Todo, UpgradeMessageStatus.Failed], mixed.Select(m => m.Status));
+        Assert.Contains("file missing", mixed[1].Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void SharedLayoutPassKeepsTheOriginalStepOrder()
     {
-        var pages = new UpgradeStep("Layout files", []);
-        var markers = new UpgradeStep("Required and optional field markers", []);
-        var texts = new UpgradeStep("Required field marker texts", [], RuleId: "app.requiredIndicatorTexts");
-        var layouts = new UpgradeStep("Layouts", [], RuleId: "layouts.documents") { Parts = [pages, markers] };
-        var result = new AppUpgradeResult(true, 0, "", "", "", [layouts, texts]);
+        var result = new AppUpgradeResult(
+            true,
+            0,
+            "",
+            "",
+            "",
+            [
+                new UpgradeStep(
+                    "layouts.documents",
+                    MigrationResult.Grouped(
+                        [new UpgradePart("layouts.pages", []), new UpgradePart("layouts.markers", [])],
+                        []
+                    )
+                ),
+                new UpgradeStep("app.requiredIndicatorTexts", new MigrationResult()),
+            ]
+        );
 
-        Assert.Equal([pages, texts, markers], UpgradePresentation.Steps(result));
+        Assert.Equal(
+            ["Layout files", "Required field marker texts", "Required and optional field markers"],
+            UpgradePresentation.Steps(result).Select(step => step.Name)
+        );
     }
 
     [Fact]
     public void AFailedLookupKeepsTheDiagnosticWithoutASecondFailureMessage()
     {
         var report = new UpgradeReport();
-        var step = report.BeginStep("Project file", "project.framework");
-        step.Describe([
-            UpgradeFinding.Decision(
-                "project.packageSearchFailed",
-                "project",
-                "checkPackageSources",
-                UpgradeSeverity.Error,
-                UpgradeDisposition.Failed,
-                [
-                    new UpgradeEvidence("App/App.csproj", 0, "")
-                    {
-                        PackageTarget = new(9, "9.0.0-preview.10", "Altinn.App.Api", 1),
-                    },
-                ]
-            ) with
-            {
-                Detail = new PackageSearchDiagnostic("package lookup failed"),
-            },
-        ]);
+        report.Record(
+            "project.framework",
+            new MigrationResult([
+                UpgradeFinding.Decision(
+                    "project.packageSearchFailed",
+                    "project",
+                    "checkPackageSources",
+                    UpgradeSeverity.Error,
+                    UpgradeDisposition.Failed,
+                    [
+                        new UpgradeEvidence("App/App.csproj", 0, "")
+                        {
+                            PackageTarget = new(9, "9.0.0-preview.10", "Altinn.App.Api", 1),
+                        },
+                    ]
+                ) with
+                {
+                    Detail = new PackageSearchDiagnostic("package lookup failed"),
+                },
+            ])
+        );
         using var plan = new UpgradePlan(UpgradeOutcome.Failed, report, "", "");
         var run = new UpgradeRun("v9", null);
         run.Record(plan);
@@ -141,26 +198,28 @@ public sealed class UpgradePresentationTests
     public void ManualWorkSurvivesWhenAReportedStepAlsoHasAnIndependentWarning()
     {
         var report = new UpgradeReport();
-        var step = report.BeginStep("Task-folder UI settings", "layouts.tasks");
-        step.Add("earlier warning", UpgradeMessageStatus.Warning);
-        step.Describe([
-            UpgradeFinding.Decision(
-                "task.defaultDataType.missing",
-                "Task settings",
-                "connectDataModel",
-                UpgradeSeverity.Manual,
-                UpgradeDisposition.Manual,
-                [
-                    new UpgradeEvidence("App/ui/layout-sets.json", 0, "form")
-                    {
-                        Layout = new LayoutSetLocation("form", null, null),
-                    },
-                ]
-            ) with
-            {
-                Subject = "Task_1",
-            },
-        ]);
+        report.Record(
+            "layouts.tasks",
+            new MigrationResult([
+                UpgradeFinding.Review("schema.noVersion"),
+                UpgradeFinding.Decision(
+                    "task.defaultDataType.missing",
+                    "Task settings",
+                    "connectDataModel",
+                    UpgradeSeverity.Manual,
+                    UpgradeDisposition.Manual,
+                    [
+                        new UpgradeEvidence("App/ui/layout-sets.json", 0, "form")
+                        {
+                            Layout = new LayoutSetLocation("form", null, null),
+                        },
+                    ]
+                ) with
+                {
+                    Subject = "Task_1",
+                },
+            ])
+        );
         using var plan = new UpgradePlan(UpgradeOutcome.Manual, report, "", "");
         var run = new UpgradeRun("v9", null);
         run.Record(plan);
@@ -169,7 +228,8 @@ public sealed class UpgradePresentationTests
         var manual = Assert.Single(projected.Messages, m => m.Status == UpgradeMessageStatus.Todo);
         Assert.Contains("form", manual.Text, StringComparison.Ordinal);
         Assert.Contains("Task_1", manual.Text, StringComparison.Ordinal);
-        Assert.Contains(new UpgradeMessage("earlier warning", UpgradeMessageStatus.Warning), projected.Messages);
-        Assert.Single(Assert.Single(plan.Steps).Messages);
+        Assert.StartsWith("Kept schema references", projected.Messages[0].Text, StringComparison.Ordinal);
+        Assert.Equal(UpgradeMessageStatus.Warning, projected.Messages[0].Status);
+        Assert.Equal(2, Assert.Single(plan.Steps).Findings.Count);
     }
 }

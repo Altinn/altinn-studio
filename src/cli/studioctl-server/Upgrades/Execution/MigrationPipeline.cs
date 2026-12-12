@@ -64,10 +64,13 @@ internal sealed class MigrationPipeline(
     internal UpgradeCheck Check(string name, Migration rule)
     {
         if (report.Blocked.TryGetValue(rule.Id, out var blocker))
-            return new UpgradeCheck(name, "blocked") { BlockedBy = blocker };
+            return new UpgradeCheck(name, UpgradeCheckStatus.Blocked) { BlockedBy = [.. blocker] };
         if (!_executed.TryGetValue(rule.Id, out var result))
-            return new UpgradeCheck(name, "not run");
-        return new UpgradeCheck(name, result == MigrationStatus.Completed ? "passed" : "failed");
+            return new UpgradeCheck(name, UpgradeCheckStatus.NotRun);
+        return new UpgradeCheck(
+            name,
+            result == MigrationStatus.Completed ? UpgradeCheckStatus.Passed : UpgradeCheckStatus.Failed
+        );
     }
 
     private ImmutableArray<string> Blockers(Migration rule)
@@ -113,7 +116,6 @@ internal sealed class MigrationPipeline(
             cancellationToken,
             rule.Id
         );
-        var step = report.BeginStep(rule.Name, rule.Id);
         var writer = journal?.For(rule.Id) ?? default;
         var pending = new PendingEdits();
         var context = new MigrationContext(
@@ -155,48 +157,35 @@ internal sealed class MigrationPipeline(
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            result = new MigrationResult([new(FileAccessDiagnostics.Describe(exception), UpgradeMessageStatus.Failed)]);
+            result = new MigrationResult([UpgradeFinding.Failed("migration.failed", FileFailure.From(exception))]);
         }
 
-        Record(rule, step, result);
+        if (result.Status is MigrationStatus.Failed or MigrationStatus.Unavailable && rule.FailureAction is { } action)
+            result = result.WithFailureAction(action);
+
+        var step = report.Record(rule.Id, result);
+        RecordStatus(rule.Id, result.Status);
+
         if (inspect is not null && !result.Findings.Any(f => f.IsFailure))
-            activity.End(UpgradeActivityState.Blocked, [.. report.Blocked[rule.Id]]);
-        else
-            activity.End(
-                result.Status switch
-                {
-                    MigrationStatus.Failed => UpgradeActivityState.Failed,
-                    MigrationStatus.Unavailable => UpgradeActivityState.Unavailable,
-                    MigrationStatus.Manual => UpgradeActivityState.Manual,
-                    _ when step.IsUnchanged => UpgradeActivityState.Skipped,
-                    _ => UpgradeActivityState.Completed,
-                }
-            );
+        {
+            activity.End(UpgradeActivityState.Blocked, [.. report.Blocked[rule.Id]], step);
+            return;
+        }
+
+        var state = result.Status switch
+        {
+            MigrationStatus.Failed => UpgradeActivityState.Failed,
+            MigrationStatus.Unavailable => UpgradeActivityState.Unavailable,
+            MigrationStatus.Manual => UpgradeActivityState.Manual,
+            _ when step.IsUnchanged => UpgradeActivityState.Skipped,
+            _ => UpgradeActivityState.Completed,
+        };
+        activity.End(state, step: step);
     }
 
-    private void Record(Migration rule, UpgradeReport.StepState step, MigrationResult result)
+    private void RecordStatus(string ruleId, MigrationStatus status)
     {
-        step.Parts = result.Parts;
-        foreach (var message in result.LegacyMessages)
-            step.Add(message.Text, message.Status);
-        if (result.Findings.Count != 0)
-            step.Describe(result.Findings);
-        else if (
-            result.LegacyMessages.Count == 0
-            && result.Edits.Count > 0
-            && rule.CleanStatus != UpgradeMessageStatus.Ok
-        )
-            step.Ok($"Updated {result.Edits.Count} file(s)");
-        else if (result.LegacyMessages.Count == 0)
-        {
-            step.IsUnchanged = result.Edits.Count == 0;
-            step.Add(rule.Unchanged, rule.CleanStatus);
-        }
-
-        var status = result.Status;
-        _executed.Add(rule.Id, status);
-        if (status is MigrationStatus.Failed or MigrationStatus.Unavailable && rule.FailureGuidance is { } guidance)
-            step.Add(guidance, UpgradeMessageStatus.Todo);
+        _executed.Add(ruleId, status);
 
         // A later clean or manual step never hides an earlier failure.
         Status = (Status, status) switch

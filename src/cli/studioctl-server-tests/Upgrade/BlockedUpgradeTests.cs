@@ -109,12 +109,11 @@ public sealed class BlockedUpgradeTests
         Assert.Empty(plan.Changes);
         Assert.Throws<InvalidOperationException>(() => plan.Apply(cancellationToken: token));
         var restore = Assert.Single(plan.Checks, check => check.Name == "restore");
-        Assert.Equal("blocked", restore.Status);
+        Assert.Equal(UpgradeCheckStatus.Blocked, restore.Status);
         Assert.Equal(["project.framework"], restore.BlockedBy);
         var migration = Assert.Single(plan.Checks, check => check.Name == "migration");
-        Assert.Equal("blocked", migration.Status);
+        Assert.Equal(UpgradeCheckStatus.Blocked, migration.Status);
         Assert.Equal(restore.BlockedBy, migration.BlockedBy);
-        Assert.NotNull(migration.BlockedRules);
         Assert.Contains("project.dockerfile", migration.BlockedRules);
         Assert.Contains("project.dependencies", migration.BlockedRules);
         Assert.Contains("app.dataTypeTaskIds", migration.BlockedRules);
@@ -148,8 +147,9 @@ public sealed class BlockedUpgradeTests
             f => f.RuleId == "app.feedbackTasksBehindServiceTasks" && f.Severity == UpgradeSeverity.Manual
         );
         var process = Assert.Single(plan.Steps, s => s.RuleId == "app.customTaskTypes");
-        Assert.Empty(process.Messages);
-        var processFinding = Assert.Single(plan.Findings, f => f.RuleId == "app.customTaskTypes");
+
+        var processFinding = Assert.Single(process.Findings);
+        Assert.Same(processFinding, Assert.Single(plan.Findings, f => f.RuleId == process.RuleId));
         Assert.Equal("process.customTaskTypes", processFinding.Code);
         Assert.All(processFinding.Evidence, site => Assert.NotNull(site.Task));
 
@@ -222,11 +222,12 @@ public sealed class BlockedUpgradeTests
         );
         Assert.Equal(
             ["analysis", "restore", "migration"],
-            plan.Checks.Where(c => c.Status == "blocked" && c.BlockedBy.Contains("project.sourceVersion"))
+            plan.Checks.Where(c =>
+                    c.Status == UpgradeCheckStatus.Blocked && c.BlockedBy.Contains("project.sourceVersion")
+                )
                 .Select(c => c.Name)
         );
         var migration = Assert.Single(plan.Checks, c => c.Name == "migration");
-        Assert.NotNull(migration.BlockedRules);
         Assert.Contains("project.assemblyName", migration.BlockedRules);
         Assert.Contains("project.framework", migration.BlockedRules);
         Assert.DoesNotContain(

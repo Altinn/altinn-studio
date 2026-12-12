@@ -10,7 +10,7 @@ namespace Altinn.Studio.StudioctlServer.Studioctl;
 /// </summary>
 internal static partial class UpgradePresentation
 {
-    public static IEnumerable<UpgradeStep> Steps(AppUpgradeResult result)
+    public static IEnumerable<RenderedUpgradeStep> Steps(AppUpgradeResult result)
     {
         var i = 0;
         while (i < result.Steps.Count)
@@ -44,52 +44,28 @@ internal static partial class UpgradePresentation
         }
     }
 
-    private static UpgradeStep Render(UpgradeStep step, CheckoutPaths? paths)
-    {
-        var decisions = step.Findings.Where(f => f.Disposition.HasValue).ToArray();
-        if (decisions.Length == 0)
-            return step;
+    internal static RenderedUpgradeStep Render(UpgradeStep step, CheckoutPaths? paths = null) =>
+        RenderDecision(step.RuleId, step.Findings, step.EditCount, paths);
 
-        return step with
-        {
-            Messages = [.. RenderFindings(decisions, paths), .. step.Messages],
-        };
-    }
+    internal static RenderedUpgradeStep RenderPart(UpgradePart part, CheckoutPaths? paths = null) =>
+        RenderDecision(part.Id, part.Findings, 0, paths);
 
-    internal static UpgradeStep RenderPart(UpgradeStep part, CheckoutPaths? paths = null)
+    private static RenderedUpgradeStep RenderDecision(
+        string id,
+        IReadOnlyList<UpgradeFinding> findings,
+        int edits,
+        CheckoutPaths? paths
+    )
     {
-        if (!part.Structured)
-            return part;
-        var (name, unchanged) = part.RuleId switch
-        {
-            "layouts.pages" => ("Layout files", "No v9 layout changes found"),
-            "layouts.markers" => (
-                "Required and optional field markers",
-                "No redundant labelSettings.optionalIndicator settings found"
-            ),
-            "settings.paths" => ("Removed AppSettings keys", "No removed AppSettings keys in the appsettings files"),
-            "settings.hostName" => (
-                "GeneralSettings host name",
-                "No GeneralSettings:HostName in the appsettings files"
-            ),
-            "settings.dataResponse" => (
-                "JsonObjectInDataResponse feature flag",
-                "No JsonObjectInDataResponse feature flag in the appsettings files"
-            ),
-            "settings.enforceTaskId" => (
-                "EnforceDataTypeTaskId setting",
-                "No AppSettings:EnforceDataTypeTaskId in the appsettings files"
-            ),
-            "settings.unreadable" => ("Unchecked settings", ""),
-            _ => throw new InvalidDataException($"Unknown grouped step {part.RuleId}."),
-        };
-        return part with
-        {
-            Name = name,
-            Messages = part.IsUnchanged
-                ? [new UpgradeMessage(unchanged, UpgradeMessageStatus.Skip)]
-                : [.. RenderFindings(part.Findings, paths)],
-        };
+        var label = Labels(id);
+        if (findings.Count > 0)
+            return new(id, label.Name, [.. RenderFindings(findings, paths)]);
+
+        var message =
+            edits > 0 && label.CleanStatus != UpgradeMessageStatus.Ok
+                ? new UpgradeMessage($"Updated {edits} file(s)", UpgradeMessageStatus.Ok)
+                : new UpgradeMessage(label.CleanMessage, label.CleanStatus);
+        return new(id, label.Name, [message]);
     }
 
     internal static IEnumerable<UpgradeMessage> RenderFindings(
@@ -97,12 +73,23 @@ internal static partial class UpgradePresentation
         CheckoutPaths? paths = null
     )
     {
-        if (findings.Count > 0 && findings[0].Code.StartsWith("v9.settings.", StringComparison.Ordinal))
+        var messages = GroupedMessages(findings, paths?.Source);
+        return paths is null ? messages : messages.Select(message => message with { Text = paths.Local(message.Text) });
+    }
+
+    private static IEnumerable<UpgradeMessage> GroupedMessages(IReadOnlyList<UpgradeFinding> findings, string? root)
+    {
+        // Settings groups keep one ordering across outcomes for different files. A standalone
+        // failure or a different kind of decision must never be consumed by a group renderer.
+        if (
+            findings.Count > 1
+            && (findings.All(f => f.Detail is SettingChanges) || findings.All(f => f.Detail is ObsoletePathSettings))
+        )
             return SettingsMessages(findings);
-        var messages = HasPendingLayoutRules(findings)
-            ? PendingLayoutMessages(findings, paths?.Source)
-            : findings.SelectMany(finding => Messages(finding, paths?.Source));
-        return messages.Select(message => paths is null ? message : message with { Text = paths.Local(message.Text) });
+
+        return HasPendingLayoutRules(findings)
+            ? PendingLayoutMessages(findings, root)
+            : findings.SelectMany(finding => Messages(finding, root));
     }
 
     private const string FileNameSummary =
@@ -120,84 +107,58 @@ internal static partial class UpgradePresentation
 
     private static IEnumerable<UpgradeMessage> Messages(UpgradeFinding finding, string? checkoutRoot)
     {
-        if (finding.Code.StartsWith("v9.api.", StringComparison.Ordinal))
+        var code = finding.Code;
+        var separator = code.IndexOf('.');
+        var family = separator < 0 ? code.AsSpan() : code.AsSpan(0, separator);
+        return family switch
         {
-            foreach (var message in RemovedApiMessages(finding))
-                yield return message;
-        }
-        else if (
-            finding.Code.StartsWith("csharp.rewrite.", StringComparison.Ordinal)
-            || finding.Code == "v9.csharp.encoding"
-        )
+            "v9" when code.StartsWith("v9.api.", StringComparison.Ordinal) => RemovedApiMessages(finding),
+            "v9" when code.StartsWith("v9.settings.", StringComparison.Ordinal) => SettingsMessages([finding]),
+            "v9" when code == "v9.csharp.encoding" => CSharpRewriteMessages(finding, checkoutRoot),
+            "v9" when code == "v9.rules.unreadable" => LayoutMessages(finding, checkoutRoot),
+            "v9" when finding.Detail is RemovedUsings removed => removed.Files.Select(file => new UpgradeMessage(
+                $"Removed {file.Count} redundant using directive(s) in {CheckoutFile(checkoutRoot, AppPaths.App, file.Path)}",
+                Status(finding)
+            )),
+            "csharp" when code.StartsWith("csharp.rewrite.", StringComparison.Ordinal) => CSharpRewriteMessages(
+                finding,
+                checkoutRoot
+            ),
+            "launch" or "validation" or "hiddenData" or "schema" => AppDocumentMessages(finding, checkoutRoot),
+            "texts" => [new UpgradeMessage(TextResourceText(finding, checkoutRoot), Status(finding))],
+            "policy" => PolicyMessages(finding),
+            "maskinporten" => MaskinportenMessages(finding),
+            "layouts" when code != "layouts.keptOnFailure" => LayoutMessages(finding, checkoutRoot),
+            "project" => ProjectMessages(finding),
+            "app" when code == "app.fileNameCase" => FileNameMessages(finding),
+            _ => [new UpgradeMessage(Text(finding), Status(finding))],
+        };
+    }
+
+    private static IEnumerable<UpgradeMessage> FileNameMessages(UpgradeFinding finding)
+    {
+        yield return new UpgradeMessage(FileNameSummary, UpgradeMessageStatus.Todo);
+        foreach (var site in finding.Evidence)
         {
-            foreach (var message in CSharpRewriteMessages(finding, checkoutRoot))
-                yield return message;
+            if (site.FileName is not { } correction)
+                throw new InvalidDataException("Missing file name correction.");
+            var kind = correction.IsFolder ? "folder" : "file";
+            yield return new UpgradeMessage(
+                $"{AppPaths.ProjectRelative(site.Path)}: rename the {kind} to {correction.ExpectedName}",
+                UpgradeMessageStatus.Warning
+            );
         }
-        else if (finding.Detail is RemovedUsings removed)
-        {
-            foreach (var file in removed.Files)
-                yield return new UpgradeMessage(
-                    $"Removed {file.Count} redundant using directive(s) in {CheckoutFile(checkoutRoot, AppPaths.App, file.Path)}",
-                    Status(finding)
-                );
-        }
-        else if (
-            finding.Code.StartsWith("launch.", StringComparison.Ordinal)
-            || finding.Code.StartsWith("validation.", StringComparison.Ordinal)
-            || finding.Code.StartsWith("hiddenData.", StringComparison.Ordinal)
-            || finding.Code.StartsWith("schema.", StringComparison.Ordinal)
-        )
-        {
-            foreach (var message in AppDocumentMessages(finding, checkoutRoot))
-                yield return message;
-        }
-        else if (finding.Code.StartsWith("texts.", StringComparison.Ordinal))
-        {
-            yield return new UpgradeMessage(TextResourceText(finding, checkoutRoot), Status(finding));
-        }
-        else if (finding.Code.StartsWith("policy.", StringComparison.Ordinal))
-        {
-            foreach (var message in PolicyMessages(finding))
-                yield return message;
-        }
-        else if (finding.Code.StartsWith("maskinporten.", StringComparison.Ordinal))
-        {
-            foreach (var message in MaskinportenMessages(finding))
-                yield return message;
-        }
-        else if (finding.Code.StartsWith("layouts.", StringComparison.Ordinal) || finding.Code == "v9.rules.unreadable")
-        {
-            foreach (var message in LayoutMessages(finding, checkoutRoot))
-                yield return message;
-        }
-        else if (finding.Code.StartsWith("project.", StringComparison.Ordinal))
-        {
-            foreach (var message in ProjectMessages(finding))
-                yield return message;
-        }
-        else if (finding.Code == "app.fileNameCase")
-        {
-            yield return new UpgradeMessage(FileNameSummary, UpgradeMessageStatus.Todo);
-            foreach (var site in finding.Evidence)
-            {
-                if (site.FileName is not { } correction)
-                    throw new InvalidDataException("Missing file name correction.");
-                var kind = correction.IsFolder ? "folder" : "file";
-                yield return new UpgradeMessage(
-                    $"{AppPaths.ProjectRelative(site.Path)}: rename the {kind} to {correction.ExpectedName}",
-                    UpgradeMessageStatus.Warning
-                );
-            }
-        }
-        else
-            yield return new UpgradeMessage(Text(finding), Status(finding));
     }
 
     private static string Location(string relativePath, int line) =>
         line == 0 ? relativePath : $"{relativePath}:{line}";
 
+    private const string FileAccessHint =
+        "Make sure you have write access to the app folder, and that no other program (for example Visual Studio, "
+        + "VS Code or a running app) has the files open. Close it, then run the upgrade again.";
+
     internal static string FileError(FileFailure failure) =>
-        failure.AccessDenied ? $"{failure.Diagnostic} {FileAccessDiagnostics.Hint}" : failure.Diagnostic;
+        failure.AccessDenied ? $"{failure.Diagnostic} {FileAccessHint}" : failure.Diagnostic;
 
     private static string CustomTaskTypes(UpgradeFinding finding)
     {
@@ -231,6 +192,9 @@ internal static partial class UpgradePresentation
         {
             _ when finding.Code.StartsWith("analysis.", StringComparison.Ordinal) => AnalysisText(finding),
             _ when finding.Code.StartsWith("fiksArkiv.", StringComparison.Ordinal) => FiksArkivText(finding),
+            "migration.failed" => FileError(finding.RequireDetail<FileFailure>()),
+            "layouts.keptOnFailure" =>
+                "Kept all legacy rule files and layout-set folders because a migration failed. Resolve the reported error before rerunning.",
             "git.noRepository" => "Not a git repository - leaving changes unstaged",
             "git.staged" =>
                 $"Staged the {finding.RequireDetail<StagedChanges>().Count} updated file(s) - run 'git status' for overview and 'git diff --cached' to review them",
@@ -352,10 +316,5 @@ internal static partial class UpgradePresentation
     }
 
     private static string Fallback(UpgradeFinding finding) =>
-        string.Join(
-            " ",
-            new[] { finding.Title ?? finding.Code, finding.Subject, finding.Guidance }.Where(value =>
-                !string.IsNullOrEmpty(value)
-            )
-        );
+        string.IsNullOrEmpty(finding.Subject) ? finding.Code : $"{finding.Code} {finding.Subject}";
 }

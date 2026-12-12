@@ -3,6 +3,7 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using Microsoft.CodeAnalysis;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
 

@@ -46,9 +46,8 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         Assert.Equal(UpgradeSeverity.Manual, action.Severity);
         Assert.Equal("Task_1", action.Subject);
         Assert.Equal(UpgradeDisposition.Manual, action.Disposition);
-        Assert.Null(action.Title);
-        Assert.Null(action.Guidance);
-        Assert.Empty(Assert.Single(report.Steps, s => s.RuleId == "layouts.tasks").Messages);
+
+        Assert.NotEmpty(Assert.Single(report.Steps, s => s.RuleId == "layouts.tasks").Findings);
         var evidence = Assert.Single(action.Evidence);
         Assert.Equal("App/ui/layout-sets.json", evidence.Path);
         Assert.Equal(new LayoutSetLocation("form", null, null), evidence.Layout);
@@ -272,7 +271,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
             ["App/config/process/process.bpmn", "App/ui/layout-sets.json"],
             action.Evidence.Select(e => e.Path)
         );
-        Assert.Empty(Assert.Single(report.Steps, s => s.RuleId == "layouts.tasks").Messages);
+        Assert.NotEmpty(Assert.Single(report.Steps, s => s.RuleId == "layouts.tasks").Findings);
         Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
         Assert.False(Directory.Exists(Path.Join(_app.Root, "App/ui/Task_1")));
     }

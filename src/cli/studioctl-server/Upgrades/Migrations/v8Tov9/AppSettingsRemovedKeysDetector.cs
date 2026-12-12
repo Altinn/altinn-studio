@@ -70,7 +70,7 @@ internal sealed class AppSettingsRemovedKeysDetector
         }
     }
 
-    internal UpgradeStep Report()
+    internal UpgradePart Report()
     {
         var findings = new List<UpgradeFinding>();
         foreach (var group in _settings.GroupBy(entry => entry.Override is not null).OrderBy(group => group.Key))
@@ -90,6 +90,6 @@ internal sealed class AppSettingsRemovedKeysDetector
                 }
             );
         }
-        return UpgradeStep.Part("settings.paths", findings);
+        return new UpgradePart("settings.paths", findings);
     }
 }

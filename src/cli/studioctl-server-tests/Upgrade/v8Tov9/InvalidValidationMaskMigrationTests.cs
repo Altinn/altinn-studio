@@ -137,7 +137,7 @@ public sealed class InvalidValidationMaskMigrationTests : IDisposable
 
         await OfflineUpgrade.Run(_app.Root, report);
 
-        Assert.Contains(report.Steps, step => step.Name == "Invalid input validation lists");
+        Assert.Contains(report.RenderedSteps, step => step.Name == "Invalid input validation lists");
         Assert.True(
             JsonNode.DeepEquals(
                 JsonNode.Parse("""{"data":{"layout":[{"showValidations":["Schema","Invalid"]}]}}"""),

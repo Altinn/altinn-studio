@@ -237,8 +237,6 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
         var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, new UpgradeReport(), token);
         var rule = Migration.Define(
             "index",
-            "Index",
-            "No changes",
             async context => await new IndexCshtmlMigrator(context.Root).Plan(context.CancellationToken)
         );
 

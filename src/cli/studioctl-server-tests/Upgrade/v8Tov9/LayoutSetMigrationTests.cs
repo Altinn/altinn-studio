@@ -182,8 +182,7 @@ public sealed class LayoutSetMigrationTests
         Assert.Equal("task.defaultDataType.ambiguous", finding.Code);
         Assert.Equal(action, finding.ActionId);
         Assert.Equal(UpgradeDisposition.Manual, finding.Disposition);
-        Assert.Null(finding.Title);
-        Assert.Null(finding.Guidance);
+
         Assert.All(finding.Evidence, e => Assert.NotNull(e.Layout));
     }
 

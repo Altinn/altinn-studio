@@ -31,7 +31,7 @@ public sealed class V8Tov9UpgradeCustomTaskTypeTests : IDisposable
         var report = new UpgradeReport();
         await OfflineUpgrade.Run(_app.Root, report);
 
-        var step = Assert.Single(report.Steps, step => step.Name == "Custom task types");
+        var step = Assert.Single(report.RenderedSteps, step => step.Name == "Custom task types");
         var finding = Assert.Single(report.Findings, item => item.RuleId == step.RuleId);
         var message = Assert.Single(UpgradePresentation.Messages(finding));
         Assert.Equal(UpgradeMessageStatus.Warning, message.Status);

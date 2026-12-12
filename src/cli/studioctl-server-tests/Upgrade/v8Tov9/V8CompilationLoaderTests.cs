@@ -1,5 +1,6 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -179,7 +180,8 @@ public sealed class V8CompilationLoaderTests
 
         var result = await V8CompilationLoader.LoadAsync(
             report,
-            () => Task.FromResult(new SemanticAnalysis(compilation, null))
+            () => Task.FromResult(new SemanticAnalysis(compilation, null)),
+            TestContext.Current.CancellationToken
         );
 
         Assert.Same(compilation, result.Compilation);
@@ -200,7 +202,8 @@ public sealed class V8CompilationLoaderTests
 
         var result = await V8CompilationLoader.LoadAsync(
             report,
-            () => Task.FromResult(SemanticAnalysis.Unavailable(new CompilationIssue.NoSourceCompilation()))
+            () => Task.FromResult(SemanticAnalysis.Unavailable(new CompilationIssue.NoSourceCompilation())),
+            TestContext.Current.CancellationToken
         );
 
         Assert.Null(result.Compilation);
@@ -217,7 +220,8 @@ public sealed class V8CompilationLoaderTests
 
         var result = await V8CompilationLoader.LoadAsync(
             report,
-            () => throw new InvalidOperationException("MSBuild could not be located")
+            () => throw new InvalidOperationException("MSBuild could not be located"),
+            TestContext.Current.CancellationToken
         );
 
         Assert.Null(result.Compilation);
@@ -232,7 +236,11 @@ public sealed class V8CompilationLoaderTests
     {
         var report = new UpgradeReport();
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            V8CompilationLoader.LoadAsync(report, () => throw new OperationCanceledException())
+            V8CompilationLoader.LoadAsync(
+                report,
+                () => throw new OperationCanceledException(),
+                TestContext.Current.CancellationToken
+            )
         );
     }
 }

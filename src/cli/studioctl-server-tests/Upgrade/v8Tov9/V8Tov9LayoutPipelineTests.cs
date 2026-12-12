@@ -23,7 +23,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
             new MigrationContext(_app.Files, default, TestContext.Current.CancellationToken)
         );
         Assert.Equal(MigrationStatus.Completed, result.Status);
-        Assert.Equal(["layouts.pages", "layouts.markers"], result.Parts.Select(part => part.RuleId));
+        Assert.Equal(["layouts.pages", "layouts.markers"], result.Parts.Select(part => part.Id));
         Assert.Equal(
             ["layouts.noUi", "layouts.markersUnchanged", "layouts.markerDefaults"],
             result.Findings.Select(f => f.Code)
@@ -206,7 +206,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         Assert.DoesNotContain(repeat.Findings, f => f.Detail is ConditionalTargets);
     }
 
-    private ValueTask<MigrationResult> CheckLayouts() =>
+    private Task<MigrationResult> CheckLayouts() =>
         new LayoutMigrations(_app.Root)
             .Rules()
             .First()

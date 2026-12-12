@@ -60,17 +60,8 @@ internal sealed class UpgradePlan : IDisposable
         string Local(string text) => Paths?.Local(text) ?? text;
         Output = Local(output);
         Error = Local(error);
-        UpgradeStep Snapshot(UpgradeStep step) =>
-            step with
-            {
-                Messages = step.Messages.Select(m => m with { Text = Local(m.Text) }).ToImmutableArray(),
-                Parts = step.Parts.Select(Snapshot).ToImmutableArray(),
-            };
-        Steps = report.Steps.Select(Snapshot).ToImmutableArray();
-        Findings = report
-            .Findings.Select(f => f with { Evidence = f.Evidence.ToImmutableArray() })
-            .Concat(OutstandingMessages(Steps))
-            .ToImmutableArray();
+        Steps = report.Steps.ToImmutableArray();
+        Findings = Steps.SelectMany(step => step.Findings).ToImmutableArray();
         var source = workspace?.SourceFiles ?? FrozenDictionary<string, string>.Empty;
         EvidenceHashes = Findings
             .SelectMany(finding => finding.Evidence)
@@ -79,7 +70,12 @@ internal sealed class UpgradePlan : IDisposable
             .Where(source.ContainsKey)
             .ToFrozenDictionary(path => path, path => source[path], StringComparer.Ordinal);
 
-        List<UpgradeCheck> checks = [report.Analysis, report.Restore, new UpgradeCheck("build", "not run")];
+        List<UpgradeCheck> checks =
+        [
+            report.Analysis,
+            report.Restore,
+            new UpgradeCheck("build", UpgradeCheckStatus.NotRun),
+        ];
         MigrationBlocked = !report.CanApply;
         checks.AddRange(report.BlockedChecks);
         Checks = checks.ToImmutableArray();
@@ -182,36 +178,5 @@ internal sealed class UpgradePlan : IDisposable
             _pending = null;
         }
         workspace?.Dispose();
-    }
-
-    // Preserve every outstanding action from message-based rules without persisting app data
-    // or inventing instructions. The index refers to the immutable snapshot taken above.
-    private static IEnumerable<UpgradeFinding> OutstandingMessages(IReadOnlyList<UpgradeStep> steps)
-    {
-        foreach (var step in steps.Where(s => !s.Structured))
-        {
-            for (var index = 0; index < step.Messages.Count; index++)
-            {
-                var status = step.Messages[index].Status;
-                if (status is not (UpgradeMessageStatus.Todo or UpgradeMessageStatus.Failed))
-                    continue;
-
-                var error = status == UpgradeMessageStatus.Failed;
-                yield return new UpgradeFinding(
-                    error ? "upgrade.failed" : "upgrade.manual",
-                    "Other",
-                    "review",
-                    step.RuleId ?? step.Name,
-                    error ? UpgradeSeverity.Error : UpgradeSeverity.Manual,
-                    null,
-                    null,
-                    []
-                )
-                {
-                    RuleId = step.RuleId,
-                    MessageIndex = index,
-                };
-            }
-        }
     }
 }

@@ -25,8 +25,7 @@ public sealed class MetadataUpgradeTests
         var finding = Assert.Single(summary.Findings, f => f.Code == "metadata.convertTaskId");
         Assert.Equal("app.dataTypeTaskIds", finding.RuleId);
         Assert.Equal(UpgradeDisposition.Verified, finding.Disposition);
-        Assert.Null(finding.Title);
-        Assert.Null(finding.Guidance);
+
         var location = Assert.Single(finding.Evidence);
         Assert.Equal(AppPaths.Metadata, location.Path);
         var binding = Assert.IsType<TaskBindingLocation>(location.Binding);
@@ -39,7 +38,7 @@ public sealed class MetadataUpgradeTests
         Assert.Contains("app.dataTypeTaskIds", receipt.Owners);
         Assert.Equal("""{/* c */"dataTypes":[{"id":"model","taskIds":["Task_1"]}]}""", app.Read(file));
         Assert.DoesNotContain(
-            applied.Steps.SelectMany(s => s.Messages),
+            UpgradePresentation.Steps(applied).SelectMany(s => s.Messages),
             message =>
                 message.Status == UpgradeMessageStatus.Todo
                 && message.Text.Contains("applicationmetadata.json", StringComparison.Ordinal)

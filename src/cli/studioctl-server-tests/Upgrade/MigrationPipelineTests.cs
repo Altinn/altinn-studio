@@ -1,4 +1,5 @@
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using Studioctl.Tests.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade;
@@ -20,8 +21,6 @@ public sealed class MigrationPipelineTests
         string? observed = null;
         var rule = Migration.Define(
             "batch",
-            "Batch",
-            "Unchanged",
             context =>
             {
                 context.Edits.Write(file, "candidate");
@@ -49,9 +48,7 @@ public sealed class MigrationPipelineTests
         var path = Path.Combine(app.Root, "must-not-exist");
         var rule = Migration.CheckSource(
             "source",
-            "Source",
-            "No changes",
-            _ => ValueTask.FromResult(new MigrationResult(edits: [new DocumentEdit(path, null, [1])]))
+            _ => new MigrationResult(edits: [new DocumentEdit(path, null, [1])])
         );
         Assert.Equal(MigrationStatus.Failed, await pipeline.Run(rule));
         Assert.False(File.Exists(path));
@@ -67,22 +64,11 @@ public sealed class MigrationPipelineTests
         var trace = new List<string>();
         var report = new UpgradeReport { Trace = new UpgradeTrace(e => trace.Add($"{e.RuleId}-{e.State}")) };
         var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, CancellationToken.None);
-        var manual = new UpgradeFinding(
-            "v9.check",
-            "Settings",
-            "check",
-            "",
-            UpgradeSeverity.Manual,
-            "Choose a value",
-            "",
-            []
-        );
+        var manual = UpgradeFinding.Manual("settings.chooseValue");
 
         Migration Increment(string id, bool requiresReview) =>
             Migration.Define(
                 id,
-                "Increment",
-                "Unchanged",
                 _ =>
                 {
                     trace.Add(id);
@@ -116,15 +102,11 @@ public sealed class MigrationPipelineTests
         var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, token);
         var convert = Migration.Define(
             "convert",
-            "Convert",
-            "Unchanged",
-            _ => new MigrationResult([new("Choose a binding", UpgradeMessageStatus.Todo)])
+            _ => new MigrationResult([UpgradeFinding.Manual("test.chooseBinding")])
         );
         var cleanup = Migration
             .Define(
                 "cleanup",
-                "Retire",
-                "Unchanged",
                 context =>
                 {
                     context.Edits.Delete(Path.Join(context.Root, "App", "old"));
@@ -134,8 +116,6 @@ public sealed class MigrationPipelineTests
             .Requires(convert);
         var independent = Migration.Define(
             "independent",
-            "Independent",
-            "Unchanged",
             context => new MigrationResult(edits: [new DocumentEdit(Path.Join(context.Root, "new"), null, [1])])
         );
 
@@ -157,9 +137,9 @@ public sealed class MigrationPipelineTests
         var report = new UpgradeReport { Trace = new UpgradeTrace(events.Add) };
         var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
         static Migration Manual(string id) =>
-            Migration.Define(id, id, "Unchanged", _ => new MigrationResult([new("Review", UpgradeMessageStatus.Todo)]));
+            Migration.Define(id, _ => new MigrationResult([UpgradeFinding.Manual("test.review")]));
         static Migration MustNotRun(string id) =>
-            Migration.Define(id, id, "Unchanged", MigrationResult (_) => throw new InvalidOperationException(id));
+            Migration.Define(id, MigrationResult (_) => throw new InvalidOperationException(id));
         var source = Manual("source");
         var package = Manual("package");
         var model = MustNotRun("model").Requires(source);
@@ -208,13 +188,8 @@ public sealed class MigrationPipelineTests
         var events = new List<UpgradeProgress>();
         var report = new UpgradeReport { Trace = new UpgradeTrace(events.Add) };
         var pipeline = new MigrationPipeline(".", null, report, CancellationToken.None);
-        var convert = Migration.Define(
-            "convert",
-            "Convert",
-            "Unchanged",
-            MigrationResult (_) => throw new IOException("unreadable file")
-        );
-        var cleanup = Migration.Define("cleanup", "Delete inputs", "Unchanged", _ => new MigrationResult());
+        var convert = Migration.Define("convert", MigrationResult (_) => throw new IOException("unreadable file"));
+        var cleanup = Migration.Define("cleanup", _ => new MigrationResult());
 
         await pipeline.Run([convert, cleanup]);
 
@@ -224,7 +199,7 @@ public sealed class MigrationPipelineTests
             events.Select(e => e.State)
         );
         Assert.Equal("cleanup", events[^1].RuleId);
-        var failure = Assert.Single(Assert.Single(report.Steps).Messages);
+        var failure = Assert.Single(Assert.Single(report.RenderedSteps).Messages);
         Assert.Equal(UpgradeMessageStatus.Failed, failure.Status);
         Assert.Contains("unreadable file", failure.Text);
     }
@@ -237,11 +212,9 @@ public sealed class MigrationPipelineTests
         var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
         var target = Migration.Define(
             "target",
-            "Select target",
-            "Unchanged",
-            _ => MigrationResult.Unavailable("No packages")
+            _ => MigrationResult.Unavailable(UpgradeFinding.Failed("test.noPackages"))
         );
-        var restore = Migration.Define("restore", "Restore", "Unchanged", _ => new MigrationResult()).Requires(target);
+        var restore = Migration.Define("restore", _ => new MigrationResult()).Requires(target);
         var finding = UpgradeFinding.Decision(
             "binding",
             "metadata",
@@ -250,14 +223,12 @@ public sealed class MigrationPipelineTests
             UpgradeDisposition.Manual,
             []
         );
-        var convert = Migration
-            .Define("convert", "Convert", "Unchanged", _ => new MigrationResult())
-            .Requires(restore) with
+        var convert = Migration.Define("convert", _ => new MigrationResult()).Requires(restore) with
         {
             AnalyzeIfBlocked = (_, _) => Task.FromResult<IReadOnlyList<UpgradeFinding>>([finding]),
         };
-        var cleanup = Migration.Define("cleanup", "Cleanup", "Unchanged", _ => new MigrationResult()).Requires(convert);
-        var independent = Migration.Define("inspect", "Inspect", "Unchanged", _ => new MigrationResult());
+        var cleanup = Migration.Define("cleanup", _ => new MigrationResult()).Requires(convert);
+        var independent = Migration.Define("inspect", _ => new MigrationResult());
 
         await pipeline.Run([target, restore, convert, cleanup, independent]);
 
@@ -274,14 +245,13 @@ public sealed class MigrationPipelineTests
             ],
             events.Where(e => e.State != UpgradeActivityState.Started).Select(e => e.State)
         );
-        Assert.True(report.Steps[1].Structured);
-        Assert.Empty(report.Steps[1].Messages);
-        Assert.Equal(finding with { RuleId = "convert" }, Assert.Single(report.Findings));
+        Assert.Equal(finding with { RuleId = "convert" }, Assert.Single(report.Steps[1].Findings));
+        Assert.Equal(["test.noPackages", finding.Code], report.Findings.Select(f => f.Code));
         var blocked = Assert.Single(report.BlockedChecks);
         Assert.Equal(["target"], blocked.BlockedBy);
         Assert.Equal(["restore", "convert", "cleanup"], blocked.BlockedRules);
-        Assert.Equal("blocked", pipeline.Check("convert", convert).Status);
-        Assert.Equal("passed", pipeline.Check("inspect", independent).Status);
+        Assert.Equal(UpgradeCheckStatus.Blocked, pipeline.Check("convert", convert).Status);
+        Assert.Equal(UpgradeCheckStatus.Passed, pipeline.Check("inspect", independent).Status);
     }
 
     [Theory]
@@ -296,8 +266,6 @@ public sealed class MigrationPipelineTests
         var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, token);
         var failed = Migration.Define(
             "resolve",
-            "Resolve",
-            "Unchanged",
             context =>
             {
                 var path = Path.Join(context.Root, "output");
@@ -305,10 +273,10 @@ public sealed class MigrationPipelineTests
                     context.Edits.Write(path, "partial");
                 else
                     File.WriteAllText(path, "undeclared");
-                return MigrationResult.Unavailable("No packages");
+                return MigrationResult.Unavailable(UpgradeFinding.Failed("test.noPackages"));
             }
         );
-        var inspect = Migration.Define("inspect", "Inspect", "Unchanged", _ => new MigrationResult());
+        var inspect = Migration.Define("inspect", _ => new MigrationResult());
 
         await pipeline.Run([failed, inspect]);
 
@@ -316,14 +284,14 @@ public sealed class MigrationPipelineTests
         {
             Assert.False(File.Exists(Path.Join(workspace.Root, "output")));
             Assert.Equal(MigrationStatus.Unavailable, pipeline.Status);
-            Assert.Equal("passed", pipeline.Check("inspect", inspect).Status);
+            Assert.Equal(UpgradeCheckStatus.Passed, pipeline.Check("inspect", inspect).Status);
         }
         else
         {
-            var message = Assert.Single(Assert.Single(report.Steps).Messages);
+            var message = Assert.Single(Assert.Single(report.RenderedSteps).Messages);
             Assert.Equal(UpgradeMessageStatus.Failed, message.Status);
             Assert.Contains("undeclared write", message.Text, StringComparison.Ordinal);
-            Assert.Equal("not run", pipeline.Check("inspect", inspect).Status);
+            Assert.Equal(UpgradeCheckStatus.NotRun, pipeline.Check("inspect", inspect).Status);
         }
     }
 
@@ -337,9 +305,7 @@ public sealed class MigrationPipelineTests
         var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, token);
         var prerequisite = Migration.Define(
             "resolve",
-            "Resolve",
-            "Unchanged",
-            _ => new MigrationResult([new("Choose a target", UpgradeMessageStatus.Todo)])
+            _ => new MigrationResult([UpgradeFinding.Manual("test.chooseTarget")])
         );
         var claimed = UpgradeFinding.Decision(
             "binding",
@@ -349,7 +315,7 @@ public sealed class MigrationPipelineTests
             UpgradeDisposition.Verified,
             []
         );
-        var rule = Migration.Define("rule", "Rule", "Unchanged", _ => new MigrationResult()).Requires(prerequisite) with
+        var rule = Migration.Define("rule", _ => new MigrationResult()).Requires(prerequisite) with
         {
             AnalyzeIfBlocked = (_, _) => Task.FromResult<IReadOnlyList<UpgradeFinding>>([claimed]),
         };
@@ -358,7 +324,7 @@ public sealed class MigrationPipelineTests
 
         Assert.Equal(MigrationStatus.Failed, pipeline.Status);
         Assert.Empty(workspace.InspectCandidate(token).Changes);
-        var failure = Assert.Single(report.Steps[1].Messages);
+        var failure = Assert.Single(report.RenderedSteps[1].Messages);
         Assert.Equal(UpgradeMessageStatus.Failed, failure.Status);
         Assert.Contains("read-only check", failure.Text, StringComparison.Ordinal);
     }
@@ -368,11 +334,12 @@ public sealed class MigrationPipelineTests
     {
         var report = new UpgradeReport();
         var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
-        var unavailable = Migration.Define("lookup", "Resolve", "Clean", _ => MigrationResult.Unavailable("Offline"));
+        var unavailable = Migration.Define(
+            "lookup",
+            _ => MigrationResult.Unavailable(UpgradeFinding.Failed("test.offline"))
+        );
         var failed = Migration.Define(
             "verify",
-            "Verify",
-            "Clean",
             _ => new MigrationResult(
                 findings:
                 [
@@ -387,32 +354,34 @@ public sealed class MigrationPipelineTests
                 ]
             )
         );
-        var skipped = Migration.Define("next", "Next", "Clean", _ => new MigrationResult());
+        var skipped = Migration.Define("next", _ => new MigrationResult());
 
         await pipeline.Run([unavailable, failed, skipped]);
 
         Assert.Equal(MigrationStatus.Failed, pipeline.Status);
         Assert.Equal(["lookup", "verify"], report.Steps.Select(s => s.RuleId));
-        Assert.Equal("not run", pipeline.Check("next", skipped).Status);
-        Assert.Equal("invalid", Assert.Single(report.Findings).Code);
+        Assert.Equal(UpgradeCheckStatus.NotRun, pipeline.Check("next", skipped).Status);
+        Assert.Equal(["test.offline", "invalid"], report.Findings.Select(f => f.Code));
     }
 
     [Fact]
     public void ResultsRetainTheirDecisionAndRejectConflictingBatches()
     {
-        var messages = new List<UpgradeMessage> { new("Review", UpgradeMessageStatus.Todo) };
+        var decisions = new List<UpgradeFinding> { UpgradeFinding.Manual("test.review") };
         var edits = new List<DocumentEdit> { new("file", null, [1]) };
-        var result = new MigrationResult(messages, edits: edits);
-        messages.Clear();
+        var result = new MigrationResult(decisions, edits: edits);
+        decisions.Clear();
         edits.Clear();
 
         Assert.Equal(MigrationStatus.Manual, result.Status);
-        Assert.Equal("Review", Assert.Single(result.Messages).Text);
+        Assert.Equal("test.review", Assert.Single(result.Findings).Code);
         Assert.Equal("file", Assert.Single(result.Edits).Path);
         Assert.Throws<InvalidOperationException>(() => result.WithEdits(result.Edits));
-        Assert.Throws<InvalidOperationException>(() => MigrationResult.Unavailable("Offline").WithEdits(result.Edits));
         Assert.Throws<InvalidOperationException>(() =>
-            new MigrationResult([new("Failed", UpgradeMessageStatus.Failed)], edits: result.Edits)
+            MigrationResult.Unavailable(UpgradeFinding.Failed("test.offline")).WithEdits(result.Edits)
+        );
+        Assert.Throws<InvalidOperationException>(() =>
+            new MigrationResult([UpgradeFinding.Failed("test.failed")], edits: result.Edits)
         );
     }
 
@@ -421,12 +390,9 @@ public sealed class MigrationPipelineTests
     {
         var report = new UpgradeReport();
         var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
-        var first = Migration.Define("first", "First", "Unchanged", _ => new MigrationResult());
-        var last = Migration.Define("last", "Last", "Unchanged", _ => new MigrationResult());
-        var second = Migration
-            .Define("second", "Second", "Unchanged", _ => new MigrationResult())
-            .Requires(last)
-            .Requires(first);
+        var first = Migration.Define("first", _ => new MigrationResult());
+        var last = Migration.Define("last", _ => new MigrationResult());
+        var second = Migration.Define("second", _ => new MigrationResult()).Requires(last).Requires(first);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.Run([first, second, last]));
 
@@ -448,8 +414,6 @@ public sealed class MigrationPipelineTests
         );
         var migration = Migration.Define(
             "create",
-            "Create",
-            "Unchanged",
             context =>
             {
                 cancellation.Cancel();
@@ -465,7 +429,7 @@ public sealed class MigrationPipelineTests
     public async Task TheSameRuleCannotBeRegisteredTwice()
     {
         var pipeline = new MigrationPipeline(".", null, new UpgradeReport(), CancellationToken.None);
-        var migration = Migration.Define("same", "Step", "Unchanged", _ => new MigrationResult());
+        var migration = Migration.Define("same", _ => new MigrationResult());
         await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.Run([migration, migration]));
     }
 }

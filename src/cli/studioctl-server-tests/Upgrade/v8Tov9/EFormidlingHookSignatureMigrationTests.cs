@@ -1,6 +1,7 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using Microsoft.CodeAnalysis;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;

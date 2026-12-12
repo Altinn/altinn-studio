@@ -35,11 +35,12 @@ internal sealed record UpgradeFinding(
     string ActionId,
     string Subject,
     UpgradeSeverity Severity,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Title,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Guidance,
-    IReadOnlyList<UpgradeEvidence> Evidence
+    UpgradeDisposition Disposition,
+    ValueList<UpgradeEvidence> Evidence
 )
 {
+    // Typed local data can include diagnostics and application values. A future report format
+    // must explicitly select which of these fields can be persisted or sent to a client.
     internal UpgradeDetail? Detail { get; init; }
 
     internal T RequireDetail<T>()
@@ -58,13 +59,6 @@ internal sealed record UpgradeFinding(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PartId { get; init; }
 
-    /// <summary>Zero-based position in the rule's local messages for a message-backed action.</summary>
-    public int? MessageIndex { get; init; }
-
-    /// <summary>The outcome of a structured decision, independent of its diagnostic severity.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public UpgradeDisposition? Disposition { get; init; }
-
     internal static UpgradeFinding Decision(
         string code,
         string topic,
@@ -72,7 +66,7 @@ internal sealed record UpgradeFinding(
         UpgradeSeverity severity,
         UpgradeDisposition disposition,
         IReadOnlyList<UpgradeEvidence> evidence
-    ) => new(code, topic, actionId, "", severity, null, null, evidence) { Disposition = disposition };
+    ) => new(code, topic, actionId, "", severity, disposition, [.. evidence]);
 
     internal static UpgradeFinding Manual(
         string code,

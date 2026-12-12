@@ -106,7 +106,11 @@ internal sealed class AppUpgradeService : IDisposable
                 phase = "staging";
                 var staging = run.Stage(projectFolder, cancellationToken);
                 if (staging.IsFailure)
-                    return run.Finish(UpgradeOutcome.Failed, staging, new UpgradeCheck(phase, "failed"));
+                    return run.Finish(
+                        UpgradeOutcome.Failed,
+                        staging,
+                        new UpgradeCheck(phase, UpgradeCheckStatus.Failed)
+                    );
             }
             else
                 run.Trace.Omit(
@@ -121,7 +125,7 @@ internal sealed class AppUpgradeService : IDisposable
             return run.Finish(
                 UpgradeOutcome.Failed,
                 UpgradeFinding.Failed("checkout.publicationFailed", new GitDiagnostic(ex.Message)),
-                new UpgradeCheck(phase, "failed")
+                new UpgradeCheck(phase, UpgradeCheckStatus.Failed)
             );
         }
     }

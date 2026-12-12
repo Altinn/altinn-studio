@@ -78,14 +78,12 @@ internal sealed class CSharpMigrations
         return result.WithEdits(edits);
     }
 
-    private Migration Rule(string id, string name, string unchanged, Func<MigrationContext, MigrationResult> run) =>
-        Migration.Define(id, name, unchanged, context => Finish(run(context)));
+    private Migration Rule(string id, Func<MigrationContext, MigrationResult> run) =>
+        Migration.Define(id, context => Finish(run(context)));
 
     internal Migration CheckEncoding() =>
         Migration.Define(
             "csharp.encoding",
-            "C# source files",
-            "All C# sources use UTF-8",
             _ =>
             {
                 var skipped = scanner.UnsupportedEncoding;
@@ -124,16 +122,9 @@ internal sealed class CSharpMigrations
     public IEnumerable<Migration> BeforeRestore()
     {
         yield return CheckEncoding();
-        yield return Rule(
-            "csharp.removeUnusedPdfFormatters",
-            "Unused IPdfFormatter",
-            "No IPdfFormatter implementations that can be removed safely",
-            _ => new UnusedPdfFormatterMigration(scanner).Migrate()
-        );
+        yield return Rule("csharp.removeUnusedPdfFormatters", _ => new UnusedPdfFormatterMigration(scanner).Migrate());
         yield return Rule(
             "csharp.knownScenarios",
-            "Known scenarios",
-            "No code matches a known scenario",
             _ =>
                 scanner.HasSemanticModels
                     ? new KnownScenarioMigration(scanner).Migrate()
@@ -141,8 +132,6 @@ internal sealed class CSharpMigrations
         );
         yield return Rule(
             "csharp.openApiNamespace",
-            "OpenAPI namespace",
-            "No changes",
             _ =>
             {
                 var log = new MigrationLog();
@@ -157,8 +146,6 @@ internal sealed class CSharpMigrations
     {
         yield return Rule(
             "csharp.serviceTaskNamespace",
-            "IServiceTask namespace",
-            "No changes",
             _ =>
             {
                 var log = new MigrationLog();
@@ -169,8 +156,6 @@ internal sealed class CSharpMigrations
         );
         yield return Rule(
             "csharp.eFormidlingHookSignatures",
-            "eFormidling metadata and receivers",
-            $"No {string.Join(" or ", EFormidlingHookSignatureMigration.InterfaceNames)} implementations to update",
             context =>
             {
                 var migration = new EFormidlingHookSignatureMigration(
@@ -182,8 +167,6 @@ internal sealed class CSharpMigrations
         );
         yield return Rule(
             "csharp.eFormidlingClientNamespaces",
-            "eFormidling client namespaces",
-            "No changes",
             _ =>
             {
                 var log = new MigrationLog();
@@ -198,68 +181,37 @@ internal sealed class CSharpMigrations
         );
         yield return Rule(
             "csharp.eFormidlingRegistration",
-            "eFormidling registration",
-            "No v8 eFormidling registration in use",
             _ => new EFormidlingRegistrationMigration(scanner).Migrate()
         );
         yield return Rule(
             "csharp.cancellationTokenParameters",
-            "CancellationToken parameters",
-            $"No {string.Join(" or ", CancellationTokenParameterMigration.InterfaceNames)} implementations to update",
             context => new CancellationTokenParameterMigration(scanner).Migrate(context.CancellationToken)
         );
         yield return Rule(
             "csharp.correspondenceApis",
-            "Correspondence APIs",
-            "No removed Correspondence APIs in use",
             context => new CorrespondenceApiMigration(scanner).Migrate(context.CancellationToken)
         );
         yield return Rule(
             "csharp.platformHttpExceptionApis",
-            "PlatformHttpException APIs",
-            "No changed PlatformHttpException APIs in use",
             _ => new PlatformHttpExceptionApiMigration(scanner).Migrate()
         );
-        yield return Rule(
-            "csharp.notificationClients",
-            "Notification clients",
-            "No obsolete email or SMS notification clients in use",
-            _ => new NotificationClientMigration(scanner).Migrate()
-        );
+        yield return Rule("csharp.notificationClients", _ => new NotificationClientMigration(scanner).Migrate());
         yield return Rule(
             "csharp.exclusiveGatewaySignature",
-            "IProcessExclusiveGateway signature",
-            "No IProcessExclusiveGateway implementations to update",
             context => new ExclusiveGatewaySignatureMigration(scanner).Migrate(context.CancellationToken)
         );
         yield return Rule(
             "csharp.previewPipelines",
-            "Pipelines from an earlier v9 preview",
-            "No pipelines from an earlier v9 preview to update",
             context => new PreviewPipelineMigration(scanner).Migrate(context.CancellationToken)
         );
         yield return Rule(
             "csharp.processTaskLifecycle",
-            "IProcessTask lifecycle stages",
-            "No IProcessTask lifecycle members to update",
             context => new ProcessTaskLifecycleMigration(scanner).Migrate(context.CancellationToken)
         );
-        yield return Rule(
-            "csharp.asyncSuffixApis",
-            "Async suffix",
-            "No renamed Async SDK methods in use",
-            _ => new AsyncSuffixApiMigration(scanner).Migrate()
-        );
-        yield return Rule(
-            "csharp.misspelledApis",
-            "Misspelled APIs",
-            "No renamed SDK API spellings in use",
-            _ => new MisspelledApiMigration(scanner).Migrate()
-        );
+        yield return Rule("csharp.asyncSuffixApis", _ => new AsyncSuffixApiMigration(scanner).Migrate());
+        yield return Rule("csharp.misspelledApis", _ => new MisspelledApiMigration(scanner).Migrate());
         yield return Rule(
             "csharp.fileAnalysisNamespace",
-            "FileAnalysis namespace",
-            "No changes",
             _ =>
             {
                 var log = new MigrationLog();
@@ -272,28 +224,14 @@ internal sealed class CSharpMigrations
                 return log.Result;
             }
         );
-        yield return Rule(
-            "csharp.textService",
-            "IText/TextClient",
-            "No IText/TextClient usages to migrate",
-            _ => new TextServiceMigration(scanner).Migrate()
-        );
-        yield return Rule(
-            "csharp.appMetadataProperties",
-            "IAppMetadata properties",
-            "No IAppMetadata method calls in use",
-            _ => new AppMetadataPropertyMigration(scanner).Migrate()
-        );
+        yield return Rule("csharp.textService", _ => new TextServiceMigration(scanner).Migrate());
+        yield return Rule("csharp.appMetadataProperties", _ => new AppMetadataPropertyMigration(scanner).Migrate());
         yield return Rule(
             "csharp.appResourcesParameterNames",
-            "IAppResources parameter names",
-            "No IAppResources calls pass the model parameter by its old name",
             _ => new AppResourcesParameterNameMigration(scanner).Migrate()
         );
         yield return Rule(
             "csharp.removeRedundantUsingDirectives",
-            "Redundant using directives",
-            "No changes",
             _ => RedundantUsingDirectiveMigration.Run(scanner, ProjectGlobalUsings.Read(projectFile))
         );
         yield return RemovedApiCheck();
@@ -301,12 +239,7 @@ internal sealed class CSharpMigrations
 
     // The detector also works against untouched source when package selection failed.
     internal Migration RemovedApiCheck() =>
-        Migration.CheckSource(
-            "csharp.removedApis",
-            "Removed v9 C# APIs",
-            "No removed or changed v9 C# APIs in use",
-            _ => ValueTask.FromResult(RemovedApis(scanner, projectFile))
-        );
+        Migration.CheckSource("csharp.removedApis", _ => RemovedApis(scanner, projectFile));
 
     internal static MigrationResult RemovedApis(CSharpSourceScanner scanner, string projectFile)
     {

@@ -39,23 +39,26 @@ internal static class V8CompilationLoader
     /// </summary>
     private const string V8ProbeTypeMetadataName = "Altinn.App.Core.Features.IProcessTaskEnd";
 
-    private const string StepName = "Semantic analysis";
-
     public static Task<SemanticAnalysis> LoadAsync(
         UpgradeReport report,
         string projectFolder,
         string projectFile,
         CancellationToken cancellationToken
-    ) => LoadAsync(report, () => LoadCoreAsync(projectFolder, projectFile, cancellationToken));
+    ) => LoadAsync(report, () => LoadCoreAsync(projectFolder, projectFile, cancellationToken), cancellationToken);
 
     /// <summary>
     /// Runs <paramref name="loadCore"/> and reports its outcome as the <c>Semantic analysis</c> step of
     /// the current upgrade run. Separated from the restore/design-time-build plumbing so the reporting
     /// can be exercised without an SDK or network.
     /// </summary>
-    internal static async Task<SemanticAnalysis> LoadAsync(UpgradeReport report, Func<Task<SemanticAnalysis>> loadCore)
+    internal static async Task<SemanticAnalysis> LoadAsync(
+        UpgradeReport report,
+        Func<Task<SemanticAnalysis>> loadCore,
+        CancellationToken token = default
+    )
     {
-        var step = report.BeginStep(StepName, "csharp.analysis");
+        const string id = "csharp.analysis";
+        using var activity = report.Trace.Start(UpgradePhase.Analyze, UpgradeOperation.CompileSource, token, id);
         var timer = Stopwatch.StartNew();
         SemanticAnalysis result;
         try
@@ -73,11 +76,17 @@ internal static class V8CompilationLoader
         timer.Stop();
 
         var analysis = new SourceAnalysis(timer.Elapsed, result.Problem);
-        step.Describe([
-            result.Compilation is null
-                ? UpgradeFinding.Review("analysis.syntax", analysis)
-                : UpgradeFinding.Checked("analysis.semantic", analysis),
-        ]);
+        var finding = result.Compilation is null
+            ? UpgradeFinding.Review("analysis.syntax", analysis)
+            : UpgradeFinding.Checked("analysis.semantic", analysis);
+        var step = report.Record(id, new MigrationResult([finding]));
+        report.Analysis = result.Compilation is null
+            ? new UpgradeCheck("analysis", UpgradeCheckStatus.Unavailable) { Code = finding.Code }
+            : new UpgradeCheck("analysis", UpgradeCheckStatus.Passed);
+        activity.End(
+            result.Compilation is null ? UpgradeActivityState.Unavailable : UpgradeActivityState.Completed,
+            step: step
+        );
         return result;
     }
 

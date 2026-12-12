@@ -17,53 +17,51 @@ internal enum MigrationStatus
 /// <summary>One rule's decisions and proposed edits, captured before publication.</summary>
 internal sealed class MigrationResult
 {
-    public MigrationResult(
-        IReadOnlyList<UpgradeMessage>? messages = null,
-        IReadOnlyList<UpgradeFinding>? findings = null,
-        IReadOnlyList<DocumentEdit>? edits = null
-    )
+    public MigrationResult(IReadOnlyList<UpgradeFinding>? findings = null, IReadOnlyList<DocumentEdit>? edits = null)
     {
-        LegacyMessages = messages?.ToImmutableArray() ?? [];
         Findings = findings?.ToImmutableArray() ?? [];
         Edits = edits?.ToImmutableArray() ?? [];
-        Status = Outcome(LegacyMessages, Findings);
+        Status = Outcome(Findings);
         if (Status == MigrationStatus.Failed && Edits.Count != 0)
             throw new InvalidOperationException("A failed migration cannot propose edits.");
     }
 
-    private MigrationResult(string reason, IReadOnlyList<UpgradeFinding> findings)
-        : this([new(reason, UpgradeMessageStatus.Failed)], findings) => Status = MigrationStatus.Unavailable;
-
-    private MigrationResult(UpgradeFinding failure, IReadOnlyList<UpgradeFinding> findings)
-        : this(findings: [.. findings, failure])
+    internal static MigrationResult Unavailable(UpgradeFinding failure, params UpgradeFinding[] findings)
     {
         if (!failure.IsFailure)
             throw new ArgumentException("Unavailable input requires a failure.", nameof(failure));
-        Status = MigrationStatus.Unavailable;
+        return new MigrationResult([.. findings, failure]) { Status = MigrationStatus.Unavailable };
     }
 
-    internal static MigrationResult Unavailable(string reason, params UpgradeFinding[] findings) =>
-        new(reason, findings);
-
-    internal static MigrationResult Unavailable(UpgradeFinding failure, params UpgradeFinding[] findings) =>
-        new(failure, findings);
-
-    internal static MigrationResult Grouped(IReadOnlyList<UpgradeStep> parts, IReadOnlyList<DocumentEdit> edits)
+    internal static MigrationResult Grouped(IReadOnlyList<UpgradePart> parts, IReadOnlyList<DocumentEdit> edits)
     {
-        if (parts.Count == 0 || parts.DistinctBy(part => part.RuleId, StringComparer.Ordinal).Count() != parts.Count)
+        if (parts.Count == 0 || parts.DistinctBy(part => part.Id, StringComparer.Ordinal).Count() != parts.Count)
             throw new ArgumentException("A batch requires distinct checks.", nameof(parts));
-        return new MigrationResult(findings: [.. parts.SelectMany(part => part.Findings)], edits: edits)
+        return new MigrationResult([.. parts.SelectMany(part => part.Findings)], edits)
         {
             Parts = parts.ToImmutableArray(),
         };
     }
 
-    // Several decisions may share one edit batch. Keep each decision visible to callers.
-    internal IReadOnlyList<UpgradeStep> Parts { get; init; } = [];
-    public MigrationStatus Status { get; }
-    public IReadOnlyList<UpgradeMessage> LegacyMessages { get; }
+    internal IReadOnlyList<UpgradePart> Parts { get; private init; } = [];
+    public MigrationStatus Status { get; private init; }
     public IReadOnlyList<UpgradeFinding> Findings { get; }
     public IReadOnlyList<DocumentEdit> Edits { get; }
+
+    internal MigrationResult WithFailureAction(UpgradeFinding action)
+    {
+        if (Status is not (MigrationStatus.Unavailable or MigrationStatus.Failed) || !action.RequiresManualWork)
+            throw new InvalidOperationException("Expected a manual action for a failed rule.");
+
+        if (Parts.Count == 0)
+            return new MigrationResult([.. Findings, action]) { Status = Status };
+
+        var failed = Parts.First(part => part.Findings.Any(f => f.IsFailure));
+        return Grouped(
+            [.. Parts.Select(part => part == failed ? new UpgradePart(part.Id, [.. part.Findings, action]) : part)],
+            []
+        );
+    }
 
     // Some deleted documents leave a now-unused parent folder. Do not prune siblings, even
     // when empty. The journal records which of the proposed folders actually disappeared.
@@ -75,50 +73,19 @@ internal sealed class MigrationResult
             return this;
         if (Edits.Count != 0 || Status is MigrationStatus.Unavailable or MigrationStatus.Failed)
             throw new InvalidOperationException("Only a successful plan without an edit batch can accept edits.");
-        return new MigrationResult(LegacyMessages, Findings, edits)
+        return new MigrationResult(Findings, edits)
         {
             Parts = Parts,
             RetireIfEmpty = retireIfEmpty?.ToImmutableArray() ?? [],
         };
     }
 
-    // Keep the compatibility mapping for older text-producing rules at their boundary.
-    // A structured decision can require manual work or fail without producing a message.
-    private static MigrationStatus Outcome(
-        IReadOnlyList<UpgradeMessage> messages,
-        IReadOnlyList<UpgradeFinding> findings
-    )
+    private static MigrationStatus Outcome(IReadOnlyList<UpgradeFinding> findings)
     {
-        if (findings.Any(f => f.IsFailure) || messages.Any(m => m.Status == UpgradeMessageStatus.Failed))
+        if (findings.Any(f => f.IsFailure))
             return MigrationStatus.Failed;
-        if (findings.Any(f => f.RequiresManualWork) || messages.Any(m => m.Status == UpgradeMessageStatus.Todo))
-            return MigrationStatus.Manual;
-        return MigrationStatus.Completed;
+        return findings.Any(f => f.RequiresManualWork) ? MigrationStatus.Manual : MigrationStatus.Completed;
     }
 
     public bool RequiresManualFollowUp => Status == MigrationStatus.Manual;
-}
-
-/// <summary>Utility functions for building a migrator's message list.</summary>
-internal static class UpgradeMessageListExtensions
-{
-    public static void Info(this List<UpgradeMessage> messages, string text) =>
-        messages.Add(new UpgradeMessage(text, UpgradeMessageStatus.Info));
-
-    public static void Ok(this List<UpgradeMessage> messages, string text) =>
-        messages.Add(new UpgradeMessage(text, UpgradeMessageStatus.Ok));
-
-    public static void Warn(this List<UpgradeMessage> messages, string text) =>
-        messages.Add(new UpgradeMessage(text, UpgradeMessageStatus.Warning));
-
-    public static void Todo(this List<UpgradeMessage> messages, string text) =>
-        messages.Add(new UpgradeMessage(text, UpgradeMessageStatus.Todo));
-
-    public static void WarnRange(this List<UpgradeMessage> messages, IEnumerable<string> texts)
-    {
-        foreach (var text in texts)
-        {
-            messages.Warn(text);
-        }
-    }
 }

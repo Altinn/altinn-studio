@@ -48,8 +48,6 @@ internal static class GeneratedTypeReferenceFinalizer
     ) =>
         Migration.Define(
             "csharp.names",
-            "Generated type names",
-            "No generated references to simplify",
             async context =>
             {
                 if (!HasReferences(scanner))

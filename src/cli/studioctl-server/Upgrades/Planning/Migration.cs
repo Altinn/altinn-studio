@@ -27,51 +27,30 @@ internal enum MigrationKind
 /// <summary>One independently executable rule. Its identity is independent of display text.</summary>
 internal sealed record Migration
 {
-    private Migration(
-        string id,
-        string name,
-        string unchanged,
-        Func<MigrationContext, ValueTask<MigrationResult>> execute,
-        UpgradeMessageStatus cleanStatus
-    )
+    private Migration(string id, Func<MigrationContext, Task<MigrationResult>> execute)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         Id = id;
-        Name = name;
-        Unchanged = unchanged;
         Execute = execute;
-        CleanStatus = cleanStatus;
     }
 
     public string Id { get; }
-    public string Name { get; }
-    public string Unchanged { get; }
-    public Func<MigrationContext, ValueTask<MigrationResult>> Execute { get; }
-    public UpgradeMessageStatus CleanStatus { get; }
-    public string? FailureGuidance { get; init; }
-
+    public Func<MigrationContext, Task<MigrationResult>> Execute { get; }
     internal MigrationKind Kind { get; private init; }
 
+    /// <summary>A recovery action that also applies when the rule cannot return its own findings.</summary>
+    public UpgradeFinding? FailureAction { get; init; }
+
     /// <summary>A read-only check which needs no restored target.</summary>
-    public static Migration CheckSource(
-        string id,
-        string name,
-        string unchanged,
-        Func<AppFiles, ValueTask<MigrationResult>> inspect
-    ) =>
-        new(id, name, unchanged, context => inspect(context.Files), UpgradeMessageStatus.Skip)
-        {
-            Kind = MigrationKind.SourceCheck,
-        };
+    public static Migration CheckSource(string id, Func<AppFiles, MigrationResult> inspect) =>
+        CheckSource(id, files => Task.FromResult(inspect(files)));
+
+    public static Migration CheckSource(string id, Func<AppFiles, Task<MigrationResult>> inspect) =>
+        new(id, context => inspect(context.Files)) { Kind = MigrationKind.SourceCheck };
 
     /// <summary>MSBuild and NuGet must observe each intermediate revision in the private tree.</summary>
-    internal static Migration RunTool(
-        string id,
-        string name,
-        string unchanged,
-        Func<MigrationContext, ValueTask<MigrationResult>> execute,
-        UpgradeMessageStatus cleanStatus = UpgradeMessageStatus.Skip
-    ) => new(id, name, unchanged, execute, cleanStatus) { Kind = MigrationKind.Tool };
+    internal static Migration RunTool(string id, Func<MigrationContext, Task<MigrationResult>> execute) =>
+        new(id, execute) { Kind = MigrationKind.Tool };
 
     /// <summary>Manual work here must withhold the entire proposal, including independent changes.</summary>
     public bool RequiredForApplication { get; init; }
@@ -91,19 +70,9 @@ internal sealed record Migration
                 Prerequisites = Prerequisites.Add(prerequisite.Id),
             };
 
-    public static Migration Define(
-        string id,
-        string name,
-        string unchanged,
-        Func<MigrationContext, MigrationResult> execute,
-        UpgradeMessageStatus cleanStatus = UpgradeMessageStatus.Skip
-    ) => new(id, name, unchanged, context => ValueTask.FromResult(execute(context)), cleanStatus);
+    public static Migration Define(string id, Func<MigrationContext, MigrationResult> execute) =>
+        new(id, context => Task.FromResult(execute(context)));
 
-    public static Migration Define(
-        string id,
-        string name,
-        string unchanged,
-        Func<MigrationContext, ValueTask<MigrationResult>> execute,
-        UpgradeMessageStatus cleanStatus = UpgradeMessageStatus.Skip
-    ) => new(id, name, unchanged, execute, cleanStatus);
+    public static Migration Define(string id, Func<MigrationContext, Task<MigrationResult>> execute) =>
+        new(id, execute);
 }

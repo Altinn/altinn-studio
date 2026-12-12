@@ -2,6 +2,7 @@ using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -82,8 +83,7 @@ public sealed class WarnOnlyDetectorTests
             Assert.Single(progress, p => p.State == UpgradeActivityState.Started).RuleId
         );
         var step = Assert.Single(report.Steps);
-        Assert.True(step.Structured);
-        Assert.Empty(step.Messages);
+        Assert.Same(step, Assert.Single(progress, item => item.State == UpgradeActivityState.Manual).Step);
         var action = Assert.Single(report.Findings);
         Assert.Equal("Maskinporten", action.Topic);
         Assert.Equal("removeClientOverride", action.ActionId);

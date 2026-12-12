@@ -24,7 +24,7 @@ public sealed class OptionalIndicatorLayoutMigrationTests : IDisposable
             new MigrationContext(_app.Files, default, TestContext.Current.CancellationToken)
         );
 
-        Assert.Equal(["layouts.pages", "layouts.markers"], result.Parts.Select(p => p.RuleId));
+        Assert.Equal(["layouts.pages", "layouts.markers"], result.Parts.Select(p => p.Id));
         Assert.True(result.Parts[0].IsUnchanged);
         Assert.Equal(
             ["layouts.markersUnchanged", "layouts.markerDefaults"],

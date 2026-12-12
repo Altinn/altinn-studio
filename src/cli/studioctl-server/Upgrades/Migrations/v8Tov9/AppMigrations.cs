@@ -6,58 +6,38 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// <summary>Rules ordered by the app documents they consume.</summary>
 internal sealed class AppMigrations(string projectFolder, string projectFile, CSharpMigrations source)
 {
+    private readonly string _appFolder = Path.GetDirectoryName(projectFile) ?? projectFile;
+
     public IEnumerable<Migration> BeforeLayouts()
     {
         var scanner = source.Scanner;
         yield return Migration.Define(
             "app.serviceTaskElements",
-            "Service task elements",
-            "No built-in service task type on a bpmn:task element",
-            async context => await ServiceTaskElementMigration.Migrate(projectFolder, context.Edits)
+            context => ServiceTaskElementMigration.Migrate(projectFolder, context.Edits)
         );
         yield return Migration.Define(
             "app.maskinportenSettingsSection",
-            "Maskinporten settings and scopes",
-            "No obsolete MaskinportenSettings configuration and no Maskinporten scopes found",
             _ => MaskinportenScopeInventory.Inspect(scanner, projectFolder)
         );
         yield return Migration.Define(
             "app.settings",
-            "App settings",
-            "No obsolete configuration settings",
-            async context =>
-                await AppSettingsMigration.Plan(
-                    Path.GetDirectoryName(projectFile) ?? projectFile,
-                    context.CancellationToken
-                )
+            context => AppSettingsMigration.Plan(_appFolder, context.CancellationToken)
         );
         yield return Migration.CheckSource(
             "app.appFileNameCase",
-            "App file name casing",
-            "App file and folder names match the names v9 reads",
-            _ =>
-            {
-                var appFolder = Path.GetDirectoryName(projectFile) ?? projectFile;
-                return ValueTask.FromResult(new AppFileNameCaseDetector(appFolder).Detect());
-            }
+            _ => new AppFileNameCaseDetector(_appFolder).Detect()
         );
         yield return Migration.Define(
             "app.launchSettings",
-            "Launch settings",
-            "No changes",
-            async context => await LaunchSettingsMigration.Plan(projectFolder, projectFile, context.CancellationToken)
+            context => LaunchSettingsMigration.Plan(projectFolder, projectFile, context.CancellationToken)
         );
         yield return Migration.Define(
             "app.textResourceKeys",
-            "Renamed text keys",
-            "No changes",
-            async context => await TextResourceKeyMigration.Plan(projectFolder, context.CancellationToken)
+            context => TextResourceKeyMigration.Plan(projectFolder, context.CancellationToken)
         );
         yield return Migration.Define(
             "app.validationDescriptionTextKeys",
-            "Validation issue text keys",
-            "No validation issue sets Description to a text key or next to CustomTextKey",
-            async context => await source.ValidationTextKeys(projectFolder, context.CancellationToken)
+            context => source.ValidationTextKeys(projectFolder, context.CancellationToken)
         );
     }
 
@@ -65,15 +45,11 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
     {
         yield return Migration.Define(
             "app.requiredIndicatorTexts",
-            "Required field marker texts",
-            "No overrides of form_filler.required_label found",
-            async context => await RequiredIndicatorTextMigration.Migrate(projectFolder, context.Edits)
+            context => RequiredIndicatorTextMigration.Migrate(projectFolder, context.Edits)
         );
         yield return Migration.Define(
             "app.calculationLists",
-            "Calculations",
-            "No calculations keyed by field",
-            async context => await CalculationListMigration.Migrate(projectFolder, context.Edits)
+            context => CalculationListMigration.Migrate(projectFolder, context.Edits)
         );
     }
 
@@ -82,42 +58,29 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         var scanner = source.Scanner;
         yield return Migration.Define(
             "app.subformPdfConfig",
-            "Subform PDF tasks",
-            "No subform PDF tasks to migrate",
-            async context => await SubformPdfConfigMigration.Migrate(projectFolder, context.Edits)
+            context => SubformPdfConfigMigration.Migrate(projectFolder, context.Edits)
         );
         yield return Migration.Define(
             "app.invalidValidationMasks",
-            "Invalid input validation lists",
-            "No changes",
-            async context =>
-                await InvalidValidationMaskMigration.Plan(projectFolder, context.CancellationToken, settingsOnly: true)
+            context => InvalidValidationMaskMigration.Plan(projectFolder, context.CancellationToken, settingsOnly: true)
         );
         yield return Migration.Define(
             "app.indexCshtml",
-            "Index.cshtml",
-            "No changes",
-            async context => await new IndexCshtmlMigrator(projectFolder).Plan(context.CancellationToken)
+            context => new IndexCshtmlMigrator(projectFolder).Plan(context.CancellationToken)
         ) with
         {
             AnalyzeIfBlocked = IndexCshtmlMigrator.InspectSource,
         };
         yield return Migration.Define(
             "app.serviceTaskPages",
-            "Service task pages",
-            "No service task lists a page",
-            async context => await ServiceTaskPageMigration.Migrate(projectFolder, context.Edits)
+            context => ServiceTaskPageMigration.Migrate(projectFolder, context.Edits)
         );
         yield return Migration.Define(
             "app.navigationValidation",
-            "Navigation validation",
-            "No navigation validation changes need review",
-            async _ => await new NavigationValidationAdvisor(projectFolder).Analyze()
+            _ => new NavigationValidationAdvisor(projectFolder).Analyze()
         );
         yield return Migration.Define(
             "app.dataTypeTaskIds",
-            "Data type taskIds",
-            "No data type has a taskId",
             async context => DataTypeTaskIdsMigration.Plan(await context.Files.ReadMetadata(context.CancellationToken))
         ) with
         {
@@ -126,96 +89,60 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         };
         yield return Migration.Define(
             "app.pdfServiceTasks",
-            "PDF service tasks",
-            "No enablePdfCreation flags remain",
-            async context =>
-                await new PdfServiceTaskMigration.PdfServiceTaskMigrator(context.Files, scanner.PristineView).Migrate(
+            context =>
+                new PdfServiceTaskMigration.PdfServiceTaskMigrator(context.Files, scanner.PristineView).Migrate(
                     context.Edits,
                     context.CancellationToken
-                ),
-            UpgradeMessageStatus.Ok
+                )
         ) with
         {
             AnalyzeIfBlocked = PdfServiceTaskMigration.PdfServiceTaskMigrator.InspectSource,
         };
         yield return Migration.Define(
             "app.serviceOwnerPolicy",
-            "Service-owner policy",
-            "policy.xml already grants the service owner the required process-transition rights",
-            async context => await new PolicyMigration.ServiceOwnerPolicyMigrator(projectFolder).Migrate(context.Edits),
-            UpgradeMessageStatus.Ok
+            context => new PolicyMigration.ServiceOwnerPolicyMigrator(projectFolder).Migrate(context.Edits)
         );
         yield return Migration.Define(
             "app.eFormidlingServiceTasks",
-            "eFormidling service tasks",
-            "No legacy eFormidling configuration remains",
-            async context =>
-                await new EFormidlingServiceTaskMigration.EFormidlingServiceTaskMigrator(projectFolder).Migrate(
-                    context.Edits
-                ),
-            UpgradeMessageStatus.Ok
+            context =>
+                new EFormidlingServiceTaskMigration.EFormidlingServiceTaskMigrator(projectFolder).Migrate(context.Edits)
         );
         yield return Migration.Define(
             "app.insertedServiceTaskPolicy",
-            "User access to inserted service tasks",
-            "No user rule needs extending to the inserted service tasks",
-            async context =>
-                await new PolicyMigration.InsertedServiceTaskPolicyMigrator(projectFolder).Migrate(context.Edits),
-            UpgradeMessageStatus.Ok
+            context => new PolicyMigration.InsertedServiceTaskPolicyMigrator(projectFolder).Migrate(context.Edits)
         );
         yield return Migration.CheckSource(
             "app.feedbackTasksBehindServiceTasks",
-            "Feedback tasks",
-            "No feedback tasks found",
-            _ => ValueTask.FromResult(new ProcessAdvisories.FeedbackAfterServiceTaskAdvisor(projectFolder).Analyze())
+            _ => new ProcessAdvisories.FeedbackAfterServiceTaskAdvisor(projectFolder).Analyze()
         );
         yield return Migration.Define(
             "app.onProcessEndConfirm",
-            "Confirmation at process end",
-            "No eFormidling or Fiks Arkiv task confirmed instances in v8",
-            async context => await OnProcessEndConfirmMigration.Migrate(projectFolder, context.Edits)
+            context => OnProcessEndConfirmMigration.Migrate(projectFolder, context.Edits)
         );
         yield return Migration.CheckSource(
             "app.customTaskTypes",
-            "Custom task types",
-            "No custom task types in the process",
-            async _ => await ProcessAdvisories.CustomTaskTypeAdvisor.Analyze(projectFolder)
+            _ => ProcessAdvisories.CustomTaskTypeAdvisor.Analyze(projectFolder)
         );
         yield return Migration.Define(
             "app.removeHiddenDataSetting",
-            "Hidden data removal",
-            "No hidden fields hold data, or RemoveHiddenData is already set",
-            async context =>
-            {
-                var appFolder = Path.GetDirectoryName(projectFile) ?? projectFile;
-                return await RemoveHiddenDataSettingMigration.Plan(projectFolder, appFolder, context.CancellationToken);
-            }
+            context => RemoveHiddenDataSettingMigration.Plan(projectFolder, _appFolder, context.CancellationToken)
         );
         yield return Migration.Define(
             "app.fiksArkivSettings",
-            "Fiks Arkiv settings",
-            "No Fiks Arkiv settings to migrate",
-            async context =>
-                await new FiksArkivSettingsMigration.FiksArkivSettingsMigrator(projectFolder).Migrate(context.Edits)
+            context => new FiksArkivSettingsMigration.FiksArkivSettingsMigrator(projectFolder).Migrate(context.Edits)
         );
         yield return Migration.Define(
             "app.allowedContributors",
-            "allowedContributors spelling",
-            "No allowedContributers to rename",
             async context =>
                 AllowedContributorsMigration.Plan(await context.Files.ReadMetadata(context.CancellationToken))
         );
         yield return Migration.Define(
             "app.generatedFileContentTypes",
-            "Content types for generated files",
-            "The data types for generated files accept their content types",
-            async context => await GeneratedFileContentTypesMigration.Plan(context.Files, context.CancellationToken)
+            context => GeneratedFileContentTypesMigration.Plan(context.Files, context.CancellationToken)
         );
         var schemas = Migration.Define(
             "app.schemaRefs",
-            "Schema references",
-            "No changes",
-            async context => await SchemaRefMigration.Plan(projectFolder, appPackageVersion, context.CancellationToken)
+            context => SchemaRefMigration.Plan(projectFolder, appPackageVersion, context.CancellationToken)
         ) with
         {
             AnalyzeIfBlocked = (_, _) =>

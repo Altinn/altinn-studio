@@ -1,5 +1,6 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;

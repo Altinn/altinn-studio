@@ -2,6 +2,7 @@ using System.Text;
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -226,7 +227,7 @@ public sealed class AssemblyNameMigrationTests : IDisposable
         var report = new UpgradeReport();
         await OfflineUpgrade.Run(_app, report);
 
-        Assert.Equal("Assembly name", report.Steps[0].Name);
+        Assert.Equal("Assembly name", report.RenderedSteps[0].Name);
         Assert.Equal(
             """
             var assembly = Assembly.Load("Altinn.Application");

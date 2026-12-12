@@ -1,6 +1,7 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
@@ -76,8 +77,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
         var original = _app.Read("Types.cs");
         var report = new UpgradeReport();
 
-        var step = report.BeginStep("Earlier migration");
-        step.Add("Finish the removed API migration", UpgradeMessageStatus.Todo);
+        report.Record("earlier", new MigrationResult([UpgradeFinding.Manual("earlier.portApi")]));
 
         await Run(
             report,

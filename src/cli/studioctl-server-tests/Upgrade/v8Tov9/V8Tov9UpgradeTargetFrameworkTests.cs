@@ -165,7 +165,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         Assert.Equal(new DockerImageTarget("11.0-alpine"), docker.Detail);
         Assert.Equal([1, 2], docker.Evidence.Select(site => site.Line));
         Assert.All(docker.Evidence, site => Assert.Equal("Dockerfile", site.Path));
-        Assert.Contains(plan.Checks, c => c.Name == "restore" && c.Status == "passed");
+        Assert.Contains(plan.Checks, c => c.Name == "restore" && c.Status == UpgradeCheckStatus.Passed);
         Assert.Contains(plan.Changes, c => c.Path == "App/App.csproj");
         Assert.DoesNotContain(plan.Changes, c => c.Path.Contains("packages", StringComparison.Ordinal));
         Assert.False(Directory.Exists(Path.Combine(_app.Root, "global-packages")));
@@ -282,9 +282,9 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             StringComparison.Ordinal
         );
         if (apiVersion.StartsWith("9.", StringComparison.Ordinal))
-            Assert.DoesNotContain(result.Steps, step => step.Name == "Semantic analysis");
+            Assert.DoesNotContain(result.Steps, step => step.RuleId == "csharp.analysis");
         else
-            Assert.Contains(result.Steps, step => step.Name == "Semantic analysis");
+            Assert.Contains(result.Steps, step => step.RuleId == "csharp.analysis");
     }
 
     [Theory]

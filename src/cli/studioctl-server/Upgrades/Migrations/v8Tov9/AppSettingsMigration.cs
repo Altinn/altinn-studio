@@ -84,16 +84,16 @@ internal static class AppSettingsMigration
                 actions.Add((file, decision));
         }
 
-        List<UpgradeStep> steps = [unused.Report()];
+        List<UpgradePart> steps = [unused.Report()];
         foreach (var rule in _rules)
         {
             var matches = actions.Where(a => a.Decision.Key.Equals(rule.Key, StringComparison.OrdinalIgnoreCase));
             var groups = matches.GroupBy(match => rule.Decide(match.Decision));
-            steps.Add(UpgradeStep.Part(rule.Id, [.. groups.Select(group => Describe(rule, group))]));
+            steps.Add(new UpgradePart(rule.Id, [.. groups.Select(group => Describe(rule, group))]));
         }
         if (unreadable.Count != 0)
             steps.Add(
-                UpgradeStep.Part(
+                new UpgradePart(
                     "settings.unreadable",
                     [
                         UpgradeFinding.Decision(

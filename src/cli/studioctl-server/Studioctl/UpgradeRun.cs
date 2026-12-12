@@ -39,7 +39,7 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
 {
     private UpgradePlan? _plan;
     private UpgradeReceipt[] _receipts = [];
-    private UpgradeFinding? _staging;
+    private UpgradeStep? _staging;
 
     public UpgradeTrace Trace { get; } = new(progress);
 
@@ -48,7 +48,7 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
         {
             Summary = Summary(
                 UpgradeOutcome.Refused,
-                new UpgradeCheck("preflight", "failed") { Code = problem.Code }
+                new UpgradeCheck("preflight", UpgradeCheckStatus.Failed) { Code = problem.Code }
             ) with
             {
                 Problem = problem,
@@ -64,18 +64,21 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
 
     public UpgradeFinding Stage(string projectFolder, CancellationToken token)
     {
-        using var activity = Trace.Start(UpgradePhase.Finish, UpgradeOperation.Stage, token);
+        const string id = "git.staging";
+        using var activity = Trace.Start(UpgradePhase.Finish, UpgradeOperation.Stage, token, id);
         token.ThrowIfCancellationRequested();
-        _staging = GitOperations.StageChanges(projectFolder, _receipts, token);
+        var staging = GitOperations.StageChanges(projectFolder, _receipts, token);
+        _staging = new UpgradeStep(id, new MigrationResult([staging]));
         activity.End(
-            _staging.Disposition switch
+            staging.Disposition switch
             {
                 UpgradeDisposition.Failed => UpgradeActivityState.Failed,
                 UpgradeDisposition.Unchanged => UpgradeActivityState.Skipped,
                 _ => UpgradeActivityState.Completed,
-            }
+            },
+            step: _staging
         );
-        return _staging;
+        return _staging.Findings.Single();
     }
 
     public AppUpgradeResult Finish(
@@ -99,16 +102,16 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
             error += (_plan?.Paths?.Local(diagnostic) ?? diagnostic) + Environment.NewLine;
         }
         IReadOnlyList<UpgradeStep> steps = _plan?.Steps ?? [];
-        if (_staging is { IsFailure: false })
+        if (_staging is { Findings: [{ IsFailure: false } staging] })
         {
             if (steps.Count > 0)
-                steps = [.. steps, new UpgradeStep("Staging changes", [], true) { Findings = [_staging] }];
+                steps = [.. steps, _staging];
             else
             {
                 // The older frontend and backend commands return a flat transcript.
                 output += "Staging changes" + Environment.NewLine;
                 output += string.Concat(
-                    UpgradePresentation.Messages(_staging).Select(entry => entry.Text + Environment.NewLine)
+                    UpgradePresentation.Messages(staging).Select(entry => entry.Text + Environment.NewLine)
                 );
             }
         }
@@ -117,13 +120,24 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
         return new AppUpgradeResult(true, code, message, output, error, steps)
         {
             Paths = _plan?.Paths,
-            Summary = Summary(outcome, failureCheck) with { Problem = failure ?? _plan?.Problem, Staging = _staging },
+            Summary = Summary(outcome, failureCheck) with
+            {
+                Problem = failure ?? _plan?.Problem,
+                Staging = _staging?.Findings.Single(),
+            },
         };
     }
 
     private UpgradeSummary Summary(UpgradeOutcome outcome, UpgradeCheck? failureCheck = null)
     {
-        var checks = _plan?.Checks ?? [new("analysis", "not run"), new("restore", "not run"), new("build", "not run")];
+        var checks =
+            _plan?.Checks
+            ??
+            [
+                new("analysis", UpgradeCheckStatus.NotRun),
+                new("restore", UpgradeCheckStatus.NotRun),
+                new("build", UpgradeCheckStatus.NotRun),
+            ];
         return new(
             kind,
             _plan?.SourceDigest ?? "",

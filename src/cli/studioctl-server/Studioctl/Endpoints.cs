@@ -127,7 +127,7 @@ internal static class Endpoints
         );
     }
 
-    private static UpgradeStepResponse ToResponse(UpgradeStep step) =>
+    private static UpgradeStepResponse ToResponse(RenderedUpgradeStep step) =>
         new(
             step.Name,
             [.. step.Messages.Select(message => new UpgradeMessageResponse(message.Text, ToWire(message.Status)))]

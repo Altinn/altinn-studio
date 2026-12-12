@@ -19,43 +19,25 @@ internal sealed class LayoutMigrations(string projectFolder)
 
     internal IEnumerable<Migration> Rules()
     {
-        const string retained =
-            "Kept all legacy rule files and layout-set folders because a migration failed. Resolve the reported error before rerunning.";
-        yield return Migration.Define(
-            "layouts.documents",
-            "Layout files",
-            "No v9 layout changes found",
-            ConvertLayouts
-        ) with
+        var retained = UpgradeFinding.Manual("layouts.keptOnFailure");
+        yield return Migration.Define("layouts.documents", ConvertLayouts) with
         {
-            FailureGuidance = retained,
+            FailureAction = retained,
         };
         foreach (var migration in AppMigrations.LayoutSettings(projectFolder))
             yield return migration;
         yield return Migration.Define(
             "layouts.calculations",
-            "Calculations and data processors",
-            "No calculations to convert",
             context => DataProcessorMigration.Convert(context, _inputs, layoutSetsToKeep)
         ) with
         {
-            FailureGuidance = retained,
+            FailureAction = retained,
         };
-        yield return Migration.Define(
-            "layouts.cleanup",
-            "Legacy rule files",
-            "No legacy rule files found to cleanup",
-            Cleanup
-        );
-        yield return Migration.Define(
-            "layouts.tasks",
-            "Task-folder UI settings",
-            "No layout-sets.json found",
-            MoveToTasks
-        );
+        yield return Migration.Define("layouts.cleanup", Cleanup);
+        yield return Migration.Define("layouts.tasks", MoveToTasks);
     }
 
-    private async ValueTask<MigrationResult> ConvertLayouts(MigrationContext context)
+    private async Task<MigrationResult> ConvertLayouts(MigrationContext context)
     {
         var workspace = await LayoutMigrationWorkspace.Load(projectFolder, context.CancellationToken);
         if (workspace is null)
@@ -166,7 +148,7 @@ internal sealed class LayoutMigrations(string projectFolder)
         markers.Add(UpgradeFinding.Info("layouts.markerDefaults"));
 
         return MigrationResult.Grouped(
-            [UpgradeStep.Part("layouts.pages", pages), UpgradeStep.Part("layouts.markers", markers)],
+            [new UpgradePart("layouts.pages", pages), new UpgradePart("layouts.markers", markers)],
             edits
         );
     }

@@ -60,7 +60,10 @@ internal static class V8Tov9Upgrade
 
             sourceBlocker = project.UneditableVersion(version);
             await pipeline.Run(sourceBlocker);
-            report.Analysis = new UpgradeCheck("analysis", "blocked") { BlockedBy = [sourceBlocker.Id] };
+            report.Analysis = new UpgradeCheck("analysis", UpgradeCheckStatus.Blocked)
+            {
+                BlockedBy = [sourceBlocker.Id],
+            };
         }
 
         await pipeline.Run(project.AssemblyName().Requires(sourceBlocker));
@@ -73,19 +76,7 @@ internal static class V8Tov9Upgrade
         SemanticAnalysis? analysis = null;
         if (sourceBlocker is null && !alreadyTargetsV9 && !options.SkipSemanticAnalysis)
         {
-            using var compile = report.Trace.Start(
-                UpgradePhase.Analyze,
-                UpgradeOperation.CompileSource,
-                token,
-                "csharp.analysis"
-            );
             analysis = await V8CompilationLoader.LoadAsync(report, projectFolder, projectFile, token);
-            report.Analysis = analysis.Compilation is null
-                ? new UpgradeCheck("analysis", "unavailable") { Code = "analysis.syntax" }
-                : new UpgradeCheck("analysis", "passed");
-            compile.End(
-                analysis.Compilation is null ? UpgradeActivityState.Unavailable : UpgradeActivityState.Completed
-            );
         }
         else
             report.Trace.Omit(

@@ -40,12 +40,7 @@ internal sealed class ProjectMigrations(
             UpgradeDisposition.Blocked,
             [PackageConstraint(FormsAppLibrary.ApiPackageName, source: version)]
         );
-        return Migration.Define(
-            "project.sourceVersion",
-            "Source package version",
-            "No changes",
-            _ => new MigrationResult(findings: [finding])
-        ) with
+        return Migration.Define("project.sourceVersion", _ => new MigrationResult(findings: [finding])) with
         {
             RequiredForApplication = true,
         };
@@ -54,18 +49,16 @@ internal sealed class ProjectMigrations(
     internal Migration AssemblyName() =>
         Migration.Define(
             "project.assemblyName",
-            "Assembly name",
-            "No changes",
-            async context => await AssemblyNameMigration.Migrate(options.ProjectFolder, projectFile, context.Edits)
+            context => AssemblyNameMigration.Migrate(options.ProjectFolder, projectFile, context.Edits)
         );
 
     internal Migration Framework() =>
-        Migration.Define("project.framework", "Project file", "No changes", UpgradeProject) with
+        Migration.Define("project.framework", UpgradeProject) with
         {
             RequiredForApplication = true,
         };
 
-    private async ValueTask<MigrationResult> UpgradeProject(MigrationContext context)
+    private async Task<MigrationResult> UpgradeProject(MigrationContext context)
     {
         AppTargetFrameworkMigration.Inspection inspection;
         try
@@ -211,27 +204,17 @@ internal sealed class ProjectMigrations(
             var targetFramework = AppTargetFrameworkMigration.BaseFramework(options.TargetFramework);
             yield return Migration.Define(
                 "project.dockerfile",
-                "Dockerfile",
-                "No changes",
-                async context => await DockerfileMigration.Migrate(projectFolder, targetFramework, context.Edits)
+                context => DockerfileMigration.Migrate(projectFolder, targetFramework, context.Edits)
             );
             yield return Migration.RunTool(
                 "project.dependentProjects",
-                "Dependent projects",
-                "No changes",
-                async context => await DependentProjectsMigration.Migrate(projectFolder, projectFile, context.Edits)
+                context => DependentProjectsMigration.Migrate(projectFolder, projectFile, context.Edits)
             );
         }
-        yield return RemovePackage("project.swashbuckle", "Swashbuckle package", "Swashbuckle.AspNetCore");
-        yield return RemovePackage(
-            "project.loggingDebug",
-            "Logging.Debug package",
-            "Microsoft.Extensions.Logging.Debug"
-        );
+        yield return RemovePackage("project.swashbuckle", "Swashbuckle.AspNetCore");
+        yield return RemovePackage("project.loggingDebug", "Microsoft.Extensions.Logging.Debug");
         yield return Migration.Define(
             "project.implicitUsings",
-            "Implicit usings",
-            "No changes",
             async context =>
             {
                 var log = new MigrationLog();
@@ -250,11 +233,9 @@ internal sealed class ProjectMigrations(
         );
     }
 
-    private Migration RemovePackage(string id, string name, string package) =>
+    private Migration RemovePackage(string id, string package) =>
         Migration.Define(
             id,
-            name,
-            $"No {package} package reference",
             async context =>
             {
                 var rewriter = new ProjectFileRewriter(projectFile, edits: context.Edits);
@@ -272,16 +253,13 @@ internal sealed class ProjectMigrations(
     internal Migration ResolveDependencies() =>
         Migration.RunTool(
             "project.dependencies",
-            "NuGet downgrades",
-            "No package downgrades against the v9 dependency floors",
-            async context =>
-                await new NuGetDowngradeResolver().ResolveAsync(
+            context =>
+                new NuGetDowngradeResolver().ResolveAsync(
                     options.ProjectFolder,
                     projectFile,
                     context.CancellationToken,
                     context.Edits
-                ),
-            UpgradeMessageStatus.Ok
+                )
         );
 
     private static bool IsSubPathOf(string parentPath, string childPath)

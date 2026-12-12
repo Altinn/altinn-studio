@@ -50,7 +50,14 @@ internal sealed record UpgradeProgress(
     string? RuleId,
     UpgradeActivityState State,
     ValueList<string> BlockedBy
-);
+)
+{
+    /// <summary>
+    /// Available when an operation produced a result. The same immutable decisions go to the final
+    /// report. Keep them local because evidence and diagnostics can include application data.
+    /// </summary>
+    internal UpgradeStep? Step { get; init; }
+}
 
 /// <summary>
 /// All activity in one run is sequential, including publications by the host. No progress
@@ -91,8 +98,12 @@ internal sealed class UpgradeTrace(Action<UpgradeProgress>? observe = null)
         UpgradeOperation operation,
         UpgradeActivityState state,
         string? ruleId,
-        ValueList<string> blockedBy = default
-    ) => observe?.Invoke(new UpgradeProgress(RunId, ++_sequence, phase, operation, ruleId, state, blockedBy));
+        ValueList<string> blockedBy = default,
+        UpgradeStep? step = null
+    ) =>
+        observe?.Invoke(
+            new UpgradeProgress(RunId, ++_sequence, phase, operation, ruleId, state, blockedBy) { Step = step }
+        );
 
     internal sealed class Activity(
         UpgradeTrace trace,
@@ -106,13 +117,16 @@ internal sealed class UpgradeTrace(Action<UpgradeProgress>? observe = null)
 
         internal void End(
             UpgradeActivityState state = UpgradeActivityState.Completed,
-            ValueList<string> blockedBy = default
+            ValueList<string> blockedBy = default,
+            UpgradeStep? step = null
         )
         {
             if (_finished || state == UpgradeActivityState.Started)
                 throw new InvalidOperationException("An activity must have exactly one terminal state.");
+            if (step is not null && ruleId != step.RuleId)
+                throw new InvalidOperationException("An activity cannot publish another rule's result.");
             _finished = true;
-            trace.Publish(phase, operation, state, ruleId, blockedBy);
+            trace.Publish(phase, operation, state, ruleId, blockedBy, step);
         }
 
         public void Dispose()
