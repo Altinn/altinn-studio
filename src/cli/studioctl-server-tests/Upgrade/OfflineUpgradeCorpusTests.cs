@@ -29,7 +29,7 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         Assert.Equal(0, totals.Errors);
         Assert.Equal(0, totals.RepeatedEdits);
         Assert.Equal(0, totals.Regressions);
-        Assert.Equal(0, totals.ManualToCompleted);
+        Assert.Equal(0, totals.UnexplainedCompletions);
         Assert.Equal(0, totals.ChangedManualActions);
     }
 
@@ -177,12 +177,47 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
 
     // Moving a declaration is harmless. Dropping a site, regrouping two decisions, changing
     // a suggested correction or omitting a blocked manual action is observable to a client.
+    [Fact]
+    public void AReviewIsSpecificToTheRunThatRemovedItsInput()
+    {
+        var review = UpgradeFinding.ReviewChange("pdf.reviewCreation", subject: "Task_1") with
+        {
+            RuleId = "app.pdfServiceTasks",
+        };
+        var edit = new UpgradeChange(Altinn.Studio.Common.Domain.App.AppPaths.Process, "old", "new")
+        {
+            Owners = ["app.pdfServiceTasks"],
+        };
+        Assert.True(ReviewsOwnChange(review, [edit]));
+        Assert.False(ReviewsOwnChange(review, [edit with { Owners = ["other"] }]));
+        Assert.False(ReviewsOwnChange(review, []));
+        Assert.False(ReviewsOwnChange(review with { Code = "pdf.reviewLayout" }, [edit]));
+
+        var pending = UpgradeFinding.Manual("pdf.reviewLayout");
+        Assert.True(SameManualActions([review, pending], [pending]));
+        Assert.False(SameManualActions([review, pending], [review, pending]));
+        Assert.False(SameManualActions([review, pending], []));
+    }
+
+    // A new exception must identify the input an edit consumes and demonstrate that the review
+    // cannot be derived again. The edit must also belong to the rule that raised the decision.
+    private static bool ReviewsOwnChange(UpgradeFinding finding, IReadOnlyList<UpgradeChange> changes) =>
+        finding is { ReviewsChange: true, RequiresManualWork: true }
+        && (finding.RuleId, finding.Code)
+            is
+                ("app.pdfServiceTasks", "pdf.reviewCreation")
+                or
+                ("app.fiksArkivSettings", "fiksArkiv.reviewSuccessTransition" or "fiksArkiv.reviewErrorTransition")
+        && changes.Any(change => change.Owners.Contains(finding.RuleId, StringComparer.Ordinal));
+
     private static bool SameManualActions(IReadOnlyList<UpgradeFinding> before, IReadOnlyList<UpgradeFinding> after)
     {
-        static Dictionary<ManualAction, int> Actions(IReadOnlyList<UpgradeFinding> findings) =>
+        static Dictionary<ManualAction, int> Actions(IEnumerable<UpgradeFinding> findings) =>
             findings.Where(f => f.RequiresManualWork).CountBy(ManualAction.From).ToDictionary();
 
-        var expected = Actions(before);
+        if (after.Any(f => f.ReviewsChange))
+            return false;
+        var expected = Actions(before.Where(f => !f.ReviewsChange));
         var actual = Actions(after);
         return expected.Count == actual.Count && expected.All(pair => actual.GetValueOrDefault(pair.Key) == pair.Value);
     }
@@ -260,7 +295,9 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         int Failed,
         int Unsupported,
         int VerifiedFiles,
+        int ReviewsOfChanges,
         int ManualToCompleted,
+        int UnexplainedCompletions,
         int ChangedManualActions,
         int RepeatedEdits,
         int Regressions,
@@ -272,7 +309,8 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         int Files = 0,
         UpgradeOutcome? Second = null,
         bool ChangedAgain = false,
-        bool ChangedManualActions = false
+        bool ChangedManualActions = false,
+        int Reviews = 0
     );
 
     private static async Task<Totals> Measure(string manifest, CancellationToken token)
@@ -314,6 +352,10 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
             Failed: results.Count(r => r.First == UpgradeOutcome.Failed),
             Unsupported: results.Count(r => r.First == UpgradeOutcome.Unsupported),
             VerifiedFiles: results.Sum(r => r.Files),
+            ReviewsOfChanges: results.Sum(r => r.Reviews),
+            UnexplainedCompletions: results.Count(r =>
+                r is { First: UpgradeOutcome.Manual, Second: UpgradeOutcome.Completed, Reviews: 0 }
+            ),
             ManualToCompleted: results.Count(r =>
                 r is { First: UpgradeOutcome.Manual, Second: UpgradeOutcome.Completed }
             ),
@@ -337,6 +379,10 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         if (outcome is UpgradeOutcome.Failed or UpgradeOutcome.Unsupported)
             return new Observation(outcome);
 
+        var reviews = originalActions.Where(f => f.ReviewsChange).ToList();
+        if (reviews.Any(f => !ReviewsOwnChange(f, candidate.Changes)))
+            throw new InvalidDataException();
+
         // An independent journal must start from exactly the tree that passed verification.
         using var second = UpgradeWorkspace.Create(first.Root, token);
         if (second.SourceDigest != candidate.Digest)
@@ -347,7 +393,8 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
             candidate.Changes.Count,
             again,
             repeated.Digest != candidate.Digest,
-            !SameManualActions(originalActions, remainingActions)
+            !SameManualActions(originalActions, remainingActions),
+            reviews.Count
         );
     }
 

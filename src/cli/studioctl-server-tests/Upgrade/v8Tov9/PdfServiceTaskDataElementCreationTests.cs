@@ -303,6 +303,7 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
         var first = await Migrate();
         var review = Assert.Single(first.Findings, decision => decision.RequiresManualWork);
         Assert.Equal("pdf.reviewCreation", review.Code);
+        Assert.True(review.ReviewsChange);
         Assert.Equal("Task_2", review.Subject);
         var metadata = _app.Read("config/applicationmetadata.json");
         var process = _app.Read("config/process/process.bpmn");

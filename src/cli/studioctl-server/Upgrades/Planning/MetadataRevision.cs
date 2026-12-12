@@ -17,12 +17,12 @@ internal sealed class MetadataRevision
         Path = path;
         _file = System.IO.Path.Combine(root, path.Value);
         _content = content;
-        Bindings = Parse(content, out var invalidEncoding);
+        Document = Parse(content, out var invalidEncoding);
         InvalidEncoding = invalidEncoding;
     }
 
     internal AppFilePath Path { get; }
-    internal FormsMetadata? Bindings { get; }
+    internal FormsMetadata? Document { get; }
     internal bool InvalidEncoding { get; }
 
     internal bool Matches(ReadOnlySpan<byte> content) => content.SequenceEqual(_content);

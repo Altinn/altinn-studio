@@ -140,6 +140,11 @@ internal static partial class UpgradePresentation
                     Status(finding)
                 );
         }
+        else if (finding.Code.StartsWith("policy.", StringComparison.Ordinal))
+        {
+            foreach (var message in PolicyMessages(finding))
+                yield return message;
+        }
         else if (finding.Code.StartsWith("maskinporten.", StringComparison.Ordinal))
         {
             foreach (var message in MaskinportenMessages(finding))
@@ -210,6 +215,7 @@ internal static partial class UpgradePresentation
         finding.Code switch
         {
             _ when finding.Code.StartsWith("analysis.", StringComparison.Ordinal) => AnalysisText(finding),
+            _ when finding.Code.StartsWith("fiksArkiv.", StringComparison.Ordinal) => FiksArkivText(finding),
             "git.noRepository" => "Not a git repository - leaving changes unstaged",
             "git.staged" =>
                 $"Staged the {finding.RequireDetail<StagedChanges>().Count} updated file(s) - run 'git status' for overview and 'git diff --cached' to review them",
@@ -218,7 +224,8 @@ internal static partial class UpgradePresentation
             "csharp.noRedundantUsings" => "No using directive duplicates the project's global usings",
             "csharp.asciiEdits" =>
                 $"Limited C# edits to ASCII in {finding.Evidence.Count} file(s) with a legacy encoding.",
-            "assets.reviewIndex" => $"Review {AppPaths.Index}. The browser assets cannot be migrated automatically.",
+            _ when finding.Code.StartsWith("assets.", StringComparison.Ordinal)
+                    || finding.Code == "v9.assets.conflict" => AssetsText(finding),
             "pdf.reviewLayout" when finding.Evidence is [{ Pdf: { } pdf }] =>
                 $"Review the custom PDF layout '{pdf.LayoutName}' for task '{pdf.TaskId}'. It cannot be moved automatically to its own service task layout.",
             _ when finding.Code.StartsWith("metadata.", StringComparison.Ordinal) => MetadataText(finding),

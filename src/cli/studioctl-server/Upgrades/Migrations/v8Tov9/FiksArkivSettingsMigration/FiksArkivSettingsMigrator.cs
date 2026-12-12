@@ -24,8 +24,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.FiksArkivSettingsMigration;
 /// </summary>
 internal sealed class FiksArkivSettingsMigrator
 {
-    private const string MoveToNextTask = "MoveToNextTask";
-    private const string MarkInstanceComplete = "MarkInstanceComplete";
+    private const string MoveToNextTask = nameof(FiksSetting.MoveToNextTask);
+    private const string MarkInstanceComplete = nameof(FiksSetting.MarkInstanceComplete);
     private static readonly string[] _settingNames = [MoveToNextTask, MarkInstanceComplete];
     private static readonly XNamespace _altinnNs = "http://altinn.no/process";
 
@@ -38,20 +38,20 @@ internal sealed class FiksArkivSettingsMigrator
 
     /// <summary>
     /// Runs the migration. Warnings describe what was removed; a to-do means the app's behavior changes in
-    /// v9 or its process needs work before the app starts. No messages means there was nothing to do.
+    /// v9 or its process needs work before the app starts. No findings means there was nothing to do.
     /// </summary>
     public async Task<MigrationResult> Migrate(CandidateWriter edits = default)
     {
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
 
         foreach (var file in EnumerateAppSettingsFiles(Path.Combine(_projectFolder, AppPaths.App)))
         {
-            await StripRemovedSettings(file, messages, edits);
+            await StripRemovedSettings(file, findings, edits);
         }
 
-        AdviseOnProcessShape(messages);
+        AdviseOnProcessShape(findings);
 
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: findings);
     }
 
     /// <summary>
@@ -62,7 +62,7 @@ internal sealed class FiksArkivSettingsMigrator
     /// braces, so a same-named property elsewhere in the file is left alone. A property with unexpected
     /// formatting is left in place with a to-do. Verifies the result still parses before writing it.
     /// </summary>
-    private static async Task StripRemovedSettings(string file, List<UpgradeMessage> messages, CandidateWriter edits)
+    private static async Task StripRemovedSettings(string file, List<UpgradeFinding> findings, CandidateWriter edits)
     {
         var (original, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(file));
         if (!_settingNames.Any(name => original.Contains(name, StringComparison.OrdinalIgnoreCase)))
@@ -72,7 +72,7 @@ internal sealed class FiksArkivSettingsMigrator
         var lines = original.Split('\n');
         var kept = new List<string>(lines.Length);
         var owners = new Stack<string?>();
-        var removed = new List<(string Handler, string Setting, bool Value)>();
+        var removed = new List<FiksFlag>();
 
         for (var i = 0; i < lines.Length; i++)
         {
@@ -83,7 +83,7 @@ internal sealed class FiksArkivSettingsMigrator
             {
                 if (owner is { } handler && Holds(handler, setting))
                 {
-                    removed.Add((handler, setting, value));
+                    removed.Add(new FiksFlag(handler, Key(setting), value, i + 1));
                     // Removing the last property of the object leaves a dangling comma on the previous one.
                     if (NextMeaningfulLine(lines, i).StartsWith('}') && kept.Count > 0)
                     {
@@ -102,15 +102,13 @@ internal sealed class FiksArkivSettingsMigrator
                 { } unparsed
             )
             {
-                messages.Todo(
-                    $"Found {unparsed} on a line with unexpected formatting in {fileName} (line {i + 1}); left "
-                        + "it in place. Remove it manually: the setting no longer exists in v9"
-                        + (
-                            unparsed == MoveToNextTask
-                                ? ", and a Fiks Arkiv task always moves the process on when it concludes."
-                                : ", and the app confirms instances only through onProcessEnd.confirm in "
-                                    + "applicationmetadata.json."
-                        )
+                findings.Add(
+                    UpgradeFinding.Manual(
+                        "fiksArkiv.removeInlineSetting",
+                        new FiksInlineSetting(Key(unparsed)),
+                        fileName,
+                        [UpgradeEvidence.InApp(fileName, i + 1, unparsed)]
+                    )
                 );
             }
 
@@ -128,75 +126,46 @@ internal sealed class FiksArkivSettingsMigrator
         }
         catch (JsonException ex)
         {
-            messages.Todo(
-                $"Removing {string.Join(" and ", removed.Select(r => r.Setting).Distinct())} from {fileName} would "
-                    + $"produce invalid JSON ({ex.Message}). Left the file unchanged; remove the settings manually, they "
-                    + "no longer exist in v9."
+            findings.Add(
+                UpgradeFinding.Manual(
+                    "fiksArkiv.invalidRemoval",
+                    new FiksInvalidRemoval([.. removed], ProcessReadFailure.From(ex)),
+                    fileName,
+                    [.. removed.Select(flag => flag.Site(fileName))]
+                )
             );
             return;
         }
 
         Utf8TextFile.Write(file, result, hadBom, edits);
-
-        foreach (var (handler, setting, value) in removed)
-        {
-            if (setting == MarkInstanceComplete)
-                ReportMarkInstanceComplete(messages, fileName, handler, value);
-            else
-                ReportMoveToNextTask(messages, fileName, handler, value);
-        }
+        foreach (var flag in removed)
+            findings.Add(ReviewRemoval(fileName, flag));
     }
 
-    private static void ReportMarkInstanceComplete(
-        List<UpgradeMessage> messages,
-        string fileName,
-        string handler,
-        bool value
-    )
-    {
-        messages.Warn(
-            value
-                ? $"Removed {handler}:{MarkInstanceComplete} (true) from {fileName}. The v9 Fiks Arkiv task never "
-                    + "confirms the instance; the app confirms it when the process ends with onProcessEnd.confirm in "
-                    + "applicationmetadata.json, which the 'Confirmation at process end' step sets for an app with a "
-                    + "Fiks Arkiv task."
-                : $"Removed {handler}:{MarkInstanceComplete} (false) from {fileName}. The setting no longer exists in "
-                    + "v9 and the v9 Fiks Arkiv task never confirms the instance, so the behavior is unchanged."
-        );
-    }
-
-    private static void ReportMoveToNextTask(List<UpgradeMessage> messages, string fileName, string handler, bool value)
-    {
-        var isSuccess = handler.Equals("SuccessHandling", StringComparison.OrdinalIgnoreCase);
-
-        if (value)
+    private static FiksSetting Key(string name) =>
+        name switch
         {
-            messages.Warn(
-                $"Removed {handler}:{MoveToNextTask} (true) from {fileName}. A Fiks Arkiv task in v9 always moves the "
-                    + "process on when it concludes, so the setting no longer exists and the behavior is unchanged."
-            );
-            return;
-        }
+            MoveToNextTask => FiksSetting.MoveToNextTask,
+            MarkInstanceComplete => FiksSetting.MarkInstanceComplete,
+            _ => throw new ArgumentOutOfRangeException(nameof(name)),
+        };
 
-        if (isSuccess)
-        {
-            messages.Todo(
-                $"Removed {handler}:{MoveToNextTask} (false) from {fileName}, and the behavior changes: in v8 the "
-                    + "instance stayed on the Fiks Arkiv task after the archive confirmed the record, to be moved on "
-                    + "by hand. In v9 the task always moves the process on with successHandling.action once the "
-                    + "receipt arrives. Review what the instance was waiting for while it stayed put, and model it as "
-                    + "a task after the Fiks Arkiv task if it is still needed."
-            );
-            return;
-        }
+    // Once the obsolete flag is gone the process alone cannot reveal its v8 behavior.
+    // Keep those decisions separate from a missing gateway that a later run can still see.
+    private static UpgradeFinding ReviewRemoval(string file, FiksFlag flag)
+    {
+        var site = flag.Site(file);
+        if (flag.Setting == FiksSetting.MarkInstanceComplete)
+            return UpgradeFinding.Review("fiksArkiv.removedConfirmation", flag, file, [site]);
+        if (flag.Enabled)
+            return UpgradeFinding.Review("fiksArkiv.removedAutomaticTransition", flag, file, [site]);
 
-        messages.Todo(
-            $"Removed {handler}:{MoveToNextTask} (false) from {fileName}, and the behavior changes: in v8 a rejected "
-                + "archiving failed the task and left the instance for manual follow-up. In v9 the task always moves "
-                + "the process on with errorHandling.action ('reject' by default), so the process has to route that "
-                + "action: make sure an exclusive gateway follows the Fiks Arkiv task with a flow for "
-                + "[\"equals\", [\"gatewayAction\"], \"reject\"] to where someone follows the case up, and that the "
-                + "service owner has the 'reject' right in policy.xml."
+        var success = flag.Handler.Equals("SuccessHandling", StringComparison.OrdinalIgnoreCase);
+        return UpgradeFinding.ReviewChange(
+            success ? "fiksArkiv.reviewSuccessTransition" : "fiksArkiv.reviewErrorTransition",
+            flag,
+            file,
+            [site]
         );
     }
 
@@ -204,7 +173,7 @@ internal sealed class FiksArkivSettingsMigrator
     /// Advisory: a Fiks Arkiv task must be followed by an exclusive gateway in v9, or the app refuses to
     /// start. Never rewrites the process, because where a rejected case should go is the app team's call.
     /// </summary>
-    private void AdviseOnProcessShape(List<UpgradeMessage> messages)
+    private void AdviseOnProcessShape(List<UpgradeFinding> findings)
     {
         var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
@@ -216,12 +185,16 @@ internal sealed class FiksArkivSettingsMigrator
         XDocument doc;
         try
         {
-            doc = XDocument.Parse(text);
+            doc = XDocument.Parse(text, LoadOptions.SetLineInfo);
         }
         catch (XmlException ex)
         {
-            messages.Warn(
-                $"Could not parse config/process/process.bpmn ({ex.Message}); skipped the Fiks Arkiv gateway check."
+            findings.Add(
+                UpgradeFinding.Review(
+                    "fiksArkiv.unreadableProcess",
+                    ProcessReadFailure.From(ex),
+                    evidence: [UpgradeEvidence.File(AppPaths.Process, ex.LineNumber)]
+                )
             );
             return;
         }
@@ -247,45 +220,47 @@ internal sealed class FiksArkivSettingsMigrator
                 }
             }
 
-            var fiksArkivTasks = process
+            var outgoing = flows.ToLookup(flow => flow.Source, flow => flow.Target, StringComparer.Ordinal);
+            var tasks = process
                 .Elements()
-                .Where(e =>
-                    e.Name.LocalName == "serviceTask"
-                    && string.Equals(GetAltinnTaskType(e), "fiksArkiv", StringComparison.OrdinalIgnoreCase)
-                )
-                .Select(e => e.Attribute("id")?.Value)
-                .OfType<string>();
-
-            foreach (var taskId in fiksArkivTasks)
+                .Where(element =>
+                    element.Name.LocalName == "serviceTask"
+                    && string.Equals(GetAltinnTaskType(element), "fiksArkiv", StringComparison.OrdinalIgnoreCase)
+                );
+            foreach (var task in tasks)
             {
-                var targets = flows.Where(f => f.Source == taskId).Select(f => f.Target).ToList();
-                var followedByGateway =
-                    targets.Count > 0
-                    && targets.All(t =>
-                        elementsById.TryGetValue(t, out var target) && target.Name.LocalName == "exclusiveGateway"
-                    );
-                if (!followedByGateway)
+                if (task.Attribute("id")?.Value is not { } taskId)
+                    continue;
+
+                var taskSite = ProcessEvidence.Task(taskId, "fiksArkiv", ((IXmlLineInfo)task).LineNumber);
+                var targets = outgoing[taskId]
+                    .Select(id => new FiksRouteTarget(id, elementsById.GetValueOrDefault(id)?.Name.LocalName))
+                    .ToList();
+                if (targets.Count == 0 || targets.Exists(target => target.Element != "exclusiveGateway"))
                 {
-                    messages.Todo(
-                        $"The Fiks Arkiv task '{taskId}' is not followed by an exclusive gateway. In v9 the task always "
-                            + "moves the process on when it concludes, with the success action once the archive confirms "
-                            + "the record and with 'reject' when the archiving cannot succeed, and the app refuses to "
-                            + "start until a gateway right after the task separates the two. Add an exclusive gateway "
-                            + "with a default flow for the confirmed case and a flow with "
-                            + "[\"equals\", [\"gatewayAction\"], \"reject\"] to where someone follows a rejected case up."
+                    findings.Add(
+                        UpgradeFinding.Manual(
+                            "fiksArkiv.addGateway",
+                            new FiksTaskRoute([.. targets]),
+                            taskId,
+                            [taskSite, .. targets.Select(target => ProcessEvidence.Element(target.Id))]
+                        )
                     );
                     continue;
                 }
 
-                // The startup check also requires two ways out of the gateway; a single exit cannot separate
-                // the two outcomes either, so say so here rather than at app startup.
-                foreach (var gatewayId in targets.Where(g => flows.Count(f => f.Source == g) < 2))
+                foreach (var gateway in targets)
                 {
-                    messages.Todo(
-                        $"The exclusive gateway '{gatewayId}' after the Fiks Arkiv task '{taskId}' has fewer than two "
-                            + "outgoing flows, and the v9 app refuses to start until it has at least two: a default flow "
-                            + "for the confirmed case and a flow with [\"equals\", [\"gatewayAction\"], \"reject\"] to "
-                            + "where someone follows a rejected case up."
+                    var exits = outgoing[gateway.Id];
+                    if (exits.Count() >= 2)
+                        continue;
+                    findings.Add(
+                        UpgradeFinding.Manual(
+                            "fiksArkiv.addGatewayExit",
+                            new FiksGatewayRoute(gateway.Id, [.. exits]),
+                            taskId,
+                            [taskSite, ProcessEvidence.Element(gateway.Id), .. exits.Select(ProcessEvidence.Element)]
+                        )
                     );
                 }
             }

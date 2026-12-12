@@ -25,7 +25,7 @@ public sealed class CalculationSelectionTests
         using var app = CreateApp(body);
         var result = CalculationMigration.Migrate(app.Root);
         Assert.Contains("calculate", result.ConvertedRules["form"]);
-        Assert.Empty(result.FallbackReasons);
+        Assert.Empty(result.Fallbacks);
     }
 
     [Theory]
@@ -53,7 +53,7 @@ public sealed class CalculationSelectionTests
         using var app = CreateApp(body);
         var result = CalculationMigration.Migrate(app.Root);
         Assert.Empty(result.ConvertedRules);
-        Assert.Single(result.FallbackReasons);
+        Assert.Single(result.Fallbacks);
     }
 
     [Fact]
@@ -63,7 +63,9 @@ public sealed class CalculationSelectionTests
         app.Write("options/choices.json", "[{\"value\":\"0\"},{\"value\":\"1\"},{\"value\":\"2\"}]");
         var result = CalculationMigration.Migrate(app.Root);
         Assert.Empty(result.ConvertedRules);
-        Assert.Contains(result.FallbackReasons, reason => reason.Contains("val2", StringComparison.Ordinal));
+        var problem = Assert.IsType<CalculationProblem.Unsupported>(Assert.Single(result.Fallbacks).Problem);
+        Assert.Equal(CalculationIssue.UnconfiguredInput, problem.Issue);
+        Assert.Equal("val2", problem.Symbol);
     }
 
     [Theory]

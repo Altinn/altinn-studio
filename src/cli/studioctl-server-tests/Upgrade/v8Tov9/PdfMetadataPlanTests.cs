@@ -124,7 +124,5 @@ public sealed class PdfMetadataPlanTests
     }
 
     private static PdfMetadataPlan Create(string text) =>
-        Assert.IsType<PdfMetadataPlan>(
-            PdfMetadataPlan.Create(Assert.IsType<FormsMetadata>(FormsMetadata.Parse(text)))
-        );
+        Assert.IsType<PdfMetadataPlan>(PdfMetadataPlan.Create(Assert.IsType<FormsMetadata>(FormsMetadata.Parse(text))));
 }

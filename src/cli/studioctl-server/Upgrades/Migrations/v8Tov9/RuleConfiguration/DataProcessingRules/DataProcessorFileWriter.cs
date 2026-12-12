@@ -16,16 +16,17 @@ internal enum ProcessorWrite
 /// </summary>
 internal sealed class DataProcessorFileWriter(string appBasePath)
 {
+    internal static string FilePath(string root, string className) =>
+        Path.Combine(root, AppPaths.App, "logic", "ConvertedLegacyRules", $"{className}.cs");
+
     public (ProcessorWrite Outcome, string RelativePath) WriteDataProcessor(
         string className,
         string code,
         CandidateWriter edits = default
     )
     {
-        var app = Path.Combine(appBasePath, AppPaths.App);
-        var directory = Path.Combine(app, "logic", "ConvertedLegacyRules");
-        var path = Path.Combine(directory, $"{className}.cs");
-        var relativePath = Path.GetRelativePath(appBasePath, path);
+        var path = FilePath(appBasePath, className);
+        var relativePath = UpgradeEvidence.Relative(appBasePath, path);
         var content = Encoding.UTF8.GetBytes(code);
         if (File.Exists(path))
         {

@@ -139,7 +139,10 @@ public sealed class CalculationExpressionMigrationTests
         );
         var migration = CalculationMigration.Migrate(app.Root);
         Assert.Equal(["sum"], migration.ConvertedRules["form"]);
-        Assert.Contains(migration.FallbackReasons, reason => reason.Contains("Non-finite", StringComparison.Ordinal));
+        Assert.Contains(
+            migration.Fallbacks,
+            fallback => fallback.Problem is CalculationProblem.Unsupported { Issue: CalculationIssue.NonFiniteNumber }
+        );
     }
 
     [Theory]
@@ -181,7 +184,7 @@ public sealed class CalculationExpressionMigrationTests
         using var app = CreateApp();
         var rule = Rule("calculate", "result");
         rule.InputParams?.Add("text", "text");
-        Assert.Throws<NotSupportedException>(() => Convert(app, body, rule));
+        Assert.Throws<CalculationRejectedException>(() => Convert(app, body, rule));
     }
 
     [Fact]
@@ -190,7 +193,7 @@ public sealed class CalculationExpressionMigrationTests
         using var app = CreateApp();
         var body =
             "var total = obj.a || 0;" + string.Concat(Enumerable.Repeat("total += total;", 30)) + "return total;";
-        Assert.Throws<NotSupportedException>(() => Convert(app, body, Rule("calculate", "result")));
+        Assert.Throws<CalculationRejectedException>(() => Convert(app, body, Rule("calculate", "result")));
     }
 
     [Theory]
@@ -251,7 +254,7 @@ public sealed class CalculationExpressionMigrationTests
     public void ConcatenationThatCouldProduceReservedStrings_RequiresFallback(string body)
     {
         using var app = CreateApp();
-        Assert.Throws<NotSupportedException>(() => Convert(app, body, Rule("calculate", "text")));
+        Assert.Throws<CalculationRejectedException>(() => Convert(app, body, Rule("calculate", "text")));
     }
 
     [Fact]
@@ -276,7 +279,7 @@ public sealed class CalculationExpressionMigrationTests
             handler,
             Resolver(app)
         ).Generate();
-        Assert.True(generated.Success);
+        Assert.Contains("FormDataProcessor", generated.GeneratedCode, StringComparison.Ordinal);
         Assert.Equal(1, generated.SuccessfulConversions);
         Assert.Empty(generated.FailedRules);
     }
@@ -324,8 +327,11 @@ public sealed class CalculationExpressionMigrationTests
         );
         var result = CalculationMigration.Migrate(app.Root);
         Assert.Empty(result.ConvertedRules);
-        Assert.Equal(2, result.FallbackReasons.Count);
-        Assert.Contains(result.FallbackReasons, reason => reason.Contains("input snapshot", StringComparison.Ordinal));
+        Assert.Equal(2, result.Fallbacks.Count);
+        Assert.Contains(
+            result.Fallbacks,
+            fallback => fallback.Problem is CalculationProblem.Unsupported { Issue: CalculationIssue.SharedSnapshot }
+        );
         Assert.False(File.Exists(CalculationPath(app)));
     }
 
@@ -456,10 +462,10 @@ public sealed class CalculationExpressionMigrationTests
     public void DynamicMathRound_UsesCSharpToPreserveNegativeMidpoints()
     {
         using var app = CreateApp();
-        Assert.Throws<NotSupportedException>(() =>
+        Assert.Throws<CalculationRejectedException>(() =>
             Convert(app, Normalize + "return Math.round(obj.a + obj.b);", Rule("calculate", "result"))
         );
-        Assert.Throws<NotSupportedException>(() =>
+        Assert.Throws<CalculationRejectedException>(() =>
             Convert(app, "return Math.round(obj.a * 100) / 100;", Rule("calculate", "result"))
         );
     }
@@ -470,7 +476,7 @@ public sealed class CalculationExpressionMigrationTests
     public void DifferentOrNonDecimalRoundingScales_RequireFallback(string body)
     {
         using var app = CreateApp();
-        Assert.Throws<NotSupportedException>(() => Convert(app, Normalize + body, Rule("calculate", "result")));
+        Assert.Throws<CalculationRejectedException>(() => Convert(app, Normalize + body, Rule("calculate", "result")));
     }
 
     [Theory]
@@ -754,15 +760,77 @@ public sealed class CalculationExpressionMigrationTests
             Assert.SkipWhen(!denied, "File permissions are not enforced for this process.");
             var result = CalculationMigration.Migrate(app.Root);
             Assert.Empty(result.ConvertedRules);
-            var reason = Assert.Single(result.FallbackReasons);
-            Assert.Contains("could not be resolved in the model schema", reason);
-            Assert.Contains(Path.Combine("App", "models", "model.schema.json"), reason);
+            var fallback = Assert.Single(result.Fallbacks);
+            var schemaProblem = Assert.IsType<CalculationProblem.MissingSchema>(fallback.Problem);
+            Assert.Equal("App/models/model.schema.json", schemaProblem.Path);
+            Assert.False(fallback.RequiresManualWork);
             Assert.Empty(result.ManualRules);
         }
         finally
         {
             File.SetUnixFileMode(path, mode);
         }
+    }
+
+    [Fact]
+    public void AnUnreadableLayoutSetRetainsAllInputsAndReportsOneDecision()
+    {
+        using var app = CreateApp();
+        app.Write("ui/form/RuleConfiguration.json", """{"data":{},"data":{}}""");
+        app.Write("ui/other/RuleConfiguration.json", "{");
+        app.Write("ui/clean/RuleConfiguration.json", "{}");
+        var retained = new HashSet<string>(StringComparer.Ordinal);
+
+        var result = DataProcessorMigration.Convert(
+            new MigrationContext(app.Files, default, TestContext.Current.CancellationToken),
+            new LegacyRuleInputs(app.Root),
+            retained
+        );
+
+        Assert.Equal(MigrationStatus.Manual, result.Status);
+        var decision = Assert.Single(result.Findings);
+        Assert.Equal("v9.rules.unreadable", decision.Code);
+        Assert.Equal("repairConfiguration", decision.ActionId);
+        Assert.Equal(
+            ["App/ui/form/RuleConfiguration.json", "App/ui/other/RuleConfiguration.json"],
+            decision.Evidence.Select(site => site.Path)
+        );
+        Assert.Equal(["clean", "form", "other"], retained.Order(StringComparer.Ordinal));
+        Assert.Equal(
+            "Fix malformed or duplicate entries in RuleConfiguration.json and rerun the upgrade. All calculation sources were kept.",
+            Assert.Single(result.Todos)
+        );
+    }
+
+    [Fact]
+    public void ExpressionFallbackKeepsAReasonAndTheOwningRuleInBothViews()
+    {
+        using var app = CreateApp();
+        WriteRules(
+            app,
+            new() { ["a-rule"] = Rule("unsupported", "result") },
+            "unsupported: function(obj) { return obj.a.toFixed(2); }"
+        );
+        var result = DataProcessorMigration.Convert(
+            new MigrationContext(app.Files, default, TestContext.Current.CancellationToken),
+            new LegacyRuleInputs(app.Root),
+            new HashSet<string>(StringComparer.Ordinal)
+        );
+
+        var finding = Assert.Single(result.Findings, f => f.Code == "layouts.expressionFallback");
+        var fallback = Assert.IsType<CalculationFallback>(finding.Detail);
+        Assert.Equal("App/ui/form/RuleConfiguration.json", Assert.Single(finding.Evidence).Path);
+        Assert.Equal("form", fallback.LayoutSet);
+        Assert.Equal("a-rule", fallback.RuleId);
+        Assert.Equal("unsupported", fallback.Function);
+        Assert.Equal(CalculationIssue.Rounding, Assert.IsType<CalculationProblem.Unsupported>(fallback.Problem).Issue);
+        Assert.Contains(
+            result.Messages,
+            message =>
+                message.Status == UpgradeMessageStatus.Info
+                && message.Text
+                    == "[Expression conversion skipped] Layout set 'form', calculation 'unsupported' (a-rule): Rounding requires C# conversion: the frontend and backend round function disagree at ties."
+        );
     }
 
     [Theory]
@@ -796,10 +864,22 @@ public sealed class CalculationExpressionMigrationTests
         {
             Assert.Equal(UpgradeOutcome.Manual, exit);
             Assert.Contains(
-                report.Steps.SelectMany(step => step.Messages),
+                report.RenderedSteps.SelectMany(step => step.Messages),
                 message =>
                     message.Status == UpgradeMessageStatus.Todo
                     && message.Text.Contains("processor name collides", StringComparison.Ordinal)
+            );
+            var collisions = report.Findings.Where(finding => finding.Code == "layouts.processorCollision").ToArray();
+            Assert.Equal(2, collisions.Length);
+            Assert.All(
+                collisions,
+                finding =>
+                {
+                    var collision = Assert.IsType<ProcessorCollision>(finding.Detail);
+                    Assert.Equal("FormDataProcessor", collision.ClassName);
+                    Assert.Equal(["fo-rm", "form"], collision.LayoutSets);
+                    Assert.Equal(["App/ui/fo-rm", "App/ui/form"], finding.Evidence.Select(site => site.Path));
+                }
             );
             Assert.False(File.Exists(file));
             Assert.Equal(
@@ -841,6 +921,60 @@ public sealed class CalculationExpressionMigrationTests
     }
 
     [Theory]
+    [InlineData("1e309")]
+    [InlineData("-1e309")]
+    [InlineData("Math.floor(1e100)")]
+    public async Task OutOfRangeProcessorLiteralRetainsTheRuleAcrossReruns(string expression)
+    {
+        using var app = CreateApp();
+        WriteRules(
+            app,
+            new() { ["overflow"] = Rule("oversized", "result"), ["other"] = Rule("roundDown", "other") },
+            "oversized: function(obj) { return "
+                + expression
+                + "; }, roundDown: function(obj) { return Math.floor(obj.a); }"
+        );
+        app.CommitEverything();
+        const string path = "logic/ConvertedLegacyRules/FormDataProcessor.cs";
+        var rules = app.ReadBytes("ui/form/RuleConfiguration.json");
+        var handler = app.ReadBytes("ui/form/RuleHandler.js");
+
+        var first = await CheckProcessor();
+        var processor = app.ReadBytes(path);
+        var program = app.ReadBytes("Program.cs");
+        Assert.Contains(
+            "Numeric literal is outside the range of a C# decimal.",
+            app.Read(path),
+            StringComparison.Ordinal
+        );
+        Assert.Contains("model.other = ", app.Read(path), StringComparison.Ordinal);
+        Assert.DoesNotContain("model.result = ", app.Read(path), StringComparison.Ordinal);
+        app.CommitEverything();
+
+        Assert.Equal(first, await CheckProcessor());
+        Assert.Equal(processor, app.ReadBytes(path));
+        Assert.Equal(program, app.ReadBytes("Program.cs"));
+
+        async Task<PendingProcessorRules> CheckProcessor()
+        {
+            var report = new UpgradeReport();
+            Assert.Equal(UpgradeOutcome.Manual, await RunUpgrade(app, report));
+            Assert.Equal(rules, app.ReadBytes("ui/form/RuleConfiguration.json"));
+            Assert.Equal(handler, app.ReadBytes("ui/form/RuleHandler.js"));
+            var review = Assert.Single(report.Findings, finding => finding.Code == "layouts.processorRules");
+            var pending = Assert.IsType<PendingProcessorRules>(review.Detail);
+            Assert.Equal(2, pending.Total);
+            var failed = Assert.Single(pending.Rules);
+            Assert.Equal("overflow", failed.RuleId);
+            Assert.Equal(
+                ProcessorIssue.NumberOutOfRange,
+                Assert.IsType<ProcessorProblem.Unsupported>(failed.Problem).Issue
+            );
+            return pending;
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Rerun_PreservesCommittedProcessorAndInputs(bool edit)
@@ -874,7 +1008,18 @@ public sealed class CalculationExpressionMigrationTests
         Assert.Equal(program, app.ReadBytes("Program.cs"));
         Assert.Equal(rules, app.ReadBytes("ui/form/RuleConfiguration.json"));
         Assert.Equal(handler, app.ReadBytes("ui/form/RuleHandler.js"));
-        var messages = report.Steps.SelectMany(step => step.Messages);
+        var decision = Assert.Single(
+            report.Findings,
+            finding => finding.Code is "layouts.processorConflict" or "layouts.processorRules"
+        );
+        Assert.Equal("form", decision.Subject);
+        Assert.Equal("App/" + path, decision.Evidence[0].Path);
+        Assert.Equal("App/ui/form/RuleConfiguration.json", decision.Evidence[1].Path);
+        if (edit)
+            Assert.Equal("layouts.processorConflict", decision.Code);
+        else
+            Assert.Single(Assert.IsType<PendingProcessorRules>(decision.Detail).Rules);
+        var messages = report.RenderedSteps.SelectMany(step => step.Messages);
         Assert.Equal(
             edit,
             messages.Any(m =>
@@ -901,7 +1046,7 @@ public sealed class CalculationExpressionMigrationTests
         var exit = await RunUpgrade(app, report);
         Assert.Equal(UpgradeOutcome.Manual, exit);
         Assert.Contains(
-            report.Steps.SelectMany(step => step.Messages),
+            report.RenderedSteps.SelectMany(step => step.Messages),
             message =>
                 message.Status == UpgradeMessageStatus.Todo
                 && message.Text.Contains("processor name collides", StringComparison.Ordinal)
@@ -1092,7 +1237,7 @@ public sealed class CalculationExpressionMigrationTests
         using var app = CreateApp();
         var rule = Rule("calculate", "result");
         rule.InputParams = new() { ["a"] = "numbers" };
-        Assert.Throws<NotSupportedException>(() => Convert(app, "return obj.a ? +obj.a : 0;", rule));
+        Assert.Throws<CalculationRejectedException>(() => Convert(app, "return obj.a ? +obj.a : 0;", rule));
     }
 
     [Fact]
@@ -1117,6 +1262,12 @@ public sealed class CalculationExpressionMigrationTests
         var migration = CalculationMigration.Migrate(app.Root);
         Assert.Empty(migration.ConvertedRules);
         Assert.Equal("sum", Assert.Single(migration.ManualRules["form"]));
+        var fallback = Assert.Single(migration.Fallbacks);
+        Assert.True(fallback.RequiresManualWork);
+        Assert.Equal(
+            CalculationIssue.ConfigurationUnreadable,
+            Assert.IsType<CalculationProblem.Unsupported>(fallback.Problem).Issue
+        );
         Assert.Equal(content, File.ReadAllText(CalculationPath(app)));
     }
 

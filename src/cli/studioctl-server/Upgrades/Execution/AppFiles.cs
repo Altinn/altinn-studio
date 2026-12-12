@@ -25,7 +25,7 @@ internal sealed class AppFiles(string root) : AppSource
         if (Find(root, AppPaths.Metadata) is { } file)
         {
             var revision = ObserveMetadata(file, File.ReadAllBytes(file));
-            reader.ReadMetadata(revision.Path, revision.Bindings);
+            reader.ReadMetadata(revision.Path, revision.Document);
         }
         if (Find(root, AppPaths.Process) is { } process)
             reader.Read(ObservedPath(process), File.ReadAllBytes(process));

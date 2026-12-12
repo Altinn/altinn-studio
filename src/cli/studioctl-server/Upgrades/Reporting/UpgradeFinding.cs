@@ -81,6 +81,17 @@ internal sealed record UpgradeFinding(
         IReadOnlyList<UpgradeEvidence>? evidence = null
     ) => Create(code, UpgradeSeverity.Manual, UpgradeDisposition.Manual, detail, subject, evidence);
 
+    /// <summary>A manual review of an edit that consumes the evidence that prompted it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReviewsChange { get; init; }
+
+    internal static UpgradeFinding ReviewChange(
+        string code,
+        UpgradeDetail? detail = null,
+        string subject = "",
+        IReadOnlyList<UpgradeEvidence>? evidence = null
+    ) => Manual(code, detail, subject, evidence) with { ReviewsChange = true };
+
     internal static UpgradeFinding Review(
         string code,
         UpgradeDetail? detail = null,

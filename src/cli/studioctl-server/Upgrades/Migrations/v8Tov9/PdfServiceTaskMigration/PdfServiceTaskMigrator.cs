@@ -46,7 +46,7 @@ internal sealed class PdfServiceTaskMigrator
     internal static async Task<IReadOnlyList<UpgradeFinding>> InspectSource(AppFiles files, CancellationToken token)
     {
         var revision = await files.ReadMetadata(token);
-        if (revision?.Bindings is not { } metadata || PdfMetadataPlan.Create(metadata) is not { } plan)
+        if (revision?.Document is not { } metadata || PdfMetadataPlan.Create(metadata) is not { } plan)
             return [];
 
         var resolver = new SourceTaskPdfLayoutResolver(files.Root);
@@ -99,7 +99,7 @@ internal sealed class PdfServiceTaskMigrator
             return log.Result;
         }
 
-        var metadata = revision.Bindings;
+        var metadata = revision.Document;
         if (revision.InvalidEncoding)
         {
             log.Add(UpgradeFinding.Manual("pdf.invalidMetadataEncoding", evidence: [new(revision.Path.Value, 0, "")]));
@@ -409,7 +409,7 @@ internal sealed class PdfServiceTaskMigrator
             if (created.Count == 0)
             {
                 var sites = creators.UnknownCreations;
-                uncertain[task.TaskId] = UpgradeFinding.Manual(
+                uncertain[task.TaskId] = UpgradeFinding.ReviewChange(
                     "pdf.reviewCreation",
                     new PdfModels(
                         [.. unknown.Select(c => c.Id).OfType<string>()],

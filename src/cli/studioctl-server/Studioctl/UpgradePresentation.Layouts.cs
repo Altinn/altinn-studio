@@ -120,6 +120,11 @@ internal static partial class UpgradePresentation
                 $"Could not find model source file for class '{source.ClassName}'",
             ("layouts.optionsRead", FileFailure error) =>
                 $"Could not read optional options file '{CheckoutFile(root, path)}': {error.Diagnostic}",
+            _ when finding.Code == "v9.rules.unreadable"
+                    || finding.Code.StartsWith("layouts.processor", StringComparison.Ordinal)
+                    || finding.Code.StartsWith("layouts.expression", StringComparison.Ordinal) => CalculationText(
+                finding
+            ),
             _ when finding.Code.StartsWith("layouts.conditional", StringComparison.Ordinal) => ConditionalText(finding),
             _ when finding.Code.StartsWith("layouts.navigation", StringComparison.Ordinal) => NavigationText(finding),
             _ => throw new InvalidDataException($"Missing layout presentation for {finding.Code}."),

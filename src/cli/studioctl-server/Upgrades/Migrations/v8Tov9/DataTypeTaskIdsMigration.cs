@@ -13,7 +13,7 @@ internal static class DataTypeTaskIdsMigration
         if (source is null)
             return new MigrationResult();
 
-        var document = source.Bindings;
+        var document = source.Document;
         if (document is null || document.HasInvalidDataTypes)
             return DocumentIssue(source.Path, "metadata.unreadable");
         if (document.HasDuplicateDataTypes)

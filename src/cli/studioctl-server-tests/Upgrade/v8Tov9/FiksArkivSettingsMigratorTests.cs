@@ -165,6 +165,44 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
     }
 
     [Fact]
+    public async Task RetiredTransitionsNeedFirstRunEvidenceButTheMissingGatewayRemains()
+    {
+        const string file = "appsettings.Production.json";
+        _app.Write(file, Settings("""      "MoveToNextTask": false""", """      "MoveToNextTask": false"""));
+        _app.Write("config/process/process.bpmn", ProcessWithoutGateway());
+
+        var initial = await Migrate();
+        var updated = _app.Read(file);
+        var repeated = await Migrate();
+
+        Assert.Equal(
+            ["fiksArkiv.reviewSuccessTransition", "fiksArkiv.reviewErrorTransition", "fiksArkiv.addGateway"],
+            initial.Findings.Select(action => action.Code)
+        );
+        Assert.All(initial.Findings, action => Assert.True(action.RequiresManualWork));
+        Assert.Equal([true, true, false], initial.Findings.Select(action => action.ReviewsChange));
+        var first = initial.Findings[0];
+        var flag = first.RequireDetail<FiksFlag>();
+        Assert.False(flag.Enabled);
+        Assert.Equal("SuccessHandling", flag.Handler);
+        Assert.Equal(FiksSetting.MoveToNextTask, flag.Setting);
+        Assert.Equal(
+            new UpgradeEvidence("App/" + file, 12, "SuccessHandling:MoveToNextTask"),
+            Assert.Single(first.Evidence)
+        );
+        var gateway = Assert.Single(repeated.Findings);
+        Assert.Equal("fiksArkiv.addGateway", gateway.Code);
+        Assert.Equal("Task_Fiks", gateway.Subject);
+        Assert.Equal(
+            new FiksRouteTarget("EndEvent_1", "endEvent"),
+            Assert.Single(gateway.RequireDetail<FiksTaskRoute>().Targets)
+        );
+        Assert.Equal(initial.Findings[2].Evidence, gateway.Evidence);
+        Assert.Equal(initial.Findings[2].Detail, gateway.Detail);
+        Assert.Equal(updated, _app.Read(file));
+    }
+
+    [Fact]
     public async Task EnvironmentSpecificFiles_AreMigratedToo()
     {
         _app.Write("appsettings.json", Settings("      \"Action\": \"confirm\"", "      \"Action\": \"reject\""));
@@ -303,6 +341,15 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
         var todo = Assert.Single(result.Todos);
         Assert.Contains("unexpected formatting", todo, StringComparison.Ordinal);
         Assert.Contains("line 3", todo, StringComparison.Ordinal);
+        var retained = Assert.Single(result.Findings);
+        Assert.False(retained.ReviewsChange);
+        Assert.Equal(
+            new UpgradeEvidence("App/appsettings.json", 3, "MoveToNextTask"),
+            Assert.Single(retained.Evidence)
+        );
+        var repeated = Assert.Single((await Migrate()).Findings);
+        Assert.Equal(retained.Code, repeated.Code);
+        Assert.Equal(retained.Evidence, repeated.Evidence);
     }
 
     [Fact]
@@ -336,6 +383,11 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
 
         var result = await Migrate();
 
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("fiksArkiv.addGatewayExit", finding.Code);
+        var route = finding.RequireDetail<FiksGatewayRoute>();
+        Assert.Equal("Gateway_Fiks", route.GatewayId);
+        Assert.Equal(["EndEvent_1"], route.Exits);
         var todo = Assert.Single(result.Todos);
         Assert.Contains(
             "'Gateway_Fiks' after the Fiks Arkiv task 'Task_Fiks' has fewer than two",
