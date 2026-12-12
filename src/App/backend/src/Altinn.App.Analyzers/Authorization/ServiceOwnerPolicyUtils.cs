@@ -10,7 +10,7 @@ namespace Altinn.App.Analyzers.Authorization;
 /// </summary>
 internal static class ServiceOwnerPolicyUtils
 {
-    private const string PolicyPath = "config/authorization/policy.xml";
+    private static readonly string _policyPath = AppPaths.ProjectRelative(AppPaths.Policy);
 
     private const string InconclusiveRule =
         "the policy grants it only through a rule this analysis cannot decide statically (a condition, "
@@ -22,7 +22,7 @@ internal static class ServiceOwnerPolicyUtils
     private static readonly HashSet<string> _noEndEvents = new();
 
     internal static bool IsPolicyFile(AdditionalText text) =>
-        text.Path.Replace('\\', '/').EndsWith(PolicyPath, StringComparison.OrdinalIgnoreCase);
+        AdditionalFiles.NormalizedPath(text).EndsWith(_policyPath, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Appends a diagnostic for every action the app owner needs but the policy does not grant

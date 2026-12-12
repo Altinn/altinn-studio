@@ -32,7 +32,7 @@ internal sealed class LayoutSetsToTaskUiMigrator(
     private TaskBindings ReadBindings()
     {
         var reader = new TaskBindingReader();
-        foreach (var name in new[] { TaskBindingReader.Process, TaskBindingReader.Metadata })
+        foreach (var name in new[] { AppPaths.Process, AppPaths.Metadata })
         {
             if (AppFiles.Resolve(projectFolder, name["App/".Length..]) is { } file && TryCreatePath(name, out var path))
                 reader.Read(path, File.ReadAllBytes(file));

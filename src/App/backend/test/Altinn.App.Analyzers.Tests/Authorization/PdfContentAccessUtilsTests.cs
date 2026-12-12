@@ -8,7 +8,6 @@ namespace Altinn.App.Analyzers.Tests.Authorization;
 
 public class PdfContentAccessUtilsTests
 {
-    private const string AppRoot = "/repo/App/";
     private const string RestrictedData = "ALTINNAPP0802";
     private const string AuthContext = "ALTINNAPP0803";
 
@@ -27,7 +26,7 @@ public class PdfContentAccessUtilsTests
         var diagnostic = Assert.Single(diagnostics);
         Assert.Equal(RestrictedData, diagnostic.Id);
         Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
-        Assert.Equal(AppRoot + "ui/Task_1/layouts/Page1.json", diagnostic.Location.GetLineSpan().Path);
+        Assert.Equal("/repo/App/ui/Task_1/layouts/Page1.json", diagnostic.Location.GetLineSpan().Path);
         Assert.Equal(
             "Component 'name' in 'ui/Task_1/layouts/Page1.json' shows data from 'secret', which needs the action "
                 + "'secretRead' to read, in the PDF that 'PdfTask' creates. The PDF is stored as 'ref-data-as-pdf', "
@@ -329,10 +328,7 @@ public class PdfContentAccessUtilsTests
             UiFolder("Task_1", "model"),
             Layout("Task_1", "Page1"),
             UiFolder("PdfTask", null, hideAppNameInPdf: folderSetting),
-            new InMemoryAdditionalText(
-                AppRoot + "ui/Settings.json",
-                """{ "hideAppNameInPdf": ["authContext", "write"] }"""
-            )
+            new InMemoryAdditionalText(AnalyzerApp.UiSettings, """{ "hideAppNameInPdf": ["authContext", "write"] }""")
         );
 
         if (reported)
@@ -450,7 +446,7 @@ public class PdfContentAccessUtilsTests
                 """{ "id": "text", "type": "Paragraph", "textResourceBindings": { "title": ["if", true, "secret.text", "else", "plain"] } }"""
             ),
             new InMemoryAdditionalText(
-                AppRoot + "config/texts/resource.nb.json",
+                AnalyzerApp.Texts + "/resource.nb.json",
                 $$"""
                 {
                   "language": "nb",
@@ -821,7 +817,7 @@ public class PdfContentAccessUtilsTests
             Process(PdfTask("PdfTask", "Task_1")),
             Metadata(pdfAction: null),
             new InMemoryAdditionalText(
-                AppRoot + "ui/Task_1/Settings.json",
+                AnalyzerApp.TaskSettings("Task_1"),
                 """{ "defaultDataType": "model", "pages": { "groups": [{ "order": ["Page1"] }, { "order": ["Page2"] }] } }"""
             ),
             Layout("Task_1", "Page1"),
@@ -1012,7 +1008,7 @@ public class PdfContentAccessUtilsTests
 
     private static AdditionalText Texts(params string[] resources) =>
         new InMemoryAdditionalText(
-            AppRoot + "config/texts/resource.nb.json",
+            AnalyzerApp.Texts + "/resource.nb.json",
             $$"""{ "language": "nb", "resources": [{{string.Join(", ", resources)}}] }"""
         );
 
@@ -1027,7 +1023,7 @@ public class PdfContentAccessUtilsTests
     private static List<Diagnostic> Collect(string process, params AdditionalText[] files)
     {
         var all = ImmutableArray.CreateBuilder<AdditionalText>();
-        all.Add(new InMemoryAdditionalText(AppRoot + "config/process/process.bpmn", process));
+        all.Add(new InMemoryAdditionalText(AnalyzerApp.Process, process));
         all.AddRange(files);
 
         var diagnostics = new List<Diagnostic>();
@@ -1040,7 +1036,7 @@ public class PdfContentAccessUtilsTests
 
     private static AdditionalText Metadata(string? pdfAction) =>
         new InMemoryAdditionalText(
-            AppRoot + "config/applicationmetadata.json",
+            AnalyzerApp.Metadata,
             $$"""
             {
               "id": "ttd/app",
@@ -1086,7 +1082,7 @@ public class PdfContentAccessUtilsTests
             settings.Append($", \"components\": {{ \"excludeFromPdf\": {List(excludedComponents)} }}");
         settings.Append(" }");
 
-        return new InMemoryAdditionalText(AppRoot + $"ui/{folder}/Settings.json", settings.ToString());
+        return new InMemoryAdditionalText(AnalyzerApp.TaskSettings(folder), settings.ToString());
     }
 
     private static AdditionalText Layout(string folder, string page, params string[] components) =>
@@ -1094,7 +1090,7 @@ public class PdfContentAccessUtilsTests
 
     private static AdditionalText PageLayout(string folder, string page, string? hidden, params string[] components) =>
         new InMemoryAdditionalText(
-            AppRoot + $"ui/{folder}/layouts/{page}.json",
+            AnalyzerApp.Layout(folder, page),
             $$"""{ "data": { {{(hidden is null ? "" : $"\"hidden\": {hidden}, ")}}"layout": [{{string.Join(
                 ", ",
                 components

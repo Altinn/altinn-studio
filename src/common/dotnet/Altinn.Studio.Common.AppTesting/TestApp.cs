@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Linq;
 using System.Text;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Common.AppTesting;
 
@@ -12,9 +12,6 @@ namespace Altinn.Studio.Common.AppTesting;
 /// </summary>
 public sealed class TestApp
 {
-    /// <summary>The application metadata path relative to the repository root.</summary>
-    public const string MetadataPath = "App/config/applicationmetadata.json";
-
     private static readonly UTF8Encoding _utf8 = new(false, true);
     private readonly ImmutableSortedDictionary<string, byte[]> _files;
 
@@ -30,7 +27,7 @@ public sealed class TestApp
     public static TestApp MinimalV8() =>
         Empty()
             .WithFile(
-                "App/App.csproj",
+                AppPaths.Project,
                 """
                 <Project Sdk="Microsoft.NET.Sdk.Web">
                   <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
@@ -38,8 +35,8 @@ public sealed class TestApp
                 </Project>
                 """
             )
-            .WithFile("App/Program.cs", "internal static class Program { public static void Main() { } }")
-            .WithFile("Dockerfile", "FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS build\n");
+            .WithFile(AppPaths.Program, "internal static class Program { public static void Main() { } }")
+            .WithFile(AppPaths.Dockerfile, "FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS build\n");
 
     /// <summary>
     /// Instantiates the metadata and policy of the template files supplied by the test. All other files retain
@@ -53,7 +50,7 @@ public sealed class TestApp
         var app = Empty();
         foreach (var (path, content) in files)
         {
-            if (path is MetadataPath or "App/config/authorization/policy.xml")
+            if (path is AppPaths.Metadata or AppPaths.Policy)
             {
                 var text = _utf8
                     .GetString(content)
@@ -88,7 +85,7 @@ public sealed class TestApp
     private TestApp WithContent(string path, byte[] content)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        if (path.AsSpan().ContainsAny('\\', ':', '\0') || path.Split('/').Any(part => part is "" or "." or ".."))
+        if (!AppPaths.IsRelative(path))
             throw new ArgumentException("Expected a path relative to the repository root.", nameof(path));
 
         return new TestApp(_files.SetItem(path, content));

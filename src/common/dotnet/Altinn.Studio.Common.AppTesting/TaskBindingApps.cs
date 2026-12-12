@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Common.AppTesting;
 
@@ -10,31 +11,28 @@ public static class TaskBindingApps
 {
     /// <summary>A single v8 binding.</summary>
     public static TestApp Legacy { get; } =
-        TestApp.MinimalV8().WithFile(TestApp.MetadataPath, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""");
+        TestApp.MinimalV8().WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""");
 
     /// <summary>The same binding in a document with a comment.</summary>
     public static TestApp Commented { get; } =
-        Legacy.WithFile(TestApp.MetadataPath, """{/* c */"dataTypes":[{"id":"model","taskId":"Task_1"}]}""");
+        Legacy.WithFile(AppPaths.Metadata, """{/* c */"dataTypes":[{"id":"model","taskId":"Task_1"}]}""");
 
     /// <summary>Two declarations of the same property with different values.</summary>
     public static TestApp Duplicate { get; } =
-        Legacy.WithFile(TestApp.MetadataPath, """{"dataTypes":[{"id":"model","taskId":"Task_1","taskId":"Task_2"}]}""");
+        Legacy.WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","taskId":"Task_1","taskId":"Task_2"}]}""");
 
     /// <summary>The v9 list names a different task from the v8 binding.</summary>
     public static TestApp Conflicting { get; } =
-        Legacy.WithFile(
-            TestApp.MetadataPath,
-            """{"dataTypes":[{"id":"model","taskId":"Task_1","taskIds":["Task_2"]}]}"""
-        );
+        Legacy.WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","taskId":"Task_1","taskIds":["Task_2"]}]}""");
 
     /// <summary>A redundant declaration that binds no task.</summary>
     public static TestApp EmptyTaskId { get; } =
-        Legacy.WithFile(TestApp.MetadataPath, """{"dataTypes":[{"id":"model","taskId":""}]}""");
+        Legacy.WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","taskId":""}]}""");
 
     /// <summary>A single task and the model bound to it, with the type spelled exactly as supplied.</summary>
     public static TestApp SingleTask(string taskType) =>
         Legacy.WithFile(
-            "App/config/process/process.bpmn",
+            AppPaths.Process,
             $"""
             <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:a="http://altinn.no/process">
               <process>

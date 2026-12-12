@@ -21,27 +21,27 @@ internal static class LayoutFindings
                 "connectDataModel",
                 id,
                 Mapping(source),
-                new UpgradeEvidence(TaskBindingReader.Metadata, 0, "dataTypes")
+                new UpgradeEvidence(AppPaths.Metadata, 0, "dataTypes")
             ),
             TaskBindingIssue.UndeclaredDataType => Manual(
                 "task.defaultDataType.notFound",
                 "connectDataModel",
                 id,
                 Mapping(source),
-                new UpgradeEvidence(TaskBindingReader.Metadata, 0, "dataTypes")
+                new UpgradeEvidence(AppPaths.Metadata, 0, "dataTypes")
             ),
             TaskBindingIssue.ProcessUnavailable => Manual(
                 "task.defaultDataType.process",
                 "connectDataModel",
                 id,
                 Mapping(source),
-                new UpgradeEvidence(TaskBindingReader.Process, 0, id)
+                new UpgradeEvidence(AppPaths.Process, 0, id)
             ),
             TaskBindingIssue.UnknownTaskType => Manual(
                 "task.defaultDataType.unknownTaskType",
                 "checkTaskType",
                 id,
-                new UpgradeEvidence(TaskBindingReader.Process, 0, id),
+                new UpgradeEvidence(AppPaths.Process, 0, id),
                 Mapping(source)
             ),
             _ => throw new ArgumentOutOfRangeException(nameof(issue)),
@@ -63,7 +63,7 @@ internal static class LayoutFindings
             duplicate.Id,
             [
                 .. duplicate.Indices.Select(index => new UpgradeEvidence(
-                    TaskBindingReader.Metadata,
+                    AppPaths.Metadata,
                     0,
                     $"dataTypes[{index}].id"
                 )),

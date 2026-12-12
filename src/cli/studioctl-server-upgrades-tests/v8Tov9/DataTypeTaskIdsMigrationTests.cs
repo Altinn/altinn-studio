@@ -9,16 +9,16 @@ namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 public sealed class DataTypeTaskIdsMigrationTests
 {
     private static MigrationResult Plan(TestApp app, bool canEdit = true) =>
-        DataTypeTaskIdsMigration.Plan(TestApp.MetadataPath, app.ReadBytes(TestApp.MetadataPath), canEdit);
+        DataTypeTaskIdsMigration.Plan(AppPaths.Metadata, app.ReadBytes(AppPaths.Metadata), canEdit);
 
-    private static MigrationResult Plan(string text) => Plan(TestApp.Empty().WithFile(TestApp.MetadataPath, text));
+    private static MigrationResult Plan(string text) => Plan(TestApp.Empty().WithFile(AppPaths.Metadata, text));
 
     [Fact]
     public void ACompilerErrorCanHaveAVerifiedAutomaticRepair()
     {
         foreach (var app in new[] { TaskBindingApps.Legacy, TaskBindingApps.Commented })
         {
-            var source = app.ReadText(TestApp.MetadataPath);
+            var source = app.ReadText(AppPaths.Metadata);
             var result = Plan(app);
             var finding = Assert.Single(result.Findings);
             Assert.Equal(UpgradeSeverity.Info, finding.Severity);
@@ -28,7 +28,7 @@ public sealed class DataTypeTaskIdsMigrationTests
             Assert.Equal("model", site.DataTypeId);
             Assert.Equal("\"Task_1\"", source[site.Start..site.End]);
             var edit = Assert.Single(result.Edits);
-            Assert.Equal(app.ReadBytes(TestApp.MetadataPath), edit.Expected);
+            Assert.Equal(app.ReadBytes(AppPaths.Metadata), edit.Expected);
             var after = Encoding.UTF8.GetString(Assert.IsType<byte[]>(edit.Proposed));
             Assert.Equal(
                 source.Replace("\"taskId\":\"Task_1\"", "\"taskIds\":[\"Task_1\"]", StringComparison.Ordinal),
@@ -101,7 +101,7 @@ public sealed class DataTypeTaskIdsMigrationTests
             }
             """;
         var bytes = Encoding.UTF8.GetBytes("\uFEFF" + source.ReplaceLineEndings("\r\n"));
-        var result = DataTypeTaskIdsMigration.Plan(TestApp.MetadataPath, bytes);
+        var result = DataTypeTaskIdsMigration.Plan(AppPaths.Metadata, bytes);
         Assert.True(result.RequiresManualFollowUp);
         Assert.Empty(result.Messages);
         var converted = Assert.Single(result.Findings, f => f.Code == "metadata.convertTaskId");
@@ -151,7 +151,7 @@ public sealed class DataTypeTaskIdsMigrationTests
     public void InvalidUtf8IsNeverReencoded()
     {
         var result = DataTypeTaskIdsMigration.Plan(
-            TestApp.MetadataPath,
+            AppPaths.Metadata,
             Encoding.Latin1.GetBytes("""{"title":"søknad"}""")
         );
         Assert.Empty(result.Edits);
@@ -166,7 +166,7 @@ public sealed class DataTypeTaskIdsMigrationTests
     public void DisappearanceOfADiagnosticIsNotProofOfPreservation(string candidate)
     {
         var original = Assert.IsType<MetadataBindings>(
-            MetadataBindings.Parse(TaskBindingApps.Legacy.ReadText(TestApp.MetadataPath))
+            MetadataBindings.Parse(TaskBindingApps.Legacy.ReadText(AppPaths.Metadata))
         );
         Assert.False(
             TaskBindingPolicy.PreservesBindings(
@@ -221,7 +221,7 @@ public sealed class DataTypeTaskIdsMigrationTests
         app.WriteRepository(TaskBindingApps.Commented);
         var result = await DataTypeTaskIdsMigration.Plan(app.Root, TestContext.Current.CancellationToken);
         const string path = "config/applicationmetadata.json";
-        Assert.Equal(TaskBindingApps.Commented.ReadText(TestApp.MetadataPath), app.Read(path));
+        Assert.Equal(TaskBindingApps.Commented.ReadText(AppPaths.Metadata), app.Read(path));
         app.Write(path, "{}");
         Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(result.Edits));
         Assert.Equal("{}", app.Read(path));

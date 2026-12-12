@@ -9,5 +9,8 @@
     <AnalysisMode>All</AnalysisMode>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <Features>strict</Features>
+    <AltinnStudioCommonAppPaths>true</AltinnStudioCommonAppPaths>
   </PropertyGroup>
+
+  <Import Project="../Altinn.Studio.Common.Sources.props" />
 </Project>

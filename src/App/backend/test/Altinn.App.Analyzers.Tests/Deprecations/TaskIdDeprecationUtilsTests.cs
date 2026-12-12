@@ -1,4 +1,6 @@
+using Altinn.App.Analyzers.Tests.Fixtures;
 using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using static Altinn.App.Analyzers.Tests.Fixtures.MetadataDiagnostics;
 
@@ -19,11 +21,11 @@ public class TaskIdDeprecationUtilsTests
     public static TheoryData<string, string?, string?> UpgradeInputs =>
         new()
         {
-            { TaskBindingApps.Legacy.ReadText(TestApp.MetadataPath), "ALTINNAPP0603", "\"Task_1\"" },
-            { TaskBindingApps.Commented.ReadText(TestApp.MetadataPath), "ALTINNAPP0603", "\"Task_1\"" },
-            { TaskBindingApps.Duplicate.ReadText(TestApp.MetadataPath), "ALTINNAPP0603", "\"Task_2\"" },
-            { TaskBindingApps.Conflicting.ReadText(TestApp.MetadataPath), "ALTINNAPP0604", "\"Task_1\"" },
-            { TaskBindingApps.EmptyTaskId.ReadText(TestApp.MetadataPath), null, null },
+            { TaskBindingApps.Legacy.ReadText(AppPaths.Metadata), "ALTINNAPP0603", "\"Task_1\"" },
+            { TaskBindingApps.Commented.ReadText(AppPaths.Metadata), "ALTINNAPP0603", "\"Task_1\"" },
+            { TaskBindingApps.Duplicate.ReadText(AppPaths.Metadata), "ALTINNAPP0603", "\"Task_2\"" },
+            { TaskBindingApps.Conflicting.ReadText(AppPaths.Metadata), "ALTINNAPP0604", "\"Task_1\"" },
+            { TaskBindingApps.EmptyTaskId.ReadText(AppPaths.Metadata), null, null },
         };
 
     [Theory]
@@ -58,7 +60,7 @@ public class TaskIdDeprecationUtilsTests
                 + "in every task. Replace it with \"taskIds\": [\"Task_1\"]; studioctl app upgrade v9 does this.",
             diagnostic.GetMessage()
         );
-        Assert.Equal(MetadataPath, diagnostic.Location.GetLineSpan().Path);
+        Assert.Equal(AnalyzerApp.Metadata, diagnostic.Location.GetLineSpan().Path);
         Assert.Equal(
             "\"Task_1\"",
             json.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)

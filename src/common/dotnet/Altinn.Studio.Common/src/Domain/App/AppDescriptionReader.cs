@@ -29,8 +29,6 @@ internal
 #endif
 sealed class AppDescriptionReader : IAppSourceReader
 {
-    private const string AppFolder = "App";
-    private const string AppProjectPath = "App/App.csproj";
     private const string BuildPropsName = "Directory.Build.props";
     private const string PackagesPropsName = "Directory.Packages.props";
     private const int LastV8Major = 8;
@@ -65,7 +63,7 @@ sealed class AppDescriptionReader : IAppSourceReader
         IsSpecFile(path)
         || IsAttributesFile(path)
         || Kind(path) != FileKind.Other
-        || path.Is(AppFrontendVersionReader.IndexPath)
+        || path.Is(AppPaths.Index)
         || _v9.Needs(path);
 
     /// <inheritdoc />
@@ -79,7 +77,7 @@ sealed class AppDescriptionReader : IAppSourceReader
         {
             _specFile = AppSpecParser.Read(content);
         }
-        else if (path.Is(AppFrontendVersionReader.IndexPath))
+        else if (path.Is(AppPaths.Index))
         {
             _frontendVersion = AppFrontendVersionReader.Read(content);
         }
@@ -104,7 +102,7 @@ sealed class AppDescriptionReader : IAppSourceReader
         {
             _specFile = AppSpecParser.Read(content);
         }
-        else if (path.Is(AppFrontendVersionReader.IndexPath))
+        else if (path.Is(AppPaths.Index))
         {
             _frontendVersion = AppFrontendVersionReader.Read(content);
         }
@@ -232,7 +230,7 @@ sealed class AppDescriptionReader : IAppSourceReader
         string.Equals(path.FileName, ExportAttributeUse.FileName, StringComparison.Ordinal);
 
     private static bool IsSpecFile(AppFilePath path) =>
-        string.Equals(path.Value, AppSpec.FilePath, StringComparison.Ordinal);
+        string.Equals(path.Value, AppPaths.Spec, StringComparison.Ordinal);
 
     private static FileKind Kind(AppFilePath path)
     {
@@ -570,12 +568,12 @@ sealed class AppDescriptionReader : IAppSourceReader
         int inAppFolder = 0;
         foreach (AppFilePath project in projects)
         {
-            if (project.Is(AppProjectPath))
+            if (project.Is(AppPaths.Project))
             {
                 return project;
             }
 
-            if (string.Equals(project.Directory, AppFolder, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(project.Directory, AppPaths.App, StringComparison.OrdinalIgnoreCase))
             {
                 onlyInAppFolder = project;
                 inAppFolder++;

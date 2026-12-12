@@ -1,0 +1,154 @@
+using System;
+
+namespace Altinn.Studio.Common.Domain.App;
+
+/// <summary>
+/// Conventional paths from the repository root, with forward slashes and no trailing separator.
+/// A convention says where to look. Only a source can establish that a file exists and how its name is spelled.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+static class AppPaths
+{
+    /// <summary>The deployment specification.</summary>
+    public const string Spec = "deployment/app.yaml";
+
+    /// <summary>The container build file at the repository root.</summary>
+    public const string Dockerfile = "Dockerfile";
+
+    /// <summary>The app project directory in the template.</summary>
+    public const string App = "App";
+
+    /// <summary>The project file name in the template.</summary>
+    public const string ProjectFileName = "App.csproj";
+
+    /// <summary>The project created by the template. An app may rename it.</summary>
+    public const string Project = App + "/" + ProjectFileName;
+
+    /// <summary>The entry point in the template.</summary>
+    public const string Program = App + "/Program.cs";
+
+    /// <summary>The settings shared by all environments.</summary>
+    public const string AppSettings = App + "/appsettings.json";
+
+    /// <summary>The Razor page that loads the frontend in older apps.</summary>
+    public const string Index = App + "/views/Home/Index.cshtml";
+
+    /// <summary>The directory of generated data models.</summary>
+    public const string Models = App + "/models";
+
+    /// <summary>The directory of option lists.</summary>
+    public const string Options = App + "/options";
+
+    /// <summary>The directory of static content.</summary>
+    public const string WebRoot = App + "/wwwroot";
+
+    /// <summary>The app configuration directory.</summary>
+    public const string Config = App + "/config";
+
+    /// <summary>The scripts and stylesheets that the frontend loads.</summary>
+    public const string Assets = Config + "/assets.json";
+
+    /// <summary>The file name of the app's metadata.</summary>
+    public const string MetadataFileName = "applicationmetadata.json";
+
+    /// <summary>The app's metadata and data type declarations.</summary>
+    public const string Metadata = Config + "/" + MetadataFileName;
+
+    /// <summary>The BPMN process definition.</summary>
+    public const string Process = Config + "/process/process.bpmn";
+
+    /// <summary>The authorization policy.</summary>
+    public const string Policy = Config + "/authorization/policy.xml";
+
+    /// <summary>The directory of text resources.</summary>
+    public const string Texts = Config + "/texts";
+
+    /// <summary>The directory of layout sets or task folders.</summary>
+    public const string Ui = App + "/ui";
+
+    /// <summary>The name of the layout set declarations in older apps.</summary>
+    public const string LayoutSetsFileName = "layout-sets.json";
+
+    /// <summary>The layout set declarations in older apps.</summary>
+    public const string LayoutSets = Ui + "/" + LayoutSetsFileName;
+
+    /// <summary>The directory of pages within a UI folder.</summary>
+    public const string LayoutsFolderName = "layouts";
+
+    /// <summary>The name shared by global and per-folder UI settings.</summary>
+    public const string TaskSettingsFileName = "Settings.json";
+
+    /// <summary>The global settings shared by UI folders.</summary>
+    public const string UiSettings = Ui + "/" + TaskSettingsFileName;
+
+    /// <summary>The settings of a single UI folder, such as a task or subform.</summary>
+    public static string TaskSettings(string folder)
+    {
+        if (folder is null || folder.AsSpan().IndexOf('/') >= 0 || !IsRelative(folder))
+        {
+            throw new ArgumentException("Expected a single UI folder name.", nameof(folder));
+        }
+
+        return Ui + "/" + folder + "/" + TaskSettingsFileName;
+    }
+
+    /// <summary>Expresses a convention under <see cref="App"/> relative to the project directory.</summary>
+    public static string ProjectRelative(string path)
+    {
+        const string prefix = App + "/";
+        if (path is null || !path.StartsWith(prefix, StringComparison.Ordinal) || !IsRelative(path))
+        {
+            throw new ArgumentException("Expected a repository path under " + prefix, nameof(path));
+        }
+
+        return path.Substring(prefix.Length);
+    }
+
+    // Both sources and build analyzers discover UI folders by their settings. A compiler supplies absolute
+    // paths and matches the runtime's exact spelling. A repository reader also accepts Windows casing.
+    internal static string? TaskFolder(string path, string uiPrefix, StringComparison comparison)
+    {
+        const string suffix = "/" + TaskSettingsFileName;
+        int length = path.Length - uiPrefix.Length - suffix.Length;
+        if (length <= 0 || !path.StartsWith(uiPrefix, comparison) || !path.EndsWith(suffix, comparison))
+        {
+            return null;
+        }
+
+        return path.IndexOf('/', uiPrefix.Length, length) < 0 ? path.Substring(uiPrefix.Length, length) : null;
+    }
+
+    // A relative path whose segments are not empty, . or .., without \ or NUL. It has no : either, which on Windows
+    // names a drive, as in C:/x, or a stream of a file.
+    internal static bool IsRelative(string value)
+    {
+        int start = 0;
+        for (int i = 0; i <= value.Length; i++)
+        {
+            if (i < value.Length && value[i] is '\\' or '\0' or ':')
+            {
+                return false;
+            }
+
+            if (i == value.Length || value[i] == '/')
+            {
+                int length = i - start;
+                bool dots =
+                    (length == 1 && value[start] == '.')
+                    || (length == 2 && value[start] == '.' && value[start + 1] == '.');
+                if (length == 0 || dots)
+                {
+                    return false;
+                }
+
+                start = i + 1;
+            }
+        }
+
+        return true;
+    }
+}

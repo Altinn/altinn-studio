@@ -43,7 +43,7 @@ public sealed class ApplicationMetadataAnalyzerTests
     private sealed class SingleReadFile(SourceText source) : AdditionalText
     {
         private bool _read;
-        public override string Path => MetadataDiagnostics.MetadataPath;
+        public override string Path => AnalyzerApp.Metadata;
 
         public override SourceText GetText(CancellationToken cancellationToken = default)
         {

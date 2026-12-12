@@ -1,5 +1,6 @@
 using Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.Tests;
 
@@ -27,7 +28,7 @@ public sealed class BlockedUpgradeTests
                 </Project>
                 """
             )
-            .WithFile(TestApp.MetadataPath, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""")
+            .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""")
             .WithFile("App/config/process/process.bpmn", BpmnBuilder.Process(BpmnBuilder.Task("Task_1", "custom")))
             .WithFile("App/ui/Task_1/settings.json", "{}");
         using var app = new TempAppFolder();
@@ -116,7 +117,7 @@ public sealed class BlockedUpgradeTests
                 </Project>
                 """
             )
-            .WithFile(TestApp.MetadataPath, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""");
+            .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""");
         using var app = new TempAppFolder();
         app.WriteRepository(files);
         var progress = new List<UpgradeProgress>();

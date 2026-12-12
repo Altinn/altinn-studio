@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
@@ -21,7 +22,7 @@ public sealed class TaskBindingReaderTests
     {
         var app = TaskBindingApps
             .SingleTask("data")
-            .WithoutFile(TestApp.MetadataPath)
+            .WithoutFile(AppPaths.Metadata)
             .WithFile("App/Config/ApplicationMetadata.json", "\uFEFF{/* c */\"DataTypes\":[{\"ID\":\"model\"},]}");
         var reader = new TaskBindingReader();
         var description = new AppDescriptionReader();
@@ -37,14 +38,38 @@ public sealed class TaskBindingReaderTests
         var bindings = reader.Build();
         Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(description.Build());
         Assert.Equal("App/Config/ApplicationMetadata.json", bindings.Metadata?.Value);
-        Assert.Equal(TaskBindingReader.Process, bindings.Process?.Value);
+        Assert.Equal(AppPaths.Process, bindings.Process?.Value);
         Assert.Null(bindings.CheckDefaultDataType("Task_1", "model"));
         Assert.Equal(TaskBindingIssue.MissingDataType, bindings.CheckDefaultDataType("Task_1", null));
 
         // A second file differing only by case makes this source ambiguous. Earlier observations stay valid.
-        reader.Read(TestAppSource.Path(TestApp.MetadataPath), TaskBindingApps.Legacy.ReadText(TestApp.MetadataPath));
+        reader.Read(TestAppSource.Path(AppPaths.Metadata), TaskBindingApps.Legacy.ReadText(AppPaths.Metadata));
         Assert.Null(bindings.CheckDefaultDataType("Task_1", "model"));
         Assert.Equal(TaskBindingIssue.MetadataUnavailable, reader.Build().CheckDefaultDataType("Task_1", "model"));
+    }
+
+    [Fact]
+    public void AlreadyParsedMetadataAndRawFilesShareTheSameAmbiguityRules()
+    {
+        var app = TaskBindingApps.SingleTask("data");
+        var reader = new TaskBindingReader();
+        var path = TestAppSource.Path("App/Config/ApplicationMetadata.json");
+        var metadata = MetadataBindings.Parse(app.ReadText(AppPaths.Metadata));
+        reader.Read(TestAppSource.Path(AppPaths.Process), app.ReadText(AppPaths.Process));
+        reader.ReadMetadata(path, metadata);
+        var valid = reader.Build();
+        Assert.Same(path, valid.Metadata);
+        Assert.Null(valid.CheckDefaultDataType("Task_1", "model"));
+
+        reader.Read(TestAppSource.Path(AppPaths.Metadata), app.ReadBytes(AppPaths.Metadata));
+        Assert.Equal(TaskBindingIssue.MetadataUnavailable, reader.Build().CheckDefaultDataType("Task_1", "model"));
+        Assert.Null(valid.CheckDefaultDataType("Task_1", "model"));
+
+        reader = new TaskBindingReader();
+        reader.ReadMetadata(path, null);
+        reader.ReadMetadata(TestAppSource.Path(AppPaths.Metadata), metadata);
+        Assert.Equal(TaskBindingIssue.MetadataUnavailable, reader.Build().CheckDefaultDataType("Task_1", "model"));
+        Assert.Throws<ArgumentException>(() => reader.ReadMetadata(TestAppSource.Path(AppPaths.Process), metadata));
     }
 
     [Theory]
@@ -98,7 +123,7 @@ public sealed class TaskBindingReaderTests
     [InlineData("<!DOCTYPE definitions><definitions><process/></definitions>")]
     public void ProcessUncertaintyIsDifferentFromAnOptionalTask(string content)
     {
-        var bindings = Read(TestApp.Empty().WithFile(TaskBindingReader.Process, content));
+        var bindings = Read(TestApp.Empty().WithFile(AppPaths.Process, content));
         Assert.Equal(TaskBindingIssue.ProcessUnavailable, bindings.CheckDefaultDataType("Task_1", "model"));
         Assert.Null(bindings.CheckDefaultDataType(null, null));
     }
@@ -113,7 +138,7 @@ public sealed class TaskBindingReaderTests
     public void MissingOrInvalidMetadataCannotAuthorizeARequiredBinding(string? metadata)
     {
         var app = TaskBindingApps.SingleTask("data");
-        app = metadata is null ? app.WithoutFile(TestApp.MetadataPath) : app.WithFile(TestApp.MetadataPath, metadata);
+        app = metadata is null ? app.WithoutFile(AppPaths.Metadata) : app.WithFile(AppPaths.Metadata, metadata);
 
         Assert.Equal(TaskBindingIssue.MetadataUnavailable, Read(app).CheckDefaultDataType("Task_1", "model"));
     }
@@ -124,7 +149,7 @@ public sealed class TaskBindingReaderTests
         var bindings = Read(
             TaskBindingApps
                 .SingleTask("data")
-                .WithFile(TestApp.MetadataPath, """{"dataTypes":[{"id":"a"},{"id":"model"},{"id":"a"}]}""")
+                .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"a"},{"id":"model"},{"id":"a"}]}""")
         );
 
         Assert.Equal(new DuplicateDataType("a", [0, 2]), Assert.Single(bindings.DuplicateDataTypes));

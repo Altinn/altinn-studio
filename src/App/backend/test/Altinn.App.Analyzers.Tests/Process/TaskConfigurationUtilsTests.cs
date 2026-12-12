@@ -22,8 +22,6 @@ namespace Altinn.App.Analyzers.Tests.Process;
 
 public class TaskConfigurationUtilsTests
 {
-    private const string ProcessPath = "/repo/App/config/process/process.bpmn";
-
     private const string SettingInvalid = "ALTINNAPP1020";
     private const string ElementIgnored = "ALTINNAPP1021";
     private const string UnusableEnvironmentAttribute = "ALTINNAPP1022";
@@ -1156,7 +1154,7 @@ public class TaskConfigurationUtilsTests
     {
         var diagnostics = new List<Diagnostic>();
         TaskConfigurationUtils.CollectDiagnostics(
-            ImmutableArray.Create<AdditionalText>(new InMemoryAdditionalText(ProcessPath, process)),
+            ImmutableArray.Create<AdditionalText>(new InMemoryAdditionalText(AnalyzerApp.Process, process)),
             CancellationToken.None,
             diagnostics
         );

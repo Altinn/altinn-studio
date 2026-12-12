@@ -175,7 +175,7 @@ public sealed class MetadataBindingsTests
 
         static DataTypeBinding Binding(TestApp app)
         {
-            var metadata = MetadataBindings.Parse(app.ReadText(TestApp.MetadataPath));
+            var metadata = MetadataBindings.Parse(app.ReadText(AppPaths.Metadata));
             Assert.NotNull(metadata);
             return Assert.Single(metadata.DataTypes);
         }

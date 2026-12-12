@@ -8,14 +8,10 @@ namespace Altinn.App.Analyzers.Tests.Process;
 
 public class PdfServiceTaskUtilsTests
 {
-    private const string AppRoot = "/repo/App/";
-    private const string ProcessPath = AppRoot + "config/process/process.bpmn";
-
     private const string NothingToRender = "ALTINNAPP1000";
     private const string EntryAddsNothing = "ALTINNAPP1002";
     private const string SubformUiFolderCannotRender = "ALTINNAPP1024";
     private const string PdfLayoutNotFound = "ALTINNAPP1026";
-    private const string MetadataPath = AppRoot + "config/applicationmetadata.json";
 
     [Fact]
     public void Listing_Tasks_With_UI_Folders_Is_Valid()
@@ -180,7 +176,7 @@ public class PdfServiceTaskUtilsTests
             Process(PdfTask("PdfTask", "Task_1")),
             UiFolder("Task_1"),
             new InMemoryAdditionalText(
-                AppRoot + "ui/PdfTask/Settings.json",
+                AnalyzerApp.TaskSettings("PdfTask"),
                 $$"""{ "{{pagesProperty}}": { "order": ["Page1"], "{{pdfLayoutNameProperty}}": "PdfLayout" } }"""
             ),
             Layout("PdfTask", "PdfLayout")
@@ -195,7 +191,7 @@ public class PdfServiceTaskUtilsTests
         var diagnostics = Collect(
             Process(PdfTask("PdfTask", "Task_1")),
             UiFolder("Task_1"),
-            new InMemoryAdditionalText(AppRoot + "ui/PdfTask/Settings.json", "{ not json")
+            new InMemoryAdditionalText(AnalyzerApp.TaskSettings("PdfTask"), "{ not json")
         );
 
         Assert.Empty(diagnostics);
@@ -220,8 +216,8 @@ public class PdfServiceTaskUtilsTests
         var diagnostics = Collect(
             Process(PdfTask("PdfTask", "Task_1")),
             UiFolder("Task_2"),
-            new InMemoryAdditionalText(AppRoot + "ui/Settings.json", Settings(null)),
-            new InMemoryAdditionalText(AppRoot + "ui/Task_1/layouts/Settings.json", Settings(null))
+            new InMemoryAdditionalText(AnalyzerApp.UiSettings, Settings(null)),
+            new InMemoryAdditionalText(AnalyzerApp.Layout("Task_1", "Settings"), Settings(null))
         );
 
         Assert.Equal(EntryAddsNothing, Assert.Single(diagnostics).Id);
@@ -319,7 +315,7 @@ public class PdfServiceTaskUtilsTests
     {
         var diagnostics = Collect(
             Process(SubformPdfTask("SubformPdf", "Subform")),
-            new InMemoryAdditionalText(AppRoot + "ui/Subform/Settings.json", settings),
+            new InMemoryAdditionalText(AnalyzerApp.TaskSettings("Subform"), settings),
             Metadata("vehicle")
         );
 
@@ -350,7 +346,7 @@ public class PdfServiceTaskUtilsTests
     {
         var diagnostics = Collect(
             Process(SubformPdfTask("SubformPdf", "Subform")),
-            new InMemoryAdditionalText(AppRoot + "ui/Subform/Settings.json", """{ "DefaultDataType": "vehicle" }""")
+            new InMemoryAdditionalText(AnalyzerApp.TaskSettings("Subform"), """{ "DefaultDataType": "vehicle" }""")
         );
 
         Assert.Empty(diagnostics);
@@ -375,7 +371,7 @@ public class PdfServiceTaskUtilsTests
     {
         var diagnostics = Collect(
             Process(SubformPdfTask("SubformPdf", "Subform")),
-            new InMemoryAdditionalText(AppRoot + "ui/Subform/Settings.json", "{ not json"),
+            new InMemoryAdditionalText(AnalyzerApp.TaskSettings("Subform"), "{ not json"),
             Metadata("vehicle")
         );
 
@@ -407,7 +403,7 @@ public class PdfServiceTaskUtilsTests
 
         var location = Assert.Single(Collect(process, UiFolder("Task_1"))).Location;
 
-        Assert.Equal(ProcessPath, location.GetLineSpan().Path);
+        Assert.Equal(AnalyzerApp.Process, location.GetLineSpan().Path);
         Assert.Equal("<bpmn:serviceTask", process.Substring(location.SourceSpan.Start, location.SourceSpan.Length));
     }
 
@@ -453,7 +449,7 @@ public class PdfServiceTaskUtilsTests
     private static List<Diagnostic> Collect(string process, params AdditionalText[] uiFiles)
     {
         var files = ImmutableArray.CreateBuilder<AdditionalText>();
-        files.Add(new InMemoryAdditionalText(ProcessPath, process));
+        files.Add(new InMemoryAdditionalText(AnalyzerApp.Process, process));
         files.AddRange(uiFiles);
 
         var diagnostics = new List<Diagnostic>();
@@ -463,13 +459,13 @@ public class PdfServiceTaskUtilsTests
 
     private static AdditionalText SubformFolder(string folder, string defaultDataType) =>
         new InMemoryAdditionalText(
-            AppRoot + $"ui/{folder}/Settings.json",
+            AnalyzerApp.TaskSettings(folder),
             $$"""{ "defaultDataType": "{{defaultDataType}}", "pages": { "order": ["Page1"] } }"""
         );
 
     private static AdditionalText Metadata(params string[] dataTypes) =>
         new InMemoryAdditionalText(
-            MetadataPath,
+            AnalyzerApp.Metadata,
             $$"""{ "id": "ttd/app", "org": "ttd", "dataTypes": [{{string.Join(
                 ", ",
                 dataTypes.Select(id => $$"""{ "id": "{{id}}" }""")
@@ -485,10 +481,10 @@ public class PdfServiceTaskUtilsTests
         );
 
     private static AdditionalText UiFolder(string folder, string? pdfLayoutName = null) =>
-        new InMemoryAdditionalText(AppRoot + $"ui/{folder}/Settings.json", Settings(pdfLayoutName));
+        new InMemoryAdditionalText(AnalyzerApp.TaskSettings(folder), Settings(pdfLayoutName));
 
     private static AdditionalText Layout(string folder, string page) =>
-        new InMemoryAdditionalText(AppRoot + $"ui/{folder}/layouts/{page}.json", """{ "data": { "layout": [] } }""");
+        new InMemoryAdditionalText(AnalyzerApp.Layout(folder, page), """{ "data": { "layout": [] } }""");
 
     private static string Settings(string? pdfLayoutName) =>
         pdfLayoutName is null

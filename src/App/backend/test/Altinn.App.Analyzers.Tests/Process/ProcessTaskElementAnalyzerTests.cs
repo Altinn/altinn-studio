@@ -14,8 +14,6 @@ namespace Altinn.App.Analyzers.Tests.Process;
 /// </summary>
 public class ProcessTaskElementAnalyzerTests
 {
-    private const string ProcessPath = "/repo/App/config/process/process.bpmn";
-
     private const string Usings = """
         using System.Threading.Tasks;
         using Altinn.App.Core.Features.Process;
@@ -324,7 +322,7 @@ public class ProcessTaskElementAnalyzerTests
         Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
 
         var options = new AnalyzerOptions(
-            [new InMemoryAdditionalText(ProcessPath, process)],
+            [new InMemoryAdditionalText(AnalyzerApp.Process, process)],
             new AltinnAppOptionsProvider(isAltinnApp)
         );
         return await compilation

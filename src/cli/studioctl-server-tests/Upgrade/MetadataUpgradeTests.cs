@@ -3,6 +3,7 @@ using Altinn.Studio.AppUpgrade;
 using Altinn.Studio.AppUpgrade.Tests;
 using Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Studioctl;
 using Microsoft.AspNetCore.Http;
 
@@ -16,7 +17,7 @@ public sealed class MetadataUpgradeTests
         using var app = new TempAppFolder();
         app.WriteSourceApp();
         const string file = "config/applicationmetadata.json";
-        var source = TaskBindingApps.Commented.ReadText(TestApp.MetadataPath);
+        var source = TaskBindingApps.Commented.ReadText(AppPaths.Metadata);
         app.Write(file, source);
         app.CommitEverything();
         var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
@@ -42,7 +43,7 @@ public sealed class MetadataUpgradeTests
         Assert.False(finding.TryGetProperty("title", out _));
         Assert.False(finding.TryGetProperty("guidance", out _));
         var location = Assert.Single(finding.GetProperty("evidence").EnumerateArray());
-        Assert.Equal(TestApp.MetadataPath, location.GetProperty("path").GetString());
+        Assert.Equal(AppPaths.Metadata, location.GetProperty("path").GetString());
         var binding = location.GetProperty("binding");
         Assert.Equal("model", binding.GetProperty("dataTypeId").GetString());
         Assert.Equal("ALTINNAPP0603", binding.GetProperty("diagnosticId").GetString());
@@ -55,7 +56,7 @@ public sealed class MetadataUpgradeTests
         var applied = await service.RunAsync(request, new UpgradeRun("v9", false), token);
         var summary = Assert.IsType<UpgradeSummary>(applied.Summary);
         Assert.Equal(report.GetProperty("candidateDigest").GetString(), summary.CandidateDigest);
-        var receipt = Assert.Single(summary.Changes, c => c.Path == TestApp.MetadataPath);
+        var receipt = Assert.Single(summary.Changes, c => c.Path == AppPaths.Metadata);
         Assert.True(receipt.Applied && receipt.Staged);
         Assert.Contains("app.dataTypeTaskIds", receipt.Owners);
         Assert.Equal("""{/* c */"dataTypes":[{"id":"model","taskIds":["Task_1"]}]}""", app.Read(file));

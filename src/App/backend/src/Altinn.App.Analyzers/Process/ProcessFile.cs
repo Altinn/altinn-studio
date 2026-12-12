@@ -10,7 +10,7 @@ namespace Altinn.App.Analyzers.Process;
 /// </summary>
 internal static class ProcessFile
 {
-    internal const string RelativePath = "config/process/process.bpmn";
+    private static readonly string _relativePath = AppPaths.ProjectRelative(AppPaths.Process);
 
     /// <summary>The namespaces the app runtime binds to when it reads the process.</summary>
     internal static readonly XNamespace Bpmn = "http://www.omg.org/spec/BPMN/20100524/MODEL";
@@ -58,7 +58,7 @@ internal static class ProcessFile
     internal static AdditionalText? FindSingle(ImmutableArray<AdditionalText> additionalFiles) =>
         AdditionalFiles.Single(
             additionalFiles,
-            file => NormalizedPath(file).EndsWith(RelativePath, StringComparison.OrdinalIgnoreCase)
+            file => AdditionalFiles.NormalizedPath(file).EndsWith(_relativePath, StringComparison.OrdinalIgnoreCase)
         );
 
     /// <summary>
@@ -122,5 +122,10 @@ internal static class ProcessFile
     /// </summary>
     internal static string Tag(string name) => $"<altinn:{name}>";
 
-    internal static string NormalizedPath(AdditionalText file) => file.Path.Replace('\\', '/');
+    /// <summary>The project directory, including the trailing separator, inferred from its process file.</summary>
+    internal static string AppRoot(AdditionalText processFile)
+    {
+        var path = AdditionalFiles.NormalizedPath(processFile);
+        return path.Substring(0, path.Length - _relativePath.Length);
+    }
 }
