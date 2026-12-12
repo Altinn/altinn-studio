@@ -15,6 +15,9 @@ internal sealed class ProjectMigrations(
     private const string MinimumPackageVersion = "9.0.0-preview.10";
 
     private readonly UpgradeEvidence _project = UpgradeEvidence.File(options.ProjectFile);
+    private PackageTarget.Available? _selected;
+
+    internal RestoredApi? RestoredApi { get; private set; }
 
     private UpgradeEvidence PackageConstraint(string? package = null, int? exitCode = null, string? source = null) =>
         _project with
@@ -99,7 +102,6 @@ internal sealed class ProjectMigrations(
         // both framework and dependencies together and writes the project once.
         options.CancellationToken.ThrowIfCancellationRequested();
         string? sourceRoot = null;
-        string? targetVersion = null;
         if (options.ConvertPackageReferences)
         {
             if (string.IsNullOrWhiteSpace(options.StudioRoot))
@@ -120,13 +122,14 @@ internal sealed class ProjectMigrations(
             );
             if (target is not PackageTarget.Available available)
                 return TargetUnavailable(target);
-            targetVersion = available.Version;
+            _selected = available;
+            options.Report.Library = options.Report.Library with { Selected = available.Version };
         }
 
         var log = new MigrationLog();
         var rewriter = new ProjectFileRewriter(
             projectFile,
-            targetVersion: targetVersion ?? MinimumPackageVersion,
+            targetVersion: _selected?.Version.Value ?? MinimumPackageVersion,
             targetFramework: framework.TargetFramework,
             edits: context.Edits
         );
@@ -151,10 +154,10 @@ internal sealed class ProjectMigrations(
                 )
             );
         }
-        else if (targetVersion is not null)
+        else if (_selected is not null)
         {
             var changes = await rewriter.Upgrade(preserveNewerPackageVersions: true, options.CancellationToken);
-            var packages = new AppPackageTarget(targetVersion, framework.TargetFramework, changes);
+            var packages = new AppPackageTarget(_selected.Version.Value, framework.TargetFramework, changes);
             log.Add(
                 changes.Count > 0
                     ? UpgradeFinding.Changed("project.packageFloor", packages, evidence: [_project])
@@ -253,13 +256,19 @@ internal sealed class ProjectMigrations(
     internal Migration ResolveDependencies() =>
         Migration.RunTool(
             "project.dependencies",
-            context =>
-                new NuGetDowngradeResolver().ResolveAsync(
+            async context =>
+            {
+                var target = _selected ?? throw new InvalidOperationException("Expected a selected package target.");
+                var resolution = await new NuGetDowngradeResolver(target).ResolveAsync(
                     options.ProjectFolder,
                     projectFile,
                     context.CancellationToken,
                     context.Edits
-                )
+                );
+                RestoredApi = resolution.Api;
+                options.Report.Library = options.Report.Library with { Restored = RestoredApi?.Version };
+                return resolution.Result;
+            }
         );
 
     private static bool IsSubPathOf(string parentPath, string childPath)

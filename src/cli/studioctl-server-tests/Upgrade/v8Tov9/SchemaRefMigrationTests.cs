@@ -1,6 +1,8 @@
 using System.Text;
+using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -14,13 +16,27 @@ public sealed class SchemaRefMigrationTests : IDisposable
     /// <summary>The UTF-8 byte order mark some editors put first in a file, as the character it decodes to.</summary>
     private const string Bom = "\uFEFF";
 
+    private static readonly RestoredApi _api =
+        RestoredApi.FromTargets(
+            JsonSerializer.SerializeToElement(
+                new Dictionary<string, object>
+                {
+                    ["net11.0"] = new Dictionary<string, object>
+                    {
+                        ["Altinn.App.Api/" + Version] = new { type = "package" },
+                    },
+                }
+            ),
+            new PackageTarget.Available(SemanticVersion.Parse(Version))
+        ) ?? throw new InvalidOperationException();
+
     private readonly TempAppFolder _app = new();
 
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> Migrate()
     {
-        var plan = await SchemaRefMigration.Plan(_app.Root, Version, TestContext.Current.CancellationToken);
+        var plan = await SchemaRefMigration.Plan(_app.Root, _api, TestContext.Current.CancellationToken);
         DocumentEdit.ApplyAll(plan.Edits);
         return plan;
     }
@@ -36,7 +52,7 @@ public sealed class SchemaRefMigrationTests : IDisposable
         Assert.Equal(UpgradeDisposition.Blocked, Assert.Single(missing.Findings).Disposition);
         Assert.Empty(missing.Edits);
 
-        var plan = await SchemaRefMigration.Plan(_app.Root, Version, token);
+        var plan = await SchemaRefMigration.Plan(_app.Root, _api, token);
         var change = Assert.Single(plan.Findings);
         Assert.Equal("schema.updated", change.Code);
         Assert.Equal(Version, Assert.IsType<SchemaLocation>(change.Detail).Version);

@@ -32,7 +32,7 @@ public sealed class AppFilesTests
 
         var report = new UpgradeReport();
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
-        var result = await OfflineUpgrade.Run(workspace.Root, report, TextWriter.Null, workspace.Journal, token);
+        var result = await OfflineUpgrade.Run(workspace, report, token);
         Assert.True(result is UpgradeOutcome.Completed or UpgradeOutcome.Manual);
         Assert.DoesNotContain(report.Findings, finding => finding.RuleId == "app.dataTypeTaskIds");
         Assert.DoesNotContain(

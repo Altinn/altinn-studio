@@ -53,7 +53,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         );
     }
 
-    public IEnumerable<Migration> AfterLayouts(string? appPackageVersion, Migration? restore)
+    public IEnumerable<Migration> AfterLayouts(RestoredApi? api, Migration? restore)
     {
         var scanner = source.Scanner;
         yield return Migration.Define(
@@ -142,7 +142,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         );
         var schemas = Migration.Define(
             "app.schemaRefs",
-            context => SchemaRefMigration.Plan(projectFolder, appPackageVersion, context.CancellationToken)
+            context => SchemaRefMigration.Plan(projectFolder, api, context.CancellationToken)
         ) with
         {
             AnalyzeIfBlocked = (_, _) =>

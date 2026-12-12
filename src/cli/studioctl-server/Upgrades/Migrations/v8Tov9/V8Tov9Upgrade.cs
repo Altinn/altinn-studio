@@ -12,11 +12,11 @@ internal sealed record V8Tov9UpgradeOptions(
     bool ConvertPackageReferences,
     string? StudioRoot,
     UpgradeReport Report,
+    AppDescription Source,
     CancellationToken CancellationToken,
     bool SkipSemanticAnalysis = false,
     string? OriginalProjectFolder = null,
-    ChangeJournal? Journal = null,
-    AppDescription? Source = null
+    ChangeJournal? Journal = null
 );
 
 /// <summary>
@@ -44,10 +44,11 @@ internal static class V8Tov9Upgrade
         if (!File.Exists(projectFile))
             return Reject("checkout.missingProject", projectFile);
 
-        var projectChecks = new ProjectChecks.ProjectChecks(projectFile);
+        var projectChecks = new ProjectChecks.ProjectChecks(options.Source);
         var alreadyTargetsV9 = projectChecks.IsTargetVersion();
         var usesProjectReferences = projectChecks.HasAltinnProjectReferences();
         var report = options.Report;
+        report.Library = new UpgradeLibrary(Declared: projectChecks.DeclaredLibrary);
         var token = options.CancellationToken;
         var pipeline = new MigrationPipeline(projectFolder, options.Journal, report, token);
         var project = new ProjectMigrations(options, projectFile, projectChecks);
@@ -55,7 +56,7 @@ internal static class V8Tov9Upgrade
         Migration? sourceBlocker = null;
         if (!projectChecks.SupportedSourceVersion() && !alreadyTargetsV9)
         {
-            if (projectChecks.UneditableSourceVersion(options.Source) is not { } version)
+            if (projectChecks.UneditableSourceVersion is not { } version)
                 return Reject("project.unsupportedSource", projectFile, UpgradeOutcome.Unsupported);
 
             sourceBlocker = project.UneditableVersion(version);
@@ -97,13 +98,11 @@ internal static class V8Tov9Upgrade
 
         await pipeline.Run(ProjectRules());
 
-        // A known target is sufficient for the remaining conversions. Only the schema URL
-        // depends on a successful restore, which can itself raise the selected version.
-        string? restoredVersion = null;
+        // The selected package floor is enough for the other conversions. Only schema URLs
+        // need the actual API version from the last successful restore.
         if (restore is not null)
         {
-            if (await pipeline.Run(restore) == MigrationStatus.Completed)
-                restoredVersion = new ProjectChecks.ProjectChecks(projectFile).AppPackageVersion();
+            await pipeline.Run(restore);
             report.Restore = pipeline.Check("restore", restore);
         }
         await pipeline.Run(
@@ -132,7 +131,7 @@ internal static class V8Tov9Upgrade
                 yield return rule;
             foreach (var rule in new LayoutMigrations(projectFolder).Rules())
                 yield return rule;
-            foreach (var rule in app.AfterLayouts(restoredVersion, restore))
+            foreach (var rule in app.AfterLayouts(project.RestoredApi, restore))
                 yield return rule;
             yield return GeneratedTypeReferenceFinalizer.Rule(
                 source.Scanner,

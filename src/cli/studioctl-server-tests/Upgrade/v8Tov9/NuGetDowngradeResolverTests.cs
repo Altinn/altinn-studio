@@ -3,6 +3,7 @@ using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Common.Domain;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -18,12 +19,11 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
         _app.Write("../NuGet.Config", "<configuration><packageSources><clear /></packageSources></configuration>");
         var projectFile = _app.Write("App.csproj", "<Project Sdk=\"Missing.Sdk\" />");
 
-        var result = await new NuGetDowngradeResolver().ResolveAsync(
-            _app.Root,
-            projectFile,
-            TestContext.Current.CancellationToken
-        );
+        var (result, api) = await new NuGetDowngradeResolver(
+            new PackageTarget.Available(SemanticVersion.Parse("9.0.0-preview.10"))
+        ).ResolveAsync(_app.Root, projectFile, TestContext.Current.CancellationToken);
 
+        Assert.Null(api);
         Assert.True(result.RequiresManualFollowUp);
         var finding = Assert.Single(result.Findings);
         Assert.Equal("project.restoreFailed", finding.Code);

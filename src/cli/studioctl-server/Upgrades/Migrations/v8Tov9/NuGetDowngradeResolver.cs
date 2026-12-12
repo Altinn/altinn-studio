@@ -1,5 +1,6 @@
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -11,13 +12,16 @@ internal sealed record RemainingDowngrades(ValueList<PackageDowngrade> Packages)
 
 internal sealed record RestoreFailure(int ExitCode, string? Diagnostic) : UpgradeDetail;
 
+/// <summary>Restore can succeed without resolving an API package, for example when an item was inactive.</summary>
+internal sealed record DependencyResolution(MigrationResult Result, RestoredApi? Api);
+
 /// <summary>Raises explicit package references to the floors reported by restore and verifies the result.</summary>
-internal sealed class NuGetDowngradeResolver
+internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
 {
     // Raising one floor can surface another. The final restore verifies the last allowed repair.
     private const int MaxIterations = 5;
 
-    public async Task<MigrationResult> ResolveAsync(
+    public async Task<DependencyResolution> ResolveAsync(
         string projectFolder,
         string projectFile,
         CancellationToken cancellationToken,
@@ -43,7 +47,8 @@ internal sealed class NuGetDowngradeResolver
                 break;
             }
 
-            if (iteration == MaxIterations)
+            // A dependency diagnostic cannot choose a different app major for this migration.
+            if (iteration == MaxIterations || pending.Any(ChangesTargetMajor))
             {
                 log.Add(
                     UpgradeFinding.Manual(
@@ -80,6 +85,15 @@ internal sealed class NuGetDowngradeResolver
             }
         }
 
-        return log.Result;
+        var result = log.Result;
+        var api = result.Status == MigrationStatus.Completed ? RestoredApi.Read(projectFile, target) : null;
+        return new DependencyResolution(result, api);
     }
+
+    private bool ChangesTargetMajor(PackageDowngrade downgrade) =>
+        AltinnPackageReferences.PackageName(downgrade.PackageId) is { } name
+        && (
+            !FormsAppLibrary.TryParse(new PackageReference(name, downgrade.RequiredVersion), out var package)
+            || package.Major != target.Version.Major
+        );
 }

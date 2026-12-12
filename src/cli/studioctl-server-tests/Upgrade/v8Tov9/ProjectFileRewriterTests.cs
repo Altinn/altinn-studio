@@ -72,9 +72,9 @@ public sealed class ProjectFileRewriterTests : IDisposable
             </Project>
             """
         );
-        var source = new ProjectChecks(path);
+        var source = new ProjectChecks(OfflineUpgrade.Describe(_app.Root));
         Assert.True(source.SupportedSourceVersion());
-        Assert.Equal("8.11.3", source.AppPackageVersion());
+        Assert.Equal("8.11.3", source.DeclaredLibrary?.SemanticVersion?.Value);
 
         await new ProjectFileRewriter(path, targetVersion: "9.0.5", targetFramework: "net11.0").Upgrade(
             cancellationToken: TestContext.Current.CancellationToken
@@ -84,9 +84,9 @@ public sealed class ProjectFileRewriterTests : IDisposable
         Assert.Equal("9.0.5", VersionOf(project, api));
         Assert.Equal("9.0.5", VersionOf(project, core));
         Assert.Equal("2.0.0", VersionOf(project, "Altinn.App.Core.Extra"));
-        var resumed = new ProjectChecks(path);
+        var resumed = new ProjectChecks(OfflineUpgrade.Describe(_app.Root));
         Assert.True(resumed.IsTargetVersion());
-        Assert.Equal("9.0.5", resumed.AppPackageVersion());
+        Assert.Equal("9.0.5", resumed.DeclaredLibrary?.SemanticVersion?.Value);
     }
 
     [Fact]

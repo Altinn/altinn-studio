@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
-using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -10,7 +10,7 @@ internal abstract record PackageTarget
 {
     private PackageTarget() { }
 
-    internal sealed record Available(string Version) : PackageTarget;
+    internal sealed record Available(SemanticVersion Version) : PackageTarget;
 
     internal sealed record NoCompatibleVersion : PackageTarget;
 
@@ -43,20 +43,20 @@ internal static class V9PackageVersionResolver
     )
     {
         var coreVersionSet = coreVersions.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var minimum = NuGetVersion.Parse(minimumVersion);
+        var minimum = SemanticVersion.Parse(minimumVersion);
         var latest = apiVersions
             .Where(coreVersionSet.Contains)
-            .Select(value => NuGetVersion.TryParse(value, out var version) ? version : null)
-            .OfType<NuGetVersion>()
+            .Select(value => SemanticVersion.TryParse(value, out var version) ? version : null)
+            .OfType<SemanticVersion>()
             .Where(v => v.Major == targetMajorVersion && v >= minimum)
-            .OrderBy(v => v.IsPrerelease)
+            .OrderBy(v => v.IsPreRelease)
             .ThenByDescending(v => v)
             .FirstOrDefault();
 
         if (latest is null)
             return new PackageTarget.NoCompatibleVersion();
 
-        return new PackageTarget.Available(latest.OriginalVersion ?? latest.ToNormalizedString());
+        return new PackageTarget.Available(latest);
     }
 
     private static async Task<(

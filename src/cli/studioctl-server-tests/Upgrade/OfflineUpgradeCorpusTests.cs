@@ -545,7 +545,7 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
     )> Run(UpgradeWorkspace copy, CancellationToken token)
     {
         var report = new UpgradeReport();
-        var outcome = await OfflineUpgrade.Run(copy.Root, report, TextWriter.Null, copy.Journal, token);
+        var outcome = await OfflineUpgrade.Run(copy, report, token);
         copy.EnsureSourceUnchanged(token);
         var candidate = copy.InspectCandidate(token, requireOwnership: true);
         using var plan = new UpgradePlan(outcome, report, "", "");

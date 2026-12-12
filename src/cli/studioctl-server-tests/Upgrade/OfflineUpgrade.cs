@@ -6,19 +6,37 @@ using Altinn.Studio.StudioctlServer.Studioctl;
 namespace Studioctl.Tests.Upgrade;
 
 /// <summary>Runs the file and syntax rules without loading a project or resolving dependencies.</summary>
-internal static class OfflineUpgrade
+internal sealed class OfflineUpgrade : AppSource
 {
+    // Small fixtures operate directly on their files. A workspace already captured its own source.
+    internal static AppDescription Describe(string folder)
+    {
+        var reader = new AppDescriptionReader();
+        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(folder, file).Replace(Path.DirectorySeparatorChar, '/');
+            if (TryCreatePath(relative, out var path) && reader.Needs(path))
+                reader.Read(path, File.ReadAllBytes(file));
+        }
+        return reader.Build();
+    }
+
+    public static Task<UpgradeOutcome> Run(UpgradeWorkspace workspace, UpgradeReport report, CancellationToken token) =>
+        Run(workspace.Root, workspace.Description, report, TextWriter.Null, workspace.Journal, token);
+
     public static Task<UpgradeOutcome> Run(string folder, UpgradeReport? report = null, TextWriter? error = null) =>
         Run(
             folder,
+            Describe(folder),
             report ?? new UpgradeReport(),
             error ?? TextWriter.Null,
             null,
             TestContext.Current.CancellationToken
         );
 
-    public static async Task<UpgradeOutcome> Run(
+    private static async Task<UpgradeOutcome> Run(
         string folder,
+        AppDescription source,
         UpgradeReport report,
         TextWriter error,
         ChangeJournal? journal,
@@ -36,6 +54,7 @@ internal static class OfflineUpgrade
                 StudioRoot: null,
                 Report: report,
                 CancellationToken: cancellationToken,
+                Source: source,
                 SkipSemanticAnalysis: true,
                 Journal: journal
             )

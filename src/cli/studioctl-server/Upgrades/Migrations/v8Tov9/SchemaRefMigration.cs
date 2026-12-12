@@ -46,11 +46,12 @@ internal static partial class SchemaRefMigration
             Disposition = UpgradeDisposition.Blocked,
         };
 
-    internal static async Task<MigrationResult> Plan(string projectFolder, string? version, CancellationToken token)
+    internal static async Task<MigrationResult> Plan(string projectFolder, RestoredApi? api, CancellationToken token)
     {
-        if (version is null)
+        if (api is null)
             return new MigrationResult(findings: [NoTargetVersion()]);
 
+        var version = api.Version.Value;
         var findings = new List<UpgradeFinding>();
         var edits = new List<DocumentEdit>();
         var updated = new List<UpgradeEvidence>();

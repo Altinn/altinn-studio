@@ -3,7 +3,6 @@ using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
-using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.ProjectFile;
 
@@ -79,7 +78,7 @@ internal sealed class ProjectFileRewriter
         CancellationToken cancellationToken = default
     )
     {
-        var target = NuGetVersion.Parse(_targetVersion);
+        var target = SemanticVersion.Parse(_targetVersion);
         var changes = new List<PackageVersionEdit>();
         foreach (var (package, attribute) in AltinnPackageReferences.Find(_doc))
         {
@@ -87,7 +86,8 @@ internal sealed class ProjectFileRewriter
                 continue;
             if (
                 preserveNewerPackageVersions
-                && PinnedPackageVersion.Parse(attribute.Value) is { } version
+                && FormsAppLibrary.TryParse(new PackageReference(package, attribute.Value), out var library)
+                && library.SemanticVersion is { } version
                 && version >= target
             )
                 continue;

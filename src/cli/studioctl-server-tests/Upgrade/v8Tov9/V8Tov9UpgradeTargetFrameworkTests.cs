@@ -3,6 +3,7 @@ using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -351,6 +352,94 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
     }
 
     [Fact]
+    public async Task SchemaVersionComesFromTheRestoredApiEvenWhenTheProjectDeclaresTheSelectedFloor()
+    {
+        const string floor = "9.0.0-preview.10";
+        const string resolved = "9.0.0-preview.11";
+        WritePackageApp("net10.0", floor);
+        WritePackage("Altinn.App.Api", resolved);
+        _app.Write(
+            "Directory.Build.targets",
+            $"""<Project><ItemGroup><PackageReference Update="Altinn.App.Api" Version="{resolved}" /></ItemGroup></Project>"""
+        );
+        _app.Write("schema.json", """{"$schema":"https://altinncdn.no/schemas/json/layout/layout.schema.v1.json"}""");
+        using var plan = await new UpgradeEngine().Plan(
+            new UpgradeRequest(_app.Root, UpgradeTarget.V9),
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        Assert.True(plan.CanApply, plan.Error);
+        Assert.Equal(floor, plan.Library.Declared?.Version);
+        Assert.Equal(floor, plan.Library.Selected?.Value);
+        Assert.Equal(resolved, plan.Library.Restored?.Value);
+        Assert.Equal(floor, plan.TargetVersion);
+        Assert.Contains(plan.Checks, c => c.Name == "restore" && c.Status == UpgradeCheckStatus.Passed);
+        plan.Apply(cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Contains($"/app-dist/{resolved}/", _app.Read("schema.json"));
+        Assert.Contains($"Version=\"{floor}\"", _app.Read("App.csproj"));
+    }
+
+    [Fact]
+    public async Task SuccessfulRestoreWithoutAnApiPackageDoesNotAuthorizeASchemaEdit()
+    {
+        WritePackageApp("net10.0", "9.0.0-preview.10");
+        _app.Write(
+            "Directory.Build.targets",
+            """<Project><ItemGroup><PackageReference Remove="Altinn.App.Api" /></ItemGroup></Project>"""
+        );
+        const string schema = """{"$schema":"https://altinncdn.no/schemas/json/layout/layout.schema.v1.json"}""";
+        _app.Write("schema.json", schema);
+
+        using var plan = await new UpgradeEngine().Plan(
+            new UpgradeRequest(_app.Root, UpgradeTarget.V9),
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        Assert.True(plan.CanApply, plan.Error);
+        Assert.NotNull(plan.Library.Selected);
+        Assert.Null(plan.Library.Restored);
+        Assert.Contains(plan.Checks, c => c.Name == "restore" && c.Status == UpgradeCheckStatus.Passed);
+        Assert.Contains(
+            plan.Findings,
+            f => f.Code == "schema.noVersion" && f.Disposition == UpgradeDisposition.Blocked
+        );
+        plan.Apply(cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal("net11.0", Framework());
+        Assert.Equal(schema, _app.Read("schema.json"));
+    }
+
+    [Fact]
+    public async Task ADependencyDiagnosticCannotChooseTheNextAppMajor()
+    {
+        const string target = "9.0.0-preview.10";
+        WritePackageApp("net10.0", target);
+        WritePackage("Altinn.App.Api", "10.0.0");
+        WritePackage("Fixture.Extension", "1.0.0", apiDependency: "10.0.0");
+        var path = Path.Combine(_app.Root, "App", "App.csproj");
+        var project = XDocument.Load(path);
+        project
+            .Descendants("ItemGroup")
+            .Single()
+            .Add(
+                new XElement(
+                    "PackageReference",
+                    new XAttribute("Include", "Fixture.Extension"),
+                    new XAttribute("Version", "1.0.0")
+                )
+            );
+        project.Save(path);
+
+        var result = await RunDefault();
+
+        Assert.Equal(3, result.ExitCode);
+        var summary = Assert.IsType<UpgradeSummary>(result.Summary);
+        var remaining = Assert.Single(summary.Findings, finding => finding.Code == "project.remainingDowngrades");
+        Assert.Equal("10.0.0", Assert.Single(remaining.RequireDetail<RemainingDowngrades>().Packages).RequiredVersion);
+        Assert.DoesNotContain(summary.Findings, finding => finding.Code == "project.packageRaised");
+        Assert.Contains($"Include=\"Altinn.App.Api\" Version=\"{target}\"", _app.Read("App.csproj"));
+    }
+
+    [Fact]
     public async Task DefaultUpgrade_PreservesAnExactPinOfTheLatestVersionAndUsesItsSchemaVersionOnRerun()
     {
         const string version = "[9.0.0-preview.11]";
@@ -484,12 +573,11 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         );
         var before = _app.Read("App.csproj");
 
-        var result = await new NuGetDowngradeResolver().ResolveAsync(
-            _app.Root,
-            project,
-            TestContext.Current.CancellationToken
-        );
+        var (result, api) = await new NuGetDowngradeResolver(
+            new PackageTarget.Available(SemanticVersion.Parse("9.0.0-preview.10"))
+        ).ResolveAsync(_app.Root, project, TestContext.Current.CancellationToken);
 
+        Assert.Null(api);
         Assert.True(result.RequiresManualFollowUp);
         Assert.Equal(before, _app.Read("App.csproj"));
         Assert.Equal(["project.addPackage", "project.restoreFailed"], result.Findings.Select(f => f.Code));

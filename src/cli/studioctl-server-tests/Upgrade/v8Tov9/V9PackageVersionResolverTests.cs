@@ -17,7 +17,7 @@ public sealed class V9PackageVersionResolverTests
             "9.0.0-preview.8"
         );
 
-        Assert.Equal("9.0.1", Assert.IsType<PackageTarget.Available>(version).Version);
+        Assert.Equal("9.0.1", Assert.IsType<PackageTarget.Available>(version).Version.Value);
     }
 
     [Fact]
@@ -33,7 +33,7 @@ public sealed class V9PackageVersionResolverTests
             "9.0.0-preview.8"
         );
 
-        Assert.Equal("9.0.0-preview.9", Assert.IsType<PackageTarget.Available>(version).Version);
+        Assert.Equal("9.0.0-preview.9", Assert.IsType<PackageTarget.Available>(version).Version.Value);
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class V9PackageVersionResolverTests
             "9.0.0-preview.8"
         );
 
-        Assert.Equal("9.0.0-preview.8", Assert.IsType<PackageTarget.Available>(version).Version);
+        Assert.Equal("9.0.0-preview.8", Assert.IsType<PackageTarget.Available>(version).Version.Value);
     }
 
     [Theory]

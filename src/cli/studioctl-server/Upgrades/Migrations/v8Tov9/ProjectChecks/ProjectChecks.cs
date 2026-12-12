@@ -1,121 +1,102 @@
-using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
-using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProjectChecks;
 
 /// <summary>
-/// Checks the project file for unsupported versions for the 'v8Tov9' upgrade
+/// Common describes the source, including versions obtained from properties and central management.
+/// This editor can replace only direct, unconditional Version attributes in the app project.
 /// </summary>
 internal sealed class ProjectChecks
 {
-    private readonly XDocument _doc;
-    private readonly XDocument? _directoryBuildProps;
-    private readonly PackageReference[] _packages;
-    private readonly PackageReference[] _inheritedPackages;
+    private readonly ProjectReferenceItems.Item[] _projects;
+    private readonly ProjectReferenceItems.Item[] _packages;
+    private readonly ProjectReferenceItems.Item[] _inheritedPackages;
+    private readonly FormsAppLibrary[] _editable;
 
-    public ProjectChecks(string projectFilePath)
+    public ProjectChecks(AppDescription source)
     {
-        _doc = XDocument.Parse(File.ReadAllText(projectFilePath));
-        _directoryBuildProps = LoadDirectoryBuildProps(projectFilePath);
-        _packages = [.. AltinnPackageReferences.Read(_doc)];
-        _inheritedPackages = [.. AltinnPackageReferences.Read(_directoryBuildProps)];
+        if (source.AppProject is not ProjectDescription.WellFormed project)
+            throw new InvalidDataException("Cannot read the app project.");
+
+        DeclaredLibrary = (source as AppDescription.FormsApp.WithLibrary)?.Library;
+        _packages = [.. project.Declarations.Packages.Where(IsAppPackage)];
+        _inheritedPackages = [.. (project.BuildPropsReferences?.Packages ?? []).Where(IsAppPackage)];
+        _projects =
+        [
+            .. project.Declarations.Projects.Concat(project.BuildPropsReferences?.Projects ?? []).Where(IsAppProject),
+        ];
+        _editable = [.. _packages.Select(EditableVersion).OfType<FormsAppLibrary>()];
+        if (
+            source is AppDescription.FormsApp.V8
+            && DeclaredLibrary is { Name: FormsAppLibrary.ApiPackageName, SemanticVersion: not null }
+            && _packages.Any(item => FormsAppLibrary.FindName(item.Name) == FormsAppLibrary.ApiPackageName)
+            && _editable.Length != _packages.Length
+        )
+            UneditableSourceVersion = DeclaredLibrary.Version;
     }
+
+    /// <summary>What the source files establish before restoring anything.</summary>
+    public FormsAppLibrary? DeclaredLibrary { get; }
 
     /// <summary>Local source checkouts use project references instead of versioned packages.</summary>
     public bool SupportedSourceVersion() => HasAltinnProjectReferences() || TargetsMajor(8);
 
-    // Knowing a central package version does not grant the project editor a safe place to change it.
-    public string? UneditableSourceVersion(AppDescription? source) =>
-        ApiReferences().ToArray() is [{ Version: null }]
-        && source
-            is AppDescription.FormsApp.V8
-            {
-                Library: { Name: FormsAppLibrary.ApiPackageName, SemanticVersion: not null } library
-            }
-            ? library.Version
-            : null;
+    // An exact shared v8 version still permits read-only checks against the original documents.
+    public string? UneditableSourceVersion { get; }
 
-    /// <summary>Allow resuming after the project moved to v9, even if the app still has a legacy frontend.</summary>
+    /// <summary>Allow resuming a v9 project even when it still has a legacy frontend.</summary>
     public bool IsTargetVersion() => TargetsMajor(9);
 
-    // The API brings Core transitively. If Core is also declared, all declarations must agree. The command
-    // accepts conventional ranges like [8,9) without drawing conclusions about the exact restored version.
+    // An explicit Core reference must agree with the API. Conventional [8,9) is accepted for
+    // upgrading, even though the range is insufficient to prove which package NuGet will use.
     private bool TargetsMajor(int major) =>
-        _packages.Any(package => package.Name == FormsAppLibrary.ApiPackageName)
-        && _packages.All(package => FormsAppLibrary.TryParse(package, out var library) && library.TargetMajor == major);
+        _editable.Length == _packages.Length
+        && _editable.Any(package => package.Name == FormsAppLibrary.ApiPackageName)
+        && _editable.All(package => package.TargetMajor == major);
 
-    private IEnumerable<PackageReference> ApiReferences() =>
-        _packages.Where(package => package.Name == FormsAppLibrary.ApiPackageName);
-
-    public bool HasAmbiguousPackageVersions() => _packages.Any(package => IsAmbiguousVersion(package.Version));
+    public bool HasAmbiguousPackageVersions() => _editable.Any(package => package.SemanticVersion is null);
 
     public bool HasUnsupportedInheritedPackageVersions(string minimumVersion)
     {
-        var minimum = NuGetVersion.Parse(minimumVersion);
-        return _inheritedPackages.Any(package =>
-            PinnedPackageVersion.Parse(package.Version) is not { } version
+        var minimum = SemanticVersion.Parse(minimumVersion);
+        return _inheritedPackages.Any(item =>
+            !FormsAppLibrary.TryParse(new PackageReference(item.Name, item.Version), out var library)
+            || library.SemanticVersion is not { } version
             || version.Major != minimum.Major
             || version < minimum
         );
     }
 
-    private static bool IsAmbiguousVersion(string? value)
-    {
-        return value is not null && VersionRange.TryParse(value, out _) && PinnedPackageVersion.Parse(value) is null;
-    }
+    public bool HasAltinnProjectReferences() => _projects.Length > 0;
 
-    /// <summary>A retained range or differing conditional pins cannot select one app-dist schema version.</summary>
-    public string? AppPackageVersion()
-    {
-        var versions = ApiReferences()
-            .Select(package => package.Version)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        return versions.Count == 1 ? PinnedPackageVersion.Parse(versions[0])?.ToNormalizedString() : null;
-    }
+    public bool HasConditionalAltinnProjectReferences() => _projects.Any(item => item.Conditional);
 
-    /// <summary>
-    /// Checks if the project uses ProjectReference for Altinn.App.Core or Altinn.App.Api
-    /// instead of PackageReference (typical for local development setups).
-    /// </summary>
-    public bool HasAltinnProjectReferences() => AltinnProjectReferences().Any();
-
-    public bool HasConditionalAltinnProjectReferences() =>
-        AltinnProjectReferences()
-            .Any(reference => reference.AncestorsAndSelf().Any(element => element.Attribute("Condition") is not null));
-
-    private IEnumerable<XElement> AltinnProjectReferences() =>
-        new[] { _doc, _directoryBuildProps }
-            .SelectMany(doc => doc?.Root?.Elements("ItemGroup").Elements("ProjectReference") ?? [])
-            .Where(reference =>
-                reference.Attribute("Include")?.Value is { } path
-                && (
-                    path.Contains(FormsAppLibrary.CorePackageName, StringComparison.OrdinalIgnoreCase)
-                    || path.Contains(FormsAppLibrary.ApiPackageName, StringComparison.OrdinalIgnoreCase)
-                )
-            );
-
-    /// <summary>Mixed declarations may select packages or source conditionally; do not assume source compatibility.</summary>
     public bool HasMixedAltinnReferences() =>
         HasAltinnProjectReferences() && (_packages.Length > 0 || HasInheritedAltinnPackageReferences());
 
     public bool HasInheritedAltinnPackageReferences() => _inheritedPackages.Length > 0;
 
-    private static XDocument? LoadDirectoryBuildProps(string projectFilePath)
-    {
-        for (
-            var directory = Path.GetDirectoryName(Path.GetFullPath(projectFilePath));
-            directory is not null;
-            directory = Path.GetDirectoryName(directory)
-        )
-        {
-            var path = Path.Combine(directory, "Directory.Build.props");
-            if (File.Exists(path))
-                return XDocument.Load(path);
-        }
+    private static bool IsAppPackage(ProjectReferenceItems.Item item) =>
+        AltinnPackageReferences.PackageName(item.Name) is not null;
 
-        return null;
-    }
+    private static FormsAppLibrary? EditableVersion(ProjectReferenceItems.Item item) =>
+        item
+            is {
+                Operation: ProjectReferenceItems.Operation.Include,
+                Conditional: false,
+                VersionAttribute: true,
+                VersionOverride: null
+            }
+        && FormsAppLibrary.TryParse(new PackageReference(item.Name, item.Version), out var package)
+            ? package
+            : null;
+
+    private static bool IsAppProject(ProjectReferenceItems.Item item) =>
+        item.Operation == ProjectReferenceItems.Operation.Include
+        && (
+            item.Name.Contains(FormsAppLibrary.ApiPackageName, StringComparison.OrdinalIgnoreCase)
+            || item.Name.Contains(FormsAppLibrary.CorePackageName, StringComparison.OrdinalIgnoreCase)
+        );
 }
