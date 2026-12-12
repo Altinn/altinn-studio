@@ -208,6 +208,48 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
     }
 
     [Theory]
+    [InlineData("""{"id":"other","dataType":"missing"}""", "task.defaultDataType.notFound")]
+    [InlineData("""{"id":"other","tasks":["Task_2"]}""", "task.defaultDataType.unknownTaskType")]
+    public void AnUnresolvedBindingDoesNotWithholdAnIndependentTaskFolder(string other, string issue)
+    {
+        WriteBinding("data");
+        _app.Write(
+            "config/process/process.bpmn",
+            BpmnBuilder.Process(BpmnBuilder.Task("Task_1", "data"), BpmnBuilder.Task("Task_2", "custom"))
+        );
+        var mapping = $$"""{"sets":[{"id":"form","tasks":["Task_1"],"dataType":"model"},{{other}}]}""";
+        _app.Write("ui/layout-sets.json", mapping);
+        _app.Write("ui/other/layouts/Page.json", "{}");
+
+        var initial = Migrate();
+
+        Assert.False(initial.LayoutSetsDeleted);
+        Assert.Equal(issue, Assert.Single(initial.Findings).Code);
+        Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
+        Assert.Equal("{}", _app.Read("ui/form/layouts/Page.json"));
+        Assert.Equal("{}", _app.Read("ui/Task_1/layouts/Page.json"));
+        Assert.Equal("{}", _app.Read("ui/other/layouts/Page.json"));
+        Assert.False(File.Exists(Path.Join(_app.Root, "App/ui/other/Settings.json")));
+        Assert.False(Directory.Exists(Path.Join(_app.Root, "App/ui/Task_2")));
+        Assert.Empty(initial.VerifiedTaskFolders);
+
+        var repeat = Migrate();
+        Assert.Empty(repeat.Edits);
+        Assert.Equal("Task_1", Assert.Single(repeat.VerifiedTaskFolders));
+        Assert.Equal(issue, Assert.Single(repeat.Findings).Code);
+
+        _app.Write(
+            "ui/layout-sets.json",
+            """{"sets":[{"id":"form","tasks":["Task_1"],"dataType":"model"},{"id":"other","dataType":"model"}]}"""
+        );
+        var resumed = Migrate();
+        Assert.True(resumed.LayoutSetsDeleted);
+        Assert.Empty(resumed.Findings);
+        Assert.Equal("{}", _app.Read("ui/Task_1/layouts/Page.json"));
+        Assert.Empty(Migrate().Edits);
+    }
+
+    [Theory]
     [InlineData("model", true)]
     [InlineData("extra", true)]
     [InlineData("missing", false)]

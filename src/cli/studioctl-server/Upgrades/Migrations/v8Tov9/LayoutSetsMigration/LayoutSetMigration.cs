@@ -20,7 +20,7 @@ internal sealed class LayoutSetMigration
     private readonly Dictionary<string, Dictionary<string, byte[]>> _folders = new(StringComparer.Ordinal);
     private readonly List<DocumentEdit> _edits = [];
     private readonly List<UpgradeFinding> _issues = [];
-    private readonly List<UpgradeFinding> _missingBindings = [];
+    private readonly List<UpgradeFinding> _pendingBindings = [];
     private readonly List<LayoutPageCopy> _pageCopies = [];
     private readonly List<string> _verifiedTaskFolders = [];
     private int _copies;
@@ -115,15 +115,15 @@ internal sealed class LayoutSetMigration
         }
 
         if (_issues.Count > 0)
-            return LayoutSetPlan.Blocked([.. _issues, .. _missingBindings]);
+            return LayoutSetPlan.Blocked([.. _issues, .. _pendingBindings]);
 
-        // An automatic PDF already depends on the UI at its task ID. The directory mapping is
-        // known even if a binding is missing. Retain the originals until every task has a model.
-        if (_missingBindings.Count > 0)
+        // Independent tasks can already use their copies. Keep the originals and the
+        // mapping until every destination is ready, including on a resumed conversion.
+        if (_pendingBindings.Count > 0)
             return new LayoutSetPlan
             {
                 Edits = _edits,
-                Findings = _missingBindings,
+                Findings = _pendingBindings,
                 VerifiedTaskFolders = [.. _verifiedTaskFolders],
                 Transfers = LayoutPageTransfer.From(_pageCopies, _ => false),
             };
@@ -212,7 +212,7 @@ internal sealed class LayoutSetMigration
 
         int before = _edits.Count;
         var binding = PlanSettings(set, id, source?.GetValueOrDefault(Settings), target?.GetValueOrDefault(Settings));
-        if (binding == Binding.Conflict)
+        if (binding == Binding.Blocked)
             return;
 
         if (set.Id != id && source is not null)
@@ -253,7 +253,7 @@ internal sealed class LayoutSetMigration
         BoundTask,
         Standalone,
         Missing,
-        Conflict,
+        Blocked,
     }
 
     private Binding PlanSettings(LayoutSet set, string id, byte[]? source, byte[]? target)
@@ -274,7 +274,7 @@ internal sealed class LayoutSetMigration
         {
             // A missing binding is not permission to invent one. Only copy the original settings
             // verbatim, and never overwrite a destination that has already diverged.
-            _missingBindings.Add(LayoutFindings.Binding(_bindings, id, set, missing.Issue));
+            _pendingBindings.Add(LayoutFindings.Binding(_bindings, id, set, missing.Issue));
             if (source is not null && target is null)
                 _edits.Add(new DocumentEdit($"{id}/{Settings}", null, source));
             else if (source is not null && !source.AsSpan().SequenceEqual(target))
@@ -283,13 +283,19 @@ internal sealed class LayoutSetMigration
         }
         if (edit is V9TaskSettingsEdit.InvalidBinding binding)
         {
-            _issues.Add(LayoutFindings.Binding(_bindings, id, set, binding.Issue));
-            return Binding.Conflict;
+            var finding = LayoutFindings.Binding(_bindings, id, set, binding.Issue);
+            // A missing declaration or an unknown task concerns this destination only.
+            // An unreadable process or metadata document invalidates the shared evidence.
+            if (binding.Issue is V9UiBindingIssue.UndeclaredDataType or V9UiBindingIssue.UnknownTaskType)
+                _pendingBindings.Add(finding);
+            else
+                _issues.Add(finding);
+            return Binding.Blocked;
         }
         if (edit is V9TaskSettingsEdit.Conflict)
         {
             _issues.Add(LayoutFindings.SettingsConflict(id, set, target is null ? set.Id : id));
-            return Binding.Conflict;
+            return Binding.Blocked;
         }
         var proposed = edit is V9TaskSettingsEdit.Changed replacement ? FormatSettings(replacement) : current;
         // A resumed destination must still contain all unrelated source settings. Otherwise deleting
@@ -304,7 +310,7 @@ internal sealed class LayoutSetMigration
             )
             {
                 _issues.Add(LayoutFindings.SettingsConflict(id, set, id));
-                return Binding.Conflict;
+                return Binding.Blocked;
             }
         }
         if (proposed is not null && (target is null || !target.AsSpan().SequenceEqual(proposed)))
