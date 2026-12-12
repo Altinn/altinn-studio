@@ -243,6 +243,16 @@ public sealed class EFormidlingRegistrationMigrationTests : IDisposable
         // Still rewritten - it has to be, or the app will not compile - but the developer is told the
         // settings source may not have carried over.
         Assert.Empty(result.Todos);
+        Assert.Collection(
+            result.Findings,
+            edit => Assert.Equal("csharp.rewrite.registration.useBuilder", edit.Code),
+            review =>
+            {
+                Assert.Equal("csharp.rewrite.registration.reviewConfiguration", review.Code);
+                var site = Assert.Single(review.Evidence);
+                Assert.Equal(("App/Program.cs", 3, "AddEFormidlingServices"), (site.Path, site.Line, site.Symbol));
+            }
+        );
         Assert.Contains(result.Warnings, w => w.Contains("not a plain configuration", StringComparison.Ordinal));
     }
 }

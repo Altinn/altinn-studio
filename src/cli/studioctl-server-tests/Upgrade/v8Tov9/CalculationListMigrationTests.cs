@@ -110,6 +110,16 @@ public sealed class CalculationListMigrationTests : IDisposable
         var result = await CalculationListMigration.Migrate(_app.Root);
 
         Assert.Equal(content, _app.Read("models/model.calculation.json"));
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("layouts.calculationListProblems", finding.Code);
+        Assert.Equal("App/models/model.calculation.json", Assert.Single(finding.Evidence).Path);
+        Assert.Equal(
+            new CalculationListProblems([
+                new CalculationListProblem(CalculationListIssue.MissingExpression, "b"),
+                new CalculationListProblem(CalculationListIssue.MissingExpression, "c"),
+            ]),
+            finding.Detail
+        );
         var todo = Assert.Single(result.Todos);
         Assert.Contains("models/model.calculation.json", todo);
         Assert.Contains("the calculation for \"b\" has no \"expression\"", todo);

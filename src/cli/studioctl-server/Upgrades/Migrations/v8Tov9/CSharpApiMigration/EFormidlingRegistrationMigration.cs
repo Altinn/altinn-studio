@@ -29,7 +29,7 @@ internal sealed class EFormidlingRegistrationMigration
     /// The receivers implementation <c>AddEFormidling()</c> registers on its own, so naming it through
     /// <c>WithReceivers</c> would only restate the default.
     /// </summary>
-    private const string DefaultReceiversTypeName = "DefaultEFormidlingReceivers";
+    internal const string DefaultReceiversTypeName = "DefaultEFormidlingReceivers";
 
     private readonly CSharpSourceScanner _scanner;
 
@@ -40,7 +40,7 @@ internal sealed class EFormidlingRegistrationMigration
 
     public MigrationResult Migrate()
     {
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
 
         // Type arguments are matched on their right-most identifier, so an app with a type of its own
         // called DefaultEFormidlingReceivers would otherwise have that registration dropped as if it
@@ -64,7 +64,7 @@ internal sealed class EFormidlingRegistrationMigration
                     continue;
                 }
 
-                var line = file.GetLine(invocation);
+                var site = new CSharpSite(file.At(invocation), methodName);
 
                 // Only the extension-method form is rewritten. A static call - `Extensions.Method(services,
                 // config)` - parses as member access too, so the argument count is what tells them apart:
@@ -76,21 +76,13 @@ internal sealed class EFormidlingRegistrationMigration
                     || invocation.ArgumentList.Arguments.Count != 1
                 )
                 {
-                    messages.Todo(
-                        $"{file.RelativePath}:{line}: found '{methodName}' in a call shape this upgrade does "
-                            + $"not rewrite (it expects services.{methodName}<..>(configuration)). Replace it by "
-                            + "hand with services.AddEFormidling().WithMetadata<T>()."
-                    );
+                    findings.Add(CSharpSites.Manual("csharp.rewrite.registration.unexpectedCall", site));
                     continue;
                 }
 
                 if (typeArguments.Count is < 1 or > 2)
                 {
-                    messages.Todo(
-                        $"{file.RelativePath}:{line}: found '{methodName}' with an unexpected number of type "
-                            + "arguments and left it alone. Replace it by hand with "
-                            + "services.AddEFormidling().WithMetadata<T>()."
-                    );
+                    findings.Add(CSharpSites.Manual("csharp.rewrite.registration.unexpectedArity", site));
                     continue;
                 }
 
@@ -100,30 +92,16 @@ internal sealed class EFormidlingRegistrationMigration
                     appDeclaresDefaultReceivers
                 );
                 rewrites[invocation] = replacement;
-                messages.Warn(
-                    $"{file.RelativePath}:{line}: rewrote '{methodName}' to "
-                        + "AddEFormidling().WithMetadata<T>(). The IConfiguration argument was dropped — "
-                        + "eFormidling now binds its 'EFormidlingClientSettings' section from the app's "
-                        + "configuration directly. Use WithConfig(...) if the app needs a different source."
-                );
+                findings.Add(CSharpSites.Review("csharp.rewrite.registration.useBuilder", site));
 
                 if (droppedDefaultReceivers)
                 {
-                    messages.Warn(
-                        $"{file.RelativePath}:{line}: dropped the '{DefaultReceiversTypeName}' type argument, "
-                            + "which AddEFormidling() now registers on its own. Add "
-                            + $".WithReceivers<{DefaultReceiversTypeName}>() back if that named a type other than "
-                            + "the one in Altinn.App.Core."
-                    );
+                    findings.Add(CSharpSites.Review("csharp.rewrite.registration.dropDefaultReceivers", site));
                 }
 
                 if (DroppedArgumentNeedsReview(invocation))
                 {
-                    messages.Warn(
-                        $"{file.RelativePath}:{line}: the dropped argument was not a plain configuration "
-                            + "variable. Check whether the app was binding eFormidling settings from "
-                            + "somewhere other than the host configuration, and restore it with WithConfig(...)."
-                    );
+                    findings.Add(CSharpSites.Review("csharp.rewrite.registration.reviewConfiguration", site));
                 }
             }
 
@@ -139,7 +117,7 @@ internal sealed class EFormidlingRegistrationMigration
             _scanner.Update(file, updatedRoot);
         }
 
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: findings);
     }
 
     /// <summary>

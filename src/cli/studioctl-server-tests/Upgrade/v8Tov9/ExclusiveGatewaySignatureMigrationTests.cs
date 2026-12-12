@@ -343,6 +343,17 @@ public sealed class ExclusiveGatewaySignatureMigrationTests : IDisposable
 
         Assert.Empty(result.Todos);
         var warning = Assert.Single(result.Warnings);
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("csharp.rewrite.gateway.keepOverload", action.Code);
+        Assert.Equal(UpgradeSeverity.Review, action.Severity);
+        var decision = Assert.IsType<SignatureDecision>(action.Detail);
+        Assert.Equal("RoutingGateway.FilterAsync", decision.Target.Member);
+        var use = Assert.Single(Assert.IsType<SignatureContext.Uses>(decision.Context).Locations);
+        Assert.Equal(13, use.Line);
+        Assert.Equal(
+            new UpgradeEvidence("App/logic/RoutingGateway.cs", 13, "RoutingGateway.FilterAsync"),
+            action.Evidence[1]
+        );
         Assert.Contains("It stays as the app's own method", warning);
         Assert.Contains("RoutingGateway.cs:13", warning);
         Assert.Equal(before, await File.ReadAllTextAsync(gateway, TestContext.Current.CancellationToken));

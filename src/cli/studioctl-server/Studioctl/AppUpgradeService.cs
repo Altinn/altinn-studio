@@ -10,7 +10,7 @@ internal sealed class AppUpgradeService : IDisposable
 
     public AppUpgradeService() => _engine = new UpgradeEngine();
 
-    internal AppUpgradeService(Func<string, string, CancellationToken, Task<string?>> findSdkProblem) =>
+    internal AppUpgradeService(Func<string, string, CancellationToken, Task<UpgradeFinding?>> findSdkProblem) =>
         _engine = new UpgradeEngine(findSdkProblem);
 
     public async Task<AppUpgradeResult> RunAsync(
@@ -31,7 +31,7 @@ internal sealed class AppUpgradeService : IDisposable
         var run = new UpgradeRun(request.Kind, progress);
         var projectFolder = Path.GetFullPath(request.ProjectFolder);
         if (!Directory.Exists(projectFolder))
-            return run.Refuse("checkout.missing", $"projectFolder does not exist: {projectFolder}");
+            return run.Refuse(UpgradeFinding.Failed("checkout.missing", new CheckoutLocation(projectFolder)));
 
         using var wait = run.Trace.Start(UpgradePhase.Inspect, UpgradeOperation.WaitForService, cancellationToken);
         await _upgradeLock.WaitAsync(cancellationToken);
@@ -72,16 +72,15 @@ internal sealed class AppUpgradeService : IDisposable
             {
                 checkout.End(UpgradeActivityState.Blocked);
                 return run.Refuse(
-                    gitError is null ? "checkout.dirty" : "checkout.statusFailed",
                     gitError is null
-                        ? "The git repository has local changes. Commit or stash them before upgrading or run with --allow-dirty to ignore the check."
-                        : $"Could not determine whether the git repository has local changes: {gitError}. Fix the repository before upgrading."
+                        ? UpgradeFinding.Failed("checkout.dirty")
+                        : UpgradeFinding.Failed("checkout.statusFailed", new GitDiagnostic(gitError))
                 );
             }
             checkout.End(allowDirty ? UpgradeActivityState.Skipped : UpgradeActivityState.Completed);
             using var plan = await _engine.Plan(run.Trace, request, cancellationToken);
-            if (plan.Outcome == UpgradeOutcome.Refused)
-                return run.Refuse("sdk.unavailable", plan.Error);
+            if (plan is { Outcome: UpgradeOutcome.Refused, Problem: { } problem })
+                return run.Refuse(problem);
 
             var publish = plan.CanApply;
             try

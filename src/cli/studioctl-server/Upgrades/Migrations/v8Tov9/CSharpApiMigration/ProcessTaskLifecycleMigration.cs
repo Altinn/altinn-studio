@@ -96,7 +96,7 @@ internal sealed class ProcessTaskLifecycleMigration
     public MigrationResult Migrate(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
         // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
         var files = _scanner.Files.ToArray();
         var filesByTree = files.ToDictionary(static file => file.Root.SyntaxTree, static file => file);
@@ -136,7 +136,7 @@ internal sealed class ProcessTaskLifecycleMigration
                 )
                 {
                     rewrites.AddRange(
-                        FindSemanticRewrites(file, type, symbol, contract, filesByTree, calledNames, handled, messages)
+                        FindSemanticRewrites(file, type, symbol, contract, filesByTree, calledNames, handled, findings)
                     );
                 }
 
@@ -156,16 +156,15 @@ internal sealed class ProcessTaskLifecycleMigration
 
             if (appDeclaresInterface)
             {
-                messages.Todo(
-                    $"{Location(file, type)}: {type.Identifier.Text} may implement the v9 {InterfaceName} or the "
-                        + "app's own interface of that name, which cannot be told apart without a compilation of the "
-                        + "app. If it implements the Altinn one, compose its Start, End and Abandon work with "
-                        + "DefineStart, DefineEnd and DefineAbandon by hand."
+                findings.Add(
+                    new SignatureTarget(file.At(type), type.Identifier.Text, InterfaceName).Manual(
+                        "csharp.rewrite.lifecycle.ambiguous"
+                    )
                 );
                 continue;
             }
 
-            rewrites.AddRange(FindSyntacticRewrites(file, type, calledNames, handled, messages));
+            rewrites.AddRange(FindSyntacticRewrites(file, type, calledNames, handled, findings));
         }
 
         foreach (var fileRewrites in rewrites.GroupBy(static rewrite => rewrite.File))
@@ -197,7 +196,7 @@ internal sealed class ProcessTaskLifecycleMigration
             _scanner.Update(file, root);
         }
 
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: findings);
     }
 
     /// <summary>
@@ -213,7 +212,7 @@ internal sealed class ProcessTaskLifecycleMigration
         IReadOnlyDictionary<SyntaxTree, ScannedCSharpFile> filesByTree,
         IReadOnlySet<string> calledNames,
         HashSet<MethodDeclarationSyntax> handled,
-        List<UpgradeMessage> messages
+        List<UpgradeFinding> findings
     )
     {
         foreach (var phase in _phases)
@@ -224,7 +223,7 @@ internal sealed class ProcessTaskLifecycleMigration
                 .FirstOrDefault(static member => member.Parameters.Length == _legacyParameterTypes.Length);
             if (member is null)
             {
-                foreach (var fallback in FindSyntacticRewrites(file, type, calledNames, handled, messages, phase))
+                foreach (var fallback in FindSyntacticRewrites(file, type, calledNames, handled, findings, phase))
                 {
                     yield return fallback;
                 }
@@ -242,10 +241,11 @@ internal sealed class ProcessTaskLifecycleMigration
 
             if (Locate(implementation, filesByTree) is not { } found)
             {
-                messages.Todo(
-                    $"{Location(file, type)}: {symbol.Name} implements {InterfaceName}.{phase} through "
-                        + $"{implementation.ContainingType.Name}.{phase}, which is outside the app's source. v9 has no "
-                        + $"such member: give {symbol.Name} a Define{phase} that runs that work as stages."
+                findings.Add(
+                    new SignatureTarget(file.At(type), symbol.Name, InterfaceName).Manual(
+                        "csharp.rewrite.lifecycle.external",
+                        new SignatureContext.Inherited(implementation.ContainingType.Name, phase)
+                    )
                 );
                 continue;
             }
@@ -275,9 +275,9 @@ internal sealed class ProcessTaskLifecycleMigration
                 .ContainingType.GetMembers()
                 .Select(static other => other.Name)
                 .ToHashSet(StringComparer.Ordinal);
-            var inherited = !SymbolEqualityComparer.Default.Equals(implementation.ContainingType, symbol)
-                ? $" {symbol.Name} implements {InterfaceName} through it."
-                : "";
+            var inheritedBy = SymbolEqualityComparer.Default.Equals(implementation.ContainingType, symbol)
+                ? null
+                : symbol.Name;
 
             if (
                 Decide(
@@ -289,8 +289,8 @@ internal sealed class ProcessTaskLifecycleMigration
                     collides,
                     mayBeCalled,
                     reservedNames,
-                    inherited,
-                    messages
+                    inheritedBy,
+                    findings
                 ) is
                 { } rewrite
             )
@@ -309,7 +309,7 @@ internal sealed class ProcessTaskLifecycleMigration
         TypeDeclarationSyntax type,
         IReadOnlySet<string> calledNames,
         HashSet<MethodDeclarationSyntax> handled,
-        List<UpgradeMessage> messages,
+        List<UpgradeFinding> findings,
         string? onlyPhase = null
     )
     {
@@ -359,8 +359,8 @@ internal sealed class ProcessTaskLifecycleMigration
                     candidates.Count > 1,
                     mayBeCalled,
                     reservedNames,
-                    "",
-                    messages
+                    inheritedBy: null,
+                    findings
                 ) is
                 { } rewrite
             )
@@ -371,17 +371,16 @@ internal sealed class ProcessTaskLifecycleMigration
 
         if (!found && onlyPhase is null && MayInheritMethods(type))
         {
-            messages.Todo(
-                $"{Location(file, type)}: {type.Identifier.Text} lists {InterfaceName} but declares none of Start, End "
-                    + "and Abandon, so a base class may hold them, which cannot be followed without a compilation of "
-                    + "the app. If it does, give the task a DefineStart, DefineEnd or DefineAbandon that runs that work "
-                    + "as stages."
+            findings.Add(
+                new SignatureTarget(file.At(type), type.Identifier.Text, InterfaceName).Manual(
+                    "csharp.rewrite.lifecycle.mayInherit"
+                )
             );
         }
     }
 
     /// <summary>
-    /// What becomes of one v8 method, and the message that says so.
+    /// What becomes of one v8 method and the decision that led to the edit.
     /// </summary>
     private static Rewrite? Decide(
         ScannedCSharpFile file,
@@ -392,35 +391,29 @@ internal sealed class ProcessTaskLifecycleMigration
         bool collides,
         bool mayBeCalled,
         IReadOnlySet<string> reservedNames,
-        string inherited,
-        List<UpgradeMessage> messages
+        string? inheritedBy,
+        List<UpgradeFinding> findings
     )
     {
-        var location = $"{Location(file, method)}: {MemberName(method)}";
-        var definitionName = "Define" + phase;
+        var target = new SignatureTarget(file.At(method), MemberName(method), InterfaceName);
         if (DoesNothing(method))
         {
             // An explicit implementation cannot be called by name, and v9 has no member for it to implement.
             if (isExplicit || !mayBeCalled)
             {
-                messages.Ok(
-                    $"{location}(string taskId, Instance instance) did nothing and is no longer part of "
-                        + $"{InterfaceName}, so it was removed."
+                findings.Add(
+                    target.Changed("csharp.rewrite.lifecycle.removeEmpty", new SignatureContext.Lifecycle(phase))
                 );
                 return new Rewrite(file, method, phase, phase, Change.Remove, ToPrivate: false);
             }
 
-            messages.Warn(
-                $"{location}(string taskId, Instance instance) is no longer part of {InterfaceName}, and v9 does not "
-                    + "call it. It does nothing, so no work is lost. It was kept because the app may call or override "
-                    + "it. Remove it when nothing does."
-            );
+            findings.Add(target.Review("csharp.rewrite.lifecycle.keepEmpty", new SignatureContext.Lifecycle(phase)));
             return null;
         }
 
         if (existing == ExistingDefinition.Blocked)
         {
-            messages.Todo(NotAnImplementation(file, method, phase));
+            findings.Add(target.Manual("csharp.rewrite.lifecycle.blocked", new SignatureContext.Lifecycle(phase)));
             return null;
         }
 
@@ -430,11 +423,11 @@ internal sealed class ProcessTaskLifecycleMigration
             callName = "Run" + phase;
             if (reservedNames.Contains(callName))
             {
-                messages.Todo(
-                    $"{location}(string taskId, Instance instance) is an explicit implementation of a member v9 "
-                        + $"{InterfaceName} does not have, beside a method of the same signature, and the name "
-                        + $"{callName} is taken too. Fold the two together by hand and compose the work with "
-                        + $"{definitionName}."
+                findings.Add(
+                    target.Manual(
+                        "csharp.rewrite.lifecycle.nameConflict",
+                        new SignatureContext.Lifecycle(phase, callName)
+                    )
                 );
                 return null;
             }
@@ -442,22 +435,22 @@ internal sealed class ProcessTaskLifecycleMigration
 
         if (existing == ExistingDefinition.Implemented)
         {
-            messages.Warn(
-                $"{location}(string taskId, Instance instance) is no longer part of {InterfaceName}, and the app "
-                    + $"libraries do not call it: the task composes {definitionName}, which runs instead."
-                    + (isExplicit ? $" It stays as the type's own private {callName}." : "")
+            findings.Add(
+                target.Review(
+                    "csharp.rewrite.lifecycle.keepMethod",
+                    new SignatureContext.Lifecycle(phase, isExplicit ? callName : null)
+                )
             );
             return isExplicit
                 ? new Rewrite(file, method, phase, callName, Change.KeepAsOwnMethod, ToPrivate: true)
                 : null;
         }
 
-        messages.Todo(
-            $"{location}(string taskId, Instance instance) is no longer part of {InterfaceName}, and v9 does not call "
-                + $"it.{inherited} Added a {definitionName} that stops the build until the work is ported to stages. "
-                + "Its comment says how: one stage per call to another service, instance data read and changed "
-                + "through context.InstanceDataMutator, and every stage safe to retry."
-                + (isExplicit ? $" The v8 code stays as the type's own private {callName} to port from." : "")
+        findings.Add(
+            target.Manual(
+                "csharp.rewrite.lifecycle.portToStages",
+                new SignatureContext.Lifecycle(phase, isExplicit ? callName : null, inheritedBy)
+            )
         );
         return new Rewrite(file, method, phase, callName, Change.AddDefinition, ToPrivate: isExplicit);
     }
@@ -620,12 +613,6 @@ internal sealed class ProcessTaskLifecycleMigration
                 && !definition.Modifiers.Any(SyntaxKind.StaticKeyword)
                 && definition.ReturnType is PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.VoidKeyword };
 
-    private static string NotAnImplementation(ScannedCSharpFile file, MethodDeclarationSyntax method, string phase) =>
-        $"{Location(file, method)}: {MemberName(method)}(string taskId, Instance instance) is no longer part of "
-        + $"{InterfaceName}, and the type's Define{phase}({PipelineApi.LifecycleBuilder}) cannot take its place: v9 "
-        + "calls only a public void instance method of that signature, or an explicit implementation. Make it one, and "
-        + $"run the {phase} work from it.";
-
     /// <summary>
     /// Whether the type is the v9 lifecycle builder, <c>PipelineBuilder.Lifecycle</c>.
     /// </summary>
@@ -701,9 +688,6 @@ internal sealed class ProcessTaskLifecycleMigration
         (type.BaseList?.Types ?? default).Any(static baseType =>
             SimpleName(baseType.Type) is { } name && !(name.Length > 1 && name[0] == 'I' && char.IsUpper(name[1]))
         );
-
-    private static string Location(ScannedCSharpFile file, SyntaxNode node) =>
-        $"{file.RelativePath}:{file.GetLine(node)}";
 
     private static string MemberName(MethodDeclarationSyntax method) =>
         method.Parent is TypeDeclarationSyntax type

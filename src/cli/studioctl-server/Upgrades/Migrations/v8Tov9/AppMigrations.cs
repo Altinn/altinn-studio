@@ -19,7 +19,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
             "app.maskinportenSettingsSection",
             "Maskinporten settings and scopes",
             "No obsolete MaskinportenSettings configuration and no Maskinporten scopes found",
-            _ => Maskinporten(scanner, projectFolder)
+            _ => MaskinportenScopeInventory.Inspect(scanner, projectFolder)
         );
         yield return Migration.Define(
             "app.settings",
@@ -79,41 +79,13 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         );
     }
 
-    private static MigrationResult Maskinporten(CSharpSourceScanner scanner, string projectFolder)
-    {
-        var boundSections = new MaskinportenClientOverrideDetector(scanner).NamedSections();
-        var detector = new MaskinportenSettingsSectionDetector(projectFolder, boundSections);
-        var sections = detector.Detect();
-
-        // The inventory reads the scopes out of the very sections the step above tells the developer to
-        // delete, so it runs after the detector and takes what it found.
-        var inventory = new MaskinportenScopeInventory(scanner, projectFolder, detector.ConfiguredScopes()).Describe();
-
-        return new MigrationResult([.. sections.LegacyMessages, .. inventory.LegacyMessages]);
-    }
-
     internal static IEnumerable<Migration> LayoutSettings(string projectFolder)
     {
         yield return Migration.Define(
             "app.requiredIndicatorTexts",
             "Required field marker texts",
-            "No changes",
-            async context =>
-            {
-                var log = new MigrationLog();
-                var result = await RequiredIndicatorTextMigration.Migrate(projectFolder, context.Edits);
-                foreach (var warning in result.Warnings)
-                {
-                    log.Warning(warning);
-                }
-
-                if (result.Warnings.Count == 0)
-                {
-                    log.Skip("No overrides of form_filler.required_label found");
-                }
-
-                return log.Result;
-            }
+            "No overrides of form_filler.required_label found",
+            async context => await RequiredIndicatorTextMigration.Migrate(projectFolder, context.Edits)
         );
         yield return Migration.Define(
             "app.calculationLists",

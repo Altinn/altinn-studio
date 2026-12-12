@@ -201,14 +201,19 @@ public sealed class UpgradeEngineTests
     {
         using var app = new TempAppFolder();
         app.Write("App.csproj", "<Project/>");
-        var engine = new UpgradeEngine((_, _, _) => Task.FromResult<string?>("No SDK available"));
+        var engine = new UpgradeEngine(
+            (_, _, _) => Task.FromResult<UpgradeFinding?>(UpgradeFinding.Failed("sdk.start"))
+        );
         var token = TestContext.Current.CancellationToken;
         using var plan = await engine.Plan(new UpgradeRequest(app.Root, target), cancellationToken: token);
         Assert.Equal(expected, plan.Outcome);
         Assert.False(plan.CanApply);
         Assert.Null(plan.CandidateDigest);
         Assert.Empty(plan.Changes);
-        Assert.NotEmpty(plan.Error);
+        if (target == UpgradeTarget.V9)
+            Assert.Equal("sdk.start", plan.Problem?.Code);
+        else
+            Assert.NotEmpty(plan.Error);
         Assert.DoesNotContain("studioctl-upgrade-", plan.Error, StringComparison.Ordinal);
         Assert.Throws<InvalidOperationException>(() => plan.Apply(cancellationToken: token));
         Assert.Equal("<Project/>", app.Read("App.csproj"));

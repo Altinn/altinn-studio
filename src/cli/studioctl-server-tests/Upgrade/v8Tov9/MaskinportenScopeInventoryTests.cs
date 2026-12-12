@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
@@ -12,11 +13,7 @@ public sealed class MaskinportenScopeInventoryTests : IDisposable
 
     private CSharpSourceScanner Scanner() => new(Path.Combine(_app.Root, "App"));
 
-    private MigrationResult Describe()
-    {
-        var detector = new MaskinportenSettingsSectionDetector(_app.Root);
-        return new MaskinportenScopeInventory(Scanner(), _app.Root, detector.ConfiguredScopes()).Describe();
-    }
+    private MigrationResult Describe() => MaskinportenScopeInventory.Inspect(Scanner(), _app.Root);
 
     /// <summary>The scope rows, without the leading summary and the trailing caveat.</summary>
     private static IReadOnlyList<string> Rows(MigrationResult result) =>
@@ -110,11 +107,27 @@ public sealed class MaskinportenScopeInventoryTests : IDisposable
     [Fact]
     public void ScopesPassedAsAVariable_StillWarnThatTheyExist()
     {
-        _app.Write("Program.cs", "builder.UseMaskinportenAuthorization(scopeFromConfiguration);");
+        _app.Write(
+            "Program.cs",
+            """
+            builder.UseMaskinportenAuthorization(scopeFromConfiguration);
+            builder.UseMaskinportenAltinnAuthorization(otherScope);
+            """
+        );
 
         var result = Describe();
 
-        Assert.NotEmpty(result.Todos);
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("maskinporten.identifyScopes", action.Code);
+        Assert.True(action.RequiresManualWork);
+        Assert.Equal(
+            [
+                new UpgradeEvidence("App/Program.cs", 1, "UseMaskinportenAuthorization"),
+                new UpgradeEvidence("App/Program.cs", 2, "UseMaskinportenAltinnAuthorization"),
+            ],
+            action.Evidence
+        );
+        Assert.Single(result.Todos);
         Assert.Contains(result.Todos, todo => todo.Contains("written as literals", StringComparison.Ordinal));
         Assert.Contains(result.Todos, todo => todo.Contains("Velg scopes fra Maskinporten", StringComparison.Ordinal));
         Assert.Contains(
@@ -171,15 +184,24 @@ public sealed class MaskinportenScopeInventoryTests : IDisposable
                     </altinn:taskExtension>
                   </bpmn:extensionElements>
                 </bpmn:serviceTask>
+                <bpmn:serviceTask id="Task_Resend">
+                  <bpmn:extensionElements>
+                    <altinn:taskExtension>
+                      <altinn:taskType>fiksArkiv</altinn:taskType>
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:serviceTask>
               </bpmn:process>
             </bpmn:definitions>
             """
         );
 
-        var rows = Rows(Describe());
+        var result = Describe();
 
-        Assert.Contains(rows, row => row.StartsWith("ks:fiks - ", StringComparison.Ordinal));
-        Assert.Contains(rows, row => row.Contains("process.bpmn", StringComparison.Ordinal));
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("maskinporten.reviewScopes", action.Code);
+        Assert.Equal(["Task_Archive", "Task_Resend"], action.Evidence.Select(site => site.Task?.Id));
+        Assert.Contains("ks:fiks - Fiks: a fiksArkiv service task in config/process/process.bpmn", Rows(result));
     }
 
     [Fact]
@@ -283,6 +305,47 @@ public sealed class MaskinportenScopeInventoryTests : IDisposable
         Assert.Contains(warnings, w => w.Contains("studioctl app maskinporten set", StringComparison.Ordinal));
         Assert.Contains(warnings, w => w.Contains("Velg scopes fra Maskinporten", StringComparison.Ordinal));
         Assert.Contains(warnings, w => w.Contains("is not listed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void MultipleSources_KeepLocalValuesPrivateAndRenderEachGrantOnce()
+    {
+        _app.Write(
+            "Program.cs",
+            """
+            services.ConfigureMaskinportenClient("private-section");
+            builder.UseMaskinportenAuthorization("private-scope", "private-scope");
+            """
+        );
+        _app.Write(
+            "appsettings.json",
+            """
+            {
+              "private-section": { "Scope": "private-scope" },
+              "old": { "jwkBase64": "private-value" }
+            }
+            """
+        );
+
+        var result = Describe();
+
+        Assert.Equal(
+            ["maskinporten.boundSections", "maskinporten.unboundSections", "maskinporten.reviewScopes"],
+            result.Findings.Select(finding => finding.Code)
+        );
+        var inventory = result.Findings[^1];
+        var scope = Assert.Single(inventory.RequireDetail<MaskinportenScopes>().Items);
+        Assert.Equal("private-scope", scope.Name);
+        Assert.Equal(2, scope.Origins.Count);
+        Assert.Contains(new UpgradeEvidence("App/Program.cs", 2, "UseMaskinportenAuthorization"), inventory.Evidence);
+        Assert.Contains(new UpgradeEvidence("App/appsettings.json", 0, "Scope"), inventory.Evidence);
+        var row = Assert.Single(result.Warnings, text => text.StartsWith("private-scope - ", StringComparison.Ordinal));
+        Assert.Equal(
+            $"private-scope - UseMaskinportenAuthorization at Program.cs:2; configured in {Path.Join("App", "appsettings.json")}: private-section",
+            row
+        );
+        Assert.DoesNotContain("private-", JsonSerializer.Serialize(result.Findings), StringComparison.Ordinal);
+        Assert.DoesNotContain(result.Warnings, text => text.Contains("private-value", StringComparison.Ordinal));
     }
 
     [Fact]

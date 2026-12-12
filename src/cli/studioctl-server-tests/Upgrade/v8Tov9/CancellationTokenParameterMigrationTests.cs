@@ -500,6 +500,18 @@ public sealed class CancellationTokenParameterMigrationTests : IDisposable
 
         var result = Migrate(semantic: true);
 
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("csharp.rewrite.cancellation.methodGroup", action.Code);
+        Assert.Equal(UpgradeSeverity.Manual, action.Severity);
+        var decision = Assert.IsType<SignatureDecision>(action.Detail);
+        Assert.Equal("IOrderDetailsCalculator", decision.Target.Interface);
+        var use = Assert.Single(Assert.IsType<SignatureContext.Uses>(decision.Context).Locations);
+        Assert.Collection(
+            action.Evidence,
+            declaration => Assert.Equal("App/logic/CalculatorBase.cs", declaration.Path),
+            site =>
+                Assert.Equal(new UpgradeEvidence("App/logic/MyCalculator.cs", use.Line, decision.Target.Member), site)
+        );
         Assert.Contains("method group", Assert.Single(result.Todos));
         Assert.Empty(result.Warnings);
         Assert.Equal(

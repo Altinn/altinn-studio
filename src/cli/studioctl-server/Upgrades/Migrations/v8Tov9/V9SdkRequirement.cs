@@ -4,15 +4,27 @@ using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
+/// <summary>Facts from SDK resolution in the checkout or app directory. Tool transcripts stay local.</summary>
+internal sealed record SdkSelection(
+    string Directory,
+    string MinimumVersion,
+    string? Selected = null,
+    string? Eligible = null,
+    bool AllowPrerelease = false,
+    string? GlobalJson = null,
+    V9SdkRequirement.DotnetResult? Probe = null,
+    string? StartError = null
+) : UpgradeDetail;
+
 internal static class V9SdkRequirement
 {
-    public static Task<string?> FindProblem(
+    public static Task<UpgradeFinding?> FindProblem(
         string projectFolder,
         string minimumVersion,
         CancellationToken cancellationToken
     ) => FindProblem(projectFolder, minimumVersion, RunDotnet, cancellationToken);
 
-    internal static async Task<string?> FindProblem(
+    internal static async Task<UpgradeFinding?> FindProblem(
         string projectFolder,
         string minimumVersion,
         Func<string, string, CancellationToken, Task<DotnetResult>> runDotnet,
@@ -20,6 +32,7 @@ internal static class V9SdkRequirement
     )
     {
         var minimum = NuGetVersion.Parse(minimumVersion);
+        var selection = new SdkSelection(projectFolder, minimumVersion);
 
         DotnetResult version;
         try
@@ -28,29 +41,19 @@ internal static class V9SdkRequirement
         }
         catch (Win32Exception exception)
         {
-            return $"dotnet could not be started for {projectFolder}: {exception.Message}. {Requirement(minimum)} SDK download: {DownloadUrl(minimum)}.";
+            return UpgradeFinding.Failed("sdk.start", selection with { StartError = exception.Message });
         }
 
         if (version.ExitCode != 0)
-        {
-            return WithDiagnostics(
-                $"dotnet --version failed for {projectFolder} (exit code {version.ExitCode}). {Requirement(minimum)}",
-                version
-            );
-        }
+            return UpgradeFinding.Failed("sdk.versionFailed", selection with { Probe = version });
 
         if (!NuGetVersion.TryParse(version.StandardOutput.Trim(), out var selected))
-        {
-            return WithDiagnostics(
-                $"Could not read the .NET SDK version dotnet selects for {projectFolder}. {Requirement(minimum)}",
-                version
-            );
-        }
+            return UpgradeFinding.Failed("sdk.invalidVersion", selection with { Probe = version });
 
         if (selected >= minimum)
             return null;
 
-        var selectedFact = $".NET SDK {selected} is selected for {projectFolder}. {Requirement(minimum)}";
+        selection = selection with { Selected = selected.ToString() };
         DotnetResult available;
         try
         {
@@ -58,54 +61,21 @@ internal static class V9SdkRequirement
         }
         catch (Win32Exception exception)
         {
-            return $"{selectedFact} dotnet --list-sdks could not be started: {exception.Message}.";
+            return UpgradeFinding.Failed("sdk.listStart", selection with { StartError = exception.Message });
         }
 
         if (available.ExitCode != 0)
+            return UpgradeFinding.Failed("sdk.listFailed", selection with { Probe = available });
+
+        var eligible = ParseSdkList(available.StandardOutput).Where(version => version >= minimum).Max();
+        selection = selection with
         {
-            return WithDiagnostics(
-                $"{selectedFact} dotnet --list-sdks failed (exit code {available.ExitCode}).",
-                available
-            );
-        }
-
-        return $"{selectedFact} {SdkSelection(projectFolder, FindGlobalJson(projectFolder), ParseSdkList(available.StandardOutput), minimum)}";
+            GlobalJson = FindGlobalJson(projectFolder),
+            Eligible = eligible?.ToString(),
+            AllowPrerelease = eligible?.IsPrerelease == true,
+        };
+        return UpgradeFinding.Failed(eligible is null ? "sdk.notInstalled" : "sdk.notSelected", selection);
     }
-
-    private static string SdkSelection(
-        string projectFolder,
-        string? globalJson,
-        IReadOnlyCollection<NuGetVersion> available,
-        NuGetVersion minimum
-    )
-    {
-        var eligible = available.Where(version => version >= minimum).Max();
-        if (eligible is null)
-        {
-            var fact =
-                $"No .NET SDK {minimum} or newer is available to dotnet in {projectFolder}. SDK download: {DownloadUrl(minimum)}.";
-            return globalJson is null ? fact : $"{fact} SDK selection is configured by {globalJson}.";
-        }
-
-        var availableFact = $".NET SDK {eligible} is available to dotnet in {projectFolder}.";
-        if (globalJson is null)
-            return $"{availableFact} dotnet does not select it.";
-
-        var allowPrerelease = eligible.IsPrerelease ? " and allowPrerelease to true" : "";
-        return $"{availableFact} Set sdk.version in {globalJson} to {eligible}{allowPrerelease}.";
-    }
-
-    private static string WithDiagnostics(string message, DotnetResult result)
-    {
-        var blocks = new List<string> { message };
-        if (!string.IsNullOrWhiteSpace(result.StandardError))
-            blocks.Add($"dotnet stderr:{Environment.NewLine}{result.StandardError.Trim()}");
-        if (!string.IsNullOrWhiteSpace(result.StandardOutput))
-            blocks.Add($"dotnet stdout:{Environment.NewLine}{result.StandardOutput.Trim()}");
-        return string.Join(Environment.NewLine + Environment.NewLine, blocks);
-    }
-
-    private static string Requirement(NuGetVersion minimum) => $"Upgrading to v9 requires .NET SDK {minimum} or newer.";
 
     private static IReadOnlyList<NuGetVersion> ParseSdkList(string output) =>
         output
@@ -114,9 +84,6 @@ internal static class V9SdkRequirement
             .Select(value => NuGetVersion.TryParse(value, out var version) ? version : null)
             .OfType<NuGetVersion>()
             .ToList();
-
-    private static string DownloadUrl(NuGetVersion minimum) =>
-        $"https://dotnet.microsoft.com/download/dotnet/{minimum.Major}.0";
 
     private static string? FindGlobalJson(string projectFolder)
     {

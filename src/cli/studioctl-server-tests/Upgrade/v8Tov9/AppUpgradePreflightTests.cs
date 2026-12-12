@@ -1,3 +1,5 @@
+using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -33,19 +35,23 @@ public sealed class AppUpgradePreflightTests : IDisposable
         WriteApp();
         var appProjectFolder = Path.Combine(_app.Root, "App");
         var calls = new List<(string Directory, string MinimumVersion, CancellationToken CancellationToken)>();
-        const string sdkProblem = "SDK requirement failed.";
+        var sdkProblem = UpgradeFinding.Failed(
+            "sdk.start",
+            new SdkSelection(_app.Root, UpgradeEngine.MinimumV9SdkVersion, StartError: "SDK requirement failed.")
+        );
         var before = Snapshot();
 
         var result = await RunUpgrade(
             (directory, minimumVersion, cancellationToken) =>
             {
                 calls.Add((directory, minimumVersion, cancellationToken));
-                return Task.FromResult<string?>(appSdkFails && directory == _app.Root ? null : sdkProblem);
+                return Task.FromResult<UpgradeFinding?>(appSdkFails && directory == _app.Root ? null : sdkProblem);
             }
         );
 
         AssertRefusedWithoutWrites(result, before);
-        Assert.Equal(sdkProblem, result.Message);
+        Assert.Equal(sdkProblem, result.Summary?.Problem);
+        Assert.Contains("SDK requirement failed.", result.Message, StringComparison.Ordinal);
         var expectedDirectories = appSdkFails ? new[] { _app.Root, appProjectFolder } : new[] { _app.Root };
         Assert.Equal(expectedDirectories, calls.Select(call => call.Directory));
         Assert.All(
@@ -67,7 +73,7 @@ public sealed class AppUpgradePreflightTests : IDisposable
             (_, _, _) =>
             {
                 sdkChecked = true;
-                return Task.FromResult<string?>("SDK requirement failed.");
+                return Task.FromResult<UpgradeFinding?>(UpgradeFinding.Failed("sdk.start"));
             }
         );
 
@@ -111,7 +117,7 @@ public sealed class AppUpgradePreflightTests : IDisposable
     }
 
     private async Task<AppUpgradeResult> RunUpgrade(
-        Func<string, string, CancellationToken, Task<string?>>? findSdkProblem = null
+        Func<string, string, CancellationToken, Task<UpgradeFinding?>>? findSdkProblem = null
     )
     {
         using var service = findSdkProblem is null ? new AppUpgradeService() : new AppUpgradeService(findSdkProblem);

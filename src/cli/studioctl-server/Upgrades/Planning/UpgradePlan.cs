@@ -47,6 +47,7 @@ internal sealed class UpgradePlan : IDisposable
         if (workspace is not null && candidate is not null)
             _pending = (workspace, candidate);
         Outcome = outcome;
+        Problem = report.Problem;
         SourceDigest = workspace?.SourceDigest;
         CandidateDigest = candidate?.Digest;
         TargetVersion = (candidate?.Description as AppDescription.FormsApp.V9)?.Library.Version;
@@ -86,6 +87,7 @@ internal sealed class UpgradePlan : IDisposable
 
     internal CheckoutPaths? Paths { get; }
     public UpgradeOutcome Outcome { get; }
+    public UpgradeFinding? Problem { get; }
     public string? SourceDigest { get; }
     public string? CandidateDigest { get; }
     public string? TargetVersion { get; }

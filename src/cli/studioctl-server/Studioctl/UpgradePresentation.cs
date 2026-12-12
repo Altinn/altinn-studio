@@ -140,6 +140,16 @@ internal static partial class UpgradePresentation
                     Status(finding)
                 );
         }
+        else if (finding.Code.StartsWith("maskinporten.", StringComparison.Ordinal))
+        {
+            foreach (var message in MaskinportenMessages(finding))
+                yield return message;
+        }
+        else if (finding.Code.StartsWith("layouts.", StringComparison.Ordinal) || finding.Code == "v9.rules.unreadable")
+        {
+            foreach (var message in LayoutMessages(finding, checkoutRoot))
+                yield return message;
+        }
         else if (finding.Code.StartsWith("project.", StringComparison.Ordinal))
         {
             foreach (var message in ProjectMessages(finding))

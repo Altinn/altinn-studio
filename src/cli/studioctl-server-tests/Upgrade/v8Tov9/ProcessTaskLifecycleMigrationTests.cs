@@ -585,6 +585,12 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
         var todo = Assert.Single(result.Todos);
         Assert.Contains("BaseTask.Start", todo);
         Assert.Contains("DerivedTask implements IProcessTask through it", todo);
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("csharp.rewrite.lifecycle.portToStages", action.Code);
+        var change = Assert.IsType<SignatureDecision>(action.Detail);
+        Assert.Equal("BaseTask.Start", change.Target.Member);
+        Assert.Equal(new SignatureContext.Lifecycle("Start", InheritedBy: "DerivedTask"), change.Context);
+        Assert.Equal("App/logic/BaseTask.cs", Assert.Single(action.Evidence).Path);
         AssertCompilesAgainstV9ExceptPortStubs(1);
         // The stub sits beside the method, in the base class; the task inherits it.
         Assert.Contains("DefineStart(", await File.ReadAllTextAsync(baseFile, TestContext.Current.CancellationToken));

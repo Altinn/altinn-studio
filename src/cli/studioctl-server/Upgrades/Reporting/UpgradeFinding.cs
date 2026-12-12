@@ -13,6 +13,9 @@ internal abstract record UpgradeDetail
     private protected UpgradeDetail() { }
 }
 
+/// <summary>Local absolute path of an input rejected before it could be read.</summary>
+internal sealed record CheckoutLocation(string Path) : UpgradeDetail;
+
 /// <summary>How a finding affects an upgrade, independent of how a client renders it.</summary>
 internal enum UpgradeSeverity
 {

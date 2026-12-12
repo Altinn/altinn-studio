@@ -66,6 +66,8 @@ internal sealed class UpgradeReport
     private readonly HashSet<string> _applicationBlockers = new(StringComparer.Ordinal);
 
     public UpgradeTrace Trace { get; init; } = new();
+    internal UpgradeFinding? Problem { get; set; }
+
     public UpgradeCheck Analysis { get; set; } = new("analysis", "not run");
     public UpgradeCheck Restore { get; set; } = new("restore", "not run");
     public bool CanApply => _applicationBlockers.Count == 0;

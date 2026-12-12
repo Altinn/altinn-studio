@@ -1,8 +1,18 @@
 using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+
+// Section keys and configured scope values can come from app code. Keep them in local details.
+internal sealed record MaskinportenSection(string Path, string Key);
+
+internal sealed record MaskinportenSections(ValueList<MaskinportenSection> Items) : UpgradeDetail;
+
+internal sealed record ConfiguredScope(string Name, MaskinportenSection Section);
+
+internal sealed record MaskinportenSettings(ValueList<UpgradeFinding> Findings, ValueList<ConfiguredScope> Scopes);
 
 /// <summary>
 /// <para>Warn-only detector for the configuration the built-in Maskinporten client was fed in v8 and that v9
@@ -61,29 +71,6 @@ internal sealed class MaskinportenSettingsSectionDetector
         "jwkBase64",
     };
 
-    private const string BoundSummary =
-        "This app fed the built-in Maskinporten client from these configuration sections, which v9 never reads. "
-        + "An app has one Maskinporten identity, the client Studio provisions for it, and the app libraries read "
-        + "those credentials from the provisioned settings file rather than from the app's configuration. Delete "
-        + "the sections; if one holds a private key, that key is worth removing from the repository on its own "
-        + "merits. If one holds the client you use for local runs, paste the section into studioctl app "
-        + "maskinporten set first, and studioctl provisions the client to the app for local runs the way Studio "
-        + "does when the app is deployed. One exception: a default MaskinportenSettings section that configures "
-        + "the external Altinn.ApiClients.Maskinporten package, with its Environment and key kept in user "
-        + "secrets or a key vault, is still read by that package - keep it. Whatever you do with the section, "
-        + "the scopes it names still have to be in place - selected in Studio for the deployed app, and on the "
-        + "client you supply for local runs. The scope list below has them, taken from these sections before "
-        + "they go. Sections found:";
-
-    private const string LeftoverSummary =
-        "These configuration objects look like credentials for the built-in Maskinporten client - they carry "
-        + "the keys its settings had - but nothing in the app binds them, and v9 reads nothing there either. "
-        + "Most likely leftovers: delete them, and if one is the client you use for local runs, paste it into "
-        + "studioctl app maskinporten set first. (An object configuring the external "
-        + "Altinn.ApiClients.Maskinporten package is still read by that package and is not reported.) Any "
-        + "scopes they name are in the scope list below, which is where to check them before deleting. "
-        + "Objects found:";
-
     private readonly string _projectFolder;
     private readonly IReadOnlySet<string> _boundSections;
 
@@ -103,10 +90,13 @@ internal sealed class MaskinportenSettingsSectionDetector
         _boundSections = sections;
     }
 
-    public MigrationResult Detect()
+    // A section can be exempt from the deletion advice but still contain relevant scopes.
+    // Make both decisions from the same file revision and keep the original section order.
+    public MaskinportenSettings Detect()
     {
-        var bound = new List<string>();
-        var leftovers = new List<string>();
+        var bound = new List<MaskinportenSection>();
+        var leftovers = new List<MaskinportenSection>();
+        var scopes = new List<ConfiguredScope>();
 
         foreach (var file in EnumerateAppSettingsFiles())
         {
@@ -116,7 +106,7 @@ internal sealed class MaskinportenSettingsSectionDetector
                 continue;
             }
 
-            var relativeFile = Path.GetRelativePath(_projectFolder, file);
+            var relativeFile = UpgradeEvidence.Relative(_projectFolder, file);
             var matched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var section in _boundSections.Order(StringComparer.OrdinalIgnoreCase))
@@ -131,102 +121,53 @@ internal sealed class MaskinportenSettingsSectionDetector
                 // to read. A built-in-only key (jwkBase64, say) beside external keys says the built-in client was
                 // meant, whatever else is there. A section the code named explicitly is dead whatever its shape.
                 var isDefault = string.Equals(section, DefaultSectionName, StringComparison.OrdinalIgnoreCase);
-                if (isDefault && HasAnyKey(element, _externalOnlyKeys) && !HasAnyKey(element, _builtInOnlyKeys))
+                if (isDefault && IsExternalPackageObject(element))
                 {
                     continue;
                 }
 
-                bound.Add(Describe(relativeFile, actualPath));
+                bound.Add(new MaskinportenSection(relativeFile, actualPath));
             }
 
             foreach (var (path, element) in EnumerateObjects(document.RootElement, parentPath: null))
             {
-                if (matched.Contains(path) || IsUnderAny(path, matched))
-                {
-                    continue;
-                }
-                if (LooksLikeBuiltInCredentials(element, path) && !IsExternalPackageObject(element))
-                {
-                    leftovers.Add(Describe(relativeFile, path));
-                }
-            }
-        }
+                var isBound = matched.Contains(path);
+                if (
+                    !isBound
+                    && !IsUnderAny(path, matched)
+                    && LooksLikeBuiltInCredentials(element, path)
+                    && !IsExternalPackageObject(element)
+                )
+                    leftovers.Add(new MaskinportenSection(relativeFile, path));
 
-        var messages = new List<UpgradeMessage>();
-        if (bound.Count > 0)
-        {
-            messages.Warn(BoundSummary);
-            messages.WarnRange(bound);
-        }
-        if (leftovers.Count > 0)
-        {
-            messages.Warn(LeftoverSummary);
-            messages.WarnRange(leftovers);
-        }
-
-        return new MigrationResult(messages);
-    }
-
-    /// <summary>
-    /// <para>The Maskinporten scopes the app's settings files declare, with the file and path each came from.
-    /// These are the sections <see cref="Detect"/> is about to tell the developer to delete, and their
-    /// <c>Scope</c> value is the one authoritative record of what the app's v8 client asked for - so
-    /// <see cref="MaskinportenScopeInventory"/> echoes it back before it is gone.</para>
-    /// <para>A section is considered Maskinporten's when the code bound the built-in client to it, when its
-    /// path says Maskinporten, or when it carries credential keys alongside a client id. An object with a
-    /// <c>Scope</c> key and nothing else to connect it to Maskinporten is left alone: <c>Scope</c> on its own
-    /// is far too common a configuration key to claim.</para>
-    /// </summary>
-    public IReadOnlyList<(string Scope, string Evidence)> ConfiguredScopes()
-    {
-        var results = new List<(string Scope, string Evidence)>();
-
-        foreach (var file in EnumerateAppSettingsFiles())
-        {
-            using var document = TryParse(file);
-            if (document is null || document.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                continue;
-            }
-
-            var relativeFile = Path.GetRelativePath(_projectFolder, file);
-            var bound = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var section in _boundSections)
-            {
-                if (TryResolve(document.RootElement, section, out _, out var actualPath))
-                {
-                    bound.Add(actualPath);
-                }
-            }
-
-            foreach (var (path, element) in EnumerateObjects(document.RootElement, parentPath: null))
-            {
-                // The same exclusion Detect makes: a default MaskinportenSettings section shaped for the
-                // external package belongs to that package, which still reads it. Its scopes are that
-                // client's, so listing them alongside the app's own would send a developer to add an
-                // unrelated integration's grants to the app's Maskinporten selection.
+                // Scopes declared for the external package are its client's grants. An unrelated
+                // object with a Scope key alone is equally weak evidence of the built-in client.
                 if (
                     string.Equals(path, DefaultSectionName, StringComparison.OrdinalIgnoreCase)
                     && IsExternalPackageObject(element)
                 )
-                {
                     continue;
-                }
-
-                if (!bound.Contains(path) && !IsMaskinportenShaped(element, path))
-                {
+                if (!isBound && !IsMaskinportenShaped(element, path))
                     continue;
-                }
-
                 foreach (var scope in ScopeValues(element))
-                {
-                    results.Add((scope, $"configured in {relativeFile}: {path}"));
-                }
+                    scopes.Add(new ConfiguredScope(scope, new MaskinportenSection(relativeFile, path)));
             }
         }
 
-        return results;
+        var findings = new List<UpgradeFinding>();
+        if (bound.Count > 0)
+            findings.Add(Sections("maskinporten.boundSections", bound));
+        if (leftovers.Count > 0)
+            findings.Add(Sections("maskinporten.unboundSections", leftovers));
+        return new MaskinportenSettings([.. findings], [.. scopes]);
     }
+
+    private static UpgradeFinding Sections(string code, List<MaskinportenSection> sections) =>
+        UpgradeFinding.Review(
+            code,
+            new MaskinportenSections([.. sections]),
+            evidence: [.. sections.Select(section => UpgradeEvidence.File(section.Path)).Distinct()]
+        );
 
     /// <summary>
     /// Whether an object is recognizably a Maskinporten client's configuration: its path says so, or it
@@ -239,10 +180,10 @@ internal sealed class MaskinportenSettingsSectionDetector
             return true;
         }
 
-        var keyMaterial = _builtInOnlyKeys
-            .Concat(["EncodedJwk", "EncodedX509"])
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return HasKey(element, "clientId") && HasAnyKey(element, keyMaterial);
+        return HasKey(element, "clientId")
+            && (
+                HasAnyKey(element, _builtInOnlyKeys) || HasKey(element, "EncodedJwk") || HasKey(element, "EncodedX509")
+            );
     }
 
     /// <summary>
@@ -289,8 +230,6 @@ internal sealed class MaskinportenSettingsSectionDetector
             [' ', ',', '\t'],
             StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
         );
-
-    private static string Describe(string relativeFile, string path) => $"{relativeFile}: {path}";
 
     /// <summary>
     /// The object at a configuration path, matched the way .NET configuration matches: case-insensitively,

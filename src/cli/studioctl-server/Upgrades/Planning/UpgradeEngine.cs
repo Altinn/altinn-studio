@@ -27,13 +27,13 @@ internal sealed record UpgradeRequest(
 internal sealed class UpgradeEngine
 {
     public const string MinimumV9SdkVersion = "11.0.100";
-    private readonly Func<string, string, CancellationToken, Task<string?>> _findSdkProblem;
+    private readonly Func<string, string, CancellationToken, Task<UpgradeFinding?>> _findSdkProblem;
 
     public UpgradeEngine()
         : this(V9SdkRequirement.FindProblem) { }
 
-    /// <summary>Use a host-specific SDK check. Return null when the SDK selected in a directory meets the minimum.</summary>
-    public UpgradeEngine(Func<string, string, CancellationToken, Task<string?>> findSdkProblem)
+    /// <summary>Return a diagnostic if the selected SDK cannot satisfy the requested upgrade.</summary>
+    public UpgradeEngine(Func<string, string, CancellationToken, Task<UpgradeFinding?>> findSdkProblem)
     {
         ArgumentNullException.ThrowIfNull(findSdkProblem);
         _findSdkProblem = findSdkProblem;
@@ -70,10 +70,18 @@ internal sealed class UpgradeEngine
             if (request.Target == UpgradeTarget.V9)
             {
                 using var sdk = trace.Start(UpgradePhase.Inspect, UpgradeOperation.CheckSdk, cancellationToken);
-                if (await CheckSdk(source, cancellationToken) is { } problem)
+                var project = Path.Combine(source, AppPaths.Project);
+                if (!File.Exists(project))
                 {
+                    report.Problem = UpgradeFinding.Failed("checkout.missingProject", new CheckoutLocation(project));
+                    sdk.End(UpgradeActivityState.Failed);
+                    return new UpgradePlan(UpgradeOutcome.Failed, report, "", "");
+                }
+                if (await CheckSdk(source, project, cancellationToken) is { } problem)
+                {
+                    report.Problem = problem;
                     sdk.End(UpgradeActivityState.Unavailable);
-                    return new UpgradePlan(UpgradeOutcome.Refused, report, "", problem);
+                    return new UpgradePlan(UpgradeOutcome.Refused, report, "", "");
                 }
                 sdk.End();
             }
@@ -112,7 +120,7 @@ internal sealed class UpgradeEngine
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            await error.WriteLineAsync(FileAccessDiagnostics.Describe(ex));
+            report.Problem = UpgradeFinding.Failed("upgrade.interrupted", FileFailure.From(ex));
             return new UpgradePlan(UpgradeOutcome.Failed, report, output.ToString(), error.ToString(), workspace);
         }
         finally
@@ -121,12 +129,8 @@ internal sealed class UpgradeEngine
         }
     }
 
-    private async Task<string?> CheckSdk(string source, CancellationToken cancellationToken)
+    private async Task<UpgradeFinding?> CheckSdk(string source, string project, CancellationToken cancellationToken)
     {
-        var project = Path.Combine(source, AppPaths.Project);
-        if (!File.Exists(project))
-            throw new FileNotFoundException($"Project file does not exist: {project}");
-
         // SDK selection can differ between the upgrade and the directory used to run the app.
         foreach (var directory in new[] { source, Path.GetDirectoryName(project) ?? source })
         {

@@ -28,9 +28,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// </remarks>
 internal sealed class CancellationTokenParameterMigration
 {
-    private const string ParameterTypeName = "CancellationToken";
+    internal const string ParameterTypeName = "CancellationToken";
     private const string FullParameterTypeName = "System.Threading.CancellationToken";
-    private const string ParameterName = "cancellationToken";
+    internal const string ParameterName = "cancellationToken";
 
     /// <summary>A changed interface, with the simple parameter type names of each changed method's v8 shape.</summary>
     private sealed record ChangedInterface(
@@ -83,13 +83,13 @@ internal sealed class CancellationTokenParameterMigration
     public MigrationResult Migrate(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
         // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
         var files = _scanner.Files.ToArray();
 
         // Detect everything before rewriting anything: an update refreshes the semantic models, and symbols
         // bound before the refresh do not compare equal to symbols bound after it.
-        var rewrites = FindSemanticRewrites(files, messages, cancellationToken);
+        var rewrites = FindSemanticRewrites(files, findings, cancellationToken);
         var syntaxFiles = files.Where(static file => file.SemanticModel is null).ToArray();
         if (syntaxFiles.Length > 0)
         {
@@ -104,7 +104,7 @@ internal sealed class CancellationTokenParameterMigration
             foreach (var file in syntaxFiles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                rewrites.AddRange(FindSyntacticRewrites(file, appInterfaces, possibleMethodGroups, messages));
+                rewrites.AddRange(FindSyntacticRewrites(file, appInterfaces, possibleMethodGroups, findings));
             }
         }
 
@@ -115,22 +115,15 @@ internal sealed class CancellationTokenParameterMigration
             var methods = new List<MethodDeclarationSyntax>();
             foreach (var (_, method, interfaceName) in fileRewrites)
             {
-                var location = $"{file.RelativePath}:{file.GetLine(method)}: {MemberName(method)}";
+                var target = new SignatureTarget(file.At(method), MemberName(method), interfaceName);
                 if (UsesIdentifier(method, ParameterName))
                 {
-                    messages.Todo(
-                        $"{location} already uses the name '{ParameterName}', so the "
-                            + $"'{ParameterTypeName} {ParameterName}' parameter the v9 {interfaceName} requires was not "
-                            + "added. Add it by hand, renaming the existing symbol or choosing another parameter name."
-                    );
+                    findings.Add(target.Manual("csharp.rewrite.cancellation.nameConflict"));
                     continue;
                 }
 
                 methods.Add(method);
-                messages.Warn(
-                    $"{location}: added the '{ParameterName}' parameter to satisfy the v9 {interfaceName}. "
-                        + "Forward it to the cancellable calls the implementation makes, such as HTTP requests or data lookups."
-                );
+                findings.Add(target.Review("csharp.rewrite.cancellation.addParameter"));
             }
 
             if (methods.Count > 0)
@@ -143,7 +136,7 @@ internal sealed class CancellationTokenParameterMigration
             }
         }
 
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: findings);
     }
 
     /// <summary>
@@ -154,7 +147,7 @@ internal sealed class CancellationTokenParameterMigration
     /// </summary>
     private static List<Rewrite> FindSemanticRewrites(
         ScannedCSharpFile[] files,
-        List<UpgradeMessage> messages,
+        List<UpgradeFinding> findings,
         CancellationToken cancellationToken
     )
     {
@@ -244,20 +237,24 @@ internal sealed class CancellationTokenParameterMigration
             var family = OverrideFamily(implementation, overrides);
             handled.UnionWith(family);
             var declarations = family.Select(method => Locate(method, filesByTree)).ToList();
-            var location = declarations[0] is { } own
-                ? $"{own.File.RelativePath}:{own.File.GetLine(own.Method)}: {MemberName(own.Method)}"
-                : $"{implementation.ContainingType.Name}.{implementation.Name}";
+            var target = declarations[0] is { } own
+                ? new SignatureTarget(own.File.At(own.Method), MemberName(own.Method), interfaceName)
+                : new SignatureTarget(
+                    null,
+                    $"{implementation.ContainingType.Name}.{implementation.Name}",
+                    interfaceName
+                );
 
             var methodGroup = family
                 .Append(contract)
-                .Select(method => methodGroups.GetValueOrDefault(method.OriginalDefinition))
+                .Select(method =>
+                    methodGroups.TryGetValue(method.OriginalDefinition, out var use) ? (CSharpLocation?)use : null
+                )
                 .FirstOrDefault(static usage => usage is not null);
-            if (methodGroup is not null)
+            if (methodGroup is { } usage)
             {
-                messages.Todo(
-                    $"{location} is used as a method group at {methodGroup}; adding the "
-                        + $"'{ParameterTypeName} {ParameterName}' parameter the v9 {interfaceName} requires would "
-                        + "break the delegate conversion. Update the signature, its overrides, and the delegate usage by hand."
+                findings.Add(
+                    target.Manual("csharp.rewrite.cancellation.methodGroup", new SignatureContext.Uses([usage]))
                 );
                 continue;
             }
@@ -267,21 +264,18 @@ internal sealed class CancellationTokenParameterMigration
                 .FirstOrDefault(static member => member is not null);
             if (sharedMember is not null)
             {
-                messages.Todo(
-                    $"{location} also implements {sharedMember.ContainingType.Name}.{sharedMember.Name}, which this "
-                        + $"upgrade does not change, so adding the '{ParameterTypeName} {ParameterName}' parameter "
-                        + $"the v9 {interfaceName} requires would break that interface. Add it by hand, to both "
-                        + "interfaces or through a separate method."
+                findings.Add(
+                    target.Manual(
+                        "csharp.rewrite.cancellation.sharedMember",
+                        new SignatureContext.RelatedMember($"{sharedMember.ContainingType.Name}.{sharedMember.Name}")
+                    )
                 );
                 continue;
             }
 
             if (family.Any(IsPartial))
             {
-                messages.Todo(
-                    $"{location} is a partial method; add the '{ParameterTypeName} {ParameterName}' parameter the "
-                        + $"v9 {interfaceName} requires to both of its declarations by hand."
-                );
+                findings.Add(target.Manual("csharp.rewrite.cancellation.partial"));
                 continue;
             }
 
@@ -289,11 +283,11 @@ internal sealed class CancellationTokenParameterMigration
             if (missing >= 0)
             {
                 var outside = family[missing];
-                messages.Todo(
-                    $"{location} implements the v9 {interfaceName} through "
-                        + $"{outside.ContainingType.Name}.{outside.Name}, which is outside the app's source and could "
-                        + $"not be updated; the app needs its own implementation with the '{ParameterTypeName} "
-                        + $"{ParameterName}' parameter."
+                findings.Add(
+                    target.Manual(
+                        "csharp.rewrite.cancellation.external",
+                        new SignatureContext.RelatedMember($"{outside.ContainingType.Name}.{outside.Name}")
+                    )
                 );
                 continue;
             }
@@ -307,13 +301,12 @@ internal sealed class CancellationTokenParameterMigration
             if (blocked is { } usingTheName)
             {
                 var isOwnDeclaration = declarations[0] is { } first && first.Method == usingTheName.Method;
-                var inMember = isOwnDeclaration ? "" : $" in {MemberName(usingTheName.Method)}";
-                var andOverrides = declarations.Count > 1 ? " or to the rest of its override family" : "";
-                messages.Todo(
-                    $"{location} already uses the name '{ParameterName}'{inMember}, so the "
-                        + $"'{ParameterTypeName} {ParameterName}' parameter the v9 {interfaceName} requires was not "
-                        + $"added{andOverrides}. Add it by hand to every declaration, renaming the existing symbol or "
-                        + "choosing another parameter name."
+                var conflictingOverride = isOwnDeclaration ? null : MemberName(usingTheName.Method);
+                findings.Add(
+                    target.Manual(
+                        "csharp.rewrite.cancellation.familyNameConflict",
+                        new SignatureContext.NameConflict(conflictingOverride, declarations.Count > 1)
+                    )
                 );
                 continue;
             }
@@ -331,12 +324,12 @@ internal sealed class CancellationTokenParameterMigration
     }
 
     /// <summary>Delegate conversions must be updated along with the signature, even for an optional parameter.</summary>
-    private static Dictionary<IMethodSymbol, string> FindMethodGroups(
+    private static Dictionary<IMethodSymbol, CSharpLocation> FindMethodGroups(
         IEnumerable<ScannedCSharpFile> files,
         CancellationToken cancellationToken
     )
     {
-        var uses = new Dictionary<IMethodSymbol, string>(SymbolEqualityComparer.Default);
+        var uses = new Dictionary<IMethodSymbol, CSharpLocation>(SymbolEqualityComparer.Default);
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -353,7 +346,7 @@ internal sealed class CancellationTokenParameterMigration
                     && semanticModel.GetSymbolInfo(expression, cancellationToken).Symbol is IMethodSymbol method
                 )
                 {
-                    uses.TryAdd(method.OriginalDefinition, $"{file.RelativePath}:{file.GetLine(expression)}");
+                    uses.TryAdd(method.OriginalDefinition, file.At(expression));
                 }
             }
         }
@@ -500,7 +493,7 @@ internal sealed class CancellationTokenParameterMigration
         ScannedCSharpFile file,
         AppInterfaces appInterfaces,
         IReadOnlySet<string> possibleMethodGroups,
-        List<UpgradeMessage> messages
+        List<UpgradeFinding> findings
     )
     {
         foreach (var type in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
@@ -531,44 +524,33 @@ internal sealed class CancellationTokenParameterMigration
                     continue;
                 }
 
-                var location = $"{file.RelativePath}:{file.GetLine(method)}: {MemberName(method)}";
+                var target = new SignatureTarget(file.At(method), MemberName(method), changed.Name);
                 if (appInterfaces.IsAmbiguous(changed.Name))
                 {
-                    messages.Todo(
-                        $"{location} may implement the v9 {changed.Name} or the app's own interface of that name, "
-                            + "which cannot be told apart without a compilation of the app. If it implements the "
-                            + $"Altinn one, add the '{ParameterTypeName} {ParameterName}' parameter by hand."
-                    );
+                    findings.Add(target.Manual("csharp.rewrite.cancellation.ambiguous"));
                     continue;
                 }
 
                 if (method.Modifiers.Any(SyntaxKind.PartialKeyword))
                 {
-                    messages.Todo(
-                        $"{location} is a partial method; add the '{ParameterTypeName} {ParameterName}' parameter "
-                            + $"the v9 {changed.Name} requires to both of its declarations by hand."
-                    );
+                    findings.Add(target.Manual("csharp.rewrite.cancellation.partial"));
                     continue;
                 }
 
                 if (appInterfaces.SharedWith(method.Identifier.Text, baseNames) is { } sharedInterface)
                 {
-                    messages.Todo(
-                        $"{location} also implements {sharedInterface}.{method.Identifier.Text}, which this upgrade "
-                            + $"does not change, so adding the '{ParameterTypeName} {ParameterName}' parameter the "
-                            + $"v9 {changed.Name} requires would break that interface. Add it by hand, to both "
-                            + "interfaces or through a separate method."
+                    findings.Add(
+                        target.Manual(
+                            "csharp.rewrite.cancellation.sharedMember",
+                            new SignatureContext.RelatedMember($"{sharedInterface}.{method.Identifier.Text}")
+                        )
                     );
                     continue;
                 }
 
                 if (possibleMethodGroups.Contains(method.Identifier.ValueText))
                 {
-                    messages.Todo(
-                        $"{location} may be used as a method group; without a compilation, that usage cannot be "
-                            + $"bound to a particular overload. Add the '{ParameterTypeName} {ParameterName}' parameter "
-                            + $"the v9 {changed.Name} requires and update any affected delegate conversions by hand."
-                    );
+                    findings.Add(target.Manual("csharp.rewrite.cancellation.possibleMethodGroup"));
                     continue;
                 }
 
@@ -576,11 +558,7 @@ internal sealed class CancellationTokenParameterMigration
 
                 if (method.Modifiers.Any(SyntaxKind.VirtualKeyword) || method.Modifiers.Any(SyntaxKind.AbstractKeyword))
                 {
-                    messages.Todo(
-                        $"{location} can be overridden, and every override needs the "
-                            + $"'{ParameterTypeName} {ParameterName}' parameter as well; overrides cannot be found "
-                            + "without a compilation of the app, so add it to them by hand."
-                    );
+                    findings.Add(target.Manual("csharp.rewrite.cancellation.overrides"));
                 }
             }
         }

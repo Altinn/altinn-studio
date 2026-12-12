@@ -1,6 +1,7 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Common.Domain.App;
+using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -16,14 +17,15 @@ internal static class OfflineUpgrade
             TestContext.Current.CancellationToken
         );
 
-    public static Task<UpgradeOutcome> Run(
+    public static async Task<UpgradeOutcome> Run(
         string folder,
         UpgradeReport report,
         TextWriter error,
         ChangeJournal? journal,
         CancellationToken cancellationToken
-    ) =>
-        V8Tov9Upgrade.Run(
+    )
+    {
+        var outcome = await V8Tov9Upgrade.Run(
             new V8Tov9UpgradeOptions(
                 folder,
                 AppPaths.Project,
@@ -33,10 +35,13 @@ internal static class OfflineUpgrade
                 ConvertPackageReferences: false,
                 StudioRoot: null,
                 Report: report,
-                Error: error,
                 CancellationToken: cancellationToken,
                 SkipSemanticAnalysis: true,
                 Journal: journal
             )
         );
+        if (report.Problem is { } problem)
+            await error.WriteLineAsync(UpgradePresentation.Problem(problem));
+        return outcome;
+    }
 }

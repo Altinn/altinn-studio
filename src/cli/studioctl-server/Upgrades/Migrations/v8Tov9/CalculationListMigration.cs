@@ -26,12 +26,11 @@ internal static class CalculationListMigration
 
     public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
-        var appFolder = Path.Combine(projectFolder, AppPaths.App);
         var modelsFolder = Path.Combine(projectFolder, AppPaths.Models);
         if (!Directory.Exists(modelsFolder))
             return new MigrationResult();
 
-        var messages = new List<UpgradeMessage>();
+        var log = new MigrationLog();
         // The same files the app reads: directly in models/, with the suffix in this exact case.
         var files = Directory
             .EnumerateFiles(modelsFolder)
@@ -43,7 +42,8 @@ internal static class CalculationListMigration
             .Order(StringComparer.Ordinal);
         foreach (var file in files)
         {
-            var displayPath = Path.GetRelativePath(appFolder, file).Replace(Path.DirectorySeparatorChar, '/');
+            var path = UpgradeEvidence.Relative(projectFolder, file);
+            var site = UpgradeEvidence.File(path, symbol: "calculations");
             var json = await File.ReadAllBytesAsync(file);
             Conversion conversion;
             try
@@ -52,17 +52,26 @@ internal static class CalculationListMigration
             }
             catch (JsonException ex)
             {
-                messages.Todo($"Fix {displayPath} by hand: it is not valid JSON. {ex.Message}");
+                log.Add(
+                    UpgradeFinding.Manual(
+                        "layouts.calculationJson",
+                        LayoutJsonFailure.From(ex),
+                        path,
+                        [LayoutJsonFailure.Site(path, ex)]
+                    )
+                );
                 continue;
             }
 
             if (conversion.Problems.Count > 0)
             {
-                messages.Todo(
-                    $"Convert calculations in {displayPath} to a list of {{ \"field\", \"expression\" }} items: "
-                        + string.Join("; ", conversion.Problems)
-                        + ". Fix this and run the upgrade again, or convert the file by hand. "
-                        + "v9 reads calculations only as that list."
+                log.Add(
+                    UpgradeFinding.Manual(
+                        "layouts.calculationListProblems",
+                        new CalculationListProblems([.. conversion.Problems]),
+                        path,
+                        [site]
+                    )
                 );
                 continue;
             }
@@ -71,17 +80,17 @@ internal static class CalculationListMigration
                 continue;
 
             edits.Write(file, conversion.Converted);
-            messages.Ok($"Converted calculations in {displayPath} to a list of field and expression");
+            log.Add(UpgradeFinding.Changed("layouts.calculationList", subject: path, evidence: [site]));
         }
 
-        return new MigrationResult(messages);
+        return log.Result;
     }
 
     /// <summary>
     /// The outcome for one file: the file with its calculations as a list, or null when they already are one, the
     /// file has none, or <paramref name="Problems"/> says why it was not converted.
     /// </summary>
-    internal sealed record Conversion(byte[]? Converted, IReadOnlyList<string> Problems);
+    internal sealed record Conversion(byte[]? Converted, IReadOnlyList<CalculationListProblem> Problems);
 
     /// <summary>
     /// Converts the file. Throws <see cref="JsonException"/> when it is not valid JSON.
@@ -90,10 +99,10 @@ internal static class CalculationListMigration
     {
         var bomLength = json.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? Encoding.UTF8.Preamble.Length : 0;
         var reader = new Utf8JsonReader(json.AsSpan(bomLength), _readerOptions);
-        var problems = new List<string>();
+        var problems = new List<CalculationListProblem>();
         if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
         {
-            problems.Add("the file is not a JSON object");
+            problems.Add(new(CalculationListIssue.NotObject));
             return new Conversion(null, problems);
         }
 
@@ -120,10 +129,10 @@ internal static class CalculationListMigration
                     CollectEdits(ref reader, json, bomLength, edits, problems);
                     break;
                 case JsonTokenType.Null:
-                    problems.Add("\"calculations\" is null, not an object keyed by field or a list");
+                    problems.Add(new(CalculationListIssue.NullCalculations));
                     break;
                 default:
-                    problems.Add("\"calculations\" is neither an object keyed by field nor a list");
+                    problems.Add(new(CalculationListIssue.InvalidType));
                     reader.Skip();
                     break;
             }
@@ -136,7 +145,7 @@ internal static class CalculationListMigration
         }
 
         if (calculationsCount > 1)
-            problems.Add("\"calculations\" appears more than once");
+            problems.Add(new(CalculationListIssue.DuplicateCalculations));
         if (problems.Count > 0)
             return new Conversion(null, problems);
         if (edits.Count == 0)
@@ -159,7 +168,7 @@ internal static class CalculationListMigration
         byte[] json,
         int bomLength,
         List<Edit> edits,
-        List<string> problems
+        List<CalculationListProblem> problems
     )
     {
         edits.Add(new Edit(bomLength + (int)reader.TokenStartIndex, 1, "["u8.ToArray()));
@@ -169,17 +178,16 @@ internal static class CalculationListMigration
             // The name as written, quotes and escapes included, so it is copied without re-encoding.
             var name = json.AsSpan(nameStart, reader.ValueSpan.Length + 2);
             var field = reader.GetString() ?? "";
-            var quotedField = $"\"{field}\"";
             reader.Read();
             if (reader.TokenType != JsonTokenType.StartObject)
             {
-                problems.Add($"the calculation for {quotedField} is not an object");
+                problems.Add(new(CalculationListIssue.InvalidCalculation, field));
                 reader.Skip();
                 continue;
             }
 
             if (string.IsNullOrWhiteSpace(field))
-                problems.Add($"the calculation for {quotedField} has an empty field name");
+                problems.Add(new(CalculationListIssue.EmptyFieldName, field));
 
             // Remove the name, the colon and the whitespace after it. Only whitespace can sit between the name
             // and the colon, so a comment after the colon is kept, in front of the new item.
@@ -213,11 +221,9 @@ internal static class CalculationListMigration
             }
 
             if (!hasExpression)
-                problems.Add($"the calculation for {quotedField} has no \"expression\"");
+                problems.Add(new(CalculationListIssue.MissingExpression, field));
             if (hasField)
-                problems.Add(
-                    $"the calculation for {quotedField} has a \"field\" property, which v9 reads as its field"
-                );
+                problems.Add(new(CalculationListIssue.ConflictingField, field));
         }
 
         edits.Add(new Edit(bomLength + (int)reader.TokenStartIndex, 1, "]"u8.ToArray()));

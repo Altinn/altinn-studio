@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -13,6 +14,9 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
     private readonly TempAppFolder _app = new();
 
     public void Dispose() => _app.Dispose();
+
+    private static IEnumerable<RequiredLabelOverrides> Removals(MigrationResult result) =>
+        result.Findings.Select(finding => finding.Detail).OfType<RequiredLabelOverrides>();
 
     [Theory]
     [InlineData("\n")]
@@ -49,7 +53,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
 
         var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
 
-        Assert.Equal(1, result.LabelOverridesRemoved);
+        Assert.Single(Assert.Single(Removals(result)).Values);
         var updated = _app.Read(path);
         Assert.Contains("\"A B\"", updated, StringComparison.Ordinal);
         Assert.Equal(updated.ReplaceLineEndings(newline), updated);
@@ -77,8 +81,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
 
         var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
 
-        Assert.Equal(1, result.FilesChanged);
-        Assert.Equal(1, result.LabelOverridesRemoved);
+        Assert.Single(Assert.Single(Removals(result)).Values);
         var content = _app.Read("config/texts/resource.nb.json");
         Assert.Equal(["appName", "form_filler.required_description", "general.optional"], ReadResourceIds(content));
         Assert.Contains("Søknad om støtte", content, StringComparison.Ordinal);
@@ -102,8 +105,14 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
 
         var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
 
-        Assert.Equal(1, result.LabelOverridesRemoved);
+        Assert.Single(Assert.Single(Removals(result)).Values);
         Assert.Empty(ReadResourceIds(_app.Read("config/texts/resource.nb.json")));
+        var decision = Assert.Single(result.Findings);
+        Assert.Equal(UpgradeDisposition.Verified, decision.Disposition);
+        Assert.Equal(UpgradeSeverity.Review, decision.Severity);
+        Assert.Equal("App/config/texts/resource.nb.json", Assert.Single(decision.Evidence).Path);
+        Assert.Equal(new RequiredLabelOverrides("form_filler.required_label", [value]), decision.Detail);
+        Assert.DoesNotContain(value, JsonSerializer.Serialize(decision), StringComparison.Ordinal);
         var warning = Assert.Single(result.Warnings);
         Assert.Contains("resource.nb.json", warning, StringComparison.Ordinal);
         Assert.Contains($"'{value}'", warning, StringComparison.Ordinal);
@@ -122,7 +131,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
 
         var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
 
-        Assert.Equal(0, result.FilesChanged);
+        Assert.Empty(Removals(result));
         Assert.Empty(result.Warnings);
         Assert.Equal(content, _app.Read("config/texts/resource.nb.json"));
     }
@@ -141,8 +150,8 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
 
         var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
 
-        Assert.Equal(0, result.FilesChanged);
-        Assert.Equal(0, result.LabelOverridesRemoved);
+        Assert.Empty(Removals(result));
+        Assert.Equal("layouts.textComments", Assert.Single(result.Findings).Code);
         var warning = Assert.Single(result.Warnings);
         Assert.Contains("comments", warning, StringComparison.Ordinal);
         Assert.Equal(content, _app.Read("config/texts/resource.nb.json"));
@@ -158,7 +167,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
 
         var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
 
-        Assert.Equal(0, result.FilesChanged);
+        Assert.Empty(Removals(result));
         var warning = Assert.Single(result.Warnings);
         Assert.Contains("resource.nb.json", warning, StringComparison.Ordinal);
         Assert.Contains("not valid JSON", warning, StringComparison.Ordinal);
@@ -170,7 +179,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
     {
         var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
 
-        Assert.Equal(0, result.FilesChanged);
+        Assert.Empty(Removals(result));
         Assert.Empty(result.Warnings);
     }
 
@@ -188,8 +197,8 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
         var bytesAfterFirst = _app.ReadBytes("config/texts/resource.nb.json");
         var second = await RequiredIndicatorTextMigration.Migrate(_app.Root);
 
-        Assert.Equal(1, first.LabelOverridesRemoved);
-        Assert.Equal(0, second.LabelOverridesRemoved);
+        Assert.Single(Assert.Single(Removals(first)).Values);
+        Assert.Equal("layouts.noRequiredLabels", Assert.Single(second.Findings).Code);
         Assert.True(bytesAfterFirst.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
         Assert.Equal(bytesAfterFirst, _app.ReadBytes("config/texts/resource.nb.json"));
     }

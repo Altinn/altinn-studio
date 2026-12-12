@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.StudioctlServer.Studioctl;
 using LibGit2Sharp;
 using Microsoft.AspNetCore.Http;
@@ -243,7 +244,11 @@ public sealed class UpgradeExecutionTests
     {
         using var app = new TempAppFolder();
         app.Write("App.csproj", "<Project/>");
-        using var service = new AppUpgradeService((_, _, _) => Task.FromResult<string?>("SDK unavailable"));
+        var failure = UpgradeFinding.Failed(
+            "sdk.start",
+            new SdkSelection(app.Root, UpgradeEngine.MinimumV9SdkVersion, StartError: "SDK unavailable")
+        );
+        using var service = new AppUpgradeService((_, _, _) => Task.FromResult<UpgradeFinding?>(failure));
         var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
         var response = await Endpoints.RunUpgrade(service, request, TestContext.Current.CancellationToken);
         Assert.Equal(
@@ -251,6 +256,8 @@ public sealed class UpgradeExecutionTests
             Assert.IsAssignableFrom<IStatusCodeHttpResult>(response).StatusCode
         );
         var value = Assert.IsAssignableFrom<IValueHttpResult>(response).Value;
-        Assert.Equal("""{"message":"SDK unavailable"}""", JsonSerializer.Serialize(value, JsonSerializerOptions.Web));
+        var json = JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
+        Assert.Equal("message", Assert.Single(json.EnumerateObject()).Name);
+        Assert.Contains("SDK unavailable", json.GetProperty("message").GetString(), StringComparison.Ordinal);
     }
 }

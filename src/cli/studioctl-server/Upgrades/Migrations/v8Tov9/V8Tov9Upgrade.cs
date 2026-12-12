@@ -12,7 +12,6 @@ internal sealed record V8Tov9UpgradeOptions(
     bool ConvertPackageReferences,
     string? StudioRoot,
     UpgradeReport Report,
-    TextWriter Error,
     CancellationToken CancellationToken,
     bool SkipSemanticAnalysis = false,
     string? OriginalProjectFolder = null,
@@ -27,23 +26,23 @@ internal static class V8Tov9Upgrade
 {
     internal static async Task<UpgradeOutcome> Run(V8Tov9UpgradeOptions options)
     {
-        UpgradeOutcome WriteError(string message, UpgradeOutcome outcome = UpgradeOutcome.Failed)
+        UpgradeOutcome Reject(string code, string path, UpgradeOutcome outcome = UpgradeOutcome.Failed)
         {
-            options.Error.WriteLine(message);
+            options.Report.Problem = UpgradeFinding.Failed(code, new CheckoutLocation(path));
             return outcome;
         }
 
         var projectFolder = options.ProjectFolder;
         if (!Directory.Exists(projectFolder))
-            return WriteError($"Project folder does not exist: {projectFolder}");
+            return Reject("checkout.missingFolder", projectFolder);
 
         FileAttributes attr = File.GetAttributes(projectFolder);
         if ((attr & FileAttributes.Directory) != FileAttributes.Directory)
-            return WriteError($"Project folder is not a directory: {projectFolder}");
+            return Reject("checkout.notDirectory", projectFolder);
 
         var projectFile = Path.Combine(projectFolder, options.ProjectFile);
         if (!File.Exists(projectFile))
-            return WriteError($"Project file does not exist: {projectFile}");
+            return Reject("checkout.missingProject", projectFile);
 
         var projectChecks = new ProjectChecks.ProjectChecks(projectFile);
         var alreadyTargetsV9 = projectChecks.IsTargetVersion();
@@ -57,12 +56,7 @@ internal static class V8Tov9Upgrade
         if (!projectChecks.SupportedSourceVersion() && !alreadyTargetsV9)
         {
             if (projectChecks.UneditableSourceVersion(options.Source) is not { } version)
-                return WriteError(
-                    $"Version(s) in project file {projectFile} are not supported for the 'v8Tov9' upgrade. "
-                        + "This upgrade starts with apps on version 8.x.x and can resume apps already moved to 9.x.x. "
-                        + "Please ensure Altinn.App.Api and any explicit Altinn.App.Core reference use the same supported major version.",
-                    UpgradeOutcome.Unsupported
-                );
+                return Reject("project.unsupportedSource", projectFile, UpgradeOutcome.Unsupported);
 
             sourceBlocker = project.UneditableVersion(version);
             await pipeline.Run(sourceBlocker);

@@ -5,12 +5,6 @@ using System.Text.Json.Nodes;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
-internal sealed record RequiredIndicatorTextMigrationResult(
-    int FilesChanged,
-    int LabelOverridesRemoved,
-    IReadOnlyList<string> Warnings
-);
-
 /// <summary>
 /// Removes app overrides of <c>form_filler.required_label</c>. In v8, apps overrode it to replace the asterisk with a
 /// more explicit text, such as "(må fylles ut)". v9 shows such a text by default, in a tag after the label, so the
@@ -28,22 +22,17 @@ internal static class RequiredIndicatorTextMigration
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public static async Task<RequiredIndicatorTextMigrationResult> Migrate(
-        string projectFolder,
-        CandidateWriter edits = default
-    )
+    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var textsDirectory = AppTextResources.ResolveTextsDirectory(projectFolder);
         if (textsDirectory is null)
-            return new RequiredIndicatorTextMigrationResult(0, 0, []);
+            return NoOverrides();
 
-        var warnings = new List<string>();
-        var filesChanged = 0;
-        var labelOverridesRemoved = 0;
-
+        var findings = new List<UpgradeFinding>();
         foreach (var resourceFile in Directory.EnumerateFiles(textsDirectory, "resource.*.json"))
         {
-            var fileName = Path.GetFileName(resourceFile);
+            var path = UpgradeEvidence.Relative(projectFolder, resourceFile);
+            var site = UpgradeEvidence.File(path, symbol: RequiredLabelKey);
             var decoded = Utf8TextFile.Decode(await File.ReadAllBytesAsync(resourceFile));
             JsonNode? root;
             try
@@ -56,7 +45,14 @@ internal static class RequiredIndicatorTextMigration
             }
             catch (JsonException exception)
             {
-                warnings.Add($"{fileName}: left untouched because it is not valid JSON ({exception.Message}).");
+                findings.Add(
+                    UpgradeFinding.Review(
+                        "layouts.textInvalid",
+                        LayoutJsonFailure.From(exception),
+                        path,
+                        [LayoutJsonFailure.Site(path, exception)]
+                    )
+                );
                 continue;
             }
 
@@ -75,32 +71,37 @@ internal static class RequiredIndicatorTextMigration
             // Comments never make it into the node tree, so rewriting the file from it would delete them.
             if (ContainsComments(decoded.Text))
             {
-                warnings.Add(
-                    $"{fileName}: left untouched because it has comments, which a rewrite would delete. Remove the "
-                        + $"'{RequiredLabelKey}' override by hand."
-                );
+                findings.Add(UpgradeFinding.Review("layouts.textComments", subject: path, evidence: [site]));
                 continue;
             }
 
+            var values = new List<string?>(labelOverrides.Count);
             foreach (var entry in labelOverrides)
             {
                 resources.Remove(entry);
-                var value =
-                    entry["value"] is JsonValue valueNode && valueNode.TryGetValue<string>(out var v) ? v : null;
-                warnings.Add(
-                    $"{fileName}: removed the override '{value}' of '{RequiredLabelKey}', so required fields show "
-                        + "the default text in their tag."
-                );
+                values.Add(entry["value"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null);
             }
 
             edits.Apply([
                 Utf8TextFile.ReplaceJson(resourceFile, root.ToJsonString(_jsonOptions), decoded.Text, decoded.HadBom),
             ]);
-            filesChanged++;
-            labelOverridesRemoved += labelOverrides.Count;
+            findings.Add(
+                UpgradeFinding.Changed(
+                    "layouts.requiredLabelsRemoved",
+                    new RequiredLabelOverrides(RequiredLabelKey, [.. values]),
+                    path,
+                    [site]
+                ) with
+                {
+                    Severity = UpgradeSeverity.Review,
+                }
+            );
         }
 
-        return new RequiredIndicatorTextMigrationResult(filesChanged, labelOverridesRemoved, warnings);
+        return findings.Count == 0 ? NoOverrides() : new MigrationResult(findings: findings);
+
+        static MigrationResult NoOverrides() =>
+            new(findings: [UpgradeFinding.Skip("layouts.noRequiredLabels", subject: RequiredLabelKey)]);
     }
 
     /// <summary>

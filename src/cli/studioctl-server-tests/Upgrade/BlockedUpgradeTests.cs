@@ -189,7 +189,7 @@ public sealed class BlockedUpgradeTests
         app.WriteRepository(files);
         var progress = new List<UpgradeProgress>();
         var token = TestContext.Current.CancellationToken;
-        var engine = new UpgradeEngine((_, _, _) => Task.FromResult<string?>(null));
+        var engine = new UpgradeEngine((_, _, _) => Task.FromResult<UpgradeFinding?>(null));
 
         using var plan = await engine.Plan(new UpgradeRequest(app.Root, UpgradeTarget.V9), progress.Add, token);
 
@@ -202,7 +202,7 @@ public sealed class BlockedUpgradeTests
 
         if (!exactV8)
         {
-            Assert.Contains("not supported", plan.Error, StringComparison.Ordinal);
+            Assert.Equal("project.unsupportedSource", plan.Problem?.Code);
             Assert.Empty(plan.Findings);
             return;
         }

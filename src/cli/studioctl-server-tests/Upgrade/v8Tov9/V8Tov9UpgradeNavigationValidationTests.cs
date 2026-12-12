@@ -63,7 +63,7 @@ public sealed class V8Tov9UpgradeNavigationValidationTests : IDisposable
 
         var outcome = await OfflineUpgrade.Run(_app.Root, report);
 
-        var step = Assert.Single(report.Steps, step => step.Name == "Navigation validation");
+        var step = Assert.Single(report.RenderedSteps, step => step.Name == "Navigation validation");
         var message = Assert.Single(step.Messages);
         Assert.Equal(requiresReview ? UpgradeMessageStatus.Todo : UpgradeMessageStatus.Skip, message.Status);
         Assert.False(File.Exists(Path.Combine(_app.Root, "App/ui/layout-sets.json")));

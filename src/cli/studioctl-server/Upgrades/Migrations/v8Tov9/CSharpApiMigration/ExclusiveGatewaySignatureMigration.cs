@@ -33,9 +33,9 @@ internal sealed class ExclusiveGatewaySignatureMigration
 {
     private const string InterfaceNamespace = "Altinn.App.Core.Features";
     private const string InterfaceName = "IProcessExclusiveGateway";
-    private const string ParameterTypeName = "IInstanceDataAccessor";
+    internal const string ParameterTypeName = "IInstanceDataAccessor";
     private const string FullParameterTypeName = "Altinn.App.Core.Features." + ParameterTypeName;
-    private const string ParameterName = "dataAccessor";
+    internal const string ParameterName = "dataAccessor";
     private const int ParameterIndex = 2;
 
     /// <summary>The v8 name, and the v9 name for an app that was renamed by hand before this step existed.</summary>
@@ -68,13 +68,13 @@ internal sealed class ExclusiveGatewaySignatureMigration
     public MigrationResult Migrate(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
         // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
         var files = _scanner.Files.ToArray();
 
         // Detect everything before rewriting anything: an update refreshes the semantic models, and symbols
         // bound before the refresh do not compare equal to symbols bound after it.
-        var rewrites = FindSemanticRewrites(files, messages, cancellationToken);
+        var rewrites = FindSemanticRewrites(files, findings, cancellationToken);
         var syntaxFiles = files.Where(static file => file.SemanticModel is null).ToArray();
         if (syntaxFiles.Length > 0)
         {
@@ -90,13 +90,13 @@ internal sealed class ExclusiveGatewaySignatureMigration
                             && CSharpSemanticQueries.InvokedName(invocation) is { } name
                             && _methodNames.Contains(name.Identifier.ValueText)
                         )
-                        .Select(invocation => $"{file.RelativePath}:{file.GetLine(invocation)}")
+                        .Select(file.At)
                 )
                 .ToList();
             foreach (var file in syntaxFiles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                rewrites.AddRange(FindSyntacticRewrites(file, appDeclaresInterface, threeArgumentCalls, messages));
+                rewrites.AddRange(FindSyntacticRewrites(file, appDeclaresInterface, threeArgumentCalls, findings));
             }
         }
 
@@ -119,7 +119,7 @@ internal sealed class ExclusiveGatewaySignatureMigration
             _scanner.Update(file, root);
         }
 
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: findings);
     }
 
     /// <summary>
@@ -128,7 +128,7 @@ internal sealed class ExclusiveGatewaySignatureMigration
     /// </summary>
     private static List<Rewrite> FindSemanticRewrites(
         ScannedCSharpFile[] files,
-        List<UpgradeMessage> messages,
+        List<UpgradeFinding> findings,
         CancellationToken cancellationToken
     )
     {
@@ -143,10 +143,7 @@ internal sealed class ExclusiveGatewaySignatureMigration
         {
             foreach (var call in calls)
             {
-                messages.Todo(
-                    $"{call}: calls the removed three-parameter {InterfaceName}.{member.Name}; call the one with the "
-                        + $"'{ParameterTypeName} {ParameterName}' parameter instead."
-                );
+                findings.Add(RemovedCall(call, member.Name));
             }
         }
 
@@ -191,26 +188,26 @@ internal sealed class ExclusiveGatewaySignatureMigration
 
                 if (Locate(legacy, filesByTree) is not { } found)
                 {
-                    messages.Todo(
-                        $"{type.Name} implements the three-parameter {InterfaceName}.{legacy.Name} through "
-                            + $"{legacy.ContainingType.Name}.{legacy.Name}, which is outside the app's source. v9 has no "
-                            + $"such member: the app needs its own {legacy.Name} with the '{ParameterTypeName} "
-                            + $"{ParameterName}' parameter."
+                    findings.Add(
+                        new SignatureTarget(null, type.Name, InterfaceName).Manual(
+                            "csharp.rewrite.gateway.external",
+                            new SignatureContext.Inherited(legacy.ContainingType.Name, legacy.Name)
+                        )
                     );
                     continue;
                 }
 
                 var (declaringFile, method) = found;
-                var location = Location(declaringFile, method);
+                var target = Target(declaringFile, method);
                 if (hasCurrent)
                 {
-                    rewrites.AddRange(RetireLegacy(declaringFile, method, location, calls, messages));
+                    rewrites.AddRange(RetireLegacy(declaringFile, method, target, calls, findings));
                 }
-                else if (CanTakeParameter(method, location, messages))
+                else if (CanTakeParameter(method, target, findings))
                 {
                     rewrites.Add(new Rewrite(declaringFile, method, Change.AddParameter));
-                    messages.Warn(AddedParameter(location));
-                    ReportCallers(calls, method, messages);
+                    findings.Add(target.Review("csharp.rewrite.gateway.addParameter"));
+                    ReportCallers(calls, method, findings);
                 }
             }
         }
@@ -222,12 +219,12 @@ internal sealed class ExclusiveGatewaySignatureMigration
     /// The calls that bind to each three-parameter method, keyed by the method. A <c>nameof</c> counts: it breaks
     /// with the method.
     /// </summary>
-    private static Dictionary<IMethodSymbol, List<string>> FindCallers(
+    private static Dictionary<IMethodSymbol, List<CSharpLocation>> FindCallers(
         IEnumerable<ScannedCSharpFile> files,
         CancellationToken cancellationToken
     )
     {
-        var callers = new Dictionary<IMethodSymbol, List<string>>(SymbolEqualityComparer.Default);
+        var callers = new Dictionary<IMethodSymbol, List<CSharpLocation>>(SymbolEqualityComparer.Default);
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -246,10 +243,10 @@ internal sealed class ExclusiveGatewaySignatureMigration
                 var symbol = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
                 if (
                     symbol is IMethodSymbol { Parameters.Length: 3 } method
-                    && !callers.TryAdd(method.OriginalDefinition, [Location(file, name)])
+                    && !callers.TryAdd(method.OriginalDefinition, [file.At(name)])
                 )
                 {
-                    callers[method.OriginalDefinition].Add(Location(file, name));
+                    callers[method.OriginalDefinition].Add(file.At(name));
                 }
             }
         }
@@ -264,8 +261,8 @@ internal sealed class ExclusiveGatewaySignatureMigration
     private static IEnumerable<Rewrite> FindSyntacticRewrites(
         ScannedCSharpFile file,
         bool appDeclaresInterface,
-        IReadOnlyList<string> threeArgumentCalls,
-        List<UpgradeMessage> messages
+        IReadOnlyList<CSharpLocation> threeArgumentCalls,
+        List<UpgradeFinding> findings
     )
     {
         foreach (var type in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
@@ -281,29 +278,25 @@ internal sealed class ExclusiveGatewaySignatureMigration
             );
             foreach (var method in legacies)
             {
-                var location = Location(file, method);
+                var target = Target(file, method);
                 if (appDeclaresInterface)
                 {
-                    messages.Todo(
-                        $"{location} may implement the v9 {InterfaceName} or the app's own interface of that name, "
-                            + "which cannot be told apart without a compilation of the app. If it implements the "
-                            + $"Altinn one, add the '{ParameterTypeName} {ParameterName}' parameter by hand."
-                    );
+                    findings.Add(target.Manual("csharp.rewrite.gateway.ambiguous"));
                     continue;
                 }
 
                 if (hasCurrent)
                 {
-                    foreach (var rewrite in RetireLegacy(file, method, location, threeArgumentCalls, messages))
+                    foreach (var rewrite in RetireLegacy(file, method, target, threeArgumentCalls, findings))
                     {
                         yield return rewrite;
                     }
                 }
-                else if (CanTakeParameter(method, location, messages))
+                else if (CanTakeParameter(method, target, findings))
                 {
                     yield return new Rewrite(file, method, Change.AddParameter);
-                    messages.Warn(AddedParameter(location));
-                    ReportCallers(threeArgumentCalls, method, messages);
+                    findings.Add(target.Review("csharp.rewrite.gateway.addParameter"));
+                    ReportCallers(threeArgumentCalls, method, findings);
                 }
             }
         }
@@ -316,37 +309,36 @@ internal sealed class ExclusiveGatewaySignatureMigration
     private static IEnumerable<Rewrite> RetireLegacy(
         ScannedCSharpFile file,
         MethodDeclarationSyntax method,
-        string location,
-        IReadOnlyList<string> calls,
-        List<UpgradeMessage> messages
+        SignatureTarget target,
+        IReadOnlyList<CSharpLocation> calls,
+        List<UpgradeFinding> findings
     )
     {
         if (method.ExplicitInterfaceSpecifier is null && calls.Count > 0)
         {
-            messages.Warn(
-                $"{location} is no longer part of {InterfaceName}; the app libraries call the one with the "
-                    + $"'{ParameterTypeName} {ParameterName}' parameter. It stays as the app's own method, since the app "
-                    + $"calls it at {string.Join(", ", calls)}."
-            );
+            findings.Add(target.Review("csharp.rewrite.gateway.keepOverload", new SignatureContext.Uses([.. calls])));
             yield break;
         }
 
         yield return new Rewrite(file, method, Change.Remove);
-        messages.Warn(
-            $"{location}: removed. v9 {InterfaceName} has no three-parameter {method.Identifier.ValueText}; the "
-                + $"app libraries call the one with the '{ParameterTypeName} {ParameterName}' parameter."
+        findings.Add(
+            target.Review(
+                "csharp.rewrite.gateway.removeOverload",
+                new SignatureContext.RelatedMember(method.Identifier.ValueText)
+            )
         );
         foreach (var call in calls)
         {
-            messages.Todo(
-                $"{call}: calls the removed three-parameter {InterfaceName}.{method.Identifier.ValueText}; call the "
-                    + $"one with the '{ParameterTypeName} {ParameterName}' parameter instead."
-            );
+            findings.Add(RemovedCall(call, method.Identifier.ValueText));
         }
     }
 
     /// <summary>Whether the parameter can be inserted mechanically; reports the shapes where it cannot.</summary>
-    private static bool CanTakeParameter(MethodDeclarationSyntax method, string location, List<UpgradeMessage> messages)
+    private static bool CanTakeParameter(
+        MethodDeclarationSyntax method,
+        SignatureTarget target,
+        List<UpgradeFinding> findings
+    )
     {
         if (
             method.Modifiers.Any(SyntaxKind.VirtualKeyword)
@@ -354,49 +346,40 @@ internal sealed class ExclusiveGatewaySignatureMigration
             || method.Modifiers.Any(SyntaxKind.OverrideKeyword)
         )
         {
-            messages.Todo(
-                $"{location} is part of an override family; add the '{ParameterTypeName} {ParameterName}' parameter "
-                    + $"the v9 {InterfaceName} requires to every declaration in it by hand."
-            );
+            findings.Add(target.Manual("csharp.rewrite.gateway.overrides"));
             return false;
         }
 
         if (method.Modifiers.Any(SyntaxKind.PartialKeyword))
         {
-            messages.Todo(
-                $"{location} is a partial method; add the '{ParameterTypeName} {ParameterName}' parameter the v9 "
-                    + $"{InterfaceName} requires to both of its declarations by hand."
-            );
+            findings.Add(target.Manual("csharp.rewrite.gateway.partial"));
             return false;
         }
 
         if (UsesIdentifier(method, ParameterName))
         {
-            messages.Todo(
-                $"{location} already uses the name '{ParameterName}', so the '{ParameterTypeName} {ParameterName}' "
-                    + $"parameter the v9 {InterfaceName} requires was not added. Add it by hand, renaming the existing "
-                    + "symbol or choosing another parameter name."
-            );
+            findings.Add(target.Manual("csharp.rewrite.gateway.nameConflict"));
             return false;
         }
 
         return true;
     }
 
-    private static string AddedParameter(string location) =>
-        $"{location}: added the '{ParameterName}' parameter the v9 {InterfaceName} requires. Read instance data "
-        + "through it instead of IDataClient.";
+    private static UpgradeFinding RemovedCall(CSharpLocation call, string method) =>
+        new SignatureTarget(call, method, InterfaceName).Manual("csharp.rewrite.gateway.removedCall");
 
     private static void ReportCallers(
-        IReadOnlyList<string> calls,
+        IReadOnlyList<CSharpLocation> calls,
         MethodDeclarationSyntax method,
-        List<UpgradeMessage> messages
+        List<UpgradeFinding> findings
     )
     {
         foreach (var call in calls)
         {
-            messages.Todo(
-                $"{call}: calls {MemberName(method)} with three arguments; pass an {ParameterTypeName} as the third."
+            findings.Add(
+                new SignatureTarget(call, MemberName(method), InterfaceName).Manual(
+                    "csharp.rewrite.gateway.addArgument"
+                )
             );
         }
     }
@@ -435,11 +418,8 @@ internal sealed class ExclusiveGatewaySignatureMigration
         return null;
     }
 
-    private static string Location(ScannedCSharpFile file, MethodDeclarationSyntax method) =>
-        $"{Location(file, (SyntaxNode)method)}: {MemberName(method)}";
-
-    private static string Location(ScannedCSharpFile file, SyntaxNode node) =>
-        $"{file.RelativePath}:{file.GetLine(node)}";
+    private static SignatureTarget Target(ScannedCSharpFile file, MethodDeclarationSyntax method) =>
+        new(file.At(method), MemberName(method), InterfaceName);
 
     private static string MemberName(MethodDeclarationSyntax method) =>
         method.Parent is TypeDeclarationSyntax type

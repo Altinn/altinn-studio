@@ -14,11 +14,14 @@ public sealed class MaskinportenSettingsSectionDetectorTests : IDisposable
     /// The detector is handed the app repo root (matching <c>V8Tov9UpgradeOptions.ProjectFolder</c>) and the
     /// section paths the code bound the built-in client to. The default section is always in scope.
     /// </summary>
-    private MigrationResult Detect(params string[] boundSections) =>
-        new MaskinportenSettingsSectionDetector(
+    private MigrationResult Detect(params string[] boundSections)
+    {
+        var detector = new MaskinportenSettingsSectionDetector(
             _app.Root,
             boundSections.ToHashSet(StringComparer.OrdinalIgnoreCase)
-        ).Detect();
+        );
+        return new MigrationResult(findings: detector.Detect().Findings);
+    }
 
     private CSharpSourceScanner Scanner() => new(Path.Combine(_app.Root, "App"));
 
@@ -205,8 +208,14 @@ public sealed class MaskinportenSettingsSectionDetectorTests : IDisposable
         );
 
         var bound = new MaskinportenClientOverrideDetector(Scanner()).NamedSections();
-        var result = new MaskinportenSettingsSectionDetector(_app.Root, bound).Detect();
+        var result = Detect([.. bound]);
 
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("maskinporten.boundSections", finding.Code);
+        Assert.Equal(
+            new MaskinportenSection("App/appsettings.Development.json", "my-app--MaskinportenSettings"),
+            Assert.Single(finding.RequireDetail<MaskinportenSections>().Items)
+        );
         Assert.Contains("my-app--MaskinportenSettings", bound);
         Assert.Contains(result.Warnings, w => w.Contains("appsettings.Development.json: my-app--MaskinportenSettings"));
         Assert.DoesNotContain(result.Warnings, w => w.Contains("look like credentials"));

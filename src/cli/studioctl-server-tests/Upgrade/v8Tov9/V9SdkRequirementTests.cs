@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -119,14 +120,16 @@ public sealed class V9SdkRequirementTests : IDisposable
     [Fact]
     public async Task FindProblem_DotnetCannotStart_LinksTheRequiredSdk()
     {
-        var problem = await V9SdkRequirement.FindProblem(
+        var failure = await V9SdkRequirement.FindProblem(
             _app.Root,
             UpgradeEngine.MinimumV9SdkVersion,
             (_, _, _) => throw new Win32Exception(2),
             TestContext.Current.CancellationToken
         );
 
-        Assert.NotNull(problem);
+        Assert.NotNull(failure);
+        Assert.Equal("sdk.start", failure.Code);
+        var problem = UpgradePresentation.Problem(failure);
         Assert.Contains(UpgradeEngine.MinimumV9SdkVersion, problem);
         Assert.Contains("https://dotnet.microsoft.com/download/dotnet/11.0", problem);
     }
@@ -148,12 +151,13 @@ public sealed class V9SdkRequirementTests : IDisposable
         Assert.DoesNotContain(Path.GetFullPath(rootGlobalJson), problem);
     }
 
-    private Task<string?> FindProblem(
+    private async Task<string?> FindProblem(
         V9SdkRequirement.DotnetResult version,
         V9SdkRequirement.DotnetResult? installed = null,
         string? directory = null
-    ) =>
-        V9SdkRequirement.FindProblem(
+    )
+    {
+        var problem = await V9SdkRequirement.FindProblem(
             directory ?? _app.Root,
             UpgradeEngine.MinimumV9SdkVersion,
             (workingDirectory, argument, cancellationToken) =>
@@ -171,4 +175,6 @@ public sealed class V9SdkRequirementTests : IDisposable
             },
             TestContext.Current.CancellationToken
         );
+        return problem is null ? null : UpgradePresentation.Problem(problem);
+    }
 }

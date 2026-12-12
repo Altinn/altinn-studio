@@ -112,6 +112,32 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void SignatureComparisonsIgnoreLineShiftsButKeepTheInterfaceAndDelegateUsages()
+    {
+        static UpgradeFinding MethodGroup(
+            int line,
+            string contract = "IOrderDetailsCalculator",
+            string caller = "Client.cs"
+        )
+        {
+            var target = new SignatureTarget(
+                new CSharpLocation("Calculator.cs", line, line - 2),
+                "Calculator.CalculateOrderDetails",
+                contract
+            );
+            return target.Manual(
+                "csharp.rewrite.cancellation.methodGroup",
+                new SignatureContext.Uses([new CSharpLocation(caller, line + 5, line + 3)])
+            );
+        }
+
+        var first = MethodGroup(7);
+        Assert.True(SameManualActions([first], [MethodGroup(15)]));
+        Assert.False(SameManualActions([first], [MethodGroup(15, contract: "IOther")]));
+        Assert.False(SameManualActions([first], [MethodGroup(15, caller: "Other.cs")]));
+    }
+
+    [Fact]
     public void ComparesCorrectiveDataAndManualWorkBlockedByAPrerequisite()
     {
         var file = new UpgradeEvidence("App/config/Example.json", 0, "")
@@ -185,6 +211,16 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
                     Items = [.. changes.Items.Select(site => site with { Location = WithoutLines(site.Location) })],
                 },
                 RemovedApiSites sites => new RemovedApiSites([.. sites.Matches.Select(WithoutLines)]),
+                SignatureDecision change => change with
+                {
+                    Target = change.Target with
+                    {
+                        Location = change.Target.Location is { } at ? WithoutLines(at) : null,
+                    },
+                    Context = change.Context is SignatureContext.Uses uses
+                        ? new SignatureContext.Uses([.. uses.Locations.Select(WithoutLines)])
+                        : change.Context,
+                },
                 _ => detail,
             };
 

@@ -13,7 +13,12 @@ internal sealed record UpgradeSummary(
     IReadOnlyList<UpgradeFinding> Findings,
     IReadOnlyDictionary<string, string> EvidenceHashes,
     IReadOnlyList<UpgradeCheck> Checks
-);
+)
+{
+    public UpgradeFinding? Problem { get; init; }
+}
+
+internal sealed record GitDiagnostic(string Diagnostic) : UpgradeDetail;
 
 /// <summary>Records host actions separately from the immutable proposal supplied by the engine.</summary>
 internal sealed class UpgradeReceipt(UpgradeChange change, bool applied)
@@ -37,10 +42,16 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
 
     public UpgradeTrace Trace { get; } = new(progress);
 
-    public AppUpgradeResult Refuse(string code, string message) =>
-        AppUpgradeResult.Invalid(message) with
+    public AppUpgradeResult Refuse(UpgradeFinding problem) =>
+        AppUpgradeResult.Invalid(UpgradePresentation.Problem(problem)) with
         {
-            Summary = Summary(UpgradeOutcome.Refused, new UpgradeCheck("preflight", "failed") { Code = code }),
+            Summary = Summary(
+                UpgradeOutcome.Refused,
+                new UpgradeCheck("preflight", "failed") { Code = problem.Code }
+            ) with
+            {
+                Problem = problem,
+            },
         };
 
     public void Record(UpgradePlan plan)
@@ -74,6 +85,11 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
         };
         var output = _plan?.Output ?? "";
         var error = _plan?.Error ?? "";
+        if (_plan?.Problem is { } problem)
+        {
+            var diagnostic = UpgradePresentation.Problem(problem);
+            error += (_plan.Paths?.Local(diagnostic) ?? diagnostic) + Environment.NewLine;
+        }
         if (failure is not null)
             error += failure + Environment.NewLine;
         IReadOnlyList<UpgradeStep> steps = _plan?.Steps ?? [];
@@ -109,6 +125,9 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
             _plan?.Findings ?? [],
             _plan?.EvidenceHashes ?? new Dictionary<string, string>(),
             failureCheck is null ? checks : [.. checks, failureCheck]
-        );
+        )
+        {
+            Problem = _plan?.Problem,
+        };
     }
 }

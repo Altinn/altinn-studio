@@ -84,6 +84,16 @@ public sealed class NavigationValidationAdvisorTests : IDisposable
             _ => "App/ui/layout-sets.json",
         };
         Assert.Contains($"validation in {inheritedFile} in v9", todo, StringComparison.Ordinal);
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("layouts.navigationOverride", finding.Code);
+        var change = Assert.IsType<NavigationOverride>(finding.Detail);
+        Assert.Equal("navigation", change.Location.ComponentId);
+        Assert.Equal("validateOnNext", change.Location.Property.Name);
+        Assert.Equal(NavigationTrigger.ForwardNavigation, change.Location.Trigger);
+        Assert.Equal(NavigationCategories.Required, change.Before.Categories);
+        Assert.Equal(NavigationCategories.All, change.After.Categories);
+        Assert.True(change.SamePages);
+        Assert.Equal(["App/ui/Task_1/layouts/B.json", inheritedFile], finding.Evidence.Select(site => site.Path));
         Assert.EndsWith("Settings unchanged.", todo, StringComparison.Ordinal);
         foreach (var (path, contents) in before)
             Assert.Equal(contents, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
@@ -398,6 +408,8 @@ public sealed class NavigationValidationAdvisorTests : IDisposable
         else
         {
             var todo = Assert.Single(result.Todos);
+            var change = Assert.IsType<NavigationOverride>(Assert.Single(result.Findings).Detail);
+            Assert.Equal(new NavigationProperty("validation", 1, id), change.Location.Property);
             Assert.Contains(
                 "component 'custom', actions[1].validation (action '" + id + "')",
                 todo,

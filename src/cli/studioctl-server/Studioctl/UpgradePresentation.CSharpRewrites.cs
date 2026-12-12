@@ -111,6 +111,7 @@ internal static partial class UpgradePresentation
                 "These `WithData` call sites could not be rewritten automatically - the removed "
                     + "ReadOnlyMemory<byte> overload and the surviving Stream overload share a name and an arity, "
                     + "so rewriting blindly could break working code:",
+            _ when finding.Detail is SignatureDecision signature => SignatureText(finding.Code, signature),
             _ => null,
         };
 
@@ -125,6 +126,10 @@ internal static partial class UpgradePresentation
 
         var text = site switch
         {
+            _ when code.StartsWith("csharp.rewrite.registration.", StringComparison.Ordinal) => RegistrationText(
+                code,
+                site.Symbol
+            ),
             RenamedSymbol rename => $"{rename.Symbol} -> {rename.Replacement}",
             MetadataRead { Property: null } read => $"{read.Receiver}.{read.Symbol}()",
             MetadataRead read => $"{read.Receiver}.{read.Symbol}() -> {read.Receiver}.{read.Property}",

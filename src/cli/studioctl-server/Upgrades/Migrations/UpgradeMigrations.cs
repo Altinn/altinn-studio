@@ -39,7 +39,6 @@ internal static class UpgradeMigrations
                     ConvertPackageReferences: request.ConvertPackageReferences,
                     StudioRoot: request.StudioRoot,
                     Report: report,
-                    Error: error,
                     CancellationToken: cancellationToken,
                     OriginalProjectFolder: request.ProjectFolder,
                     Journal: workspace.Journal,

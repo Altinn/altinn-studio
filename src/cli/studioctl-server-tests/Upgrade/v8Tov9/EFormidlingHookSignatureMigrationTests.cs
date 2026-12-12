@@ -728,7 +728,10 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
 
         await OfflineUpgrade.Run(_app.Root, report);
 
-        var step = Assert.Single(report.Steps, static step => step.Name == "eFormidling metadata and receivers");
+        var step = Assert.Single(
+            report.RenderedSteps,
+            static step => step.Name == "eFormidling metadata and receivers"
+        );
         Assert.Equal(2, step.Messages.Count(static message => message.Status == UpgradeMessageStatus.Warning));
         Assert.Contains(
             $"GenerateEFormidlingMetadata({AccessorType} dataAccessor)",
