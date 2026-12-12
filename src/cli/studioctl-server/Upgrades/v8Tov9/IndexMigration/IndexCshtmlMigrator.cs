@@ -117,16 +117,16 @@ internal sealed class IndexCshtmlMigrator
         edits.AddRange(scripts);
         edits.Add(new DocumentEdit(_indexCshtmlPath, source, null));
         log.Ok("Deleted Index.cshtml");
-        return log.Result with { Edits = edits };
+        return log.Result.WithEdits(edits);
     }
 
     private static MigrationResult ConflictingAssets()
     {
         const string guidance =
             "Kept Index.cshtml and the existing App/config/assets.json. Reconcile the external stylesheets and scripts in both files before removing the index.";
-        return new MigrationResult([new(guidance, UpgradeMessageStatus.Todo)])
-        {
-            Findings =
+        return new MigrationResult(
+            [new(guidance, UpgradeMessageStatus.Todo)],
+            findings:
             [
                 new UpgradeFinding(
                     "v9.assets.conflict",
@@ -138,8 +138,8 @@ internal sealed class IndexCshtmlMigrator
                     guidance,
                     [new UpgradeEvidence(AppPaths.Index, 0, ""), new UpgradeEvidence(AppPaths.Assets, 0, "")]
                 ),
-            ],
-        };
+            ]
+        );
     }
 
     /// <summary>

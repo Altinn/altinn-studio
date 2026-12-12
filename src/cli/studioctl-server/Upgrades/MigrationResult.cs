@@ -1,44 +1,77 @@
+using System.Collections.Immutable;
+
 namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>
-/// Everything a migration job has to say. Any to-do message means a manual follow-up is required to finish the
-/// migration successfully; a warning is something the user should look at; info is an outcome that needs no action.
+/// An unavailable input rules out publication but permits independent checks on an intact
+/// working tree. A failure ends the run. Both yield a failed upgrade to the caller.
 /// </summary>
-internal sealed record MigrationResult(IReadOnlyList<UpgradeMessage> Messages)
+internal enum MigrationStatus
 {
-    /// <summary>A clean run: nothing to report and nothing left for a human.</summary>
-    public MigrationResult()
-        : this([]) { }
+    Completed,
+    Manual,
+    Unavailable,
+    Failed,
+}
 
-    /// <summary>A known failure before any edits. The proposal is withheld but other checks can still run.</summary>
-    internal static MigrationResult Unavailable(string reason) =>
-        new([new(reason, UpgradeMessageStatus.Failed)]) { CanContinueAfterFailure = true };
-
-    internal bool CanContinueAfterFailure { get; private init; }
-
-    /// <summary>A batch relative to the inputs read by this rule.</summary>
-    public IReadOnlyList<DocumentEdit> Edits { get; init; } = [];
-
-    public MigrationStatus Status
+/// <summary>One rule's decisions and proposed edits, captured before publication.</summary>
+internal sealed class MigrationResult
+{
+    public MigrationResult(
+        IReadOnlyList<UpgradeMessage>? messages = null,
+        IReadOnlyList<UpgradeFinding>? findings = null,
+        IReadOnlyList<DocumentEdit>? edits = null
+    )
     {
-        get
-        {
-            if (
-                Messages.Any(message => message.Status == UpgradeMessageStatus.Failed)
-                || Findings.Any(finding => finding.Severity == UpgradeSeverity.Error)
-            )
-                return MigrationStatus.Failed;
-            return RequiresManualFollowUp ? MigrationStatus.Manual : MigrationStatus.Completed;
-        }
+        Messages = messages?.ToImmutableArray() ?? [];
+        Findings = findings?.ToImmutableArray() ?? [];
+        Edits = edits?.ToImmutableArray() ?? [];
+        Status = Outcome(Messages, Findings);
+        if (Status == MigrationStatus.Failed && Edits.Count != 0)
+            throw new InvalidOperationException("A failed migration cannot propose edits.");
     }
 
-    /// <summary>Where supplied, these decisions also represent the messages in the structured report.</summary>
-    public IReadOnlyList<UpgradeFinding> Findings { get; init; } = [];
+    private MigrationResult(string reason, IReadOnlyList<UpgradeFinding> findings)
+        : this([new(reason, UpgradeMessageStatus.Failed)], findings) => Status = MigrationStatus.Unavailable;
 
-    /// <summary>Whether any message is work left for a human.</summary>
-    public bool RequiresManualFollowUp =>
-        Messages.Any(static message => message.Status == UpgradeMessageStatus.Todo)
-        || Findings.Any(finding => finding.Severity == UpgradeSeverity.Manual);
+    internal static MigrationResult Unavailable(string reason, params UpgradeFinding[] findings) =>
+        new(reason, findings);
+
+    public MigrationStatus Status { get; }
+    public IReadOnlyList<UpgradeMessage> Messages { get; }
+    public IReadOnlyList<UpgradeFinding> Findings { get; }
+    public IReadOnlyList<DocumentEdit> Edits { get; }
+
+    internal MigrationResult WithEdits(IReadOnlyList<DocumentEdit> edits)
+    {
+        if (edits.Count == 0)
+            return this;
+        if (Edits.Count != 0 || Status is MigrationStatus.Unavailable or MigrationStatus.Failed)
+            throw new InvalidOperationException("Only a successful plan without an edit batch can accept edits.");
+        return new MigrationResult(Messages, Findings, edits);
+    }
+
+    // Keep the compatibility mapping for older text-producing rules at their boundary.
+    // A structured decision can require manual work or fail without producing a message.
+    private static MigrationStatus Outcome(
+        IReadOnlyList<UpgradeMessage> messages,
+        IReadOnlyList<UpgradeFinding> findings
+    )
+    {
+        if (
+            findings.Any(f => f.Disposition == UpgradeDisposition.Failed || f.Severity == UpgradeSeverity.Error)
+            || messages.Any(m => m.Status == UpgradeMessageStatus.Failed)
+        )
+            return MigrationStatus.Failed;
+        if (
+            findings.Any(f => f.Disposition == UpgradeDisposition.Manual || f.Severity == UpgradeSeverity.Manual)
+            || messages.Any(m => m.Status == UpgradeMessageStatus.Todo)
+        )
+            return MigrationStatus.Manual;
+        return MigrationStatus.Completed;
+    }
+
+    public bool RequiresManualFollowUp => Status == MigrationStatus.Manual;
 
     /// <summary>The warning texts</summary>
     public IReadOnlyList<string> Warnings => TextsOfStatus(UpgradeMessageStatus.Warning);

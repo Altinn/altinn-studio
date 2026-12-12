@@ -1,12 +1,5 @@
 namespace Altinn.Studio.AppUpgrade;
 
-internal enum MigrationStatus
-{
-    Completed,
-    Manual,
-    Failed,
-}
-
 /// <summary>
 /// Runs rules in their declared order. A missing prerequisite blocks dependent rules while
 /// independent checks remain available. An unexpected failure invalidates the working copy itself.
@@ -20,7 +13,6 @@ internal sealed class MigrationPipeline(
 {
     private readonly AppFiles _files = new(root);
     private readonly Dictionary<string, MigrationStatus> _executed = new(StringComparer.Ordinal);
-    private bool _stopped;
 
     public MigrationStatus Status { get; private set; }
 
@@ -30,7 +22,7 @@ internal sealed class MigrationPipeline(
         Validate(rules);
         foreach (var rule in rules)
         {
-            if (_stopped)
+            if (Status == MigrationStatus.Failed)
                 break;
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -43,7 +35,7 @@ internal sealed class MigrationPipeline(
                 if (rule.AnalyzeIfBlocked is null)
                     continue;
             }
-            await Execute(rule, blocker is not null);
+            await Execute(rule, blocker is null ? null : rule.AnalyzeIfBlocked);
         }
     }
 
@@ -84,27 +76,27 @@ internal sealed class MigrationPipeline(
         }
     }
 
-    private async Task Execute(Migration rule, bool blocked)
+    private async Task Execute(Migration rule, InspectSource? inspect)
     {
         var step = report.BeginStep(rule.Name, rule.Id);
         var context = new MigrationContext(_files, journal?.For(rule.Id) ?? default, cancellationToken);
         MigrationResult result;
         try
         {
-            if (blocked && rule.AnalyzeIfBlocked is { } inspect)
+            if (inspect is not null)
             {
                 var findings = await inspect(_files, cancellationToken);
                 if (findings.Any(finding => finding.Disposition == UpgradeDisposition.Verified))
                     throw new InvalidOperationException(
                         $"The read-only check for '{rule.Id}' claimed a verified edit."
                     );
-                result = new MigrationResult { Findings = findings };
+                result = new MigrationResult(findings: findings);
             }
             else
                 result = await rule.Execute(context);
             cancellationToken.ThrowIfCancellationRequested();
             if (
-                result.CanContinueAfterFailure
+                result.Status == MigrationStatus.Unavailable
                 || (rule.RequiredForApplication && result.Status == MigrationStatus.Manual)
             )
             {
@@ -112,7 +104,7 @@ internal sealed class MigrationPipeline(
                     UpgradeWorkspace.VerifyRecovery(root, journal, rule.Id, cancellationToken);
                 report.Withhold(rule.Id);
             }
-            else if (result.Status != MigrationStatus.Failed && result.Edits.Count != 0)
+            else if (result.Edits.Count != 0)
                 context.Edits.Apply(result.Edits);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -136,13 +128,16 @@ internal sealed class MigrationPipeline(
 
         var status = result.Status;
         _executed.Add(rule.Id, status);
-        if (status == MigrationStatus.Failed)
+        if (status is MigrationStatus.Failed or MigrationStatus.Unavailable && rule.FailureGuidance is { } guidance)
+            step.Add(guidance, UpgradeMessageStatus.Todo);
+
+        // A later clean or manual step never hides an earlier failure.
+        Status = (Status, status) switch
         {
-            if (rule.FailureGuidance is { } guidance)
-                step.Add(guidance, UpgradeMessageStatus.Todo);
-            _stopped = !result.CanContinueAfterFailure;
-        }
-        if (Status != MigrationStatus.Failed && status != MigrationStatus.Completed)
-            Status = status;
+            (_, MigrationStatus.Failed) => MigrationStatus.Failed,
+            (MigrationStatus.Unavailable, _) => MigrationStatus.Unavailable,
+            (_, MigrationStatus.Completed) => Status,
+            _ => status,
+        };
     }
 }

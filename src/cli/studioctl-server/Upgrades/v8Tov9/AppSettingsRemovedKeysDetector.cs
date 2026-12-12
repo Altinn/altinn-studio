@@ -103,7 +103,7 @@ internal sealed class AppSettingsRemovedKeysDetector
                     _overridesFound
                 )
             );
-        var result = new MigrationResult(_messages) { Findings = findings };
+        var result = new MigrationResult(_messages, findings: findings);
         return new SettingsStep("Removed AppSettings keys", result);
     }
 }

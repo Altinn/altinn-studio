@@ -74,7 +74,7 @@ internal static class GeneratedTypeReferenceFinalizer
                     log.Ok(
                         $"Simplified generated type names in {result.Edits.Count} file(s) against the upgraded project's Debug and Release configurations."
                     );
-                    return log.Result with { Edits = result.Edits };
+                    return log.Result.WithEdits(result.Edits);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {

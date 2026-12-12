@@ -40,9 +40,8 @@ internal sealed class EFormidlingServiceTaskMigrator
         var metadataRewriter = new ApplicationMetadataEFormidlingRewriter(metadataFile);
         var config = metadataRewriter.ReadLegacyConfiguration();
         if (metadataRewriter.HasDuplicateBlocks)
-            return new MigrationResult
-            {
-                Findings =
+            return new MigrationResult(
+                findings:
                 [
                     UpgradeFinding.Decision(
                         "metadata.duplicateEFormidling",
@@ -52,8 +51,8 @@ internal sealed class EFormidlingServiceTaskMigrator
                         UpgradeDisposition.Manual,
                         [new UpgradeEvidence(AppPaths.Metadata, 0, "eFormidling")]
                     ),
-                ],
-            };
+                ]
+            );
         if (config is null)
         {
             // No eFormidling block at all - nothing to migrate.

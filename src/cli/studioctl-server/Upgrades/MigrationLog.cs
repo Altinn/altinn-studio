@@ -6,7 +6,7 @@ internal sealed class MigrationLog
     private readonly List<UpgradeMessage> _messages = [];
     private IReadOnlyList<UpgradeFinding> _findings = [];
 
-    public MigrationResult Result => new(_messages.ToArray()) { Findings = _findings };
+    public MigrationResult Result => new(_messages, _findings);
 
     public void Message(UpgradeMessageStatus status, string text) => _messages.Add(new(text, status));
 

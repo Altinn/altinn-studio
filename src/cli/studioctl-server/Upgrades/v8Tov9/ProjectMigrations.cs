@@ -40,7 +40,7 @@ internal sealed class ProjectMigrations(
             "project.sourceVersion",
             "Source package version",
             "No changes",
-            _ => new MigrationResult { Findings = [finding] }
+            _ => new MigrationResult(findings: [finding])
         ) with
         {
             RequiredForApplication = true,
@@ -222,7 +222,7 @@ internal sealed class ProjectMigrations(
             UpgradeDisposition.Failed,
             [evidence]
         );
-        return MigrationResult.Unavailable(message) with { Findings = [finding] };
+        return MigrationResult.Unavailable(message, finding);
     }
 
     internal IEnumerable<Migration> References()

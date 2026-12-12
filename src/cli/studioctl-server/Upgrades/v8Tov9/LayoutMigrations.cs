@@ -142,10 +142,7 @@ internal sealed class LayoutMigrations(string projectFolder)
         if (changedFiles == 0 && stats.TotalRules == 0 && messages.Count == 0)
             log.Skip("No v9 layout changes found");
 
-        return log.Result with
-        {
-            Edits = edits,
-        };
+        return log.Result.WithEdits(edits);
     }
 
     private static string LayoutSetNameFor(string layoutFile)
@@ -171,7 +168,7 @@ internal sealed class LayoutMigrations(string projectFolder)
             log.Ok($"Retired {removals.Count} legacy rule file(s)");
         if (kept > 0)
             log.Todo($"Kept legacy rule files in {kept} layout set(s) that still need manual work.");
-        return log.Result with { Edits = removals };
+        return log.Result.WithEdits(removals);
     }
 
     private MigrationResult MoveToTasks(MigrationContext context)

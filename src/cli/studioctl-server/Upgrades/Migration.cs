@@ -9,6 +9,12 @@ internal sealed record MigrationContext(AppFiles Files, CandidateWriter Edits, C
     internal string Root => Files.Root;
 }
 
+/// <summary>A blocked rule may inspect inputs and return findings, with no edit batch or writer.</summary>
+internal delegate Task<IReadOnlyList<UpgradeFinding>> InspectSource(
+    AppFiles files,
+    CancellationToken cancellationToken
+);
+
 /// <summary>One independently executable rule. Its identity is independent of display text.</summary>
 internal sealed record Migration
 {
@@ -42,7 +48,7 @@ internal sealed record Migration
     public string? Prerequisite { get; private init; }
 
     /// <summary>Optional source check that can report findings even when the edit is blocked.</summary>
-    public Func<AppFiles, CancellationToken, Task<IReadOnlyList<UpgradeFinding>>>? AnalyzeIfBlocked { get; init; }
+    public InspectSource? AnalyzeIfBlocked { get; init; }
 
     public Migration Requires(Migration? prerequisite) => this with { Prerequisite = prerequisite?.Id };
 

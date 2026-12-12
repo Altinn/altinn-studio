@@ -53,13 +53,13 @@ internal static class WarnOnlyDetector
             summary,
             evidence
         );
-        return new MigrationResult(messages) { Findings = [finding] };
+        return new MigrationResult(messages, findings: [finding]);
     }
 
     /// <summary>Keep distinct actions separate even when a detector reports several under one topic.</summary>
     public static MigrationResult Combine(params MigrationResult[] results) =>
-        new([.. results.SelectMany(static result => result.Messages)])
-        {
-            Findings = [.. results.SelectMany(static result => result.Findings)],
-        };
+        new MigrationResult(
+            [.. results.SelectMany(static result => result.Messages)],
+            findings: [.. results.SelectMany(static result => result.Findings)]
+        );
 }

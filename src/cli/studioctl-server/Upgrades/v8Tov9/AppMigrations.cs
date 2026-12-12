@@ -52,11 +52,11 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
                     Path.GetDirectoryName(projectFile) ?? projectFile,
                     context.CancellationToken
                 );
-                return new MigrationResult([.. plan.Steps.SelectMany(step => step.Result.Messages)])
-                {
-                    Edits = plan.Edits,
-                    Findings = [.. plan.Steps.SelectMany(step => step.Result.Findings)],
-                };
+                return new MigrationResult(
+                    [.. plan.Steps.SelectMany(step => step.Result.Messages)],
+                    edits: plan.Edits,
+                    findings: [.. plan.Steps.SelectMany(step => step.Result.Findings)]
+                );
             }
         );
         yield return Migration.Define(

@@ -64,7 +64,7 @@ internal sealed class CSharpMigrations
             return result;
         var edits = _pending.Values.ToArray();
         _pending.Clear();
-        return result with { Edits = edits };
+        return result.WithEdits(edits);
     }
 
     private Migration Rule(string id, string name, string unchanged, Func<MigrationContext, MigrationResult> run) =>
@@ -83,11 +83,9 @@ internal sealed class CSharpMigrations
 
                 const string guidance =
                     "Save the listed files as UTF-8 and rerun the upgrade. Their C# rewrites and API checks were skipped.";
-                return new MigrationResult([
-                    new($"{guidance} Files: {string.Join(", ", skipped)}", UpgradeMessageStatus.Todo),
-                ])
-                {
-                    Findings =
+                return new MigrationResult(
+                    [new($"{guidance} Files: {string.Join(", ", skipped)}", UpgradeMessageStatus.Todo)],
+                    findings:
                     [
                         new UpgradeFinding(
                             "v9.csharp.encoding",
@@ -99,8 +97,8 @@ internal sealed class CSharpMigrations
                             guidance,
                             [.. skipped.Select(path => UpgradeEvidence.InApp(path, 0, ""))]
                         ),
-                    ],
-                };
+                    ]
+                );
             }
         );
 

@@ -25,7 +25,7 @@ internal static class DataTypeTaskIdsMigration
 
         var findings = Describe(source.Path, document, actions, canEdit);
         if (!canEdit || actions.All(a => a.Edit == TaskIdEdit.Keep))
-            return new MigrationResult { Findings = findings };
+            return new MigrationResult(findings: findings);
 
         var edits = new TaskIdEdit[document.DataTypes.Count];
         foreach (var action in actions)
@@ -39,7 +39,7 @@ internal static class DataTypeTaskIdsMigration
             AcceptsLaterRevision = candidate =>
                 document.PreservesTaskBindings(MetadataRevision.Parse(candidate), edits),
         };
-        return new MigrationResult { Findings = findings, Edits = [updated] };
+        return new MigrationResult(findings: findings, edits: [updated]);
     }
 
     private static UpgradeFinding[] Describe(
@@ -111,9 +111,8 @@ internal static class DataTypeTaskIdsMigration
     }
 
     private static MigrationResult DocumentIssue(AppFilePath path, string code, bool failed = false) =>
-        new()
-        {
-            Findings =
+        new MigrationResult(
+            findings:
             [
                 UpgradeFinding.Decision(
                     code,
@@ -123,6 +122,6 @@ internal static class DataTypeTaskIdsMigration
                     failed ? UpgradeDisposition.Failed : UpgradeDisposition.Manual,
                     [new UpgradeEvidence(path.Value, 0, "dataTypes")]
                 ),
-            ],
-        };
+            ]
+        );
 }

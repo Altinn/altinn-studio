@@ -34,11 +34,10 @@ public sealed class MigrationPipelineTests
                 {
                     trace.Add(id);
                     var bytes = File.ReadAllBytes(path);
-                    return new MigrationResult
-                    {
-                        Edits = [new DocumentEdit(path, bytes, [(byte)(bytes[0] + 1)])],
-                        Findings = requiresReview ? [manual] : [],
-                    };
+                    return new MigrationResult(
+                        edits: [new DocumentEdit(path, bytes, [(byte)(bytes[0] + 1)])],
+                        findings: requiresReview ? [manual] : []
+                    );
                 }
             );
 
@@ -84,7 +83,7 @@ public sealed class MigrationPipelineTests
             "independent",
             "Independent",
             "Unchanged",
-            context => new MigrationResult { Edits = [new DocumentEdit(Path.Join(context.Root, "new"), null, [1])] }
+            context => new MigrationResult(edits: [new DocumentEdit(Path.Join(context.Root, "new"), null, [1])])
         );
 
         await pipeline.Run([convert, cleanup, independent]);
@@ -150,7 +149,7 @@ public sealed class MigrationPipelineTests
 
         await pipeline.Run([target, restore, convert, cleanup, independent]);
 
-        Assert.Equal(MigrationStatus.Failed, pipeline.Status);
+        Assert.Equal(MigrationStatus.Unavailable, pipeline.Status);
         Assert.False(report.CanApply);
         Assert.Equal(["target", "convert", "inspect"], report.Steps.Select(step => step.RuleId));
         Assert.True(report.Steps[1].Structured);
@@ -234,6 +233,59 @@ public sealed class MigrationPipelineTests
     }
 
     [Fact]
+    public async Task VerificationFailureAfterAnUnavailableInputStillStopsTheRun()
+    {
+        var report = new UpgradeReport();
+        var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
+        var unavailable = Migration.Define("lookup", "Resolve", "Clean", _ => MigrationResult.Unavailable("Offline"));
+        var failed = Migration.Define(
+            "verify",
+            "Verify",
+            "Clean",
+            _ => new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Decision(
+                        "invalid",
+                        "metadata",
+                        "check",
+                        UpgradeSeverity.Error,
+                        UpgradeDisposition.Failed,
+                        []
+                    ),
+                ]
+            )
+        );
+        var skipped = Migration.Define("next", "Next", "Clean", _ => new MigrationResult());
+
+        await pipeline.Run([unavailable, failed, skipped]);
+
+        Assert.Equal(MigrationStatus.Failed, pipeline.Status);
+        Assert.Equal(["lookup", "verify"], report.Steps.Select(s => s.RuleId));
+        Assert.Equal("not run", pipeline.Check("next", skipped).Status);
+        Assert.Equal("invalid", Assert.Single(report.Findings).Code);
+    }
+
+    [Fact]
+    public void ResultsRetainTheirDecisionAndRejectConflictingBatches()
+    {
+        var messages = new List<UpgradeMessage> { new("Review", UpgradeMessageStatus.Todo) };
+        var edits = new List<DocumentEdit> { new("file", null, [1]) };
+        var result = new MigrationResult(messages, edits: edits);
+        messages.Clear();
+        edits.Clear();
+
+        Assert.Equal(MigrationStatus.Manual, result.Status);
+        Assert.Equal("Review", Assert.Single(result.Messages).Text);
+        Assert.Equal("file", Assert.Single(result.Edits).Path);
+        Assert.Throws<InvalidOperationException>(() => result.WithEdits(result.Edits));
+        Assert.Throws<InvalidOperationException>(() => MigrationResult.Unavailable("Offline").WithEdits(result.Edits));
+        Assert.Throws<InvalidOperationException>(() =>
+            new MigrationResult([new("Failed", UpgradeMessageStatus.Failed)], edits: result.Edits)
+        );
+    }
+
+    [Fact]
     public async Task AForwardReferenceIsRejectedBeforeTheFirstRuleRuns()
     {
         var report = new UpgradeReport();
@@ -267,7 +319,7 @@ public sealed class MigrationPipelineTests
             context =>
             {
                 cancellation.Cancel();
-                return new MigrationResult { Edits = [new DocumentEdit(Path.Join(context.Root, "new"), null, [1])] };
+                return new MigrationResult(edits: [new DocumentEdit(Path.Join(context.Root, "new"), null, [1])]);
             }
         );
 

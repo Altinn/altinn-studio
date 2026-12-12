@@ -98,7 +98,7 @@ internal static class V8Tov9Upgrade
         await pipeline.Run(Rules());
         if (restore is not null)
             report.Restore = pipeline.Check("restore", restore);
-        return sourceBlocker is not null && pipeline.Status != MigrationStatus.Failed
+        return sourceBlocker is not null && pipeline.Status is MigrationStatus.Completed or MigrationStatus.Manual
             ? UpgradeOutcome.Unsupported
             : Outcome(pipeline.Status);
 

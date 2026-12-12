@@ -80,9 +80,8 @@ internal sealed class PdfServiceTaskMigrator
         var plan = PdfMetadataPlan.Create(metadata);
         if (plan is null)
         {
-            return new MigrationResult
-            {
-                Findings =
+            return new MigrationResult(
+                findings:
                 [
                     UpgradeFinding.Decision(
                         "metadata.pdfBinding",
@@ -92,8 +91,8 @@ internal sealed class PdfServiceTaskMigrator
                         UpgradeDisposition.Manual,
                         [new UpgradeEvidence(revision.Path.Value, 0, "enablePdfCreation")]
                     ),
-                ],
-            };
+                ]
+            );
         }
 
         foreach (var id in plan.UnboundModels)

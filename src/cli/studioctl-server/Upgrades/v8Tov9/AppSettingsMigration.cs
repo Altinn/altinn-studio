@@ -110,14 +110,14 @@ internal static class AppSettingsMigration
     {
         const string guidance =
             "Check for invalid UTF-8, duplicate keys or malformed JSON. Save a JSON object in each file and rerun the upgrade.";
-        var result = new MigrationResult([
-            new(
-                $"Could not check {string.Join(", ", files.Select(file => file.Path))}. {guidance}",
-                UpgradeMessageStatus.Warning
-            ),
-        ])
-        {
-            Findings =
+        var result = new MigrationResult(
+            [
+                new(
+                    $"Could not check {string.Join(", ", files.Select(file => file.Path))}. {guidance}",
+                    UpgradeMessageStatus.Warning
+                ),
+            ],
+            findings:
             [
                 new UpgradeFinding(
                     "v9.settings.unreadable",
@@ -129,8 +129,8 @@ internal static class AppSettingsMigration
                     guidance,
                     files
                 ),
-            ],
-        };
+            ]
+        );
         return new SettingsStep("Unchecked settings", result);
     }
 
@@ -156,10 +156,10 @@ internal static class AppSettingsMigration
             evidence.Add(UpgradeEvidence.InApp(file, 0, rule.Key));
         }
 
-        var result = new MigrationResult(messages)
-        {
-            Findings = [.. groups.Select(group => DescribeAction(rule, group.Key, group.Value))],
-        };
+        var result = new MigrationResult(
+            messages,
+            findings: [.. groups.Select(group => DescribeAction(rule, group.Key, group.Value))]
+        );
         return new SettingsStep(rule.Name, result);
     }
 
