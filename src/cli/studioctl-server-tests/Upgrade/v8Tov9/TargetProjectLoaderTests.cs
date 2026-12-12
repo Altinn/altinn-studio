@@ -188,6 +188,40 @@ public sealed class TargetProjectLoaderTests
     }
 
     [Fact]
+    public async Task UpgradeBuildsDoNotInstallGitHooksInThePrivateTree()
+    {
+        using var app = new TempAppFolder();
+        app.Write("../NuGet.Config", "<configuration><packageSources><clear /></packageSources></configuration>");
+        var projectFile = app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <NuGetAudit>false</NuGetAudit>
+              </PropertyGroup>
+              <Target Name="InstallHooks" BeforeTargets="Restore;CollectPackageReferences;CoreCompile" Condition="'$(HUSKY)' != '0'">
+                <Error Text="Installing hooks requires a Git checkout." />
+              </Target>
+            </Project>
+            """
+        );
+        app.Write("App.cs", "public class App { }");
+
+        var before = Environment.GetEnvironmentVariable("HUSKY");
+        using var loaded = await ProjectCompilationLoader.LoadAsync(
+            app.Root,
+            projectFile,
+            "Debug",
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Null(loaded.RestoreError);
+        Assert.Empty(loaded.LoadFailures);
+        Assert.Equal(before, Environment.GetEnvironmentVariable("HUSKY"));
+    }
+
+    [Fact]
     public async Task BothConfigurations_AreKeptAliveUntilAnalysisIsDisposed()
     {
         using var debug = new TrackingWorkspace();

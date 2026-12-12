@@ -86,7 +86,9 @@ internal static class DotnetRestore
         string? language = null
     )
     {
-        var startInfo = DotnetProcess.StartInfo("restore", projectFile, "-tl:off");
+        // The private tree has no Git repository. Opt out of installing Husky hooks during
+        // restore, just as in the design-time build. Leave the host and the app project alone.
+        var startInfo = DotnetProcess.StartInfo("restore", projectFile, "-tl:off", "-p:HUSKY=0");
         if (language is not null)
             startInfo.Environment["DOTNET_CLI_UI_LANGUAGE"] = language;
         // A repository may place its NuGet cache under the checkout, even by absolute path.

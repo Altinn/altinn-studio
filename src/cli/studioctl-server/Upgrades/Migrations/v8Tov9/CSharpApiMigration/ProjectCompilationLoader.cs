@@ -39,6 +39,8 @@ internal static class ProjectCompilationLoader
         {
             ["ResolveAssemblyReferencesSilent"] = "false",
             ["DesignTimeSilentResolution"] = "false",
+            // This build runs in the same private tree as DotnetRestore.
+            ["HUSKY"] = "0",
         };
         if (configuration is not null)
         {
