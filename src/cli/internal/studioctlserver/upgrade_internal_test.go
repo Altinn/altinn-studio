@@ -23,8 +23,8 @@ func TestPreviewProgressPrecedesResult(t *testing.T) {
 	defer cancel()
 	observed := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != upgradePath+"/preview" || r.Header.Get("Accept") != upgradeStreamType {
-			t.Errorf("unexpected request %s, accept %q", r.URL.Path, r.Header.Get("Accept"))
+		if r.URL.Path != upgradePath+"/preview" {
+			t.Errorf("unexpected request %s", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", upgradeStreamType+"; charset=utf-8")
 		if _, err := io.WriteString(w, progressFrame); err != nil {
@@ -64,14 +64,17 @@ func TestPreviewProgressPrecedesResult(t *testing.T) {
 func TestIncompleteUpgradeStream(t *testing.T) {
 	t.Parallel()
 	for name, body := range map[string]string{
-		"truncated":         progressFrame,
-		"double result":     resultFrame + resultFrame,
-		"wrong run":         progressFrame + strings.ReplaceAll(resultFrame, "abc", "def"),
-		"repeated progress": progressFrame + progressFrame + resultFrame,
-		"wrong mode":        strings.ReplaceAll(resultFrame, "preview", "apply"),
-		"absent code":       strings.Replace(resultFrame, `"exitCode":3,`, "", 1),
-		"invalid outcome":   strings.Replace(resultFrame, "manual", "completed", 1),
-		"unknown schema":    strings.ReplaceAll(resultFrame, `"schemaVersion":1`, `"schemaVersion":2`),
+		"truncated":           progressFrame,
+		"double result":       resultFrame + resultFrame,
+		"wrong run":           progressFrame + strings.ReplaceAll(resultFrame, "abc", "def"),
+		"repeated progress":   progressFrame + progressFrame + resultFrame,
+		"wrong mode":          strings.ReplaceAll(resultFrame, "preview", "apply"),
+		"missing phase":       strings.Replace(progressFrame, "Analyze", "", 1) + resultFrame,
+		"preview with writes": strings.Replace(resultFrame, `"findings"`, `"changes":[{"path":"App/Foo.cs","applied":true}],"findings"`, 1),
+		"staged only":         strings.Replace(resultFrame, `"findings"`, `"changes":[{"path":"App/Foo.cs","staged":true}],"findings"`, 1),
+		"absent code":         strings.Replace(resultFrame, `"exitCode":3,`, "", 1),
+		"invalid outcome":     strings.Replace(resultFrame, "manual", "completed", 1),
+		"unknown schema":      strings.ReplaceAll(resultFrame, `"schemaVersion":1`, `"schemaVersion":2`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -116,5 +119,31 @@ func TestPreviewNeverFallsBackOrFollowsRedirect(t *testing.T) {
 				t.Fatalf("error %v, calls %d", err, calls)
 			}
 		})
+	}
+}
+
+func TestUpgradeResponseContractFollowsRequest(t *testing.T) {
+	t.Parallel()
+	const buffered = `{"message":"upgrade completed","output":"ok","exitCode":0}`
+	for _, test := range []struct {
+		kind, mediaType, body string
+		ok                    bool
+	}{
+		{"frontend-v4", "application/json", buffered, true},
+		{"backend-v8", "application/json", buffered, true},
+		{"backend-v8", "application/json", buffered + buffered, false},
+		{"backend-v8", "application/json", `{"output":"missing exit code"}`, false},
+		{"v9", "application/json", buffered, false},
+		{"v9", upgradeStreamType, buffered, false},
+		{"v9", upgradeStreamType, strings.Replace(resultFrame, "preview", "apply", 1), true},
+	} {
+		response := &http.Response{
+			Header: http.Header{"Content-Type": []string{test.mediaType}},
+			Body:   io.NopCloser(strings.NewReader(test.body)),
+		}
+		_, err := decodeUpgradeResponse(response, AppUpgrade{Kind: test.kind})
+		if (err == nil) != test.ok {
+			t.Errorf("%s / %s: %s returned %v", test.kind, test.mediaType, test.body, err)
+		}
 	}
 }

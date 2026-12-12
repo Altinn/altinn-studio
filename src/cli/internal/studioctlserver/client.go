@@ -46,8 +46,7 @@ const (
 	studioctlServerRegisterTimeoutMargin = 2 * time.Second
 	// The v8->v9 upgrade restores and compiles the app against its current packages for exact
 	// detection (plus up to five more restores raising dependency floors), so on a cold NuGet cache
-	// the request runs for minutes, not seconds. Output is buffered server-side and only returned
-	// when the whole upgrade finishes.
+	// allow minutes for the complete result even when progress streams immediately.
 	studioctlServerUpgradeTimeout = 10 * time.Minute
 	studioctlServerShutdownWait   = 3 * time.Second
 	studioctlServerPollInterval   = 100 * time.Millisecond
@@ -184,9 +183,8 @@ type AppUpgradeStep struct {
 	Structured bool                `json:"structured,omitempty"`
 }
 
-// AppUpgradeResult describes a studioctl-server upgrade result.
-//
-// Steps carries the structured report the CLI renders itself and is only used for newer migrations (v9). Output is used for older migrations (v4, v8) and is printed verbatim by the CLI.
+// AppUpgradeResult carries the durable v9 report alongside transient diagnostics.
+// The older frontend and backend upgrades only return text and an exit code.
 type AppUpgradeResult struct {
 	Report   *UpgradeReport   `json:"report,omitempty"`
 	Message  string           `json:"message"`
@@ -196,12 +194,12 @@ type AppUpgradeResult struct {
 	ExitCode int              `json:"exitCode"`
 }
 
-// The upgrade exit codes studioctl-server reports, mirroring the Exit* constants in V8Tov9Upgrade.cs.
+// The upgrade exit codes studioctl-server reports, including a distinct result for manual work.
 const (
 	AppUpgradeExitSuccess            = 0 // Everything applied cleanly.
 	AppUpgradeExitError              = 1 // The upgrade failed.
 	AppUpgradeExitUnsupportedVersion = 2 // The app is not on a version this upgrade can start from.
-	AppUpgradeExitManualRequired     = 3 // Applied, but something is left for the user to finish by hand.
+	AppUpgradeExitManualRequired     = 3 // Manual work is required. Check the report to see what was applied.
 )
 
 // Failed indicates whether the upgrade hit a hard error. Any non-zero code that is not the manual-action signal counts as failure.
@@ -476,9 +474,6 @@ func (c *Client) UpgradeApp(ctx context.Context, upgrade AppUpgrade) (AppUpgrade
 		return AppUpgradeResult{}, fmt.Errorf("build app upgrade request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if upgrade.Kind == "v9" || upgrade.Preview {
-		req.Header.Set("Accept", upgradeStreamType)
-	}
 
 	// Never replay a mutating POST on a redirect.
 	client := *c.http

@@ -38,12 +38,13 @@ type UpgradeReport struct {
 
 // UpgradeChange distinguishes proposed edits from actual effects.
 type UpgradeChange struct {
-	Path       string `json:"path"`
-	Operation  string `json:"operation"`
-	BeforeHash string `json:"beforeHash"`
-	AfterHash  string `json:"afterHash"`
-	Applied    bool   `json:"applied"`
-	Staged     bool   `json:"staged"`
+	Path       string   `json:"path"`
+	Operation  string   `json:"operation"`
+	BeforeHash string   `json:"beforeHash"`
+	AfterHash  string   `json:"afterHash"`
+	Owners     []string `json:"owners,omitempty"`
+	Applied    bool     `json:"applied"`
+	Staged     bool     `json:"staged"`
 }
 
 // UpgradeFinding represents one decision with zero or more supporting locations.
@@ -104,18 +105,22 @@ func (r *wireUpgradeResult) checked() (AppUpgradeResult, error) {
 }
 
 func decodeUpgradeResponse(resp *http.Response, upgrade AppUpgrade) (AppUpgradeResult, error) {
-	mediaType, _, mediaErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	decoder := json.NewDecoder(resp.Body)
-	if mediaErr == nil && mediaType == upgradeStreamType {
+	// The request selects the contract. A plain object after a v9 POST gives
+	// us no authoritative report. Never retry the request to negotiate a format.
+	if upgrade.Kind == "v9" || upgrade.Preview {
+		mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+		if err != nil || mediaType != upgradeStreamType {
+			return AppUpgradeResult{}, errIncompleteUpgrade
+		}
 		return decodeUpgradeStream(decoder, upgrade)
 	}
-	if upgrade.Preview {
-		return AppUpgradeResult{}, errPreviewUnsupported
-	}
-	// Older servers answer the same POST with a buffered object.
 	var result wireUpgradeResult
 	if err := decoder.Decode(&result); err != nil {
 		return AppUpgradeResult{}, fmt.Errorf("%w: %w", errIncompleteUpgrade, err)
+	}
+	if err := decoder.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+		return AppUpgradeResult{}, errIncompleteUpgrade
 	}
 	return result.checked()
 }
@@ -134,7 +139,7 @@ func decodeUpgradeStream(decoder *json.Decoder, upgrade AppUpgrade) (AppUpgradeR
 		runID = frame.RunID
 		switch frame.Type {
 		case "progress":
-			if frame.Sequence <= sequence || frame.Result != nil {
+			if frame.Sequence <= sequence || frame.Result != nil || frame.Phase == "" || frame.Activity == "" {
 				return AppUpgradeResult{}, errIncompleteUpgrade
 			}
 			sequence = frame.Sequence
@@ -172,8 +177,18 @@ func (f *upgradeFrame) finalResult(upgrade AppUpgrade) (AppUpgradeResult, error)
 		AppUpgradeExitError:              "failed",
 		AppUpgradeExitManualRequired:     "manual",
 	}
-	if report.Mode != mode || outcomes[result.ExitCode] != report.Outcome {
+	if report.Mode != mode || outcomes[result.ExitCode] != report.Outcome || !report.validChanges() {
 		return AppUpgradeResult{}, errIncompleteUpgrade
 	}
 	return result, nil
+}
+
+// A preview cannot have published files, and staging a file implies it was applied.
+func (r *UpgradeReport) validChanges() bool {
+	for _, change := range r.Changes {
+		if change.Path == "" || change.Applied && r.Mode == "preview" || change.Staged && !change.Applied {
+			return false
+		}
+	}
+	return true
 }

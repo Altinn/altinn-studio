@@ -41,14 +41,16 @@ func TestUpgradeAppUsesUpgradeTimeoutOnly(t *testing.T) {
 				deadlines[req.URL.Path] = time.Until(deadline)
 
 				body := `{}`
+				header := make(http.Header)
 				if req.URL.Path == upgradePath {
-					body = `{"message":"upgrade completed","output":"ok","error":"","exitCode":0}`
+					header.Set("Content-Type", upgradeStreamType)
+					body = strings.Replace(resultFrame, "preview", "apply", 1)
 				}
 				return &http.Response{
 					StatusCode: http.StatusOK,
 					Status:     "200 OK",
 					Body:       io.NopCloser(strings.NewReader(body)),
-					Header:     make(http.Header),
+					Header:     header,
 					Request:    req,
 				}, nil
 			}),
@@ -67,8 +69,8 @@ func TestUpgradeAppUsesUpgradeTimeoutOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpgradeApp() error = %v", err)
 	}
-	if result.Output != "ok" {
-		t.Fatalf("Output = %q, want ok", result.Output)
+	if result.Report == nil || result.Report.Mode != "apply" {
+		t.Fatalf("expected complete apply report, got %+v", result.Report)
 	}
 
 	if _, err := client.Status(t.Context()); err != nil {
