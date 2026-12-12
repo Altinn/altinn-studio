@@ -44,22 +44,30 @@ internal static partial class AssemblyNameMigration
     /// <param name="projectFolder">The app's root.</param>
     /// <param name="projectFile">The app's project file.</param>
     /// <returns>0, or 3 when a file is left to change by hand.</returns>
-    internal static async Task<int> Migrate(string projectFolder, string projectFile, CandidateWriter edits = default)
+    internal static async Task<int> Migrate(
+        string projectFolder,
+        string projectFile,
+        CandidateWriter edits,
+        MigrationLog log
+    )
     {
         var project = new ProjectFile.ProjectFileRewriter(projectFile, edits: edits);
         if (!project.NamesAssembly(OldName))
         {
-            UpgradeConsole.Skip($"The assembly is not named {OldName}");
+            log.Skip($"The assembly is not named {OldName}");
             return 0;
         }
 
-        var result = Math.Max(await RenameInFiles(projectFolder, edits), await RenameInCode(projectFolder, edits));
+        var result = Math.Max(
+            await RenameInFiles(projectFolder, edits, log),
+            await RenameInCode(projectFolder, edits, log)
+        );
         await project.RenameAssembly(OldName, NewName);
-        UpgradeConsole.Ok($"Assembly renamed from {OldName} to {NewName}, as in the template");
+        log.Ok($"Assembly renamed from {OldName} to {NewName}, as in the template");
         return result;
     }
 
-    private static async Task<int> RenameInFiles(string projectFolder, CandidateWriter edits)
+    private static async Task<int> RenameInFiles(string projectFolder, CandidateWriter edits, MigrationLog log)
     {
         var result = 0;
         foreach (var file in _files)
@@ -78,7 +86,7 @@ internal static partial class AssemblyNameMigration
             {
                 if (OldFile().IsMatch(Encoding.Latin1.GetString(bytes)))
                 {
-                    UpgradeConsole.Todo($"{file} is not UTF-8. Replace {OldName}.dll in it with {NewName}.dll by hand");
+                    log.Todo($"{file} is not UTF-8. Replace {OldName}.dll in it with {NewName}.dll by hand");
                     result = 3;
                 }
                 continue;
@@ -87,13 +95,13 @@ internal static partial class AssemblyNameMigration
             if (renamed == text)
                 continue;
             await Utf8TextFile.Write(path, renamed, hadBom, edits);
-            UpgradeConsole.Ok($"{file} starts {NewName}.dll");
+            log.Ok($"{file} starts {NewName}.dll");
         }
         return result;
     }
 
     // The app's C# files, its tests' too, outside build output.
-    private static async Task<int> RenameInCode(string projectFolder, CandidateWriter edits)
+    private static async Task<int> RenameInCode(string projectFolder, CandidateWriter edits, MigrationLog log)
     {
         var files = Directory
             .EnumerateFiles(projectFolder, "*.cs", SearchOption.AllDirectories)
@@ -115,7 +123,7 @@ internal static partial class AssemblyNameMigration
             {
                 if (OldAssemblyInCode().IsMatch(Encoding.Latin1.GetString(bytes)))
                 {
-                    UpgradeConsole.Todo($"{file} is not UTF-8. Replace the assembly name {OldName} in it by hand");
+                    log.Todo($"{file} is not UTF-8. Replace the assembly name {OldName} in it by hand");
                     result = 3;
                 }
                 continue;
@@ -127,7 +135,7 @@ internal static partial class AssemblyNameMigration
             foreach (Match match in matches)
             {
                 var line = text.AsSpan(0, match.Index).Count('\n') + 1;
-                UpgradeConsole.Ok($"{file}:{line} names the assembly {NewName}");
+                log.Ok($"{file}:{line} names the assembly {NewName}");
             }
         }
         return result;

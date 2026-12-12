@@ -78,12 +78,7 @@ public sealed class SdkIsolationTests
             """
         );
 
-        var report = new UpgradeReport();
-        using (UpgradeConsole.Use(report, TextWriter.Null))
-        {
-            UpgradeConsole.BeginStep("Dependent projects");
-            Assert.Equal(0, await DependentProjectsMigration.Migrate(app.Root, projectFile));
-        }
+        Assert.Equal(0, await DependentProjectsMigration.Migrate(app.Root, projectFile, default, new MigrationLog()));
         Assert.True(MSBuildLocator.IsRegistered);
         Assert.Contains("net11.0", await File.ReadAllTextAsync(tests, TestContext.Current.CancellationToken));
 

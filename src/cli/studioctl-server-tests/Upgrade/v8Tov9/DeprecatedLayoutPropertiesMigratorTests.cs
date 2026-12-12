@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.DeprecatedLayoutPropertiesMigration;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -11,11 +10,8 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private async Task<DeprecatedLayoutPropertiesMigrationResult> Migrate()
-    {
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        return await new DeprecatedLayoutPropertiesMigrator(_app.Root).Migrate();
-    }
+    private Task<DeprecatedLayoutPropertiesMigrationResult> Migrate() =>
+        new DeprecatedLayoutPropertiesMigrator(_app.Root).Migrate();
 
     /// <summary>Reads the component at <paramref name="index"/> in a written layout file.</summary>
     private JsonObject Component(string relativePath, int index)

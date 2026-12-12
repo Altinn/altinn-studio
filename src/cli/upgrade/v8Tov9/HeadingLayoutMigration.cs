@@ -11,12 +11,12 @@ internal static class HeadingLayoutMigration
     private const string OldComponentType = "Header";
     private const string NewComponentType = "Heading";
 
-    public static async Task<int> Migrate(string projectFolder, CandidateWriter edits = default)
+    public static async Task<int> Migrate(string projectFolder, CandidateWriter edits, MigrationLog log)
     {
         var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
         if (workspace is null)
         {
-            UpgradeConsole.Skip("No UI directory found, skipping Heading migration");
+            log.Skip("No UI directory found, skipping Heading migration");
             return 0;
         }
 
@@ -25,13 +25,11 @@ internal static class HeadingLayoutMigration
 
         if (result.FilesChanged == 0)
         {
-            UpgradeConsole.Skip("No Header layout contract tokens found to migrate");
+            log.Skip("No Header layout contract tokens found to migrate");
         }
         else
         {
-            UpgradeConsole.Ok(
-                $"Migrated {result.Changes} Header contract value(s) across {result.FilesChanged} layout file(s)"
-            );
+            log.Ok($"Migrated {result.Changes} Header contract value(s) across {result.FilesChanged} layout file(s)");
         }
 
         return 0;

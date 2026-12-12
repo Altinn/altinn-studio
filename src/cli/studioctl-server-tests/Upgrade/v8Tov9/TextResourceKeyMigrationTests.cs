@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -14,16 +13,12 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private async Task<string> Migrate()
+    private async Task<MigrationResult> Migrate()
     {
-        using var output = new StringWriter();
-        using (UpgradeConsole.Use(output, TextWriter.Null))
-        {
-            var exitCode = await TextResourceKeyMigration.Migrate(_app.Root);
-            Assert.Equal(0, exitCode);
-        }
-
-        return output.ToString();
+        var log = new MigrationLog();
+        var exitCode = await TextResourceKeyMigration.Migrate(_app.Root, default, log);
+        Assert.Equal(0, exitCode);
+        return log.Result;
     }
 
     [Fact]
@@ -116,10 +111,11 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
             """;
         _app.Write("config/texts/resource.nb.json", content);
 
-        var output = await Migrate();
+        var result = await Migrate();
 
         Assert.Equal(content, _app.Read("config/texts/resource.nb.json"));
-        Assert.Contains("'DataElementTooLarge'", output, StringComparison.Ordinal);
+        Assert.True(result.RequiresManualFollowUp);
+        Assert.Contains("'DataElementTooLarge'", Assert.Single(result.Messages).Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -137,10 +133,10 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
             """;
         _app.Write("config/texts/resource.nb.json", content);
 
-        var output = await Migrate();
+        var result = await Migrate();
 
         Assert.Equal(content, _app.Read("config/texts/resource.nb.json"));
-        Assert.Contains("'backend.validation_errors.required'", output, StringComparison.Ordinal);
+        Assert.Contains("'backend.validation_errors.required'", Assert.Single(result.Todos), StringComparison.Ordinal);
     }
 
     [Fact]

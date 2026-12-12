@@ -6,21 +6,14 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
-internal sealed class UsingNamespaceMigration
+internal sealed class UsingNamespaceMigration(CSharpSourceScanner scanner, MigrationLog log)
 {
-    private readonly CSharpSourceScanner _scanner;
-
-    public UsingNamespaceMigration(CSharpSourceScanner scanner)
-    {
-        _scanner = scanner;
-    }
-
     public bool Migrate(string oldNamespace, string newNamespace, Regex pathMatcher)
     {
-        var csharpFiles = _scanner.Files.Where(file => pathMatcher.IsMatch(file.RelativePath)).ToArray();
+        var csharpFiles = scanner.Files.Where(file => pathMatcher.IsMatch(file.RelativePath)).ToArray();
         if (csharpFiles.Length == 0)
         {
-            UpgradeConsole.Skip($"No C# files matched {pathMatcher}");
+            log.Skip($"No C# files matched {pathMatcher}");
             return false;
         }
 
@@ -32,7 +25,7 @@ internal sealed class UsingNamespaceMigration
 
         if (!migratedAnyFile)
         {
-            UpgradeConsole.Skip($"Old namespace '{oldNamespace}' not found in matching files");
+            log.Skip($"Old namespace '{oldNamespace}' not found in matching files");
         }
 
         return migratedAnyFile;
@@ -55,8 +48,8 @@ internal sealed class UsingNamespaceMigration
             .ToHashSet();
         var updatedRoot = UpdateUsings(root, oldUsings, newNamespace, scopesWithNewUsing);
 
-        _scanner.Update(csharpFile, updatedRoot);
-        UpgradeConsole.Ok($"Namespace migrated in {csharpFile.Path}: {oldNamespace} -> {newNamespace}");
+        scanner.Update(csharpFile, updatedRoot);
+        log.Ok($"Namespace migrated in {csharpFile.Path}: {oldNamespace} -> {newNamespace}");
         return true;
 
         bool IsOldUsing(UsingDirectiveSyntax usingDirective) =>

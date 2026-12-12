@@ -1,4 +1,3 @@
-using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.DeprecatedLayoutPropertiesMigration;
 
@@ -23,12 +22,11 @@ public sealed class CamelCaseLayoutPropertyMigrationTests : IDisposable
             """
         );
 
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
         var result = await new DeprecatedLayoutPropertiesMigrator(_app.Root).Migrate();
         Assert.Equal(1, result.QueryParametersConverted);
         var converted = _app.Read(path);
 
-        Assert.Equal(0, await CamelCaseLayoutPropertyMigration.Migrate(_app.Root));
+        Assert.Equal(0, await CamelCaseLayoutPropertyMigration.Migrate(_app.Root, default, new MigrationLog()));
         Assert.Equal(converted, _app.Read(path));
     }
 
@@ -50,8 +48,7 @@ public sealed class CamelCaseLayoutPropertyMigrationTests : IDisposable
             """
         );
 
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        Assert.Equal(0, await CamelCaseLayoutPropertyMigration.Migrate(_app.Root));
+        Assert.Equal(0, await CamelCaseLayoutPropertyMigration.Migrate(_app.Root, default, new MigrationLog()));
 
         var layout = _app.Read("ui/Task_1/layouts/Page1.json");
         var legacyProperties = new[]
@@ -112,8 +109,7 @@ public sealed class CamelCaseLayoutPropertyMigrationTests : IDisposable
         );
         _app.Write(before.Item1, before.Item2);
 
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        Assert.Equal(0, await CamelCaseLayoutPropertyMigration.Migrate(_app.Root));
+        Assert.Equal(0, await CamelCaseLayoutPropertyMigration.Migrate(_app.Root, default, new MigrationLog()));
         Assert.Equal(before.Item2, _app.Read(before.Item1));
     }
 
@@ -126,8 +122,7 @@ public sealed class CamelCaseLayoutPropertyMigrationTests : IDisposable
             """{ "data": { "layout": [{ "id": "group", "type": "RepeatingGroup", "textResourceBindings": { "\u0061dd_button": "add" } }] } }"""
         );
 
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        Assert.Equal(0, await CamelCaseLayoutPropertyMigration.Migrate(_app.Root));
+        Assert.Equal(0, await CamelCaseLayoutPropertyMigration.Migrate(_app.Root, default, new MigrationLog()));
 
         var layout = _app.Read(layoutPath);
         using var document = System.Text.Json.JsonDocument.Parse(layout);

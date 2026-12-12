@@ -11,18 +11,13 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// of a global using only earns a hidden diagnostic, so this is a tidy-up, not a fix: every removal must
 /// be provably redundant, and formatting around the removed lines is kept intact.
 /// </summary>
-internal sealed class RedundantUsingDirectiveMigration
+internal sealed class RedundantUsingDirectiveMigration(
+    CSharpSourceScanner scanner,
+    IReadOnlySet<string> globalNamespaces,
+    MigrationLog log
+)
 {
     private const string GlobalAliasPrefix = "global::";
-
-    private readonly CSharpSourceScanner _scanner;
-    private readonly IReadOnlySet<string> _globalNamespaces;
-
-    public RedundantUsingDirectiveMigration(CSharpSourceScanner scanner, IReadOnlySet<string> globalNamespaces)
-    {
-        _scanner = scanner;
-        _globalNamespaces = globalNamespaces;
-    }
 
     /// <returns>The number of files that were rewritten.</returns>
     public int Migrate()
@@ -30,7 +25,7 @@ internal sealed class RedundantUsingDirectiveMigration
         var files = new List<UpgradeEvidence>();
         var removed = 0;
         // Update replaces the file instance in the scanner, so iterate over a snapshot of the list.
-        foreach (var file in _scanner.Files.ToArray())
+        foreach (var file in scanner.Files.ToArray())
         {
             if (IsGenerated(file))
                 continue;
@@ -39,15 +34,15 @@ internal sealed class RedundantUsingDirectiveMigration
             if (redundant.Length == 0)
                 continue;
 
-            _scanner.Update(file, Remove(file.Root, redundant));
-            UpgradeConsole.Ok($"Removed {redundant.Length} redundant using directive(s) in {file.Path}");
+            scanner.Update(file, Remove(file.Root, redundant));
+            log.Ok($"Removed {redundant.Length} redundant using directive(s) in {file.Path}");
             removed += redundant.Length;
             files.Add(UpgradeEvidence.InApp(file.RelativePath, 0, string.Empty));
         }
 
         if (files.Count > 0)
         {
-            UpgradeConsole.DescribeStep([
+            log.DescribeStep([
                 new UpgradeFinding(
                     "v9.csharp.redundantUsings",
                     "C#",
@@ -81,7 +76,7 @@ internal sealed class RedundantUsingDirectiveMigration
             if (directive.Alias is not null || directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword))
                 continue;
 
-            if (directive.Name is null || !_globalNamespaces.Contains(NormalizedName(directive.Name)))
+            if (directive.Name is null || !globalNamespaces.Contains(NormalizedName(directive.Name)))
                 continue;
 
             if (IsGlobalNamespaceImport(file, directive))

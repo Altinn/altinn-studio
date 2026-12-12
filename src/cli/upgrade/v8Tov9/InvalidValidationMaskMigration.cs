@@ -6,20 +6,25 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 internal static class InvalidValidationMaskMigration
 {
-    public static Task<int> Migrate(string projectFolder, CandidateWriter edits = default) =>
-        Migrate(projectFolder, settingsOnly: false, edits: edits);
+    public static Task<int> Migrate(string projectFolder, CandidateWriter edits, MigrationLog log) =>
+        Migrate(projectFolder, settingsOnly: false, edits, log);
 
-    internal static Task<int> MigrateSettings(string projectFolder, CandidateWriter edits = default) =>
-        Migrate(projectFolder, settingsOnly: true, edits: edits);
+    internal static Task<int> MigrateSettings(string projectFolder, CandidateWriter edits, MigrationLog log) =>
+        Migrate(projectFolder, settingsOnly: true, edits, log);
 
-    private static async Task<int> Migrate(string projectFolder, bool settingsOnly, CandidateWriter edits)
+    private static async Task<int> Migrate(
+        string projectFolder,
+        bool settingsOnly,
+        CandidateWriter edits,
+        MigrationLog log
+    )
     {
         var uiDirectory = Path.Combine(projectFolder, "App", "ui");
         if (!Directory.Exists(uiDirectory))
             uiDirectory = Path.Combine(projectFolder, "ui");
         if (!Directory.Exists(uiDirectory))
         {
-            UpgradeConsole.Skip("No UI directory found");
+            log.Skip("No UI directory found");
             return 0;
         }
 
@@ -39,11 +44,11 @@ internal static class InvalidValidationMaskMigration
 
             await Utf8TextFile.Write(file, migrated, decoded.HadBom, edits);
             changedFiles++;
-            UpgradeConsole.Ok($"Added Invalid to explicit Schema validation lists in {file}");
+            log.Ok($"Added Invalid to explicit Schema validation lists in {file}");
         }
 
         if (changedFiles == 0)
-            UpgradeConsole.Skip("No Schema validation lists require Invalid");
+            log.Skip("No Schema validation lists require Invalid");
         return 0;
     }
 

@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.DatepickerMigration;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -11,11 +10,7 @@ public sealed class DatepickerTimeStampMigratorTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private async Task<DatepickerTimeStampMigrationResult> Migrate()
-    {
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        return await new DatepickerTimeStampMigrator(_app.Root).Migrate();
-    }
+    private Task<DatepickerTimeStampMigrationResult> Migrate() => new DatepickerTimeStampMigrator(_app.Root).Migrate();
 
     [Fact]
     public async Task AddsTimeStampTrueWhenPropertyIsMissing()
@@ -153,7 +148,6 @@ public sealed class DatepickerTimeStampMigratorTests : IDisposable
     [Fact]
     public async Task ReturnsEmptyResultWhenNoUiDirectoryExists()
     {
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
         var result = await new DatepickerTimeStampMigrator(Path.Combine(_app.Root, "missing")).Migrate();
         Assert.Equal(0, result.FilesChanged);
         Assert.Equal(0, result.PropertiesAdded);

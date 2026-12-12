@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -21,8 +20,7 @@ public sealed class FileUploadWithTagLayoutMigrationTests : IDisposable
             """
         );
 
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        var exitCode = await FileUploadWithTagLayoutMigration.Migrate(_app.Root);
+        var exitCode = await FileUploadWithTagLayoutMigration.Migrate(_app.Root, default, new MigrationLog());
 
         var after = _app.Read("ui/Task_1/layouts/form.json");
         Assert.Equal(0, exitCode);
@@ -42,8 +40,7 @@ public sealed class FileUploadWithTagLayoutMigrationTests : IDisposable
         );
         _app.Write("ui/Task_1/Settings.json", "{ \"type\": \"FileUploadWithTag\" }");
 
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        await FileUploadWithTagLayoutMigration.Migrate(_app.Root);
+        await FileUploadWithTagLayoutMigration.Migrate(_app.Root, default, new MigrationLog());
 
         var bytes = _app.ReadBytes("ui/Task_1/layouts/form.json");
         Assert.True(bytes.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
@@ -59,8 +56,7 @@ public sealed class FileUploadWithTagLayoutMigrationTests : IDisposable
             "{\r\n  \"data\": { \"layout\": [{ \"type\": \"FileUploadWithTag\" }] }\r\n}\r\n"
         );
 
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        await FileUploadWithTagLayoutMigration.Migrate(_app.Root);
+        await FileUploadWithTagLayoutMigration.Migrate(_app.Root, default, new MigrationLog());
 
         var after = _app.Read("ui/Task_1/layouts/form.json");
         Assert.DoesNotContain("\n", after.Replace("\r\n", string.Empty, StringComparison.Ordinal));

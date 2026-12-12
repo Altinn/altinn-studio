@@ -755,7 +755,7 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task RemovedApiCheck_DoesNotReportTheDefaultReceiversTheRegistrationRewriteDropped()
+    public void RemovedApiCheck_DoesNotReportTheDefaultReceiversTheRegistrationRewriteDropped()
     {
         // The internalized type detector binds against the pristine view, which still has the type argument the
         // registration rewrite dropped. Only a usage the app still has is reported.
@@ -797,15 +797,13 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
             """
         );
 
-        var output = new StringWriter();
-        using var outputScope = UpgradeConsole.Use(output, output);
         var scanner = SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value);
         var registration = new EFormidlingRegistrationMigration(scanner).Migrate();
         Assert.Contains(registration.Warnings, static w => w.Contains("dropped the 'DefaultEFormidlingReceivers'"));
 
-        await V8Tov9Upgrade.CheckRemovedCSharpApis(scanner, Path.Combine(AppFolder, "App.csproj"));
+        var result = CSharpMigrations.RemovedApis(scanner, Path.Combine(AppFolder, "App.csproj"));
 
-        var lines = output.ToString().Replace('\\', '/').Split('\n');
+        var lines = result.Warnings.Select(warning => warning.Replace('\\', '/'));
         Assert.DoesNotContain(
             lines,
             static line => line.Contains("Program.cs:") && line.Contains("DefaultEFormidlingReceivers")

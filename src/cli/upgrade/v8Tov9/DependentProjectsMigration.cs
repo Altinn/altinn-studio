@@ -55,7 +55,12 @@ internal static class DependentProjectsMigration
     /// <returns>
     /// Returns 0 on success, 3 for manual follow up.
     /// </returns>
-    internal static Task<int> Migrate(string projectFolder, string appProjectFile, CandidateWriter edits = default)
+    internal static Task<int> Migrate(
+        string projectFolder,
+        string appProjectFile,
+        CandidateWriter edits,
+        MigrationLog log
+    )
     {
         try
         {
@@ -63,21 +68,22 @@ internal static class DependentProjectsMigration
         }
         catch (InvalidOperationException ex)
         {
-            UpgradeConsole.Todo(
+            log.Todo(
                 $"Could not find a .NET SDK to read the projects with ({ex.Message}). Make sure every project referencing the app project targets the app's framework."
             );
             return Task.FromResult(3);
         }
 
         // MSBuild types may only be loaded once the locator has registered them.
-        return MigrateWithMSBuild(projectFolder, appProjectFile, edits);
+        return MigrateWithMSBuild(projectFolder, appProjectFile, edits, log);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static async Task<int> MigrateWithMSBuild(
         string projectFolder,
         string appProjectFile,
-        CandidateWriter edits
+        CandidateWriter edits,
+        MigrationLog log
     )
     {
         var root = Path.GetFullPath(projectFolder);
@@ -91,7 +97,7 @@ internal static class DependentProjectsMigration
         }
         catch (InvalidProjectFileException ex)
         {
-            UpgradeConsole.Todo(
+            log.Todo(
                 $"Could not read the app project: {ex.BaseMessage} Make sure every project referencing it targets the app's framework."
             );
             return 3;
@@ -100,7 +106,7 @@ internal static class DependentProjectsMigration
         var appFramework = _netVersionPattern.Match(app.GetPropertyValue("TargetFramework")).Value;
         if (Framework(app) is not { } target || appFramework.Length == 0)
         {
-            UpgradeConsole.Skip("The app project does not target a single .NET framework");
+            log.Skip("The app project does not target a single .NET framework");
             return 0;
         }
 
@@ -114,7 +120,7 @@ internal static class DependentProjectsMigration
             }
             catch (InvalidProjectFileException ex)
             {
-                UpgradeConsole.Todo(
+                log.Todo(
                     $"Could not read {Path.GetRelativePath(root, path)}: {ex.BaseMessage} If it references the app project, make sure it targets {appFramework}."
                 );
                 returnCode = 3;
@@ -125,7 +131,7 @@ internal static class DependentProjectsMigration
         if (dependents.Count == 0)
         {
             if (returnCode == 0)
-                UpgradeConsole.Skip("No other projects reference the app project");
+                log.Skip("No other projects reference the app project");
             return returnCode;
         }
 
@@ -136,7 +142,7 @@ internal static class DependentProjectsMigration
             var name = Path.GetRelativePath(root, project.FullPath);
             if (project.GetPropertyValue("TargetFrameworks") is { Length: > 0 } frameworks)
             {
-                UpgradeConsole.Todo(
+                log.Todo(
                     $"{name} targets {frameworks}. Make sure each one is {appFramework} or later, as it depends on the app project."
                 );
                 returnCode = 3;
@@ -146,7 +152,7 @@ internal static class DependentProjectsMigration
             var current = project.GetPropertyValue("TargetFramework");
             if (Framework(project) is not { } version)
             {
-                UpgradeConsole.Todo(
+                log.Todo(
                     $"{name} depends on the app project but targets '{current}'. Make sure it targets {appFramework} or later."
                 );
                 returnCode = 3;
@@ -155,13 +161,13 @@ internal static class DependentProjectsMigration
 
             if (version >= target)
             {
-                UpgradeConsole.Skip($"{name} already targets {current}");
+                log.Skip($"{name} already targets {current}");
                 continue;
             }
 
             if (FindDefinition(project, root) is not { } definition)
             {
-                UpgradeConsole.Todo(
+                log.Todo(
                     $"{name} targets {current}, set outside the app repository or computed from other properties. Make it target {appFramework}."
                 );
                 returnCode = 3;
@@ -217,9 +223,7 @@ internal static class DependentProjectsMigration
         {
             if (moved)
             {
-                UpgradeConsole.Ok(
-                    $"{move.Name} moved from {move.From} to {Retarget(move.From, appFramework)}{move.Note}"
-                );
+                log.Ok($"{move.Name} moved from {move.From} to {Retarget(move.From, appFramework)}{move.Note}");
                 continue;
             }
 
@@ -228,7 +232,7 @@ internal static class DependentProjectsMigration
                 detail = $" ({error})";
             else if (leftChanged.Contains(move.Definition))
                 detail = $", but {Path.GetRelativePath(root, move.Definition.File)} was changed anyway, so check it";
-            UpgradeConsole.Todo(
+            log.Todo(
                 $"{move.Name} targets {move.From} and could not be changed automatically{detail}. Make it target {appFramework}, as it depends on the app project."
             );
             returnCode = 3;

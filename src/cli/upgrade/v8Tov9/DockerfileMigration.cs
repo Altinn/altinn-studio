@@ -27,13 +27,14 @@ internal static class DockerfileMigration
     internal static async Task<int> Migrate(
         string projectFolder,
         string targetFramework,
-        CandidateWriter edits = default
+        CandidateWriter edits,
+        MigrationLog log
     )
     {
         var dockerfilePath = Path.Combine(projectFolder, "Dockerfile");
         if (!File.Exists(dockerfilePath))
         {
-            UpgradeConsole.Skip("No Dockerfile found");
+            log.Skip("No Dockerfile found");
             return 0;
         }
 
@@ -44,19 +45,17 @@ internal static class DockerfileMigration
         if (!lines.SequenceEqual(updated))
         {
             edits.WriteLines(dockerfilePath, updated);
-            UpgradeConsole.Ok($"Updated to .NET image tag '{imageTag}'");
+            log.Ok($"Updated to .NET image tag '{imageTag}'");
             return 0;
         }
 
         if (lines.Any(IsDotnetBaseImage))
         {
-            UpgradeConsole.Skip($"Already targets .NET image tag '{imageTag}'");
+            log.Skip($"Already targets .NET image tag '{imageTag}'");
             return 0;
         }
 
-        UpgradeConsole.Todo(
-            "No .NET base image found in the Dockerfile. Update the .NET version by hand to match the app."
-        );
+        log.Todo("No .NET base image found in the Dockerfile. Update the .NET version by hand to match the app.");
         return 3;
     }
 

@@ -21,12 +21,12 @@ internal static class DatepickerFormatMigration
         ["YYYY-MM-DD"] = "yyyy-MM-dd",
     };
 
-    public static async Task<int> Migrate(string projectFolder, CandidateWriter edits = default)
+    public static async Task<int> Migrate(string projectFolder, CandidateWriter edits, MigrationLog log)
     {
         var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
         if (workspace is null)
         {
-            UpgradeConsole.Skip("No UI directory found, skipping Datepicker format migration");
+            log.Skip("No UI directory found, skipping Datepicker format migration");
             return 0;
         }
 
@@ -35,11 +35,11 @@ internal static class DatepickerFormatMigration
 
         if (result.FilesChanged == 0)
         {
-            UpgradeConsole.Skip("No legacy Datepicker format values found to migrate");
+            log.Skip("No legacy Datepicker format values found to migrate");
         }
         else
         {
-            UpgradeConsole.Ok(
+            log.Ok(
                 $"Migrated {result.Changes} legacy Datepicker format value(s) across {result.FilesChanged} layout file(s)"
             );
         }

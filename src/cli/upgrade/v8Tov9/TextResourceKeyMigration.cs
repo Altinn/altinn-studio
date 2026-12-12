@@ -34,16 +34,16 @@ internal static class TextResourceKeyMigration
         ("pdfPreviewText", "pdf.preview_text"),
     ];
 
-    public static async Task<int> Migrate(string projectFolder, CandidateWriter edits = default)
+    public static async Task<int> Migrate(string projectFolder, CandidateWriter edits, MigrationLog log)
     {
         var textsDirectory = AppTextResources.ResolveTextsDirectory(projectFolder);
         if (textsDirectory is null)
         {
-            UpgradeConsole.Skip("No texts directory found");
+            log.Skip("No texts directory found");
             return 0;
         }
 
-        var changedFiles = 0;
+        var hasOverrides = false;
         foreach (var resourceFile in Directory.EnumerateFiles(textsDirectory, "resource.*.json"))
         {
             var decoded = Utf8TextFile.Decode(await File.ReadAllBytesAsync(resourceFile));
@@ -67,9 +67,10 @@ internal static class TextResourceKeyMigration
                     continue;
                 }
 
+                hasOverrides = true;
                 if (CountIds(resources, newKey) > 0)
                 {
-                    UpgradeConsole.Todo(
+                    log.Todo(
                         $"{resourceFile} has texts for both '{oldKey}' and '{newKey}'. Only '{newKey}' is used in v9; remove '{oldKey}' when you have checked its text"
                     );
                     continue;
@@ -95,13 +96,12 @@ internal static class TextResourceKeyMigration
             }
 
             await Utf8TextFile.Write(resourceFile, migrated, decoded.HadBom, edits);
-            changedFiles++;
-            UpgradeConsole.Ok($"Renamed {fileRenames} text key(s) in {resourceFile}");
+            log.Ok($"Renamed {fileRenames} text key(s) in {resourceFile}");
         }
 
-        if (changedFiles == 0)
+        if (!hasOverrides)
         {
-            UpgradeConsole.Skip("No overrides of the renamed text keys");
+            log.Skip("No overrides of the renamed text keys");
         }
 
         return 0;

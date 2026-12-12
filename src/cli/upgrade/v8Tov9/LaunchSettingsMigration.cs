@@ -11,7 +11,7 @@ internal static class LaunchSettingsMigration
 
     /// <summary>Brings <c>Properties/launchSettings.json</c> in line with what a v9 app needs.</summary>
     /// <returns>Whether the file changed, so the caller can report accurately.</returns>
-    internal static async Task<bool> Migrate(string projectFile, CandidateWriter edits = default)
+    internal static async Task<bool> Migrate(string projectFile, CandidateWriter edits, MigrationLog log)
     {
         var appDirectory = Path.GetDirectoryName(projectFile);
         if (string.IsNullOrWhiteSpace(appDirectory))
@@ -21,7 +21,7 @@ internal static class LaunchSettingsMigration
 
         var launchSettingsFile = Path.Combine(propertiesDirectory, "launchSettings.json");
         var original = File.Exists(launchSettingsFile) ? await File.ReadAllTextAsync(launchSettingsFile) : null;
-        var root = original is null ? new JsonObject() : ParseLaunchSettings(original, launchSettingsFile);
+        var root = original is null ? new JsonObject() : ParseLaunchSettings(original, launchSettingsFile, log);
 
         Migrate(root);
 
@@ -33,7 +33,7 @@ internal static class LaunchSettingsMigration
         return true;
     }
 
-    private static JsonObject ParseLaunchSettings(string content, string launchSettingsFile)
+    private static JsonObject ParseLaunchSettings(string content, string launchSettingsFile, MigrationLog log)
     {
         if (string.IsNullOrWhiteSpace(content))
             return new JsonObject();
@@ -44,14 +44,12 @@ internal static class LaunchSettingsMigration
             if (root is not null)
                 return root;
 
-            UpgradeConsole.Warning(
-                $"{launchSettingsFile} does not contain a JSON object. Writing standard launch settings."
-            );
+            log.Warning($"{launchSettingsFile} does not contain a JSON object. Writing standard launch settings.");
             return new JsonObject();
         }
         catch (JsonException)
         {
-            UpgradeConsole.Warning($"Could not parse {launchSettingsFile}. Writing standard launch settings.");
+            log.Warning($"Could not parse {launchSettingsFile}. Writing standard launch settings.");
             return new JsonObject();
         }
     }

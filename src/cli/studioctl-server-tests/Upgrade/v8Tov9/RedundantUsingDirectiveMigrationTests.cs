@@ -24,20 +24,16 @@ public sealed class RedundantUsingDirectiveMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private (int ChangedFiles, string Log) Migrate()
+    private (int ChangedFiles, MigrationResult Result) Migrate()
     {
         var csproj = _app.Write("App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>");
-        var report = new UpgradeReport();
-        using var scope = UpgradeConsole.Use(report, new StringWriter());
-        UpgradeConsole.BeginStep("test");
-
+        var log = new MigrationLog();
         var changedFiles = new RedundantUsingDirectiveMigration(
             CSharpSourceScanner.ForProject(csproj),
-            _globalNamespaces
+            _globalNamespaces,
+            log
         ).Migrate();
-
-        var log = string.Join(Environment.NewLine, report.Steps.SelectMany(s => s.Messages.Select(m => m.Text)));
-        return (changedFiles, log);
+        return (changedFiles, log.Result);
     }
 
     [Fact]
@@ -57,10 +53,14 @@ public sealed class RedundantUsingDirectiveMigrationTests : IDisposable
             """
         );
 
-        var (changedFiles, log) = Migrate();
+        var (changedFiles, result) = Migrate();
 
         Assert.Equal(1, changedFiles);
-        Assert.Contains("Removed 4 redundant using directive(s)", log, StringComparison.Ordinal);
+        Assert.Contains(
+            "Removed 4 redundant using directive(s)",
+            Assert.Single(result.Messages).Text,
+            StringComparison.Ordinal
+        );
         Assert.Equal(
             """
             using Altinn.App.Api.Extensions;
@@ -77,25 +77,16 @@ public sealed class RedundantUsingDirectiveMigrationTests : IDisposable
     {
         const string contents = "using System;\nclass Example {}";
         const string processor = "logic/ConvertedLegacyRules/FormDataProcessor.cs";
-        var project = _app.Write("App.csproj", "<Project />");
         _app.Write("B.cs", contents);
         _app.Write("A.cs", contents);
         _app.Write(processor, contents);
-        var report = new UpgradeReport();
-        using var scope = UpgradeConsole.Use(report, TextWriter.Null);
-        UpgradeConsole.BeginStep("Redundant using directives");
-
-        var count = new RedundantUsingDirectiveMigration(
-            CSharpSourceScanner.ForProject(project),
-            _globalNamespaces
-        ).Migrate();
+        var (count, result) = Migrate();
 
         Assert.Equal(2, count);
         Assert.Equal(contents, _app.Read(processor));
-        var step = Assert.Single(report.Steps);
-        Assert.True(step.Structured);
-        Assert.Equal(2, step.Messages.Count);
-        var finding = Assert.Single(report.Findings);
+        Assert.Equal(2, result.Messages.Count);
+        Assert.All(result.Messages, message => Assert.Equal(UpgradeMessageStatus.Ok, message.Status));
+        var finding = Assert.Single(result.Findings);
         Assert.Equal(["App/A.cs", "App/B.cs"], finding.Evidence.Select(e => e.Path));
     }
 

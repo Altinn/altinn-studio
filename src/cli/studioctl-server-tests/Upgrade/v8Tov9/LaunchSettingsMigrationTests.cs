@@ -11,7 +11,25 @@ public sealed class LaunchSettingsMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<bool> Migrate() => LaunchSettingsMigration.Migrate(Path.Combine(_app.Root, "App", "App.csproj"));
+    private Task<bool> Migrate() =>
+        LaunchSettingsMigration.Migrate(Path.Combine(_app.Root, "App", "App.csproj"), default, new MigrationLog());
+
+    [Theory]
+    [InlineData("[", "Could not parse")]
+    [InlineData("[]", "does not contain a JSON object")]
+    public async Task Reports_why_invalid_settings_were_replaced_only_on_the_first_run(string input, string reason)
+    {
+        _app.Write(LaunchSettingsPath, input);
+        var project = Path.Combine(_app.Root, "App", "App.csproj");
+        var first = new MigrationLog();
+        var second = new MigrationLog();
+
+        Assert.True(await LaunchSettingsMigration.Migrate(project, default, first));
+        Assert.False(await LaunchSettingsMigration.Migrate(project, default, second));
+
+        Assert.Contains(reason, Assert.Single(first.Result.Warnings), StringComparison.Ordinal);
+        Assert.Empty(second.Result.Messages);
+    }
 
     [Fact]
     public async Task Removes_the_application_url_from_the_app_profile()

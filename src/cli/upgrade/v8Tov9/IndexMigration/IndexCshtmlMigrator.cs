@@ -23,11 +23,11 @@ internal sealed class IndexCshtmlMigrator
     /// Migrates Index.cshtml to assets.json configuration
     /// </summary>
     /// <returns>0 on success, 1 on failure, 3 on manual follow up</returns>
-    public async Task<int> Migrate(CandidateWriter edits = default)
+    public async Task<int> Migrate(CandidateWriter edits, MigrationLog log)
     {
         if (!File.Exists(_indexCshtmlPath))
         {
-            UpgradeConsole.Skip("No Index.cshtml found");
+            log.Skip("No Index.cshtml found");
             return 0;
         }
 
@@ -39,7 +39,7 @@ internal sealed class IndexCshtmlMigrator
         {
             // One message, not one per directive: the renderer keeps the line breaks and aligns the
             // continuation lines under the first.
-            UpgradeConsole.Todo(
+            log.Todo(
                 "Keeping Index.cshtml due to Razor directives (@if/@else, @Html., @{ } cannot be migrated "
                     + "to a static config file):"
                     + string.Concat(parser.DetectedRazorDirectives.Select(directive => $"\n- {directive}"))
@@ -50,7 +50,7 @@ internal sealed class IndexCshtmlMigrator
         var document = parser.GetDocument();
         if (document == null)
         {
-            UpgradeConsole.Failed("Failed to parse Index.cshtml, document is null");
+            log.Failed("Failed to parse Index.cshtml, document is null");
             return 1;
         }
 
@@ -59,7 +59,7 @@ internal sealed class IndexCshtmlMigrator
 
         if (!categorizationResult.IsSafeToMigrate)
         {
-            UpgradeConsole.Todo(
+            log.Todo(
                 "Keeping Index.cshtml due to unexpected elements (please review it manually and delete it if you want the auto-generated one)"
             );
             return 3;
@@ -68,11 +68,11 @@ internal sealed class IndexCshtmlMigrator
         var frameworkValidationError = ValidateFrameworkFileConsistency(categorizationResult);
         if (frameworkValidationError != null)
         {
-            UpgradeConsole.Todo($"Keeping Index.cshtml: {frameworkValidationError}");
+            log.Todo($"Keeping Index.cshtml: {frameworkValidationError}");
             return 3;
         }
 
-        return await PerformMigration(categorizationResult, edits);
+        return await PerformMigration(categorizationResult, edits, log);
     }
 
     /// <summary>
@@ -101,7 +101,11 @@ internal sealed class IndexCshtmlMigrator
         return null; // Valid: either both present or both absent
     }
 
-    private async Task<int> PerformMigration(CategorizationResult categorizationResult, CandidateWriter edits)
+    private async Task<int> PerformMigration(
+        CategorizationResult categorizationResult,
+        CandidateWriter edits,
+        MigrationLog log
+    )
     {
         var createdFiles = new List<string>();
 
@@ -122,12 +126,12 @@ internal sealed class IndexCshtmlMigrator
 
                 if (cssFiles.Count > 0)
                 {
-                    UpgradeConsole.Ok($"Extracted {cssFiles.Count} inline CSS block(s) to /App/wwwroot/custom-css/");
+                    log.Ok($"Extracted {cssFiles.Count} inline CSS block(s) to /App/wwwroot/custom-css/");
                 }
 
                 if (jsFiles.Count > 0)
                 {
-                    UpgradeConsole.Ok($"Extracted {jsFiles.Count} inline JS block(s) to /App/wwwroot/custom-js/");
+                    log.Ok($"Extracted {jsFiles.Count} inline JS block(s) to /App/wwwroot/custom-js/");
                 }
             }
 
@@ -140,7 +144,7 @@ internal sealed class IndexCshtmlMigrator
             {
                 await configGenerator.WriteToFile(_configOutputPath, edits);
                 var urlCount = config.Stylesheets.Count + config.Scripts.Count;
-                UpgradeConsole.Ok($"Generated assets.json with {urlCount} external URL(s)");
+                log.Ok($"Generated assets.json with {urlCount} external URL(s)");
             }
 
             if (File.Exists(_indexCshtmlPath))
@@ -148,21 +152,21 @@ internal sealed class IndexCshtmlMigrator
                 var fileName = Path.GetFileName(_indexCshtmlPath);
                 if (fileName != "Index.cshtml")
                 {
-                    UpgradeConsole.Warning($"Refusing to delete file with unexpected name: {fileName}");
+                    log.Warning($"Refusing to delete file with unexpected name: {fileName}");
                     return 1;
                 }
 
                 edits.Delete(_indexCshtmlPath);
-                UpgradeConsole.Ok("Deleted Index.cshtml");
+                log.Ok("Deleted Index.cshtml");
             }
 
-            CleanupEmptyDirectories();
+            CleanupEmptyDirectories(log);
 
             return 0;
         }
         catch (Exception ex)
         {
-            UpgradeConsole.Failed($"Index.cshtml migration failed: {ex.Message}");
+            log.Failed($"Index.cshtml migration failed: {ex.Message}");
 
             foreach (var file in createdFiles)
             {
@@ -180,7 +184,7 @@ internal sealed class IndexCshtmlMigrator
         }
     }
 
-    private void CleanupEmptyDirectories()
+    private void CleanupEmptyDirectories(MigrationLog log)
     {
         try
         {
@@ -199,7 +203,7 @@ internal sealed class IndexCshtmlMigrator
         catch (Exception ex)
         {
             // Log warning but don't fail migration
-            UpgradeConsole.Warning($"Failed to clean up empty directories: {ex.Message}");
+            log.Warning($"Failed to clean up empty directories: {ex.Message}");
         }
     }
 

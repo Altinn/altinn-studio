@@ -1,5 +1,4 @@
 using System.Reflection;
-using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -19,7 +18,6 @@ public sealed class CalculationProcessorOrderingTests
     [InlineData("AddAppProcessors")]
     public void MigratedCalculations_RunBeforeExistingProcessors(string registration, string arguments = "")
     {
-        using var output = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
         using var app = new TempAppFolder();
         var original = AppSource(
             $$"""
@@ -48,7 +46,6 @@ public sealed class CalculationProcessorOrderingTests
     [InlineData(false, true)]
     public void ConditionalRegistrations_ArePreserved(bool throughHelper, bool returnEarly)
     {
-        using var output = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
         using var app = new TempAppFolder();
         app.Write(
             "Program.cs",
@@ -82,7 +79,6 @@ public sealed class CalculationProcessorOrderingTests
     [InlineData("global::MyApp.FormDataProcessor")]
     public void QualifiedAppProcessor_WithGeneratedShortName_IsPreserved(string appProcessor)
     {
-        using var output = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
         using var app = new TempAppFolder();
         app.Write(
             "Program.cs",
@@ -106,7 +102,6 @@ public sealed class CalculationProcessorOrderingTests
     [Fact]
     public void MultipleGeneratedProcessors_AreRegisteredOnceAcrossRepeatedUpgrades()
     {
-        using var output = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
         using var app = new TempAppFolder();
         app.Write("Program.cs", AppSource("services.AddAppProcessors();"));
         var updater = new ProgramCsUpdater(app.Root);
@@ -134,7 +129,6 @@ public sealed class CalculationProcessorOrderingTests
     )]
     public void ChainedGeneratedRegistrations_PreserveAppProcessorsWithoutDuplicates(string registrations)
     {
-        using var output = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
         using var app = new TempAppFolder();
         app.Write("Program.cs", AppSource(registrations));
         var updater = new ProgramCsUpdater(app.Root);
@@ -161,7 +155,6 @@ public sealed class CalculationProcessorOrderingTests
         string oldClass
     )
     {
-        using var output = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
         using var app = new TempAppFolder();
         app.Write(
             "Program.cs",

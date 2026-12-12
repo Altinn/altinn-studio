@@ -58,16 +58,14 @@ public sealed class DependentProjectsMigrationTests : IDisposable
 
     private async Task<(int ExitCode, IReadOnlyList<UpgradeMessage> Messages)> Migrate()
     {
-        var report = new UpgradeReport();
-        using var output = UpgradeConsole.Use(report, TextWriter.Null);
-        UpgradeConsole.BeginStep("Dependent projects");
-
+        var log = new MigrationLog();
         var exitCode = await DependentProjectsMigration.Migrate(
             _app.Root,
-            Path.Combine(_app.Root, "App", "App.csproj")
+            Path.Combine(_app.Root, "App", "App.csproj"),
+            default,
+            log
         );
-
-        return (exitCode, report.Steps.Single().Messages);
+        return (exitCode, log.Result.Messages);
     }
 
     [Fact]

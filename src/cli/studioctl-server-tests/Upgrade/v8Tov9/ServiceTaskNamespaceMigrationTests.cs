@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
@@ -21,10 +20,9 @@ public sealed class ServiceTaskNamespaceMigrationTests : IDisposable
 
     private void Migrate()
     {
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
         var projectFile = Path.Combine(_app.Root, "App", "App.csproj");
         var scanner = CSharpSourceScanner.ForProject(projectFile);
-        new UsingNamespaceMigration(scanner).Migrate(OldNamespace, NewNamespace, AllCs);
+        new UsingNamespaceMigration(scanner, new MigrationLog()).Migrate(OldNamespace, NewNamespace, AllCs);
     }
 
     [Fact]

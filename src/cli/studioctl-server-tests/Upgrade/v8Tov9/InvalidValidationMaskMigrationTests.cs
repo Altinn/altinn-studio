@@ -13,8 +13,7 @@ public sealed class InvalidValidationMaskMigrationTests : IDisposable
 
     private async Task Migrate(string? folder = null)
     {
-        using var output = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        Assert.Equal(0, await InvalidValidationMaskMigration.Migrate(folder ?? _app.Root));
+        Assert.Equal(0, await InvalidValidationMaskMigration.Migrate(folder ?? _app.Root, default, new MigrationLog()));
     }
 
     [Theory]

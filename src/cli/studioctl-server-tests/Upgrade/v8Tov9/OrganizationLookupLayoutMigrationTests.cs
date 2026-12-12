@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -18,8 +17,7 @@ public sealed class OrganizationLookupLayoutMigrationTests : IDisposable
 
     private async Task Migrate()
     {
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        var exitCode = await OrganizationLookupLayoutMigration.Migrate(_app.Root);
+        var exitCode = await OrganizationLookupLayoutMigration.Migrate(_app.Root, default, new MigrationLog());
         Assert.Equal(0, exitCode);
     }
 

@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -13,8 +12,7 @@ public sealed class DatepickerFormatMigrationTests : IDisposable
 
     private async Task Migrate()
     {
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        var exitCode = await DatepickerFormatMigration.Migrate(_app.Root);
+        var exitCode = await DatepickerFormatMigration.Migrate(_app.Root, default, new MigrationLog());
         Assert.Equal(0, exitCode);
     }
 
@@ -226,8 +224,11 @@ public sealed class DatepickerFormatMigrationTests : IDisposable
     [Fact]
     public async Task ReturnsSuccessWhenNoUiDirectoryExists()
     {
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        var exitCode = await DatepickerFormatMigration.Migrate(Path.Combine(_app.Root, "missing"));
+        var exitCode = await DatepickerFormatMigration.Migrate(
+            Path.Combine(_app.Root, "missing"),
+            default,
+            new MigrationLog()
+        );
         Assert.Equal(0, exitCode);
     }
 }
