@@ -26,11 +26,12 @@ internal sealed record BackendUpgradeOptions(
     CancellationToken CancellationToken
 );
 
-internal static class BackendUpgrade
+internal sealed class BackendUpgrade(BackendUpgradeOptions options)
 {
-    internal static async Task<int> RunAsync(BackendUpgradeOptions options)
+    internal static Task<int> RunAsync(BackendUpgradeOptions options) => new BackendUpgrade(options).Run();
+
+    private async Task<int> Run()
     {
-        using var outputScope = UpgradeConsole.Use(options.Output, options.Error);
         var projectFolder = options.ProjectFolder;
         if (!Directory.Exists(projectFolder))
             return WriteError($"Project folder does not exist: {projectFolder}");
@@ -95,27 +96,27 @@ internal static class BackendUpgrade
         return returnCode;
     }
 
-    static async Task<int> UpgradeProjectFile(string projectFile, string targetVersion, string targetFramework)
+    private async Task<int> UpgradeProjectFile(string projectFile, string targetVersion, string targetFramework)
     {
-        await UpgradeConsole.Out.WriteLineAsync("Trying to upgrade nuget versions in project file");
+        await options.Output.WriteLineAsync("Trying to upgrade nuget versions in project file");
         var rewriter = new ProjectFileRewriter(projectFile, targetVersion, targetFramework);
         await rewriter.Upgrade();
-        await UpgradeConsole.Out.WriteLineAsync("Nuget versions upgraded");
+        await options.Output.WriteLineAsync("Nuget versions upgraded");
         return 0;
     }
 
-    static async Task<int> UpgradeDockerfile(string dockerFile, string targetFramework)
+    private async Task<int> UpgradeDockerfile(string dockerFile, string targetFramework)
     {
-        await UpgradeConsole.Out.WriteLineAsync("Trying to upgrade dockerfile");
+        await options.Output.WriteLineAsync("Trying to upgrade dockerfile");
         var rewriter = new DockerfileRewriter(dockerFile, targetFramework);
         await rewriter.Upgrade();
-        await UpgradeConsole.Out.WriteLineAsync("Dockerfile upgraded");
+        await options.Output.WriteLineAsync("Dockerfile upgraded");
         return 0;
     }
 
-    static async Task<int> UpgradeCode(string projectFile)
+    private async Task<int> UpgradeCode(string projectFile)
     {
-        await UpgradeConsole.Out.WriteLineAsync("Trying to upgrade references and using in code");
+        await options.Output.WriteLineAsync("Trying to upgrade references and using in code");
 
         MSBuildRegistration.EnsureRegistered();
         var workspace = MSBuildWorkspace.Create();
@@ -123,13 +124,13 @@ internal static class BackendUpgrade
         var comp = await project.GetCompilationAsync();
         if (comp is null)
         {
-            await UpgradeConsole.Error.WriteLineAsync("Could not get compilation");
+            await options.Error.WriteLineAsync("Could not get compilation");
             return 1;
         }
         foreach (var sourceTree in comp.SyntaxTrees)
         {
             SemanticModel sm = comp.GetSemanticModel(sourceTree);
-            TypesRewriter rewriter = new(sm);
+            TypesRewriter rewriter = new(sm, options.Output);
             SyntaxNode newSource = rewriter.Visit(await sourceTree.GetRootAsync());
             if (newSource != await sourceTree.GetRootAsync())
             {
@@ -178,23 +179,23 @@ internal static class BackendUpgrade
             }
         }
 
-        await UpgradeConsole.Out.WriteLineAsync("References and using upgraded");
+        await options.Output.WriteLineAsync("References and using upgraded");
         return 0;
     }
 
-    static async Task<int> UpgradeProcess(string processFile)
+    private async Task<int> UpgradeProcess(string processFile)
     {
-        await UpgradeConsole.Out.WriteLineAsync("Trying to upgrade process file");
+        await options.Output.WriteLineAsync("Trying to upgrade process file");
         ProcessUpgrader parser = new(processFile);
         parser.Upgrade();
         await parser.Write();
         var warnings = parser.GetWarnings();
         foreach (var warning in warnings)
         {
-            await UpgradeConsole.Out.WriteLineAsync(warning);
+            await options.Output.WriteLineAsync(warning);
         }
 
-        await UpgradeConsole.Out.WriteLineAsync(
+        await options.Output.WriteLineAsync(
             warnings.Any()
                 ? "Process file upgraded with warnings. Review the warnings above and make sure that the process file is still valid."
                 : "Process file upgraded"
@@ -203,19 +204,19 @@ internal static class BackendUpgrade
         return 0;
     }
 
-    static async Task<int> UpgradeAppSettings(string appSettingsFolder)
+    private async Task<int> UpgradeAppSettings(string appSettingsFolder)
     {
-        await UpgradeConsole.Out.WriteLineAsync("Trying to upgrade appsettings*.json files");
+        await options.Output.WriteLineAsync("Trying to upgrade appsettings*.json files");
         AppSettingsRewriter.AppSettingsRewriter rewriter = new(appSettingsFolder);
         rewriter.Upgrade();
         await rewriter.Write();
         var warnings = rewriter.GetWarnings();
         foreach (var warning in warnings)
         {
-            await UpgradeConsole.Out.WriteLineAsync(warning);
+            await options.Output.WriteLineAsync(warning);
         }
 
-        await UpgradeConsole.Out.WriteLineAsync(
+        await options.Output.WriteLineAsync(
             warnings.Any()
                 ? "AppSettings files upgraded with warnings. Review the warnings above and make sure that the appsettings files are still valid."
                 : "AppSettings files upgraded"
@@ -224,9 +225,9 @@ internal static class BackendUpgrade
         return 0;
     }
 
-    private static int WriteError(string message, int exitCode = 1)
+    private int WriteError(string message, int exitCode = 1)
     {
-        UpgradeConsole.WriteErrorLine(message);
+        options.Error.WriteLine(message);
         return exitCode;
     }
 }

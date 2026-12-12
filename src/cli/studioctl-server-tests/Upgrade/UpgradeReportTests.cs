@@ -1,12 +1,11 @@
-using System.Globalization;
 using Altinn.Studio.Cli.Upgrade;
 
 namespace Studioctl.Tests.Upgrade;
 
-public sealed class UpgradeConsoleTests
+public sealed class UpgradeReportTests
 {
     [Fact]
-    public void Report_CollectsStepsAndMessagesInEmissionOrder()
+    public void ATypedMessageBelongsToTheStepThatStartedIt()
     {
         var report = new UpgradeReport();
 
@@ -26,28 +25,5 @@ public sealed class UpgradeConsoleTests
             [(UpgradeMessageStatus.Todo, "todo"), (UpgradeMessageStatus.Info, "A detail")],
             report.Steps[1].Messages.Select(message => (message.Status, message.Text))
         );
-    }
-
-    [Fact]
-    public void FreeText_WritesPlainText()
-    {
-        var output = new StringWriter(CultureInfo.InvariantCulture);
-        var error = new StringWriter(CultureInfo.InvariantCulture);
-
-        using (UpgradeConsole.Use(output, error))
-        {
-            UpgradeConsole.WriteLine("A step");
-            UpgradeConsole.WriteLine("typed line");
-            UpgradeConsole.WriteErrorLine("error line");
-        }
-
-        Assert.Equal($"A step{Environment.NewLine}typed line{Environment.NewLine}", output.ToString());
-        Assert.Contains("error line", error.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void MisuseThrows()
-    {
-        Assert.Throws<InvalidOperationException>(() => UpgradeConsole.WriteLine("nope"));
     }
 }
