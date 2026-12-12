@@ -834,16 +834,22 @@ public class ProcessControllerTests : ApiTestBase
     /// Regression test for https://github.com/Altinn/app-lib-dotnet/issues/1865:
     /// an invalid value in a field that is hidden by an expression must not block process/next
     /// when RemoveHiddenData is enabled, because the value is removed on task completion anyway.
+    /// Regression test for https://github.com/Altinn/app-lib-dotnet/issues/1913:
+    /// the same applies when ValidateWithoutHiddenData is enabled, but the hidden value is kept.
     /// </summary>
     [Theory]
-    [InlineData(false, HttpStatusCode.Conflict)]
-    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, false, HttpStatusCode.Conflict)]
+    [InlineData(true, false, HttpStatusCode.OK)]
+    [InlineData(false, true, HttpStatusCode.OK)]
     public async Task RunProcessNext_DataAnnotationsOnHiddenField_RespectsRemoveHiddenData(
         bool removeHiddenData,
+        bool validateWithoutHiddenData,
         HttpStatusCode expectedStatus
     )
     {
+        var validatesCleanData = removeHiddenData || validateWithoutHiddenData;
         OverrideAppSetting("AppSettings:RemoveHiddenData", removeHiddenData ? "true" : "false");
+        OverrideAppSetting("AppSettings:ValidateWithoutHiddenData", validateWithoutHiddenData ? "true" : "false");
 
         // Mock pdf generation so that the test does not fail due to pof service not running.
         var pdfMock = SetupPdfGeneratorMock();
@@ -902,7 +908,7 @@ public class ProcessControllerTests : ApiTestBase
             ValidationIssueSources.DataAnnotations,
             []
         );
-        if (removeHiddenData)
+        if (validatesCleanData)
         {
             Assert.DoesNotContain(incrementalIssues, i => i.Field == "melding.hiddenRange");
         }
@@ -926,12 +932,20 @@ public class ProcessControllerTests : ApiTestBase
         dataString = await File.ReadAllTextAsync(dataPath);
         OutputHelper.WriteLine("Data after process next:");
         OutputHelper.WriteLine(dataString);
-        if (removeHiddenData)
+        if (validatesCleanData)
         {
-            // The process completed and the hidden value was removed by the finalizer
             instance.Process.CurrentTask.Should().BeNull();
             instance.Process.EndEvent.Should().Be("EndEvent_1");
-            dataString.Should().NotContain("<hiddenRange>");
+            if (removeHiddenData)
+            {
+                // The hidden value was removed by the finalizer
+                dataString.Should().NotContain("<hiddenRange>");
+            }
+            else
+            {
+                // Only validation ignored the hidden value, so it is kept
+                dataString.Should().Contain("<hiddenRange>999</hiddenRange>");
+            }
         }
         else
         {
