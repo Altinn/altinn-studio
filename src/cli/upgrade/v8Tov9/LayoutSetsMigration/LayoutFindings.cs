@@ -39,6 +39,25 @@ internal static class LayoutFindings
             ),
         };
 
+    internal static UpgradeFinding DuplicateId(DuplicateDataType duplicate) =>
+        new(
+            "task.defaultDataType.duplicateId",
+            "Task settings",
+            "resolveDuplicateDataType",
+            duplicate.Id,
+            "manual",
+            $"Resolve duplicate data type ID '{duplicate.Id}'",
+            $"applicationmetadata.json declares the data type ID '{duplicate.Id}' more than once. "
+                + "Give each data type a unique ID, update references to any renamed IDs and rerun the upgrade.",
+            [
+                .. duplicate.Indices.Select(index => new UpgradeEvidence(
+                    TaskBindingReader.Metadata,
+                    0,
+                    $"dataTypes[{index}].id"
+                )),
+            ]
+        );
+
     internal static UpgradeFinding Ambiguous(string id, string message) => Blocked(id, "ambiguous", message);
 
     private static UpgradeFinding Blocked(

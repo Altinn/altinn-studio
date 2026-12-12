@@ -164,6 +164,40 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         Assert.Contains(action.Evidence, e => e.Path == "App/config/applicationmetadata.json");
     }
 
+    [Fact]
+    public void DuplicateDataTypeIsReportedOnceForAllBlockedTasksUntilMetadataIsRepaired()
+    {
+        WriteBinding("data");
+        const string metadata = """{"dataTypes":[{"id":"extra"},{"id":"model"},{"ID":"extra"}]}""";
+        const string mapping = """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1","Task_2"]}]}""";
+        _app.Write("config/applicationmetadata.json", metadata);
+        _app.Write("ui/layout-sets.json", mapping);
+        var migrator = new LayoutSetsToTaskUiMigrator(_app.Root);
+
+        var result = migrator.Migrate();
+
+        Assert.Empty(result.Edits);
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("task.defaultDataType.duplicateId", action.Code);
+        Assert.Equal("resolveDuplicateDataType", action.ActionId);
+        Assert.Equal("manual", action.Severity);
+        Assert.Equal("extra", action.Subject);
+        Assert.Contains("'extra'", Assert.Single(result.Todos), StringComparison.Ordinal);
+        Assert.All(action.Evidence, evidence => Assert.Equal("App/config/applicationmetadata.json", evidence.Path));
+        Assert.Equal(["dataTypes[0].id", "dataTypes[2].id"], action.Evidence.Select(e => e.Symbol));
+        Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
+        Assert.Equal(metadata, _app.Read("config/applicationmetadata.json"));
+        Assert.Equal("{}", _app.Read("ui/form/layouts/Page.json"));
+        Assert.Equal(action.Code, Assert.Single(migrator.Migrate().Findings).Code);
+
+        _app.Write("config/applicationmetadata.json", """{"dataTypes":[{"id":"extra"},{"id":"model"}]}""");
+        var repaired = migrator.Migrate();
+        Assert.Empty(repaired.Findings);
+        Assert.True(repaired.LayoutSetsDeleted);
+        Assert.Equal("{}", _app.Read("ui/Task_1/layouts/Page.json"));
+        Assert.Equal("{}", _app.Read("ui/Task_2/layouts/Page.json"));
+    }
+
     [Theory]
     [InlineData("feedback")]
     [InlineData("pdf")]

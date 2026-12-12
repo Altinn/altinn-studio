@@ -108,7 +108,7 @@ public sealed class TaskSettingsTests : AppSource
     [InlineData(null)]
     [InlineData("{")]
     [InlineData("""{"dataTypes":{}}""")]
-    [InlineData("""{"dataTypes":[{"id":"model"},{"id":"model"}]}""")]
+    [InlineData("""{"dataTypes":[{"id":"model"},{"id":"model"},{}]}""")]
     public void MissingOrInvalidMetadataCannotAuthorizeARequiredBinding(string? metadata)
     {
         var reader = new TaskBindingReader();
@@ -117,6 +117,43 @@ public sealed class TaskSettingsTests : AppSource
         reader.Read(PathOf(TaskBindingReader.Process), Process("data"));
         var edit = TaskSettings.EnsureDefaultDataType(reader.Build(), "Task_1", "model", null);
         Assert.Equal(new TaskSettings.Conflict(TaskSettingsIssue.MetadataUnavailable), edit);
+    }
+
+    [Fact]
+    public void DuplicateIdsIdentifyAllDeclarationsAndBlockEvenUnrelatedBindings()
+    {
+        const string metadata = """
+            {"DataTypes":[
+              {"id":"z"}, {"id":"a"}, {"ID":"Z"}, {"id":"a"}, {"id":"z"}, {"id":"a"}
+            ]}
+            """;
+        var reader = new TaskBindingReader();
+        reader.Read(PathOf(TaskBindingReader.Metadata), metadata);
+        var bindings = reader.Build();
+
+        Assert.Collection(
+            bindings.DuplicateDataTypes,
+            duplicate =>
+            {
+                Assert.Equal("z", duplicate.Id);
+                Assert.Equal([0, 4], duplicate.Indices);
+            },
+            duplicate =>
+            {
+                Assert.Equal("a", duplicate.Id);
+                Assert.Equal([1, 3, 5], duplicate.Indices);
+            }
+        );
+        var issue = new TaskSettings.Conflict(TaskSettingsIssue.DuplicateDataTypeId);
+        Assert.Equal(issue, TaskSettings.EnsureDefaultDataType(bindings, "Task_1", "a", null));
+        Assert.Equal(issue, TaskSettings.EnsureDefaultDataType(bindings, "Task_1", "Z", null));
+        Assert.Null(bindings.CheckDefaultDataType(null, null));
+
+        // A second metadata file makes the entire source ambiguous. Keep the prior snapshot intact.
+        reader.Read(PathOf("App/Config/ApplicationMetadata.json"), Metadata);
+        Assert.Empty(reader.Build().DuplicateDataTypes);
+        Assert.Equal(TaskSettingsIssue.MetadataUnavailable, reader.Build().CheckDefaultDataType("Task_1", "a"));
+        Assert.Equal(2, bindings.DuplicateDataTypes.Length);
     }
 
     [Fact]

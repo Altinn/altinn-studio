@@ -25,7 +25,7 @@ public sealed class TaskBindingReader : IAppSourceReader
     private static readonly UTF8Encoding _utf8 = new(false, true);
     private AppFilePath? _metadataPath;
     private AppFilePath? _processPath;
-    private FrozenSet<string>? _dataTypes;
+    private DataTypeDeclarations? _dataTypes;
     private FrozenDictionary<string, string>? _tasks;
 
     /// <inheritdoc />
@@ -63,7 +63,7 @@ public sealed class TaskBindingReader : IAppSourceReader
     /// <summary>Returns an immutable snapshot. Later reads cannot change a previous decision.</summary>
     public TaskBindings Build() => new(_metadataPath, _dataTypes, _processPath, _tasks);
 
-    private static FrozenSet<string>? ReadDataTypes(string content)
+    private static DataTypeDeclarations? ReadDataTypes(string content)
     {
         try
         {
@@ -74,18 +74,25 @@ public sealed class TaskBindingReader : IAppSourceReader
             var dataTypes = Property(metadata.RootElement, "dataTypes");
             if (dataTypes.ValueKind != JsonValueKind.Array)
                 return null;
-            var ids = new HashSet<string>(StringComparer.Ordinal);
+            var entries = new List<string>(dataTypes.GetArrayLength());
             foreach (var entry in dataTypes.EnumerateArray())
             {
                 var id = Property(entry, "id");
-                if (
-                    id.ValueKind != JsonValueKind.String
-                    || id.GetString() is not { Length: > 0 } value
-                    || !ids.Add(value)
-                )
+                if (id.ValueKind != JsonValueKind.String || id.GetString() is not { Length: > 0 } value)
                     return null;
+                entries.Add(value);
             }
-            return ids.ToFrozenSet(StringComparer.Ordinal);
+
+            var ids = entries.ToFrozenSet(StringComparer.Ordinal);
+            if (ids.Count == entries.Count)
+                return new(ids, []);
+
+            var duplicates = entries
+                .Index()
+                .GroupBy(entry => entry.Item, StringComparer.Ordinal)
+                .Where(group => group.Count() > 1)
+                .Select(group => new DuplicateDataType(group.Key, [.. group.Select(entry => entry.Index)]));
+            return new(ids, [.. duplicates]);
         }
         catch (JsonException)
         {

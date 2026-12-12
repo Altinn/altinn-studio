@@ -20,6 +20,7 @@ internal sealed class LayoutSetMigration
     private readonly Dictionary<string, Dictionary<string, byte[]>> _folders = new(StringComparer.Ordinal);
     private readonly List<DocumentEdit> _edits = [];
     private readonly List<UpgradeFinding> _issues = [];
+    private bool _duplicateDataTypesBlockBinding;
     private int _copies;
     private int _renames;
 
@@ -97,6 +98,10 @@ internal sealed class LayoutSetMigration
 
         if (global is { Count: > 0 })
             PlanGlobalSettings(files.GetValueOrDefault(Settings), global);
+
+        // One metadata problem can block every task. Report each repeated ID once, with all its declarations.
+        if (_duplicateDataTypesBlockBinding)
+            _issues.AddRange(_bindings.DuplicateDataTypes.Select(LayoutFindings.DuplicateId));
 
         if (_issues.Count > 0)
             return LayoutSetPlan.Blocked(_issues);
@@ -256,7 +261,10 @@ internal sealed class LayoutSetMigration
         var edit = Bind(current);
         if (edit is TaskSettings.Conflict conflict)
         {
-            _issues.Add(LayoutFindings.Binding(id, set.Id, target is null ? set.Id : id, conflict.Issue));
+            if (conflict.Issue == TaskSettingsIssue.DuplicateDataTypeId)
+                _duplicateDataTypesBlockBinding = true;
+            else
+                _issues.Add(LayoutFindings.Binding(id, set.Id, target is null ? set.Id : id, conflict.Issue));
             return;
         }
         var proposed = edit is TaskSettings.Changed replacement ? replacement.Content.ToArray() : current;

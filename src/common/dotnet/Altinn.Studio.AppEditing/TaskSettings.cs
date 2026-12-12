@@ -26,6 +26,9 @@ public enum TaskSettingsIssue
 
     /// <summary>An existing property has a different value.</summary>
     ConflictingValue,
+
+    /// <summary>The metadata declares at least one data type ID more than once.</summary>
+    DuplicateDataTypeId,
 }
 
 /// <summary>
