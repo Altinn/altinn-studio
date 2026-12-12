@@ -118,6 +118,20 @@ public static class Diagnostics
         );
     }
 
+    public static class Validation
+    {
+        // '{0}' is the property the initializer sets, '{1}' the property that locates it and is missing, and '{2}' why
+        // it is needed. Close to the runtime check in
+        // ValidationService.EnsureIssuesReferenceDataElements. A warning, since the missing property can be set in
+        // ways the analyzer does not follow.
+        public static readonly DiagnosticDescriptor IncompleteIssueLocation = Warning(
+            "ALTINNAPP1100",
+            Category.Validation,
+            "ValidationIssue sets Field without DataElementId or RowIndexes without ComponentId",
+            "This ValidationIssue sets {0} but not {1}. Validation fails at runtime without it, since {2}. Set {1}."
+        );
+    }
+
     internal static class Metadata
     {
         // Close to the runtime backstop in DataHelper.GetDataFieldValues, so an author who meets one of
@@ -571,5 +585,6 @@ public static class Diagnostics
         public const string Contracts = nameof(Contracts);
         public const string Authorization = nameof(Authorization);
         public const string Process = nameof(Process);
+        public const string Validation = nameof(Validation);
     }
 }
