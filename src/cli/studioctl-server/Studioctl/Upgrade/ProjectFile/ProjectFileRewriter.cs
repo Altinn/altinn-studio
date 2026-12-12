@@ -258,11 +258,19 @@ internal sealed class ProjectFileRewriter
     /// Converts package references to project references for local development.
     /// Updates the target framework in the same edit, after validating the source projects.
     /// </summary>
-    public async Task ConvertToProjectReferences(string repoRoot, CancellationToken cancellationToken = default)
+    public Task ConvertToProjectReferences(string repoRoot, CancellationToken cancellationToken = default) =>
+        ConvertToProjectReferences(repoRoot, null, cancellationToken);
+
+    public async Task ConvertToProjectReferences(
+        string repoRoot,
+        string? destinationProject,
+        CancellationToken cancellationToken
+    )
     {
         ValidateProjectReferences(repoRoot);
 
-        var projectDir = Path.GetDirectoryName(_projectFilePath);
+        // Relative references must resolve from the final checkout, even when editing a temporary copy.
+        var projectDir = Path.GetDirectoryName(destinationProject ?? _projectFilePath);
         if (projectDir == null)
         {
             throw new InvalidOperationException($"Could not determine directory for project file: {_projectFilePath}");

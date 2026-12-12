@@ -25,7 +25,8 @@ internal sealed record V8Tov9UpgradeOptions(
     UpgradeReport Report,
     TextWriter Error,
     CancellationToken CancellationToken,
-    bool SkipSemanticAnalysis = false
+    bool SkipSemanticAnalysis = false,
+    string? OriginalProjectFolder = null
 );
 
 internal static class V8Tov9Upgrade
@@ -106,19 +107,27 @@ internal static class V8Tov9Upgrade
         // (v8) dependency graph resolves them. The one scanner is shared by every C# step below;
         // rewriters keep it (and its semantic models) current through CSharpSourceScanner.Update.
         options.CancellationToken.ThrowIfCancellationRequested();
+        options.Report.PhaseStarted?.Invoke("Analyze");
         var scanner = alreadyTargetsV9
             ? CSharpSourceScanner.ForProject(projectFile)
             : await CreateSourceScanner(projectFolder, projectFile, options);
 
         options.CancellationToken.ThrowIfCancellationRequested();
+        options.Report.PhaseStarted?.Invoke("Plan");
         var projectResult = options.SkipCsprojUpgrade
             ? ExitSuccess
             : await UpgradeProject(options, projectFile, projectChecks);
-        returnCode = CombineExitCodes(returnCode, projectResult);
+        if (projectResult != ExitSuccess)
+        {
+            // An unresolved target invalidates every version-dependent edit, including prior
+            // preparation in the candidate. Report the reason without publishing any changes.
+            options.Report.CanApply = false;
+            return CombineExitCodes(returnCode, projectResult);
+        }
         string? appPackageVersion = null;
 
         // Runs on resumed upgrades too. A companion failure does not suppress package downgrade repair.
-        if (!options.SkipCsprojUpgrade && projectResult == ExitSuccess)
+        if (!options.SkipCsprojUpgrade)
         {
             options.CancellationToken.ThrowIfCancellationRequested();
             returnCode = CombineExitCodes(
@@ -157,18 +166,18 @@ internal static class V8Tov9Upgrade
 
         // The v9 Altinn.App packages raise some transitive dependency floors; an app pinning them lower
         // fails to restore (NU1605). Run after a successful project upgrade, including resumed v9 apps.
-        if (
-            !options.SkipCsprojUpgrade
-            && projectResult == ExitSuccess
-            && !options.ConvertPackageReferences
-            && !usesProjectReferences
-        )
+        if (!options.SkipCsprojUpgrade && !options.ConvertPackageReferences && !usesProjectReferences)
         {
             options.CancellationToken.ThrowIfCancellationRequested();
             var downgradeResult = await MigrateNuGetDowngrades(projectFolder, projectFile, options.CancellationToken);
-            returnCode = CombineExitCodes(returnCode, downgradeResult);
-            if (downgradeResult == ExitSuccess)
-                appPackageVersion = new ProjectChecks.ProjectChecks(projectFile).AppPackageVersion();
+            if (downgradeResult != ExitSuccess)
+            {
+                options.Report.Restore = new UpgradeCheck("restore", "failed");
+                options.Report.CanApply = false;
+                return CombineExitCodes(returnCode, downgradeResult);
+            }
+            options.Report.Restore = new UpgradeCheck("restore", "passed");
+            appPackageVersion = new ProjectChecks.ProjectChecks(projectFile).AppPackageVersion();
         }
 
         options.CancellationToken.ThrowIfCancellationRequested();
@@ -467,6 +476,9 @@ internal static class V8Tov9Upgrade
             UpgradeConsole.Message(message.Status, message.Text);
         }
 
+        if (result.Findings.Count > 0)
+            UpgradeConsole.DescribeStep(result.Findings);
+
         if (result.RequiresManualFollowUp)
             return ExitManualActionRequired;
 
@@ -572,7 +584,10 @@ internal static class V8Tov9Upgrade
             string? sourceRoot = null;
             string? targetVersion = null;
             if (options.ConvertPackageReferences)
-                sourceRoot = ValidateConversionRoot(options.ProjectFolder, options.StudioRoot);
+                sourceRoot = ValidateConversionRoot(
+                    options.OriginalProjectFolder ?? options.ProjectFolder,
+                    options.StudioRoot
+                );
             else if (!projectChecks.HasAltinnProjectReferences())
             {
                 targetVersion = await V9PackageVersionResolver.ResolveLatestTargetVersion(
@@ -590,7 +605,11 @@ internal static class V8Tov9Upgrade
             );
             if (sourceRoot is not null)
             {
-                await rewriter.ConvertToProjectReferences(sourceRoot, options.CancellationToken);
+                await rewriter.ConvertToProjectReferences(
+                    sourceRoot,
+                    options.OriginalProjectFolder is { } original ? Path.Combine(original, options.ProjectFile) : null,
+                    options.CancellationToken
+                );
                 UpgradeConsole.Ok($"Altinn.App package references replaced with project references into {sourceRoot}");
             }
             else if (targetVersion is not null)
@@ -788,6 +807,9 @@ internal static class V8Tov9Upgrade
         }
 
         var semantic = await V8CompilationLoader.LoadAsync(projectFolder, projectFile, options.CancellationToken);
+        options.Report.Analysis = semantic.Compilation is null
+            ? new UpgradeCheck("analysis", "unavailable", "Used syntax-only detection")
+            : new UpgradeCheck("analysis", "passed");
         return CSharpSourceScanner.ForProject(projectFile, semantic.Compilation);
     }
 
@@ -1975,8 +1997,8 @@ internal static class V8Tov9Upgrade
                 {
                     layoutSetsToKeep.Add(layoutSetName);
                     messages.Todo(
-                        $"Layout set '{layoutSetName}': register {generationResult.ClassName} as an "
-                            + "IDataProcessor before the app's existing data processors in Program.cs."
+                        $"Layout set '{layoutSetName}': register {generationResult.ClassName} as both "
+                            + "IDataProcessor and IDataWriteProcessor before the app's existing data processors in Program.cs."
                     );
                 }
 
@@ -2087,20 +2109,18 @@ internal static class V8Tov9Upgrade
             var migrator = new LayoutSetsToTaskUiMigrator(projectFolder);
             var result = migrator.Migrate();
 
+            foreach (var todo in result.Todos)
+                UpgradeConsole.Todo(todo);
+            if (result.Findings.Count > 0)
+                UpgradeConsole.DescribeStep(result.Findings);
+
             if (!result.LayoutSetsDeleted)
             {
-                foreach (var todo in result.Todos)
-                    UpgradeConsole.Todo(todo);
                 if (result.Todos.Count > 0)
                     return ExitManualActionRequired;
 
                 UpgradeConsole.Skip("No layout-sets.json found, skipping migration");
                 return ExitSuccess;
-            }
-
-            foreach (var todo in result.Todos)
-            {
-                UpgradeConsole.Todo(todo);
             }
 
             UpgradeConsole.Ok($"Migrated {result.MigratedFolderCount} UI folder(s)");
@@ -2112,7 +2132,7 @@ internal static class V8Tov9Upgrade
                 UpgradeConsole.Ok("Migrated global uiSettings to App/ui/Settings.json");
             }
 
-            return ExitSuccess;
+            return result.Todos.Count > 0 ? ExitManualActionRequired : ExitSuccess;
         }
         catch (Exception ex)
         {

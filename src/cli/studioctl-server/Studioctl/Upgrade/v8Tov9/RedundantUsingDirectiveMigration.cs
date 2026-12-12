@@ -54,7 +54,7 @@ internal sealed class RedundantUsingDirectiveMigration
                     "removeRedundantUsings",
                     string.Empty,
                     "info",
-                    $"Removed {removed} redundant using directives in {files.Count} file(s)",
+                    $"Removed {removed} redundant using {(removed == 1 ? "directive" : "directives")} in {files.Count} {(files.Count == 1 ? "file" : "files")}",
                     "These namespaces are already imported globally.",
                     files.OrderBy(file => file.Path, StringComparer.Ordinal).ToList()
                 ),

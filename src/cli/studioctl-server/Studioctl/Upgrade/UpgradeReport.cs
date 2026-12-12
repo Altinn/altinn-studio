@@ -43,6 +43,11 @@ internal sealed class UpgradeReport
 {
     private readonly List<StepState> _steps = [];
 
+    public Action<string>? PhaseStarted { get; init; }
+    public UpgradeCheck Analysis { get; set; } = new("analysis", "not run");
+    public UpgradeCheck Restore { get; set; } = new("restore", "not run");
+    public bool CanApply { get; set; } = true;
+
     /// <summary>The observer sees each activity as soon as it begins, before it reports any messages.</summary>
     public Action<string>? StepStarted { get; init; }
 
@@ -53,7 +58,8 @@ internal sealed class UpgradeReport
     public IReadOnlyList<UpgradeStep> Steps =>
         [.. _steps.Select(step => new UpgradeStep(step.Name, [.. step.Messages], step.Structured))];
 
-    /// <summary>Whether any step has begun, and so whether this run is reporting into the report at all.</summary>
+    public bool HasManualWork => _steps.Any(s => s.Messages.Any(m => m.Status == UpgradeMessageStatus.Todo));
+
     public bool HasSteps => _steps.Count > 0;
 
     /// <summary>

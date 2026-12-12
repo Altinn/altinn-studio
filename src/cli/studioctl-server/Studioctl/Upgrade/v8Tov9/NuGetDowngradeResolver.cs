@@ -36,7 +36,7 @@ internal sealed class NuGetDowngradeResolver
         // package with no explicit reference, which restore keeps reporting after we warn about it).
         var attempted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        for (var iteration = 0; iteration < MaxIterations; iteration++)
+        for (var iteration = 0; iteration <= MaxIterations; iteration++)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -63,6 +63,13 @@ internal sealed class NuGetDowngradeResolver
                             + (error is null ? "." : $": {error}")
                     );
                 }
+                break;
+            }
+
+            // Verify the final repair even after the edit budget is exhausted.
+            if (iteration == MaxIterations)
+            {
+                messages.Todo("Package downgrades remain after the last repair. Check the project's dependencies.");
                 break;
             }
 

@@ -35,31 +35,49 @@ internal static class GitOperations
     }
 
     /// <summary>
-    /// Stages every change in the repository containing <paramref name="path"/> — the equivalent of
-    /// <c>git add -A</c>. Failures are reported and never fail the caller.
+    /// Add only verified app paths, even if another file changed after the clean-tree check.
+    /// Build the index in memory and write it once after checking every path.
     /// </summary>
-    public static void StageAllChanges(string path)
+    public static void StageChanges(string root, IReadOnlyList<UpgradeChange> changes)
     {
-        try
+        using var repo = TryOpenRepository(root);
+        if (repo is null)
         {
-            using var repo = TryOpenRepository(path);
-            if (repo is null)
-            {
-                UpgradeConsole.Skip("Not a git repository - leaving changes unstaged");
-                return;
-            }
-
-            Commands.Stage(repo, "*");
-
-            using var stagedChanges = repo.Diff.Compare<TreeChanges>(repo.Head.Tip?.Tree, DiffTargets.Index);
-            UpgradeConsole.Ok(
-                $"Staged the {stagedChanges.Count} updated file(s) - run 'git status' for overview and 'git diff --cached' to review them"
-            );
+            UpgradeConsole.Skip("Not a git repository - leaving changes unstaged");
+            return;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+
+        var staged = new List<UpgradeChange>();
+        foreach (var change in changes.Where(change => change.Applied))
         {
-            UpgradeConsole.Warning($"Failed to stage changes: {ex.Message}");
+            var file = Path.Combine(root, change.Path);
+            var path = Path.GetRelativePath(repo.Info.WorkingDirectory, file).Replace(Path.DirectorySeparatorChar, '/');
+            var status = repo.RetrieveStatus(path);
+            if (status.HasFlag(FileStatus.Ignored))
+                continue;
+            const FileStatus inIndex =
+                FileStatus.NewInIndex
+                | FileStatus.ModifiedInIndex
+                | FileStatus.DeletedFromIndex
+                | FileStatus.RenamedInIndex
+                | FileStatus.TypeChangeInIndex
+                | FileStatus.Conflicted;
+            if ((status & inIndex) != 0 || UpgradeWorkspace.Hash(file) != change.AfterHash)
+                throw new IOException($"Cannot stage {change.Path} because it changed during the upgrade.");
+
+            if (change.AfterHash is null)
+                repo.Index.Remove(path);
+            else
+                repo.Index.Add(path);
+            staged.Add(change);
         }
+
+        if (staged.Count == 0)
+            return;
+        repo.Index.Write();
+        foreach (var change in staged)
+            change.Staged = true;
+        UpgradeConsole.Ok($"Staged {staged.Count} updated file(s) - run 'git diff --cached' to review them.");
     }
 
     /// <summary>
