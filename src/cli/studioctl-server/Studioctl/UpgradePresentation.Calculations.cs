@@ -32,6 +32,8 @@ internal static partial class UpgradePresentation
                     + "Reconcile the rules with the existing implementation before removing the legacy files.",
             ("layouts.processorCreated", _) =>
                 $"Generated data processor: {CheckoutFile(null, finding.Evidence[0].Path)}",
+            ("layouts.processorsRegistered", _) =>
+                $"  Registered {string.Join(", ", finding.Evidence.Select(site => site.Symbol))} in {Path.GetFileName(finding.Subject)}",
             ("layouts.processorRegistration", ProcessorClass processor) =>
                 $"Layout set '{set}': register {processor.ClassName} as both "
                     + "IDataProcessor and IDataWriteProcessor before the app's existing data processors in Program.cs.",

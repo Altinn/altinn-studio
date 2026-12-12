@@ -1,3 +1,4 @@
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -12,6 +13,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules
 internal sealed class ProgramCsUpdater(string root)
 {
     private readonly Lazy<Source?> _source = new(() => Read(root));
+    private readonly List<string> _registered = [];
     private CompilationUnitSyntax? _updated;
 
     internal bool TryRegister(string className)
@@ -21,17 +23,18 @@ internal sealed class ProgramCsUpdater(string root)
         var rewriter = new ProgramCsRewriter(className);
         if (rewriter.Visit(_updated ?? source.Root) is not CompilationUnitSyntax next || !rewriter.RegistrationAdded)
             return false;
+        _registered.Add(className);
         _updated = next;
         return true;
     }
 
-    internal DocumentEdit? PlanEdit()
+    internal (DocumentEdit Edit, ValueList<string> Classes)? PlanEdit()
     {
         if (_updated is null || _source.Value is not { } source)
             return null;
         var updated = AddNamespace(_updated).ToFullString();
         var edit = Utf8TextFile.RewriteCSharp(source.Path, source.Original, updated);
-        return source.Original.AsSpan().SequenceEqual(edit.Proposed) ? null : edit;
+        return source.Original.AsSpan().SequenceEqual(edit.Proposed) ? null : (edit, [.. _registered]);
     }
 
     private sealed record Source(string Path, byte[] Original, CompilationUnitSyntax Root);

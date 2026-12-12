@@ -87,7 +87,17 @@ internal static class DataProcessorMigration
         }
 
         if (program.PlanEdit() is { } registration)
-            builder.Edits.Add(registration);
+        {
+            builder.Edits.Add(registration.Edit);
+            var path = UpgradeEvidence.Relative(context.Root, registration.Edit.Path);
+            builder.Findings.Add(
+                UpgradeFinding.Info(
+                    "layouts.processorsRegistered",
+                    subject: path,
+                    evidence: [.. registration.Classes.Select(name => UpgradeEvidence.File(path, symbol: name))]
+                )
+            );
+        }
         builder.Findings.AddRange(followUps);
         return builder.Build();
     }

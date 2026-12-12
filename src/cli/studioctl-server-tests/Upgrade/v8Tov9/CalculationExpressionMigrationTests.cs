@@ -860,6 +860,17 @@ public sealed class CalculationExpressionMigrationTests
         Assert.Equal(program, app.Read("Program.cs"));
         Assert.Equal(2, proposal.Findings.Count(finding => finding.Code == "layouts.processorCreated"));
         Assert.Single(proposal.Edits, edit => Path.GetFileName(edit.Path) == "Program.cs");
+        var registration = Assert.Single(proposal.Findings, finding => finding.Code == "layouts.processorsRegistered");
+        Assert.Equal(AppPaths.Program, registration.Subject);
+        Assert.All(registration.Evidence, site => Assert.Equal(registration.Subject, site.Path));
+        Assert.Equal(["FormDataProcessor", "OtherDataProcessor"], registration.Evidence.Select(site => site.Symbol));
+        Assert.Contains(
+            proposal.Messages,
+            message =>
+                message.Status == UpgradeMessageStatus.Info
+                && message.Text == "  Registered FormDataProcessor, OtherDataProcessor in Program.cs"
+        );
+
         TempAppFolder.Apply(proposal);
         var registered = app.Read("Program.cs");
         Assert.Contains("IDataProcessor, FormDataProcessor>", registered);
@@ -869,8 +880,34 @@ public sealed class CalculationExpressionMigrationTests
             line => line.Contains("using Altinn.App.Logic.ConvertedLegacyRules;", StringComparison.Ordinal)
         );
 
-        Assert.Empty(Plan().Edits);
+        var repeated = Plan();
+        Assert.Empty(repeated.Edits);
+        Assert.DoesNotContain(repeated.Findings, finding => finding.Code == "layouts.processorsRegistered");
         Assert.Equal(registered, app.Read("Program.cs"));
+    }
+
+    [Fact]
+    public void MissingRegistrationPointKeepsTheManualActionWithoutClaimingARegistration()
+    {
+        using var app = CreateApp();
+        app.Write("Program.cs", "class Program { }");
+        WriteRules(
+            app,
+            new() { ["first"] = Rule("round", "result") },
+            "round: function(obj) { return Math.floor(obj.a); }"
+        );
+
+        var proposal = DataProcessorMigration.Convert(
+            app.Context,
+            new LegacyRuleInputs(app.Files),
+            new HashSet<string>(StringComparer.Ordinal)
+        );
+
+        var action = Assert.Single(proposal.Findings, finding => finding.Code == "layouts.processorRegistration");
+        Assert.True(action.RequiresManualWork);
+        Assert.Equal("FormDataProcessor", action.RequireDetail<ProcessorClass>().ClassName);
+        Assert.DoesNotContain(proposal.Findings, finding => finding.Code == "layouts.processorsRegistered");
+        Assert.DoesNotContain(proposal.Edits, edit => Path.GetFileName(edit.Path) == "Program.cs");
     }
 
     [Theory]

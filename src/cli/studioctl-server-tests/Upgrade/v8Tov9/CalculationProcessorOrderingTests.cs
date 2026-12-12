@@ -183,8 +183,8 @@ public sealed class CalculationProcessorOrderingTests
         var updater = new ProgramCsUpdater(app.Root);
         if (!processors.All(updater.TryRegister))
             return false;
-        if (updater.PlanEdit() is { } edit)
-            FileInstallation.ApplyAll([edit]);
+        if (updater.PlanEdit() is { } registration)
+            FileInstallation.ApplyAll([registration.Edit]);
         return true;
     }
 
