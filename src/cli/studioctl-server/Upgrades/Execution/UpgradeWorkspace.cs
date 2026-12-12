@@ -207,12 +207,17 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
 
     private static IEnumerable<string> Enumerate(string directory, string? copyTo, CancellationToken cancellationToken)
     {
+        bool? hasProject = null;
         foreach (var item in new DirectoryInfo(directory).EnumerateFileSystemInfos())
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (
                 item.Name.Equals(".git", StringComparison.OrdinalIgnoreCase)
-                || item is DirectoryInfo && item.Name is "bin" or "obj" or ".vs"
+                || item is DirectoryInfo && item.Name == ".vs"
+                // Any task ID, including "bin" or "obj", can be a directory under App/ui.
+                || item is DirectoryInfo
+                    && item.Name is "bin" or "obj"
+                    && (hasProject ??= Directory.EnumerateFiles(directory, "*.csproj").Any())
             )
                 continue;
             if ((item.Attributes & FileAttributes.ReparsePoint) != 0)

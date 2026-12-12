@@ -12,11 +12,13 @@ internal sealed class ChangeJournal(string root, IReadOnlyDictionary<string, str
 
     private sealed class Revision(string? hash)
     {
+        public int Sequence { get; set; }
         public string? Hash { get; set; } = hash;
         public List<string> Owners { get; } = [];
         public List<Requirement> Requirements { get; } = [];
     }
 
+    private int _sequence;
     private readonly Dictionary<string, Revision> _written = new(StringComparer.Ordinal);
 
     private readonly HashSet<string> _retired = new(StringComparer.Ordinal);
@@ -78,6 +80,7 @@ internal sealed class ChangeJournal(string root, IReadOnlyDictionary<string, str
                 _written.Add(path, revision);
             }
             revision.Hash = hash;
+            revision.Sequence = ++_sequence;
             if (guard is not null)
                 revision.Requirements.Add(guard);
             if (!revision.Owners.Contains(owner, StringComparer.Ordinal))
@@ -88,7 +91,9 @@ internal sealed class ChangeJournal(string root, IReadOnlyDictionary<string, str
     public IReadOnlyList<UpgradeChange> Verify(IReadOnlyDictionary<string, string> candidate)
     {
         var changes = new List<UpgradeChange>();
-        foreach (var (path, revision) in _written.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        // Publication installs replacements first and retains the proposal order within each
+        // group. A layout mapping can be retired only after the last source page is gone.
+        foreach (var (path, revision) in _written.OrderBy(entry => entry.Value.Sequence))
         {
             if (candidate.GetValueOrDefault(path) != revision.Hash)
                 throw new InvalidDataException($"The proposed content changed outside its migration in {path}.");

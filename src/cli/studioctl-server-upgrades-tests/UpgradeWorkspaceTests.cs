@@ -5,6 +5,41 @@ namespace Altinn.Studio.StudioctlServer.Upgrades.Tests;
 
 public sealed class UpgradeWorkspaceTests
 {
+    [Fact]
+    public void InterruptedPublicationPreservesTheMappingUntilAllSourcePagesAreGone()
+    {
+        using var app = new TempAppFolder();
+        app.Write("ui/z/layouts/Page.json", "{}");
+        app.Write("ui/layout-sets.json", "{}");
+        using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
+        var writer = workspace.Journal.For("move");
+        writer.Delete(Path.Join(workspace.Root, "App/ui/z/layouts/Page.json"));
+        writer.Delete(Path.Join(workspace.Root, "App/ui/layout-sets.json"));
+        var candidate = workspace.InspectCandidate(CancellationToken.None);
+
+        Assert.Throws<OperationCanceledException>(() =>
+            workspace.Apply(candidate, CancellationToken.None, _ => throw new OperationCanceledException())
+        );
+
+        Assert.False(File.Exists(Path.Join(app.Root, "App/ui/z/layouts/Page.json")));
+        Assert.Equal("{}", app.Read("ui/layout-sets.json"));
+    }
+
+    [Theory]
+    [InlineData("bin")]
+    [InlineData("obj")]
+    public void TaskFoldersAreSourceEvenWhenNamedLikeBuildOutputs(string id)
+    {
+        using var app = new TempAppFolder();
+        app.Write("App.csproj", "<Project/>");
+        app.Write($"{id}/output", "build");
+        app.Write($"ui/{id}/layouts/Page.json", "{}");
+        using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
+        Assert.DoesNotContain($"App/{id}/output", workspace.SourceFiles.Keys);
+        Assert.Contains($"App/ui/{id}/layouts/Page.json", workspace.SourceFiles.Keys);
+        Assert.True(File.Exists(Path.Join(workspace.Root, $"App/ui/{id}/layouts/Page.json")));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
