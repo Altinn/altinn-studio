@@ -1,0 +1,26 @@
+﻿[
+  {
+    Id: ALTINNAPP1100,
+    Title: ValidationIssue sets Field without DataElementId or RowIndexes without ComponentId,
+    Severity: Warning,
+    WarningLevel: 1,
+    Location: /repo/App/Validator.cs(7,13),
+    Code: new ValidationIssue { Severity = ValidationIssueSeverity.Error, Field = "name" },
+    HelpLink: https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/analysis/rules/altinnapp1100,
+    MessageFormat: This ValidationIssue sets {0} but not {1}. Validation fails at runtime without it, since {2}. Set {1}.,
+    Message: This ValidationIssue sets Field but not DataElementId. Validation fails at runtime without it, since the field is in one data element of the instance. Set DataElementId.,
+    Category: Validation
+  },
+  {
+    Id: ALTINNAPP1100,
+    Title: ValidationIssue sets Field without DataElementId or RowIndexes without ComponentId,
+    Severity: Warning,
+    WarningLevel: 1,
+    Location: /repo/App/Validator.cs(15,13),
+    Code: new() { Severity = ValidationIssueSeverity.Error, Field = "name", ComponentId = "name" },
+    HelpLink: https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/analysis/rules/altinnapp1100,
+    MessageFormat: This ValidationIssue sets {0} but not {1}. Validation fails at runtime without it, since {2}. Set {1}.,
+    Message: This ValidationIssue sets Field but not DataElementId. Validation fails at runtime without it, since the field is in one data element of the instance. Set DataElementId.,
+    Category: Validation
+  }
+]

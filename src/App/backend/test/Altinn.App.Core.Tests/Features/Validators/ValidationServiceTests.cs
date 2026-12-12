@@ -556,6 +556,41 @@ public class ValidationServiceTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData(ExistingDataElementId)]
+    public async Task ValidateInstanceAtTask_IssueWithRowIndexesButNoComponent_Throws(string? dataElementId)
+    {
+        var issue = CreateIssue(field: "some.field", dataElementId: dataElementId);
+        issue.RowIndexes = [0];
+        RegisterValidatorMock("Validator", issues: [issue]);
+
+        var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
+        var act = () => validationService.ValidateInstanceAtTask(_instanceDataAccessor, TaskId, null, null, null);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>())
+            .Which.Message.Should()
+            .Contain("Validator Validator")
+            .And.Contain("no ComponentId");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(new[] { 0 })]
+    public async Task ValidateInstanceAtTask_IssueWithComponentButNoDataElement_IsReturned(int[]? rowIndexes)
+    {
+        // The component is in the layout of the task
+        var issue = CreateIssue(field: null, dataElementId: null);
+        issue.ComponentId = "someComponent";
+        issue.RowIndexes = rowIndexes;
+        RegisterValidatorMock("Validator", issues: [issue]);
+
+        var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
+        var result = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, TaskId, null, null, null);
+
+        result.Should().ContainSingle().Which.ComponentId.Should().Be("someComponent");
+    }
+
+    [Theory]
     [InlineData("some.field", null)]
     [InlineData(null, "0d5c2a4e-7b9f-4a31-8e62-c3f1d9b07a54")]
     public async Task ValidateIncrementalFormData_IssueWithFieldButNoOrUnknownDataElement_Throws(
