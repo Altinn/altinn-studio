@@ -188,9 +188,16 @@ internal static class ServiceTaskPageMigration
             .ToList();
         var order = (pages?["order"] as JsonArray)?.Select(StringValue).OfType<string>().ToList() ?? [];
         var pdfLayoutName = StringValue(pages?["pdfLayoutName"]);
-        var removable = order
+        // A page in a group still has a live reference after rewriting pages.order. Leave
+        // both the file and its order entry for review, including on a PDF service task.
+        var candidates = order
             .Distinct(StringComparer.Ordinal)
-            .Where(page => page != pdfLayoutName)
+            .Where(page =>
+                !string.Equals(page, pdfLayoutName, StringComparison.OrdinalIgnoreCase)
+                && groupPages?.Contains(page, StringComparer.OrdinalIgnoreCase) != true
+            )
+            .ToList();
+        var removable = candidates
             .Select(page => (Page: page, Components: ReadPage(Path.Combine(folder, "layouts", $"{page}.json"))))
             .Where(page =>
                 page.Components is { } components
@@ -200,10 +207,7 @@ internal static class ServiceTaskPageMigration
         var removed = removable.Select(page => page.Page).ToList();
         var failurePages =
             taskType == SubformPdfTaskType || (taskType == PdfTaskType && pdfLayoutName is not null)
-                ? order
-                    .Distinct(StringComparer.Ordinal)
-                    .Where(page => page != pdfLayoutName && !removed.Contains(page, StringComparer.Ordinal))
-                    .ToList()
+                ? candidates.Except(removed, StringComparer.Ordinal).ToList()
                 : [];
         var leaving = removed.Concat(failurePages).ToList();
         var listed = order

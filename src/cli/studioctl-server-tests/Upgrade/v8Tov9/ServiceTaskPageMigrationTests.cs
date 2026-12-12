@@ -246,6 +246,32 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
     }
 
     [Theory]
+    [InlineData("pdf", true)]
+    [InlineData("pdf", false)]
+    [InlineData("subformPdf", true)]
+    [InlineData("fiksArkiv", false)]
+    public async Task KeepsAPageUsedByBothTheOrderAndAGroup(string taskType, bool generated)
+    {
+        _app.Write(ProcessPath, Process(ServiceTask("Service", taskType)));
+        const string settings = """
+            { "pages": {
+              "pdfLayoutName": "PdfLayout",
+              "order": ["ServiceTask"],
+              "groups": [{ "order": ["ServiceTask"] }]
+            } }
+            """;
+        WriteTaskFolder("Service", settings, generated ? DesignerPage() : "");
+        var page = _app.ReadBytes("ui/Service/layouts/ServiceTask.json");
+
+        var result = await Migrate();
+
+        Assert.Equal(settings, _app.Read("ui/Service/Settings.json"));
+        Assert.Equal(page, _app.ReadBytes("ui/Service/layouts/ServiceTask.json"));
+        Assert.Contains("[ServiceTask]", Assert.Single(result.Todos), StringComparison.Ordinal);
+        Assert.Empty(result.Warnings);
+    }
+
+    [Theory]
     [InlineData("eFormidling")]
     [InlineData("fiksArkiv")]
     [InlineData("myCustomTask")]
