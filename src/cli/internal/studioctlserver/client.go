@@ -178,6 +178,7 @@ type AppUpgradeMessage struct {
 
 // AppUpgradeStep groups everything one migration step reported.
 type AppUpgradeStep struct {
+	RuleID     string              `json:"ruleId,omitempty"`
 	Name       string              `json:"name"`
 	Messages   []AppUpgradeMessage `json:"messages"`
 	Structured bool                `json:"structured,omitempty"`

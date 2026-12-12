@@ -176,6 +176,8 @@ public sealed class UpgradeExecutionTests
     {
         using var app = new TempAppFolder();
         app.WriteSourceApp();
+        app.Write("ui/layout-sets.json", """{"sets":[{"id":"form","tasks":["Task_1"]}]}""");
+        app.Write("ui/form/layouts/Page.json", """{"data":{"layout":[]}}""");
         var token = TestContext.Current.CancellationToken;
         using var service = new AppUpgradeService();
         var context = new DefaultHttpContext();
@@ -203,6 +205,13 @@ public sealed class UpgradeExecutionTests
                 .Select(s => Assert.IsType<string>(s.GetProperty("ruleId").GetString()));
             Assert.NotEmpty(observed);
             Assert.True(observed.IsSubsetOf(completed));
+            var findings = root.GetProperty("result").GetProperty("report").GetProperty("findings").EnumerateArray();
+            var missing = Assert.Single(
+                findings,
+                f => f.GetProperty("code").GetString() == "task.defaultDataType.missing"
+            );
+            Assert.Equal("manual", missing.GetProperty("severity").GetString());
+            Assert.Equal("layouts.tasks", missing.GetProperty("ruleId").GetString());
             return;
         }
         Assert.Fail("Missing terminal upgrade result");

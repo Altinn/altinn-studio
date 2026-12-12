@@ -45,7 +45,7 @@ internal static class LayoutFindings
             "Task settings",
             "resolveDuplicateDataType",
             duplicate.Id,
-            "manual",
+            UpgradeSeverity.Manual,
             $"Resolve duplicate data type ID '{duplicate.Id}'",
             $"applicationmetadata.json declares the data type ID '{duplicate.Id}' more than once. "
                 + "Give each data type a unique ID, update references to any renamed IDs and rerun the upgrade.",
@@ -71,7 +71,7 @@ internal static class LayoutFindings
             "Task settings",
             reason == "ambiguous" ? "resolveLayoutMapping" : "connectDataModel",
             id,
-            "manual",
+            UpgradeSeverity.Manual,
             reason == "ambiguous" ? $"Resolve the layout mapping for {id}" : $"Connect a data model to {id}",
             guidance,
             [UpgradeEvidence.InApp("ui/layout-sets.json", 0, id), .. evidence]
@@ -83,7 +83,7 @@ internal static class LayoutFindings
             "Task settings",
             "resolveLayoutMapping",
             "layout-sets.json",
-            "manual",
+            UpgradeSeverity.Manual,
             "Repair the layout mapping",
             "Check layout-sets.json. Each layout set and task ID must name a single UI folder.",
             [UpgradeEvidence.InApp("ui/layout-sets.json", 0, "sets")]
@@ -95,7 +95,7 @@ internal static class LayoutFindings
             "Task settings",
             "reconcileGlobalSettings",
             "Settings.json",
-            "manual",
+            UpgradeSeverity.Manual,
             "Reconcile global UI settings",
             "The existing UI settings differ from uiSettings in layout-sets.json. Reconcile the files and rerun the upgrade.",
             [
@@ -110,7 +110,7 @@ internal static class LayoutFindings
             "Task settings",
             "reviewSubform",
             taskId,
-            "manual",
+            UpgradeSeverity.Manual,
             $"Check the UI for {taskId}",
             $"Layout set '{set.Id}' is a subform, so it kept its folder instead of moving to task folder "
                 + $"'{taskId}', which it also lists. Task '{taskId}' has no UI folder now. If it should show the "

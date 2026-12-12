@@ -19,7 +19,7 @@ internal sealed record MigrationResult(IReadOnlyList<UpgradeMessage> Messages)
         {
             if (
                 Messages.Any(message => message.Status == UpgradeMessageStatus.Failed)
-                || Findings.Any(finding => finding.Severity == "error")
+                || Findings.Any(finding => finding.Severity == UpgradeSeverity.Error)
             )
                 return MigrationStatus.Failed;
             return RequiresManualFollowUp ? MigrationStatus.Manual : MigrationStatus.Completed;
@@ -32,7 +32,7 @@ internal sealed record MigrationResult(IReadOnlyList<UpgradeMessage> Messages)
     /// <summary>Whether any message is work left for a human.</summary>
     public bool RequiresManualFollowUp =>
         Messages.Any(static message => message.Status == UpgradeMessageStatus.Todo)
-        || Findings.Any(finding => finding.Severity == "manual");
+        || Findings.Any(finding => finding.Severity == UpgradeSeverity.Manual);
 
     /// <summary>The warning texts</summary>
     public IReadOnlyList<string> Warnings => TextsOfStatus(UpgradeMessageStatus.Warning);

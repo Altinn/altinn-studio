@@ -98,6 +98,7 @@ func (c *AppCommand) finishUpgrade(flags appUpgradeFlags, root string, result st
 			result.Report = nil
 			result.Steps = slices.Clone(result.Steps)
 			for i := range result.Steps {
+				result.Steps[i].RuleID = ""
 				result.Steps[i].Structured = false
 			}
 		}

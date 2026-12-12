@@ -15,7 +15,16 @@ public sealed class MigrationPipelineTests
         var trace = new List<string>();
         var report = new UpgradeReport { StepStarted = (name, _) => trace.Add(name) };
         var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, CancellationToken.None);
-        var manual = new UpgradeFinding("v9.check", "Settings", "check", "", "manual", "Choose a value", "", []);
+        var manual = new UpgradeFinding(
+            "v9.check",
+            "Settings",
+            "check",
+            "",
+            UpgradeSeverity.Manual,
+            "Choose a value",
+            "",
+            []
+        );
 
         Migration Increment(string id, bool requiresReview) =>
             Migration.Sync(

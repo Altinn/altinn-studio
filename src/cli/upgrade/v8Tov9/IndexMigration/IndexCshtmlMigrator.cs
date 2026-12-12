@@ -132,7 +132,7 @@ internal sealed class IndexCshtmlMigrator
                     "Browser assets",
                     "reconcileAssets",
                     "assets.json",
-                    "manual",
+                    UpgradeSeverity.Manual,
                     "Reconcile the browser assets",
                     guidance,
                     [

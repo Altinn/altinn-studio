@@ -1,5 +1,14 @@
 namespace Altinn.Studio.Cli.Upgrade;
 
+/// <summary>How a finding affects an upgrade, independent of how a client renders it.</summary>
+public enum UpgradeSeverity
+{
+    Info,
+    Review,
+    Manual,
+    Error,
+}
+
 /// <summary>
 /// One decision or outcome. Code and ActionId are stable across wording changes. A usage of an
 /// affected API belongs to the evidence for this decision, rather than a warning in its own right.
@@ -9,7 +18,7 @@ public sealed record UpgradeFinding(
     string Topic,
     string ActionId,
     string Subject,
-    string Severity,
+    UpgradeSeverity Severity,
     string Title,
     string Guidance,
     IReadOnlyList<UpgradeEvidence> Evidence

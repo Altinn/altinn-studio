@@ -83,7 +83,7 @@ internal sealed class AppSettingsRemovedKeysDetector
                     "Settings",
                     "deleteUnusedPaths",
                     "",
-                    "info",
+                    UpgradeSeverity.Info,
                     "Unused file and folder settings",
                     "v9 reads the files from the standard folders. You can delete these settings.",
                     _defaultsFound
@@ -96,7 +96,7 @@ internal sealed class AppSettingsRemovedKeysDetector
                     "Settings",
                     "checkPaths",
                     "",
-                    "review",
+                    UpgradeSeverity.Review,
                     "Check the app's custom file and folder paths",
                     "v9 ignores these settings. Verify that the files are in the standard folders before deleting the overrides.",
                     _overridesFound

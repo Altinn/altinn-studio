@@ -94,7 +94,7 @@ internal sealed class CSharpMigrations
                             "C#",
                             "convertEncoding",
                             "",
-                            "manual",
+                            UpgradeSeverity.Manual,
                             "Convert unreadable C# files to UTF-8",
                             guidance,
                             [.. skipped.Select(path => UpgradeEvidence.InApp(path, 0, ""))]

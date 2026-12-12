@@ -211,9 +211,14 @@ internal static class Endpoints
         }
     }
 
+    private static readonly JsonSerializerOptions _frameOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter<UpgradeSeverity>(JsonNamingPolicy.CamelCase) },
+    };
+
     private static async Task WriteFrame<T>(HttpResponse response, T frame, CancellationToken cancellationToken)
     {
-        await JsonSerializer.SerializeAsync(response.Body, frame, JsonSerializerOptions.Web, cancellationToken);
+        await JsonSerializer.SerializeAsync(response.Body, frame, _frameOptions, cancellationToken);
         await response.WriteAsync("\n", cancellationToken);
         await response.Body.FlushAsync(cancellationToken);
     }

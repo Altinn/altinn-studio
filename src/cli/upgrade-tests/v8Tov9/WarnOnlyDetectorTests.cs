@@ -30,7 +30,7 @@ public sealed class WarnOnlyDetectorTests
         Assert.Contains(advised.Warnings, w => w.Contains("summary", StringComparison.Ordinal));
         Assert.Contains(advised.Warnings, w => w.Contains("A.cs", StringComparison.Ordinal));
         Assert.Empty(advised.Todos);
-        Assert.Equal("review", Assert.Single(advised.Findings).Severity);
+        Assert.Equal(UpgradeSeverity.Review, Assert.Single(advised.Findings).Severity);
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public sealed class WarnOnlyDetectorTests
 
         Assert.Equal(["portEvents", "portProcessEnd"], combined.Findings.Select(f => f.ActionId));
         var finding = combined.Findings[0];
-        Assert.Equal("manual", finding.Severity);
+        Assert.Equal(UpgradeSeverity.Manual, finding.Severity);
         Assert.Equal(
             [new UpgradeEvidence("App/A.cs", 1, "Symbol"), new UpgradeEvidence("App/B.cs", 2, "Handler")],
             finding.Evidence

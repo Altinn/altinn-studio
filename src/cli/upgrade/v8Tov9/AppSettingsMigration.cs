@@ -124,7 +124,7 @@ internal static class AppSettingsMigration
                     "Settings",
                     "checkFile",
                     "",
-                    "review",
+                    UpgradeSeverity.Review,
                     "Some settings files could not be checked",
                     guidance,
                     files
@@ -171,9 +171,9 @@ internal static class AppSettingsMigration
     {
         var (id, severity, title) = action switch
         {
-            SettingAction.RemoveManually => ("remove", "manual", $"Remove {rule.Key} manually"),
-            SettingAction.Review => ("review", "review", $"Check behavior after removing {rule.Key}"),
-            SettingAction.Removed => ("removed", "info", $"Removed {rule.Key}"),
+            SettingAction.RemoveManually => ("remove", UpgradeSeverity.Manual, $"Remove {rule.Key} manually"),
+            SettingAction.Review => ("review", UpgradeSeverity.Review, $"Check behavior after removing {rule.Key}"),
+            SettingAction.Removed => ("removed", UpgradeSeverity.Info, $"Removed {rule.Key}"),
             _ => throw new ArgumentOutOfRangeException(nameof(action)),
         };
         return new UpgradeFinding(

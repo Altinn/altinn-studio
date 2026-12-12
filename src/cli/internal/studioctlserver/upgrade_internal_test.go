@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	progressFrame = `{"type":"progress","runId":"abc","schemaVersion":1,"sequence":1,"phase":"Analyze","activity":"Compiling"}` + "\n"
+	progressFrame = `{"type":"progress","runId":"abc","schemaVersion":1,"sequence":1,"phase":"Analyze","activity":"Compiling","ruleId":"csharp.analysis"}` + "\n"
 	resultFrame   = `{"type":"result","runId":"abc","schemaVersion":1,"result":{"exitCode":3,"report":{"schemaVersion":1,"runId":"abc","mode":"preview","kind":"v9","outcome":"manual","findings":[{"code":"check.api","title":"Review processor"}]}}}` + "\n"
 )
 
@@ -51,7 +51,7 @@ func TestPreviewProgressPrecedesResult(t *testing.T) {
 		})},
 	}
 	got, err := client.UpgradeApp(ctx, AppUpgrade{Preview: true, Kind: "v9", OnProgress: func(p UpgradeProgress) {
-		if p.Phase != "Analyze" || p.Activity != "Compiling" {
+		if p.Phase != "Analyze" || p.Activity != "Compiling" || p.RuleID != "csharp.analysis" {
 			t.Errorf("progress %v", p)
 		}
 		close(observed)

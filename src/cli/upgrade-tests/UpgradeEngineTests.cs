@@ -33,6 +33,10 @@ public sealed class UpgradeEngineTests
         Assert.NotNull(plan.CandidateDigest);
         Assert.NotEqual(plan.SourceDigest, plan.CandidateDigest);
         var missing = Assert.Single(plan.Findings, f => f.Code == "task.defaultDataType.missing");
+        Assert.Equal(UpgradeSeverity.Manual, missing.Severity);
+        Assert.Equal("layouts.tasks", missing.RuleId);
+        Assert.Contains(progress, step => step.RuleId == missing.RuleId);
+        Assert.Contains(plan.Steps, step => step.RuleId == missing.RuleId);
         var location = Assert.Single(missing.Evidence);
         Assert.Equal("App/" + mapping, location.Path);
         Assert.Equal(

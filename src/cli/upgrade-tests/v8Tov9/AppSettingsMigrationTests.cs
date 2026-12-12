@@ -96,9 +96,9 @@ public sealed class AppSettingsMigrationTests
 
         var step = Assert.Single(plan.Steps, s => s.Result.RequiresManualFollowUp);
         Assert.Equal(["appsettings.A.json", "appsettings.Z.json"], plan.Edits.Select(e => e.Path));
-        var changed = Assert.Single(step.Result.Findings, f => f.Severity == "info");
+        var changed = Assert.Single(step.Result.Findings, f => f.Severity == UpgradeSeverity.Info);
         Assert.Equal(["App/appsettings.A.json", "App/appsettings.Z.json"], changed.Evidence.Select(e => e.Path));
-        var blocked = Assert.Single(step.Result.Findings, f => f.Severity == "manual");
+        var blocked = Assert.Single(step.Result.Findings, f => f.Severity == UpgradeSeverity.Manual);
         Assert.Equal("GeneralSettings:HostName", blocked.Subject);
         Assert.Equal("App/appsettings.Shared.json", Assert.Single(blocked.Evidence).Path);
     }
@@ -201,7 +201,7 @@ public sealed class AppSettingsMigrationTests
         );
         Assert.Empty(plan.Edits);
         var uncheckedFiles = Assert.Single(plan.Steps.SelectMany(step => step.Result.Findings));
-        Assert.Equal("review", uncheckedFiles.Severity);
+        Assert.Equal(UpgradeSeverity.Review, uncheckedFiles.Severity);
         Assert.Equal("v9.settings.unreadable", uncheckedFiles.Code);
         Assert.Equal(4, uncheckedFiles.Evidence.Count);
         Assert.DoesNotContain("HostName", JsonSerializer.Serialize(uncheckedFiles));

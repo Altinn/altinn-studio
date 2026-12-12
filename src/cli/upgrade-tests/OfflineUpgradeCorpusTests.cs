@@ -158,7 +158,7 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         var candidate = copy.InspectCandidate(token, requireOwnership: true);
         var hasTodo =
             report.Steps.SelectMany(s => s.Messages).Any(m => m.Status == UpgradeMessageStatus.Todo)
-            || report.Findings.Any(f => f.Severity == "manual");
+            || report.Findings.Any(f => f.Severity == UpgradeSeverity.Manual);
         if (
             outcome == UpgradeOutcome.Refused
             || (outcome == UpgradeOutcome.Completed && hasTodo)

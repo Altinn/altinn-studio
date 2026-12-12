@@ -48,7 +48,7 @@ internal static class WarnOnlyDetector
             action.Topic,
             action.Id,
             string.Empty,
-            summaryKind == UpgradeMessageStatus.Todo ? "manual" : "review",
+            summaryKind == UpgradeMessageStatus.Todo ? UpgradeSeverity.Manual : UpgradeSeverity.Review,
             action.Title,
             summary,
             evidence

@@ -42,7 +42,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         Assert.Equal(UpgradeOutcome.Manual, result);
         var action = Assert.Single(report.Findings, f => f.Code == "task.defaultDataType.missing");
         Assert.Equal("connectDataModel", action.ActionId);
-        Assert.Equal("manual", action.Severity);
+        Assert.Equal(UpgradeSeverity.Manual, action.Severity);
         Assert.Equal("Task_1", action.Subject);
         Assert.Equal("App/ui/layout-sets.json", Assert.Single(action.Evidence).Path);
         Assert.Contains("no dataType", action.Guidance, StringComparison.Ordinal);
@@ -166,7 +166,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         var action = Assert.Single(result.Findings);
         Assert.Equal("task.defaultDataType.duplicateId", action.Code);
         Assert.Equal("resolveDuplicateDataType", action.ActionId);
-        Assert.Equal("manual", action.Severity);
+        Assert.Equal(UpgradeSeverity.Manual, action.Severity);
         Assert.Equal("extra", action.Subject);
         Assert.Contains("'extra'", Assert.Single(result.Todos), StringComparison.Ordinal);
         Assert.All(action.Evidence, evidence => Assert.Equal("App/config/applicationmetadata.json", evidence.Path));

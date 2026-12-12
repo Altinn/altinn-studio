@@ -192,9 +192,9 @@ public sealed class UpgradePlan : IDisposable
             var error = step.Messages.Any(m => m.Status == UpgradeMessageStatus.Failed);
             if (!error && !step.Messages.Any(m => m.Status == UpgradeMessageStatus.Todo))
                 continue;
-            var severity = error ? "error" : "manual";
+            var severity = error ? UpgradeSeverity.Error : UpgradeSeverity.Manual;
             yield return new UpgradeFinding(
-                $"legacy.{severity}",
+                error ? "legacy.error" : "legacy.manual",
                 "Other",
                 "review",
                 step.Name,
