@@ -8,7 +8,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressi
 
 // Unlike conditional rendering, calculations need the value returned by the whole function,
 // including assignments and branch-local returns. Unsupported JS semantics stay in C#.
-internal sealed partial class CalculationExpressionConverter
+internal sealed partial class CalculationExpressionConverter(CalculationInputOptions inputOptions)
 {
     private const int ExecutionStepLimit = 4096;
     private const int ExpandedNodeLimit = 8000;
@@ -40,8 +40,6 @@ internal sealed partial class CalculationExpressionConverter
     private readonly HashSet<string> _constants = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IFunction> _helpers = new(StringComparer.Ordinal);
     private readonly HashSet<string> _activeHelpers = new(StringComparer.Ordinal);
-    private IReadOnlyDictionary<string, IReadOnlyList<string>> _selectionOptions =
-        new Dictionary<string, IReadOnlyList<string>>();
     private readonly Dictionary<string, Value> _selections = new(StringComparer.Ordinal);
     public bool MayReturnNull { get; private set; }
 
@@ -49,9 +47,7 @@ internal sealed partial class CalculationExpressionConverter
         JavaScriptFunction function,
         DataProcessingRule rule,
         DataModelTypeResolver types,
-        string model,
-        IReadOnlySet<string>? numericOptionInputs = null,
-        IReadOnlyDictionary<string, IReadOnlyList<string>>? selectionOptions = null
+        string model
     )
     {
         _parameter = function.ParameterName;
@@ -64,7 +60,6 @@ internal sealed partial class CalculationExpressionConverter
         _helpers.Clear();
         _activeHelpers.Clear();
         _selections.Clear();
-        _selectionOptions = selectionOptions ?? new Dictionary<string, IReadOnlyList<string>>();
         foreach (var statement in body.Body)
             ValidateDeclarations(statement, 0);
         var values = new Dictionary<string, Value>(StringComparer.Ordinal);
@@ -80,14 +75,13 @@ internal sealed partial class CalculationExpressionConverter
                 "bool" => Kind.Boolean,
                 _ => throw new CalculationRejectedException(CalculationIssue.InputType, path),
             };
+            var options = kind == Kind.String ? inputOptions.ForField(path) : default;
             values["input:" + name] = new(
                 Call("dataModel", path, model),
                 kind,
                 MayBeMissing: true,
-                NumericString: kind == Kind.String
-                    && numericOptionInputs?.Contains(NumericOptionInputs.Normalize(path)) == true,
-                SelectionString: kind == Kind.String
-                    && _selectionOptions.ContainsKey(NumericOptionInputs.Normalize(path))
+                NumericString: options.Numeric,
+                SelectionString: options.Selections.Count > 0
             );
         }
         ReserveBuiltinBindings(body.Body.ToArray(), values);

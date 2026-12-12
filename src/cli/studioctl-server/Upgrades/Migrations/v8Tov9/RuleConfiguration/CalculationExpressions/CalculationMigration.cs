@@ -42,18 +42,17 @@ internal static partial class CalculationMigration
         var projectFolder = inputs.Root;
         var edits = new List<DocumentEdit>();
         var candidates = new List<Candidate>();
+        using var reader = RuleLayoutReader.ForCalculations(projectFolder);
         foreach (var set in inputs.Sets)
         {
             if (set.Rules?.RuleConnection is not { Count: > 0 } rules)
                 continue;
-            var directory = set.Folder;
             var layout = set.Name;
             var model = inputs.Model(layout);
             if (model is null)
                 continue; // Processor generation reports unresolved models and retains the sources.
             var types = inputs.Types(model, warn);
-            var numericOptionInputs = NumericOptionInputs.Load(projectFolder, directory, model.DataType);
-            var selectionOptions = CalculationInputOptions.Load(projectFolder, directory, model.DataType);
+            var inputOptions = CalculationInputOptions.Load(reader, set.Folder, model.DataType);
             var handler = set.Handler(warn);
             foreach (var (id, rule) in rules)
             {
@@ -102,15 +101,8 @@ internal static partial class CalculationMigration
                             : handler?.GetDataProcessingFunction(rule.SelectedFunction);
                     if (function == null)
                         throw new CalculationRejectedException(CalculationIssue.MissingFunction);
-                    var converter = new CalculationExpressionConverter();
-                    candidate.Expression = converter.Convert(
-                        function,
-                        normalized,
-                        types,
-                        model.DataType,
-                        numericOptionInputs,
-                        selectionOptions
-                    );
+                    var converter = new CalculationExpressionConverter(inputOptions);
+                    candidate.Expression = converter.Convert(function, normalized, types, model.DataType);
                     candidate.NeedsNullableSchema =
                         converter.MayReturnNull
                         && outputType is "int?" or "long?" or "decimal?" or "double?" or "float?" or "bool?";

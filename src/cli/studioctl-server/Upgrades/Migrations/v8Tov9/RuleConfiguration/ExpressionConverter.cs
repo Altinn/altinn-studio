@@ -68,7 +68,7 @@ internal class ExpressionConverter
         // Strip legacy placeholders [{0}], [{1}], {0}, and {1} from input parameter values
         var cleanedInputParams = inputParams.ToDictionary(
             kvp => kvp.Key,
-            kvp => kvp.Value.Replace("[{0}]", "").Replace("[{1}]", "").Replace("{0}", "").Replace("{1}", "")
+            kvp => LegacyRulePath.WithoutPlaceholders(kvp.Value)
         );
 
         // Step 1: Parse the JavaScript function and extract its body using AST

@@ -63,6 +63,14 @@ Suppose a data type declares `{"id":"model","taskId":"Task_1"}`.
 
 An interrupted upgrade can have both a v8 mapping and v9 task folders. [TaskUiSettings](studioctl-server/Upgrades/Migrations/v8Tov9/TaskUiSettings.cs) knows when to consult the retained mapping. The [v9 settings document and edits](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/V9/V9TaskSettingsEdit.cs) and [v9 model binding checks](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/V9/V9UiBindings.cs) operate on the supplied v9 documents. Transitional fallback belongs to the migration.
 
+### A field used by two rules
+
+[LayoutBinding](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/Layouts/LayoutBinding.cs) describes every control bound to a field, including repeated declarations and model-qualified references. Inline and file-backed lists use the same [option values](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/Layouts/LayoutOptionSource.cs). Common keeps the spelling, source range, query parameters and malformed entries visible. The server resolves files.
+
+[Conditional rendering](studioctl-server/Upgrades/Migrations/v8Tov9/RuleConfiguration/ConditionalRenderingRules/ConditionalRuleInputMetadata.cs) reads the original page text held by the layout workspace. [Calculations](studioctl-server/Upgrades/Migrations/v8Tov9/RuleConfiguration/CalculationExpressions/CalculationInputOptions.cs) read the accepted pages after layout changes. For example, removing an empty `mapping` can make a dropdown's fixed list visible to the second step. Each step owns a [reader](studioctl-server/Upgrades/Migrations/v8Tov9/RuleConfiguration/RuleLayoutReader.cs) that reuses option files within that step. [These tests](studioctl-server-tests/Upgrade/v8Tov9/RuleLayoutReaderTests.cs) exercise both revisions.
+
+The rules answer different questions. A visibility condition can consider the union of possible values. A numeric calculation needs proof that every control for the field supplies numeric strings. Expanding a checkbox calculation needs the same bounded set of values on every control. A second control offering free text invalidates all three assumptions.
+
 ### A removed C# API
 
 [CSharpMigrations](studioctl-server/Upgrades/Migrations/v8Tov9/CSharpMigrations.cs) binds the source against the app's original dependencies before replacing them. [The scanner](studioctl-server/Upgrades/Migrations/v8Tov9/CSharpApiMigration/CSharpSourceScanner.cs) keeps the bytes it parsed. If a rewrite removes two imports, a usage on line 5 may now appear on line 3. [API matches](studioctl-server/Upgrades/Migrations/v8Tov9/CSharpApiMigration/CSharpSyntaxQueries.cs) preserve line 5 for source evidence and report line 3 in the edited file. A generated span has no original line.

@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 using Altinn.Studio.Common.Domain.App;
@@ -17,65 +15,46 @@ internal sealed class ConditionalRuleInputMetadata
 
     public ConditionalRuleInputMetadata(
         LegacyRuleInputs inputs,
-        string layoutFolder,
+        string setName,
+        RuleLayoutReader reader,
+        IEnumerable<string> originalPages,
         Action<UpgradeFinding>? warn = null
     )
     {
         var projectFolder = inputs.Root;
         string? modelDataType = null;
-        if (inputs.Model(Path.GetFileName(layoutFolder)) is { } model)
+        if (inputs.Model(setName) is { } model)
         {
             modelDataType = model.DataType;
             if (!model.DataType.Contains('/') && !model.DataType.Contains('\\'))
                 _schema = CalculationSchema.Load(projectFolder, model.DataType);
             _types = inputs.Types(model, warn);
         }
-        var layouts = Path.Combine(layoutFolder, AppPaths.LayoutsFolderName);
-        if (!Directory.Exists(layouts))
-            return;
         var unsafeFields = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var file in Directory.GetFiles(layouts, "*.json"))
+        foreach (var page in originalPages)
         {
-            JsonNode? document;
-            try
-            {
-                document = JsonNode.Parse(
-                    File.ReadAllText(file),
-                    documentOptions: new() { AllowDuplicateProperties = false }
-                );
-            }
-            catch (JsonException)
+            if (reader.ReadPage(page) is not { } bindings)
             {
                 _options.Clear();
                 return;
             }
-            foreach (var component in Objects(document))
+            foreach (var binding in bindings)
             {
-                var binding = (component["dataModelBindings"] as JsonObject)?["simpleBinding"];
-                if (
-                    binding is JsonObject bindingObject
-                    && Text(bindingObject["dataType"]) is { } dataType
-                    && dataType != modelDataType
-                )
+                if (!binding.BindsToDefaultModel(modelDataType))
                     continue;
-                var field = Text(binding) ?? Text((binding as JsonObject)?["field"]);
-                if (field == null)
-                    continue;
-                var options = ReadOptions(projectFolder, component, warn);
-                var values = options?.OfType<JsonObject>().Select(option => Text(option["value"])).ToList();
+                var field = LegacyRulePath.ConditionalField(binding.Field);
+                var values = ReadOptions(reader, binding)?.ObjectValues;
                 if (
-                    Text(component["type"]) is not ("RadioButtons" or "Dropdown" or "Checkboxes")
-                    || values == null
-                    || values.Count == 0
-                    || values.Contains(null)
+                    binding.ComponentType is not ("RadioButtons" or "Dropdown" or "Checkboxes")
+                    || values is not { Count: > 0 } items
+                    || items.Contains(null)
                 )
                 {
-                    unsafeFields.Add(Normalize(field));
+                    unsafeFields.Add(field);
                     continue;
                 }
-                field = Normalize(field);
                 var existing = _options.GetValueOrDefault(field) ?? [];
-                _options[field] = existing.Concat(values.OfType<string>()).Distinct(StringComparer.Ordinal).ToList();
+                _options[field] = existing.Concat(items.OfType<string>()).Distinct(StringComparer.Ordinal).ToList();
             }
         }
         foreach (var field in unsafeFields)
@@ -87,7 +66,8 @@ internal sealed class ConditionalRuleInputMetadata
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (name, path) in inputParams)
         {
-            var type = _types?.ResolveType(Normalize(path))?.TrimEnd('?') switch
+            var field = LegacyRulePath.ConditionalField(path);
+            var type = _types?.ResolveType(field)?.TrimEnd('?') switch
             {
                 "string" => "string",
                 "bool" => "boolean",
@@ -102,7 +82,7 @@ internal sealed class ConditionalRuleInputMetadata
                 or "float"
                 or "double"
                 or "decimal" => "number",
-                _ => _schema?.GetScalarType(Normalize(path)),
+                _ => _schema?.GetScalarType(field),
             };
             if (type != null)
                 result[name] = type;
@@ -110,70 +90,24 @@ internal sealed class ConditionalRuleInputMetadata
         return result;
     }
 
-    public Dictionary<string, IReadOnlyList<string>> GetOptions(IReadOnlyDictionary<string, string> inputParams) =>
-        inputParams
-            .Where(input => _options.ContainsKey(Normalize(input.Value)))
-            .ToDictionary(input => input.Key, input => _options[Normalize(input.Value)], StringComparer.Ordinal);
-
-    private static string Normalize(string path) =>
-        CalculationExpressions
-            .NumericOptionInputs.Normalize(path)
-            .Replace("{0}", "", StringComparison.Ordinal)
-            .Replace("{1}", "", StringComparison.Ordinal);
-
-    private static JsonArray? ReadOptions(string projectFolder, JsonObject component, Action<UpgradeFinding>? warn)
+    public Dictionary<string, IReadOnlyList<string>> GetOptions(IReadOnlyDictionary<string, string> inputParams)
     {
-        if (component["source"] != null || component["mapping"] != null)
-            return null;
-        if (component["optionsId"] == null)
-            return component["options"] as JsonArray;
-        // optionsId takes precedence over inline options. Nonempty query parameters
-        // bypass the static list and fetch a response whose domain we cannot know here.
-        if (
-            component["options"] != null
-            || component["queryParameters"] != null && component["queryParameters"] is not JsonObject { Count: 0 }
-            || Text(component["optionsId"]) is not { Length: > 0 } id
-            || id.Contains('/')
-            || id.Contains('\\')
-            || id is "." or ".."
-        )
-            return null;
-        var file = Path.Combine(projectFolder, AppPaths.Options, id + ".json");
-        if (!File.Exists(file))
-            return null;
-        try
-        {
-            return JsonNode.Parse(File.ReadAllText(file), documentOptions: new() { AllowDuplicateProperties = false })
-                as JsonArray;
-        }
-        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
-        {
-            var path = UpgradeEvidence.Relative(projectFolder, file);
-            warn?.Invoke(
-                UpgradeFinding.Review(
-                    "layouts.optionsRead",
-                    FileFailure.From(exception),
-                    path,
-                    [UpgradeEvidence.File(path)]
-                )
-            );
-            return null;
-        }
+        var result = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        foreach (var (name, path) in inputParams)
+            if (_options.TryGetValue(LegacyRulePath.ConditionalField(path), out var values))
+                result.Add(name, values);
+        return result;
     }
 
-    private static string? Text(JsonNode? node) =>
-        node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
-
-    private static IEnumerable<JsonObject> Objects(JsonNode? node)
+    // The frontend ignores query parameters for inline lists. For an options ID it can
+    // fetch a different response if the query contains any parameters.
+    private static LayoutOptionValues? ReadOptions(RuleLayoutReader reader, LayoutBinding binding)
     {
-        if (node is JsonObject obj)
-        {
-            yield return obj;
-            foreach (var child in obj.SelectMany(property => Objects(property.Value)))
-                yield return child;
-        }
-        else if (node is JsonArray array)
-            foreach (var child in array.SelectMany(Objects))
-                yield return child;
+        if (
+            binding.Options is LayoutOptionSource.ById(var id)
+            && (id is "" or "." or ".." || binding.QueryParameters == LayoutQueryParameters.Supplied)
+        )
+            return null;
+        return reader.ReadOptions(binding.Options);
     }
 }

@@ -175,6 +175,8 @@ internal static partial class UpgradePresentation
             ("layouts.modelDirectory", _) => $"Models directory not found: {CheckoutFile(root, path)}",
             ("layouts.modelSource", MissingModelSource source) =>
                 $"Could not find model source file for class '{source.ClassName}'",
+            ("layouts.optionsRead", InvalidOptionsJson problem) =>
+                $"Could not read optional options file '{CheckoutFile(root, path)}': {problem.Error}",
             ("layouts.optionsRead", FileFailure error) =>
                 $"Could not read optional options file '{CheckoutFile(root, path)}': {error.Diagnostic}",
             _ when finding.Code == "v9.rules.unreadable"

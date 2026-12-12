@@ -128,11 +128,7 @@ public sealed class CalculationSelectionTests
             "ui/form/layouts/other.json",
             "{\"data\":{\"layout\":[{\"id\":\"same\",\"type\":\"Checkboxes\",\"dataModelBindings\":{\"simpleBinding\":{\"field\":\"selection\",\"dataType\":\"model\"}},\"options\":[{\"value\":\"1\"},{\"value\":\"0\"}]}]}}"
         );
-        Assert.Collection(
-            LoadOptions(app)["selection"],
-            value => Assert.Equal("0", value),
-            value => Assert.Equal("1", value)
-        );
+        Assert.Collection(LoadOptions(app), value => Assert.Equal("0", value), value => Assert.Equal("1", value));
     }
 
     [Fact]
@@ -161,8 +157,14 @@ public sealed class CalculationSelectionTests
         Assert.Empty(LoadOptions(app));
     }
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<string>> LoadOptions(TempAppFolder app) =>
-        CalculationInputOptions.Load(app.Root, Path.Combine(app.Root, "App/ui/form"), "model");
+    private static IReadOnlyList<string> LoadOptions(TempAppFolder app)
+    {
+        using var reader = RuleLayoutReader.ForCalculations(app.Root);
+        return CalculationInputOptions
+            .Load(reader, Path.Combine(app.Root, "App/ui/form"), "model")
+            .ForField("selection")
+            .Selections;
+    }
 
     private static TempAppFolder CreateApp(string body)
     {

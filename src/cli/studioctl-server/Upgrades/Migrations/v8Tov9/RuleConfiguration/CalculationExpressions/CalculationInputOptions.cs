@@ -1,123 +1,94 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 
-// Expand only static checkbox domains. Existing persisted values containing unknown or duplicate
-// IDs need manual cleanup; normal checkbox UI values contain unique IDs from this option list.
-internal static class CalculationInputOptions
+/// <summary>
+/// Every control on a field must establish the same guarantee. Two numeric lists can have
+/// different values. Expanding a checkbox calculation requires the exact same bounded set.
+/// An unknown or conflicting declaration leaves the input unclassified.
+/// </summary>
+internal sealed partial class CalculationInputOptions
 {
-    private static readonly JsonDocumentOptions DocumentOptions = new()
-    {
-        AllowDuplicateProperties = false,
-        AllowTrailingCommas = true,
-        CommentHandling = JsonCommentHandling.Skip,
-    };
+    internal readonly record struct Input(bool Numeric, ValueList<string> Selections);
 
-    public static IReadOnlyDictionary<string, IReadOnlyList<string>> Load(
-        string projectFolder,
-        string layoutFolder,
-        string model
-    )
+    private readonly Dictionary<string, Input> _fields = new(StringComparer.Ordinal);
+
+    internal Input ForField(string path) => _fields.GetValueOrDefault(LegacyRulePath.WithoutRowIndices(path));
+
+    internal static CalculationInputOptions Load(RuleLayoutReader reader, string layoutFolder, string model)
     {
-        var fields = new Dictionary<string, IReadOnlyList<string>?>(StringComparer.Ordinal);
+        var result = new CalculationInputOptions();
         var layouts = Path.Combine(layoutFolder, AppPaths.LayoutsFolderName);
         if (!Directory.Exists(layouts))
-            return new Dictionary<string, IReadOnlyList<string>>();
+            return result;
         foreach (var path in Directory.GetFiles(layouts, "*.json").Order(StringComparer.Ordinal))
         {
-            JsonNode? document;
-            try
+            if (reader.ReadPage(File.ReadAllText(path)) is not { } bindings)
+                return new CalculationInputOptions();
+
+            foreach (var binding in bindings)
             {
-                document = JsonNode.Parse(File.ReadAllText(path), documentOptions: DocumentOptions);
-            }
-            catch (JsonException)
-            {
-                return new Dictionary<string, IReadOnlyList<string>>();
-            }
-            foreach (var component in Objects(document))
-            {
-                var binding = (component["dataModelBindings"] as JsonObject)?["simpleBinding"];
-                var field = Text(binding) ?? (binding is JsonObject reference ? Text(reference["field"]) : null);
-                var dataType = binding is JsonObject ? Text(binding["dataType"]) : null;
-                if (field == null || (dataType != null && dataType != model))
+                if (!binding.BindsToDefaultModel(model))
                     continue;
-                field = NumericOptionInputs.Normalize(field);
-                var options = Text(component["type"]) == "Checkboxes" ? ReadOptions(projectFolder, component) : null;
-                if (fields.TryGetValue(field, out var existing))
-                    fields[field] =
-                        existing != null && options != null && existing.SequenceEqual(options) ? existing : null;
-                else
-                    fields[field] = options;
+                var field = LegacyRulePath.WithoutRowIndices(binding.Field);
+                var input = Classify(reader, binding);
+                if (result._fields.TryGetValue(field, out var previous) && previous != input)
+                    input = default;
+                result._fields[field] = input;
             }
         }
-        return fields
-            .Where(field => field.Value != null)
-            .ToDictionary(
-                field => field.Key,
-                field => field.Value ?? throw new InvalidOperationException("Missing checked option list."),
-                StringComparer.Ordinal
-            );
+        return result;
     }
 
-    private static IReadOnlyList<string>? ReadOptions(string projectFolder, JsonObject component)
+    private static Input Classify(RuleLayoutReader reader, LayoutBinding binding)
     {
-        if (component["source"] != null || component["mapping"] != null || component["queryParameters"] != null)
-            return null;
-        JsonNode? options = component["options"];
-        if (component["optionsId"] != null)
+        if (binding.QueryParameters != LayoutQueryParameters.Absent)
+            return default;
+
+        return binding.ComponentType switch
         {
-            if (
-                options != null
-                || Text(component["optionsId"]) is not { Length: > 0 } id
-                || id.Contains('/')
-                || id.Contains('\\')
-                || id is "." or ".."
-            )
-                return null;
-            var path = Path.Combine(projectFolder, AppPaths.Options, id + ".json");
-            if (!File.Exists(path))
-                return null;
-            try
-            {
-                options = JsonNode.Parse(File.ReadAllText(path), documentOptions: DocumentOptions);
-            }
-            catch (JsonException)
-            {
-                return null;
-            }
-        }
-        if (options is not JsonArray { Count: > 0 and <= 32 } array)
-            return null;
+            "RadioButtons" or "Dropdown" => new Input(IsNumeric(reader.ReadOptions(binding.Options)), []),
+            "Checkboxes" when binding.Options is not LayoutOptionSource.ById("" or "." or "..") => new Input(
+                false,
+                CheckboxValues(reader.ReadOptions(binding.Options))
+            ),
+            _ => default,
+        };
+    }
+
+    private static bool IsNumeric(LayoutOptionValues? options) =>
+        options is { ItemCount: > 0 }
+        && options.ObjectValues.Count == options.ItemCount
+        && options.ObjectValues.All(value =>
+            value is not null
+            && Number().IsMatch(value)
+            && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+            && double.IsFinite(number)
+        );
+
+    // Checkbox UI values contain unique IDs from this list, separated by commas.
+    // Existing persisted values containing unknown or duplicate IDs need manual cleanup.
+    private static ValueList<string> CheckboxValues(LayoutOptionValues? options)
+    {
+        if (options is not { ItemCount: > 0 and <= 32 } || options.ObjectValues.Count != options.ItemCount)
+            return [];
         var values = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var option in array)
+        foreach (var value in options.ObjectValues)
         {
             if (
-                option is not JsonObject item
-                || Text(item["value"]) is not { Length: > 0 } value
+                string.IsNullOrEmpty(value)
                 || value.Contains(',')
                 || value.ToLowerInvariant() is "null" or "true" or "false"
                 || !values.Add(value)
             )
-                return null;
+                return [];
         }
-        return values.Order(StringComparer.Ordinal).ToArray();
+        return [.. values.Order(StringComparer.Ordinal)];
     }
 
-    private static string? Text(JsonNode? node) =>
-        node is JsonValue scalar && scalar.TryGetValue<string>(out var value) ? value : null;
-
-    private static IEnumerable<JsonObject> Objects(JsonNode? node)
-    {
-        if (node is JsonObject obj)
-        {
-            yield return obj;
-            foreach (var child in obj.SelectMany(property => Objects(property.Value)))
-                yield return child;
-        }
-        else if (node is JsonArray array)
-            foreach (var child in array.SelectMany(Objects))
-                yield return child;
-    }
+    [GeneratedRegex(@"^[-+]?[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?$")]
+    private static partial Regex Number();
 }

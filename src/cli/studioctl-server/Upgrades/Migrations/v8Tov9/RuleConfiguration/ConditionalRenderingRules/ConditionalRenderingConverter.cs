@@ -13,6 +13,7 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
     internal ConditionalConversions ConvertAllLayoutSets(LegacyRuleInputs inputs)
     {
         var findings = new List<UpgradeFinding>();
+        using var reader = RuleLayoutReader.ForConditions(inputs.Root, findings.Add);
         var retained = new HashSet<string>(StringComparer.Ordinal);
         var counts = new List<ConditionalRuleCount>();
         foreach (var set in inputs.Sets)
@@ -29,7 +30,7 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
             var firstFinding = findings.Count;
             try
             {
-                var converted = ConvertLayoutSet(inputs, set, rules, findings);
+                var converted = ConvertLayoutSet(inputs, set, reader, rules, findings);
                 counts.Add(new ConditionalRuleCount(set.Configuration.Path, rules.Count, converted));
             }
             catch (Exception exception)
@@ -54,6 +55,7 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
     private int ConvertLayoutSet(
         LegacyRuleInputs inputs,
         LegacyRuleSet set,
+        RuleLayoutReader reader,
         Dictionary<string, ConditionalRenderingRule> rules,
         List<UpgradeFinding> findings
     )
@@ -80,7 +82,13 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
             return Block("layouts.conditionalUnreadable");
 
         var injector = new ComponentHiddenExpressionInjector(new LayoutFileManager(workspace, layouts));
-        var metadata = new ConditionalRuleInputMetadata(inputs, set.Folder, findings.Add);
+        var metadata = new ConditionalRuleInputMetadata(
+            inputs,
+            set.Name,
+            reader,
+            workspace.DocumentsIn(layouts).Select(page => page.OriginalText),
+            findings.Add
+        );
         var converter = new ExpressionConverter(handler.GetGlobalConstants(), handler.GetAllConditionalFunctions());
         var converted = 0;
         foreach (var (ruleId, rule) in rules)

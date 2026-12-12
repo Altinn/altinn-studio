@@ -201,8 +201,7 @@ internal sealed partial class CalculationExpressionConverter
             || expression[0]?.GetValue<string>() != "dataModel"
             || expression[1] is not JsonValue path
             || !path.TryGetValue<string>(out var field)
-            || !_selectionOptions.TryGetValue(NumericOptionInputs.Normalize(field), out var options)
-            || options.Count is < 1 or > 32
+            || inputOptions.ForField(field).Selections is not { Count: > 0 } options
         )
             throw new CalculationRejectedException(CalculationIssue.CheckboxDomain);
         return options;

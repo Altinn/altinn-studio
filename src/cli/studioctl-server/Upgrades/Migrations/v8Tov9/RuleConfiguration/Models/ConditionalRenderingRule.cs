@@ -22,10 +22,7 @@ internal class ConditionalRenderingRule
 
     // A repeated group's field contains index placeholders. Its layout component does not.
     internal IEnumerable<string> ComponentIds() =>
-        SelectedFields?.Values.Select(field =>
-            field.Replace("[{0}]", "").Replace("[{1}]", "").Replace("{0}", "").Replace("{1}", "")
-        )
-        ?? [];
+        SelectedFields?.Values.Select(LegacyRulePath.WithoutPlaceholders) ?? [];
 
     [JsonPropertyName("repeatingGroup")]
     public RepeatingGroupConfig? RepeatingGroup { get; set; }

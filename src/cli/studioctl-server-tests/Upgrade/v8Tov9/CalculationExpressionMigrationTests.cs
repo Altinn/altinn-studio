@@ -1583,7 +1583,7 @@ public sealed class CalculationExpressionMigrationTests
         parser.Parse();
         var types = new DataModelTypeResolver(app.Root);
         Assert.True(types.LoadDataModelType(Model()));
-        return new CalculationExpressionConverter().Convert(
+        return new CalculationExpressionConverter(new CalculationInputOptions()).Convert(
             parser.GetDataProcessingFunction("calculate") ?? throw new InvalidOperationException(),
             rule,
             types,
