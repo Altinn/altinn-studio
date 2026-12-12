@@ -29,6 +29,7 @@ public sealed class V8Tov9UpgradeServiceTaskPageTests : IDisposable
             """
         );
         _app.Write("config/process/process.bpmn", Process(Task("Task_1", "data"), PdfServiceTask("PdfTask")));
+        _app.Write("config/applicationmetadata.json", """{"dataTypes":[{"id":"Model"}]}""");
         _app.Write(
             "ui/layout-sets.json",
             """

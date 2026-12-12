@@ -51,9 +51,13 @@ internal sealed class LayoutSetsToTaskUiMigrator
 
         var subformReferencedSets = CollectSubformLayoutSetReferences(uiPath);
         var plans = BuildPlans(uiPath, sets, subformReferencedSets);
-        var collisionTodos = FindCollisionTodos(uiPath, plans);
-        if (collisionTodos.Count > 0)
-            return new MigrationResult { Todos = collisionTodos };
+        var collisions = FindCollisions(uiPath, plans);
+        if (collisions.Count > 0)
+            return MigrationResult.Blocked(collisions);
+
+        var bindings = TaskBindingPlan.Prepare(_projectFolder, uiPath, plans);
+        if (bindings.Findings.Count > 0)
+            return MigrationResult.Blocked(bindings.Findings);
 
         // Clean up empty folders from previous botched runs only after the complete plan has passed
         // preflight. A migration that needs manual input must leave the UI tree untouched.
@@ -67,13 +71,6 @@ internal sealed class LayoutSetsToTaskUiMigrator
 
         foreach (var plan in plans)
         {
-            if (string.IsNullOrWhiteSpace(plan.DataType))
-            {
-                todos.Add(
-                    $"Layout set '{plan.SourceId}' had no dataType in layout-sets.json; Settings.json will not get defaultDataType. Connect the datamodel in the process editor after upgrade."
-                );
-            }
-
             foreach (var destinationId in plan.DestinationIds)
             {
                 var destinationPath = Path.Combine(uiPath, destinationId);
@@ -90,7 +87,7 @@ internal sealed class LayoutSetsToTaskUiMigrator
                 }
 
                 touchedFolders.Add(destinationId);
-                UpsertLayoutSetMetadata(destinationPath, plan.DataType, plan.Type);
+                bindings.Apply(destinationId, destinationPath);
             }
         }
 
@@ -194,6 +191,12 @@ internal sealed class LayoutSetsToTaskUiMigrator
             var isSubform = subformReferencedSets.Contains(sourceId) || IsSubformType(setObject["type"]);
             var tasks = setObject["tasks"] as JsonArray;
             var destinationIds = ResolveDestinationFolderIds(sourceId, isSubform ? null : tasks);
+            if (
+                !TaskUiSettings.IsPlainFolderName(sourceId)
+                || destinationIds.Any(id => !TaskUiSettings.IsPlainFolderName(id))
+            )
+                throw new InvalidOperationException("Layout set and task ids must each name one UI folder.");
+
             var sourcePath = Path.Combine(uiPath, sourceId);
             if (!Directory.Exists(sourcePath) && destinationIds.Any(id => !Directory.Exists(Path.Combine(uiPath, id))))
                 throw new InvalidOperationException(
@@ -207,6 +210,7 @@ internal sealed class LayoutSetsToTaskUiMigrator
                     destinationIds,
                     setObject["dataType"]?.GetValue<string>(),
                     setObject["type"]?.GetValue<string>(),
+                    isSubform,
                     isSubform ? TaskIds(tasks) : []
                 )
             );
@@ -289,9 +293,9 @@ internal sealed class LayoutSetsToTaskUiMigrator
         }
     }
 
-    private static List<string> FindCollisionTodos(string uiPath, List<LayoutSetMigrationPlan> plans)
+    private static List<UpgradeFinding> FindCollisions(string uiPath, List<LayoutSetMigrationPlan> plans)
     {
-        var todos = new List<string>();
+        var findings = new Dictionary<string, UpgradeFinding>(StringComparer.Ordinal);
         var claimedDestinations = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var plan in plans)
         {
@@ -300,7 +304,9 @@ internal sealed class LayoutSetsToTaskUiMigrator
                 var destinationPath = Path.Combine(uiPath, destinationId);
                 if (File.Exists(destinationPath))
                 {
-                    todos.Add(
+                    findings[destinationId] = TaskBindingPlan.Blocked(
+                        destinationId,
+                        "ambiguous",
                         $"Layout set '{plan.SourceId}' maps to '{destinationId}', but that path is a file. Resolve the collision and rerun; layout-sets.json and source folders were kept."
                     );
                     continue;
@@ -312,7 +318,9 @@ internal sealed class LayoutSetsToTaskUiMigrator
                     && !CanResumeCopy(plan.SourcePath, destinationPath)
                 )
                 {
-                    todos.Add(
+                    findings[destinationId] = TaskBindingPlan.Blocked(
+                        destinationId,
+                        "ambiguous",
                         $"Layout set '{plan.SourceId}' maps to task folder '{destinationId}', but that folder already exists. "
                             + "Resolve the folder collision, then run the upgrade again; layout-sets.json was kept."
                     );
@@ -321,14 +329,13 @@ internal sealed class LayoutSetsToTaskUiMigrator
 
                 if (claimedDestinations.TryGetValue(destinationId, out var previousSourceId))
                 {
-                    if (!string.Equals(previousSourceId, plan.SourceId, StringComparison.Ordinal))
-                    {
-                        todos.Add(
-                            $"Layout sets '{previousSourceId}' and '{plan.SourceId}' both map to task folder "
-                                + $"'{destinationId}'. Consolidate or rename them manually, then run the upgrade again; "
-                                + "layout-sets.json and all source folders were kept."
-                        );
-                    }
+                    findings[destinationId] = TaskBindingPlan.Blocked(
+                        destinationId,
+                        "ambiguous",
+                        $"Layout sets '{previousSourceId}' and '{plan.SourceId}' both map to task folder "
+                            + $"'{destinationId}'. Consolidate or rename them manually, then run the upgrade again; "
+                            + "layout-sets.json and all source folders were kept."
+                    );
                 }
                 else
                 {
@@ -337,7 +344,7 @@ internal sealed class LayoutSetsToTaskUiMigrator
             }
         }
 
-        return todos.Distinct(StringComparer.Ordinal).ToList();
+        return [.. findings.Values];
     }
 
     private static List<string> ResolveDestinationFolderIds(string sourceId, JsonArray? tasks)
@@ -365,40 +372,6 @@ internal sealed class LayoutSetsToTaskUiMigrator
         type is JsonValue value
         && value.TryGetValue<string>(out var name)
         && string.Equals(name, "subform", StringComparison.OrdinalIgnoreCase);
-
-    private void UpsertLayoutSetMetadata(string folderPath, string? dataType, string? type)
-    {
-        if (string.IsNullOrWhiteSpace(dataType) && string.IsNullOrWhiteSpace(type))
-        {
-            return;
-        }
-
-        var settingsPath = Path.Combine(folderPath, "Settings.json");
-        JsonObject settings;
-        if (File.Exists(settingsPath))
-        {
-            settings =
-                JsonNode.Parse(File.ReadAllText(settingsPath)) as JsonObject
-                ?? throw new InvalidOperationException($"Invalid JSON in {settingsPath}");
-        }
-        else
-        {
-            settings = [];
-        }
-
-        if (!string.IsNullOrWhiteSpace(dataType))
-        {
-            settings["defaultDataType"] = dataType;
-        }
-
-        if (!string.IsNullOrWhiteSpace(type))
-        {
-            settings["type"] = type;
-        }
-
-        var options = new JsonSerializerOptions { WriteIndented = true };
-        File.WriteAllText(settingsPath, settings.ToJsonString(options));
-    }
 
     private static void CopyDirectory(string sourceDir, string destinationDir)
     {
@@ -459,6 +432,10 @@ internal sealed class LayoutSetsToTaskUiMigrator
 
 internal sealed class MigrationResult
 {
+    public static MigrationResult Blocked(IReadOnlyList<UpgradeFinding> findings) =>
+        new() { Findings = findings, Todos = [.. findings.Select(finding => finding.Guidance)] };
+
+    public IReadOnlyList<UpgradeFinding> Findings { get; init; } = [];
     public bool LayoutSetsDeleted { get; init; }
     public int MigratedFolderCount { get; init; }
     public int CopiedFolderCount { get; init; }
@@ -475,5 +452,6 @@ internal sealed record LayoutSetMigrationPlan(
     List<string> DestinationIds,
     string? DataType,
     string? Type,
+    bool IsSubform,
     List<string> IgnoredTaskIds
 );

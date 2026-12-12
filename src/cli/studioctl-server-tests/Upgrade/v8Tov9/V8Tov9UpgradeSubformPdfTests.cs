@@ -97,6 +97,7 @@ public sealed class V8Tov9UpgradeSubformPdfTests : IDisposable
                 """
             )
         );
+        _app.Write("config/applicationmetadata.json", """{"dataTypes":[{"id":"Model"},{"id":"SubformModel"}]}""");
         _app.Write(
             "ui/layout-sets.json",
             """

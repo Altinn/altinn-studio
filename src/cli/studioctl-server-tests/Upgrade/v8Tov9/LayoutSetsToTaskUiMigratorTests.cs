@@ -1,3 +1,5 @@
+using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -25,6 +27,160 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
 
         Assert.True(result.LayoutSetsDeleted);
         Assert.Equal(before, _app.ReadBytes("ui/extra.json"));
+    }
+
+    [Fact]
+    public async Task MissingDataTypeRetainsTheMappingAndReturnsManualFollowUp()
+    {
+        using var app = CalculationExpressionMigrationTests.CreateApp();
+        const string mapping = """{"sets":[{"id":"form","tasks":["Task_1"]}]}""";
+        app.Write("ui/layout-sets.json", mapping);
+        var report = new UpgradeReport();
+
+        var result = await V8Tov9Upgrade.RunAsync(
+            new(
+                app.Root,
+                "App/App.csproj",
+                9,
+                "net11.0",
+                true,
+                false,
+                null,
+                report,
+                TextWriter.Null,
+                TestContext.Current.CancellationToken,
+                SkipSemanticAnalysis: true
+            )
+        );
+
+        Assert.Equal(3, result);
+        var action = Assert.Single(report.Findings, f => f.Code == "task.defaultDataType.missing");
+        Assert.Equal("connectDataModel", action.ActionId);
+        Assert.Equal("manual", action.Severity);
+        Assert.Equal("Task_1", action.Subject);
+        Assert.Equal("App/ui/layout-sets.json", Assert.Single(action.Evidence).Path);
+        Assert.Contains("no dataType", action.Guidance, StringComparison.Ordinal);
+        Assert.Equal(mapping, app.Read("ui/layout-sets.json"));
+        Assert.Equal(action.Code, Assert.Single(new LayoutSetsToTaskUiMigrator(app.Root).Migrate().Findings).Code);
+    }
+
+    [Theory]
+    [InlineData("data")]
+    [InlineData("payment")]
+    [InlineData("signing")]
+    public void BindingInsertsOnlyTheMissingPropertyAndPreservesCommentsAndEncoding(string taskType)
+    {
+        WriteBinding(taskType);
+        const string before =
+            "// { leading comment\r\n{\r\n  \"pages\" : { \"order\" : [\"A B\"] }, // comment\r\n}\r\n";
+        _app.WriteBytes("ui/form/Settings.json", [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes(before)]);
+        var migrator = new LayoutSetsToTaskUiMigrator(_app.Root);
+        var first = migrator.Migrate();
+        var second = migrator.Migrate();
+
+        Assert.True(first.LayoutSetsDeleted);
+        Assert.Empty(first.Findings);
+        Assert.False(second.LayoutSetsDeleted);
+        const string expected =
+            "// { leading comment\r\n{\r\n  \"defaultDataType\": \"model\",\r\n  \"pages\" : { \"order\" : [\"A B\"] }, // comment\r\n}\r\n";
+        byte[] bytes = [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes(expected)];
+        Assert.Equal(bytes, _app.ReadBytes("ui/Task_1/Settings.json"));
+    }
+
+    [Theory]
+    [InlineData("""{"defaultDataType":"other"}""")]
+    [InlineData("""{"defaultDataType":"model","defaultDataType":"other"}""")]
+    [InlineData("""{"defaultDataType":1}""")]
+    [InlineData("""{"pages":""")]
+    public void ConflictingOrInvalidDestinationPreservesEverySource(string settings)
+    {
+        WriteBinding("data");
+        _app.Write("ui/Task_1/Settings.json", settings);
+        const string mapping = """{"sets":[{"id":"form","dataType":"model","tasks":["First","Task_1"]}]}""";
+        _app.Write("ui/layout-sets.json", mapping);
+
+        var result = new LayoutSetsToTaskUiMigrator(_app.Root).Migrate();
+
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("task.defaultDataType.conflict", action.Code);
+        Assert.Contains(action.Evidence, e => e.Path == "App/ui/Task_1/Settings.json");
+        Assert.False(result.LayoutSetsDeleted);
+        Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
+        Assert.Equal(settings, _app.Read("ui/Task_1/Settings.json"));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "First")));
+    }
+
+    [Fact]
+    public void ASettingsChangeAfterPreflightStopsTheEdit()
+    {
+        WriteBinding("data");
+        var folder = Path.Combine(_app.Root, "App", "ui", "form");
+        var plan = TaskBindingPlan.Prepare(
+            _app.Root,
+            Path.Combine(_app.Root, "App", "ui"),
+            [new LayoutSetMigrationPlan("form", folder, ["form"], "model", null, false, [])]
+        );
+        const string edit = """{"pages":{"order":["Second"]}}""";
+        _app.Write("ui/form/Settings.json", edit);
+
+        Assert.Throws<IOException>(() => plan.Apply("form", folder));
+        Assert.Equal(edit, _app.Read("ui/form/Settings.json"));
+    }
+
+    [Fact]
+    public void PreservesExistingBindingAndDoesNotReserializeTheSettings()
+    {
+        WriteBinding("payment");
+        const string settings = """{ "defaultDataType":"model", "extra" : "A B" }""";
+        _app.Write("ui/form/Settings.json", settings);
+
+        var result = new LayoutSetsToTaskUiMigrator(_app.Root).Migrate();
+
+        Assert.True(result.LayoutSetsDeleted);
+        Assert.Equal(settings, _app.Read("ui/Task_1/Settings.json"));
+    }
+
+    [Theory]
+    [InlineData(null, "unavailable")]
+    [InlineData("{", "unavailable")]
+    [InlineData("""{"dataTypes":[{"id":"other"}]}""", "notFound")]
+    public void UnavailableOrUnresolvedDataTypeKeepsMapping(string? metadata, string reason)
+    {
+        WriteBinding("signing");
+        if (metadata is null)
+            File.Delete(Path.Combine(_app.Root, "App", "config", "applicationmetadata.json"));
+        else
+            _app.Write("config/applicationmetadata.json", metadata);
+
+        var result = new LayoutSetsToTaskUiMigrator(_app.Root).Migrate();
+
+        Assert.False(result.LayoutSetsDeleted);
+        var action = Assert.Single(result.Findings);
+        Assert.Equal($"task.defaultDataType.{reason}", action.Code);
+        Assert.Contains(action.Evidence, e => e.Path == "App/config/applicationmetadata.json");
+    }
+
+    [Theory]
+    [InlineData("feedback")]
+    [InlineData("pdf")]
+    [InlineData("subformPdf")]
+    public void OptionalBindingDoesNotBlockMigration(string taskType)
+    {
+        WriteBinding(taskType);
+        _app.Write("ui/layout-sets.json", """{"sets":[{"id":"form","tasks":["Task_1"]}]}""");
+
+        var result = new LayoutSetsToTaskUiMigrator(_app.Root).Migrate();
+
+        Assert.True(result.LayoutSetsDeleted);
+        Assert.Empty(result.Todos);
+    }
+
+    private void WriteBinding(string taskType)
+    {
+        _app.Write("ui/layout-sets.json", """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""");
+        _app.Write("ui/form/layouts/Page.json", "{}");
+        _app.Write("config/process/process.bpmn", BpmnBuilder.Process(BpmnBuilder.Task("Task_1", taskType)));
+        _app.Write("config/applicationmetadata.json", """{"dataTypes":[{"id":"model"}]}""");
     }
 
     [Fact]
@@ -71,6 +227,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
 
         Assert.False(first.LayoutSetsDeleted);
         Assert.Single(first.Todos);
+        Assert.Equal("task.defaultDataType.ambiguous", Assert.Single(first.Findings).Code);
         Assert.Equal(first.Todos, second.Todos);
         Assert.Equal(layoutSets, _app.Read("ui/layout-sets.json"));
         Assert.True(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "main")));
