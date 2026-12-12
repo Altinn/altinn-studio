@@ -99,6 +99,20 @@ Storage replays a save with the same key and previous instance version without c
 produce different bytes. On a replay the app drops what the attempt staged and rebuilds its state from Storage, so the
 first committed attempt wins.
 
+The engine sets `earlierAttemptUnsettled` when a previous attempt failed, timed out or was interrupted. That
+attempt may have committed before the engine lost contact. The flag stays set across deferrals. Without it,
+the callback skips the initial lookup.
+
+A flagged callback asks Storage for a save matching the step ID and the versions it would send on a write.
+If Storage finds one, the callback uses the returned snapshot and result without running the handler or saving
+again. If there is no match, including when Storage returns 412 because the instance has advanced, the command
+runs. A read-only step can finish, and Storage checks the versions again on any write. Other lookup failures
+are retryable.
+
+A worker that loses its lease may still have a callback in progress. If the retry checks Storage before the
+first attempt commits, both attempts can run the handler. Use the step ID as the idempotency key for external
+calls to avoid repeating their effects.
+
 A service task stage, send, reply or timeout handler can reach a different decision each time it runs. The callback
 saves each successful result as `callerResult` in the same mutation as any data changes. It also saves the result
 when no data changed. On replay, Storage returns the first committed result. The callback uses that result to
@@ -156,7 +170,7 @@ those rights, and the callback logs which policy to check. A 403 from a platform
 can have another cause, so check which call was denied before changing the policy.
 
 Storage also returns 403 when Altinn Authorization cannot reach a decision. The callback normally returns 500
-on a denied save so the engine can retry. Its
+on a denied save or lookup so the engine can retry. Its
 [default retry strategy](../../../Runtime/workflow-engine-app/src/WorkflowEngine.App/appsettings.json) stops on a 403.
 
 One exception applies when the app saves a service task result with a custom token. Only the organization that
@@ -351,7 +365,8 @@ delivers messages.
 
 - An external stage is one pipeline item. A `MintMailbox` step creates its mailbox right before the send, keyed on its
   own step ID, so a retried send runs against the address it already published. The mailbox travels in the callback
-  state, keyed by the stage's index, because no later step can derive the mint's key.
+  state, keyed by the stage's index, because no later step can derive the mint's key. Even if a mint saved
+  derived instance fields, its retry asks the engine for the same address and deadline again.
 - The send shares its workflow only with the `MintMailbox` step before it. Each reply runs alone in a receive workflow
   parked on the mailbox, because the engine hands a message only to a workflow's first step. A reply step carries the
   same item index as the send, and the mailbox receipt in its callback tells the two apart. Every other item after
@@ -362,8 +377,9 @@ delivers messages.
 - Only the step that is done with the replies, or that ends the task, closes the mailbox, and it does so before it
   starts anything that follows. A failure closes nothing, so a resume runs the failed step against the same
   mailbox.
-- Each hop re-signs with the app code current then. A message that waits past the expiry of the code that sealed it
-  fails permanently, since a retry opens the same bytes.
+- Each hop re-signs with the current app code. If the code that sealed a message expires before the handler
+  can read it, the step fails permanently. A retry that finds a committed result checks the mailbox against
+  the signed state and continues without reopening the message.
 - `IServiceTaskReplyForwarder` seals a message in an envelope signed for the mailbox, the service task type and the
   idempotency key, so someone with access to the engine API cannot redirect or replay it. The forwarder does not check
   the mailbox's status first. The engine answers a key it already holds with 200 even after the mailbox closed, so a

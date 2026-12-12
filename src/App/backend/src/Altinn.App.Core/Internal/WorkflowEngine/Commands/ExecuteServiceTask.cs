@@ -26,9 +26,20 @@ internal sealed class ExecuteServiceTask(
     public override ProcessStepOptions? DefaultStepOptions { get; } =
         new() { MaxExecutionTime = DefaultServiceTaskTimeout };
 
-    public override async Task<WorkflowEngineCommandResult> Execute(
+    public override Task<WorkflowEngineCommandResult> Execute(
         WorkflowEngineCommandContext context,
         ExecuteServiceTaskPayload payload
+    ) => Run(context, payload, followCommitted: false);
+
+    public override Task<WorkflowEngineCommandResult> FollowCommittedRun(
+        WorkflowEngineCommandContext context,
+        ExecuteServiceTaskPayload payload
+    ) => Run(context, payload, followCommitted: true);
+
+    private async Task<WorkflowEngineCommandResult> Run(
+        WorkflowEngineCommandContext context,
+        ExecuteServiceTaskPayload payload,
+        bool followCommitted
     )
     {
         Instance instance = context.InstanceDataMutator.Instance;
@@ -60,6 +71,7 @@ internal sealed class ExecuteServiceTask(
             return ResolveItem(context, pipeline, itemIndex, serviceTaskType) switch
             {
                 ResolvedItem.Refused refused => refused.Failure,
+                ResolvedItem.Step step when followCommitted => FollowCommittedStep(context, itemIndex, step),
                 ResolvedItem.Step step => ServiceTaskRelay.Decide(
                     await step.RunHandler(),
                     serviceTaskType,
@@ -68,11 +80,33 @@ internal sealed class ExecuteServiceTask(
                 { } other => throw new UnreachableException($"Unknown resolution: {other.GetType().Name}"),
             };
         }
+        catch (MailboxDeliveryEnvelopeException ex) when (context.Payload.Mailbox is { } receipt)
+        {
+            return DeliveryEnvelopeInvalid(serviceTaskType, receipt, ex);
+        }
         catch (Exception ex)
         {
             activity?.Errored(ex);
             return FailedWorkflowEngineCommandResult.Retryable(ex);
         }
+    }
+
+    private static WorkflowEngineCommandResult FollowCommittedStep(
+        WorkflowEngineCommandContext context,
+        int itemIndex,
+        ResolvedItem.Step step
+    )
+    {
+        // The delivery code can expire after commit. The signed state still identifies the mailbox.
+        if (context.Payload.Mailbox is { } receipt && context.StateCarry.FindMailbox(itemIndex)?.Id != receipt.Id)
+        {
+            return FailedWorkflowEngineCommandResult.Permanent(
+                $"The mailbox for the committed reply does not match the mailbox in the callback state at index {itemIndex}.",
+                "MailboxReceiptMismatch"
+            );
+        }
+
+        return new CommittedRunWorkflowEngineCommandResult { Derive = step.Derive };
     }
 
     private abstract record ResolvedItem
@@ -199,25 +233,24 @@ internal sealed class ExecuteServiceTask(
 
         if (receipt.Delivery is { } delivery)
         {
-            // The envelope authenticates the mailbox ID, task type and idempotency key.
-            string body;
-            try
-            {
-                body = deliveryEnvelope.Unwrap(delivery.Payload, receipt.Id, serviceTaskType, delivery.IdempotencyKey);
-            }
-            catch (MailboxDeliveryEnvelopeException ex)
-            {
-                return new ResolvedItem.Refused(DeliveryEnvelopeInvalid(serviceTaskType, receipt, ex));
-            }
+            return new ResolvedItem.Step(RunReply, derive);
 
-            var reply = new ServiceTaskReply
+            Task<ServiceTaskReplyResult> RunReply()
             {
-                Payload = body,
-                IdempotencyKey = delivery.IdempotencyKey,
-                AcceptedAt = delivery.AcceptedAt,
-                Position = receipt.Seq,
-            };
-            return new ResolvedItem.Step(() => stage.OnReply(serviceTaskContext, reply), derive);
+                var reply = new ServiceTaskReply
+                {
+                    Payload = deliveryEnvelope.Unwrap(
+                        delivery.Payload,
+                        receipt.Id,
+                        serviceTaskType,
+                        delivery.IdempotencyKey
+                    ),
+                    IdempotencyKey = delivery.IdempotencyKey,
+                    AcceptedAt = delivery.AcceptedAt,
+                    Position = receipt.Seq,
+                };
+                return stage.OnReply(serviceTaskContext, reply);
+            }
         }
 
         if (stage.OnTimeout is { } onTimeout)

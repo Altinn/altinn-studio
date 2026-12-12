@@ -636,10 +636,16 @@ public class WorkflowEngineCallbackController : ControllerBase
 
     private const string CommittedResultMissingCode = "ServiceTaskCommittedResultMissing";
 
+    private const string LookupRejection =
+        "Storage rejected the lookup of the workflow callback's save with 403 Forbidden.";
+
     private const string SaveRejection = "Storage rejected workflow callback save with 403 Forbidden.";
 
     private async Task<StepOutcome> Run(StepRun run)
     {
+        if (run.Payload.EarlierAttemptUnsettled && await TryFollow(run) is { } previous)
+            return previous;
+
         var result = await run.Command.Execute(run.CommandContext());
         if (result is not (DecidedWorkflowEngineCommandResult or SuccessfulWorkflowEngineCommandResult))
             return new StepOutcome.Done(result);
@@ -650,12 +656,46 @@ public class WorkflowEngineCallbackController : ControllerBase
         return await Save(run, result);
     }
 
+    private async Task<StepOutcome?> TryFollow(StepRun run, WorkflowEngineCommandResult? executed = null)
+    {
+        WorkflowAggregateSaveOutcome? committed;
+        try
+        {
+            committed = await run.UnitOfWork.LookUpCommittedWorkflowOwnedAggregate(
+                run.Payload.StepId.ToString(),
+                run.CancellationToken
+            );
+        }
+        catch (PlatformHttpException ex) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(ex))
+        {
+            return new StepOutcome.StorageForbidden(LookupRejection);
+        }
+
+        if (committed is null)
+            return null;
+
+        _logger.LogInformation(
+            "Using the save committed by an earlier attempt. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+            run.CommandKey,
+            run.InstanceId,
+            run.TaskId
+        );
+        // A reply's signing code can expire while its handler runs.
+        if (executed is DecidedWorkflowEngineCommandResult decided)
+            return Derive(decided.Derive, decided.Verdict, committed, run);
+
+        var result = await run.Command.FollowCommittedRun(run.CommandContext());
+        return result is CommittedRunWorkflowEngineCommandResult follow
+            ? Derive(follow.Derive, decided: null, committed, run)
+            : new StepOutcome.Done(result);
+    }
+
     private async Task<StepOutcome> Save(StepRun run, WorkflowEngineCommandResult result)
     {
         var decided = result as DecidedWorkflowEngineCommandResult;
         string? callerResult = decided is null ? null : ServiceTaskVerdictFormat.Write(decided.Verdict);
         if (callerResult?.Length > ServiceTaskVerdictFormat.MaxLength)
-            return new StepOutcome.ServiceTaskResultTooLong();
+            return await TryFollow(run, decided) ?? new StepOutcome.ServiceTaskResultTooLong();
 
         WorkflowAggregateSaveOutcome outcome;
         try
