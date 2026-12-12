@@ -1,7 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
-using Altinn.Studio.StudioctlServer.Platform;
 using Microsoft.Build.Evaluation;
 using Microsoft.Build.Exceptions;
 

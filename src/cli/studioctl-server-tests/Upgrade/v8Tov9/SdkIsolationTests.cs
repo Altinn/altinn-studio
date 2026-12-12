@@ -4,7 +4,6 @@ using System.Text.RegularExpressions;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
-using Altinn.Studio.StudioctlServer.Platform;
 using Microsoft.Build.Locator;
 using Microsoft.CodeAnalysis;
 
@@ -92,7 +91,7 @@ public sealed class SdkIsolationTests
         var registeredSdk = Environment.GetEnvironmentVariable("MSBuildSDKsPath");
         Assert.NotNull(registeredSdk);
         Assert.NotEqual(sdk, Path.GetFileName(Path.GetDirectoryName(registeredSdk)));
-        var startInfo = ProcessUtil.CreateDotnetStartInfo("restore", projectFile, "--disable-build-servers", "-m:1");
+        var startInfo = DotnetProcess.StartInfo("restore", projectFile, "--disable-build-servers", "-m:1");
         Assert.DoesNotContain("MSBUILD_EXE_PATH", startInfo.Environment.Keys);
         Assert.DoesNotContain("MSBuildSDKsPath", startInfo.Environment.Keys);
         Assert.DoesNotContain("MSBuildExtensionsPath", startInfo.Environment.Keys);
@@ -133,7 +132,7 @@ public sealed class SdkIsolationTests
 
     private static async Task<string?> FindNet11Sdk()
     {
-        var result = await Run(ProcessUtil.CreateDotnetStartInfo("--list-sdks"), Path.GetTempPath());
+        var result = await Run(DotnetProcess.StartInfo("--list-sdks"), Path.GetTempPath());
         Assert.True(result.ExitCode == 0, result.Output);
         foreach (
             Match match in Regex.Matches(result.Output, @"(?m)^11\.(?<version>\S+)\s+\[(?<path>[^\]]+)\]").Reverse()

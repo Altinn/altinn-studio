@@ -4,8 +4,6 @@ using Altinn.Studio.StudioctlServer.Platform;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
-internal sealed record UpgradeCheck(string Name, string Status, string Reason = "");
-
 /// <summary>Persistable results exclude raw child process output, settings values and source contents.</summary>
 internal sealed record UpgradeSummary(
     int SchemaVersion,

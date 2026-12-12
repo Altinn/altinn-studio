@@ -3,7 +3,6 @@ using Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.CodeRewriters;
 using Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.DockerfileRewriters;
 using Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.ProcessRewriter;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
-using Altinn.Studio.StudioctlServer.Platform;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.MSBuild;

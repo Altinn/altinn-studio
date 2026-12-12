@@ -1,4 +1,3 @@
-using Altinn.Studio.StudioctlServer.Platform;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.MSBuild;
 

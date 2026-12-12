@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text.Json;
-using Altinn.Studio.StudioctlServer.Platform;
 using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -54,7 +53,7 @@ internal static class V9PackageVersionResolver
         CancellationToken cancellationToken
     )
     {
-        var startInfo = ProcessUtil.CreateDotnetStartInfo(
+        var startInfo = DotnetProcess.StartInfo(
             "package",
             "search",
             packageId,
@@ -71,7 +70,7 @@ internal static class V9PackageVersionResolver
             Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start dotnet package search.");
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await ProcessUtil.WaitForExitOrKillAsync(process, cancellationToken);
+        await DotnetProcess.WaitForExitOrKillAsync(process, cancellationToken);
         var stdout = await stdoutTask;
         var stderr = await stderrTask;
 

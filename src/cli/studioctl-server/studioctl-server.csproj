@@ -13,7 +13,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Studioctl.Tests" />
-    <ProjectReference Include="../../common/dotnet/Altinn.Studio.Common/Altinn.Studio.Common.csproj" />
+    <ProjectReference Include="../upgrade/Altinn.Studio.AppUpgrade.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -22,18 +22,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Acornima" />
-    <PackageReference Include="AngleSharp" />
     <PackageReference Include="LibGit2Sharp" />
     <PackageReference Include="Microsoft.Build" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Build.Framework" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Build.Locator" />
     <PackageReference Include="Microsoft.Build.Tasks.Core" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Build.Utilities.Core" ExcludeAssets="runtime" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
-    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" />
     <PackageReference Include="Microsoft.NET.StringTools" ExcludeAssets="runtime" PrivateAssets="all" />
-    <PackageReference Include="Newtonsoft.Json" />
-    <PackageReference Include="NuGet.Versioning" />
   </ItemGroup>
 </Project>

@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using Altinn.Studio.StudioctlServer.Platform;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -31,7 +30,7 @@ internal static class DotnetRestore
         CancellationToken cancellationToken
     )
     {
-        var startInfo = ProcessUtil.CreateDotnetStartInfo("restore", projectFile, "-tl:off");
+        var startInfo = DotnetProcess.StartInfo("restore", projectFile, "-tl:off");
         // A repository may place its NuGet cache under the checkout, even by absolute path.
         // Keep it with the other disposable build output in that case.
         if (HasPackageCacheSetting(projectFolder) || HasPackageCacheSetting(Path.GetDirectoryName(projectFile)))
@@ -51,7 +50,7 @@ internal static class DotnetRestore
             Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start dotnet restore.");
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await ProcessUtil.WaitForExitOrKillAsync(process, cancellationToken);
+        await DotnetProcess.WaitForExitOrKillAsync(process, cancellationToken);
         return ($"{await stdoutTask}\n{await stderrTask}", process.ExitCode);
     }
 

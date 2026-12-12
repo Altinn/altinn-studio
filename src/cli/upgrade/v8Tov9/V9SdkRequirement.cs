@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using Altinn.Studio.StudioctlServer.Platform;
 using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -137,7 +136,7 @@ internal static class V9SdkRequirement
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var startInfo = ProcessUtil.CreateDotnetStartInfo(argument);
+        var startInfo = DotnetProcess.StartInfo(argument);
         startInfo.WorkingDirectory = projectFolder;
         startInfo.RedirectStandardOutput = true;
         startInfo.RedirectStandardError = true;
@@ -145,7 +144,7 @@ internal static class V9SdkRequirement
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start dotnet.");
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await ProcessUtil.WaitForExitOrKillAsync(process, cancellationToken);
+        await DotnetProcess.WaitForExitOrKillAsync(process, cancellationToken);
         return new DotnetResult(process.ExitCode, await stdoutTask, await stderrTask);
     }
 
