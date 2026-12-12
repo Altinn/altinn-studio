@@ -101,6 +101,33 @@ public sealed class RemovedAppFilesApiDetectorTests : IDisposable
     }
 
     [Fact]
+    public void SyntaxOnlyRerunKeepsRemovedSettingsBehindConditionalAccess()
+    {
+        _app.Write(
+            "logic/Settings.cs",
+            """
+            using Altinn.App.Core.Configuration;
+            public class Settings(AppSettings? settings)
+            {
+                public bool Enabled => settings?.EnableEFormidling ?? false;
+                public string Footer => settings?.FooterFileName?.Trim() ?? "";
+                public string? Kept => settings?.AppOidcProvider;
+            }
+            """
+        );
+
+        var scanner = Scanner();
+        Assert.Equal(
+            ["logic/Settings.cs:4: EnableEFormidling"],
+            Locations(new LegacyEFormidlingCodeDetector(scanner).Detect()).Select(Normalize)
+        );
+        Assert.Equal(
+            ["logic/Settings.cs:5: FooterFileName"],
+            Locations(new RemovedAppSettingsMemberDetector(scanner).Detect()).Select(Normalize)
+        );
+    }
+
+    [Fact]
     public void Internalized_types_are_reported_except_the_language_data_type()
     {
         _app.Write(

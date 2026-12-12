@@ -366,18 +366,24 @@ internal static class CSharpSyntaxQueries
     }
 
     /// <summary>
-    /// Member accesses <c>X.member</c> where <c>member</c> is in <paramref name="memberNames"/>,
+    /// Member accesses <c>X.member</c> or <c>X?.member</c> where <c>member</c> is in <paramref name="memberNames"/>,
     /// regardless of what <c>X</c> is. Used for distinctive members like
     /// <c>AppSettings.EnableEFormidling</c> that cannot be resolved without a semantic model; the
     /// member name is distinctive enough that matching on it alone is an acceptable heuristic.
     /// </summary>
     public static IEnumerable<CSharpApiMatch> MemberReferences(ScannedCSharpFile file, IReadOnlySet<string> memberNames)
     {
-        foreach (var access in file.Root.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
+        foreach (var node in file.Root.DescendantNodes())
         {
-            if (memberNames.Contains(access.Name.Identifier.Text))
+            var name = node switch
             {
-                yield return new CSharpApiMatch(file, access.Name, access.Name.Identifier.Text);
+                MemberAccessExpressionSyntax access => access.Name,
+                MemberBindingExpressionSyntax binding => binding.Name,
+                _ => null,
+            };
+            if (name is not null && memberNames.Contains(name.Identifier.Text))
+            {
+                yield return new CSharpApiMatch(file, name, name.Identifier.Text);
             }
         }
     }
