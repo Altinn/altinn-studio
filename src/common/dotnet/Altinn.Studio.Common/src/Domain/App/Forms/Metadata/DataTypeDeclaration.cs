@@ -30,6 +30,7 @@ sealed class DataTypeDeclaration
         bool invalidLogic = false;
         NanoJsonValue taskIds = default;
         List<(int Start, int End)>? unresolvedLists = null;
+        List<ContributorDeclaration>? contributors = null;
         TaskIdDeclaration? first = null;
         List<TaskIdDeclaration>? repeated = null;
         int previousEnd = dataType.Start + 1;
@@ -43,6 +44,17 @@ sealed class DataTypeDeclaration
                     (unresolvedIds ??= []).Add((id.Start, id.End));
                 }
                 id = property.Value;
+            }
+            else if (
+                property.IsPropertyNameIgnoreCase(ContributorDeclaration.LegacyName.AsSpan())
+                || property.IsPropertyNameIgnoreCase(ContributorDeclaration.Name.AsSpan())
+            )
+            {
+                (contributors ??= []).Add(new ContributorDeclaration(property, previousEnd));
+            }
+            else if (property.IsPropertyNameIgnoreCase("allowedContentTypes".AsSpan()))
+            {
+                ContentTypes = new AllowedContentTypes(property, previousEnd);
             }
             else if (property.IsPropertyNameIgnoreCase("appLogic".AsSpan()))
             {
@@ -78,6 +90,11 @@ sealed class DataTypeDeclaration
             previousEnd = property.Value.End;
         }
 
+        if (contributors is not null)
+        {
+            Contributors = [.. contributors];
+        }
+
         HasInvalidId = id.Type is not (NanoJsonType.Undefined or NanoJsonType.String);
         Id = id.TryGetString(out var value) ? value : null;
         if (HasInvalidId)
@@ -107,6 +124,12 @@ sealed class DataTypeDeclaration
             UnresolvedTaskLists = new ValueList<(int, int)>(unresolvedLists.ToArray());
         }
     }
+
+    /// <summary>Both spellings, including repeated declarations, in source order.</summary>
+    public ValueList<ContributorDeclaration> Contributors { get; }
+
+    /// <summary>The final allowedContentTypes declaration, if present.</summary>
+    public AllowedContentTypes? ContentTypes { get; }
 
     /// <summary>Whether this item in the data type array is an object.</summary>
     public bool IsObject { get; }

@@ -1,5 +1,6 @@
 using System;
 using System.Text;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
 
@@ -19,6 +20,46 @@ sealed partial class FormsMetadata
 
         internal readonly string Finish() =>
             _result is null ? source : _result.Append(source, _cursor, source.Length - _cursor).ToString();
+
+        internal void RenameContributorList(ContributorDeclaration property)
+        {
+            var result = _result ??= new StringBuilder(source.Length);
+            result.Append(source, _cursor, property.Start - _cursor);
+            result.Append('"').Append(ContributorDeclaration.Name).Append('"');
+            _cursor = property.NameEnd;
+        }
+
+        internal void Append(AllowedContentTypes list, ValueList<string> values)
+        {
+            var result = _result ??= new StringBuilder(source.Length);
+            result.Append(source, _cursor, list.LastItemEnd - _cursor);
+            var separator = Separator(list.LastItemStart);
+            for (int i = 0; i < values.Count; i++)
+            {
+                var json = new NanoJsonWriter();
+                json.WriteStringValue(values[i]);
+                result.Append(',').Append(separator).Append(json.ToString());
+            }
+            _cursor = list.LastItemEnd;
+        }
+
+        private readonly string Separator(int start)
+        {
+            var offset = start;
+            while (offset > 0 && source[offset - 1] is ' ' or '\t' or '\r' or '\n')
+            {
+                offset--;
+                if (source[offset] == '\n')
+                {
+                    if (offset > 0 && source[offset - 1] == '\r')
+                    {
+                        offset--;
+                    }
+                    break;
+                }
+            }
+            return offset == start ? " " : source.Substring(offset, start - offset);
+        }
 
         internal void ReplaceWithList(TaskIdDeclaration property)
         {

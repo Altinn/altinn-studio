@@ -81,6 +81,9 @@ sealed class DataTypeDeclarations
     /// <summary>Whether an entry declares this ID.</summary>
     public bool Contains(string id) => _first.ContainsKey(id);
 
+    /// <summary>Gets the index the app uses when several data types have the same ID.</summary>
+    public bool TryFindFirstIndex(string id, out int index) => _first.TryGetValue(id, out index);
+
     /// <summary>Whether more than one entry declares this ID.</summary>
     public bool IsDuplicate(string id) => _repeated?.Contains(id) == true;
 }
