@@ -3,6 +3,7 @@ using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
+/// <summary>The migration family selected by the caller.</summary>
 public enum UpgradeTarget
 {
     FrontendV4,
@@ -19,7 +20,7 @@ public sealed record UpgradeRequest(
 );
 
 /// <summary>A live observation. Only the completed plan describes the proposed changes.</summary>
-public sealed record UpgradeProgress(string Phase, string Activity);
+public sealed record UpgradeProgress(string Phase, string Activity, string? RuleId = null);
 
 /// <summary>
 /// Plans against a private copy of the working files. No upgrade writes back to the source until
@@ -40,6 +41,10 @@ public sealed class UpgradeEngine
         _findSdkProblem = findSdkProblem;
     }
 
+    /// <summary>
+    /// Inspect the working files and compute a proposal without modifying the checkout. The caller
+    /// owns the returned plan and must dispose it even if a prerequisite prevents application.
+    /// </summary>
     public async Task<UpgradePlan> Plan(
         UpgradeRequest request,
         Action<UpgradeProgress>? progress = null,
@@ -53,7 +58,7 @@ public sealed class UpgradeEngine
         cancellationToken.ThrowIfCancellationRequested();
         var source = Path.GetFullPath(request.ProjectFolder);
         var phase = "Inspect";
-        void Activity(string name) => progress?.Invoke(new UpgradeProgress(phase, name));
+        void Activity(string name, string? ruleId = null) => progress?.Invoke(new UpgradeProgress(phase, name, ruleId));
 
         var report = new UpgradeReport { PhaseStarted = value => phase = value, StepStarted = Activity };
         using var output = new StringWriter(CultureInfo.InvariantCulture);

@@ -17,7 +17,10 @@ internal sealed record MigrationResult(IReadOnlyList<UpgradeMessage> Messages)
     {
         get
         {
-            if (Messages.Any(message => message.Status == UpgradeMessageStatus.Failed))
+            if (
+                Messages.Any(message => message.Status == UpgradeMessageStatus.Failed)
+                || Findings.Any(finding => finding.Severity == "error")
+            )
                 return MigrationStatus.Failed;
             return RequiresManualFollowUp ? MigrationStatus.Manual : MigrationStatus.Completed;
         }

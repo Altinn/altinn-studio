@@ -57,7 +57,7 @@ public sealed class WarnOnlyDetectorTests
         var project = app.Write("App.csproj", "<Project />");
         app.Write("Program.cs", """services.ConfigureMaskinportenClient("private-section");""");
         var starts = new List<string>();
-        var report = new UpgradeReport { StepStarted = starts.Add };
+        var report = new UpgradeReport { StepStarted = (name, _) => starts.Add(name) };
 
         var pipeline = new MigrationPipeline(app.Root, null, report, CancellationToken.None);
         var result = await pipeline.Run(new CSharpMigrations(project, null).RemovedApiCheck());

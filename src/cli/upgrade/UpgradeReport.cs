@@ -31,7 +31,12 @@ public enum UpgradeMessageStatus
 public sealed record UpgradeMessage(string Text, UpgradeMessageStatus Status);
 
 /// <summary>One migration step and everything it reported, in emission order.</summary>
-public sealed record UpgradeStep(string Name, IReadOnlyList<UpgradeMessage> Messages, bool Structured = false);
+public sealed record UpgradeStep(
+    string Name,
+    IReadOnlyList<UpgradeMessage> Messages,
+    bool Structured = false,
+    string? RuleId = null
+);
 
 /// <summary>
 /// Collects the structured result of an upgrade run: every step in the order it began, each with the
@@ -48,28 +53,29 @@ internal sealed class UpgradeReport
     public bool CanApply { get; set; } = true;
 
     /// <summary>The observer sees each activity as soon as it begins, before it reports any messages.</summary>
-    public Action<string>? StepStarted { get; init; }
+    public Action<string, string?>? StepStarted { get; init; }
 
     /// <summary>Structured decisions from migrated steps, in their original order.</summary>
     public IReadOnlyList<UpgradeFinding> Findings => [.. _steps.SelectMany(step => step.Findings)];
 
     /// <summary>Steps, in the order they began.</summary>
     public IReadOnlyList<UpgradeStep> Steps =>
-        [.. _steps.Select(step => new UpgradeStep(step.Name, [.. step.Messages], step.Structured))];
+        [.. _steps.Select(step => new UpgradeStep(step.Name, [.. step.Messages], step.Structured, step.RuleId))];
 
     /// <summary>The caller keeps the handle for the step it started.</summary>
-    internal StepState BeginStep(string name)
+    internal StepState BeginStep(string name, string? ruleId = null)
     {
-        var step = new StepState(name);
+        var step = new StepState(name, ruleId);
         _steps.Add(step);
-        StepStarted?.Invoke(name);
+        StepStarted?.Invoke(name, ruleId);
         return step;
     }
 
     /// <summary>The mutable backing of one step.</summary>
-    internal sealed class StepState(string name)
+    internal sealed class StepState(string name, string? ruleId)
     {
         internal string Name { get; } = name;
+        internal string? RuleId { get; } = ruleId;
 
         internal List<UpgradeMessage> Messages { get; } = [];
 
@@ -93,7 +99,7 @@ internal sealed class UpgradeReport
         /// <summary>Marks this step's legacy messages as fully represented by the supplied findings.</summary>
         internal void Describe(IReadOnlyList<UpgradeFinding> findings)
         {
-            Findings = findings;
+            Findings = [.. findings.Select(finding => finding with { RuleId = RuleId })];
             Structured = findings.Count > 0;
         }
     }

@@ -55,7 +55,7 @@ internal static class V8CompilationLoader
     /// </summary>
     internal static async Task<SemanticAnalysis> LoadAsync(UpgradeReport report, Func<Task<SemanticAnalysis>> loadCore)
     {
-        var step = report.BeginStep(StepName);
+        var step = report.BeginStep(StepName, "csharp.analysis");
         var timer = Stopwatch.StartNew();
         SemanticAnalysis result;
         try

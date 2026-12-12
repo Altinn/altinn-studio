@@ -65,7 +65,7 @@ internal sealed class MigrationPipeline(
         if (!_started.Add(migration.Id))
             throw new InvalidOperationException($"Duplicate migration id '{migration.Id}'.");
 
-        var step = report.BeginStep(migration.Name);
+        var step = report.BeginStep(migration.Name, migration.Id);
         var context = new MigrationContext(root, journal?.For(migration.Id) ?? default, cancellationToken);
         MigrationResult result;
         try
@@ -84,6 +84,8 @@ internal sealed class MigrationPipeline(
             step.Add(message.Text, message.Status);
         if (result.Findings.Count != 0)
             step.Describe(result.Findings);
+        else if (result.Messages.Count == 0 && result.Edits.Count > 0)
+            step.Ok($"Updated {result.Edits.Count} file(s)");
         else if (result.Messages.Count == 0)
             step.Add(migration.Unchanged, migration.CleanStatus);
 

@@ -13,7 +13,11 @@ public sealed record UpgradeFinding(
     string Title,
     string Guidance,
     IReadOnlyList<UpgradeEvidence> Evidence
-);
+)
+{
+    /// <summary>The producing rule, shared with progress, steps and changed file owners.</summary>
+    public string? RuleId { get; init; }
+}
 
 /// <summary>A repository-relative location. Line is one-based, or zero for a whole file.</summary>
 public sealed record UpgradeEvidence(string Path, int Line, string Symbol)

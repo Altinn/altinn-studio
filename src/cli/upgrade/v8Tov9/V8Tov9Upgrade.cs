@@ -149,7 +149,7 @@ internal static class V8Tov9Upgrade
             return;
         }
 
-        var step = report.BeginStep("Generated type names");
+        var step = report.BeginStep("Generated type names", "csharp.names");
         if (skipSemanticAnalysis)
         {
             step.Skip("Kept generated type names qualified because semantic analysis is disabled.");

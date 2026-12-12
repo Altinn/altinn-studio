@@ -55,6 +55,7 @@ type UpgradeChange struct {
 
 // UpgradeFinding represents one decision with zero or more supporting locations.
 type UpgradeFinding struct {
+	RuleID   string            `json:"ruleId,omitempty"`
 	Code     string            `json:"code"`
 	Topic    string            `json:"topic"`
 	ActionID string            `json:"actionId"`
@@ -81,6 +82,7 @@ type UpgradeCheck struct {
 
 // UpgradeProgress describes the current activity of an in-flight upgrade.
 type UpgradeProgress struct {
+	RuleID   string `json:"ruleId,omitempty"`
 	Phase    string `json:"phase"`
 	Activity string `json:"activity"`
 }
@@ -93,6 +95,7 @@ type wireUpgradeResult struct {
 }
 
 type upgradeFrame struct {
+	RuleID        string             `json:"ruleId,omitempty"`
 	Result        *wireUpgradeResult `json:"result"`
 	Phase         string             `json:"phase"`
 	Activity      string             `json:"activity"`
@@ -150,7 +153,7 @@ func decodeUpgradeStream(decoder *json.Decoder, upgrade AppUpgrade) (AppUpgradeR
 			}
 			sequence = frame.Sequence
 			if upgrade.OnProgress != nil {
-				upgrade.OnProgress(UpgradeProgress{Phase: frame.Phase, Activity: frame.Activity})
+				upgrade.OnProgress(UpgradeProgress{Phase: frame.Phase, Activity: frame.Activity, RuleID: frame.RuleID})
 			}
 		case "result":
 			if err := decoder.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {

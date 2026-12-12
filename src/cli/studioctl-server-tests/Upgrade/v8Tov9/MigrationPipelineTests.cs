@@ -13,7 +13,7 @@ public sealed class MigrationPipelineTests
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
         var path = Path.Join(workspace.Root, "App", "value");
         var trace = new List<string>();
-        var report = new UpgradeReport { StepStarted = trace.Add };
+        var report = new UpgradeReport { StepStarted = (name, _) => trace.Add(name) };
         var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, CancellationToken.None);
         var manual = new UpgradeFinding("v9.check", "Settings", "check", "", "manual", "Choose a value", "", []);
 
@@ -38,7 +38,8 @@ public sealed class MigrationPipelineTests
 
         Assert.Equal(["Increment", "one", "Increment", "two"], trace);
         Assert.Equal(MigrationStatus.Manual, pipeline.Status);
-        Assert.Equal(manual, Assert.Single(report.Findings));
+        Assert.Equal(manual with { RuleId = "one" }, Assert.Single(report.Findings));
+        Assert.Equal(["one", "two"], report.Steps.Select(s => s.RuleId));
         Assert.Equal(["one", "two"], Assert.Single(workspace.InspectCandidate(CancellationToken.None).Changes).Owners);
         Assert.Equal("3", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
         Assert.Equal("1", app.Read("value"));
