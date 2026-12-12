@@ -1,0 +1,44 @@
+{
+    "$schema": "https://altinncdn.no/toolkits/altinn-app-frontend/4/schemas/json/layout/layout.schema.v1.json",
+    "data": {
+        "layout": [
+            {
+                "id": "outerGroup",
+                "type": "RepeatingGroup",
+                "dataModelBindings": {
+                    "group": "Outer"
+                },
+                "hiddenRow": ["dataModel", "Outer.HideRow"],
+                "children": ["outerName", "innerGroup"]
+            },
+            {
+                "id": "outerName",
+                "type": "Input",
+                "dataModelBindings": {
+                    "simpleBinding": "Outer.Name"
+                }
+            },
+            {
+                "id": "innerGroup",
+                "type": "RepeatingGroup",
+                "dataModelBindings": {
+                    "group": "Outer.Inner"
+                },
+                "hiddenRow": ["dataModel", "Outer.Inner.HideRow"],
+                "children": ["innerName"],
+                "rowsAfter": [{ "cells": [{ "component": "innerSummary" }] }]
+            },
+            {
+                "id": "innerSummary",
+                "type": "Paragraph"
+            },
+            {
+                "id": "innerName",
+                "type": "Input",
+                "dataModelBindings": {
+                    "simpleBinding": "Outer.Inner.Name"
+                }
+            }
+        ]
+    }
+}
