@@ -14,7 +14,6 @@ public sealed class MetadataBindingsTests
     {
         Assert.Null(MetadataBindings.Parse("[]"));
         Assert.Null(MetadataBindings.Parse("""{"dataTypes":["""));
-        Assert.Null(DataTypeBinding.Parse("false"));
         Assert.True(MetadataBindings.Parse("{}") is { HasDataTypes: false, HasInvalidDataTypes: false });
         Assert.True(
             MetadataBindings.Parse("""{"dataTypes":{}}""") is { HasDataTypes: false, HasInvalidDataTypes: true }
@@ -129,8 +128,7 @@ public sealed class MetadataBindingsTests
     [InlineData("""{"taskId": "nested"}""", "Invalid")]
     public void PreservesTheShapeOfAnUnboundScalar(string value, string kind)
     {
-        var binding = DataTypeBinding.Parse($$"""{ "taskId": {{value}}, "id": "model" }""");
-        Assert.NotNull(binding);
+        var binding = ParseSingle($$"""{"dataTypes":[{ "taskId": {{value}}, "id": "model" }]}""");
         Assert.Equal(kind, binding.TaskId?.Kind.ToString());
         Assert.Empty(binding.BoundTasks);
         Assert.Null(binding.CheckV9());
@@ -144,8 +142,7 @@ public sealed class MetadataBindingsTests
     [InlineData("[{}]", "InvalidArray", "ALTINNAPP0604")]
     public void AnExplicitListNeverFallsBackToTheScalar(string value, string kind, string code)
     {
-        var binding = DataTypeBinding.Parse($$"""{ "id":"model", "taskId":"Task_1", "taskIds":{{value}} }""");
-        Assert.NotNull(binding);
+        var binding = ParseSingle($$"""{"dataTypes":[{ "id":"model", "taskId":"Task_1", "taskIds":{{value}} }]}""");
         Assert.Equal(kind, binding.TaskIdsKind.ToString());
         Assert.Empty(binding.BoundTasks);
         Assert.Equal(code, binding.CheckV9()?.Code);
@@ -154,9 +151,8 @@ public sealed class MetadataBindingsTests
     [Fact]
     public void KeepsValidNamesAndLocationsFromAPartlyUnreadableList()
     {
-        const string text = """{"taskIds": ["one", 42, null, "two", {}]}""";
-        var binding = DataTypeBinding.Parse(text);
-        Assert.NotNull(binding);
+        const string text = """{"dataTypes":[{"taskIds": ["one", 42, null, "two", {}]}]}""";
+        var binding = ParseSingle(text);
         Assert.Equal(TaskIdsKind.InvalidArray, binding.TaskIdsKind);
         Assert.Equal(["one", "two"], binding.ListedTasks);
         Assert.Equal(binding.ListedTasks, binding.BoundTasks);
@@ -184,4 +180,7 @@ public sealed class MetadataBindingsTests
             return Assert.Single(metadata.DataTypes);
         }
     }
+
+    private static DataTypeBinding ParseSingle(string text) =>
+        Assert.Single(Assert.IsType<MetadataBindings>(MetadataBindings.Parse(text)).DataTypes);
 }

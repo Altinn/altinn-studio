@@ -73,6 +73,77 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         );
     }
 
+    [Theory]
+    [InlineData(""" "taskId":"Task_1" """)]
+    [InlineData(""" "id":42, "taskIds":["Task_1"] """)]
+    [InlineData(""" "id":"ok", "taskIds":["Task_1"] """)]
+    [InlineData(""" "id":"model", "taskId":"Task_1", "taskIds":["Task_2"] """)]
+    [InlineData(""" "id":"model", "taskId":"Task_1", "TaskId":"Task_1" """)]
+    [InlineData(""" "id":"model", "taskIds":["Task_1"], "taskIds":["Task_1"] """)]
+    [InlineData(""" "id":"model", "taskIds":["Task_1",null] """)]
+    [InlineData(""" "id":"model", "taskId":false """)]
+    [InlineData(""" "id":"model", "taskIds":["Task_1"], "EnablePdfCreation":false """)]
+    [InlineData(""" "id":"model", "taskIds":["Task_1"], "AppLogic":{} """)]
+    [InlineData(""" "id":"model", "taskIds":["Task_1"], "ID":"other" """)]
+    public async Task UnresolvedMetadataKeepsAllFlagsAndTheProcess(string properties)
+    {
+        var metadata = $$$"""
+            {
+              "dataTypes":[
+                {"id":"ok", "taskIds":["Task_1"], "enablePdfCreation":true, "appLogic":{"classRef":"OK","autoCreate":true}},
+                {"enablePdfCreation":true, "appLogic":{"classRef":"Form","autoCreate":true}, {{{properties}}}}
+              ]
+            }
+            """;
+        var process = Process(Task("Task_1", "data"), Flow("Flow_end", "Task_1", "EndEvent_1"), EndEvent("EndEvent_1"));
+        _app.Write("config/applicationmetadata.json", metadata);
+        _app.Write("config/process/process.bpmn", process);
+
+        var result = await MigrateResult();
+
+        Assert.True(result.RequiresManualFollowUp);
+        Assert.Equal("metadata.pdfBinding", Assert.Single(result.Findings).Code);
+        Assert.Equal(metadata, _app.Read("config/applicationmetadata.json"));
+        Assert.Equal(process, _app.Read("config/process/process.bpmn"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CommentsEscapesTrailingCommasAndEncodingSurviveTheMigration(bool bom)
+    {
+        const string source = """
+            {
+              "DataTypes": [
+                /* keep this example
+                   "enablePdfCreation": false,
+                */
+                {"ID":"model", "TaskIds":["Task_1",], "EnableP\u0064fCreation":true, "AppLogic":{"ClassRef":"A","AutoCreate":true}},
+              ],
+            }
+            """;
+        var bytes = System.Text.Encoding.UTF8.GetBytes(source);
+        _app.WriteBytes("config/applicationmetadata.json", bom ? [0xEF, 0xBB, 0xBF, .. bytes] : bytes);
+        _app.Write(
+            "config/process/process.bpmn",
+            Process(Task("Task_1", "data"), Flow("Flow_end", "Task_1", "EndEvent_1"), EndEvent("EndEvent_1"))
+        );
+
+        Assert.False((await MigrateResult()).RequiresManualFollowUp);
+        Assert.NotNull(ElementById(ProcessAfter(), "PdfTask_Task_1"));
+        var process = _app.Read("config/process/process.bpmn");
+        var updated = _app.ReadBytes("config/applicationmetadata.json");
+        Assert.Equal(bom, updated is [0xEF, 0xBB, 0xBF, ..]);
+        Assert.Equal(
+            source.Replace("\"EnableP\\u0064fCreation\":true, ", "", StringComparison.Ordinal),
+            _app.Read("config/applicationmetadata.json")
+        );
+
+        Assert.False((await MigrateResult()).RequiresManualFollowUp);
+        Assert.Equal(updated, _app.ReadBytes("config/applicationmetadata.json"));
+        Assert.Equal(process, _app.Read("config/process/process.bpmn"));
+    }
+
     [Fact]
     public async Task AttachmentAndTaskLessDataTypes_WereLegacyNoOps_GetNoPdfTask()
     {
@@ -1459,7 +1530,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
                 """
                     {
                       "appLogic": { "classRef": "Form" },
-                      "taskId": "Task_1",
+                      "taskIds": ["Task_1"],
                       "enablePdfCreation": true
                     }
                 """

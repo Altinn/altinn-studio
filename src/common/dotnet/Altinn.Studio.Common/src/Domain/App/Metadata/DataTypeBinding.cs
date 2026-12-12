@@ -67,6 +67,7 @@ sealed class DataTypeBinding
             previousEnd = property.Value.End;
         }
 
+        HasInvalidId = id.Type is not (NanoJsonType.Undefined or NanoJsonType.String);
         Id = id.TryGetString(out var value) ? value : null;
         if (logic.Type != NanoJsonType.Undefined)
         {
@@ -86,6 +87,9 @@ sealed class DataTypeBinding
 
     /// <summary>The last <c>id</c>, or <c>null</c> if absent or not a string.</summary>
     public string? Id { get; }
+
+    /// <summary>Whether the effective property is present but does not hold a string.</summary>
+    public bool HasInvalidId { get; }
 
     /// <summary>Whether this entry declares its own <c>id</c> more than once.</summary>
     public bool HasDuplicateId { get; }
@@ -129,15 +133,6 @@ sealed class DataTypeBinding
         Id is { } id && TaskId is { Value: { Length: > 0 } task } property
             ? new TaskIdFinding(id, task, property.ValueStart, property.End, TaskIds.HasValue)
             : null;
-
-    /// <summary>Reads one data type in isolation. Returns <c>null</c> unless its text is a JSON object.</summary>
-    public static DataTypeBinding? Parse(string text)
-    {
-        using var reader = AppFileJson.CreateReader();
-        return reader.TryRead(text, out var item, out _) && item.Type == NanoJsonType.Object
-            ? new DataTypeBinding(item)
-            : null;
-    }
 
     private static (TaskIdsKind Kind, ValueList<TaskIdReference>? Items, ValueList<string> Names) ReadTaskIds(
         NanoJsonValue value

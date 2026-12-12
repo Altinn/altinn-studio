@@ -1,14 +1,14 @@
 using System.Text;
-using System.Text.Json;
 using System.Xml;
 using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
 
 /// <summary>
 /// Coordinates the migration away from the deprecated <c>enablePdfCreation</c> flag: adds a <c>pdf</c>
 /// service task to the process for each task that relied on it, then strips the flag from
-/// applicationmetadata.json. See <see cref="ApplicationMetadataPdfRewriter"/> for the legacy semantics.
+/// applicationmetadata.json. See <see cref="PdfMetadataPlan"/> for the legacy semantics.
 ///
 /// A task whose settings name a custom PDF layout (<c>pages.pdfLayoutName</c>) had its legacy PDF
 /// rendered from that layout, which a service task in automatic mode (<c>autoPdfTaskIds</c>) ignores.
@@ -57,14 +57,11 @@ internal sealed class PdfServiceTaskMigrator
             return new MigrationResult(messages);
         }
 
-        var metadataRewriter = new ApplicationMetadataPdfRewriter(metadataFile);
-
-        JsonDocument metadata;
-        IReadOnlyList<TaskRequiringPdf> tasksRequiringPdf;
+        var original = await File.ReadAllBytesAsync(metadataFile);
+        MetadataBindings? metadata;
         try
         {
-            metadata = metadataRewriter.Read();
-            tasksRequiringPdf = metadataRewriter.GetTasksRequiringPdf(metadata.RootElement);
+            metadata = MetadataBindings.Parse(Utf8TextFile.Decode(original).Text);
         }
         catch (DecoderFallbackException)
         {
@@ -75,18 +72,44 @@ internal sealed class PdfServiceTaskMigrator
             );
             return new MigrationResult(messages);
         }
-        catch (JsonException ex)
+        if (metadata is null)
         {
             messages.Todo(
-                $"config/applicationmetadata.json is not valid JSON ({ex.Message}); skipped PDF service task "
+                "config/applicationmetadata.json is not valid JSON; skipped PDF service task "
                     + "migration. Fix the file and re-run the upgrade."
             );
             return new MigrationResult(messages);
         }
 
-        using var _ = metadata;
+        var plan = PdfMetadataPlan.Create(metadata);
+        if (plan is null)
+        {
+            return new MigrationResult
+            {
+                Findings =
+                [
+                    UpgradeFinding.Decision(
+                        "metadata.pdfBinding",
+                        "metadata",
+                        "resolvePdfBinding",
+                        UpgradeSeverity.Manual,
+                        UpgradeDisposition.Manual,
+                        [UpgradeEvidence.InApp("config/applicationmetadata.json", 0, "enablePdfCreation")]
+                    ),
+                ],
+            };
+        }
+
+        foreach (var id in plan.UnboundModels)
+        {
+            messages.Warn(
+                $"DataType '{id ?? "<unknown>"}' has enablePdfCreation but no taskId; this was a no-op in "
+                    + "the legacy backend, so no PDF service task was added."
+            );
+        }
+
         var taskUi = new TaskUiSettings(_projectFolder);
-        var needsInsertion = tasksRequiringPdf.Count > 0;
+        var needsInsertion = plan.Tasks.Count > 0;
         var checkCopies =
             taskUi.UiFolder is { } folder
             && !File.Exists(Path.Combine(folder, TaskUiSettings.LayoutSetsFileName))
@@ -102,13 +125,8 @@ internal sealed class PdfServiceTaskMigrator
             if (processRewriter is null)
                 return new MigrationResult(messages);
 
-            var creators = DataElementCreators.Find(
-                _projectFolder,
-                _code,
-                metadata.RootElement,
-                processRewriter.Document
-            );
-            var (tasks, uncertain) = PlanPdfTasks(tasksRequiringPdf, creators, taskUi, messages);
+            var creators = DataElementCreators.Find(_projectFolder, _code, metadata, processRewriter.Document);
+            var (tasks, uncertain) = PlanPdfTasks(plan.Tasks, creators, taskUi, messages);
 
             // Decide how each task's PDF must render before changing anything. A task whose legacy PDF
             // came from a custom layout gets a layout set of its own for its PDF service task.
@@ -216,15 +234,8 @@ internal sealed class PdfServiceTaskMigrator
         }
 
         // Strip the flag last, so a failure inserting service tasks above leaves metadata untouched.
-        await metadataRewriter.StripEnablePdfCreation(edits);
-        messages.WarnRange(metadataRewriter.GetWarnings());
-
-        // The rewriter leaves the flag in place when it can't strip it safely (unusual formatting, or
-        // a result that would not parse); that too is manual follow-up.
-        if (metadataRewriter.ManualActionRequired)
-        {
-            messages.Todo("PDF service task migration needs manual follow-up. Review the warnings above.");
-        }
+        if (plan.Updated != metadata.Source)
+            edits.Apply([Utf8TextFile.ReplaceSource(metadataFile, original, plan.Updated)]);
 
         return new MigrationResult(messages);
     }
