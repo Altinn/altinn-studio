@@ -5,6 +5,7 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
+using Altinn.Studio.Common.Domain.App;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
 using LayoutSetsToTaskUiMigrator = Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration.LayoutSetsToTaskUiMigrator;
 
@@ -74,6 +75,42 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
             _app.Read("config/applicationmetadata.json"),
             StringComparison.Ordinal
         );
+    }
+
+    [Fact]
+    public async Task LaterEditsMustPreserveThePdfBindingEvenWhenTaskIdsWereAlreadyConverted()
+    {
+        const string source = """
+            {"dataTypes":[{"id":"model","taskIds":["Task_1"],"enablePdfCreation":true,
+            "appLogic":{"classRef":"Form","autoCreate":true},"allowedContributers":[]}]}
+            """;
+        _app.Write(AppPaths.ProjectRelative(AppPaths.Metadata), source);
+        _app.Write(
+            AppPaths.ProjectRelative(AppPaths.Process),
+            Process(Task("Task_1", "data"), Flow("Flow_end", "Task_1", "EndEvent_1"), EndEvent("EndEvent_1"))
+        );
+        var token = TestContext.Current.CancellationToken;
+        using var workspace = UpgradeWorkspace.Create(_app.Root, token);
+        var files = new AppFiles(workspace.Root);
+        Assert.Empty(DataTypeTaskIdsMigration.Plan(await files.ReadMetadata(token)).Edits);
+        var migrator = new PdfServiceTaskMigrator(
+            files,
+            new CSharpSourceScanner(Path.Combine(workspace.Root, AppPaths.App))
+        );
+        await migrator.Migrate(workspace.Journal.For("pdf"), token);
+        await AllowedContributorsMigration.Migrate(workspace.Root, workspace.Journal.For("contributors"));
+
+        var file = Path.Combine(workspace.Root, AppPaths.Metadata);
+        var revised = await File.ReadAllTextAsync(file, token);
+        Assert.Contains("allowedContributors", revised, StringComparison.Ordinal);
+        Assert.DoesNotContain("enablePdfCreation", revised, StringComparison.Ordinal);
+        var later = workspace.Journal.For("later");
+        Assert.Throws<InvalidDataException>(() =>
+            later.Write(file, revised.Replace("Task_1", "Task_2", StringComparison.Ordinal))
+        );
+        Assert.Throws<InvalidDataException>(() => later.Write(file, source));
+        Assert.Throws<InvalidDataException>(() => later.Write(file, revised.Insert(1, "\"enablePdfCreation\":true,")));
+        Assert.Equal(revised, await File.ReadAllTextAsync(file, token));
     }
 
     [Theory]

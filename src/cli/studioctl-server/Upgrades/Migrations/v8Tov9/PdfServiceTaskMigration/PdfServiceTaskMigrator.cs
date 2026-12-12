@@ -271,7 +271,14 @@ internal sealed class PdfServiceTaskMigrator
 
         // Strip the flag last, so a failure inserting service tasks above leaves metadata untouched.
         if (plan.Updated != metadata.Source)
-            edits.Apply([revision.Replace(plan.Updated)]);
+        {
+            var updated = revision.Replace(plan.Updated) with
+            {
+                AcceptsLaterRevision = candidate =>
+                    PdfMetadataPlan.AcceptsRevision(metadata, MetadataRevision.Parse(candidate)),
+            };
+            edits.Apply([updated]);
+        }
 
         return new MigrationResult(messages);
     }

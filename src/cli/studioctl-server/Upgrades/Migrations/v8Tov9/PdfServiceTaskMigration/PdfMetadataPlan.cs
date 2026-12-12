@@ -65,12 +65,7 @@ internal sealed record PdfMetadataPlan(
         )
             return null;
 
-        var candidate = MetadataBindings.Parse(updated);
-        if (
-            candidate is not { PdfCreation: null }
-            || candidate.DataTypes.Any(t => t.PdfCreation is not null)
-            || !metadata.PreservesTaskBindings(candidate)
-        )
+        if (!AcceptsRevision(metadata, MetadataBindings.Parse(updated)))
             return null;
 
         var tasks = models
@@ -78,6 +73,13 @@ internal sealed record PdfMetadataPlan(
             .Select(group => new TaskRequiringPdf(group.Key, [.. group]));
         return new(updated, [.. tasks], unbound);
     }
+
+    // A resumed upgrade can retire PDF flags without a preceding taskId edit. The PDF plan must
+    // protect the assignments it used, even when no other migration registered a requirement.
+    internal static bool AcceptsRevision(MetadataBindings source, MetadataBindings? candidate) =>
+        candidate is { PdfCreation: null }
+        && candidate.DataTypes.All(t => t.PdfCreation is null)
+        && source.PreservesTaskBindings(candidate);
 }
 
 /// <summary>A task that made a PDF in v8 and its qualifying models, in declaration order.</summary>
