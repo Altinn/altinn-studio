@@ -215,6 +215,11 @@ internal static class V8Tov9Upgrade
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateAsyncSuffixApis(scanner));
 
+        // After the Async suffix step, which completes the two-argument RemoveHiddenDataAsync calls while the
+        // option is still there to count.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, await MigrateRemovedArguments(scanner));
+
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateMisspelledApis(scanner));
 
@@ -1132,6 +1137,28 @@ internal static class V8Tov9Upgrade
         catch (Exception ex)
         {
             return Fail("Error removing the Async suffix from SDK method calls", ex);
+        }
+    }
+
+    /// <summary>
+    /// Removes the arguments v9 dropped: RowRemovalOption from RemoveHiddenData, GetCleanAccessor, RemoveDataField
+    /// and RemoveField, reporting other uses of the removed type, and language from IValidationService.
+    /// </summary>
+    static async Task<int> MigrateRemovedArguments(CSharpSourceScanner scanner)
+    {
+        UpgradeConsole.BeginStep("Removed arguments");
+        try
+        {
+            var result = new RemovedArgumentMigration(scanner).Migrate();
+            return ReportMigrationResult(
+                result,
+                cleanText: "No removed arguments in use",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error removing the arguments v9 dropped", ex);
         }
     }
 
