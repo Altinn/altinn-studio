@@ -45,7 +45,7 @@ public static class TaskBindingApps
                 AppPaths.LayoutSets,
                 """
                 {"sets":[
-                    {"id":"fo\u0072m","dataType":"model","tasks":["Task_1", "Task_1"]},
+                    {"id":"for\u006d","dataType":"model","tasks":["Task_1", "Task_1"]},
                 ],"uiSettings":{/* keep */"compact":true}}
                 """
             )

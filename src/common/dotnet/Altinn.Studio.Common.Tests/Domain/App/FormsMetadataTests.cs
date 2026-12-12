@@ -15,9 +15,7 @@ public sealed class FormsMetadataTests
         Assert.Null(FormsMetadata.Parse("[]"));
         Assert.Null(FormsMetadata.Parse("""{"dataTypes":["""));
         Assert.True(FormsMetadata.Parse("{}") is { HasDataTypes: false, HasInvalidDataTypes: false });
-        Assert.True(
-            FormsMetadata.Parse("""{"dataTypes":{}}""") is { HasDataTypes: false, HasInvalidDataTypes: true }
-        );
+        Assert.True(FormsMetadata.Parse("""{"dataTypes":{}}""") is { HasDataTypes: false, HasInvalidDataTypes: true });
         Assert.True(
             FormsMetadata.Parse("""{"dataTypes":[]}""")
                 is { HasDataTypes: true, HasInvalidDataTypes: false, DataTypes.Count: 0 }

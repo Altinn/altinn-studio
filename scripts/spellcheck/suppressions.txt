@@ -195,6 +195,19 @@ authorisation
 @paths src/cli/studioctl-server/Upgrades/** src/cli/studioctl-server-tests/Upgrade/**
 Organisation
 
+# The existing CLI response quotes both the old v8 spelling and its replacement.
+@identifiers Organisation Analyse CorrespondenceAuthorisation
+@paths src/cli/studioctl-server/Studioctl/UpgradePresentation.CSharpRewrites.cs
+Organisation
+Analyse
+Authorisation
+
+# The v8 action name, enum and existing guidance all refer to the same removed API.
+@identifiers ReplaceAuthorisation CorrespondenceAuthorisation authorisation
+@paths src/cli/studioctl-server/Studioctl/UpgradePresentation.RemovedApis.cs
+Authorisation
+authorisation
+
 # official English name of a Norwegian ministry, used as sample table data
 @paths **/StudioTable*Pagination/**
 Labour
