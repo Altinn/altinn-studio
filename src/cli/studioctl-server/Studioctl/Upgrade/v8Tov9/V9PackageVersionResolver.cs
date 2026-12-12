@@ -71,7 +71,7 @@ internal static class V9PackageVersionResolver
             Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start dotnet package search.");
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken);
+        await ProcessUtil.WaitForExitOrKillAsync(process, cancellationToken);
         var stdout = await stdoutTask;
         var stderr = await stderrTask;
 

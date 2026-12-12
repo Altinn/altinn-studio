@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 
 namespace Altinn.Studio.StudioctlServer.Platform;
@@ -42,5 +43,31 @@ internal static class ProcessUtil
         }
 
         return startInfo;
+    }
+
+    public static async Task WaitForExitOrKillAsync(Process process, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // WaitForExitAsync only stops waiting on cancellation; the command (and its child
+            // processes) keeps running unless killed explicitly.
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
+            {
+                // Best-effort: the process may have exited between the check and the kill.
+            }
+
+            throw;
+        }
     }
 }

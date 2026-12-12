@@ -145,26 +145,7 @@ internal static class V9SdkRequirement
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start dotnet.");
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        try
-        {
-            await process.WaitForExitAsync(cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            // WaitForExitAsync only stops waiting; terminate dotnet too.
-            try
-            {
-                if (!process.HasExited)
-                    process.Kill(entireProcessTree: true);
-            }
-            catch (Exception exception)
-                when (exception is InvalidOperationException or Win32Exception or NotSupportedException)
-            {
-                // Best-effort: the process may have exited between the check and the kill.
-            }
-            throw;
-        }
-
+        await ProcessUtil.WaitForExitOrKillAsync(process, cancellationToken);
         return new DotnetResult(process.ExitCode, await stdoutTask, await stderrTask);
     }
 

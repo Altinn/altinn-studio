@@ -134,6 +134,27 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         );
     }
 
+    [Fact]
+    public async Task PreviewDoesNotPopulateAnAbsolutePackageCacheInTheCheckout()
+    {
+        WritePackageApp("net10.0");
+        WritePackageVersion("9.0.0-preview.11");
+        using var service = new AppUpgradeService();
+        var result = await service.RunAsync(
+            new AppUpgradeRequest("v9", _app.Root, null, false, false),
+            new UpgradeRun("v9", true),
+            TestContext.Current.CancellationToken
+        );
+        Assert.False(V8Tov9Upgrade.IsError(result.ExitCode), Report(result));
+        var summary = Assert.IsType<UpgradeSummary>(result.Summary);
+        Assert.Contains(summary.Checks, c => c.Name == "restore" && c.Status == "passed");
+        Assert.Contains(summary.Changes, c => c.Path == "App/App.csproj");
+        Assert.DoesNotContain(summary.Changes, c => c.Path.Contains("packages", StringComparison.Ordinal));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "global-packages")));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "obj")));
+        Assert.Contains("net10.0", _app.Read("App.csproj"), StringComparison.Ordinal);
+    }
+
     private void WriteDependentProject() =>
         _app.Write(
             "../Tests/Tests.csproj",

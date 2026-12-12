@@ -1,6 +1,6 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Altinn.Studio.StudioctlServer.Platform;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -32,6 +32,13 @@ internal static class DotnetRestore
     )
     {
         var startInfo = ProcessUtil.CreateDotnetStartInfo("restore", projectFile, "-tl:off");
+        // A repository may place its NuGet cache under the checkout, even by absolute path.
+        // Keep it with the other disposable build output in that case.
+        if (HasPackageCacheSetting(projectFolder) || HasPackageCacheSetting(Path.GetDirectoryName(projectFile)))
+        {
+            startInfo.ArgumentList.Add("--packages");
+            startInfo.ArgumentList.Add(Path.Combine(projectFolder, "obj", "studioctl-packages"));
+        }
         if (configuration is not null)
         {
             startInfo.ArgumentList.Add($"-p:Configuration={configuration}");
@@ -44,30 +51,35 @@ internal static class DotnetRestore
             Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start dotnet restore.");
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        try
-        {
-            await process.WaitForExitAsync(cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            // WaitForExitAsync only stops waiting on cancellation; the restore (and its child
-            // processes) keeps running unless killed explicitly.
-            try
-            {
-                if (!process.HasExited)
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
-            {
-                // Best-effort: the process may have exited between the check and the kill.
-            }
-
-            throw;
-        }
-
+        await ProcessUtil.WaitForExitOrKillAsync(process, cancellationToken);
         return ($"{await stdoutTask}\n{await stderrTask}", process.ExitCode);
+    }
+
+    private static bool HasPackageCacheSetting(string? directory)
+    {
+        if (directory is null || !Directory.Exists(directory))
+            return false;
+        foreach (
+            var config in Directory
+                .EnumerateFiles(directory)
+                .Where(file => Path.GetFileName(file).Equals("NuGet.Config", StringComparison.OrdinalIgnoreCase))
+        )
+        {
+            if (
+                XDocument
+                    .Load(config)
+                    .Descendants("add")
+                    .Any(entry =>
+                        string.Equals(
+                            entry.Attribute("key")?.Value,
+                            "globalPackagesFolder",
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
+            )
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
