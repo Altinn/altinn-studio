@@ -56,6 +56,39 @@ internal sealed class ProjectChecks
         && _editable.Any(package => package.Name == FormsAppLibrary.ApiPackageName)
         && _editable.All(package => package.TargetMajor == major);
 
+    /// <summary>
+    /// Recheck the actual candidate declarations after all project edits and restore repairs.
+    /// A successful restore alone can still leave the API on v8 and Core on v9.
+    /// </summary>
+    internal bool PreservesPackageTarget(AppDescription candidate, SemanticVersion selected)
+    {
+        if (candidate.AppProject is not ProjectDescription.WellFormed)
+            return false;
+
+        var after = new ProjectChecks(candidate);
+        if (
+            !after.TargetsMajor(selected.Major)
+            || after.HasAltinnProjectReferences()
+            || _editable.Length != _packages.Length
+            || _editable.Length != after._editable.Length
+        )
+            return false;
+
+        // Keep each explicit reference, including a higher pin on a resumed upgrade.
+        // Comparing by package and version allows unrelated project edits to reorder items.
+        return Packages(this)
+            .Zip(Packages(after))
+            .All(pair =>
+                pair.First.Name == pair.Second.Name
+                && pair.Second.SemanticVersion is { } version
+                && version >= selected
+                && (pair.First.SemanticVersion is not { } previous || version >= previous)
+            );
+
+        static IEnumerable<FormsAppLibrary> Packages(ProjectChecks checks) =>
+            checks._editable.OrderBy(p => p.Name, StringComparer.Ordinal).ThenBy(p => p.SemanticVersion);
+    }
+
     public bool HasAmbiguousPackageVersions() => _editable.Any(package => package.SemanticVersion is null);
 
     public bool HasUnsupportedInheritedPackageVersions(string minimumVersion)

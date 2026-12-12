@@ -17,6 +17,30 @@ internal static class UpgradeMigrations
     private const string DefaultLayoutSetName = "form";
     private const string DefaultReceiptLayoutSetName = "receipt";
 
+    /// <summary>Check the final snapshot against the target that the migration actually selected.</summary>
+    internal static UpgradeFinding? VerifyTarget(
+        UpgradeTarget target,
+        UpgradeLibrary library,
+        AppDescription source,
+        AppDescription candidate
+    )
+    {
+        if (target != UpgradeTarget.V9 || library.Selected is not { } selected)
+            return null;
+        if (new ProjectChecks(source).PreservesPackageTarget(candidate, selected))
+            return null;
+
+        var declaration = UpgradeEvidence.File(AppPaths.Project) with
+        {
+            PackageTarget = new PackageTargetLocation(selected.Major, selected.Value, null, null),
+        };
+        return UpgradeFinding.Failed(
+            "project.packageTargetMismatch",
+            subject: AppPaths.Project,
+            evidence: [declaration]
+        );
+    }
+
     internal static async Task<UpgradeOutcome> Run(
         UpgradeRequest request,
         UpgradeWorkspace workspace,

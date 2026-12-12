@@ -19,6 +19,8 @@ internal static partial class UpgradePresentation
                 $"Could not determine whether the git repository has local changes: {problem.RequireDetail<GitDiagnostic>().Diagnostic}. Fix the repository before upgrading.",
             "checkout.missingProject" =>
                 $"Project file does not exist: {problem.RequireDetail<CheckoutLocation>().Path}",
+            "project.packageTargetMismatch" when problem.Evidence is [{ PackageTarget: { } target }] =>
+                $"The planned {problem.Subject} does not preserve the app package references at version {target.MinimumVersion} or later within v{target.MajorVersion}. Check Altinn.App.Api and Altinn.App.Core. No changes were applied.",
             "project.unsupportedSource" =>
                 $"Version(s) in project file {problem.RequireDetail<CheckoutLocation>().Path} are not supported for the 'v8Tov9' upgrade. "
                     + "This upgrade starts with apps on version 8.x.x and can resume apps already moved to 9.x.x. "

@@ -98,7 +98,21 @@ internal sealed class UpgradeEngine
             {
                 using var verify = trace.Start(UpgradePhase.Verify, UpgradeOperation.Verify, cancellationToken);
                 candidate = workspace.InspectCandidate(cancellationToken, request.Target == UpgradeTarget.V9);
-                verify.End();
+                var problem = UpgradeMigrations.VerifyTarget(
+                    request.Target,
+                    report.Library,
+                    workspace.Source.Description,
+                    candidate.Description
+                );
+                if (problem is not null)
+                {
+                    report.Problem = problem;
+                    candidate = null;
+                    outcome = UpgradeOutcome.Failed;
+                    verify.End(UpgradeActivityState.Failed);
+                }
+                else
+                    verify.End();
             }
             else
                 trace.Omit(UpgradePhase.Verify, UpgradeOperation.Verify, UpgradeActivityState.NotRun);

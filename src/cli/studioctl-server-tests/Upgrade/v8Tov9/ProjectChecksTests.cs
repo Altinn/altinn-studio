@@ -1,5 +1,7 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -28,6 +30,50 @@ public sealed class ProjectChecksTests
             </Project>
             """;
         return Inspect(xml, buildProps);
+    }
+
+    [Theory]
+    [InlineData("8.12.13", "9.0.5", "9.0.5", true)]
+    [InlineData("8.12.13", "9.0.7", "9.0.5", true)]
+    [InlineData("8.12.13", "8.12.13", "9.0.5", false)]
+    [InlineData("8.12.13", "9.0.5", "8.12.13", false)]
+    [InlineData("8.12.13", "9.0.5", null, false)]
+    [InlineData("8.12.13", "9.0.5", "10.0.0", false)]
+    [InlineData("8.12.13", "9.0.4", "9.0.5", false)]
+    [InlineData("8.12.13", "9.*", "9.0.5", false)]
+    [InlineData("9.0.6", "9.0.5", "9.0.6", false)]
+    [InlineData("9.0.6", "9.0.6", "9.0.7", true)]
+    public void FinalProjectMustPreserveEachPackageAndItsFloor(
+        string sourceVersion,
+        string api,
+        string? core,
+        bool accepted
+    )
+    {
+        static AppDescription Describe(string api, string? core, bool reverse)
+        {
+            var a = $"""<PackageReference Include="Altinn.App.Api" version="{api}" />""";
+            var b = core is null ? "" : $"""<PackageReference Include="Altinn.App.Core" Version="{core}" />""";
+            var project = $"<Project><ItemGroup>{(reverse ? b + a : a + b)}</ItemGroup></Project>";
+            return TestAppSource.Describe(TestApp.Empty().WithFile(AppPaths.Project, project));
+        }
+
+        var source = Describe(sourceVersion, sourceVersion, false);
+        var candidate = Describe(api, core, true);
+        var library = new UpgradeLibrary(Selected: SemanticVersion.Parse("9.0.5"));
+        var problem = UpgradeMigrations.VerifyTarget(UpgradeTarget.V9, library, source, candidate);
+        if (accepted)
+        {
+            Assert.Null(problem);
+            return;
+        }
+
+        Assert.NotNull(problem);
+        Assert.True(problem.IsFailure);
+        Assert.Equal("project.packageTargetMismatch", problem.Code);
+        Assert.Equal(AppPaths.Project, problem.Subject);
+        var target = Assert.Single(problem.Evidence).PackageTarget;
+        Assert.Equal("9.0.5", target?.MinimumVersion);
     }
 
     [Theory]
