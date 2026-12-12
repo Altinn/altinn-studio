@@ -20,7 +20,7 @@ internal static class ServiceTaskElementMigration
     private static readonly XNamespace _bpmnNs = "http://www.omg.org/spec/BPMN/20100524/MODEL";
     private static readonly XNamespace _altinnNs = "http://altinn.no/process";
 
-    public static async Task<MigrationResult> Migrate(string projectFolder)
+    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var messages = new List<UpgradeMessage>();
 
@@ -72,7 +72,7 @@ internal static class ServiceTaskElementMigration
             return new MigrationResult(messages);
         }
 
-        await Utf8TextFile.Write(processFile, updated, hadBom);
+        await Utf8TextFile.Write(processFile, updated, hadBom, edits);
         messages.Warn(
             $"Changed task(s) {described} in {ProcessPath} from bpmn:task to bpmn:serviceTask, the element v9 "
                 + "requires for a built-in service task type."

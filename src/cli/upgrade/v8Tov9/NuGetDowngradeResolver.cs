@@ -27,7 +27,8 @@ internal sealed class NuGetDowngradeResolver
     public async Task<MigrationResult> ResolveAsync(
         string projectFolder,
         string projectFile,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        CandidateWriter edits = default
     )
     {
         var messages = new List<UpgradeMessage>();
@@ -78,7 +79,7 @@ internal sealed class NuGetDowngradeResolver
                 .GroupBy(d => d.PackageId, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.Last().RequiredVersion, StringComparer.OrdinalIgnoreCase);
 
-            var rewriter = new ProjectFileRewriter(projectFile);
+            var rewriter = new ProjectFileRewriter(projectFile, edits: edits);
             var updated = await rewriter.SetPackageReferenceVersions(floors);
 
             foreach (var (packageId, version) in floors)

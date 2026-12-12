@@ -55,7 +55,7 @@ internal static class DependentProjectsMigration
     /// <returns>
     /// Returns 0 on success, 3 for manual follow up.
     /// </returns>
-    internal static Task<int> Migrate(string projectFolder, string appProjectFile)
+    internal static Task<int> Migrate(string projectFolder, string appProjectFile, CandidateWriter edits = default)
     {
         try
         {
@@ -70,11 +70,15 @@ internal static class DependentProjectsMigration
         }
 
         // MSBuild types may only be loaded once the locator has registered them.
-        return MigrateWithMSBuild(projectFolder, appProjectFile);
+        return MigrateWithMSBuild(projectFolder, appProjectFile, edits);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static async Task<int> MigrateWithMSBuild(string projectFolder, string appProjectFile)
+    private static async Task<int> MigrateWithMSBuild(
+        string projectFolder,
+        string appProjectFile,
+        CandidateWriter edits
+    )
     {
         var root = Path.GetFullPath(projectFolder);
         var appProjectPath = Path.GetFullPath(appProjectFile);
@@ -179,7 +183,7 @@ internal static class DependentProjectsMigration
         var writeErrors = new Dictionary<Definition, string>();
         foreach (var definition in moves.Select(move => move.Definition).Distinct())
         {
-            var (replaced, error) = await TryReplaceValue(definition, Retarget(definition.Value, appFramework));
+            var (replaced, error) = await TryReplaceValue(definition, Retarget(definition.Value, appFramework), edits);
             if (replaced)
                 applied.Add(definition);
             else if (error is not null)
@@ -205,7 +209,7 @@ internal static class DependentProjectsMigration
         foreach (var definition in applied.Where(d => !results.Any(r => r.Moved && r.Move.Definition == d)))
         {
             var edited = definition with { Value = Retarget(definition.Value, appFramework) };
-            if (!(await TryReplaceValue(edited, definition.Value)).Replaced)
+            if (!(await TryReplaceValue(edited, definition.Value, edits)).Replaced)
                 leftChanged.Add(definition);
         }
 
@@ -395,11 +399,15 @@ internal static class DependentProjectsMigration
     /// Whether the value was found where MSBuild placed it and replaced, and why not when the file could
     /// not be written.
     /// </returns>
-    private static async Task<(bool Replaced, string? Error)> TryReplaceValue(Definition definition, string to)
+    private static async Task<(bool Replaced, string? Error)> TryReplaceValue(
+        Definition definition,
+        string to,
+        CandidateWriter edits
+    )
     {
         try
         {
-            return (await ReplaceValue(definition, to), null);
+            return (await ReplaceValue(definition, to, edits), null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -407,7 +415,7 @@ internal static class DependentProjectsMigration
         }
     }
 
-    private static async Task<bool> ReplaceValue(Definition definition, string to)
+    private static async Task<bool> ReplaceValue(Definition definition, string to, CandidateWriter edits)
     {
         var bytes = await File.ReadAllBytesAsync(definition.File);
         if (DetectEncoding(bytes) is not { } detected)
@@ -449,10 +457,7 @@ internal static class DependentProjectsMigration
             content.AsSpan(valueStart + definition.Value.Length)
         );
 
-        await File.WriteAllBytesAsync(
-            definition.File,
-            [.. bytes.AsSpan(0, preambleLength), .. encoding.GetBytes(updated)]
-        );
+        edits.Write(definition.File, [.. bytes.AsSpan(0, preambleLength), .. encoding.GetBytes(updated)]);
         return true;
     }
 

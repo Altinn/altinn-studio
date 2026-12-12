@@ -30,7 +30,11 @@ internal static class SourcePdfLayoutRemoval
 
     /// <summary>Removes the task's PDF layout if it is safe to, and says what was done.</summary>
     /// <returns>A sentence for the upgrade report.</returns>
-    public static async Task<string> Remove(SourceTaskPdfLayout.Custom source, Func<string, string> displayPath)
+    public static async Task<string> Remove(
+        SourceTaskPdfLayout.Custom source,
+        Func<string, string> displayPath,
+        CandidateWriter edits = default
+    )
     {
         var name = source.PdfLayoutName;
         var settingsFile = Path.Combine(source.UiFolder, "Settings.json");
@@ -56,8 +60,8 @@ internal static class SourcePdfLayoutRemoval
 
         // Settings first: should the run stop in between, a layout file nothing names is harmless, while a
         // pdfLayoutName naming a missing layout is not.
-        await Utf8TextFile.Write(settingsFile, updated, hadBom);
-        File.Delete(layoutFile);
+        await Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
+        edits.Delete(layoutFile);
         return $"Removed {what} from {displayPath(source.UiFolder)}, which the PDF no longer uses.";
     }
 

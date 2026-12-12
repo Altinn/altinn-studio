@@ -79,7 +79,7 @@ internal static class ServiceTaskPageMigration
     /// Runs the migration. A warning names each page and folder removed; a to-do names the pages a service task's
     /// folder still lists, or settings that could not be read. No messages means no service task lists a page.
     /// </summary>
-    public static async Task<MigrationResult> Migrate(string projectFolder)
+    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var messages = new List<UpgradeMessage>();
 
@@ -118,7 +118,7 @@ internal static class ServiceTaskPageMigration
         }
 
         foreach (var (taskId, taskType) in tasks)
-            await MigrateTask(Path.Combine(uiPath, taskId), taskId, taskType, messages);
+            await MigrateTask(Path.Combine(uiPath, taskId), taskId, taskType, messages, edits);
 
         return new MigrationResult(messages);
     }
@@ -145,7 +145,13 @@ internal static class ServiceTaskPageMigration
         }
     }
 
-    private static async Task MigrateTask(string folder, string taskId, string? taskType, List<UpgradeMessage> messages)
+    private static async Task MigrateTask(
+        string folder,
+        string taskId,
+        string? taskType,
+        List<UpgradeMessage> messages,
+        CandidateWriter edits
+    )
     {
         var settingsFile = Path.Combine(folder, "Settings.json");
         if (!File.Exists(settingsFile))
@@ -211,10 +217,10 @@ internal static class ServiceTaskPageMigration
             if (WithoutPages(text, settings, leaving) is { } updated)
             {
                 // Settings first: should the run stop in between, a layout file no order lists is harmless.
-                await Utf8TextFile.Write(settingsFile, updated, hadBom);
+                await Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
                 foreach (var (page, components) in removable)
                 {
-                    File.Delete(Path.Combine(folder, "layouts", $"{page}.json"));
+                    edits.Delete(Path.Combine(folder, "layouts", $"{page}.json"));
                     var description = components is { Count: 0 }
                         ? $"the empty page '{page}'"
                         : $"the page '{page}' Altinn Studio generated";
@@ -258,7 +264,7 @@ internal static class ServiceTaskPageMigration
 
         if (pdfLayoutName is null && HoldsOnlySettings(folder))
         {
-            Directory.Delete(folder, recursive: true);
+            edits.DeleteDirectory(folder);
             messages.Warn(
                 $"Removed ui/{taskId}, which held only its settings and listed no page, so the app read nothing from "
                     + $"it. {TaskName(taskId, taskType)} shows the app's own waiting view while it runs."

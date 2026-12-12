@@ -32,7 +32,7 @@ internal static class OnProcessEndConfirmMigration
         CommentHandling = JsonCommentHandling.Skip,
     };
 
-    public static async Task<MigrationResult> Migrate(string projectFolder)
+    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var messages = new List<UpgradeMessage>();
         var reasons = ReasonsToConfirm(projectFolder, messages);
@@ -113,7 +113,7 @@ internal static class OnProcessEndConfirmMigration
             edited = AddProperty(json, settings, $"\"{ConfirmName}\": true");
         }
 
-        await Utf8TextFile.Write(metadataFile, Encoding.UTF8.GetString(edited), hadBom);
+        await Utf8TextFile.Write(metadataFile, Encoding.UTF8.GetString(edited), hadBom, edits);
         messages.Ok(
             $"Set onProcessEnd.confirm in {MetadataPath}: {inV8}. The v9 tasks do not confirm, so the app confirms "
                 + "the instance as complete when the process ends instead."

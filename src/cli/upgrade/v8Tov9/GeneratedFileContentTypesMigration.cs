@@ -50,7 +50,7 @@ internal static class GeneratedFileContentTypesMigration
         AllowTrailingCommas = true,
     };
 
-    public static async Task<MigrationResult> Migrate(string projectFolder)
+    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var messages = new List<UpgradeMessage>();
 
@@ -135,7 +135,7 @@ internal static class GeneratedFileContentTypesMigration
         }
         result.AddRange(json.AsSpan(copied));
 
-        await Utf8TextFile.Write(metadataFile, Encoding.UTF8.GetString([.. result]), hadBom);
+        await Utf8TextFile.Write(metadataFile, Encoding.UTF8.GetString([.. result]), hadBom, edits);
         return new MigrationResult(messages);
     }
 

@@ -15,7 +15,10 @@ internal sealed class LegacyRuleFileCleanup
     /// <summary>
     /// Remove legacy rule files from all layout sets
     /// </summary>
-    public CleanupStatistics CleanupAllLayoutSets(IReadOnlySet<string>? layoutSetsToKeep = null)
+    public CleanupStatistics CleanupAllLayoutSets(
+        IReadOnlySet<string>? layoutSetsToKeep = null,
+        CandidateWriter edits = default
+    )
     {
         var stats = new CleanupStatistics();
 
@@ -44,7 +47,7 @@ internal sealed class LegacyRuleFileCleanup
 
             try
             {
-                var result = CleanupLayoutSet(layoutSetPath, layoutSetName);
+                var result = CleanupLayoutSet(layoutSetPath, layoutSetName, edits);
                 stats.TotalLayoutSets++;
                 stats.RuleConfigFilesDeleted += result.RuleConfigDeleted ? 1 : 0;
                 stats.RuleHandlerFilesDeleted += result.RuleHandlerDeleted ? 1 : 0;
@@ -63,7 +66,7 @@ internal sealed class LegacyRuleFileCleanup
     /// <summary>
     /// Remove legacy rule files from a single layout set
     /// </summary>
-    private LayoutSetCleanupResult CleanupLayoutSet(string layoutSetPath, string layoutSetName)
+    private LayoutSetCleanupResult CleanupLayoutSet(string layoutSetPath, string layoutSetName, CandidateWriter edits)
     {
         var result = new LayoutSetCleanupResult { LayoutSetName = layoutSetName };
 
@@ -73,7 +76,7 @@ internal sealed class LegacyRuleFileCleanup
         {
             try
             {
-                File.Delete(ruleConfigPath);
+                edits.Delete(ruleConfigPath);
                 result.RuleConfigDeleted = true;
             }
             catch (Exception ex)
@@ -91,7 +94,7 @@ internal sealed class LegacyRuleFileCleanup
         {
             try
             {
-                File.Delete(ruleHandlerPath);
+                edits.Delete(ruleHandlerPath);
                 result.RuleHandlerDeleted = true;
             }
             catch (Exception ex)

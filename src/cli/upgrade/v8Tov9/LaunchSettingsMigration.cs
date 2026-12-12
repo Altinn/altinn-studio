@@ -11,14 +11,13 @@ internal static class LaunchSettingsMigration
 
     /// <summary>Brings <c>Properties/launchSettings.json</c> in line with what a v9 app needs.</summary>
     /// <returns>Whether the file changed, so the caller can report accurately.</returns>
-    internal static async Task<bool> Migrate(string projectFile)
+    internal static async Task<bool> Migrate(string projectFile, CandidateWriter edits = default)
     {
         var appDirectory = Path.GetDirectoryName(projectFile);
         if (string.IsNullOrWhiteSpace(appDirectory))
             throw new InvalidOperationException($"Unable to resolve app directory from project file: {projectFile}");
 
         var propertiesDirectory = Path.Combine(appDirectory, "Properties");
-        Directory.CreateDirectory(propertiesDirectory);
 
         var launchSettingsFile = Path.Combine(propertiesDirectory, "launchSettings.json");
         var original = File.Exists(launchSettingsFile) ? await File.ReadAllTextAsync(launchSettingsFile) : null;
@@ -30,7 +29,7 @@ internal static class LaunchSettingsMigration
         if (string.Equals(original, migrated, StringComparison.Ordinal))
             return false;
 
-        await File.WriteAllTextAsync(launchSettingsFile, migrated);
+        edits.Write(launchSettingsFile, migrated);
         return true;
     }
 

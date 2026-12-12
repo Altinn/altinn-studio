@@ -48,16 +48,14 @@ internal sealed class UiFolderFiles
     /// Writes every planned file <paramref name="folder"/> does not have yet. Throws if a file there differs
     /// from its plan, which <see cref="CanWriteTo"/> rules out.
     /// </summary>
-    public void WriteTo(string folder)
+    public void WriteTo(string folder, CandidateWriter edits = default)
     {
         foreach (var (relativePath, content) in _files)
         {
             var path = Path.Combine(folder, relativePath);
-            if (Path.GetDirectoryName(path) is { } directory)
-                Directory.CreateDirectory(directory);
 
             if (!File.Exists(path))
-                File.WriteAllBytes(path, content);
+                edits.Write(path, content);
             else if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(content))
                 throw new InvalidOperationException($"Cannot write {path}, because it exists with other content.");
         }

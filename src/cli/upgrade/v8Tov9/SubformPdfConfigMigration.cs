@@ -61,7 +61,7 @@ internal static class SubformPdfConfigMigration
     /// subform folder whose data type needs checking, and what to do about it. No messages means there was no
     /// subform PDF task to migrate.
     /// </summary>
-    public static async Task<MigrationResult> Migrate(string projectFolder)
+    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var messages = new List<UpgradeMessage>();
 
@@ -141,12 +141,12 @@ internal static class SubformPdfConfigMigration
         }
 
         // The process is written before any copy is removed, so a failure leaves the v8 setup working.
-        await Utf8TextFile.Write(processFile, rewritten, hadBom);
+        await Utf8TextFile.Write(processFile, rewritten, hadBom, edits);
 
         var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
         foreach (var plan in applied)
         {
-            var added = await CompleteSubformSettings(uiPath, plan, messages);
+            var added = await CompleteSubformSettings(uiPath, plan, messages, edits);
             var copiesRemoved = workspace is null ? 0 : RemoveCopy(workspace, plan);
             messages.Warn(
                 $"Subform PDF task '{plan.TaskId}' now names the subform's UI folder '{plan.UiFolder}' in "
@@ -167,7 +167,7 @@ internal static class SubformPdfConfigMigration
         }
 
         if (workspace is not null)
-            await workspace.Save();
+            await workspace.Save(edits);
 
         messages.Warn(
             $"The PDFs that subform PDF task(s) [{string.Join(", ", applied.Select(p => p.TaskId))}] create carry the "
@@ -379,7 +379,8 @@ internal static class SubformPdfConfigMigration
     private static async Task<List<string>> CompleteSubformSettings(
         string uiPath,
         Plan plan,
-        List<UpgradeMessage> messages
+        List<UpgradeMessage> messages,
+        CandidateWriter edits
     )
     {
         var settingsFile = Path.Combine(uiPath, plan.UiFolder, "Settings.json");
@@ -432,7 +433,7 @@ internal static class SubformPdfConfigMigration
             .Replace("\n", lineEnding, StringComparison.Ordinal);
         if (text.EndsWith('\n'))
             updated += lineEnding;
-        await Utf8TextFile.Write(settingsFile, updated, hadBom);
+        await Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
         return added;
     }
 

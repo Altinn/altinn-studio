@@ -552,7 +552,7 @@ internal sealed class EFormidlingProcessRewriter
             new XAttribute("y", y.ToString(CultureInfo.InvariantCulture))
         );
 
-    public async Task Write()
+    public async Task Write(CandidateWriter edits = default)
     {
         var settings = new XmlWriterSettings
         {
@@ -562,7 +562,9 @@ internal sealed class EFormidlingProcessRewriter
             // Only emit a UTF-8 BOM if the source file had one, so the rewrite does not change encoding.
             Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: _sourceHadBom),
         };
-        await using var writer = XmlWriter.Create(_processFile, settings);
-        await _doc.WriteToAsync(writer, CancellationToken.None);
+        using var buffer = new MemoryStream();
+        await using (var writer = XmlWriter.Create(buffer, settings))
+            await _doc.WriteToAsync(writer, CancellationToken.None);
+        edits.Write(_processFile, buffer.ToArray());
     }
 }

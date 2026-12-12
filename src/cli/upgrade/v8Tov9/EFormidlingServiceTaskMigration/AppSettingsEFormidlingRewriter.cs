@@ -138,7 +138,7 @@ internal sealed class AppSettingsEFormidlingRewriter
     /// enablePdfCreation migration). Files where the property has unexpected formatting are left
     /// unchanged with a warning. Verifies each result still parses.
     /// </summary>
-    public async Task StripEnableEFormidling()
+    public async Task StripEnableEFormidling(CandidateWriter edits = default)
     {
         foreach (var file in EnumerateAppSettingsFiles())
         {
@@ -196,7 +196,7 @@ internal sealed class AppSettingsEFormidlingRewriter
                 continue;
             }
 
-            await File.WriteAllTextAsync(file, result);
+            edits.Write(file, result);
         }
     }
 

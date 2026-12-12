@@ -101,14 +101,14 @@ internal sealed class DeprecatedLayoutPropertiesMigrator
         _projectFolder = projectFolder;
     }
 
-    public async Task<DeprecatedLayoutPropertiesMigrationResult> Migrate()
+    public async Task<DeprecatedLayoutPropertiesMigrationResult> Migrate(CandidateWriter edits = default)
     {
         var workspace = await LayoutMigrationWorkspace.Load(_projectFolder);
         if (workspace is null)
             return new DeprecatedLayoutPropertiesMigrationResult(0, 0, 0, false, []);
 
         var result = Apply(workspace);
-        await workspace.Save();
+        await workspace.Save(edits);
         return result with
         {
             ManualActionRequired = result.ManualActionRequired || workspace.UnreadableFiles.Count > 0,

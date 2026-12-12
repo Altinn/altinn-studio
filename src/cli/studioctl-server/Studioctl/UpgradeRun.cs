@@ -17,6 +17,7 @@ internal sealed record UpgradeSummary(
     string Outcome,
     IReadOnlyList<UpgradeChange> Changes,
     IReadOnlyList<UpgradeFinding> Findings,
+    IReadOnlyDictionary<string, string> EvidenceHashes,
     IReadOnlyList<UpgradeCheck> Checks
 );
 
@@ -37,6 +38,7 @@ internal sealed class UpgradeRun
     public void Start(UpgradeWorkspace workspace)
     {
         _sourceDigest = workspace.SourceDigest;
+        _sourceFiles = workspace.SourceFiles;
         _prefix = workspace.Root + Path.DirectorySeparatorChar;
     }
 
@@ -45,6 +47,7 @@ internal sealed class UpgradeRun
 
     private string _prefix = "";
     private string _sourceDigest = "";
+    private IReadOnlyDictionary<string, string> _sourceFiles = new Dictionary<string, string>();
     public UpgradeCandidate? Candidate { get; set; }
     public UpgradeReport Report { get; }
     public StringWriter Output { get; } = new(CultureInfo.InvariantCulture);
@@ -72,6 +75,13 @@ internal sealed class UpgradeRun
         List<UpgradeCheck> checks = [Report.Analysis, Report.Restore, new UpgradeCheck("build", "not run")];
         if (!Report.CanApply)
             checks.Add(new UpgradeCheck("migration", "blocked", "No candidate could be applied"));
+        var findings = Findings(Report);
+        var evidence = findings
+            .SelectMany(finding => finding.Evidence)
+            .Select(location => location.Path)
+            .Distinct(StringComparer.Ordinal)
+            .Where(_sourceFiles.ContainsKey)
+            .ToDictionary(path => path, path => _sourceFiles[path], StringComparer.Ordinal);
         return new UpgradeSummary(
             1,
             StudioctlUserAgent.Version,
@@ -83,7 +93,8 @@ internal sealed class UpgradeRun
             version,
             outcome,
             Candidate?.Changes ?? [],
-            Findings(Report),
+            findings,
+            evidence,
             checks
         );
     }

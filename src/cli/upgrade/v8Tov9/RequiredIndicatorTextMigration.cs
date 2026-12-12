@@ -28,7 +28,10 @@ internal static class RequiredIndicatorTextMigration
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public static async Task<RequiredIndicatorTextMigrationResult> Migrate(string projectFolder)
+    public static async Task<RequiredIndicatorTextMigrationResult> Migrate(
+        string projectFolder,
+        CandidateWriter edits = default
+    )
     {
         var textsDirectory = AppTextResources.ResolveTextsDirectory(projectFolder);
         if (textsDirectory is null)
@@ -94,7 +97,8 @@ internal static class RequiredIndicatorTextMigration
                 resourceFile,
                 root.ToJsonString(_jsonOptions),
                 decoded.Text,
-                decoded.HadBom
+                decoded.HadBom,
+                edits
             );
             filesChanged++;
             labelOverridesRemoved += labelOverrides.Count;

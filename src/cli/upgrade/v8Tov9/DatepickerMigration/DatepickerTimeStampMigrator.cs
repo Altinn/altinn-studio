@@ -18,14 +18,14 @@ internal sealed class DatepickerTimeStampMigrator
         _projectFolder = projectFolder;
     }
 
-    public async Task<DatepickerTimeStampMigrationResult> Migrate()
+    public async Task<DatepickerTimeStampMigrationResult> Migrate(CandidateWriter edits = default)
     {
         var workspace = await LayoutMigrationWorkspace.Load(_projectFolder);
         if (workspace is null)
             return new DatepickerTimeStampMigrationResult(0, 0);
 
         var result = Apply(workspace);
-        await workspace.Save();
+        await workspace.Save(edits);
         return new DatepickerTimeStampMigrationResult(result.FilesChanged, result.Changes);
     }
 

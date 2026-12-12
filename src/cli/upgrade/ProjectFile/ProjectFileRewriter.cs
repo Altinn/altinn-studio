@@ -10,6 +10,7 @@ namespace Altinn.Studio.Cli.Upgrade.ProjectFile;
 /// </summary>
 internal sealed class ProjectFileRewriter
 {
+    private readonly CandidateWriter _edits;
     private static readonly (string Package, string[] RelPath)[] _packagesInfo =
     {
         (
@@ -53,9 +54,11 @@ internal sealed class ProjectFileRewriter
     public ProjectFileRewriter(
         string projectFilePath,
         string targetVersion = "8.0.0",
-        string targetFramework = "net8.0"
+        string targetFramework = "net8.0",
+        CandidateWriter edits = default
     )
     {
+        _edits = edits;
         _projectFilePath = projectFilePath;
         _targetVersion = targetVersion;
         var xmlString = File.ReadAllText(projectFilePath);
@@ -392,19 +395,11 @@ internal sealed class ProjectFileRewriter
         xws.OmitXmlDeclaration = true;
         xws.Indent = true;
         xws.Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-        var originalBytes = await File.ReadAllBytesAsync(_projectFilePath, cancellationToken);
-        try
-        {
-            await using XmlWriter xw = XmlWriter.Create(_projectFilePath, xws);
-            await _doc.WriteToAsync(xw, cancellationToken);
-            await xw.FlushAsync();
-        }
-        catch
-        {
-            // A failed or canceled write must not leave a partially rewritten project file.
-            await File.WriteAllBytesAsync(_projectFilePath, originalBytes, CancellationToken.None);
-            throw;
-        }
+        using var buffer = new MemoryStream();
+        await using (var writer = XmlWriter.Create(buffer, xws))
+            await _doc.WriteToAsync(writer, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        _edits.Write(_projectFilePath, buffer.ToArray());
     }
 }
 

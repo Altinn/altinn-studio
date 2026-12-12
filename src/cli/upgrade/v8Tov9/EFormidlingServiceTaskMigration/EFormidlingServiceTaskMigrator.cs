@@ -23,7 +23,7 @@ internal sealed class EFormidlingServiceTaskMigrator
     /// no to-dos means a clean migration (or nothing to migrate). Throws if a required file is
     /// malformed in a way we cannot recover from.
     /// </summary>
-    public async Task<MigrationResult> Migrate()
+    public async Task<MigrationResult> Migrate(CandidateWriter edits = default)
     {
         var messages = new List<UpgradeMessage>();
 
@@ -47,7 +47,7 @@ internal sealed class EFormidlingServiceTaskMigrator
         {
             // An empty (or null) block never configured anything; removing it clears the analyzer
             // error without adding a service task.
-            await metadataRewriter.StripEFormidlingBlock();
+            await metadataRewriter.StripEFormidlingBlock(edits);
             messages.WarnRange(metadataRewriter.GetWarnings());
             messages.Warn(
                 "Removed an empty legacy eFormidling block from applicationmetadata.json; no eFormidling "
@@ -115,7 +115,7 @@ internal sealed class EFormidlingServiceTaskMigrator
 
         if (result == EFormidlingInsertResult.Inserted)
         {
-            await processRewriter.Write();
+            await processRewriter.Write(edits);
 
             if (!gate.EnabledAnywhere)
             {
@@ -137,8 +137,8 @@ internal sealed class EFormidlingServiceTaskMigrator
         }
 
         // Strip the legacy configuration last, so a failure above leaves it untouched.
-        await metadataRewriter.StripEFormidlingBlock();
-        await settingsRewriter.StripEnableEFormidling();
+        await metadataRewriter.StripEFormidlingBlock(edits);
+        await settingsRewriter.StripEnableEFormidling(edits);
         messages.WarnRange(metadataRewriter.GetWarnings().Skip(reportedMetadataWarnings));
         messages.WarnRange(settingsRewriter.GetWarnings());
 

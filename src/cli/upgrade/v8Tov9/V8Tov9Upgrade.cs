@@ -26,11 +26,14 @@ internal sealed record V8Tov9UpgradeOptions(
     TextWriter Error,
     CancellationToken CancellationToken,
     bool SkipSemanticAnalysis = false,
-    string? OriginalProjectFolder = null
+    string? OriginalProjectFolder = null,
+    ChangeJournal? Journal = null
 );
 
-internal static class V8Tov9Upgrade
+internal sealed class V8Tov9Upgrade(ChangeJournal? journal)
 {
+    private CandidateWriter Writer(string owner) => journal?.For(owner) ?? default;
+
     private sealed record RuleMigrationOutcome(
         int ExitCode,
         IReadOnlySet<string> LayoutSetsToKeep,
@@ -71,7 +74,9 @@ internal static class V8Tov9Upgrade
         ("Altinn.Common.EFormidlingClient.Models.SBD", "Altinn.App.Core.EFormidling.Models.SBD"),
     ];
 
-    internal static async Task<int> RunAsync(V8Tov9UpgradeOptions options)
+    internal static Task<int> RunAsync(V8Tov9UpgradeOptions options) => new V8Tov9Upgrade(options.Journal).Run(options);
+
+    private async Task<int> Run(V8Tov9UpgradeOptions options)
     {
         using var outputScope = UpgradeConsole.Use(options.Report, options.Error);
         var projectFolder = options.ProjectFolder;
@@ -109,7 +114,7 @@ internal static class V8Tov9Upgrade
         options.CancellationToken.ThrowIfCancellationRequested();
         options.Report.PhaseStarted?.Invoke("Analyze");
         var scanner = alreadyTargetsV9
-            ? CSharpSourceScanner.ForProject(projectFile)
+            ? CSharpSourceScanner.ForProject(projectFile, edits: Writer("csharp"))
             : await CreateSourceScanner(projectFolder, projectFile, options);
 
         options.CancellationToken.ThrowIfCancellationRequested();
@@ -256,16 +261,19 @@ internal static class V8Tov9Upgrade
         returnCode = CombineExitCodes(returnCode, await CheckMaskinportenSettingsSection(scanner, projectFolder));
 
         options.CancellationToken.ThrowIfCancellationRequested();
-        returnCode = CombineExitCodes(returnCode, await CheckAppSettingsRemovedKeys(projectFile));
-
-        options.CancellationToken.ThrowIfCancellationRequested();
-        returnCode = CombineExitCodes(returnCode, await RemoveGeneralSettingsHostName(projectFile));
-
-        options.CancellationToken.ThrowIfCancellationRequested();
-        returnCode = CombineExitCodes(returnCode, await RemoveJsonObjectInDataResponseFlag(projectFile));
-
-        options.CancellationToken.ThrowIfCancellationRequested();
-        returnCode = CombineExitCodes(returnCode, await RemoveEnforceDataTypeTaskIdSetting(projectFile));
+        var settings = await AppSettingsMigration.Plan(
+            Path.GetDirectoryName(projectFile) ?? projectFile,
+            options.CancellationToken
+        );
+        Writer("appsettings").Apply(settings.Edits);
+        foreach (var step in settings.Steps)
+        {
+            UpgradeConsole.BeginStep(step.Name);
+            returnCode = CombineExitCodes(
+                returnCode,
+                ReportMigrationResult(step.Result, step.CleanText, UpgradeMessageStatus.Skip)
+            );
+        }
 
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await CheckAppFileNameCase(projectFile));
@@ -383,7 +391,8 @@ internal static class V8Tov9Upgrade
             scanner,
             options.SkipSemanticAnalysis,
             cancellationToken => TargetProjectLoader.LoadAsync(projectFolder, projectFile, cancellationToken),
-            options.CancellationToken
+            options.CancellationToken,
+            Writer("csharp.names")
         );
 
         return returnCode;
@@ -397,7 +406,8 @@ internal static class V8Tov9Upgrade
         CSharpSourceScanner scanner,
         bool skipSemanticAnalysis,
         Func<CancellationToken, Task<TargetProjectAnalysis>> loadTarget,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        CandidateWriter edits = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -427,7 +437,8 @@ internal static class V8Tov9Upgrade
             var result = await GeneratedTypeReferenceFinalizer.FinalizeAsync(
                 scanner,
                 target.Projects,
-                cancellationToken
+                cancellationToken,
+                edits
             );
             if (result.ChangedFiles == 0)
             {
@@ -504,7 +515,7 @@ internal static class V8Tov9Upgrade
     private static int Fail(string description, Exception exception) =>
         Fail($"{description}: {FileAccessDiagnostics.Describe(exception)}");
 
-    private static async Task<int> UpgradeProject(
+    private async Task<int> UpgradeProject(
         V8Tov9UpgradeOptions options,
         string projectFile,
         ProjectChecks.ProjectChecks projectChecks
@@ -601,7 +612,8 @@ internal static class V8Tov9Upgrade
             var rewriter = new ProjectFileRewriter(
                 projectFile,
                 targetVersion: targetVersion ?? MinimumPackageVersion,
-                targetFramework: frameworkPlan.TargetFramework
+                targetFramework: frameworkPlan.TargetFramework,
+                edits: Writer("project")
             );
             if (sourceRoot is not null)
             {
@@ -643,12 +655,12 @@ internal static class V8Tov9Upgrade
         }
     }
 
-    static async Task<int> MigrateAssemblyName(string projectFolder, string projectFile)
+    private async Task<int> MigrateAssemblyName(string projectFolder, string projectFile)
     {
         UpgradeConsole.BeginStep("Assembly name");
         try
         {
-            return await AssemblyNameMigration.Migrate(projectFolder, projectFile);
+            return await AssemblyNameMigration.Migrate(projectFolder, projectFile, Writer("AssemblyName"));
         }
         catch (Exception ex)
         {
@@ -656,12 +668,12 @@ internal static class V8Tov9Upgrade
         }
     }
 
-    static async Task<int> MigrateDockerfile(string projectFolder, string targetFramework)
+    private async Task<int> MigrateDockerfile(string projectFolder, string targetFramework)
     {
         UpgradeConsole.BeginStep("Dockerfile");
         try
         {
-            return await DockerfileMigration.Migrate(projectFolder, targetFramework);
+            return await DockerfileMigration.Migrate(projectFolder, targetFramework, Writer("Dockerfile"));
         }
         catch (Exception ex)
         {
@@ -669,12 +681,12 @@ internal static class V8Tov9Upgrade
         }
     }
 
-    static async Task<int> MigrateDependentProjects(string projectFolder, string projectFile)
+    private async Task<int> MigrateDependentProjects(string projectFolder, string projectFile)
     {
         UpgradeConsole.BeginStep("Dependent projects");
         try
         {
-            return await DependentProjectsMigration.Migrate(projectFolder, projectFile);
+            return await DependentProjectsMigration.Migrate(projectFolder, projectFile, Writer("DependentProjects"));
         }
         catch (Exception ex)
         {
@@ -682,12 +694,12 @@ internal static class V8Tov9Upgrade
         }
     }
 
-    static async Task<int> RemoveSwashbucklePackage(string projectFile)
+    private async Task<int> RemoveSwashbucklePackage(string projectFile)
     {
         UpgradeConsole.BeginStep("Swashbuckle package");
         try
         {
-            var rewriter = new ProjectFileRewriter(projectFile);
+            var rewriter = new ProjectFileRewriter(projectFile, edits: Writer("project"));
             if (await rewriter.RemovePackageReference("Swashbuckle.AspNetCore"))
             {
                 UpgradeConsole.Ok("Swashbuckle.AspNetCore package reference removed");
@@ -709,12 +721,12 @@ internal static class V8Tov9Upgrade
     // itself, so an app's own explicit reference to the (older) NuGet package collides with it at
     // build time (CS0433, ambiguous 'DebugLoggerProvider'). The provider is still wired up by default
     // through WebApplication.CreateBuilder, so dropping the package reference loses nothing.
-    static async Task<int> RemoveLoggingDebugPackage(string projectFile)
+    private async Task<int> RemoveLoggingDebugPackage(string projectFile)
     {
         UpgradeConsole.BeginStep("Logging.Debug package");
         try
         {
-            var rewriter = new ProjectFileRewriter(projectFile);
+            var rewriter = new ProjectFileRewriter(projectFile, edits: Writer("project"));
             if (await rewriter.RemovePackageReference("Microsoft.Extensions.Logging.Debug"))
             {
                 UpgradeConsole.Ok("Microsoft.Extensions.Logging.Debug package reference removed");
@@ -736,12 +748,12 @@ internal static class V8Tov9Upgrade
     // code (data processors, validators, ...) compiles without a using block for the namespaces it
     // needs most. File-level usings that become redundant are harmless: the compiler reports them
     // only as hidden diagnostics.
-    static async Task<int> EnableImplicitUsings(string projectFile)
+    private async Task<int> EnableImplicitUsings(string projectFile)
     {
         UpgradeConsole.BeginStep("Implicit usings");
         try
         {
-            var rewriter = new ProjectFileRewriter(projectFile);
+            var rewriter = new ProjectFileRewriter(projectFile, edits: Writer("project"));
             var change = await rewriter.EnableImplicitUsings(FeaturesNamespace);
             if (!change.Any)
             {
@@ -795,7 +807,7 @@ internal static class V8Tov9Upgrade
     /// symbol information; when that fails (the app does not compile, no matching SDK, offline), the
     /// scanner degrades to syntax-only and detection over-reports rather than misses.
     /// </summary>
-    static async Task<CSharpSourceScanner> CreateSourceScanner(
+    private async Task<CSharpSourceScanner> CreateSourceScanner(
         string projectFolder,
         string projectFile,
         V8Tov9UpgradeOptions options
@@ -803,14 +815,14 @@ internal static class V8Tov9Upgrade
     {
         if (options.SkipSemanticAnalysis)
         {
-            return CSharpSourceScanner.ForProject(projectFile);
+            return CSharpSourceScanner.ForProject(projectFile, edits: Writer("csharp"));
         }
 
         var semantic = await V8CompilationLoader.LoadAsync(projectFolder, projectFile, options.CancellationToken);
         options.Report.Analysis = semantic.Compilation is null
             ? new UpgradeCheck("analysis", "unavailable", "Used syntax-only detection")
             : new UpgradeCheck("analysis", "passed");
-        return CSharpSourceScanner.ForProject(projectFile, semantic.Compilation);
+        return CSharpSourceScanner.ForProject(projectFile, semantic.Compilation, Writer("csharp"));
     }
 
     static async Task<int> MigrateOpenApiNamespace(CSharpSourceScanner scanner)
@@ -832,7 +844,7 @@ internal static class V8Tov9Upgrade
     /// Raises explicit package versions to the floors the v9 Altinn.App packages require (NU1605
     /// downgrades), driven dynamically by parsing <c>dotnet restore</c> output.
     /// </summary>
-    static async Task<int> MigrateNuGetDowngrades(
+    private async Task<int> MigrateNuGetDowngrades(
         string projectFolder,
         string projectFile,
         CancellationToken cancellationToken
@@ -842,7 +854,12 @@ internal static class V8Tov9Upgrade
         try
         {
             var resolver = new NuGetDowngradeResolver();
-            var result = await resolver.ResolveAsync(projectFolder, projectFile, cancellationToken);
+            var result = await resolver.ResolveAsync(
+                projectFolder,
+                projectFile,
+                cancellationToken,
+                Writer("project.packages")
+            );
             return ReportMigrationResult(result, cleanText: "No package downgrades against the v9 dependency floors");
         }
         catch (OperationCanceledException)
@@ -1383,12 +1400,12 @@ internal static class V8Tov9Upgrade
         }
     }
 
-    static async Task<int> MigrateLaunchSettings(string projectFile)
+    private async Task<int> MigrateLaunchSettings(string projectFile)
     {
         UpgradeConsole.BeginStep("Launch settings");
         try
         {
-            if (await LaunchSettingsMigration.Migrate(projectFile))
+            if (await LaunchSettingsMigration.Migrate(projectFile, Writer("LaunchSettings")))
             {
                 UpgradeConsole.Ok("Launch settings migrated");
             }
@@ -1443,99 +1460,6 @@ internal static class V8Tov9Upgrade
     }
 
     /// <summary>
-    /// Reports AppSettings keys in the appsettings files that v9 no longer reads (AppBasePath and the folder and
-    /// file name settings). Inert, so a warning; a non-default value is marked since the app's files may then be
-    /// somewhere v9 does not look.
-    /// </summary>
-    static async Task<int> CheckAppSettingsRemovedKeys(string projectFile)
-    {
-        UpgradeConsole.BeginStep("Removed AppSettings keys");
-        try
-        {
-            var appFolder = Path.GetDirectoryName(projectFile) ?? projectFile;
-            var result = new AppSettingsRemovedKeysDetector(appFolder).Detect();
-            return ReportMigrationResult(
-                result,
-                cleanText: "No removed AppSettings keys in the appsettings files",
-                cleanStatus: UpgradeMessageStatus.Skip
-            );
-        }
-        catch (Exception ex)
-        {
-            return Fail("Error checking the appsettings files for removed keys", ex);
-        }
-    }
-
-    /// <summary>
-    /// Removes GeneralSettings:HostName from the appsettings files: the platform and studioctl set it for a v9 app,
-    /// so a value in the file only goes stale.
-    /// </summary>
-    static async Task<int> RemoveGeneralSettingsHostName(string projectFile)
-    {
-        UpgradeConsole.BeginStep("GeneralSettings host name");
-        try
-        {
-            var appFolder = Path.GetDirectoryName(projectFile) ?? projectFile;
-            var result = await GeneralSettingsHostNameMigration.Migrate(appFolder);
-            return ReportMigrationResult(
-                result,
-                cleanText: "No GeneralSettings:HostName in the appsettings files",
-                cleanStatus: UpgradeMessageStatus.Skip
-            );
-        }
-        catch (Exception ex)
-        {
-            return Fail("Error removing GeneralSettings:HostName from the appsettings files", ex);
-        }
-    }
-
-    /// <summary>
-    /// Removes the FeatureManagement:JsonObjectInDataResponse flag from the appsettings files: v9 always returns
-    /// validation issues from the data API as JSON.
-    /// </summary>
-    static async Task<int> RemoveJsonObjectInDataResponseFlag(string projectFile)
-    {
-        UpgradeConsole.BeginStep("JsonObjectInDataResponse feature flag");
-        try
-        {
-            var appFolder = Path.GetDirectoryName(projectFile) ?? projectFile;
-            var result = await JsonObjectInDataResponseMigration.Migrate(appFolder);
-            return ReportMigrationResult(
-                result,
-                cleanText: "No JsonObjectInDataResponse feature flag in the appsettings files",
-                cleanStatus: UpgradeMessageStatus.Skip
-            );
-        }
-        catch (Exception ex)
-        {
-            return Fail("Error removing the JsonObjectInDataResponse feature flag from the appsettings files", ex);
-        }
-    }
-
-    /// <summary>
-    /// Removes AppSettings:EnforceDataTypeTaskId from the appsettings files: v9 always refuses changes through the app
-    /// APIs to a data type's data outside the tasks it is bound to.
-    /// </summary>
-    static async Task<int> RemoveEnforceDataTypeTaskIdSetting(string projectFile)
-    {
-        UpgradeConsole.BeginStep("EnforceDataTypeTaskId setting");
-        try
-        {
-            var appFolder = Path.GetDirectoryName(projectFile) ?? projectFile;
-            var result = await EnforceDataTypeTaskIdMigration.Migrate(appFolder);
-            return ReportMigrationResult(
-                result,
-                cleanText: "No AppSettings:EnforceDataTypeTaskId in the appsettings files",
-                cleanStatus: UpgradeMessageStatus.Skip
-            );
-        }
-        catch (Exception ex)
-        {
-            return Fail("Error removing AppSettings:EnforceDataTypeTaskId from the appsettings files", ex);
-        }
-    }
-
-    /// <summary>
     /// Reports app files and folders whose names differ only in case from the names v9 reads, since v9 matches
     /// names case-sensitively on every operating system.
     /// </summary>
@@ -1562,12 +1486,12 @@ internal static class V8Tov9Upgrade
     /// Rewrites the built-in text-resource keys v9 renamed in app-owned resource.*.json overrides,
     /// so a customized message keeps applying after the upgrade.
     /// </summary>
-    static async Task<int> MigrateTextResourceKeys(string projectFolder)
+    private async Task<int> MigrateTextResourceKeys(string projectFolder)
     {
         UpgradeConsole.BeginStep("Renamed text keys");
         try
         {
-            return await TextResourceKeyMigration.Migrate(projectFolder);
+            return await TextResourceKeyMigration.Migrate(projectFolder, Writer("TextResourceKeys"));
         }
         catch (Exception ex)
         {
@@ -1605,12 +1529,12 @@ internal static class V8Tov9Upgrade
         }
     }
 
-    static async Task<int> MigrateRequiredIndicatorTexts(string projectFolder)
+    private async Task<int> MigrateRequiredIndicatorTexts(string projectFolder)
     {
         UpgradeConsole.BeginStep("Required field marker texts");
         try
         {
-            var result = await RequiredIndicatorTextMigration.Migrate(projectFolder);
+            var result = await RequiredIndicatorTextMigration.Migrate(projectFolder, Writer("RequiredIndicatorTexts"));
             foreach (var warning in result.Warnings)
             {
                 UpgradeConsole.Warning(warning);
@@ -1633,12 +1557,15 @@ internal static class V8Tov9Upgrade
     /// Removes <c>labelSettings.optionalIndicator: true</c> from layouts, which is the default in v9, and
     /// tells the developer about the new default markers for required and optional fields.
     /// </summary>
-    static async Task<int> MigrateOptionalIndicatorSettings(string projectFolder)
+    private async Task<int> MigrateOptionalIndicatorSettings(string projectFolder)
     {
         UpgradeConsole.BeginStep("Required and optional field markers");
         try
         {
-            var result = await OptionalIndicatorLayoutMigration.Migrate(projectFolder);
+            var result = await OptionalIndicatorLayoutMigration.Migrate(
+                projectFolder,
+                Writer("OptionalIndicatorSettings")
+            );
             foreach (var warning in result.Warnings)
             {
                 UpgradeConsole.Warning(warning);
@@ -1696,7 +1623,7 @@ internal static class V8Tov9Upgrade
     /// writes each changed layout once. Failed rule placeholders therefore cannot block another
     /// structured layout migration.
     /// </summary>
-    static async Task<RuleMigrationOutcome> MigrateLayouts(string projectFolder)
+    private async Task<RuleMigrationOutcome> MigrateLayouts(string projectFolder)
     {
         UpgradeConsole.BeginStep("Layout files");
         try
@@ -1763,7 +1690,7 @@ internal static class V8Tov9Upgrade
                 messages.Todo($"{issue.FilePath} was left untouched: {issue.Reason}");
             }
 
-            await workspace.Save();
+            await workspace.Save(Writer("layouts"));
 
             var changedFiles = workspace.Documents.Count(static document => document.IsModified);
             if (changedFiles > 0)
@@ -1805,7 +1732,7 @@ internal static class V8Tov9Upgrade
     /// <summary>
     /// Job 4: Generate data processors for data processing rules
     /// </summary>
-    static async Task<RuleMigrationOutcome> GenerateDataProcessors(string projectFolder)
+    private async Task<RuleMigrationOutcome> GenerateDataProcessors(string projectFolder)
     {
         UpgradeConsole.BeginStep("Calculations and data processors");
         try
@@ -1821,7 +1748,7 @@ internal static class V8Tov9Upgrade
                 }
             }
 
-            var expressions = CalculationMigration.Migrate(projectFolder);
+            var expressions = CalculationMigration.Migrate(projectFolder, Writer("calculations"));
             var expressionCount = expressions.ConvertedRules.Values.Sum(rules => rules.Count);
             if (expressionCount > 0)
                 UpgradeConsole.Ok($"Converted {expressionCount} calculation(s) to data model expressions");
@@ -1977,7 +1904,8 @@ internal static class V8Tov9Upgrade
                 var fileWriter = new DataProcessorFileWriter(projectFolder);
                 var (outcome, filePath) = fileWriter.WriteDataProcessor(
                     generationResult.ClassName,
-                    generationResult.GeneratedCode
+                    generationResult.GeneratedCode,
+                    Writer("calculations")
                 );
                 if (outcome == ProcessorWrite.Conflict)
                 {
@@ -1993,7 +1921,7 @@ internal static class V8Tov9Upgrade
 
                 // Register in Program.cs
                 var programUpdater = new ProgramCsUpdater(projectFolder);
-                if (!programUpdater.RegisterDataProcessor(generationResult.ClassName))
+                if (!programUpdater.RegisterDataProcessor(generationResult.ClassName, Writer("calculations")))
                 {
                     layoutSetsToKeep.Add(layoutSetName);
                     messages.Todo(
@@ -2042,13 +1970,13 @@ internal static class V8Tov9Upgrade
     /// <summary>
     /// Job 5: Cleanup legacy rule files after conversion
     /// </summary>
-    static async Task<int> CleanupLegacyRuleFiles(string projectFolder, IReadOnlySet<string> layoutSetsToKeep)
+    private async Task<int> CleanupLegacyRuleFiles(string projectFolder, IReadOnlySet<string> layoutSetsToKeep)
     {
         UpgradeConsole.BeginStep("Legacy rule files");
         try
         {
             var cleanup = new LegacyRuleFileCleanup(projectFolder);
-            var stats = cleanup.CleanupAllLayoutSets(layoutSetsToKeep);
+            var stats = cleanup.CleanupAllLayoutSets(layoutSetsToKeep, Writer("CleanupLegacyRuleFiles"));
 
             if (stats.Errors > 0)
                 return Fail($"Failed to delete {stats.Errors} legacy rule file(s)");
@@ -2085,7 +2013,7 @@ internal static class V8Tov9Upgrade
     /// <summary>
     /// Job 6: Migrate layout-sets.json to task-folder based UI settings
     /// </summary>
-    static async Task<int> MigrateLayoutSetsToTaskUi(
+    private async Task<int> MigrateLayoutSetsToTaskUi(
         string projectFolder,
         IReadOnlySet<string> layoutSetsRequiringManualWork
     )
@@ -2106,7 +2034,7 @@ internal static class V8Tov9Upgrade
                 return ExitManualActionRequired;
             }
 
-            var migrator = new LayoutSetsToTaskUiMigrator(projectFolder);
+            var migrator = new LayoutSetsToTaskUiMigrator(projectFolder, Writer("layoutSets").Apply);
             var result = migrator.Migrate();
 
             foreach (var todo in result.Todos)
@@ -2144,12 +2072,12 @@ internal static class V8Tov9Upgrade
     /// Rewrites each subform PDF task to name the subform's UI folder in subformUiFolder, and removes the Subform
     /// component copy from the task's own UI folder.
     /// </summary>
-    static async Task<int> MigrateSubformPdfConfig(string projectFolder)
+    private async Task<int> MigrateSubformPdfConfig(string projectFolder)
     {
         UpgradeConsole.BeginStep("Subform PDF tasks");
         try
         {
-            var result = await SubformPdfConfigMigration.Migrate(projectFolder);
+            var result = await SubformPdfConfigMigration.Migrate(projectFolder, Writer("SubformPdfConfig"));
             return ReportMigrationResult(
                 result,
                 cleanText: "No subform PDF tasks to migrate",
@@ -2162,12 +2090,15 @@ internal static class V8Tov9Upgrade
         }
     }
 
-    static async Task<int> MigrateInvalidValidationMasks(string projectFolder)
+    private async Task<int> MigrateInvalidValidationMasks(string projectFolder)
     {
         UpgradeConsole.BeginStep("Invalid input validation lists");
         try
         {
-            return await InvalidValidationMaskMigration.MigrateSettings(projectFolder);
+            return await InvalidValidationMaskMigration.MigrateSettings(
+                projectFolder,
+                Writer("InvalidValidationMasks")
+            );
         }
         catch (Exception ex)
         {
@@ -2178,13 +2109,13 @@ internal static class V8Tov9Upgrade
     /// <summary>
     /// Job 7: Migrate Index.cshtml to assets.json configuration
     /// </summary>
-    static async Task<int> MigrateIndexCshtml(string projectFolder)
+    private async Task<int> MigrateIndexCshtml(string projectFolder)
     {
         UpgradeConsole.BeginStep("Index.cshtml");
         try
         {
             var migrator = new IndexCshtmlMigrator(projectFolder);
-            return await migrator.Migrate();
+            return await migrator.Migrate(Writer("IndexCshtml"));
         }
         catch (Exception ex)
         {
@@ -2197,12 +2128,12 @@ internal static class V8Tov9Upgrade
     /// left with nothing the app reads, and reports the other pages the folders list, which v9 shows while the task
     /// runs.
     /// </summary>
-    static async Task<int> MigrateServiceTaskPages(string projectFolder)
+    private async Task<int> MigrateServiceTaskPages(string projectFolder)
     {
         UpgradeConsole.BeginStep("Service task pages");
         try
         {
-            var result = await ServiceTaskPageMigration.Migrate(projectFolder);
+            var result = await ServiceTaskPageMigration.Migrate(projectFolder, Writer("ServiceTaskPages"));
             return ReportMigrationResult(
                 result,
                 cleanText: "No service task lists a page",
@@ -2218,12 +2149,12 @@ internal static class V8Tov9Upgrade
     /// <summary>
     /// Replaces the taskId of the data types in applicationmetadata.json with taskIds, the only task binding v9 reads.
     /// </summary>
-    static async Task<int> MigrateDataTypeTaskIds(string projectFolder)
+    private async Task<int> MigrateDataTypeTaskIds(string projectFolder)
     {
         UpgradeConsole.BeginStep("Data type taskIds");
         try
         {
-            var result = await DataTypeTaskIdsMigration.Migrate(projectFolder);
+            var result = await DataTypeTaskIdsMigration.Migrate(projectFolder, Writer("DataTypeTaskIds"));
             return ReportMigrationResult(
                 result,
                 cleanText: "No data type has a taskId",
@@ -2240,12 +2171,12 @@ internal static class V8Tov9Upgrade
     /// Changes the bpmn:task elements that carry a built-in service task type into the bpmn:serviceTask elements
     /// v9 requires for them.
     /// </summary>
-    static async Task<int> MigrateServiceTaskElements(string projectFolder)
+    private async Task<int> MigrateServiceTaskElements(string projectFolder)
     {
         UpgradeConsole.BeginStep("Service task elements");
         try
         {
-            var result = await ServiceTaskElementMigration.Migrate(projectFolder);
+            var result = await ServiceTaskElementMigration.Migrate(projectFolder, Writer("ServiceTaskElements"));
             return ReportMigrationResult(
                 result,
                 cleanText: "No built-in service task type on a bpmn:task element",
@@ -2261,13 +2192,13 @@ internal static class V8Tov9Upgrade
     /// <summary>
     /// Job 8: Migrate the deprecated enablePdfCreation flag to 'pdf' service tasks
     /// </summary>
-    static async Task<int> MigratePdfServiceTasks(string projectFolder, CSharpSourceScanner scanner)
+    private async Task<int> MigratePdfServiceTasks(string projectFolder, CSharpSourceScanner scanner)
     {
         UpgradeConsole.BeginStep("PDF service tasks");
         try
         {
             var migrator = new PdfServiceTaskMigration.PdfServiceTaskMigrator(projectFolder, scanner.PristineView);
-            var result = await migrator.Migrate();
+            var result = await migrator.Migrate(Writer("PdfServiceTasks"));
             // Phrased as an end state, not an action: this migrator reports no warnings both when it
             // migrated cleanly and when there was nothing to migrate, and MigrationResult cannot tell the
             // two apart.
@@ -2283,13 +2214,13 @@ internal static class V8Tov9Upgrade
     /// Job 9: Ensure the policy grants the service owner the process-transition rights the v9 workflow
     /// engine needs (it persists transitions to Storage out-of-band as the service owner)
     /// </summary>
-    static async Task<int> MigrateServiceOwnerPolicy(string projectFolder)
+    private async Task<int> MigrateServiceOwnerPolicy(string projectFolder)
     {
         UpgradeConsole.BeginStep("Service-owner policy");
         try
         {
             var migrator = new PolicyMigration.ServiceOwnerPolicyMigrator(projectFolder);
-            var result = await migrator.Migrate();
+            var result = await migrator.Migrate(Writer("ServiceOwnerPolicy"));
             return ReportMigrationResult(
                 result,
                 cleanText: "policy.xml already grants the service owner the required process-transition rights"
@@ -2305,13 +2236,13 @@ internal static class V8Tov9Upgrade
     /// Job 10: Migrate the deprecated eFormidling block in applicationmetadata.json to an eFormidling
     /// process service task
     /// </summary>
-    static async Task<int> MigrateEFormidlingServiceTasks(string projectFolder)
+    private async Task<int> MigrateEFormidlingServiceTasks(string projectFolder)
     {
         UpgradeConsole.BeginStep("eFormidling service tasks");
         try
         {
             var migrator = new EFormidlingServiceTaskMigration.EFormidlingServiceTaskMigrator(projectFolder);
-            var result = await migrator.Migrate();
+            var result = await migrator.Migrate(Writer("EFormidlingServiceTasks"));
             return ReportMigrationResult(result, cleanText: "No legacy eFormidling configuration remains");
         }
         catch (Exception ex)
@@ -2325,13 +2256,13 @@ internal static class V8Tov9Upgrade
     /// the policy grants them those actions only in the task each service task follows. Runs after both,
     /// so it sees every service task they insert.
     /// </summary>
-    static async Task<int> MigrateInsertedServiceTaskPolicy(string projectFolder)
+    private async Task<int> MigrateInsertedServiceTaskPolicy(string projectFolder)
     {
         UpgradeConsole.BeginStep("User access to inserted service tasks");
         try
         {
             var migrator = new PolicyMigration.InsertedServiceTaskPolicyMigrator(projectFolder);
-            var result = await migrator.Migrate();
+            var result = await migrator.Migrate(Writer("InsertedServiceTaskPolicy"));
             return ReportMigrationResult(
                 result,
                 cleanText: "No user rule needs extending to the inserted service tasks"
@@ -2412,12 +2343,12 @@ internal static class V8Tov9Upgrade
     /// Set onProcessEnd.confirm in applicationmetadata.json for an app whose eFormidling or Fiks Arkiv task
     /// confirmed its instances as complete in v8; the v9 tasks never do.
     /// </summary>
-    static async Task<int> MigrateOnProcessEndConfirm(string projectFolder)
+    private async Task<int> MigrateOnProcessEndConfirm(string projectFolder)
     {
         UpgradeConsole.BeginStep("Confirmation at process end");
         try
         {
-            var result = await OnProcessEndConfirmMigration.Migrate(projectFolder);
+            var result = await OnProcessEndConfirmMigration.Migrate(projectFolder, Writer("OnProcessEndConfirm"));
             return ReportMigrationResult(
                 result,
                 cleanText: "No eFormidling or Fiks Arkiv task confirmed instances in v8",
@@ -2435,13 +2366,17 @@ internal static class V8Tov9Upgrade
     /// hide bound data, keeping the v8 behavior. Runs after every step that converts, moves or removes
     /// layouts, so it judges and names the files v9 reads.
     /// </summary>
-    static async Task<int> MigrateRemoveHiddenDataSetting(string projectFolder, string projectFile)
+    private async Task<int> MigrateRemoveHiddenDataSetting(string projectFolder, string projectFile)
     {
         UpgradeConsole.BeginStep("Hidden data removal");
         try
         {
             var appFolder = Path.GetDirectoryName(projectFile) ?? projectFile;
-            var result = await RemoveHiddenDataSettingMigration.Migrate(projectFolder, appFolder);
+            var result = await RemoveHiddenDataSettingMigration.Migrate(
+                projectFolder,
+                appFolder,
+                Writer("RemoveHiddenDataSetting")
+            );
             return ReportMigrationResult(
                 result,
                 cleanText: "No hidden fields hold data, or RemoveHiddenData is already set",
@@ -2460,13 +2395,13 @@ internal static class V8Tov9Upgrade
     /// changes where moveToNextTask was false, and point out a Fiks Arkiv task not followed by the exclusive
     /// gateway the v9 app requires at startup.
     /// </summary>
-    static async Task<int> MigrateFiksArkivSettings(string projectFolder)
+    private async Task<int> MigrateFiksArkivSettings(string projectFolder)
     {
         UpgradeConsole.BeginStep("Fiks Arkiv settings");
         try
         {
             var migrator = new FiksArkivSettingsMigration.FiksArkivSettingsMigrator(projectFolder);
-            var result = await migrator.Migrate();
+            var result = await migrator.Migrate(Writer("FiksArkivSettings"));
             return ReportMigrationResult(
                 result,
                 cleanText: "No Fiks Arkiv settings to migrate",
@@ -2483,12 +2418,12 @@ internal static class V8Tov9Upgrade
     /// Job 14: rename the misspelled allowedContributers property on the data types in applicationmetadata.json
     /// to allowedContributors, the only spelling the application metadata schema accepts.
     /// </summary>
-    static async Task<int> MigrateAllowedContributors(string projectFolder)
+    private async Task<int> MigrateAllowedContributors(string projectFolder)
     {
         UpgradeConsole.BeginStep("allowedContributors spelling");
         try
         {
-            var result = await AllowedContributorsMigration.Migrate(projectFolder);
+            var result = await AllowedContributorsMigration.Migrate(projectFolder, Writer("AllowedContributors"));
             return ReportMigrationResult(
                 result,
                 cleanText: "No allowedContributers to rename",
@@ -2506,12 +2441,15 @@ internal static class V8Tov9Upgrade
     /// states, ref-data-as-pdf) accept the content types of those files. v9 refuses a file whose content type a
     /// data type's allowedContentTypes leaves out; v8 did not check.
     /// </summary>
-    static async Task<int> MigrateGeneratedFileContentTypes(string projectFolder)
+    private async Task<int> MigrateGeneratedFileContentTypes(string projectFolder)
     {
         UpgradeConsole.BeginStep("Content types for generated files");
         try
         {
-            var result = await GeneratedFileContentTypesMigration.Migrate(projectFolder);
+            var result = await GeneratedFileContentTypesMigration.Migrate(
+                projectFolder,
+                Writer("GeneratedFileContentTypes")
+            );
             return ReportMigrationResult(
                 result,
                 cleanText: "The data types for generated files accept their content types",
@@ -2528,12 +2466,12 @@ internal static class V8Tov9Upgrade
     /// Job 16: convert calculations keyed by field in models/*.calculation.json to the list v9 reads. A file whose
     /// conversion would not load in v9 is left as written and reported as a to-do.
     /// </summary>
-    static async Task<int> MigrateCalculationLists(string projectFolder)
+    private async Task<int> MigrateCalculationLists(string projectFolder)
     {
         UpgradeConsole.BeginStep("Calculations");
         try
         {
-            var result = await CalculationListMigration.Migrate(projectFolder);
+            var result = await CalculationListMigration.Migrate(projectFolder, Writer("CalculationLists"));
             return ReportMigrationResult(
                 result,
                 cleanText: "No calculations keyed by field",
@@ -2550,7 +2488,7 @@ internal static class V8Tov9Upgrade
     /// Points the app's schema references at the app frontend distribution matching the Altinn.App package
     /// version this run set in the project file. A run that set none (a rerun, or project references) warns instead.
     /// </summary>
-    static async Task<int> MigrateSchemaRefs(string projectFolder, string? appPackageVersion)
+    private async Task<int> MigrateSchemaRefs(string projectFolder, string? appPackageVersion)
     {
         UpgradeConsole.BeginStep("Schema references");
         if (appPackageVersion is null)
@@ -2564,7 +2502,7 @@ internal static class V8Tov9Upgrade
 
         try
         {
-            var result = await SchemaRefMigration.Migrate(projectFolder, appPackageVersion);
+            var result = await SchemaRefMigration.Migrate(projectFolder, appPackageVersion, Writer("SchemaRefs"));
             if (result.ReferencesUpdated > 0)
             {
                 UpgradeConsole.Ok(

@@ -128,14 +128,14 @@ internal sealed class LayoutMigrationWorkspace
     public bool HasUnreadableFileIn(string layoutsDirectory) =>
         IsPathInDirectory(_unreadableFiles.Select(issue => issue.FilePath), layoutsDirectory);
 
-    public async Task Save()
+    public async Task Save(CandidateWriter edits = default)
     {
         foreach (var document in _documents.Where(static document => document.IsModified))
         {
             var text = document.Root.ToJsonString(_jsonOptions);
             text = LayoutJsonComments.Restore(document.OriginalText, text);
             text = document.AddManualConversionComments(text);
-            await Utf8TextFile.WriteUpdatedJson(document.FilePath, text, document.OriginalText, document.HadBom);
+            await Utf8TextFile.WriteUpdatedJson(document.FilePath, text, document.OriginalText, document.HadBom, edits);
         }
     }
 

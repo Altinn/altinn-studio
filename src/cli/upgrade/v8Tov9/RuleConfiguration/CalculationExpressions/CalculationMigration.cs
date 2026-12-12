@@ -35,7 +35,7 @@ internal static partial class CalculationMigration
 
     // Plan all layout sets together: the calculation file belongs to the data model, and two
     // processors must not independently own the same field or a connected chain of fields.
-    public static CalculationMigrationResult Migrate(string projectFolder)
+    public static CalculationMigrationResult Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var uiPath = Path.Combine(projectFolder, "App", "ui");
         if (!Directory.Exists(uiPath))
@@ -325,7 +325,7 @@ internal static partial class CalculationMigration
                     .Select(rule => rule.Target ?? throw new InvalidOperationException())
             );
             if (schemaContent != null)
-                WriteCalculationFile(schema.FilePath, schemaContent);
+                WriteCalculationFile(schema.FilePath, schemaContent, edits);
             var targets = calculations.Select(Field).ToHashSet(StringComparer.Ordinal);
             var appended = new List<JsonObject>();
             foreach (var rule in accepted)
@@ -335,7 +335,6 @@ internal static partial class CalculationMigration
                     calculations.Add(definition);
                     appended.Add(definition);
                 }
-            Directory.CreateDirectory(Path.GetDirectoryName(filePath) ?? throw new InvalidOperationException());
             var content =
                 originalContent == null
                     ? document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n"
@@ -355,7 +354,7 @@ internal static partial class CalculationMigration
                     document
                 )
             )
-                WriteCalculationFile(filePath, content);
+                WriteCalculationFile(filePath, content, edits);
         }
         var converted = candidates
             .Where(c => c.Reason == null)
@@ -474,19 +473,9 @@ internal static partial class CalculationMigration
         return path;
     }
 
-    private static void WriteCalculationFile(string path, string content)
+    private static void WriteCalculationFile(string path, string content, CandidateWriter edits)
     {
-        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temporary, content);
-            File.Move(temporary, path, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temporary))
-                File.Delete(temporary);
-        }
+        edits.Write(path, content);
     }
 
     private static bool ProcessorMayWrite(string path, string target)

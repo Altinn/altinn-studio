@@ -15,7 +15,11 @@ internal enum ProcessorWrite
 /// </summary>
 internal sealed class DataProcessorFileWriter(string appBasePath)
 {
-    public (ProcessorWrite Outcome, string RelativePath) WriteDataProcessor(string className, string code)
+    public (ProcessorWrite Outcome, string RelativePath) WriteDataProcessor(
+        string className,
+        string code,
+        CandidateWriter edits = default
+    )
     {
         var app = Path.Combine(appBasePath, "App");
         var directory = Path.Combine(Directory.Exists(app) ? app : appBasePath, "logic", "ConvertedLegacyRules");
@@ -28,22 +32,14 @@ internal sealed class DataProcessorFileWriter(string appBasePath)
             return (same ? ProcessorWrite.Unchanged : ProcessorWrite.Conflict, relativePath);
         }
 
-        Directory.CreateDirectory(directory);
-        var temporary = Path.Combine(directory, Path.GetRandomFileName());
         try
         {
-            File.WriteAllBytes(temporary, content);
-            // A file created after the check above belongs to someone else.
-            File.Move(temporary, path, overwrite: false);
+            edits.Apply([new DocumentEdit(path, null, content)]);
             return (ProcessorWrite.Created, relativePath);
         }
         catch (IOException) when (File.Exists(path))
         {
             return (ProcessorWrite.Conflict, relativePath);
-        }
-        finally
-        {
-            File.Delete(temporary);
         }
     }
 }

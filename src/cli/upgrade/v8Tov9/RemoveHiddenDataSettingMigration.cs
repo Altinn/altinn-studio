@@ -38,7 +38,11 @@ internal static partial class RemoveHiddenDataSettingMigration
 
     /// <param name="projectFolder">The repository root holding <c>App/ui</c></param>
     /// <param name="appFolder">The folder with the app's project file and appsettings files</param>
-    public static async Task<MigrationResult> Migrate(string projectFolder, string appFolder)
+    public static async Task<MigrationResult> Migrate(
+        string projectFolder,
+        string appFolder,
+        CandidateWriter edits = default
+    )
     {
         if (AppSettingsSetRemoveHiddenData(appFolder))
             return new MigrationResult();
@@ -49,7 +53,7 @@ internal static partial class RemoveHiddenDataSettingMigration
 
         var listed = string.Join(", ", affected.Take(MaxListed));
         var messages = new List<UpgradeMessage>();
-        if (await TryAddSetting(Path.Combine(appFolder, "appsettings.json")))
+        if (await TryAddSetting(Path.Combine(appFolder, "appsettings.json"), edits))
         {
             messages.Add(
                 new UpgradeMessage(
@@ -160,7 +164,7 @@ internal static partial class RemoveHiddenDataSettingMigration
     /// the first property of the file, and writes the file only when it then parses to the original configuration
     /// plus the setting. Keeps the BOM and line endings.
     /// </summary>
-    private static async Task<bool> TryAddSetting(string file)
+    private static async Task<bool> TryAddSetting(string file, CandidateWriter edits)
     {
         if (!File.Exists(file))
             return false;
@@ -189,7 +193,7 @@ internal static partial class RemoveHiddenDataSettingMigration
             return false;
         }
 
-        await Utf8TextFile.Write(file, candidate, hadBom);
+        await Utf8TextFile.Write(file, candidate, hadBom, edits);
         return true;
     }
 

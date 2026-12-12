@@ -57,7 +57,7 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// developer (e.g. the analysis was inconclusive, or a required grant could not be inserted). No
     /// warnings and no to-dos means the policy already covered everything.
     /// </summary>
-    public async Task<MigrationResult> Migrate()
+    public async Task<MigrationResult> Migrate(CandidateWriter edits = default)
     {
         var policyFile = AppFiles.Resolve(_projectFolder, "config/authorization/policy.xml");
         if (policyFile is null)
@@ -144,7 +144,7 @@ internal sealed class ServiceOwnerPolicyMigrator
             var updatedText = InsertOrgRule(policyFile, text, root, orgValue, appValue, missingActions);
             if (updatedText is not null)
             {
-                await Utf8TextFile.Write(policyFile, updatedText, withBom: hadBom);
+                await Utf8TextFile.Write(policyFile, updatedText, withBom: hadBom, edits: edits);
                 _messages.Warn(
                     $"Added a policy rule granting the app owner '{orgValue}' the action(s) "
                         + $"[{string.Join(", ", missingActions)}] on {orgValue}/{appValue} in any process state. "

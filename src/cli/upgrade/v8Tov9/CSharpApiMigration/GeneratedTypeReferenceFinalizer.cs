@@ -39,7 +39,8 @@ internal static class GeneratedTypeReferenceFinalizer
     public static async Task<TypeReferenceFinalizationResult> FinalizeAsync(
         CSharpSourceScanner scanner,
         IReadOnlyList<Project> targetProjects,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        CandidateWriter edits = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -132,7 +133,7 @@ internal static class GeneratedTypeReferenceFinalizer
 
             // Once the file is opened for writing, cancellation must not leave truncated source behind.
             cancellationToken.ThrowIfCancellationRequested();
-            await File.WriteAllTextAsync(file.Path, proposedText, CancellationToken.None);
+            edits.Write(file.Path, proposedText);
             for (var i = 0; i < projects.Length; i++)
             {
                 projects[i] = proposals[i].Project;

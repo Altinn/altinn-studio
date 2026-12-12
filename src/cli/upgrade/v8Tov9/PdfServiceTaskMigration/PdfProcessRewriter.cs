@@ -701,7 +701,7 @@ internal sealed class PdfProcessRewriter
     /// Serializes the document back to the process file, preserving the source file's encoding
     /// (UTF-8, BOM iff the source had one), newline style and trailing-newline presence.
     /// </summary>
-    public async Task Write()
+    public async Task Write(CandidateWriter edits = default)
     {
         var settings = new XmlWriterSettings
         {
@@ -725,6 +725,6 @@ internal sealed class PdfProcessRewriter
         if (_hadTrailingNewline)
             await buffer.WriteAsync(Encoding.UTF8.GetBytes(_newline));
 
-        await File.WriteAllBytesAsync(_processFile, buffer.ToArray());
+        edits.Write(_processFile, buffer.ToArray());
     }
 }

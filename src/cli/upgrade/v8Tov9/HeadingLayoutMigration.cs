@@ -11,7 +11,7 @@ internal static class HeadingLayoutMigration
     private const string OldComponentType = "Header";
     private const string NewComponentType = "Heading";
 
-    public static async Task<int> Migrate(string projectFolder)
+    public static async Task<int> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
         if (workspace is null)
@@ -21,7 +21,7 @@ internal static class HeadingLayoutMigration
         }
 
         var result = Apply(workspace);
-        await workspace.Save();
+        await workspace.Save(edits);
 
         if (result.FilesChanged == 0)
         {

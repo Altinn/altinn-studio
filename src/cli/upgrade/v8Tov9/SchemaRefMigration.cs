@@ -40,7 +40,11 @@ internal static partial class SchemaRefMigration
     )]
     private static partial Regex AltinnCdnSchemaUrl();
 
-    public static async Task<SchemaRefMigrationResult> Migrate(string projectFolder, string version)
+    public static async Task<SchemaRefMigrationResult> Migrate(
+        string projectFolder,
+        string version,
+        CandidateWriter edits = default
+    )
     {
         var warnings = new List<string>();
         var appFolder = Path.Combine(projectFolder, "App");
@@ -82,7 +86,7 @@ internal static partial class SchemaRefMigration
 
             // Only the value's bytes change, so the rest of the file is written back exactly as it was read.
             var replacement = Encoding.UTF8.GetBytes($"\"{AppDistUrl(version)}/schemas/json/{schemaPath}\"");
-            await File.WriteAllBytesAsync(
+            edits.Write(
                 file,
                 [.. json.AsSpan(0, schema.Start), .. replacement, .. json.AsSpan(schema.Start + schema.Length)]
             );

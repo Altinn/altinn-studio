@@ -102,7 +102,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
     /// mismatched), and is only removed when it occupies whole lines by itself; otherwise the file
     /// is left unchanged with a warning. Verifies the result still parses.
     /// </summary>
-    public async Task StripEFormidlingBlock()
+    public async Task StripEFormidlingBlock(CandidateWriter edits = default)
     {
         var bytes = await File.ReadAllBytesAsync(_metadataFile);
 
@@ -184,7 +184,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
             return;
         }
 
-        await File.WriteAllBytesAsync(_metadataFile, resultBytes);
+        edits.Write(_metadataFile, resultBytes);
     }
 
     /// <summary>

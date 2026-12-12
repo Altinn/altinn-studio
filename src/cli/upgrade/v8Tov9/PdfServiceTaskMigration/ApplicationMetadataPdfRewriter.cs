@@ -119,7 +119,7 @@ internal sealed class ApplicationMetadataPdfRewriter
     /// Removes every <c>enablePdfCreation</c> property (true and false) from the file, preserving the
     /// surrounding formatting. No-op if the property is absent. Verifies the result still parses.
     /// </summary>
-    public async Task StripEnablePdfCreation()
+    public async Task StripEnablePdfCreation(CandidateWriter edits = default)
     {
         var (original, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(_metadataFile));
         var lines = original.Split('\n');
@@ -177,7 +177,7 @@ internal sealed class ApplicationMetadataPdfRewriter
         }
 
         if (!string.Equals(result, original, StringComparison.Ordinal))
-            await Utf8TextFile.Write(_metadataFile, result, withBom: hadBom);
+            await Utf8TextFile.Write(_metadataFile, result, withBom: hadBom, edits: edits);
     }
 
     private static bool IsEnablePdfCreationLine(string line)

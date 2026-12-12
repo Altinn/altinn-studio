@@ -26,7 +26,10 @@ internal static class OptionalIndicatorLayoutMigration
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public static async Task<OptionalIndicatorLayoutMigrationResult> Migrate(string projectFolder)
+    public static async Task<OptionalIndicatorLayoutMigrationResult> Migrate(
+        string projectFolder,
+        CandidateWriter edits = default
+    )
     {
         var uiDirectory = ResolveUiDirectory(projectFolder);
         if (uiDirectory is null)
@@ -80,7 +83,8 @@ internal static class OptionalIndicatorLayoutMigration
                 layoutFile,
                 root.ToJsonString(_jsonOptions),
                 decoded.Text,
-                decoded.HadBom
+                decoded.HadBom,
+                edits
             );
             filesChanged++;
             propertiesRemoved += removedInFile;

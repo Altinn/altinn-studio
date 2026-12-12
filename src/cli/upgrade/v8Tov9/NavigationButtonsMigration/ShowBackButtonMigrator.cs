@@ -13,14 +13,14 @@ internal sealed class ShowBackButtonMigrator
         _projectFolder = projectFolder;
     }
 
-    public async Task<ShowBackButtonMigrationResult> Migrate()
+    public async Task<ShowBackButtonMigrationResult> Migrate(CandidateWriter edits = default)
     {
         var workspace = await LayoutMigrationWorkspace.Load(_projectFolder);
         if (workspace is null)
             return new ShowBackButtonMigrationResult(0, 0);
 
         var result = Apply(workspace);
-        await workspace.Save();
+        await workspace.Save(edits);
         return new ShowBackButtonMigrationResult(result.FilesChanged, result.Changes);
     }
 

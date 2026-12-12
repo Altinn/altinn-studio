@@ -57,6 +57,7 @@ internal sealed class ScannedCSharpFile
 /// </summary>
 internal sealed class CSharpSourceScanner
 {
+    private readonly CandidateWriter _edits;
     private readonly string _sourceDirectory;
     private readonly Lazy<List<ScannedCSharpFile>> _files;
     private readonly Dictionary<ScannedCSharpFile, SyntaxTree> _trees = new();
@@ -74,16 +75,20 @@ internal sealed class CSharpSourceScanner
     /// scanning. Files on disk that are not part of the compilation (for example excluded by the
     /// csproj) still get syntax-based scanning; they just carry no semantic model.
     /// </param>
-    public CSharpSourceScanner(string sourceDirectory, Compilation? compilation = null)
+    public CSharpSourceScanner(string sourceDirectory, Compilation? compilation = null, CandidateWriter edits = default)
     {
+        _edits = edits;
         _sourceDirectory = sourceDirectory;
         _compilation = compilation;
         _files = new Lazy<List<ScannedCSharpFile>>(Load);
     }
 
     /// <summary>Convenience overload that scans the directory containing <paramref name="projectFile"/>.</summary>
-    public static CSharpSourceScanner ForProject(string projectFile, Compilation? compilation = null) =>
-        new(System.IO.Path.GetDirectoryName(projectFile) ?? projectFile, compilation);
+    public static CSharpSourceScanner ForProject(
+        string projectFile,
+        Compilation? compilation = null,
+        CandidateWriter edits = default
+    ) => new(System.IO.Path.GetDirectoryName(projectFile) ?? projectFile, compilation, edits);
 
     /// <summary>The parsed app source files (lazily loaded on first access).</summary>
     public IReadOnlyList<ScannedCSharpFile> Files => _files.Value;
@@ -155,7 +160,7 @@ internal sealed class CSharpSourceScanner
             _pristine ??= Snapshot();
         }
 
-        File.WriteAllText(file.Path, newRoot.ToFullString());
+        _edits.Write(file.Path, newRoot.ToFullString());
 
         CompilationUnitSyntax canonicalRoot;
         if (_compilation is not null && _trees.Remove(file, out var oldTree))
@@ -189,7 +194,7 @@ internal sealed class CSharpSourceScanner
             throw new ArgumentException($"File is not part of this scanner: {file.Path}", nameof(file));
         }
 
-        File.Delete(file.Path);
+        _edits.Delete(file.Path);
         if (_compilation is not null && _trees.Remove(file, out var tree))
         {
             ChangeCompilation(_compilation.RemoveSyntaxTrees(tree));

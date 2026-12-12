@@ -22,18 +22,28 @@ internal sealed record DocumentEdit(string Path, byte[]? Expected, byte[]? Propo
             if (edit.Proposed is null)
                 File.Delete(edit.Path);
             else
-            {
-                Directory.CreateDirectory(
-                    System.IO.Path.GetDirectoryName(edit.Path) ?? throw new InvalidDataException()
-                );
-                using var output = new FileStream(
-                    edit.Path,
-                    edit.Expected is null ? FileMode.CreateNew : FileMode.Create,
-                    FileAccess.Write
-                );
-                output.Write(edit.Proposed);
-            }
+                edit.Install(edit.Proposed);
             edit.Check(edit.Proposed);
+        }
+    }
+
+    private void Install(byte[] proposed)
+    {
+        var directory = Directory.CreateDirectory(
+            System.IO.Path.GetDirectoryName(Path) ?? throw new InvalidDataException()
+        );
+        var temporary = System.IO.Path.Combine(directory.FullName, System.IO.Path.GetRandomFileName());
+        try
+        {
+            File.WriteAllBytes(temporary, proposed);
+            Check(Expected);
+            if (!OperatingSystem.IsWindows() && Expected is not null)
+                File.SetUnixFileMode(temporary, File.GetUnixFileMode(Path));
+            File.Move(temporary, Path, overwrite: Expected is not null);
+        }
+        finally
+        {
+            File.Delete(temporary);
         }
     }
 

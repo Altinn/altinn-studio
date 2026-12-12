@@ -19,8 +19,11 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
         _scratch = scratch;
         _sourceRoot = sourceRoot;
         _source = source;
+        Journal = new ChangeJournal(scratch.FullName, source.Files);
     }
 
+    public ChangeJournal Journal { get; }
+    public IReadOnlyDictionary<string, string> SourceFiles => _source.Files;
     public string Root => _scratch.FullName;
     public string SourceDigest => _source.Digest;
     public AppDescription Description => _source.Description;
@@ -46,7 +49,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
         }
     }
 
-    public UpgradeCandidate InspectCandidate(CancellationToken cancellationToken)
+    public UpgradeCandidate InspectCandidate(CancellationToken cancellationToken, bool requireOwnership = true)
     {
         var proposed = Capture(Root, null, cancellationToken);
         if (
@@ -54,6 +57,10 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
             && proposed.Description.AppProject is not ProjectDescription.WellFormed
         )
             throw new InvalidDataException("The upgrade removed the app project or made it unreadable.");
+        if (requireOwnership)
+            return new UpgradeCandidate(proposed.Description, proposed.Digest, Journal.Verify(proposed.Files));
+
+        // The frontend-v4 and backend-v8 importers have no individual v9 rules.
         var changes = new List<UpgradeChange>();
         foreach (var path in _source.Files.Keys.Union(proposed.Files.Keys).Order(StringComparer.Ordinal))
         {
@@ -114,13 +121,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
 
     private string EnsureExpected(UpgradeChange change)
     {
-        var path = _sourceRoot;
-        foreach (var part in change.Path.Split('/'))
-        {
-            path = Path.Combine(path, part);
-            if (new FileInfo(path).LinkTarget is not null)
-                throw new IOException($"Cannot apply changes through a link: {change.Path}");
-        }
+        var path = SafePath.Resolve(_sourceRoot, change.Path);
         if (Hash(path) != change.BeforeHash || Directory.Exists(path))
             throw new IOException($"The file changed during the upgrade: {change.Path}. Review it before retrying.");
         return path;
@@ -203,6 +204,7 @@ internal sealed record UpgradeCandidate(
 
 internal sealed record UpgradeChange(string Path, string? BeforeHash, string? AfterHash)
 {
+    public IReadOnlyList<string> Owners { get; init; } = [];
     public string Operation =>
         (BeforeHash, AfterHash) switch
         {

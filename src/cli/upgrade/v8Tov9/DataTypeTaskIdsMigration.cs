@@ -16,7 +16,7 @@ internal static class DataTypeTaskIdsMigration
 
     private static readonly JsonReaderOptions _readerOptions = new() { AllowTrailingCommas = true };
 
-    public static async Task<MigrationResult> Migrate(string projectFolder)
+    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var messages = new List<UpgradeMessage>();
 
@@ -51,11 +51,11 @@ internal static class DataTypeTaskIdsMigration
                 ))
             )
             .ToList();
-        var edits = findings.Where(finding => EditsTheFile(finding.Outcome)).ToList();
-        if (edits.Count > 0)
+        var replacements = findings.Where(finding => EditsTheFile(finding.Outcome)).ToList();
+        if (replacements.Count > 0)
         {
-            var edited = Apply(json, edits.SelectMany(finding => Edits(json, finding)));
-            await Utf8TextFile.Write(metadataFile, edited, hadBom);
+            var edited = Apply(json, replacements.SelectMany(finding => Edits(json, finding)));
+            await Utf8TextFile.Write(metadataFile, edited, hadBom, edits);
         }
 
         foreach (var outcome in findings.GroupBy(finding => finding.Outcome).OrderBy(group => group.Key))

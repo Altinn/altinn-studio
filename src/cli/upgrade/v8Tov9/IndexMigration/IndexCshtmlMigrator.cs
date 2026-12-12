@@ -23,7 +23,7 @@ internal sealed class IndexCshtmlMigrator
     /// Migrates Index.cshtml to assets.json configuration
     /// </summary>
     /// <returns>0 on success, 1 on failure, 3 on manual follow up</returns>
-    public async Task<int> Migrate()
+    public async Task<int> Migrate(CandidateWriter edits = default)
     {
         if (!File.Exists(_indexCshtmlPath))
         {
@@ -72,7 +72,7 @@ internal sealed class IndexCshtmlMigrator
             return 3;
         }
 
-        return await PerformMigration(categorizationResult);
+        return await PerformMigration(categorizationResult, edits);
     }
 
     /// <summary>
@@ -101,7 +101,7 @@ internal sealed class IndexCshtmlMigrator
         return null; // Valid: either both present or both absent
     }
 
-    private async Task<int> PerformMigration(CategorizationResult categorizationResult)
+    private async Task<int> PerformMigration(CategorizationResult categorizationResult, CandidateWriter edits)
     {
         var createdFiles = new List<string>();
 
@@ -115,7 +115,7 @@ internal sealed class IndexCshtmlMigrator
             if (hasInlineContent)
             {
                 var extractor = new InlineContentExtractor(_projectFolder, categorizationResult);
-                var (cssFiles, jsFiles) = await extractor.Extract();
+                var (cssFiles, jsFiles) = await extractor.Extract(edits);
 
                 createdFiles.AddRange(cssFiles);
                 createdFiles.AddRange(jsFiles);
@@ -138,7 +138,7 @@ internal sealed class IndexCshtmlMigrator
 
             if (config.HasContent)
             {
-                await configGenerator.WriteToFile(_configOutputPath);
+                await configGenerator.WriteToFile(_configOutputPath, edits);
                 var urlCount = config.Stylesheets.Count + config.Scripts.Count;
                 UpgradeConsole.Ok($"Generated assets.json with {urlCount} external URL(s)");
             }
@@ -152,7 +152,7 @@ internal sealed class IndexCshtmlMigrator
                     return 1;
                 }
 
-                File.Delete(_indexCshtmlPath);
+                edits.Delete(_indexCshtmlPath);
                 UpgradeConsole.Ok("Deleted Index.cshtml");
             }
 
@@ -168,13 +168,13 @@ internal sealed class IndexCshtmlMigrator
             {
                 if (File.Exists(file))
                 {
-                    File.Delete(file);
+                    edits.Delete(file);
                 }
             }
 
             if (File.Exists(_configOutputPath))
             {
-                File.Delete(_configOutputPath);
+                edits.Delete(_configOutputPath);
             }
             return 1;
         }

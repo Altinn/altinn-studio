@@ -23,7 +23,7 @@ internal static class CalculationListMigration
         AllowTrailingCommas = true,
     };
 
-    public static async Task<MigrationResult> Migrate(string projectFolder)
+    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var appFolder = Path.Combine(projectFolder, "App");
         if (!Directory.Exists(appFolder))
@@ -71,7 +71,7 @@ internal static class CalculationListMigration
             if (conversion.Converted is null)
                 continue;
 
-            await File.WriteAllBytesAsync(file, conversion.Converted);
+            edits.Write(file, conversion.Converted);
             messages.Ok($"Converted calculations in {displayPath} to a list of field and expression");
         }
 

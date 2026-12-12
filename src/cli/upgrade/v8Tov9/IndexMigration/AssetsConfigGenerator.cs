@@ -111,7 +111,7 @@ internal sealed class AssetsConfigGenerator
     /// Writes the configuration to a JSON file
     /// </summary>
     /// <param name="outputPath">Path to write the assets.json file</param>
-    public async Task WriteToFile(string outputPath)
+    public async Task WriteToFile(string outputPath, CandidateWriter edits = default)
     {
         var config = Generate();
         if (!config.HasContent)
@@ -119,13 +119,7 @@ internal sealed class AssetsConfigGenerator
             return;
         }
 
-        var directory = Path.GetDirectoryName(outputPath);
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
         var json = JsonSerializer.Serialize(config, _jsonOptions);
-        await File.WriteAllTextAsync(outputPath, json);
+        edits.Write(outputPath, json);
     }
 }

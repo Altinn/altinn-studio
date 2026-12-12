@@ -6,11 +6,13 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 internal static class InvalidValidationMaskMigration
 {
-    public static Task<int> Migrate(string projectFolder) => Migrate(projectFolder, settingsOnly: false);
+    public static Task<int> Migrate(string projectFolder, CandidateWriter edits = default) =>
+        Migrate(projectFolder, settingsOnly: false, edits: edits);
 
-    internal static Task<int> MigrateSettings(string projectFolder) => Migrate(projectFolder, settingsOnly: true);
+    internal static Task<int> MigrateSettings(string projectFolder, CandidateWriter edits = default) =>
+        Migrate(projectFolder, settingsOnly: true, edits: edits);
 
-    private static async Task<int> Migrate(string projectFolder, bool settingsOnly)
+    private static async Task<int> Migrate(string projectFolder, bool settingsOnly, CandidateWriter edits)
     {
         var uiDirectory = Path.Combine(projectFolder, "App", "ui");
         if (!Directory.Exists(uiDirectory))
@@ -35,7 +37,7 @@ internal static class InvalidValidationMaskMigration
             if (migrated == decoded.Text)
                 continue;
 
-            await Utf8TextFile.Write(file, migrated, decoded.HadBom);
+            await Utf8TextFile.Write(file, migrated, decoded.HadBom, edits);
             changedFiles++;
             UpgradeConsole.Ok($"Added Invalid to explicit Schema validation lists in {file}");
         }

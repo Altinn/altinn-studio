@@ -57,7 +57,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
     /// policy needs extending but could not be changed safely. No messages means nothing needed
     /// extending.
     /// </summary>
-    public async Task<MigrationResult> Migrate()
+    public async Task<MigrationResult> Migrate(CandidateWriter edits = default)
     {
         var insertedTasks = FindInsertedServiceTasks();
         if (insertedTasks.Count == 0)
@@ -116,7 +116,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
             return Result();
         }
 
-        await Utf8TextFile.Write(policyFile, updatedText, withBom: hadBom);
+        await Utf8TextFile.Write(policyFile, updatedText, withBom: hadBom, edits: edits);
         var added = extensions.Select(e =>
             $"added rule {e.RuleId} giving the subjects of rule {e.Rule.Label} {string.Join(", ", e.Actions)} on "
             + string.Join(", ", e.Targets.Select(t => t.TaskId))

@@ -24,7 +24,11 @@ internal static class DockerfileMigration
     /// <returns>
     /// Returns 0 on success, 3 for manual follow up.
     /// </returns>
-    internal static async Task<int> Migrate(string projectFolder, string targetFramework)
+    internal static async Task<int> Migrate(
+        string projectFolder,
+        string targetFramework,
+        CandidateWriter edits = default
+    )
     {
         var dockerfilePath = Path.Combine(projectFolder, "Dockerfile");
         if (!File.Exists(dockerfilePath))
@@ -39,7 +43,7 @@ internal static class DockerfileMigration
 
         if (!lines.SequenceEqual(updated))
         {
-            await File.WriteAllLinesAsync(dockerfilePath, updated);
+            edits.WriteLines(dockerfilePath, updated);
             UpgradeConsole.Ok($"Updated to .NET image tag '{imageTag}'");
             return 0;
         }

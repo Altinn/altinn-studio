@@ -80,14 +80,14 @@ internal sealed class ComponentFormPropertiesMigration(string projectFolder)
         "Subform",
     };
 
-    public async Task<ComponentFormPropertiesMigrationResult> Migrate()
+    public async Task<ComponentFormPropertiesMigrationResult> Migrate(CandidateWriter edits = default)
     {
         var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
         if (workspace is null)
             return new ComponentFormPropertiesMigrationResult(0, 0, new MigrationResult());
 
         var result = Apply(workspace);
-        await workspace.Save();
+        await workspace.Save(edits);
         return result;
     }
 

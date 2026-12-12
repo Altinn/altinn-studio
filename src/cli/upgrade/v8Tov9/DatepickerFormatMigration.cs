@@ -21,7 +21,7 @@ internal static class DatepickerFormatMigration
         ["YYYY-MM-DD"] = "yyyy-MM-dd",
     };
 
-    public static async Task<int> Migrate(string projectFolder)
+    public static async Task<int> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
         if (workspace is null)
@@ -31,7 +31,7 @@ internal static class DatepickerFormatMigration
         }
 
         var result = Apply(workspace);
-        await workspace.Save();
+        await workspace.Save(edits);
 
         if (result.FilesChanged == 0)
         {

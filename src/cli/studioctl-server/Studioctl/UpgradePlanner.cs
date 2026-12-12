@@ -39,6 +39,7 @@ internal static class UpgradePlanner
                 ProjectFolder = workspace.Root,
             },
             request.ProjectFolder,
+            workspace.Journal,
             run.Output,
             run.Error,
             run.Report,
@@ -52,12 +53,13 @@ internal static class UpgradePlanner
 
         run.Phase("Verify");
         run.Activity("Checking proposed changes");
-        return (code, workspace.InspectCandidate(cancellationToken));
+        return (code, workspace.InspectCandidate(cancellationToken, request.Kind == UpgradeKinds.V9));
     }
 
     private static Task<int> RunUpgradeAsync(
         AppUpgradeRequest request,
         string originalFolder,
+        ChangeJournal journal,
         TextWriter output,
         TextWriter error,
         UpgradeReport report,
@@ -120,7 +122,8 @@ internal static class UpgradePlanner
                     Report: report,
                     Error: error,
                     CancellationToken: cancellationToken,
-                    OriginalProjectFolder: originalFolder
+                    OriginalProjectFolder: originalFolder,
+                    Journal: journal
                 )
             ),
             _ => throw new InvalidOperationException($"Unsupported upgrade kind: {request.Kind}"),

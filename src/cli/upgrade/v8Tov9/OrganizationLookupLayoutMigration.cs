@@ -9,7 +9,7 @@ internal static class OrganizationLookupLayoutMigration
     private const string OldOrganizationNumberBinding = "organisation_lookup_orgnr";
     private const string OldOrganizationNameBinding = "organisation_lookup_name";
 
-    public static async Task<int> Migrate(string projectFolder)
+    public static async Task<int> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
         if (workspace is null)
@@ -19,7 +19,7 @@ internal static class OrganizationLookupLayoutMigration
         }
 
         var result = Apply(workspace);
-        await workspace.Save();
+        await workspace.Save(edits);
 
         if (result.FilesChanged == 0)
         {

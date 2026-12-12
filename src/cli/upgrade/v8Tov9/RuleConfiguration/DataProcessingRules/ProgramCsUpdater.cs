@@ -21,7 +21,7 @@ internal sealed class ProgramCsUpdater
     /// </summary>
     /// <param name="className">The class name (e.g., "ChangenameDataProcessor")</param>
     /// <returns>True if registration was added or already exists, false if Program.cs not found</returns>
-    public bool RegisterDataProcessor(string className)
+    public bool RegisterDataProcessor(string className, CandidateWriter edits = default)
     {
         // Try with App folder first, then without
         var programCsPath = Path.Combine(_appBasePath, "App", "Program.cs");
@@ -89,7 +89,7 @@ internal sealed class ProgramCsUpdater
 
         // Write back the updated content
         // Use ToFullString() to preserve original formatting as much as possible
-        File.WriteAllText(programCsPath, newRoot.ToFullString());
+        edits.Write(programCsPath, newRoot.ToFullString());
         UpgradeConsole.WriteLine($"  Registered {className} in Program.cs");
 
         return true;

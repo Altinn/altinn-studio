@@ -29,7 +29,13 @@ internal static class Utf8TextFile
     }
 
     /// <summary>Use the actual input as the formatting baseline, including any uncommitted changes.</summary>
-    public static Task WriteUpdatedJson(string path, string updated, string original, bool hadBom)
+    public static Task WriteUpdatedJson(
+        string path,
+        string updated,
+        string original,
+        bool hadBom,
+        CandidateWriter edits = default
+    )
     {
         // Only normalize CRLF and LF. Unicode line separators may be part of JSON string values.
         var newline = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
@@ -38,13 +44,13 @@ internal static class Utf8TextFile
             text = text.Replace("\n", newline, StringComparison.Ordinal);
         if (original.EndsWith('\n'))
             text += newline;
-        return Write(path, text, hadBom);
+        return Write(path, text, hadBom, edits);
     }
 
     /// <summary>Writes <paramref name="text"/> as UTF-8, with a BOM iff <paramref name="withBom"/>.</summary>
-    public static async Task Write(string path, string text, bool withBom)
+    public static async Task Write(string path, string text, bool withBom, CandidateWriter edits = default)
     {
         var bytes = Encoding.UTF8.GetBytes(text);
-        await File.WriteAllBytesAsync(path, withBom ? [0xEF, 0xBB, 0xBF, .. bytes] : bytes);
+        edits.Write(path, withBom ? [0xEF, 0xBB, 0xBF, .. bytes] : bytes);
     }
 }

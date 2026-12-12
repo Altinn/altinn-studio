@@ -45,7 +45,7 @@ internal sealed class PdfServiceTaskMigrator
     /// required (e.g. a task that could not be migrated left the legacy flag in place). No warnings and
     /// no to-dos means a clean migration.
     /// </summary>
-    public async Task<MigrationResult> Migrate()
+    public async Task<MigrationResult> Migrate(CandidateWriter edits = default)
     {
         var messages = new List<UpgradeMessage>();
 
@@ -182,7 +182,7 @@ internal sealed class PdfServiceTaskMigrator
             {
                 if (pdfTaskUis.TryGetValue(taskId, out var pdfTaskUi) && FilesOf(pdfTaskUi.Ui) is { } files)
                 {
-                    files.WriteTo(pdfTaskUi.Source.PdfTaskUiFolder);
+                    files.WriteTo(pdfTaskUi.Source.PdfTaskUiFolder, edits);
                     written.Add((taskId, pdfTaskUi.Source, pdfTaskUi.Ui));
                 }
             }
@@ -190,7 +190,7 @@ internal sealed class PdfServiceTaskMigrator
             // Only write when something changed; a run where every insertion was skipped or already
             // satisfied must not reformat the file for nothing.
             if (processRewriter.HasChanges)
-                await processRewriter.Write();
+                await processRewriter.Write(edits);
             foreach (var info in processRewriter.GetInfos())
                 messages.Info(info);
             messages.WarnRange(processRewriter.GetWarnings());
@@ -203,7 +203,7 @@ internal sealed class PdfServiceTaskMigrator
             // Only now that their PDF service tasks render the PDFs are the data tasks' own PDF layouts unused.
             foreach (var (taskId, source, ui) in written)
             {
-                var removal = await SourcePdfLayoutRemoval.Remove(source, layoutResolver.DisplayPath);
+                var removal = await SourcePdfLayoutRemoval.Remove(source, layoutResolver.DisplayPath, edits);
                 switch (ui)
                 {
                     case PdfTaskUi.OwnLayoutSet layoutSet:
@@ -239,7 +239,7 @@ internal sealed class PdfServiceTaskMigrator
         }
 
         // Strip the flag last, so a failure inserting service tasks above leaves metadata untouched.
-        await metadataRewriter.StripEnablePdfCreation();
+        await metadataRewriter.StripEnablePdfCreation(edits);
         messages.WarnRange(metadataRewriter.GetWarnings());
 
         // The rewriter leaves the flag in place when it can't strip it safely (unusual formatting, or

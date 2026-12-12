@@ -11,14 +11,14 @@ internal static class GridXlMigration
 {
     private static readonly string[] _nestedGridProperties = ["innerGrid", "labelGrid", "validationGrid"];
 
-    public static async Task<GridXlMigrationResult> Migrate(string projectFolder)
+    public static async Task<GridXlMigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
         if (workspace is null)
             return new GridXlMigrationResult(0, 0);
 
         var result = Apply(workspace);
-        await workspace.Save();
+        await workspace.Save(edits);
         return new GridXlMigrationResult(result.FilesChanged, result.Changes);
     }
 

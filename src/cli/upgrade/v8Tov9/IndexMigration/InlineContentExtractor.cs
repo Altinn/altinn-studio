@@ -26,14 +26,14 @@ internal sealed class InlineContentExtractor
     /// Extracts all inline content to files
     /// </summary>
     /// <returns>Lists of created CSS and JS file paths</returns>
-    public async Task<(List<string> cssFiles, List<string> jsFiles)> Extract()
+    public async Task<(List<string> cssFiles, List<string> jsFiles)> Extract(CandidateWriter edits = default)
     {
-        var cssFiles = await ExtractInlineCss();
-        var jsFiles = await ExtractInlineJs();
+        var cssFiles = await ExtractInlineCss(edits);
+        var jsFiles = await ExtractInlineJs(edits);
         return (cssFiles, jsFiles);
     }
 
-    private async Task<List<string>> ExtractInlineCss()
+    private async Task<List<string>> ExtractInlineCss(CandidateWriter edits)
     {
         var createdFiles = new List<string>();
         if (_inlineStyles.Count == 0)
@@ -42,7 +42,6 @@ internal sealed class InlineContentExtractor
         }
 
         var cssDir = Path.Combine(_projectFolder, "App", "wwwroot", "custom-css");
-        Directory.CreateDirectory(cssDir);
 
         for (int i = 0; i < _inlineStyles.Count; i++)
         {
@@ -51,14 +50,14 @@ internal sealed class InlineContentExtractor
             var filePath = Path.Combine(cssDir, fileName);
             filePath = GetUniqueFilePath(filePath);
 
-            await File.WriteAllTextAsync(filePath, content);
+            edits.Write(filePath, content);
             createdFiles.Add(filePath);
         }
 
         return createdFiles;
     }
 
-    private async Task<List<string>> ExtractInlineJs()
+    private async Task<List<string>> ExtractInlineJs(CandidateWriter edits)
     {
         var createdFiles = new List<string>();
         if (_inlineScripts.Count == 0)
@@ -67,7 +66,6 @@ internal sealed class InlineContentExtractor
         }
 
         var jsDir = Path.Combine(_projectFolder, "App", "wwwroot", "custom-js");
-        Directory.CreateDirectory(jsDir);
 
         for (int i = 0; i < _inlineScripts.Count; i++)
         {
@@ -76,7 +74,7 @@ internal sealed class InlineContentExtractor
             var filePath = Path.Combine(jsDir, fileName);
             filePath = GetUniqueFilePath(filePath);
 
-            await File.WriteAllTextAsync(filePath, content);
+            edits.Write(filePath, content);
             createdFiles.Add(filePath);
         }
 
