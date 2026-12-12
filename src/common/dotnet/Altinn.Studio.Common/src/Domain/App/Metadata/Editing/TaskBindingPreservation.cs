@@ -80,33 +80,41 @@ sealed partial class MetadataBindings
             before.TaskIdsKind != after.TaskIdsKind
             || before.HasDuplicateTaskIds != after.HasDuplicateTaskIds
             || original.Count != updated.Count
-            || before.UnresolvedTaskValues.Count != after.UnresolvedTaskValues.Count
+            || before.UnresolvedTaskLists.Count != after.UnresolvedTaskLists.Count
         )
         {
             return false;
         }
+        // Compare each property in its own declaration order. A malformed taskId and a shadowed
+        // taskIds list can hold identical JSON tokens, but they cannot substitute for each other.
         for (int i = 0; i < original.Count; i++)
         {
-            if (original[i].Kind != updated[i].Kind || original[i].Value != updated[i].Value)
+            var left = original[i];
+            var right = updated[i];
+            if (left.Kind != right.Kind || left.Value != right.Value)
             {
                 return false;
             }
-        }
-
-        // For values without a reliable interpretation, require the original token verbatim.
-        for (int i = 0; i < before.UnresolvedTaskValues.Count; i++)
-        {
-            var left = before.UnresolvedTaskValues[i];
-            var right = after.UnresolvedTaskValues[i];
             if (
-                !Source
-                    .AsSpan(left.Start, left.End - left.Start)
-                    .SequenceEqual(revised.AsSpan(right.Start, right.End - right.Start))
+                left.Kind == TaskIdKind.Invalid
+                && !SameToken((left.ValueStart, left.End), (right.ValueStart, right.End))
             )
             {
                 return false;
             }
         }
+        for (int i = 0; i < before.UnresolvedTaskLists.Count; i++)
+        {
+            if (!SameToken(before.UnresolvedTaskLists[i], after.UnresolvedTaskLists[i]))
+            {
+                return false;
+            }
+        }
         return true;
+
+        bool SameToken((int Start, int End) left, (int Start, int End) right) =>
+            Source
+                .AsSpan(left.Start, left.End - left.Start)
+                .SequenceEqual(revised.AsSpan(right.Start, right.End - right.Start));
     }
 }

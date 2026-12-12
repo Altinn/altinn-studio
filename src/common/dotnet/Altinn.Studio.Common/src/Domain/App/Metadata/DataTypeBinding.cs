@@ -27,7 +27,7 @@ sealed partial class DataTypeBinding
         NanoJsonValue logic = default;
         bool invalidLogic = false;
         NanoJsonValue taskIds = default;
-        List<(int Start, int End)>? unresolved = null;
+        List<(int Start, int End)>? unresolvedLists = null;
         TaskIdDeclaration? first = null;
         List<TaskIdDeclaration>? repeated = null;
         int previousEnd = dataType.Start + 1;
@@ -50,10 +50,6 @@ sealed partial class DataTypeBinding
             else if (property.IsPropertyNameIgnoreCase("taskId".AsSpan()))
             {
                 var declaration = new TaskIdDeclaration(property, previousEnd);
-                if (declaration.Kind == TaskIdKind.Invalid)
-                {
-                    (unresolved ??= []).Add((declaration.ValueStart, declaration.End));
-                }
                 if (first is null)
                 {
                     first = declaration;
@@ -68,7 +64,7 @@ sealed partial class DataTypeBinding
                 if (taskIds.Type != NanoJsonType.Undefined)
                 {
                     HasDuplicateTaskIds = true;
-                    (unresolved ??= []).Add((taskIds.Start, taskIds.End));
+                    (unresolvedLists ??= []).Add((taskIds.Start, taskIds.End));
                 }
                 taskIds = property.Value;
             }
@@ -90,11 +86,11 @@ sealed partial class DataTypeBinding
         (TaskIdsKind, TaskIds, ListedTasks) = ReadTaskIds(taskIds);
         if (TaskIdsKind is TaskIdsKind.Invalid or TaskIdsKind.InvalidArray)
         {
-            (unresolved ??= []).Add((taskIds.Start, taskIds.End));
+            (unresolvedLists ??= []).Add((taskIds.Start, taskIds.End));
         }
-        if (unresolved is not null)
+        if (unresolvedLists is not null)
         {
-            UnresolvedTaskValues = new ValueList<(int, int)>(unresolved.ToArray());
+            UnresolvedTaskLists = new ValueList<(int, int)>(unresolvedLists.ToArray());
         }
         BoundTasks = TaskIdsKind == TaskIdsKind.Missing && TaskId?.Value is { Length: > 0 } task ? [task] : ListedTasks;
     }
@@ -130,9 +126,8 @@ sealed partial class DataTypeBinding
     /// <summary>The shape of the last <c>taskIds</c> property.</summary>
     public TaskIdsKind TaskIdsKind { get; }
 
-    // An invalid value or a shadowed list cannot be reconstructed from the effective task names.
-    // Retain just its location so a later edit can still be checked against the author's input.
-    internal ValueList<(int Start, int End)> UnresolvedTaskValues { get; }
+    // Keep invalid or shadowed taskIds values in declaration order. Every taskId already records its own span.
+    internal ValueList<(int Start, int End)> UnresolvedTaskLists { get; }
 
     // The process checks also need the locations of references, including null entries.
     internal ValueList<TaskIdReference>? TaskIds { get; }

@@ -112,6 +112,31 @@ public sealed class MetadataTaskIdsTests
         Assert.True(original.PreservesTaskBindings(Read("/* unrelated */" + item)));
     }
 
+    [Theory]
+    [InlineData("""{"taskId":1,"taskIds":2,"TaskIds":["x"]}""", """{"taskIds":1,"TaskIds":["x"],"taskId":2}""")]
+    [InlineData(
+        """{"taskId":["a"],"taskIds":["b"],"TaskIds":[null],"TaskId":false}""",
+        """{"taskIds":["a"],"TaskIds":[null],"taskId":["b"],"TaskId":false}"""
+    )]
+    [InlineData("""{"taskId":1,"TaskId":2,"taskIds":["x"]}""", """{"taskId":2,"TaskId":1,"taskIds":["x"]}""")]
+    [InlineData("""{"taskIds":1,"taskIds":2,"taskIds":["x"]}""", """{"taskIds":2,"taskIds":1,"taskIds":["x"]}""")]
+    public void UnresolvedValuesMustStayWithTheirOwnDeclarations(string source, string candidate)
+    {
+        var original = Read(source);
+        var revised = Read(candidate);
+        Assert.Equal(original.DataTypes[0].BoundTasks, revised.DataTypes[0].BoundTasks);
+        Assert.False(original.PreservesTaskBindings(revised));
+        Assert.False(original.PreservesTaskBindings(revised, [TaskIdEdit.Keep]));
+    }
+
+    [Fact]
+    public void ReorderingDistinctPropertiesPreservesUnresolvedValues()
+    {
+        var original = Read("""{"taskId":1,"taskIds":2,"TaskIds":["x"]}""");
+        var revised = Read("""{"taskIds":2,"TaskIds":["x"],"taskId":1}""");
+        Assert.True(original.PreservesTaskBindings(revised));
+    }
+
     [Fact]
     public void RetiringAnEmptyScalarPreservesAnExplicitEmptyList()
     {
