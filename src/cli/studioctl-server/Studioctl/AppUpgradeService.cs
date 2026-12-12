@@ -85,10 +85,17 @@ internal sealed class AppUpgradeService : IDisposable
                 return run.Refuse(problem);
             }
 
+            // Applying consumes the plan. Keep the decision for staging and the final receipt.
             var publish = plan.CanApply;
+            UpgradeFinding? blocked = null;
             try
             {
-                if (publish)
+                if (publish && !allowDirty)
+                {
+                    phase = "staging";
+                    blocked = GitOperations.CheckNewFiles(projectFolder, plan.Assessment.Changes, cancellationToken);
+                }
+                if (publish && blocked is null)
                 {
                     phase = "apply";
                     using var apply = run.Trace.Start(UpgradePhase.Apply, UpgradeOperation.Apply, cancellationToken);
@@ -97,11 +104,25 @@ internal sealed class AppUpgradeService : IDisposable
                     apply.End();
                 }
                 else
-                    run.Trace.Omit(UpgradePhase.Apply, UpgradeOperation.Apply, UpgradeActivityState.NotRun);
+                    run.Trace.Omit(
+                        UpgradePhase.Apply,
+                        UpgradeOperation.Apply,
+                        blocked is null ? UpgradeActivityState.NotRun : UpgradeActivityState.Blocked
+                    );
             }
             finally
             {
                 run.Record(plan);
+            }
+
+            if (blocked is not null)
+            {
+                run.Trace.Omit(UpgradePhase.Finish, UpgradeOperation.Stage, UpgradeActivityState.NotRun);
+                return run.Finish(
+                    UpgradeOutcome.Failed,
+                    blocked,
+                    new UpgradeCheck("staging", UpgradeCheckStatus.Blocked) { Code = blocked.Code }
+                );
             }
 
             if (publish && !allowDirty)

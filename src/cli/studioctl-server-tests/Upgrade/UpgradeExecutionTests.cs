@@ -117,6 +117,65 @@ public sealed class UpgradeExecutionTests
         );
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IgnoredTaskPageCannotLeaveOnlyTheSourceDeletionInGit(bool ignoredDuringStaging)
+    {
+        using var app = new TempAppFolder();
+        app.WriteSourceApp();
+        app.Write("config/applicationmetadata.json", """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""");
+        app.Write("ui/layout-sets.json", """{"sets":[{"id":"form","tasks":["Task_1"],"dataType":"model"}]}""");
+        app.Write("ui/form/layouts/Page.json", """{"data":{"layout":[]}}""");
+        const string source = "App/ui/form/layouts/Page.json";
+        const string destination = "App/ui/Task_1/layouts/Page.json";
+        if (!ignoredDuringStaging)
+            app.Write("../.gitignore", destination + "\n");
+        app.CommitEverything();
+
+        void Observe(UpgradeProgress activity)
+        {
+            if (
+                ignoredDuringStaging
+                && activity is { Operation: UpgradeOperation.Stage, State: UpgradeActivityState.Started }
+            )
+                app.Write("../.git/info/exclude", destination + "\n");
+        }
+
+        var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        using var service = new AppUpgradeService();
+        var result = await service.RunAsync(request, TestContext.Current.CancellationToken, Observe);
+        var summary = Assert.IsType<UpgradeSummary>(result.Summary);
+        Assert.Contains(summary.Changes, c => c.Path == source && c.Proposal.AfterHash is null);
+        Assert.Contains(summary.Changes, c => c.Path == destination && c.Proposal.BeforeHash is null);
+        using var repo = new Repository(app.Root);
+        using var staged = repo.Diff.Compare<TreeChanges>(repo.Head.Tip.Tree, DiffTargets.Index);
+        Assert.Empty(staged);
+        Assert.Equal(ignoredDuringStaging, repo.RetrieveStatus().IsDirty);
+        Assert.Equal(ignoredDuringStaging, File.Exists(Path.Combine(app.Root, destination)));
+        Assert.Equal(!ignoredDuringStaging, File.Exists(Path.Combine(app.Root, source)));
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal("git.ignoredDestination", summary.Problem?.Code);
+        Assert.Equal(destination, summary.Problem?.Subject);
+        Assert.Equal(
+            ignoredDuringStaging ? UpgradeActivityState.Completed : UpgradeActivityState.Blocked,
+            Assert.Single(summary.Operations, o => o.Operation == UpgradeOperation.Apply).State
+        );
+        Assert.Equal(
+            ignoredDuringStaging ? UpgradeActivityState.Failed : UpgradeActivityState.NotRun,
+            Assert.Single(summary.Operations, o => o.Operation == UpgradeOperation.Stage).State
+        );
+        Assert.Contains(destination, result.Error, StringComparison.Ordinal);
+        Assert.All(
+            summary.Changes,
+            c =>
+            {
+                Assert.Equal(ignoredDuringStaging, c.Applied);
+                Assert.False(c.Staged, c.Path);
+            }
+        );
+    }
+
     [Fact]
     public async Task StagingFailurePreservesTheReceiptForEveryAppliedFile()
     {

@@ -39,6 +39,38 @@ internal static class GitOperations
     }
 
     /// <summary>
+    /// A move is a create and a delete. If Git would ignore the new file, applying both
+    /// and staging only the deletion would lose part of the app in the next commit.
+    /// </summary>
+    public static UpgradeFinding? CheckNewFiles(
+        string root,
+        IReadOnlyList<UpgradeChange> changes,
+        CancellationToken token
+    )
+    {
+        if (!changes.Any(change => change.BeforeHash is null))
+            return null;
+        using var repo = TryOpenRepository(root);
+        if (repo is null)
+            return null;
+
+        foreach (var change in changes)
+        {
+            token.ThrowIfCancellationRequested();
+            if (change.BeforeHash is null && repo.Ignore.IsPathIgnored(RepositoryPath(repo, root, change.Path)))
+                return IgnoredDestination(change);
+        }
+        return null;
+    }
+
+    private static UpgradeFinding IgnoredDestination(UpgradeChange change) =>
+        UpgradeFinding.Failed("git.ignoredDestination", subject: change.Path);
+
+    private static string RepositoryPath(Repository repo, string root, string path) =>
+        Path.GetRelativePath(repo.Info.WorkingDirectory, Path.Combine(root, path))
+            .Replace(Path.DirectorySeparatorChar, '/');
+
+    /// <summary>
     /// Add only verified app paths, even if another file changed after the clean-tree check.
     /// Build the index in memory and write it once after checking every path.
     /// </summary>
@@ -59,11 +91,16 @@ internal static class GitOperations
         foreach (var change in applied)
         {
             token.ThrowIfCancellationRequested();
-            var file = Path.Combine(root, change.Path);
-            var path = Path.GetRelativePath(repo.Info.WorkingDirectory, file).Replace(Path.DirectorySeparatorChar, '/');
+            var path = RepositoryPath(repo, root, change.Path);
             var status = repo.RetrieveStatus(path);
             if (status.HasFlag(FileStatus.Ignored))
+            {
+                // Ignore rules can change during application. Never force an ignored file
+                // into Git. A pre-existing ignored local file remains local.
+                if (change.BeforeHash is null)
+                    return IgnoredDestination(change);
                 continue;
+            }
             const FileStatus inIndex =
                 FileStatus.NewInIndex
                 | FileStatus.ModifiedInIndex
