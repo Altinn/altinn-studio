@@ -73,6 +73,33 @@ public sealed class RedundantUsingDirectiveMigrationTests : IDisposable
     }
 
     [Fact]
+    public void GroupsCleanupsAndLeavesCalculationProcessorsAlone()
+    {
+        const string contents = "using System;\nclass Example {}";
+        const string processor = "logic/ConvertedLegacyRules/FormDataProcessor.cs";
+        var project = _app.Write("App.csproj", "<Project />");
+        _app.Write("B.cs", contents);
+        _app.Write("A.cs", contents);
+        _app.Write(processor, contents);
+        var report = new UpgradeReport();
+        using var scope = UpgradeConsole.Use(report, TextWriter.Null);
+        UpgradeConsole.BeginStep("Redundant using directives");
+
+        var count = new RedundantUsingDirectiveMigration(
+            CSharpSourceScanner.ForProject(project),
+            _globalNamespaces
+        ).Migrate();
+
+        Assert.Equal(2, count);
+        Assert.Equal(contents, _app.Read(processor));
+        var step = Assert.Single(report.Steps);
+        Assert.True(step.Structured);
+        Assert.Equal(2, step.Messages.Count);
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal(["App/A.cs", "App/B.cs"], finding.Evidence.Select(e => e.Path));
+    }
+
+    [Fact]
     public void LeavesAliasesAndStaticImportsAlone()
     {
         const string source = """

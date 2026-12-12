@@ -58,6 +58,10 @@ internal sealed class RemovedAppSettingsMemberDetector
                 : CSharpSyntaxQueries.MemberReferences(file, RemovedMemberNames)
         );
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(
+            new("Settings", "replaceAppPaths", "Replace removed file path settings"),
+            Summary,
+            matches
+        );
     }
 }

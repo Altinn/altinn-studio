@@ -49,6 +49,10 @@ internal sealed class RemovedAppEventsInterfaceDetector
                     .Concat(CSharpSyntaxQueries.TypeReferences(file, _removedTypes))
         );
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(
+            new("Events", "portAppEvents", "Replace IAppEvents and its registrations"),
+            Summary,
+            matches
+        );
     }
 }

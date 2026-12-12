@@ -225,9 +225,21 @@ internal sealed class LegacyCorrespondenceCodeDetector
         );
 
         return WarnOnlyDetector.Combine(
-            WarnOnlyDetector.Report(AuthorisationSummary, authorisationMatches),
-            WarnOnlyDetector.Report(DroppedFieldSummary, droppedFieldMatches),
-            WarnOnlyDetector.Report(RecipientOverrideSummary, recipientOverrideMatches)
+            WarnOnlyDetector.Report(
+                new("Correspondence", "replaceAuthorisation", "Replace the legacy authorisation model"),
+                AuthorisationSummary,
+                authorisationMatches
+            ),
+            WarnOnlyDetector.Report(
+                new("Correspondence", "removeFields", "Remove unsupported fields and builder calls"),
+                DroppedFieldSummary,
+                droppedFieldMatches
+            ),
+            WarnOnlyDetector.Report(
+                new("Correspondence", "updateRecipients", "Migrate notification overrides to recipient lists"),
+                RecipientOverrideSummary,
+                recipientOverrideMatches
+            )
         );
     }
 }

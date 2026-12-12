@@ -9,6 +9,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// <param name="Symbol">A short description of what matched (e.g. <c>"MyHandler : IProcessTaskEnd"</c>).</param>
 internal readonly record struct CSharpApiMatch(string RelativePath, int Line, string Symbol)
 {
+    /// <summary>When the legacy description includes an argument value, keep only its API name in saved reports.</summary>
+    public string? SymbolWithoutArguments { get; init; }
+
     /// <summary>A <c>path:line</c> location string for use in warning messages.</summary>
     public string Location => $"{RelativePath}:{Line}";
 }
@@ -130,7 +133,10 @@ internal static class CSharpSyntaxQueries
                     symbol = $"{symbol}(\"{argument}\")";
                 }
 
-                yield return new CSharpApiMatch(file.RelativePath, file.GetLine(invokedName), symbol);
+                yield return new CSharpApiMatch(file.RelativePath, file.GetLine(invokedName), symbol)
+                {
+                    SymbolWithoutArguments = describeFirstStringArgument ? invokedName.Identifier.Text : null,
+                };
             }
         }
     }
@@ -517,7 +523,10 @@ internal static class CSharpSyntaxQueries
                 file.RelativePath,
                 file.GetLine(creation),
                 $"new {typeName}(.., {argument})"
-            );
+            )
+            {
+                SymbolWithoutArguments = $"new {typeName}",
+            };
         }
     }
 

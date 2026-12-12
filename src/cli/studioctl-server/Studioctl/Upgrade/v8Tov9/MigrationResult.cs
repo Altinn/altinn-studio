@@ -10,6 +10,9 @@ internal sealed record MigrationResult(IReadOnlyList<UpgradeMessage> Messages)
     public MigrationResult()
         : this([]) { }
 
+    /// <summary>Where supplied, these decisions also represent the messages in the structured report.</summary>
+    public IReadOnlyList<UpgradeFinding> Findings { get; init; } = [];
+
     /// <summary>Whether any message is work left for a human.</summary>
     public bool RequiresManualFollowUp => Messages.Any(static message => message.Status == UpgradeMessageStatus.Todo);
 

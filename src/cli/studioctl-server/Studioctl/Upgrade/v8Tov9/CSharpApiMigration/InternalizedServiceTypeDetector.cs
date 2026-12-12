@@ -158,7 +158,11 @@ internal sealed class InternalizedServiceTypeDetector
             )
             .Select(WithReplacement);
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(
+            new("Services", "injectServiceInterfaces", "Inject interfaces for internal service types"),
+            Summary,
+            matches
+        );
     }
 
     /// <summary>

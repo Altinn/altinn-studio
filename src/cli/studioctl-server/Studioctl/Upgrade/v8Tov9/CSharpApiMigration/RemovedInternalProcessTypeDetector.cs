@@ -58,8 +58,16 @@ internal sealed class RemovedInternalProcessTypeDetector
 
     public MigrationResult Detect() =>
         WarnOnlyDetector.Combine(
-            WarnOnlyDetector.Report(HandlerSummary, UsesOf(_handlerTypes)),
-            WarnOnlyDetector.Report(DataLockerSummary, UsesOf(_dataLockerTypes))
+            WarnOnlyDetector.Report(
+                new("Process", "removeInternalHandlers", "Remove obsolete process engine handlers"),
+                HandlerSummary,
+                UsesOf(_handlerTypes)
+            ),
+            WarnOnlyDetector.Report(
+                new("Process", "removeDataLockers", "Replace task data lock references"),
+                DataLockerSummary,
+                UsesOf(_dataLockerTypes)
+            )
         );
 
     private IEnumerable<CSharpApiMatch> UsesOf(IReadOnlySet<string> types) =>

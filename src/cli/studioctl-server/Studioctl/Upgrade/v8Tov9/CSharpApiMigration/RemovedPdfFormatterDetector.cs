@@ -36,6 +36,10 @@ internal sealed class RemovedPdfFormatterDetector
                 .Concat(CSharpSyntaxQueries.TypeReferences(file, _removedTypes))
         );
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(
+            new("PDF", "replaceFormatter", "Replace IPdfFormatter with PDF settings or a service task"),
+            Summary,
+            matches
+        );
     }
 }

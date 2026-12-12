@@ -133,9 +133,21 @@ internal sealed class RemovedAppResourcesApiDetector
         );
 
         return WarnOnlyDetector.Combine(
-            WarnOnlyDetector.Report(AppResourcesSummary, appResourcesMatches),
-            WarnOnlyDetector.Report(UpdateBinaryDataSummary, updateBinaryDataMatches),
-            WarnOnlyDetector.Report(CalculationConfigurationSummary, calculationConfigurationMatches)
+            WarnOnlyDetector.Report(
+                new("Resources", "replaceMetadataAccess", "Read metadata and process definitions from IAppMetadata"),
+                AppResourcesSummary,
+                appResourcesMatches
+            ),
+            WarnOnlyDetector.Report(
+                new("Resources", "updateBinaryData", "Update binary data using InstanceIdentifier"),
+                UpdateBinaryDataSummary,
+                updateBinaryDataMatches
+            ),
+            WarnOnlyDetector.Report(
+                new("Resources", "getCalculationConfig", "Use GetCalculationConfig for calculations"),
+                CalculationConfigurationSummary,
+                calculationConfigurationMatches
+            )
         );
     }
 

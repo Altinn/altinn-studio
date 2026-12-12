@@ -39,6 +39,10 @@ internal sealed class RemovedProcessEndInterfaceDetector
                 .Concat(CSharpSyntaxQueries.TypeReferences(file, _removedInterfaces))
         );
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(
+            new("Process", "portProcessEnd", "Port IProcessEnd to IOnProcessEndedHandler"),
+            Summary,
+            matches
+        );
     }
 }

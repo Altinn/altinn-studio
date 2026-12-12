@@ -32,7 +32,7 @@ internal enum UpgradeMessageStatus
 internal sealed record UpgradeMessage(string Text, UpgradeMessageStatus Status);
 
 /// <summary>One migration step and everything it reported, in emission order.</summary>
-internal sealed record UpgradeStep(string Name, IReadOnlyList<UpgradeMessage> Messages);
+internal sealed record UpgradeStep(string Name, IReadOnlyList<UpgradeMessage> Messages, bool Structured = false);
 
 /// <summary>
 /// Collects the structured result of an upgrade run: every step in the order it began, each with the
@@ -43,9 +43,15 @@ internal sealed class UpgradeReport
 {
     private readonly List<StepState> _steps = [];
 
+    /// <summary>The observer sees each activity as soon as it begins, before it reports any messages.</summary>
+    public Action<string>? StepStarted { get; init; }
+
+    /// <summary>Structured decisions from migrated steps, in their original order.</summary>
+    public IReadOnlyList<UpgradeFinding> Findings => [.. _steps.SelectMany(step => step.Findings)];
+
     /// <summary>Steps, in the order they began.</summary>
     public IReadOnlyList<UpgradeStep> Steps =>
-        [.. _steps.Select(step => new UpgradeStep(step.Name, [.. step.Messages]))];
+        [.. _steps.Select(step => new UpgradeStep(step.Name, [.. step.Messages], step.Structured))];
 
     /// <summary>Whether any step has begun, and so whether this run is reporting into the report at all.</summary>
     public bool HasSteps => _steps.Count > 0;
@@ -57,7 +63,11 @@ internal sealed class UpgradeReport
     internal StepState? CurrentStep => _steps.Count > 0 ? _steps[^1] : null;
 
     /// <summary>Starts a step and adds it to the report, making it the <see cref="CurrentStep"/>.</summary>
-    internal void BeginStep(string name) => _steps.Add(new StepState(name));
+    internal void BeginStep(string name)
+    {
+        _steps.Add(new StepState(name));
+        StepStarted?.Invoke(name);
+    }
 
     /// <summary>The mutable backing of one step.</summary>
     internal sealed class StepState(string name)
@@ -66,6 +76,22 @@ internal sealed class UpgradeReport
 
         internal List<UpgradeMessage> Messages { get; } = [];
 
-        internal void Add(string text, UpgradeMessageStatus status) => Messages.Add(new UpgradeMessage(text, status));
+        internal IReadOnlyList<UpgradeFinding> Findings { get; private set; } = [];
+
+        internal bool Structured { get; private set; }
+
+        internal void Add(string text, UpgradeMessageStatus status)
+        {
+            Messages.Add(new UpgradeMessage(text, status));
+            // A later message (for instance a failure) still needs the legacy renderer.
+            Structured = false;
+        }
+
+        /// <summary>Marks this step's legacy messages as fully represented by the supplied findings.</summary>
+        internal void Describe(IReadOnlyList<UpgradeFinding> findings)
+        {
+            Findings = findings;
+            Structured = findings.Count > 0;
+        }
     }
 }

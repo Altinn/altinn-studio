@@ -103,8 +103,20 @@ internal sealed class RemovedMaskinportenShimDetector
         );
 
         return WarnOnlyDetector.Combine(
-            WarnOnlyDetector.Report(MaskinportenSummary, maskinportenMatches),
-            WarnOnlyDetector.Report(EformidlingSummary, eformidlingMatches)
+            WarnOnlyDetector.Report(
+                new(
+                    "Maskinporten",
+                    "replaceTokenProvider",
+                    "Replace obsolete token providers with IMaskinportenClient"
+                ),
+                MaskinportenSummary,
+                maskinportenMatches
+            ),
+            WarnOnlyDetector.Report(
+                new("eFormidling", "removeStatusHandlers", "Remove status check handlers and registrations"),
+                EformidlingSummary,
+                eformidlingMatches
+            )
         );
     }
 }

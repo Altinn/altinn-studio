@@ -48,6 +48,10 @@ internal sealed class RemovedFeatureManagementDetector
                 .Concat(CSharpSyntaxQueries.InvokedMethods(file, _registrationMethodNames))
         );
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(
+            new("Features", "updateFeatureManagement", "Review Microsoft.FeatureManagement dependencies"),
+            Summary,
+            matches
+        );
     }
 }

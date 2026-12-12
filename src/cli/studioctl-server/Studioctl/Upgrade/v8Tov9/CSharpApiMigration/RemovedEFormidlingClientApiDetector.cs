@@ -232,12 +232,36 @@ internal sealed class RemovedEFormidlingClientApiDetector
             .Where(match => !match.Symbol.Contains(ExtensionsNamespace, StringComparison.Ordinal));
 
         return WarnOnlyDetector.Combine(
-            WarnOnlyDetector.Report(ExtensionsSummary, extensions),
-            WarnOnlyDetector.Report(EndpointsSummary, endpoints),
-            WarnOnlyDetector.Report(NestedSummary, nested),
-            WarnOnlyDetector.Report(RepeatableSummary, repeatable),
-            WarnOnlyDetector.Report(SbdSummary, sbd),
-            WarnOnlyDetector.Report(QualifiedSummary, qualified)
+            WarnOnlyDetector.Report(
+                new("eFormidling", "removeExtensions", "Remove the legacy extensions namespace"),
+                ExtensionsSummary,
+                extensions
+            ),
+            WarnOnlyDetector.Report(
+                new("eFormidling", "replaceEndpoints", "Replace removed client endpoints"),
+                EndpointsSummary,
+                endpoints
+            ),
+            WarnOnlyDetector.Report(
+                new("eFormidling", "useNestedStatusTypes", "Use the nested status model types"),
+                NestedSummary,
+                nested
+            ),
+            WarnOnlyDetector.Report(
+                new("eFormidling", "useArkivmeldingLists", "Use lists for repeatable arkivmelding fields"),
+                RepeatableSummary,
+                repeatable
+            ),
+            WarnOnlyDetector.Report(
+                new("eFormidling", "renameDocumentTypes", "Use ArkivmeldingMetadata and Dpf"),
+                SbdSummary,
+                sbd
+            ),
+            WarnOnlyDetector.Report(
+                new("eFormidling", "updateQualifiedNames", "Update qualified client type names"),
+                QualifiedSummary,
+                qualified
+            )
         );
     }
 }

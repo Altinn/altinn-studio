@@ -67,6 +67,10 @@ internal sealed class MaskinportenClientOverrideDetector
         var matches = _scanner.Files.SelectMany(file =>
             CSharpSyntaxQueries.InvokedMethods(file, _removedMethods, describeFirstStringArgument: true)
         );
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(
+            new("Maskinporten", "removeClientOverride", "Replace built-in client configuration overrides"),
+            Summary,
+            matches
+        );
     }
 }

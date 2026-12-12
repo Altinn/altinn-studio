@@ -109,9 +109,21 @@ internal sealed class ExternalMaskinportenPackageDetector
 
         return PackageDeclaration() switch
         {
-            Declaration.Unconditional => WarnOnlyDetector.Advise(OwnReferenceSummary, matches),
-            Declaration.Conditional => WarnOnlyDetector.Report(ConditionalReferenceSummary, matches),
-            _ => WarnOnlyDetector.Report(MissingReferenceSummary, matches),
+            Declaration.Unconditional => WarnOnlyDetector.Advise(
+                new("Maskinporten", "reviewClientPackage", "Review the external client dependency"),
+                OwnReferenceSummary,
+                matches
+            ),
+            Declaration.Conditional => WarnOnlyDetector.Report(
+                new("Maskinporten", "checkConditionalPackage", "Check the conditional client package reference"),
+                ConditionalReferenceSummary,
+                matches
+            ),
+            _ => WarnOnlyDetector.Report(
+                new("Maskinporten", "resolveClientPackage", "Declare the client package or use the built-in client"),
+                MissingReferenceSummary,
+                matches
+            ),
         };
     }
 

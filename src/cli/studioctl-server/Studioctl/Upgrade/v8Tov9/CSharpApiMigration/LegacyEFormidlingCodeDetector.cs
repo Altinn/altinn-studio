@@ -70,8 +70,16 @@ internal sealed class LegacyEFormidlingCodeDetector
         );
 
         return WarnOnlyDetector.Combine(
-            WarnOnlyDetector.Report(InterfaceSummary, interfaceMatches),
-            WarnOnlyDetector.Report(SettingSummary, settingMatches)
+            WarnOnlyDetector.Report(
+                new("eFormidling", "updateShipmentInterfaces", "Update eFormidling interfaces and shipment calls"),
+                InterfaceSummary,
+                interfaceMatches
+            ),
+            WarnOnlyDetector.Report(
+                new("eFormidling", "moveEnablement", "Move enablement to the process task"),
+                SettingSummary,
+                settingMatches
+            )
         );
     }
 

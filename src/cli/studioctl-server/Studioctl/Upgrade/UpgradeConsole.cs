@@ -78,7 +78,11 @@ internal static class UpgradeConsole
     /// <summary>The upgrade could not do this automatically; the user has to finish it by hand.</summary>
     public static void Todo(string text) => Message(UpgradeMessageStatus.Todo, text);
 
-    /// <summary>A migration failed failed.</summary>
+    /// <summary>Provides structured equivalents of all messages emitted on the current step.</summary>
+    public static void DescribeStep(IReadOnlyList<UpgradeFinding> findings) =>
+        Current.Value?.Report?.CurrentStep?.Describe(findings);
+
+    /// <summary>A migration failed.</summary>
     public static void Failed(string text) => Message(UpgradeMessageStatus.Failed, text);
 
     /// <summary>

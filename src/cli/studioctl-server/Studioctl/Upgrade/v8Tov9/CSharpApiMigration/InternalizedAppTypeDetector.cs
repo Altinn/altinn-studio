@@ -49,7 +49,11 @@ internal sealed class InternalizedAppTypeDetector
                 : CSharpSyntaxQueries.TypeReferences(file, _distinctiveTypeNames)
         );
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(
+            new("Services", "injectAppInterfaces", "Inject interfaces for frontend features and language"),
+            Summary,
+            matches
+        );
     }
 
     private static IEnumerable<CSharpApiMatch> SemanticMatches(ScannedCSharpFile file, SemanticModel semanticModel)

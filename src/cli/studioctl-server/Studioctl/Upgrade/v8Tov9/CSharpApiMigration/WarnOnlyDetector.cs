@@ -1,27 +1,23 @@
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
+/// <summary>The same guidance can apply to many sites. The ID is independent of wording and source locations.</summary>
+internal sealed record ApiAction(string Topic, string Id, string Title);
+
 /// <summary>
-/// Shared shaping for the warn-only C# API detectors: a v9 break that cannot be transformed safely is
-/// reported (never rewritten). Given the matched usages and a guidance summary, this produces a
-/// <see cref="MigrationResult"/> holding the summary - a to-do from <see cref="Report"/>, a warning from
-/// <see cref="Advise"/> - followed by one sorted, de-duplicated warning per usage. When nothing matched
-/// it returns a clean, no-action result.
+/// Each detector that needs a human decision supplies one action and its matches. Keep the summary and
+/// warning per match for existing consumers of the step-based response.
 /// </summary>
 internal static class WarnOnlyDetector
 {
-    public static MigrationResult Report(string summary, IEnumerable<CSharpApiMatch> matches) =>
-        Build(summary, matches, UpgradeMessageStatus.Todo);
+    public static MigrationResult Report(ApiAction action, string summary, IEnumerable<CSharpApiMatch> matches) =>
+        Build(action, summary, matches, UpgradeMessageStatus.Todo);
 
-    /// <summary>
-    /// Like <see cref="Report"/>, but purely informational: the matched usages still compile and run, so
-    /// the app is not blocked and the result carries no to-do. Use this for a nudge towards a better API -
-    /// a working app must not be given an exit code that says "needs manual follow-up" merely for being
-    /// old-fashioned.
-    /// </summary>
-    public static MigrationResult Advise(string summary, IEnumerable<CSharpApiMatch> matches) =>
-        Build(summary, matches, UpgradeMessageStatus.Warning);
+    /// <summary>The matched usages still work, so they do not require manual follow-up.</summary>
+    public static MigrationResult Advise(ApiAction action, string summary, IEnumerable<CSharpApiMatch> matches) =>
+        Build(action, summary, matches, UpgradeMessageStatus.Warning);
 
     private static MigrationResult Build(
+        ApiAction action,
         string summary,
         IEnumerable<CSharpApiMatch> matches,
         UpgradeMessageStatus summaryKind
@@ -41,13 +37,29 @@ internal static class WarnOnlyDetector
 
         var messages = new List<UpgradeMessage>(distinct.Count + 1) { new(summary, summaryKind) };
         messages.WarnRange(distinct.Select(static match => $"{match.Location}: {match.Symbol}"));
-        return new MigrationResult(messages);
+        var evidence = distinct
+            .Select(static match =>
+                UpgradeEvidence.InApp(match.RelativePath, match.Line, match.SymbolWithoutArguments ?? match.Symbol)
+            )
+            .Distinct()
+            .ToList();
+        var finding = new UpgradeFinding(
+            $"v9.api.{action.Id}",
+            action.Topic,
+            action.Id,
+            string.Empty,
+            summaryKind == UpgradeMessageStatus.Todo ? "manual" : "review",
+            action.Title,
+            summary,
+            evidence
+        );
+        return new MigrationResult(messages) { Findings = [finding] };
     }
 
-    /// <summary>
-    /// Combines several results (e.g. when one detector reports on distinct concerns with different
-    /// guidance)
-    /// </summary>
+    /// <summary>Keep distinct actions separate even when a detector reports several under one topic.</summary>
     public static MigrationResult Combine(params MigrationResult[] results) =>
-        new([.. results.SelectMany(static result => result.Messages)]);
+        new([.. results.SelectMany(static result => result.Messages)])
+        {
+            Findings = [.. results.SelectMany(static result => result.Findings)],
+        };
 }

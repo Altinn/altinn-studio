@@ -59,7 +59,11 @@ internal sealed class ServiceTaskResultApiDetector
             file.SemanticModel is { } semanticModel ? SemanticMatches(file, semanticModel) : SyntaxMatches(file)
         );
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(
+            new("Process", "updateServiceTaskResults", "Update service task results and error handling"),
+            Summary,
+            matches
+        );
     }
 
     /// <summary>

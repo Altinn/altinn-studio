@@ -51,6 +51,10 @@ internal sealed class RemovedEventsReceiveStackDetector
                 .Concat(CSharpSyntaxQueries.TypeReferences(file, _removedTypes))
         );
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(
+            new("Events", "removeEventReceiver", "Remove the obsolete Events receiver and handlers"),
+            Summary,
+            matches
+        );
     }
 }

@@ -44,6 +44,10 @@ internal sealed class RemovedTaskEventInterfaceDetector
                 .Concat(CSharpSyntaxQueries.TypeReferences(file, _removedInterfaces))
         );
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(
+            new("Process", "portTaskEvents", "Port task event handlers and registrations"),
+            Summary,
+            matches
+        );
     }
 }

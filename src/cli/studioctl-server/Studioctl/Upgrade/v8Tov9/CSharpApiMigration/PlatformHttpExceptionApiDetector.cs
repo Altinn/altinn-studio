@@ -87,8 +87,16 @@ internal sealed class PlatformHttpExceptionApiDetector
         }
 
         return WarnOnlyDetector.Combine(
-            WarnOnlyDetector.Report(ReflectionSummary, reflection),
-            WarnOnlyDetector.Report(MemberSummary, members)
+            WarnOnlyDetector.Report(
+                new("HTTP", "replaceResponseReflection", "Replace reflection on PlatformHttpException.Response"),
+                ReflectionSummary,
+                reflection
+            ),
+            WarnOnlyDetector.Report(
+                new("HTTP", "useResponseSnapshot", "Read the PlatformHttpResponse snapshot"),
+                MemberSummary,
+                members
+            )
         );
     }
 
