@@ -24,14 +24,16 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- `studioctl app upgrade v9` keeps the selected data model for PDF and eFormidling tasks when `Settings.json` uses a different capitalization of `defaultDataType`. Conflicting declarations need manual review. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
-- `studioctl app upgrade v9` no longer edits files at the repository root when the corresponding app files are missing under `App/`. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
-- When `taskId` and `taskIds` conflict in `applicationmetadata.json`, `studioctl app upgrade v9` keeps both values and asks you to resolve the conflict. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
-- Rerunning `studioctl app upgrade v9` still reports conflicting layout requirements and unfinished custom PDF layouts. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
-- `studioctl app upgrade v9` preserves C# files with unsupported encodings, ambiguous layout files and unreadable rule configurations for manual review. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
-- `studioctl app upgrade v9` checks for conflicting browser assets before removing `Index.cshtml`. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
-- `studioctl app upgrade v9` keeps hand edits to generated calculation processors on rerun and preserves uncommitted JSON values in layout and text files. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
-- `studioctl app upgrade v9` keeps the original settings when an existing task conflicts with the eFormidling migration. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- `studioctl app upgrade v9` preserves app settings when it converts tasks. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+  - PDF and eFormidling tasks keep their data model even when `defaultDataType` uses different capitalization.
+  - When `taskId` and `taskIds` disagree in `applicationmetadata.json`, both values remain available for review.
+  - Conflicting model and eFormidling settings require manual review.
+- `studioctl app upgrade v9` protects existing files and local edits. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+  - Missing files under `App/` no longer cause edits at the repository root.
+  - C# files with unsupported encodings, ambiguous layouts and unreadable rule configurations remain unchanged.
+  - Conflicting browser assets leave `Index.cshtml` in place.
+  - Layouts and text files retain uncommitted JSON values.
+- Rerunning `studioctl app upgrade v9` keeps hand edits to generated calculation processors and still reports conflicting layout requirements and unfinished custom PDF layouts. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade` no longer stages unrelated files edited while the upgrade runs. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade backend-v8` refuses to downgrade newer versions of the app library. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
