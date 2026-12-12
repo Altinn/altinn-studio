@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Matches .length property access and converts to stringLength function
 /// </summary>
-public class LengthCheckMatcher : IExpressionMatcher
+internal class LengthCheckMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression)
     {

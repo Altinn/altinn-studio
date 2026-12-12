@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Matches parenthesized expressions and unwraps them
 /// </summary>
-public class ParenthesizedExpressionMatcher : IExpressionMatcher
+internal class ParenthesizedExpressionMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression)
     {

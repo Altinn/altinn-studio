@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Preserves JavaScript's operand-returning logical operators outside boolean contexts.
 /// </summary>
-public class LogicalOperatorMatcher : IExpressionMatcher
+internal class LogicalOperatorMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression) => expression is LogicalExpression;
 

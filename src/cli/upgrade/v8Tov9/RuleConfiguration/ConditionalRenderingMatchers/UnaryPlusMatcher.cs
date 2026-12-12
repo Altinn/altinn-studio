@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Matches unary operators like + (numeric coercion) and ! (logical negation)
 /// </summary>
-public class UnaryPlusMatcher : IExpressionMatcher
+internal class UnaryPlusMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression)
     {

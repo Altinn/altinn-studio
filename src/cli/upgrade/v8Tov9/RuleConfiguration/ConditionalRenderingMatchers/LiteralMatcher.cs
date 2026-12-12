@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Matches literal values (strings, numbers, booleans, null) and undefined identifier
 /// </summary>
-public class LiteralMatcher : IExpressionMatcher
+internal class LiteralMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression)
     {

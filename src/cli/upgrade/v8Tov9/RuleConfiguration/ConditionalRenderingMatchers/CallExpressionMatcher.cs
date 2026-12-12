@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Converts string searches and pure calls to other conditional functions.
 /// </summary>
-public class CallExpressionMatcher : IExpressionMatcher
+internal class CallExpressionMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression) => expression is CallExpression;
 

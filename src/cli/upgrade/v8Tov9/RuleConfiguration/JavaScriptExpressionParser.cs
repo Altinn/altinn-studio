@@ -6,7 +6,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 /// <summary>
 /// Lowers pure conditional functions to one expression, preserving assignments and return paths.
 /// </summary>
-public class JavaScriptExpressionParser
+internal class JavaScriptExpressionParser
 {
     /// <summary>
     /// Lowers supported synchronous conditional rules while preserving local assignments and return paths.
@@ -372,7 +372,7 @@ public class JavaScriptExpressionParser
     }
 }
 
-public class ParseResult
+internal class ParseResult
 {
     public bool Success { get; set; }
     public Expression? ReturnExpression { get; set; }

@@ -1,7 +1,8 @@
 <Solution>
   <Project Path="upgrade/Altinn.Studio.AppUpgrade.csproj" />
   <Project Path="studioctl-server/studioctl-server.csproj" />
-  <Folder Name="/studioctl-server-tests/">
+  <Folder Name="/tests/">
+    <Project Path="upgrade-tests/Altinn.Studio.AppUpgrade.Tests.csproj" />
     <Project Path="studioctl-server-tests/Studioctl.Tests.csproj" />
   </Folder>
   <Folder Name="/common/">

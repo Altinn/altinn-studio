@@ -6,7 +6,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Interface for pattern matchers that convert JavaScript AST expressions to expression language
 /// </summary>
-public interface IExpressionMatcher
+internal interface IExpressionMatcher
 {
     /// <summary>
     /// Checks if this matcher can handle the given expression
@@ -26,7 +26,7 @@ public interface IExpressionMatcher
 /// <summary>
 /// Context for expression conversion containing parameter mappings and metadata
 /// </summary>
-public partial class ConversionContext
+internal partial class ConversionContext
 {
     public string? FailureReason { get; private set; }
 

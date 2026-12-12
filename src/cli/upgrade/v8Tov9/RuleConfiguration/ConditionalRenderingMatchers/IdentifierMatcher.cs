@@ -6,7 +6,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// Matches standalone identifier expressions and resolves them through variable mappings
 /// This handles cases like destructured variables: const { prop } = obj; return prop;
 /// </summary>
-public class IdentifierMatcher : IExpressionMatcher
+internal class IdentifierMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression)
     {

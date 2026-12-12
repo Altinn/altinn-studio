@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
 /// <summary>
 /// Represents a conditional rendering rule from RuleConfiguration.json
 /// </summary>
-public class ConditionalRenderingRule
+internal class ConditionalRenderingRule
 {
     [JsonPropertyName("selectedFunction")]
     public string? SelectedFunction { get; set; }
@@ -27,7 +27,7 @@ public class ConditionalRenderingRule
 /// <summary>
 /// Configuration for repeating groups in conditional rendering
 /// </summary>
-public class RepeatingGroupConfig
+internal class RepeatingGroupConfig
 {
     [JsonPropertyName("groupId")]
     public string? GroupId { get; set; }

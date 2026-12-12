@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Matches property access expressions (e.g., obj.value, obj.field) and converts them to dataModel lookups
 /// </summary>
-public class PropertyAccessMatcher : IExpressionMatcher
+internal class PropertyAccessMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression)
     {

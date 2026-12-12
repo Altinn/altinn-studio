@@ -6,7 +6,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// Detects truthiness checks in AND expressions and converts them to null checks
 /// E.g., "obj.value &amp;&amp; obj.value === 'foo'" becomes ["and", ["notEquals", value, null], ["equals", value, "foo"]]
 /// </summary>
-public class TruthinessCheckMatcher : IExpressionMatcher
+internal class TruthinessCheckMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression)
     {

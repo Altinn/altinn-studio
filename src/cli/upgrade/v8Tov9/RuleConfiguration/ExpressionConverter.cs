@@ -7,7 +7,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 /// <summary>
 /// Main orchestrator for converting JavaScript rule functions to expression language
 /// </summary>
-public class ExpressionConverter
+internal class ExpressionConverter
 {
     // Numeric comparisons coerce operands without depending on either runtime's number formatting.
     // Both comparisons return false for null, so a missing input is not equal to zero.

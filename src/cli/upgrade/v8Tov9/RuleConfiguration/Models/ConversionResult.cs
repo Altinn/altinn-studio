@@ -3,7 +3,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
 /// <summary>
 /// Result of attempting to convert a JavaScript rule function to an expression
 /// </summary>
-public class ConversionResult
+internal class ConversionResult
 {
     /// <summary>
     /// Whether conversion was successful
@@ -48,7 +48,7 @@ public class ConversionResult
     public bool RequiresEnvironmentSettings { get; set; }
 }
 
-public enum ConversionStatus
+internal enum ConversionStatus
 {
     /// <summary>
     /// Successfully converted to expression

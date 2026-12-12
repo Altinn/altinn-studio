@@ -6,7 +6,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// Matches conditional (ternary) expressions: condition ? consequent : alternate
 /// Converts them to ["if", condition, consequent, "else", alternate] format
 /// </summary>
-public class ConditionalExpressionMatcher : IExpressionMatcher
+internal class ConditionalExpressionMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression)
     {

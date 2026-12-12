@@ -1,7 +1,6 @@
 using System.IO.Compression;
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -145,7 +144,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             new UpgradeRun("v9", true),
             TestContext.Current.CancellationToken
         );
-        Assert.False(V8Tov9Upgrade.IsError(result.ExitCode), Report(result));
+        Assert.True(result.ExitCode is 0 or 3, Report(result));
         var summary = Assert.IsType<UpgradeSummary>(result.Summary);
         Assert.Contains(summary.Checks, c => c.Name == "restore" && c.Status == "passed");
         Assert.Contains(summary.Changes, c => c.Path == "App/App.csproj");
@@ -321,7 +320,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             reference => Assert.Equal(version, reference.Attribute("Version")?.Value)
         );
         Assert.Contains(
-            SchemaRefMigration.AppDistUrl(schemaVersion) + "/schemas/json/layout/layout.schema.v1.json",
+            $"https://altinn.studio/designer/app-dist/{schemaVersion}/schemas/json/layout/layout.schema.v1.json",
             _app.Read("schema.json"),
             StringComparison.Ordinal
         );
@@ -376,7 +375,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
                 ?.Value
         );
         Assert.Contains(
-            SchemaRefMigration.AppDistUrl("9.0.0-preview.11") + "/schemas/json/layout/layout.schema.v1.json",
+            "https://altinn.studio/designer/app-dist/9.0.0-preview.11/schemas/json/layout/layout.schema.v1.json",
             _app.Read("schema.json"),
             StringComparison.Ordinal
         );
@@ -489,38 +488,5 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         AssertUnchanged(companions);
         Assert.Contains("Altinn.App package references remain", Report(result), StringComparison.Ordinal);
         Assert.DoesNotContain("Target framework moved", Report(result), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task Upgrade_SkipCsprojUpgradeLeavesFrameworkAndDockerfileAsTheyWere()
-    {
-        WriteSourceApp("net10.0");
-        var dockerfile = await File.ReadAllTextAsync(
-            Path.Combine(_app.Root, "Dockerfile"),
-            TestContext.Current.CancellationToken
-        );
-
-        var exitCode = await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                _app.Root,
-                "App/App.csproj",
-                9,
-                "net11.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                new UpgradeReport(),
-                new StringWriter(),
-                TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
-
-        Assert.Equal(0, exitCode);
-        Assert.Equal("net10.0", Framework());
-        Assert.Equal(
-            dockerfile,
-            await File.ReadAllTextAsync(Path.Combine(_app.Root, "Dockerfile"), TestContext.Current.CancellationToken)
-        );
     }
 }

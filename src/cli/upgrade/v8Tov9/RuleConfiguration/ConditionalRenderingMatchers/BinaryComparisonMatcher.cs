@@ -8,7 +8,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Converts comparisons only when expression coercion preserves the JavaScript comparison.
 /// </summary>
-public class BinaryComparisonMatcher : IExpressionMatcher
+internal class BinaryComparisonMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression) => expression is BinaryExpression and not LogicalExpression;
 

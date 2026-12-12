@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Converts type checks after the legacy binding has normalized configured inputs to scalar values or null.
 /// </summary>
-public class TypeofMatcher : IExpressionMatcher
+internal class TypeofMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression) =>
         expression is BinaryExpression binary && (IsTypeof(binary.Left) || IsTypeof(binary.Right));

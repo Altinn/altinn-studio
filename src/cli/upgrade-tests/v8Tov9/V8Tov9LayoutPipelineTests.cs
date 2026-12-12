@@ -539,4 +539,38 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
             </ItemGroup></Project>
             """
         );
+
+    [Fact]
+    public async Task Upgrade_SkipCsprojUpgradeLeavesFrameworkAndDockerfileAsTheyWere()
+    {
+        using var app = new TempAppFolder();
+        app.WriteSourceApp();
+        var dockerfile = await File.ReadAllTextAsync(
+            Path.Combine(app.Root, "Dockerfile"),
+            TestContext.Current.CancellationToken
+        );
+
+        var exitCode = await V8Tov9Upgrade.RunAsync(
+            new V8Tov9UpgradeOptions(
+                app.Root,
+                "App/App.csproj",
+                9,
+                "net11.0",
+                SkipCsprojUpgrade: true,
+                ConvertPackageReferences: false,
+                StudioRoot: null,
+                new UpgradeReport(),
+                new StringWriter(),
+                TestContext.Current.CancellationToken,
+                SkipSemanticAnalysis: true
+            )
+        );
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("<TargetFramework>net10.0</TargetFramework>", app.Read("App.csproj"));
+        Assert.Equal(
+            dockerfile,
+            await File.ReadAllTextAsync(Path.Combine(app.Root, "Dockerfile"), TestContext.Current.CancellationToken)
+        );
+    }
 }

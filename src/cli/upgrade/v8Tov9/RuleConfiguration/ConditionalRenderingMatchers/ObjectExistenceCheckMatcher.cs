@@ -8,7 +8,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// Examples: obj !== null, obj !== undefined, obj, etc.
 /// These are treated as always true since if the expression is being evaluated, the context exists
 /// </summary>
-public class ObjectExistenceCheckMatcher : IExpressionMatcher
+internal class ObjectExistenceCheckMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression)
     {

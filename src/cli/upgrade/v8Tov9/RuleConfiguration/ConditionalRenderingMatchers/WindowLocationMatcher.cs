@@ -11,7 +11,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// - window.location.host.endsWith("tt02.altinn.no") → ["equals", ["frontendSettings", "environment"], "staging"]
 /// - Combined checks with OR or AND operators
 /// </remarks>
-public class WindowLocationMatcher : IExpressionMatcher
+internal class WindowLocationMatcher : IExpressionMatcher
 {
     // Map of domain patterns to environment names
     private static readonly Dictionary<string, string> _domainToEnvironment = new()

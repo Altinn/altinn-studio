@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.StudioctlServer.Studioctl;
 using LibGit2Sharp;
 using Microsoft.AspNetCore.Http;
@@ -23,7 +22,7 @@ public sealed class UpgradeExecutionTests
         var originalIndex = await File.ReadAllBytesAsync(index, token);
         var preview = await service.RunAsync(request, new UpgradeRun("v9", true), token);
         var proposed = Assert.IsType<UpgradeSummary>(preview.Summary);
-        Assert.False(V8Tov9Upgrade.IsError(preview.ExitCode), preview.Error);
+        Assert.True(preview.ExitCode is 0 or 3, preview.Error);
         Assert.NotEmpty(proposed.Changes);
         Assert.All(proposed.Changes, c => Assert.False(c.Applied || c.Staged));
         Assert.Equal(originalIndex, await File.ReadAllBytesAsync(index, token));
