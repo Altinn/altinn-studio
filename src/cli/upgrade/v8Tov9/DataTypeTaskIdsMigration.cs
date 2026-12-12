@@ -73,21 +73,20 @@ internal static class DataTypeTaskIdsMigration
 
     private sealed record Decision(int Index, string Code, TaskIdEdit Edit = TaskIdEdit.Keep);
 
+    // PDF generation also depends on the task binding. An unresolved scalar must not be
+    // silently retired by transforming a different property on the same data type.
+    internal static IEnumerable<int> UnresolvedIndices(MetadataBindings document) =>
+        Decide(document).Where(action => action.Edit == TaskIdEdit.Keep).Select(action => action.Index);
+
     private static List<Decision> Decide(MetadataBindings document)
     {
         var actions = new List<Decision>();
-        var duplicates = document
-            .DataTypes.Select(binding => binding.Id)
-            .OfType<string>()
-            .GroupBy(id => id, StringComparer.Ordinal)
-            .Where(group => group.Skip(1).Any())
-            .Select(group => group.Key)
-            .ToHashSet(StringComparer.Ordinal);
+        var declarations = new DataTypeDeclarations(document);
         for (var i = 0; i < document.DataTypes.Count; i++)
         {
             var binding = document.DataTypes[i];
             if (binding.TaskId is { } property)
-                actions.Add(Decide(i, binding, property, duplicates));
+                actions.Add(Decide(i, binding, property, declarations));
         }
         return actions;
     }
@@ -96,10 +95,10 @@ internal static class DataTypeTaskIdsMigration
         int index,
         DataTypeBinding binding,
         TaskIdDeclaration property,
-        HashSet<string> duplicates
+        DataTypeDeclarations declarations
     )
     {
-        if (string.IsNullOrEmpty(binding.Id) || binding.HasDuplicateId || duplicates.Contains(binding.Id))
+        if (string.IsNullOrEmpty(binding.Id) || binding.HasDuplicateId || declarations.IsDuplicate(binding.Id))
             return new(index, "metadata.ambiguousDataType");
         if (binding.TaskIdDeclarations.Count > 1 || binding.HasDuplicateTaskIds)
             return new(index, "metadata.duplicateBinding");
