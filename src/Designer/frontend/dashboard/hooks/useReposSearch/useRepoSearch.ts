@@ -33,6 +33,7 @@ type UseReposSearchProps = {
   keyword?: string;
   uid?: number;
   excludeNonAppRepos?: boolean;
+  includeArchived?: boolean;
   defaultPageSize?: DATAGRID_PAGE_SIZE_TYPE;
   storageKey?: TableSortStorageKey;
 };
@@ -41,6 +42,7 @@ export const useReposSearch = ({
   keyword,
   uid,
   excludeNonAppRepos,
+  includeArchived,
   defaultPageSize = DATAGRID_DEFAULT_PAGE_SIZE,
   storageKey = TableSortStorageKey.OrgRepos,
 }: UseReposSearchProps): UseRepoSearchResult => {
@@ -94,6 +96,7 @@ export const useReposSearch = ({
     uid,
     keyword,
     excludeNonAppRepos,
+    includeArchived,
     limit: pageSize,
     page: pageNumber,
     sortby: selectedColumn,

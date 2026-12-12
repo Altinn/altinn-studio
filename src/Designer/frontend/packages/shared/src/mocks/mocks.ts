@@ -198,6 +198,7 @@ export const validation: Validation = {
 };
 
 export const repository: Repository = {
+  archived: false,
   clone_url: '',
   created_at: '',
   default_branch: '',

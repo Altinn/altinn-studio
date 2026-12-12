@@ -2670,8 +2670,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             string collectionKey,
             string state,
             DateTimeOffset executionReferenceTime,
-            string? action = null,
-            string? idempotencyKey = null,
+            string? action,
+            string idempotencyKey,
             CancellationToken cancellationToken = default
         ) => throw new NotSupportedException();
     }
@@ -3059,6 +3059,21 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
                     preconditions,
                     cancellationToken
                 );
+
+        public Task<InstanceMutationWithStorageMetadata?> LookUpCommittedInstanceMutation(
+            int instanceOwnerPartyId,
+            Guid instanceGuid,
+            StorageAuthenticationMethod authenticationMethod,
+            StorageWritePreconditions preconditions,
+            CancellationToken cancellationToken = default
+        ) =>
+            inner.LookUpCommittedInstanceMutation(
+                instanceOwnerPartyId,
+                instanceGuid,
+                authenticationMethod,
+                preconditions,
+                cancellationToken
+            );
     }
 }
 
