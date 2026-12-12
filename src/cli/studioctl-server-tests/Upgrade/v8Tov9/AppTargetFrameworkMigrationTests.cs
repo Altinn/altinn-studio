@@ -57,6 +57,13 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
 
         Assert.Null(inspection.Plan);
         Assert.True(inspection.Result.RequiresManualFollowUp);
+        var finding = Assert.Single(inspection.Result.Findings);
+        Assert.Equal("project.frameworkDeclaration", finding.Code);
+        var declaration = Assert.IsType<FrameworkDeclaration>(finding.Detail);
+        Assert.Equal("net11.0", declaration.Target);
+        var site = Assert.Single(finding.Evidence);
+        Assert.Equal("App/App.csproj", site.Path);
+        Assert.Equal("TargetFramework", site.Symbol);
         Assert.Contains("explicit, unconditional TargetFramework", Assert.Single(inspection.Result.Todos));
         Assert.Equal(xml, _app.Read("App.csproj"));
     }
@@ -74,6 +81,9 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
         var inspection = AppTargetFrameworkMigration.Inspect(project, "net11.0");
 
         Assert.Null(inspection.Plan);
+        var finding = Assert.Single(inspection.Result.Findings);
+        Assert.Equal("project.nonliteralFramework", finding.Code);
+        Assert.Equal(new FrameworkTarget(framework, "net11.0"), finding.Detail);
         Assert.Contains("single literal TargetFramework", Assert.Single(inspection.Result.Todos));
     }
 
@@ -88,6 +98,9 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
         var inspection = AppTargetFrameworkMigration.Inspect(project, "net11.0");
 
         Assert.Null(inspection.Plan);
+        var finding = Assert.Single(inspection.Result.Findings);
+        Assert.Equal("project.newerFramework", finding.Code);
+        Assert.Equal(new FrameworkTarget("net12.0", "net11.0"), finding.Detail);
         Assert.Contains("Kept newer target framework net12.0", Assert.Single(inspection.Result.Todos));
     }
 
@@ -112,6 +125,10 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
         var inspection = AppTargetFrameworkMigration.Inspect(project, "net11.0");
 
         Assert.Null(inspection.Plan);
+        Assert.Equal(
+            new FrameworkDeclaration(FrameworkDeclarationIssue.ImportedFramework, "net11.0"),
+            Assert.Single(inspection.Result.Findings).Detail
+        );
         Assert.Contains("resolve imported framework settings manually", Assert.Single(inspection.Result.Todos));
     }
 

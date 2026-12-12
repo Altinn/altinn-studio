@@ -40,6 +40,15 @@ internal sealed record UpgradeStep(
     string? RuleId = null
 )
 {
+    internal IReadOnlyList<UpgradeFinding> Findings { get; init; } = [];
+
+    internal static UpgradeStep Part(string id, IReadOnlyList<UpgradeFinding> findings) =>
+        new(id, [], true, id)
+        {
+            IsUnchanged = findings.Count == 0,
+            Findings = findings.Select(finding => finding with { PartId = id }).ToImmutableArray(),
+        };
+
     internal bool IsUnchanged { get; init; }
     internal IReadOnlyList<UpgradeStep> Parts { get; init; } = [];
 }
@@ -118,7 +127,12 @@ internal sealed class UpgradeReport
         internal bool IsUnchanged { get; set; }
 
         internal UpgradeStep Snapshot() =>
-            new(Name, Messages.ToImmutableArray(), Structured, RuleId) { Parts = Parts, IsUnchanged = IsUnchanged };
+            new(Name, Messages.ToImmutableArray(), Structured, RuleId)
+            {
+                Parts = Parts,
+                IsUnchanged = IsUnchanged,
+                Findings = Findings,
+            };
 
         internal void Ok(string text) => Add(text, UpgradeMessageStatus.Ok);
 

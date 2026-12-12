@@ -78,7 +78,8 @@ public sealed class SdkIsolationTests
             """
         );
 
-        Assert.Equal(0, await DependentProjectsMigration.Migrate(app.Root, projectFile, default, new MigrationLog()));
+        var dependents = await DependentProjectsMigration.Migrate(app.Root, projectFile, default);
+        Assert.Equal(MigrationStatus.Completed, dependents.Status);
         Assert.True(MSBuildLocator.IsRegistered);
         Assert.Contains("net11.0", await File.ReadAllTextAsync(tests, TestContext.Current.CancellationToken));
 

@@ -105,20 +105,15 @@ internal sealed class CSharpMigrations
                     return new MigrationResult(findings: [finding]);
                 }
 
-                const string guidance =
-                    "Save the listed files as UTF-8 and rerun the upgrade. Their C# rewrites and API checks were skipped.";
                 return new MigrationResult(
-                    [new($"{guidance} Files: {string.Join(", ", skipped)}", UpgradeMessageStatus.Todo)],
                     findings:
                     [
-                        new UpgradeFinding(
+                        UpgradeFinding.Decision(
                             "v9.csharp.encoding",
                             "C#",
                             "convertEncoding",
-                            "",
                             UpgradeSeverity.Manual,
-                            "Convert unreadable C# files to UTF-8",
-                            guidance,
+                            UpgradeDisposition.Manual,
                             [.. skipped.Select(path => UpgradeEvidence.InApp(path, 0, ""))]
                         ),
                     ]
@@ -142,9 +137,7 @@ internal sealed class CSharpMigrations
             _ =>
                 scanner.HasSemanticModels
                     ? new KnownScenarioMigration(scanner).Migrate()
-                    : new MigrationResult([
-                        new("Not checked without the app's v8 compilation", UpgradeMessageStatus.Skip),
-                    ])
+                    : new MigrationResult(findings: [UpgradeFinding.Skip("csharp.rewrite.scenariosNotChecked")])
         );
         yield return Rule(
             "csharp.openApiNamespace",
@@ -301,24 +294,7 @@ internal sealed class CSharpMigrations
             "csharp.removeRedundantUsingDirectives",
             "Redundant using directives",
             "No changes",
-            _ =>
-            {
-                var log = new MigrationLog();
-                var globalNamespaces = ProjectGlobalUsings.Read(projectFile);
-                if (globalNamespaces.Count == 0)
-                {
-                    log.Skip("The project file declares no global usings");
-                    return log.Result;
-                }
-
-                var migration = new RedundantUsingDirectiveMigration(scanner, globalNamespaces, log);
-                if (migration.Migrate() == 0)
-                {
-                    log.Skip("No using directive duplicates the project's global usings");
-                }
-
-                return log.Result;
-            }
+            _ => RedundantUsingDirectiveMigration.Run(scanner, ProjectGlobalUsings.Read(projectFile))
         );
         yield return RemovedApiCheck();
     }
@@ -377,6 +353,6 @@ internal sealed class CSharpMigrations
         );
         var initializers = new ValidationDescriptionTextKeyMigration(scanner, textIds, renamedTextIds).Migrate();
         var calls = new CreateValidationIssueDescriptionMigration(scanner).Migrate();
-        return Finish(new MigrationResult([.. initializers.LegacyMessages, .. calls.LegacyMessages]));
+        return Finish(new MigrationResult(findings: [.. initializers.Findings, .. calls.Findings]));
     }
 }

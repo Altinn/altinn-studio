@@ -48,6 +48,16 @@ internal sealed class MigrationResult
     internal static MigrationResult Unavailable(UpgradeFinding failure, params UpgradeFinding[] findings) =>
         new(failure, findings);
 
+    internal static MigrationResult Grouped(IReadOnlyList<UpgradeStep> parts, IReadOnlyList<DocumentEdit> edits)
+    {
+        if (parts.Count == 0 || parts.DistinctBy(part => part.RuleId, StringComparer.Ordinal).Count() != parts.Count)
+            throw new ArgumentException("A batch requires distinct checks.", nameof(parts));
+        return new MigrationResult(findings: [.. parts.SelectMany(part => part.Findings)], edits: edits)
+        {
+            Parts = parts.ToImmutableArray(),
+        };
+    }
+
     // Several decisions may share one edit batch. Keep each decision visible to callers.
     internal IReadOnlyList<UpgradeStep> Parts { get; init; } = [];
     public MigrationStatus Status { get; }

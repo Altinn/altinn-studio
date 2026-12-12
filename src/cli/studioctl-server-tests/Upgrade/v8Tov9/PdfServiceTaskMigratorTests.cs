@@ -1513,6 +1513,12 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
             _app.Read("config/applicationmetadata.json"),
             StringComparison.Ordinal
         );
+        var decision = Assert.Single(result.Findings, f => f.Code == "pdf.reviewCopiedFolder");
+        var details = Assert.IsType<PdfFolderCopy>(decision.Detail);
+        Assert.Equal("Task_1", decision.Subject);
+        Assert.Equal(new PdfLayoutLocation("Task_1", "pdfReceipt"), Assert.Single(decision.Evidence).Pdf);
+        Assert.Equal(PdfSourceDisposition.Removed, details.Original?.Disposition);
+        Assert.Single(details.Blockers);
         var todo = Assert.Single(result.Todos);
         Assert.Contains(reason, todo, StringComparison.Ordinal);
         Assert.Contains(
@@ -1531,6 +1537,10 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         // The flag and the data task's PDF layout are gone. The copy still has the same dependency.
         var afterFirst = Files("");
         var second = await MigrateResult();
+        var review = Assert.Single(second.Findings, f => f.Code == "pdf.reviewCopiedFolder");
+        Assert.Equal(details with { Original = null }, review.Detail);
+        Assert.Equal(decision.ActionId, review.ActionId);
+        Assert.Equal(decision.Evidence, review.Evidence);
         var outstanding = Assert.Single(second.Todos);
         Assert.Contains(reason, outstanding, StringComparison.Ordinal);
         Assert.Contains("App/ui/PdfTask_Task_1", outstanding, StringComparison.Ordinal);
@@ -1872,6 +1882,11 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         _app.Write("ui/Task_2/Settings.json", LayoutSettings(pdfLayoutName: null, defaultDataType: "model2"));
         var second = await MigrateResult();
 
+        var pending = Assert.Single(first.Findings, f => f.Code == "pdf.insertTasks");
+        Assert.Equal("Task_2", Assert.Single(Assert.IsType<PendingPdfTasks>(pending.Detail).TaskIds));
+        var failure = Assert.Single(first.Findings, f => f.Code == "pdf.unreadableSettings");
+        Assert.Equal(ProcessReadError.InvalidJson, Assert.IsType<ProcessReadFailure>(failure.Detail).Error);
+        Assert.Equal("App/ui/Task_2/Settings.json", Assert.Single(failure.Evidence).Path);
         Assert.Contains(first.Todos, t => t.Contains("[Task_2]", StringComparison.Ordinal));
         Assert.Empty(second.Todos);
         Assert.Equal(_pdfTaskLayoutSet, layoutSetAfterFirst.Keys);

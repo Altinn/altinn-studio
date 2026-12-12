@@ -1,10 +1,13 @@
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.ProjectFile;
+
+internal sealed record PackageVersionEdit(string PackageId, string PreviousVersion, string TargetVersion);
 
 /// <summary>
 /// Upgrade the csproj file
@@ -71,19 +74,25 @@ internal sealed class ProjectFileRewriter
     /// <summary>
     /// Upgrades and writes an upgraded version of the project file to disk
     /// </summary>
-    public async Task Upgrade(bool preserveNewerPackageVersions = false, CancellationToken cancellationToken = default)
+    public async Task<ValueList<PackageVersionEdit>> Upgrade(
+        bool preserveNewerPackageVersions = false,
+        CancellationToken cancellationToken = default
+    )
     {
         var target = NuGetVersion.Parse(_targetVersion);
-        foreach (var (_, attribute) in AltinnPackageReferences.Find(_doc))
+        var changes = new List<PackageVersionEdit>();
+        foreach (var (package, attribute) in AltinnPackageReferences.Find(_doc))
         {
+            if (attribute is null || attribute.Value == _targetVersion)
+                continue;
             if (
                 preserveNewerPackageVersions
-                && attribute is { Value: var value }
-                && PinnedPackageVersion.Parse(value) is { } version
+                && PinnedPackageVersion.Parse(attribute.Value) is { } version
                 && version >= target
             )
                 continue;
-            attribute?.SetValue(_targetVersion);
+            changes.Add(new PackageVersionEdit(package, attribute.Value, _targetVersion));
+            attribute.SetValue(_targetVersion);
         }
 
         IgnoreWarnings("1591", "1998"); // Require xml doc and await in async methods
@@ -91,6 +100,7 @@ internal sealed class ProjectFileRewriter
         RewriteTargetFramework();
 
         await Save(cancellationToken);
+        return [.. changes];
     }
 
     /// <summary>Removes every <c>PackageReference</c> to <paramref name="packageName"/>.</summary>
@@ -242,7 +252,7 @@ internal sealed class ProjectFileRewriter
     /// <summary>
     /// Checks that every declared package being converted has a source project available.
     /// </summary>
-    private void ValidateProjectReferences(string repoRoot)
+    private MissingProject? FindMissingProject(string repoRoot)
     {
         foreach (var (packageName, relativePath) in _packagesInfo)
         {
@@ -250,26 +260,30 @@ internal sealed class ProjectFileRewriter
                 continue;
             var project = Path.Combine(repoRoot, Path.Combine(relativePath));
             if (!File.Exists(project))
-                throw new InvalidOperationException(
-                    $"Project file not found: {project}. Cannot convert {packageName} safely."
-                );
+                return new MissingProject(packageName, project);
         }
+        return null;
     }
+
+    internal sealed record MissingProject(string PackageId, string ProjectPath);
 
     /// <summary>
     /// Converts package references to project references for local development.
     /// Updates the target framework in the same edit, after validating the source projects.
     /// </summary>
-    public Task ConvertToProjectReferences(string repoRoot, CancellationToken cancellationToken = default) =>
-        ConvertToProjectReferences(repoRoot, null, cancellationToken);
+    public Task<MissingProject?> ConvertToProjectReferences(
+        string repoRoot,
+        CancellationToken cancellationToken = default
+    ) => ConvertToProjectReferences(repoRoot, null, cancellationToken);
 
-    public async Task ConvertToProjectReferences(
+    public async Task<MissingProject?> ConvertToProjectReferences(
         string repoRoot,
         string? destinationProject,
         CancellationToken cancellationToken
     )
     {
-        ValidateProjectReferences(repoRoot);
+        if (FindMissingProject(repoRoot) is { } missing)
+            return missing;
 
         // Relative references must resolve from the final checkout, even when editing a temporary copy.
         var projectDir = Path.GetDirectoryName(destinationProject ?? _projectFilePath);
@@ -320,6 +334,7 @@ internal sealed class ProjectFileRewriter
 
         RewriteTargetFramework();
         await Save(cancellationToken);
+        return null;
     }
 
     private void IgnoreWarnings(params string[] warnings)

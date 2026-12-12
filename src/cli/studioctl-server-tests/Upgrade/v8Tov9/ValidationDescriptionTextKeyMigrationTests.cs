@@ -254,6 +254,12 @@ public sealed class ValidationDescriptionTextKeyMigrationTests : IDisposable
         Assert.Contains("new ValidationIssue { CustomTextKey = \"my.error\" }", migrated);
         Assert.Contains("new() { Description = \"my.error\" }", migrated);
         Assert.Contains(result.Warnings, w => w.Contains("(unverified"));
+        var action = Assert.Single(result.Findings);
+        var move = Assert.IsType<ValidationTextKey>(Assert.Single(Assert.IsType<CSharpSites>(action.Detail).Items));
+        Assert.False(move.Verified);
+        Assert.Equal("my.error", move.TextKey);
+        Assert.Equal("Description", Assert.Single(action.Evidence).Symbol);
+        Assert.DoesNotContain("my.error", System.Text.Json.JsonSerializer.Serialize(action), StringComparison.Ordinal);
     }
 
     [Fact]

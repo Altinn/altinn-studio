@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -16,49 +17,62 @@ internal static class AppTargetFrameworkMigration
 
     internal sealed record Inspection(Plan? Plan, MigrationResult Result);
 
-    internal static Inspection Inspect(string projectFile, string targetFramework)
+    internal static Inspection Inspect(
+        string projectFile,
+        string targetFramework,
+        string projectPath = AppPaths.Project
+    )
     {
         var project = XDocument.Load(projectFile);
         var frameworks = project.Descendants("TargetFramework").ToList();
-        if (
-            frameworks.Count != 1
-            || frameworks[0].Parent?.Name != "PropertyGroup"
-            || frameworks[0].Parent?.Parent != project.Root
-            || frameworks[0].AncestorsAndSelf().Any(element => element.Attribute("Condition") is not null)
-            || HasCustomFrameworkSetup(project)
-            || HasImportedFrameworkSetup(projectFile)
-        )
-        {
-            return ManualAction(
-                $"The app's target framework is inherited, conditional, or uses a custom import. Set one explicit, unconditional TargetFramework to {targetFramework} in the project and resolve imported framework settings manually before updating its packages, Dockerfile, and dependent projects."
-            );
-        }
+        if (DeclarationIssue(projectFile, project, frameworks) is { } issue)
+            return ManualAction("project.frameworkDeclaration", new FrameworkDeclaration(issue, targetFramework));
 
         var current = frameworks[0].Value.Trim();
         var currentMatch = _frameworkPattern.Match(current);
         var targetMatch = _frameworkPattern.Match(targetFramework);
         if (!currentMatch.Success || !targetMatch.Success)
         {
-            return ManualAction(
-                $"The app targets '{current}'. Set a single literal TargetFramework to {targetFramework} manually before updating its packages, Dockerfile, and dependent projects."
-            );
+            return ManualAction("project.nonliteralFramework", new FrameworkTarget(current, targetFramework));
         }
 
         if (Version.Parse(currentMatch.Groups["version"].Value) > Version.Parse(targetMatch.Groups["version"].Value))
         {
-            return ManualAction(
-                $"Kept newer target framework {current}. Check its Altinn.App compatibility manually before updating its packages, Dockerfile, and dependent projects; this upgrade targets {targetFramework}."
-            );
+            return ManualAction("project.newerFramework", new FrameworkTarget(current, targetFramework));
         }
 
         var desired = targetMatch.Groups["platform"].Success
             ? targetFramework
             : targetFramework + currentMatch.Groups["platform"].Value;
         return new Inspection(new Plan(current, desired), new MigrationResult());
+
+        Inspection ManualAction(string code, UpgradeDetail detail)
+        {
+            var site = ProjectEvidence.File(projectPath, symbol: "TargetFramework");
+            var finding = UpgradeFinding.Manual(code, detail, site.Path, [site]);
+            return new Inspection(null, new MigrationResult(findings: [finding]));
+        }
     }
 
-    private static Inspection ManualAction(string message) =>
-        new(null, new MigrationResult([new UpgradeMessage(message, UpgradeMessageStatus.Todo)]));
+    private static FrameworkDeclarationIssue? DeclarationIssue(
+        string projectFile,
+        XDocument project,
+        IReadOnlyList<XElement> frameworks
+    )
+    {
+        if (frameworks.Count > 1 || project.Descendants("TargetFrameworks").Any())
+            return FrameworkDeclarationIssue.Multiple;
+        if (frameworks.Count == 0)
+            return FrameworkDeclarationIssue.Missing;
+        var framework = frameworks[0];
+        if (framework.Parent?.Name != "PropertyGroup" || framework.Parent.Parent != project.Root)
+            return FrameworkDeclarationIssue.UnsupportedLocation;
+        if (framework.AncestorsAndSelf().Any(element => element.Attribute("Condition") is not null))
+            return FrameworkDeclarationIssue.Conditional;
+        if (HasCustomFrameworkSetup(project))
+            return FrameworkDeclarationIssue.CustomImport;
+        return HasImportedFrameworkSetup(projectFile) ? FrameworkDeclarationIssue.ImportedFramework : null;
+    }
 
     internal static string BaseFramework(string framework) =>
         "net" + _frameworkPattern.Match(framework).Groups["version"].Value;

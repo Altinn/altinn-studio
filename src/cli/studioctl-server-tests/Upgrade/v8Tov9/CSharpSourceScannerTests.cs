@@ -147,7 +147,14 @@ public sealed class CSharpSourceScannerTests
         var pipeline = new MigrationPipeline(app.Root, null, report, TestContext.Current.CancellationToken);
         await pipeline.Run(source.BeforeRestore());
         Assert.Equal(MigrationStatus.Manual, pipeline.Status);
-        Assert.Equal("App/Review.cs", Assert.Single(Assert.Single(report.Findings).Evidence).Path);
+        var manual = Assert.Single(report.Findings, finding => finding.RequiresManualWork);
+        Assert.Equal("v9.csharp.encoding", manual.Code);
+        Assert.Equal("App/Review.cs", Assert.Single(manual.Evidence).Path);
+        var changed = Assert.Single(report.Findings, finding => finding.RuleId == "csharp.openApiNamespace");
+        Assert.Equal(new NamespaceMove("Microsoft.OpenApi.Models", "Microsoft.OpenApi"), changed.Detail);
+        Assert.Equal("App/Program.cs", Assert.Single(changed.Evidence).Path);
+        var encoding = Assert.Single(report.RenderedSteps, step => step.RuleId == "csharp.encoding");
+        Assert.EndsWith("Files: Review.cs", Assert.Single(encoding.Messages).Text, StringComparison.Ordinal);
         Assert.Equal(before, await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken));
         Assert.Contains("using Microsoft.OpenApi;", app.Read("Program.cs"));
     }

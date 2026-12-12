@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 
@@ -13,10 +14,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 /// leave the task folder.
 /// </param>
 internal sealed record PdfLayoutRetargetingResult(
-    IReadOnlyList<string> ConvertedSummaries,
+    ValueList<PdfLayoutOwner.Component> ConvertedSummaries,
     bool ConvertedExcludedChildren,
-    IReadOnlyList<string> DroppedProperties,
-    IReadOnlyList<string> Blockers
+    ValueList<string> DroppedProperties,
+    ValueList<PdfLayoutBlocker> Blockers
 );
 
 /// <summary>
@@ -72,13 +73,13 @@ internal static class PdfLayoutRetargeting
     /// </summary>
     public static PdfLayoutRetargetingResult Retarget(JsonNode? layout, string pdfLayoutName, string taskId)
     {
-        var convertedSummaries = new List<string>();
+        var convertedSummaries = new List<PdfLayoutOwner.Component>();
         var convertedExcludedChildren = false;
         var droppedProperties = new SortedSet<string>(StringComparer.Ordinal);
-        var blockers = new List<string>();
+        var blockers = new List<PdfLayoutBlocker>();
 
         if ((layout as JsonObject)?["data"] is not JsonObject data || data["layout"] is not JsonArray components)
-            return new([], false, [], ["the file is not a layout (it has no data.layout array)"]);
+            return new([], false, [], [new PdfLayoutBlocker.Document(PdfLayoutIssue.MissingLayout)]);
 
         var pageComponentIds = components
             .Select(component => StringValue((component as JsonObject)?["id"]))
@@ -87,51 +88,62 @@ internal static class PdfLayoutRetargeting
 
         // Page-level settings, such as a hidden expression, can refer to components too.
         foreach (var (name, value) in data.Where(property => property.Key != "layout"))
-            AddReferenceBlockers(value, $"the page's {name}", pageComponentIds, pdfLayoutName, blockers);
+            AddReferenceBlockers(
+                value,
+                new PdfLayoutOwner.PageProperty(name),
+                pageComponentIds,
+                pdfLayoutName,
+                blockers
+            );
 
         for (var index = 0; index < components.Count; index++)
         {
             if (components[index] is not JsonObject component)
             {
-                blockers.Add("an entry in data.layout is not a component");
+                blockers.Add(new PdfLayoutBlocker.Document(PdfLayoutIssue.InvalidEntry));
                 continue;
             }
 
-            var id = StringValue(component["id"]) ?? $"#{index + 1}";
-            var subject = $"component '{id}'";
+            var id = StringValue(component["id"]);
+            var subject = new PdfLayoutOwner.Component(id, id is null ? index + 1 : null);
             AddReferenceBlockers(component, subject, pageComponentIds, pdfLayoutName, blockers);
 
             switch (StringValue(component["type"]))
             {
                 case "Summary2":
                     if (!RetargetSummary2(component, pageComponentIds, pdfLayoutName, taskId))
-                        blockers.Add($"{subject} has a target that is not an object");
+                        blockers.Add(new PdfLayoutBlocker.InvalidComponent(subject, PdfComponentIssue.InvalidTarget));
                     break;
                 case "Summary":
                     if (ConvertSummary(component, pageComponentIds, taskId, droppedProperties) is not { } summary2)
                     {
                         blockers.Add(
-                            $"{subject} is a Summary without a componentRef, or with excludedChildren that are not ids"
+                            new PdfLayoutBlocker.InvalidComponent(subject, PdfComponentIssue.IncompleteSummary)
                         );
                         break;
                     }
 
                     convertedExcludedChildren |= component.ContainsKey("excludedChildren");
                     components[index] = summary2;
-                    convertedSummaries.Add(id);
+                    convertedSummaries.Add(subject);
                     break;
                 case { } type when _staticTypes.Contains(type):
                     break;
                 case { } type:
-                    blockers.Add($"{subject} is a {type}, which the upgrade does not move out of a task folder");
+                    blockers.Add(new PdfLayoutBlocker.UnsupportedComponent(subject, type));
                     break;
                 default:
-                    blockers.Add($"{subject} has no type");
+                    blockers.Add(new PdfLayoutBlocker.InvalidComponent(subject, PdfComponentIssue.MissingType));
                     break;
             }
         }
 
-        return new(convertedSummaries, convertedExcludedChildren, [.. droppedProperties], [.. blockers.Distinct()]);
+        return new(
+            [.. convertedSummaries],
+            convertedExcludedChildren,
+            [.. droppedProperties],
+            [.. blockers.Distinct()]
+        );
     }
 
     /// <summary>
@@ -228,27 +240,19 @@ internal static class PdfLayoutRetargeting
 
     private static void AddReferenceBlockers(
         JsonNode? node,
-        string subject,
+        PdfLayoutOwner subject,
         HashSet<string> pageComponentIds,
         string pdfLayoutName,
-        List<string> blockers
+        List<PdfLayoutBlocker> blockers
     )
     {
         foreach (var (function, argument) in FindReferences(node))
         {
             var isPageLink = function == "linkToPage";
-            if (StringValue(argument) is not { } name)
+            var target = StringValue(argument);
+            if (target is null || (isPageLink ? target != pdfLayoutName : !pageComponentIds.Contains(target)))
             {
-                blockers.Add(
-                    $"{subject} refers to a {(isPageLink ? "page" : "component")} through an expression the upgrade "
-                        + "cannot resolve"
-                );
-            }
-            else if (isPageLink ? name != pdfLayoutName : !pageComponentIds.Contains(name))
-            {
-                blockers.Add(
-                    isPageLink ? $"{subject} links to page '{name}'" : $"{subject} refers to component '{name}'"
-                );
+                blockers.Add(new PdfLayoutBlocker.Reference(subject, isPageLink, target));
             }
         }
     }

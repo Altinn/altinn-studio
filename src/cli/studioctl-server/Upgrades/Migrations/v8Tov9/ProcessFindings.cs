@@ -20,6 +20,8 @@ internal static class ProcessEvidence
             symbol
         );
 
+    internal static UpgradeEvidence Element(string id) => new(AppPaths.Process, 0, id);
+
     internal static UpgradeEvidence Document => new(AppPaths.Process, 0, "");
 }
 
@@ -85,3 +87,9 @@ internal sealed record ServiceTaskPages(string? TaskType, ValueList<string> Page
 }
 
 internal sealed record ServiceSettingsFailure(bool IsPdf, ProcessReadFailure Failure) : UpgradeDetail;
+
+internal sealed record OutgoingFlows(int Count) : UpgradeDetail;
+
+internal sealed record GatewayDataType(string SourceTaskId, string? DataTypeId) : UpgradeDetail;
+
+internal sealed record MissingDiagramShape(string ServiceTaskId, bool SourceIsGateway) : UpgradeDetail;

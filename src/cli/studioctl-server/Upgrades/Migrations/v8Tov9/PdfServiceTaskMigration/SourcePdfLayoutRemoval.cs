@@ -30,8 +30,7 @@ internal static class SourcePdfLayoutRemoval
     };
 
     /// <summary>Removes the task's PDF layout if it is safe to, and says what was done.</summary>
-    /// <returns>A sentence for the upgrade report.</returns>
-    public static async Task<string> Remove(
+    public static async Task<PdfSourceChange> Remove(
         SourceTaskPdfLayout.Custom source,
         Func<string, string> displayPath,
         CandidateWriter edits = default
@@ -40,30 +39,24 @@ internal static class SourcePdfLayoutRemoval
         var name = source.PdfLayoutName;
         var settingsFile = Path.Combine(source.UiFolder, AppPaths.TaskSettingsFileName);
         var layoutFile = Path.Combine(source.UiFolder, AppPaths.LayoutsFolderName, $"{name}.json");
-        var what = $"{PropertyName} and layouts/{name}.json";
-        string Kept(string reason) =>
-            $"Kept {what} in {displayPath(source.UiFolder)}, which the PDF no longer uses, since {reason}.";
-
         var (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(settingsFile));
         if (JsonNode.Parse(text, documentOptions: _lenientOptions) is not JsonObject settings)
-            return Kept($"{displayPath(settingsFile)} is not a JSON object");
+            return new(PdfSourceDisposition.InvalidSettings);
 
         if (IsInPageOrder(settings, name))
-            return Kept($"'{name}' is one of the task's pages too");
+            return new(PdfSourceDisposition.ListedPage);
 
         if (FindReference(source) is { } referrer)
-            return Kept($"{displayPath(referrer)} refers to '{name}'");
+            return new(PdfSourceDisposition.Referenced, displayPath(referrer));
 
         if (WithoutPdfLayoutName(text, settings) is not { } updated)
-            return Kept(
-                $"{PropertyName} cannot be removed from {displayPath(settingsFile)} without changing the rest of it"
-            );
+            return new(PdfSourceDisposition.UnsafeEdit);
 
         // Settings first: should the run stop in between, a layout file nothing names is harmless, while a
         // pdfLayoutName naming a missing layout is not.
         Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
         edits.Delete(layoutFile);
-        return $"Removed {what} from {displayPath(source.UiFolder)}, which the PDF no longer uses.";
+        return new(PdfSourceDisposition.Removed);
     }
 
     private static bool IsInPageOrder(JsonObject settings, string page)

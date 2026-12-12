@@ -4,6 +4,25 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
+internal sealed record RemovedBuilderCall(CSharpLocation Location, string Symbol, bool Standalone, bool DiscardsCall)
+    : CSharpSite(Location, Symbol);
+
+internal sealed record CorrespondenceData(CSharpLocation Location, string Expression, bool IsMemory)
+    : CSharpSite(Location, "WithData");
+
+internal enum CorrespondenceChange
+{
+    WrapBytePayload,
+    UseDefaultAuthentication,
+    WrapTokenFactory,
+    RemoveInitializer,
+    CollectRecipients,
+    RenameSenderStep,
+}
+
+internal sealed record CorrespondenceEdit(CSharpLocation Location, string Symbol, CorrespondenceChange Change)
+    : CSharpSite(Location, Symbol);
+
 /// <summary>
 /// Auto-migration for the Correspondence v9 breaks that have a mechanical, semantics-preserving rewrite:
 /// the builder methods and properties that v8 already discarded, the singular-to-list recipient rename,
@@ -96,8 +115,8 @@ internal sealed class CorrespondenceApiMigration
     public MigrationResult Migrate(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var rewrites = new List<string>();
-        var unresolved = new List<string>();
+        var rewrites = new List<CSharpSite>();
+        var unresolved = new List<CSharpSite>();
         // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
         var files = _scanner.Files.ToArray();
 
@@ -116,29 +135,12 @@ internal sealed class CorrespondenceApiMigration
             rewrites.AddRange(rewriter.Changes);
         }
 
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
         if (rewrites.Count > 0)
-        {
-            messages.Warn(
-                "Migrated removed Correspondence APIs. Each rewrite is listed below - review them, especially any "
-                    + "line noting a discarded argument, since the argument expression is no longer evaluated:"
-            );
-            messages.WarnRange(rewrites);
-        }
-
-        // Auto-migration: the rewrites leave the app compiling. Unclassifiable WithData sites do need a
-        // human, so they leave a to-do behind - the app will not build until they are resolved.
+            findings.Add(CSharpSites.Review("csharp.rewrite.replaceCorrespondence", rewrites));
         if (unresolved.Count > 0)
-        {
-            messages.Todo(
-                "These `WithData` call sites could not be rewritten automatically - the removed "
-                    + "ReadOnlyMemory<byte> overload and the surviving Stream overload share a name and an arity, "
-                    + "so rewriting blindly could break working code:"
-            );
-            messages.WarnRange(unresolved);
-        }
-
-        return new MigrationResult(messages);
+            findings.Add(CSharpSites.Manual("csharp.rewrite.reviewCorrespondence", unresolved));
+        return new MigrationResult(findings: findings);
     }
 
     private sealed class Rewriter : CSharpSyntaxRewriter
@@ -154,13 +156,10 @@ internal sealed class CorrespondenceApiMigration
             _semanticModel = file.SemanticModel;
         }
 
-        public List<string> Changes { get; } = [];
+        public List<CSharpSite> Changes { get; } = [];
 
         /// <summary>Call sites this migration could not classify, for the developer to resolve.</summary>
-        public List<string> Unresolved { get; } = [];
-
-        private void Record(SyntaxNode original, string description) =>
-            Changes.Add($"{_file.RelativePath}:{_file.GetLine(original)}: {description}");
+        public List<CSharpSite> Unresolved { get; } = [];
 
         public override SyntaxNode? VisitExpressionStatement(ExpressionStatementSyntax node)
         {
@@ -176,10 +175,13 @@ internal sealed class CorrespondenceApiMigration
                 && memberAccess.Expression is not InvocationExpressionSyntax
             )
             {
-                Record(
-                    node,
-                    $"removed the no-op statement `{memberAccess.Name.Identifier.Text}(..)`"
-                        + DiscardedArgumentNote(invocation)
+                Changes.Add(
+                    new RemovedBuilderCall(
+                        _file.At(node),
+                        memberAccess.Name.Identifier.Text,
+                        Standalone: true,
+                        DiscardsCall(invocation)
+                    )
                 );
                 return null;
             }
@@ -219,10 +221,13 @@ internal sealed class CorrespondenceApiMigration
                 return visited;
             }
 
-            Record(
-                node,
-                $"removed the no-op builder call `.{memberAccess.Name.Identifier.Text}(..)`"
-                    + DiscardedArgumentNote(visited)
+            Changes.Add(
+                new RemovedBuilderCall(
+                    _file.At(node),
+                    memberAccess.Name.Identifier.Text,
+                    Standalone: false,
+                    DiscardsCall(visited)
+                )
             );
             return memberAccess.Expression.WithTriviaFrom(visited);
         }
@@ -262,7 +267,9 @@ internal sealed class CorrespondenceApiMigration
                     return null;
 
                 case DataKind.Bytes:
-                    Record(original, "wrapped the byte payload passed to `WithData` in a `MemoryStream`");
+                    Changes.Add(
+                        new CorrespondenceEdit(_file.At(original), WithDataMethod, CorrespondenceChange.WrapBytePayload)
+                    );
                     return visited.WithArgumentList(
                         visited.ArgumentList.WithArguments(
                             visited.ArgumentList.Arguments.Replace(
@@ -280,10 +287,7 @@ internal sealed class CorrespondenceApiMigration
                     // needs a human, because the MemoryStream constructor takes an array, not a
                     // ReadOnlyMemory/Memory value.
                     Unresolved.Add(
-                        $"{_file.RelativePath}:{_file.GetLine(original)}: `WithData({argument.Expression})` - "
-                            + "WithData(ReadOnlyMemory<byte>) is removed and this argument is a "
-                            + "ReadOnlyMemory/Memory value, which cannot be wrapped in a MemoryStream directly. "
-                            + "Pass a Stream instead, or wrap as `new MemoryStream(x.ToArray())` (copies the payload)."
+                        new CorrespondenceData(_file.At(original), argument.Expression.ToString(), IsMemory: true)
                     );
                     return null;
 
@@ -292,10 +296,7 @@ internal sealed class CorrespondenceApiMigration
                     // the file's tree when an inner rewrite happened in the same chain, and measuring
                     // a detached node reports a line number relative to the fragment.
                     Unresolved.Add(
-                        $"{_file.RelativePath}:{_file.GetLine(original)}: `WithData({argument.Expression})` - "
-                            + "WithData(ReadOnlyMemory<byte>) is removed. If this argument is a byte payload, wrap it "
-                            + "as `new MemoryStream(..)`; if it is already a Stream, nothing needs to change. Its type "
-                            + "could not be determined here."
+                        new CorrespondenceData(_file.At(original), argument.Expression.ToString(), IsMemory: false)
                     );
                     return null;
             }
@@ -564,12 +565,10 @@ internal sealed class CorrespondenceApiMigration
         /// <summary>
         /// Notes when the discarded argument contains an invocation, since that call no longer runs.
         /// </summary>
-        private static string DiscardedArgumentNote(InvocationExpressionSyntax invocation) =>
+        private static bool DiscardsCall(InvocationExpressionSyntax invocation) =>
             invocation.ArgumentList.Arguments.Any(argument =>
                 argument.Expression.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any()
-            )
-                ? " - NOTE: the discarded argument contained a call, which is no longer evaluated"
-                : string.Empty;
+            );
 
         public override SyntaxNode? VisitObjectCreationExpression(ObjectCreationExpressionSyntax node) =>
             RewriteCreation(node, base.VisitObjectCreationExpression(node));
@@ -647,14 +646,12 @@ internal sealed class CorrespondenceApiMigration
             }
 
             var isEnumForm = argument.Expression is MemberAccessExpressionSyntax;
-            Record(
-                original,
-                isEnumForm
-                    ? $"replaced `{LegacyAuthorisationType}.Maskinporten` with `{AuthenticationMethodType}.Default()` "
-                        + "in the payload constructor - NOTE: Default() also requests "
-                        + "altinn:serviceowner/instances.read and altinn:serviceowner/instances.write, so the "
-                        + "Maskinporten client needs those scopes"
-                    : $"wrapped the token factory in `{AuthenticationMethodType}.Custom(..)` in the payload constructor"
+            Changes.Add(
+                new CorrespondenceEdit(
+                    _file.At(original),
+                    isEnumForm ? LegacyAuthorisationType : AuthenticationMethodType,
+                    isEnumForm ? CorrespondenceChange.UseDefaultAuthentication : CorrespondenceChange.WrapTokenFactory
+                )
             );
             return visited.WithArgumentList(
                 visited.ArgumentList.WithArguments(
@@ -699,12 +696,24 @@ internal sealed class CorrespondenceApiMigration
 
                 if (removable is not null && removable.Contains(name))
                 {
-                    Record(original, $"removed the no-op initializer `{typeName}.{name}`");
+                    Changes.Add(
+                        new CorrespondenceEdit(
+                            _file.At(original),
+                            $"{typeName}.{name}",
+                            CorrespondenceChange.RemoveInitializer
+                        )
+                    );
                     toRemove.Add(expression);
                 }
                 else if (typeName == NotificationType && name == SingularRecipientProperty)
                 {
-                    Record(original, $"changed `{SingularRecipientProperty}` to the `{PluralRecipientProperty}` list");
+                    Changes.Add(
+                        new CorrespondenceEdit(
+                            _file.At(original),
+                            SingularRecipientProperty,
+                            CorrespondenceChange.CollectRecipients
+                        )
+                    );
                     toRename = assignment;
                 }
             }
@@ -753,7 +762,9 @@ internal sealed class CorrespondenceApiMigration
                 return base.VisitIdentifierName(node);
             }
 
-            Record(node, $"renamed `{RemovedStepInterface}` to `{ReplacementStepInterface}`");
+            Changes.Add(
+                new CorrespondenceEdit(_file.At(node), RemovedStepInterface, CorrespondenceChange.RenameSenderStep)
+            );
             return SyntaxFactory.IdentifierName(ReplacementStepInterface).WithTriviaFrom(node);
         }
 

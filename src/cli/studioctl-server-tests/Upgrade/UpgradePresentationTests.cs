@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.StudioctlServer.Studioctl;
 using Microsoft.AspNetCore.Http;
 using Studioctl.Tests.Upgrade.v8Tov9;
@@ -102,7 +103,6 @@ public sealed class UpgradePresentationTests
     {
         var report = new UpgradeReport();
         var step = report.BeginStep("Project file", "project.framework");
-        step.Add("package lookup failed", UpgradeMessageStatus.Failed);
         step.Describe([
             UpgradeFinding.Decision(
                 "project.packageSearchFailed",
@@ -110,8 +110,16 @@ public sealed class UpgradePresentationTests
                 "checkPackageSources",
                 UpgradeSeverity.Error,
                 UpgradeDisposition.Failed,
-                []
-            ),
+                [
+                    new UpgradeEvidence("App/App.csproj", 0, "")
+                    {
+                        PackageTarget = new(9, "9.0.0-preview.10", "Altinn.App.Api", 1),
+                    },
+                ]
+            ) with
+            {
+                Detail = new PackageSearchDiagnostic("package lookup failed"),
+            },
         ]);
         using var plan = new UpgradePlan(UpgradeOutcome.Failed, report, "", "");
         var run = new UpgradeRun("v9", null);
@@ -120,7 +128,10 @@ public sealed class UpgradePresentationTests
 
         var projected = Assert.Single(UpgradePresentation.Steps(result));
         Assert.Equal(
-            new UpgradeMessage("package lookup failed", UpgradeMessageStatus.Failed),
+            new UpgradeMessage(
+                "dotnet package search failed for Altinn.App.Api with exit code 1: package lookup failed",
+                UpgradeMessageStatus.Failed
+            ),
             Assert.Single(projected.Messages)
         );
         Assert.Single(plan.Findings, finding => finding.Code == "project.packageSearchFailed");

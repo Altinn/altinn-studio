@@ -56,28 +56,19 @@ public sealed class DependentProjectsMigrationTests : IDisposable
             </Project>
             """;
 
-    private async Task<(int ExitCode, IReadOnlyList<UpgradeMessage> Messages)> Migrate()
-    {
-        var log = new MigrationLog();
-        var exitCode = await DependentProjectsMigration.Migrate(
-            _app.Root,
-            Path.Combine(_app.Root, "App", "App.csproj"),
-            default,
-            log
-        );
-        return (exitCode, log.Result.Messages);
-    }
+    private Task<MigrationResult> Migrate() =>
+        DependentProjectsMigration.Migrate(_app.Root, Path.Combine(_app.Root, "App", "App.csproj"), default);
 
     [Fact]
     public async Task Migrate_OnAnAppWithOnlyTheAppProject_SkipsTheStepAndChangesNothing()
     {
         var appProject = _app.Read("App.csproj");
 
-        var (exitCode, messages) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(MigrationStatus.Completed, result.Status);
         Assert.Equal(appProject, _app.Read("App.csproj"));
-        var message = Assert.Single(messages);
+        var message = Assert.Single(result.Messages);
         Assert.Equal(UpgradeMessageStatus.Skip, message.Status);
         Assert.Equal("No other projects reference the app project", message.Text);
     }
@@ -90,11 +81,11 @@ public sealed class DependentProjectsMigrationTests : IDisposable
             TestProject("<TargetFramework>net8.0</TargetFramework>")
         );
 
-        var (exitCode, messages) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(MigrationStatus.Completed, result.Status);
         Assert.Equal(TestProject("<TargetFramework>net10.0</TargetFramework>"), await ReadFile(tests));
-        var message = Assert.Single(messages);
+        var message = Assert.Single(result.Messages);
         Assert.Equal(UpgradeMessageStatus.Ok, message.Status);
         Assert.Equal($"{Path.Combine("Tests", "Tests.csproj")} moved from net8.0 to net10.0", message.Text);
     }
@@ -107,9 +98,9 @@ public sealed class DependentProjectsMigrationTests : IDisposable
             TestProject("<TargetFramework>net8.0</TargetFramework>", "../../App/App.csproj")
         );
 
-        var (exitCode, _) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(MigrationStatus.Completed, result.Status);
         Assert.Contains("<TargetFramework>net10.0</TargetFramework>", await ReadFile(tests), StringComparison.Ordinal);
     }
 
@@ -144,9 +135,9 @@ public sealed class DependentProjectsMigrationTests : IDisposable
             )
         );
 
-        var (exitCode, _) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(MigrationStatus.Completed, result.Status);
         Assert.Equal(
             TestProject(
                 "<TestFramework>net10.0</TestFramework>\n    <TargetFramework>$(TestFramework)</TargetFramework>"
@@ -171,14 +162,14 @@ public sealed class DependentProjectsMigrationTests : IDisposable
         var project = TestProject("");
         var tests = WriteFile(Path.Combine("Tests", "Tests.csproj"), project);
 
-        var (exitCode, messages) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(MigrationStatus.Completed, result.Status);
         Assert.Equal(project, await ReadFile(tests));
         Assert.Contains("<TargetFramework>net10.0</TargetFramework>", await ReadFile(props), StringComparison.Ordinal);
         Assert.EndsWith(
             $"(set in {Path.Combine("Tests", "Directory.Build.props")})",
-            Assert.Single(messages).Text,
+            Assert.Single(result.Messages).Text,
             StringComparison.Ordinal
         );
     }
@@ -195,11 +186,11 @@ public sealed class DependentProjectsMigrationTests : IDisposable
             """;
         var path = WriteFile(Path.Combine("Tools", "Tools.csproj"), tool);
 
-        var (exitCode, messages) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(MigrationStatus.Completed, result.Status);
         Assert.Equal(tool, await ReadFile(path));
-        Assert.Equal(UpgradeMessageStatus.Skip, Assert.Single(messages).Status);
+        Assert.Equal(UpgradeMessageStatus.Skip, Assert.Single(result.Messages).Status);
     }
 
     [Theory]
@@ -210,10 +201,10 @@ public sealed class DependentProjectsMigrationTests : IDisposable
         var copy = TestProject("<TargetFramework>net8.0</TargetFramework>", @"..\..\App\App.csproj");
         var path = WriteFile(Path.Combine(folder, "Tests", "Tests.csproj"), copy);
 
-        var (_, messages) = await Migrate();
+        var result = await Migrate();
 
         Assert.Equal(copy, await ReadFile(path));
-        Assert.Equal("No other projects reference the app project", Assert.Single(messages).Text);
+        Assert.Equal("No other projects reference the app project", Assert.Single(result.Messages).Text);
     }
 
     [Fact]
@@ -240,11 +231,11 @@ public sealed class DependentProjectsMigrationTests : IDisposable
         var content = TestProject("<TargetFramework>net10.0</TargetFramework>");
         var tests = WriteFile(Path.Combine("Tests", "Tests.csproj"), content);
 
-        var (exitCode, messages) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(MigrationStatus.Completed, result.Status);
         Assert.Equal(content, await ReadFile(tests));
-        Assert.Equal(UpgradeMessageStatus.Skip, Assert.Single(messages).Status);
+        Assert.Equal(UpgradeMessageStatus.Skip, Assert.Single(result.Messages).Status);
     }
 
     [Theory]
@@ -256,11 +247,11 @@ public sealed class DependentProjectsMigrationTests : IDisposable
         var content = TestProject(properties);
         var tests = WriteFile(Path.Combine("Tests", "Tests.csproj"), content);
 
-        var (exitCode, messages) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(3, exitCode);
+        Assert.True(result.RequiresManualFollowUp);
         Assert.Equal(content, await ReadFile(tests));
-        Assert.Equal(UpgradeMessageStatus.Todo, Assert.Single(messages).Status);
+        Assert.Equal(UpgradeMessageStatus.Todo, Assert.Single(result.Messages).Status);
     }
 
     [Fact]
@@ -268,10 +259,10 @@ public sealed class DependentProjectsMigrationTests : IDisposable
     {
         WriteFile(Path.Combine("Tests", "Tests.csproj"), "<Project");
 
-        var (exitCode, messages) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(3, exitCode);
-        Assert.Equal(UpgradeMessageStatus.Todo, Assert.Single(messages).Status);
+        Assert.True(result.RequiresManualFollowUp);
+        Assert.Equal(UpgradeMessageStatus.Todo, Assert.Single(result.Messages).Status);
     }
 
     [Fact]
@@ -280,9 +271,9 @@ public sealed class DependentProjectsMigrationTests : IDisposable
         var content = TestProject("<TargetFramework>net8.0</TargetFramework>").ReplaceLineEndings("\r\n");
         var tests = WriteFile(Path.Combine("Tests", "Tests.csproj"), content);
 
-        var (exitCode, _) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(MigrationStatus.Completed, result.Status);
         Assert.Equal(content.Replace("net8.0", "net10.0", StringComparison.Ordinal), await ReadFile(tests));
     }
 
@@ -293,9 +284,9 @@ public sealed class DependentProjectsMigrationTests : IDisposable
             "<!-- <TargetFramework>net8.0</TargetFramework> --> <TargetFramework>net8.0</TargetFramework>";
         var tests = WriteFile(Path.Combine("Tests", "Tests.csproj"), TestProject(properties));
 
-        var (exitCode, _) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(MigrationStatus.Completed, result.Status);
         Assert.Equal(
             TestProject(
                 "<!-- <TargetFramework>net8.0</TargetFramework> --> <TargetFramework>net10.0</TargetFramework>"
@@ -319,11 +310,11 @@ public sealed class DependentProjectsMigrationTests : IDisposable
         var content = TestProject(properties);
         var tests = WriteFile(Path.Combine("Tests", "Tests.csproj"), content);
 
-        var (exitCode, messages) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(3, exitCode);
+        Assert.True(result.RequiresManualFollowUp);
         Assert.Equal(content, await ReadFile(tests));
-        var message = Assert.Single(messages);
+        var message = Assert.Single(result.Messages);
         Assert.Equal(UpgradeMessageStatus.Todo, message.Status);
         Assert.Contains("could not be changed automatically", message.Text, StringComparison.Ordinal);
     }
@@ -338,9 +329,9 @@ public sealed class DependentProjectsMigrationTests : IDisposable
         var tests = WriteFile(Path.Combine("Tests", "Tests.csproj"), "");
         await File.WriteAllBytesAsync(tests, latin1.GetBytes(content), TestContext.Current.CancellationToken);
 
-        var (exitCode, _) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(MigrationStatus.Completed, result.Status);
         var bytes = await File.ReadAllBytesAsync(tests, TestContext.Current.CancellationToken);
         Assert.Equal(latin1.GetBytes(content.Replace("net8.0", "net10.0", StringComparison.Ordinal)), bytes);
     }
@@ -357,9 +348,9 @@ public sealed class DependentProjectsMigrationTests : IDisposable
             TestContext.Current.CancellationToken
         );
 
-        var (exitCode, _) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(MigrationStatus.Completed, result.Status);
         byte[] expected =
         [
             .. utf16.GetPreamble(),
@@ -380,12 +371,12 @@ public sealed class DependentProjectsMigrationTests : IDisposable
             TestProject("<TargetFramework>net8.0</TargetFramework>", @"..\TestUtils\TestUtils.csproj")
         );
 
-        var (exitCode, messages) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(MigrationStatus.Completed, result.Status);
         Assert.Contains("net10.0", await ReadFile(utilities), StringComparison.Ordinal);
         Assert.Contains("net10.0", await ReadFile(tests), StringComparison.Ordinal);
-        Assert.Equal(2, messages.Count(message => message.Status == UpgradeMessageStatus.Ok));
+        Assert.Equal(2, result.Messages.Count(message => message.Status == UpgradeMessageStatus.Ok));
     }
 
     [Fact]
@@ -404,13 +395,23 @@ public sealed class DependentProjectsMigrationTests : IDisposable
         WriteFile(Path.Combine("Tests", "Tests.csproj"), TestProject(""));
         WriteFile(Path.Combine("Tools", "Tools.csproj"), """<Project Sdk="Microsoft.NET.Sdk" />""");
 
-        var (exitCode, messages) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(MigrationStatus.Completed, result.Status);
         Assert.Contains("<TargetFramework>net10.0</TargetFramework>", await ReadFile(props), StringComparison.Ordinal);
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("project.dependentMoved", finding.Code);
+        Assert.Equal("Tests/Tests.csproj", finding.Subject);
+        var change = Assert.IsType<DependentFramework>(finding.Detail);
+        Assert.Equal(("net8.0", "net10.0"), (change.Current, change.Target));
+        Assert.Equal(new SharedFramework("Directory.Build.props", ["Tools/Tools.csproj"]), change.Shared);
+        Assert.Equal(
+            [("Tests/Tests.csproj", 0), ("Directory.Build.props", 3)],
+            finding.Evidence.Select(e => (e.Path, e.Line))
+        );
         Assert.EndsWith(
             $"(set in Directory.Build.props, also used by {Path.Combine("Tools", "Tools.csproj")})",
-            Assert.Single(messages).Text,
+            Assert.Single(result.Messages).Text,
             StringComparison.Ordinal
         );
     }
@@ -423,13 +424,13 @@ public sealed class DependentProjectsMigrationTests : IDisposable
             TestProject("<TargetFramework>net8.0-windows</TargetFramework>")
         );
 
-        var (exitCode, messages) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(MigrationStatus.Completed, result.Status);
         Assert.Equal(TestProject("<TargetFramework>net10.0-windows</TargetFramework>"), await ReadFile(tests));
         Assert.EndsWith(
             "moved from net8.0-windows to net10.0-windows",
-            Assert.Single(messages).Text,
+            Assert.Single(result.Messages).Text,
             StringComparison.Ordinal
         );
     }
@@ -439,10 +440,10 @@ public sealed class DependentProjectsMigrationTests : IDisposable
     {
         _app.Write("App.csproj", """<Project Sdk="Missing.Sdk" />""");
 
-        var (exitCode, messages) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(3, exitCode);
-        Assert.Equal(UpgradeMessageStatus.Todo, Assert.Single(messages).Status);
+        Assert.True(result.RequiresManualFollowUp);
+        Assert.Equal(UpgradeMessageStatus.Todo, Assert.Single(result.Messages).Status);
     }
 
     [Fact]
@@ -453,12 +454,16 @@ public sealed class DependentProjectsMigrationTests : IDisposable
         File.SetAttributes(tests, FileAttributes.ReadOnly);
         try
         {
-            var (exitCode, messages) = await Migrate();
+            var result = await Migrate();
 
-            Assert.Equal(3, exitCode);
+            Assert.True(result.RequiresManualFollowUp);
             Assert.Equal(content, await ReadFile(tests));
-            var message = Assert.Single(messages);
+            var message = Assert.Single(result.Messages);
             Assert.Equal(UpgradeMessageStatus.Todo, message.Status);
+            var failure = Assert.IsType<DependentEditFailure>(Assert.Single(result.Findings).Detail);
+            Assert.Equal("Tests/Tests.csproj", failure.Definition);
+            Assert.NotNull(failure.WriteFailure);
+            Assert.False(failure.LeftChanged);
             Assert.Contains("could not write Tests.csproj", message.Text, StringComparison.Ordinal);
         }
         finally
@@ -475,9 +480,9 @@ public sealed class DependentProjectsMigrationTests : IDisposable
             TestProject("<TargetFramework>NET8.0</TargetFramework>")
         );
 
-        var (exitCode, _) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(MigrationStatus.Completed, result.Status);
         Assert.Equal(TestProject("<TargetFramework>net10.0</TargetFramework>"), await ReadFile(tests));
     }
 }

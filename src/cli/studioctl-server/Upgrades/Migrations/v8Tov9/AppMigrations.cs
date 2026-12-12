@@ -26,13 +26,10 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
             "App settings",
             "No obsolete configuration settings",
             async context =>
-            {
-                var plan = await AppSettingsMigration.Plan(
+                await AppSettingsMigration.Plan(
                     Path.GetDirectoryName(projectFile) ?? projectFile,
                     context.CancellationToken
-                );
-                return plan.AsResult();
-            }
+                )
         );
         yield return Migration.CheckSource(
             "app.appFileNameCase",

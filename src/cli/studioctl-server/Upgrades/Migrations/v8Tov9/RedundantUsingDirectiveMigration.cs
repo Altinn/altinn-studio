@@ -1,9 +1,17 @@
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.Common.Domain;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+
+internal sealed record UsingRemoval(string Path, int Count);
+
+internal sealed record RemovedUsings(ValueList<UsingRemoval> Files) : UpgradeDetail
+{
+    internal int Count => Files.Sum(file => file.Count);
+}
 
 /// <summary>
 /// Removes <c>using</c> directives that import a namespace the project already imports globally, be it
@@ -13,17 +21,21 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// </summary>
 internal sealed class RedundantUsingDirectiveMigration(
     CSharpSourceScanner scanner,
-    IReadOnlySet<string> globalNamespaces,
-    MigrationLog log
+    IReadOnlySet<string> globalNamespaces
 )
 {
     private const string GlobalAliasPrefix = "global::";
 
-    /// <returns>The number of files that were rewritten.</returns>
-    public int Migrate()
+    internal static MigrationResult Run(CSharpSourceScanner scanner, IReadOnlySet<string> globalNamespaces)
     {
-        var files = new List<UpgradeEvidence>();
-        var removed = 0;
+        if (globalNamespaces.Count == 0)
+            return new MigrationResult(findings: [UpgradeFinding.Skip("csharp.noGlobalUsings")]);
+        return new RedundantUsingDirectiveMigration(scanner, globalNamespaces).Migrate();
+    }
+
+    private MigrationResult Migrate()
+    {
+        var files = new List<UsingRemoval>();
         // Update replaces the file instance in the scanner, so iterate over a snapshot of the list.
         foreach (var file in scanner.Files.ToArray())
         {
@@ -35,27 +47,28 @@ internal sealed class RedundantUsingDirectiveMigration(
                 continue;
 
             scanner.Update(file, Remove(file.Root, redundant));
-            log.Ok($"Removed {redundant.Length} redundant using directive(s) in {file.Path}");
-            removed += redundant.Length;
-            files.Add(UpgradeEvidence.InApp(file.RelativePath, 0, string.Empty));
+            files.Add(new UsingRemoval(file.RelativePath, redundant.Length));
         }
 
-        if (files.Count > 0)
+        if (files.Count == 0)
+            return new MigrationResult(findings: [UpgradeFinding.Skip("csharp.noRedundantUsings")]);
+
+        var finding = UpgradeFinding.Decision(
+            "v9.csharp.redundantUsings",
+            "C#",
+            "removeRedundantUsings",
+            UpgradeSeverity.Info,
+            UpgradeDisposition.Verified,
+            [
+                .. files
+                    .Select(file => UpgradeEvidence.InApp(file.Path, 0, ""))
+                    .OrderBy(site => site.Path, StringComparer.Ordinal),
+            ]
+        ) with
         {
-            log.DescribeStep([
-                new UpgradeFinding(
-                    "v9.csharp.redundantUsings",
-                    "C#",
-                    "removeRedundantUsings",
-                    string.Empty,
-                    UpgradeSeverity.Info,
-                    $"Removed {removed} redundant using {(removed == 1 ? "directive" : "directives")} in {files.Count} {(files.Count == 1 ? "file" : "files")}",
-                    "These namespaces are already imported globally.",
-                    files.OrderBy(file => file.Path, StringComparer.Ordinal).ToList()
-                ),
-            ]);
-        }
-        return files.Count;
+            Detail = new RemovedUsings([.. files]),
+        };
+        return new MigrationResult(findings: [finding]);
     }
 
     // Studio owns generated model imports. The calculation converter compares its output with

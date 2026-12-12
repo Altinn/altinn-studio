@@ -16,6 +16,8 @@ internal readonly record struct CSharpApiMatch(string RelativePath, int Line, st
 
     public int OriginalLine { get; } = Line;
 
+    public CSharpLocation Site => new(RelativePath, Line, OriginalLine);
+
     /// <summary>The referenced type for a base-list declaration such as <c>MyHandler : IProcessTaskEnd</c>.</summary>
     public string? BaseType { get; init; }
 

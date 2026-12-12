@@ -25,7 +25,7 @@ internal static class UpgradeResponseAssertions
         internal IReadOnlyList<UpgradeMessage> Messages =>
             result.LegacyMessages.Count > 0
                 ? result.LegacyMessages
-                : [.. result.Findings.SelectMany(UpgradePresentation.Messages)];
+                : [.. UpgradePresentation.RenderFindings(result.Findings)];
 
         internal IReadOnlyList<string> Todos => result.TextsOfStatus(UpgradeMessageStatus.Todo);
         internal IReadOnlyList<string> Warnings => result.TextsOfStatus(UpgradeMessageStatus.Warning);

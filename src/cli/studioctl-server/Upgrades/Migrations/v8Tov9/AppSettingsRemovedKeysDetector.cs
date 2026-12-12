@@ -1,7 +1,12 @@
 using System.Text.Json;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+
+internal sealed record ObsoletePathSetting(int Order, string File, string Key, string Default, string? Override);
+
+internal sealed record ObsoletePathSettings(ValueList<ObsoletePathSetting> Settings) : UpgradeDetail;
 
 /// <summary>
 /// Warns about keys in the <c>AppSettings</c> section of the app's <c>appsettings*.json</c> files that v9 no
@@ -35,14 +40,7 @@ internal sealed class AppSettingsRemovedKeysDetector
         ["ProcessFileName"] = "process.bpmn",
     };
 
-    private const string Summary =
-        "These AppSettings keys are no longer read in v9 and can be deleted: the app files are read from the "
-        + "content root of the host in the folder layout Studio creates. A key with a value other than the default "
-        + "is marked, since the app's files may then be somewhere v9 does not look. Keys found:";
-
-    private readonly List<UpgradeMessage> _messages = [];
-    private readonly List<UpgradeEvidence> _defaultsFound = [];
-    private readonly List<UpgradeEvidence> _overridesFound = [];
+    private readonly List<ObsoletePathSetting> _settings = [];
 
     internal void Inspect(string file, AppSettingsDocument document)
     {
@@ -54,60 +52,44 @@ internal sealed class AppSettingsRemovedKeysDetector
             if (!_defaults.TryGetValue(key, out var defaultValue))
                 continue;
 
-            if (_messages.Count == 0)
-                _messages.Warn(Summary);
             var value = property?.GetValueKind() == JsonValueKind.String ? property.GetValue<string>() : null;
             var isDefault = string.Equals(
                 (value ?? "").Trim('/', '\\'),
                 defaultValue.Trim('/', '\\'),
                 StringComparison.OrdinalIgnoreCase
             );
-            var name = $"{SectionName}:{key}";
-            _messages.Warn(
-                isDefault
-                    ? $"{file}: {name}"
-                    : $"{file}: {name} = {property?.ToJsonString() ?? "null"} "
-                        + $"(not the default '{defaultValue}' - check where the app's files are)"
+            _settings.Add(
+                new ObsoletePathSetting(
+                    _settings.Count,
+                    file,
+                    $"{SectionName}:{key}",
+                    defaultValue,
+                    isDefault ? null : property?.ToJsonString() ?? "null"
+                )
             );
-            var evidence = isDefault ? _defaultsFound : _overridesFound;
-            evidence.Add(UpgradeEvidence.InApp(file, 0, name));
         }
     }
 
-    internal SettingsStep Report()
+    internal UpgradeStep Report()
     {
         var findings = new List<UpgradeFinding>();
-        if (_defaultsFound.Count > 0)
+        foreach (var group in _settings.GroupBy(entry => entry.Override is not null).OrderBy(group => group.Key))
+        {
+            var custom = group.Key;
             findings.Add(
-                new UpgradeFinding(
-                    "v9.settings.defaultPaths",
+                UpgradeFinding.Decision(
+                    custom ? "v9.settings.customPaths" : "v9.settings.defaultPaths",
                     "Settings",
-                    "deleteUnusedPaths",
-                    "",
-                    UpgradeSeverity.Info,
-                    "Unused file and folder settings",
-                    "v9 reads the files from the standard folders. You can delete these settings.",
-                    _defaultsFound
-                )
+                    custom ? "checkPaths" : "deleteUnusedPaths",
+                    custom ? UpgradeSeverity.Review : UpgradeSeverity.Info,
+                    UpgradeDisposition.Advisory,
+                    [.. group.Select(entry => UpgradeEvidence.InApp(entry.File, 0, entry.Key))]
+                ) with
+                {
+                    Detail = new ObsoletePathSettings([.. group]),
+                }
             );
-        if (_overridesFound.Count > 0)
-            findings.Add(
-                new UpgradeFinding(
-                    "v9.settings.customPaths",
-                    "Settings",
-                    "checkPaths",
-                    "",
-                    UpgradeSeverity.Review,
-                    "Check the app's custom file and folder paths",
-                    "v9 ignores these settings. Verify that the files are in the standard folders before deleting the overrides.",
-                    _overridesFound
-                )
-            );
-        var result = new MigrationResult(_messages, findings: findings);
-        return new SettingsStep(
-            "Removed AppSettings keys",
-            result,
-            "No removed AppSettings keys in the appsettings files"
-        );
+        }
+        return UpgradeStep.Part("settings.paths", findings);
     }
 }

@@ -1,4 +1,5 @@
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
@@ -11,11 +12,6 @@ internal static partial class UpgradePresentation
 {
     public static IEnumerable<UpgradeStep> Steps(AppUpgradeResult result)
     {
-        // A decision has a disposition. Descriptions attached to an existing message
-        // (such as a C# API usage) already have a complete CLI representation.
-        var decisions = (result.Summary?.Findings ?? [])
-            .Where(f => f.Disposition.HasValue && f.RuleId is not null)
-            .ToLookup(f => f.RuleId, StringComparer.Ordinal);
         var i = 0;
         while (i < result.Steps.Count)
         {
@@ -28,9 +24,9 @@ internal static partial class UpgradePresentation
                 && result.Steps[i].RuleId == "app.requiredIndicatorTexts"
             )
             {
-                yield return layouts;
-                yield return result.Steps[i++];
-                yield return markers;
+                yield return RenderPart(layouts, result.Paths);
+                yield return Render(result.Steps[i++], result.Paths);
+                yield return RenderPart(markers, result.Paths);
                 continue;
             }
             if (step.IsUnchanged && step.RuleId is "csharp.encoding" or "csharp.names")
@@ -40,24 +36,72 @@ internal static partial class UpgradePresentation
             if (step.Parts.Count > 0)
             {
                 foreach (var part in step.Parts)
-                    yield return part;
+                    yield return RenderPart(part, result.Paths);
                 continue;
             }
 
-            if (!decisions.Contains(step.RuleId))
-            {
-                yield return step;
-                continue;
-            }
-
-            var messages = decisions[step.RuleId]
-                .Where(finding => !AlreadyReported(step, finding))
-                .SelectMany(Messages);
-            yield return step with
-            {
-                Messages = [.. messages, .. step.Messages],
-            };
+            yield return Render(step, result.Paths);
         }
+    }
+
+    private static UpgradeStep Render(UpgradeStep step, CheckoutPaths? paths)
+    {
+        var decisions = step.Findings.Where(f => f.Disposition.HasValue).ToArray();
+        if (decisions.Length == 0)
+            return step;
+
+        return step with
+        {
+            Messages = [.. RenderFindings(decisions, paths), .. step.Messages],
+        };
+    }
+
+    internal static UpgradeStep RenderPart(UpgradeStep part, CheckoutPaths? paths = null)
+    {
+        if (!part.Structured)
+            return part;
+        var (name, unchanged) = part.RuleId switch
+        {
+            "layouts.pages" => ("Layout files", "No v9 layout changes found"),
+            "layouts.markers" => (
+                "Required and optional field markers",
+                "No redundant labelSettings.optionalIndicator settings found"
+            ),
+            "settings.paths" => ("Removed AppSettings keys", "No removed AppSettings keys in the appsettings files"),
+            "settings.hostName" => (
+                "GeneralSettings host name",
+                "No GeneralSettings:HostName in the appsettings files"
+            ),
+            "settings.dataResponse" => (
+                "JsonObjectInDataResponse feature flag",
+                "No JsonObjectInDataResponse feature flag in the appsettings files"
+            ),
+            "settings.enforceTaskId" => (
+                "EnforceDataTypeTaskId setting",
+                "No AppSettings:EnforceDataTypeTaskId in the appsettings files"
+            ),
+            "settings.unreadable" => ("Unchecked settings", ""),
+            _ => throw new InvalidDataException($"Unknown grouped step {part.RuleId}."),
+        };
+        return part with
+        {
+            Name = name,
+            Messages = part.IsUnchanged
+                ? [new UpgradeMessage(unchanged, UpgradeMessageStatus.Skip)]
+                : [.. RenderFindings(part.Findings, paths)],
+        };
+    }
+
+    internal static IEnumerable<UpgradeMessage> RenderFindings(
+        IReadOnlyList<UpgradeFinding> findings,
+        CheckoutPaths? paths = null
+    )
+    {
+        if (findings.Count > 0 && findings[0].Code.StartsWith("v9.settings.", StringComparison.Ordinal))
+            return SettingsMessages(findings);
+        return findings
+            .SelectMany(finding => Messages(finding, paths?.Source))
+            .Select(message => paths is null ? message : message with { Text = paths.Local(message.Text) });
     }
 
     private const string FileNameSummary =
@@ -65,11 +109,40 @@ internal static partial class UpgradePresentation
         + "case-sensitively on every operating system, as the Linux container always did. Rename them, with git mv "
         + "on a case-insensitive file system so that git records the change:";
 
-    internal static IEnumerable<UpgradeMessage> Messages(UpgradeFinding finding)
+    private static string CheckoutFile(string? root, string relativePath) =>
+        Path.Join(root, relativePath.Replace('/', Path.DirectorySeparatorChar));
+
+    private static string CheckoutFile(string? root, string directory, string relativePath) =>
+        CheckoutFile(root, Path.Join(directory, relativePath));
+
+    internal static IEnumerable<UpgradeMessage> Messages(UpgradeFinding finding) => Messages(finding, null);
+
+    private static IEnumerable<UpgradeMessage> Messages(UpgradeFinding finding, string? checkoutRoot)
     {
         if (finding.Code.StartsWith("v9.api.", StringComparison.Ordinal))
         {
             foreach (var message in RemovedApiMessages(finding))
+                yield return message;
+        }
+        else if (
+            finding.Code.StartsWith("csharp.rewrite.", StringComparison.Ordinal)
+            || finding.Code == "v9.csharp.encoding"
+        )
+        {
+            foreach (var message in CSharpRewriteMessages(finding, checkoutRoot))
+                yield return message;
+        }
+        else if (finding.Detail is RemovedUsings removed)
+        {
+            foreach (var file in removed.Files)
+                yield return new UpgradeMessage(
+                    $"Removed {file.Count} redundant using directive(s) in {CheckoutFile(checkoutRoot, AppPaths.App, file.Path)}",
+                    Status(finding)
+                );
+        }
+        else if (finding.Code.StartsWith("project.", StringComparison.Ordinal))
+        {
+            foreach (var message in ProjectMessages(finding))
                 yield return message;
         }
         else if (finding.Code == "app.fileNameCase")
@@ -112,12 +185,6 @@ internal static partial class UpgradePresentation
             + "or those instances can't finish the task.";
     }
 
-    // Package resolution keeps the original tool error on the local step. Its
-    // structured explanation leaves out tool output that may include feed details.
-    private static bool AlreadyReported(UpgradeStep step, UpgradeFinding finding) =>
-        finding.Code is "project.packageSearchFailed" or "project.noCompatibleTarget"
-        && step.Messages.Any(message => message.Status == UpgradeMessageStatus.Failed);
-
     private static UpgradeMessageStatus Status(UpgradeFinding finding) =>
         (finding.Severity, finding.Disposition) switch
         {
@@ -133,19 +200,16 @@ internal static partial class UpgradePresentation
         finding.Code switch
         {
             "process.customTaskTypes" => CustomTaskTypes(finding),
+            "csharp.noGlobalUsings" => "The project file declares no global usings",
+            "csharp.noRedundantUsings" => "No using directive duplicates the project's global usings",
             "csharp.asciiEdits" =>
                 $"Limited C# edits to ASCII in {finding.Evidence.Count} file(s) with a legacy encoding.",
             "assets.reviewIndex" => $"Review {AppPaths.Index}. The browser assets cannot be migrated automatically.",
             "pdf.reviewLayout" when finding.Evidence is [{ Pdf: { } pdf }] =>
                 $"Review the custom PDF layout '{pdf.LayoutName}' for task '{pdf.TaskId}'. It cannot be moved automatically to its own service task layout.",
-            "project.uneditableVersion" =>
-                "Review the shared package version. Use explicit v8 versions on the app project references or update the dependencies manually.",
-            "project.packageSearchFailed" => "Package search failed. Check access to the configured NuGet sources.",
-            "project.noCompatibleTarget" =>
-                "No compatible Altinn.App.Api and Altinn.App.Core versions were found in the configured NuGet sources.",
             _ when finding.Code.StartsWith("metadata.", StringComparison.Ordinal) => MetadataText(finding),
             _ when finding.RuleId == "layouts.tasks" => LayoutText(finding),
-            _ => Fallback(finding),
+            _ => ProcessText(finding) ?? PdfText(finding) ?? Fallback(finding),
         };
 
     private static string MetadataText(UpgradeFinding finding)

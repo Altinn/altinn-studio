@@ -4,6 +4,9 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
+internal sealed record HttpFactoryRename(CSharpLocation Location, string Symbol, string Replacement)
+    : CSharpSite(Location, Symbol);
+
 /// <summary>
 /// Rewrites the two mechanical <c>PlatformHttpException</c> breaks in v9.
 /// <list type="bullet">
@@ -38,8 +41,8 @@ internal sealed class PlatformHttpExceptionApiMigration
 
     public MigrationResult Migrate()
     {
-        var rewrites = new List<string>();
-        var unresolved = new List<string>();
+        var rewrites = new List<CSharpSite>();
+        var unresolved = new List<CSharpSite>();
 
         // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
         foreach (var file in _scanner.Files.ToArray())
@@ -56,28 +59,12 @@ internal sealed class PlatformHttpExceptionApiMigration
             rewrites.AddRange(rewriter.Changes);
         }
 
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
         if (rewrites.Count > 0)
-        {
-            messages.Warn(
-                "Migrated PlatformHttpException to its v9 shape. The constructor now takes a status code; where "
-                    + "the response body and headers matter, switch the call site to the asynchronous "
-                    + "PlatformHttpException.Create(response), which captures them. Rewrites:"
-            );
-            messages.WarnRange(rewrites);
-        }
-
-        // The rewrites leave the app compiling; anything left unresolved does need a human.
+            findings.Add(CSharpSites.Review("csharp.rewrite.replaceHttpResponse", rewrites));
         if (unresolved.Count > 0)
-        {
-            messages.Todo(
-                "These PlatformHttpException constructor calls could not be rewritten - the response argument's "
-                    + "type is not determinable from syntax, and a wrong guess would not compile:"
-            );
-            messages.WarnRange(unresolved);
-        }
-
-        return new MigrationResult(messages);
+            findings.Add(CSharpSites.Manual("csharp.rewrite.reviewHttpResponse", unresolved));
+        return new MigrationResult(findings: findings);
     }
 
     private sealed class Rewriter : CSharpSyntaxRewriter
@@ -89,9 +76,9 @@ internal sealed class PlatformHttpExceptionApiMigration
             _file = file;
         }
 
-        public List<string> Changes { get; } = [];
+        public List<CSharpSite> Changes { get; } = [];
 
-        public List<string> Unresolved { get; } = [];
+        public List<CSharpSite> Unresolved { get; } = [];
 
         public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
         {
@@ -110,9 +97,7 @@ internal sealed class PlatformHttpExceptionApiMigration
                 return visited;
             }
 
-            Changes.Add(
-                $"{_file.RelativePath}:{_file.GetLine(node)}: PlatformHttpException.CreateAsync(..) -> Create(..)"
-            );
+            Changes.Add(new HttpFactoryRename(_file.At(node), $"{ExceptionTypeName}.{RenamedFactory}", NewFactory));
 
             return visited.WithExpression(
                 memberAccess.WithName(SyntaxFactory.IdentifierName(NewFactory).WithTriviaFrom(memberAccess.Name))
@@ -172,21 +157,13 @@ internal sealed class PlatformHttpExceptionApiMigration
             {
                 if (reportable)
                 {
-                    Unresolved.Add(
-                        $"{_file.RelativePath}:{_file.GetLine(original)}: new PlatformHttpException(..) - could not "
-                            + "determine the response argument's type. Use await PlatformHttpException.Create("
-                            + "response, message) to capture the whole response, or new PlatformHttpException("
-                            + "statusCode, message) when a status code is all you need."
-                    );
+                    Unresolved.Add(new CSharpSite(_file.At(original), ExceptionTypeName));
                 }
 
                 return visited;
             }
 
-            Changes.Add(
-                $"{_file.RelativePath}:{_file.GetLine(original)}: new PlatformHttpException(..) now takes a "
-                    + "status code instead of a response"
-            );
+            Changes.Add(new CSharpSite(_file.At(original), ExceptionTypeName));
 
             var migrated = first.WithExpression(replacement);
             if (migrated.NameColon is { } nameColon)

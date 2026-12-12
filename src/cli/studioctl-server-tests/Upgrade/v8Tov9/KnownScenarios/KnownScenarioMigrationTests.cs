@@ -62,8 +62,12 @@ public sealed class KnownScenarioMigrationTests : IDisposable
 
         await OfflineUpgrade.Run(_app.Root, report);
 
-        var steps = report.Steps.Select(static step => step.Name).ToList();
-        var step = Assert.Single(report.Steps, static step => step.Name == "Known scenarios");
+        var skipped = Assert.Single(report.Findings, f => f.RuleId == "csharp.knownScenarios");
+        Assert.Equal("csharp.rewrite.scenariosNotChecked", skipped.Code);
+        Assert.Equal(UpgradeDisposition.Unchanged, skipped.Disposition);
+        var rendered = report.RenderedSteps;
+        var steps = rendered.Select(static step => step.Name).ToList();
+        var step = Assert.Single(rendered, static step => step.Name == "Known scenarios");
         Assert.Equal(
             [new UpgradeMessage("Not checked without the app's v8 compilation", UpgradeMessageStatus.Skip)],
             step.Messages

@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
@@ -21,12 +22,12 @@ internal abstract record PdfTaskUi
     /// has, as <paramref name="Blockers"/> lists. It renders the PDF as before the upgrade. Its settings list
     /// no pages, since v9 shows the pages in <c>pages.order</c> while the task runs.
     /// </summary>
-    public sealed record TaskFolderCopy(UiFolderFiles Files, IReadOnlyList<string> Blockers) : PdfTaskUi;
+    public sealed record TaskFolderCopy(UiFolderFiles Files, ValueList<PdfLayoutBlocker> Blockers) : PdfTaskUi;
 
     /// <summary>
-    /// The PDF layout or the task's settings cannot be read. <paramref name="Reason"/> says why and what to do.
+    /// The PDF layout or the task's settings cannot be read. <paramref name="Finding"/> records the cause.
     /// </summary>
-    public sealed record Unresolved(string Reason) : PdfTaskUi;
+    public sealed record Unresolved(UpgradeFinding Finding) : PdfTaskUi;
 }
 
 /// <summary>
@@ -86,10 +87,20 @@ internal static class PdfTaskUiPlanner
         if (source.PdfLayoutName.IndexOfAny(['/', '\\']) >= 0 || !File.Exists(layoutFile))
         {
             return new PdfTaskUi.Unresolved(
-                $"pages.pdfLayoutName in {displayPath(settingsFile)} names the layout '{source.PdfLayoutName}', "
-                    + $"which {displayPath(Path.GetDirectoryName(layoutFile) ?? source.UiFolder)} does not have, so "
-                    + $"task '{taskId}' has no PDF layout to migrate. Skipped PDF service task insertion - set "
-                    + "pdfLayoutName to the name of the PDF layout (or remove it) and re-run the upgrade."
+                UpgradeFinding.Review(
+                    "pdf.missingLayout",
+                    new PdfMissingLayout(
+                        source.PdfLayoutName,
+                        displayPath(Path.GetDirectoryName(layoutFile) ?? source.UiFolder)
+                    ),
+                    taskId,
+                    [
+                        new UpgradeEvidence(displayPath(settingsFile), 0, "pages.pdfLayoutName")
+                        {
+                            Pdf = new PdfLayoutLocation(taskId, source.PdfLayoutName),
+                        },
+                    ]
+                )
             );
         }
 
@@ -109,16 +120,25 @@ internal static class PdfTaskUiPlanner
         catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
         {
             return new PdfTaskUi.Unresolved(
-                $"{displayPath(reading)} cannot be read ({ex.Message}), so the PDF layout of task '{taskId}' "
-                    + "cannot be migrated. Skipped PDF service task insertion - fix the file and re-run the upgrade."
+                UpgradeFinding.Review(
+                    "pdf.unreadableLayout",
+                    ProcessReadFailure.From(ex),
+                    taskId,
+                    [
+                        new UpgradeEvidence(displayPath(reading), 0, "")
+                        {
+                            Pdf = new PdfLayoutLocation(taskId, source.PdfLayoutName),
+                        },
+                    ]
+                )
             );
         }
 
         var retargeting = PdfLayoutRetargeting.Retarget(layout, source.PdfLayoutName, taskId);
         var dataType = source.DefaultDataType ?? taskDataType;
-        List<string> blockers = [.. retargeting.Blockers];
+        var blockers = retargeting.Blockers;
         if (dataType is null)
-            blockers.Add("no data model is known for the task (its settings have no defaultDataType)");
+            blockers = [.. blockers, new PdfLayoutBlocker.Document(PdfLayoutIssue.MissingTaskModel)];
         if (
             blockers.Count > 0
             || dataType is null
@@ -156,7 +176,7 @@ internal static class PdfTaskUiPlanner
     /// and pdfLayoutName. Require a shared page as evidence of a copy, then recheck the current PDF
     /// itself. A standalone custom layout may legitimately use components we cannot retarget.
     /// </summary>
-    public static (string Layout, IReadOnlyList<string> Blockers)? ReviewCopy(
+    public static (string Layout, ValueList<PdfLayoutBlocker> Blockers)? ReviewCopy(
         string taskId,
         string taskFolder,
         string pdfFolder
@@ -193,11 +213,11 @@ internal static class PdfTaskUiPlanner
             if (blockers.Count > 0)
                 return (name, blockers);
             if (TaskSettingsDocument.Parse(settingsText) is not { } binding)
-                return (name, ["the PDF settings contain ambiguous declarations"]);
+                return (name, [new PdfLayoutBlocker.Document(PdfLayoutIssue.AmbiguousSettings)]);
             if (binding.DefaultDataType is null)
-                return (name, ["the PDF settings have no defaultDataType"]);
+                return (name, [new PdfLayoutBlocker.Document(PdfLayoutIssue.MissingDefaultDataType)]);
             if (!JsonNode.DeepEquals(layout, proposed))
-                return (name, ["its summaries still need to be converted or pointed at the source task"]);
+                return (name, [new PdfLayoutBlocker.Document(PdfLayoutIssue.UnconvertedSummaries)]);
             return null;
         }
         catch (Exception ex) when (ex is JsonException or DecoderFallbackException)

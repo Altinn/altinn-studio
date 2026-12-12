@@ -215,22 +215,29 @@ public sealed class ProjectFileRewriterTests : IDisposable
             """
         );
 
-        await new ProjectFileRewriter(path, targetVersion: "9.0.0-preview.8", targetFramework: "net11.0").Upgrade(
-            preserveNewerPackageVersions: true,
-            cancellationToken: TestContext.Current.CancellationToken
-        );
+        var changes = await new ProjectFileRewriter(
+            path,
+            targetVersion: "9.0.0-preview.8",
+            targetFramework: "net11.0"
+        ).Upgrade(preserveNewerPackageVersions: true, cancellationToken: TestContext.Current.CancellationToken);
 
+        var edit = Assert.Single(changes);
+        Assert.Equal(apiVersion == expectedApi ? "Altinn.App.Core" : "Altinn.App.Api", edit.PackageId);
+        Assert.Equal("9.0.0-preview.7", edit.PreviousVersion);
+        Assert.Equal("9.0.0-preview.8", edit.TargetVersion);
         var doc = XDocument.Load(path);
         Assert.Equal("net11.0", doc.Descendants("TargetFramework").Single().Value);
         Assert.Equal(expectedApi, VersionOf(doc, "Altinn.App.Api"));
         Assert.Equal(expectedCore, VersionOf(doc, "Altinn.App.Core"));
         var rewritten = _app.ReadBytes("App.csproj");
 
-        await new ProjectFileRewriter(path, targetVersion: "9.0.0-preview.8", targetFramework: "net11.0").Upgrade(
-            preserveNewerPackageVersions: true,
-            cancellationToken: TestContext.Current.CancellationToken
-        );
+        var repeated = await new ProjectFileRewriter(
+            path,
+            targetVersion: "9.0.0-preview.8",
+            targetFramework: "net11.0"
+        ).Upgrade(preserveNewerPackageVersions: true, cancellationToken: TestContext.Current.CancellationToken);
 
+        Assert.Empty(repeated);
         Assert.Equal(rewritten, _app.ReadBytes("App.csproj"));
     }
 
@@ -279,14 +286,14 @@ public sealed class ProjectFileRewriterTests : IDisposable
         _app.Write("../src/App/backend/src/Altinn.App.Core/Altinn.App.Core.csproj", "<Project />");
         var original = _app.ReadBytes("App.csproj");
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new ProjectFileRewriter(path, targetFramework: "net11.0").ConvertToProjectReferences(
-                _app.Root,
-                TestContext.Current.CancellationToken
-            )
+        var missing = await new ProjectFileRewriter(path, targetFramework: "net11.0").ConvertToProjectReferences(
+            _app.Root,
+            TestContext.Current.CancellationToken
         );
 
-        Assert.Contains("Altinn.App.Api.csproj", exception.Message, StringComparison.Ordinal);
+        Assert.NotNull(missing);
+        Assert.Equal("Altinn.App.Api", missing.PackageId);
+        Assert.Equal("Altinn.App.Api.csproj", Path.GetFileName(missing.ProjectPath));
         Assert.Equal(original, _app.ReadBytes("App.csproj"));
     }
 

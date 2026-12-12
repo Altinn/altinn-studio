@@ -4,6 +4,9 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
+internal sealed record MetadataRead(CSharpLocation Location, string Receiver, string Symbol, string? Property)
+    : CSharpSite(Location, Symbol);
+
 /// <summary>
 /// Rewrites reads of the app's configuration through <c>IAppMetadata</c> to the v9 properties: the files are in
 /// memory, so <c>await appMetadata.GetApplicationMetadata()</c> becomes <c>appMetadata.ApplicationMetadata</c>,
@@ -32,16 +35,6 @@ internal sealed class AppMetadataPropertyMigration
         ["GetApplicationBPMNProcess"] = "ProcessDefinition",
     };
 
-    private const string RewriteSummary =
-        "Migrated IAppMetadata reads to the v9 properties, since the app files are in memory: GetApplicationMetadata() "
-        + "is ApplicationMetadata, GetApplicationXACMLPolicy() is XacmlPolicy and GetApplicationBPMNProcess() is "
-        + "ProcessDefinition. A method whose only await was one of these still compiles; remove its async keyword "
-        + "when you touch it next. Rewrites:";
-
-    private const string LeftoverSummary =
-        "These IAppMetadata calls are not awaited where they are made, so they were left alone. They still work "
-        + "in v9 as obsolete methods that return the property; read the property instead when you touch them next:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public AppMetadataPropertyMigration(CSharpSourceScanner scanner)
@@ -51,8 +44,8 @@ internal sealed class AppMetadataPropertyMigration
 
     public MigrationResult Migrate()
     {
-        var rewrites = new List<string>();
-        var leftovers = new List<string>();
+        var rewrites = new List<CSharpSite>();
+        var leftovers = new List<CSharpSite>();
 
         // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
         foreach (var file in _scanner.Files.ToArray())
@@ -70,20 +63,12 @@ internal sealed class AppMetadataPropertyMigration
             rewrites.AddRange(rewriter.Changes);
         }
 
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
         if (rewrites.Count > 0)
-        {
-            messages.Warn(RewriteSummary);
-            messages.WarnRange(rewrites);
-        }
-
+            findings.Add(CSharpSites.Review("csharp.rewrite.readMetadataProperties", rewrites));
         if (leftovers.Count > 0)
-        {
-            messages.Warn(LeftoverSummary);
-            messages.WarnRange(leftovers);
-        }
-
-        return new MigrationResult(messages);
+            findings.Add(CSharpSites.Review("csharp.rewrite.reviewUnawaitedMetadata", leftovers));
+        return new MigrationResult(findings: findings);
     }
 
     private sealed class Rewriter : CSharpSyntaxRewriter
@@ -97,9 +82,9 @@ internal sealed class AppMetadataPropertyMigration
             _receivers = receivers;
         }
 
-        public List<string> Changes { get; } = [];
+        public List<CSharpSite> Changes { get; } = [];
 
-        public List<string> Leftovers { get; } = [];
+        public List<CSharpSite> Leftovers { get; } = [];
 
         public override SyntaxNode? VisitAwaitExpression(AwaitExpressionSyntax node)
         {
@@ -129,7 +114,7 @@ internal sealed class AppMetadataPropertyMigration
             // return before visiting their children. Such a call is handed on as a task and still works.
             if (Call(node) is { } call && !IsInsideRewrittenShape(node))
             {
-                Leftovers.Add($"{_file.RelativePath}:{_file.GetLine(node)}: {call.Receiver}.{call.Method}()");
+                Leftovers.Add(new MetadataRead(_file.At(node), call.Receiver, call.Method, null));
             }
 
             return base.VisitInvocationExpression(node);
@@ -137,10 +122,7 @@ internal sealed class AppMetadataPropertyMigration
 
         private SyntaxNode Property(AppMetadataCall call, SyntaxNode replaced)
         {
-            Changes.Add(
-                $"{_file.RelativePath}:{_file.GetLine(replaced)}: {call.Receiver}.{call.Method}() -> "
-                    + $"{call.Receiver}.{call.Property}"
-            );
+            Changes.Add(new MetadataRead(_file.At(replaced), call.Receiver, call.Method, call.Property));
 
             return SyntaxFactory
                 .MemberAccessExpression(

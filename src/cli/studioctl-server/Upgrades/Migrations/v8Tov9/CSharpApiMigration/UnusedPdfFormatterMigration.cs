@@ -1,8 +1,11 @@
+using Altinn.Studio.Common.Domain;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+
+internal sealed record RemovedFormatter(string RelativePath, ValueList<CSharpLocation> Registrations) : UpgradeDetail;
 
 /// <summary>
 /// Deletes <c>IPdfFormatter</c> implementations that cannot change the PDF, so that
@@ -53,19 +56,21 @@ internal sealed class UnusedPdfFormatterMigration
             )
             .ToList();
 
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
         foreach (var removal in removals)
         {
-            var text =
-                removal.Registrations.Count == 0
-                    ? $"Deleted {removal.File.RelativePath}: {removal.Type.Name} was never registered, so it never ran"
-                    : $"Deleted {removal.File.RelativePath}: {removal.Type.Name} returned the layout settings unchanged. "
-                        + "Also removed its registration in "
-                        + string.Join(
-                            ", ",
-                            removal.Registrations.Select(static r => $"{r.File.RelativePath}:{r.File.GetLine(r.Node)}")
-                        );
-            messages.Add(new UpgradeMessage(text, UpgradeMessageStatus.Ok));
+            var registrations = removal.Registrations.Select(static r => r.File.At(r.Node)).ToArray();
+            findings.Add(
+                UpgradeFinding.Changed(
+                    "csharp.rewrite.removeUnusedFormatter",
+                    new RemovedFormatter(removal.File.RelativePath, [.. registrations]),
+                    removal.Type.Name,
+                    [
+                        UpgradeEvidence.InApp(removal.File.RelativePath, 0, removal.Type.Name),
+                        .. registrations.Select(at => at.Evidence(removal.Type.Name)),
+                    ]
+                )
+            );
         }
 
         foreach (var file in lines.GroupBy(static line => line.File))
@@ -78,7 +83,7 @@ internal sealed class UnusedPdfFormatterMigration
             _scanner.Remove(removal.File);
         }
 
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: findings);
     }
 
     private Removal? FindRemoval(ScannedCSharpFile file)

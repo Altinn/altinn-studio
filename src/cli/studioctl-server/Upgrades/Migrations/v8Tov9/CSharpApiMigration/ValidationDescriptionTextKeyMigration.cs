@@ -4,6 +4,9 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
+internal sealed record ValidationTextKey(CSharpLocation Location, string Previous, string TextKey, bool Verified)
+    : CSharpSite(Location, "Description");
+
 /// <summary>
 /// Moves a text key that a <c>ValidationIssue</c> object initializer sets as <c>Description</c> to
 /// <c>CustomTextKey</c>. The v8 form looked a description up as a text key; the v9 form shows it as text, so a key
@@ -27,18 +30,6 @@ internal sealed class ValidationDescriptionTextKeyMigration
     private const string DescriptionName = "Description";
     private const string CustomTextKeyName = "CustomTextKey";
 
-    private const string MovedSummary =
-        "The v9 form shows a validation issue's Description as text instead of looking it up as a text key. "
-        + "Descriptions set to one of the app's text keys now set CustomTextKey:";
-
-    private const string RemovedSummary =
-        "These validation issues set Description to the same value as CustomTextKey. v9 only uses CustomTextKey for "
-        + "the message, and the framework sets Description from it, so Description was removed:";
-
-    private const string BothSetSummary =
-        "These validation issues set both Description and CustomTextKey. v9 only uses CustomTextKey for the message, "
-        + "and the framework sets Description from it. Remove Description:";
-
     private readonly CSharpSourceScanner _scanner;
     private readonly IReadOnlySet<string> _textIds;
     private readonly IReadOnlyDictionary<string, string> _renamedTextIds;
@@ -56,9 +47,9 @@ internal sealed class ValidationDescriptionTextKeyMigration
 
     public MigrationResult Migrate()
     {
-        var moved = new List<string>();
-        var removed = new List<string>();
-        var bothSet = new List<string>();
+        var moved = new List<CSharpSite>();
+        var removed = new List<CSharpSite>();
+        var bothSet = new List<CSharpSite>();
 
         // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
         foreach (var file in _scanner.Files.ToArray())
@@ -78,17 +69,17 @@ internal sealed class ValidationDescriptionTextKeyMigration
                     continue;
                 }
 
-                var location = $"{file.RelativePath}:{file.GetLine(description)}";
+                var location = file.At(description);
                 if (MemberAssignment(initializer, CustomTextKeyName) is { } customTextKey)
                 {
                     if (SyntaxFactory.AreEquivalent(description.Right, customTextKey.Right))
                     {
                         edits[initializer] = (Remove: true, RenamedKey: null);
-                        removed.Add(location);
+                        removed.Add(new CSharpSite(location, DescriptionName));
                     }
                     else
                     {
-                        bothSet.Add(location);
+                        bothSet.Add(new CSharpSite(location, DescriptionName));
                     }
 
                     continue;
@@ -105,12 +96,7 @@ internal sealed class ValidationDescriptionTextKeyMigration
 
                 var value = literal.Token.ValueText;
                 edits[initializer] = (Remove: false, RenamedKey: textKey == value ? null : textKey);
-                var unverified = model is null ? " (unverified: the app could not be compiled)" : "";
-                moved.Add(
-                    textKey == value
-                        ? $"{location}: Description = \"{value}\" -> CustomTextKey{unverified}"
-                        : $"{location}: Description = \"{value}\" -> CustomTextKey = \"{textKey}\"{unverified}"
-                );
+                moved.Add(new ValidationTextKey(location, value, textKey, Verified: model is not null));
             }
 
             if (edits.Count == 0)
@@ -128,26 +114,14 @@ internal sealed class ValidationDescriptionTextKeyMigration
             _scanner.Update(file, updated);
         }
 
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
         if (moved.Count > 0)
-        {
-            messages.Warn(MovedSummary);
-            messages.WarnRange(moved);
-        }
-
+            findings.Add(CSharpSites.Review("csharp.rewrite.moveValidationTextKey", moved));
         if (removed.Count > 0)
-        {
-            messages.Warn(RemovedSummary);
-            messages.WarnRange(removed);
-        }
-
+            findings.Add(CSharpSites.Review("csharp.rewrite.removeValidationDescription", removed));
         if (bothSet.Count > 0)
-        {
-            messages.Warn(BothSetSummary);
-            messages.WarnRange(bothSet);
-        }
-
-        return new MigrationResult(messages);
+            findings.Add(CSharpSites.Review("csharp.rewrite.reviewValidationDescription", bothSet));
+        return new MigrationResult(findings: findings);
     }
 
     /// <summary>

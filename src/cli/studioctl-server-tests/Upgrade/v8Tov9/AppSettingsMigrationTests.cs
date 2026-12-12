@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -11,7 +12,8 @@ public sealed class AppSettingsMigrationTests
     {
         var plan = await AppSettingsMigration.Plan(Path.Join(app.Root, "App"), TestContext.Current.CancellationToken);
         DocumentEdit.ApplyAll(plan.Edits);
-        return Assert.Single(plan.Steps, s => s.Name == step).Result;
+        var check = Assert.Single(plan.Parts, part => UpgradePresentation.RenderPart(part).Name == step);
+        return new MigrationResult(findings: check.Findings);
     }
 
     [Fact]
@@ -25,18 +27,23 @@ public sealed class AppSettingsMigrationTests
               }
             }
             """;
-        var result = AppSettingsMigration
-            .Plan([("appsettings.json", Encoding.UTF8.GetBytes(settings))], TestContext.Current.CancellationToken)
-            .AsResult();
+        var result = AppSettingsMigration.Plan(
+            [("appsettings.json", Encoding.UTF8.GetBytes(settings))],
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Single(result.Edits);
         Assert.Equal([true, false, true, true], result.Parts.Select(step => step.IsUnchanged));
-        var changed = result.Parts[1];
+        var changed = UpgradePresentation.RenderPart(result.Parts[1]);
         Assert.Equal("GeneralSettings host name", changed.Name);
         Assert.Equal(UpgradeMessageStatus.Warning, Assert.Single(changed.Messages).Status);
         Assert.All(
             result.Parts.Where(step => step.IsUnchanged),
-            step => Assert.Equal(UpgradeMessageStatus.Skip, Assert.Single(step.Messages).Status)
+            step =>
+                Assert.Equal(
+                    UpgradeMessageStatus.Skip,
+                    Assert.Single(UpgradePresentation.RenderPart(step).Messages).Status
+                )
         );
     }
 
@@ -81,7 +88,7 @@ public sealed class AppSettingsMigrationTests
         Assert.Equal(Encode(before), edit.Expected);
         Assert.Equal(Encode(before), bytes);
         Assert.Equal(Encode(after), edit.Proposed);
-        Assert.All(plan.Steps, step => Assert.Single(step.Result.Findings));
+        Assert.All(plan.Parts, step => Assert.Single(step.Findings));
         Assert.Equal(
             [
                 "Removed AppSettings keys",
@@ -89,9 +96,15 @@ public sealed class AppSettingsMigrationTests
                 "JsonObjectInDataResponse feature flag",
                 "EnforceDataTypeTaskId setting",
             ],
-            plan.Steps.Select(s => s.Name)
+            plan.Parts.Select(part => UpgradePresentation.RenderPart(part).Name)
         );
-        var saved = JsonSerializer.Serialize(plan.Steps.SelectMany(s => s.Result.Findings));
+        var flags = plan
+            .Findings.Where(f => f.Detail is SettingChanges)
+            .ToDictionary(f => f.Subject, f => Assert.Single(f.RequireDetail<SettingChanges>().Files).Flag);
+        Assert.Null(flags[AppSettingsMigration.HostName]);
+        Assert.Equal(new SettingFlag(false, "false"), flags[AppSettingsMigration.DataResponse]);
+        Assert.Equal(new SettingFlag(false, "\"False\""), flags[AppSettingsMigration.EnforceTaskId]);
+        var saved = JsonSerializer.Serialize(plan.Findings);
         Assert.DoesNotContain("secret-host", saved);
         Assert.DoesNotContain("custom-path", saved);
 
@@ -100,7 +113,7 @@ public sealed class AppSettingsMigrationTests
             TestContext.Current.CancellationToken
         );
         Assert.Empty(repeat.Edits);
-        Assert.Equal("v9.settings.customPaths", Assert.Single(repeat.Steps.SelectMany(s => s.Result.Findings)).Code);
+        Assert.Equal("v9.settings.customPaths", Assert.Single(repeat.Parts.SelectMany(s => s.Findings)).Code);
     }
 
     [Fact]
@@ -120,13 +133,18 @@ public sealed class AppSettingsMigrationTests
             TestContext.Current.CancellationToken
         );
 
-        var step = Assert.Single(plan.Steps, s => s.Result.RequiresManualFollowUp);
+        var step = Assert.Single(plan.Parts, s => s.Findings.Any(f => f.RequiresManualWork));
         Assert.Equal(["appsettings.A.json", "appsettings.Z.json"], plan.Edits.Select(e => e.Path));
-        var changed = Assert.Single(step.Result.Findings, f => f.Severity == UpgradeSeverity.Info);
+        var changed = Assert.Single(step.Findings, f => f.Severity == UpgradeSeverity.Info);
         Assert.Equal(["App/appsettings.A.json", "App/appsettings.Z.json"], changed.Evidence.Select(e => e.Path));
-        var blocked = Assert.Single(step.Result.Findings, f => f.Severity == UpgradeSeverity.Manual);
+        var blocked = Assert.Single(step.Findings, f => f.Severity == UpgradeSeverity.Manual);
         Assert.Equal("GeneralSettings:HostName", blocked.Subject);
         Assert.Equal("App/appsettings.Shared.json", Assert.Single(blocked.Evidence).Path);
+        var messages = UpgradePresentation.RenderPart(step).Messages;
+        Assert.Equal(
+            [UpgradeMessageStatus.Warning, UpgradeMessageStatus.Todo, UpgradeMessageStatus.Warning],
+            messages.Select(m => m.Status)
+        );
     }
 
     [Theory]
@@ -138,8 +156,8 @@ public sealed class AppSettingsMigrationTests
         var bytes = Encoding.UTF8.GetBytes("{\"GeneralSettings\": {\n" + properties + "\n}}");
         var plan = AppSettingsMigration.Plan([("appsettings.json", bytes)], TestContext.Current.CancellationToken);
         Assert.Empty(plan.Edits);
-        var manual = Assert.Single(plan.Steps, step => step.Result.RequiresManualFollowUp);
-        Assert.Single(manual.Result.Findings);
+        var manual = Assert.Single(plan.Parts, step => step.Findings.Any(f => f.RequiresManualWork));
+        Assert.Single(manual.Findings);
     }
 
     [Fact]
@@ -205,12 +223,12 @@ public sealed class AppSettingsMigrationTests
         Assert.Contains("example", text);
         Assert.Contains("other", text);
         Assert.DoesNotContain("JsonObjectInDataResponse", text);
-        var unresolved = Assert.Single(result.Steps, step => step.Result.RequiresManualFollowUp);
-        var finding = Assert.Single(unresolved.Result.Findings);
+        var unresolved = Assert.Single(result.Parts, step => step.Findings.Any(f => f.RequiresManualWork));
+        var finding = Assert.Single(unresolved.Findings);
         Assert.Equal("GeneralSettings:HostName", finding.Subject);
         var repeat = AppSettingsMigration.Plan([("appsettings.json", bytes)], TestContext.Current.CancellationToken);
         Assert.Empty(repeat.Edits);
-        Assert.Equal(finding.Code, Assert.Single(repeat.Steps.SelectMany(s => s.Result.Findings)).Code);
+        Assert.Equal(finding.Code, Assert.Single(repeat.Parts.SelectMany(s => s.Findings)).Code);
     }
 
     [Fact]
@@ -226,7 +244,7 @@ public sealed class AppSettingsMigrationTests
             TestContext.Current.CancellationToken
         );
         Assert.Empty(plan.Edits);
-        var uncheckedFiles = Assert.Single(plan.Steps.SelectMany(step => step.Result.Findings));
+        var uncheckedFiles = Assert.Single(plan.Parts.SelectMany(step => step.Findings));
         Assert.Equal(UpgradeSeverity.Review, uncheckedFiles.Severity);
         Assert.Equal("v9.settings.unreadable", uncheckedFiles.Code);
         Assert.Equal(4, uncheckedFiles.Evidence.Count);

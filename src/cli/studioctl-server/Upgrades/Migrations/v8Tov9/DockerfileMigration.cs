@@ -22,42 +22,53 @@ internal static class DockerfileMigration
         TimeSpan.FromSeconds(1)
     );
 
-    /// <returns>
-    /// Returns 0 on success, 3 for manual follow up.
-    /// </returns>
-    internal static async Task<int> Migrate(
+    internal static async Task<MigrationResult> Migrate(
         string projectFolder,
         string targetFramework,
-        CandidateWriter edits,
-        MigrationLog log
+        CandidateWriter edits
     )
     {
         var dockerfilePath = Path.Combine(projectFolder, AppPaths.Dockerfile);
         if (!File.Exists(dockerfilePath))
-        {
-            log.Skip("No Dockerfile found");
-            return 0;
-        }
+            return new MigrationResult(
+                findings: [UpgradeFinding.Skip("project.noDockerfile", subject: AppPaths.Dockerfile)]
+            );
 
-        var imageTag = GetImageTag(targetFramework);
+        var image = new DockerImageTarget(GetImageTag(targetFramework));
         var lines = await File.ReadAllLinesAsync(dockerfilePath);
-        var updated = Array.ConvertAll(lines, line => ReplaceImageTag(line, imageTag));
-
-        if (!lines.SequenceEqual(updated))
+        var changed = new List<UpgradeEvidence>();
+        var current = new List<UpgradeEvidence>();
+        for (var i = 0; i < lines.Length; i++)
         {
-            edits.WriteLines(dockerfilePath, updated);
-            log.Ok($"Updated to .NET image tag '{imageTag}'");
-            return 0;
+            var original = lines[i];
+            var updated = ReplaceImageTag(original, image.Tag);
+            if (updated != original)
+            {
+                lines[i] = updated;
+                changed.Add(ProjectEvidence.File(AppPaths.Dockerfile, i + 1, "FROM"));
+            }
+            else if (IsDotnetBaseImage(original))
+                current.Add(ProjectEvidence.File(AppPaths.Dockerfile, i + 1, "FROM"));
         }
 
-        if (lines.Any(IsDotnetBaseImage))
+        if (changed.Count > 0)
         {
-            log.Skip($"Already targets .NET image tag '{imageTag}'");
-            return 0;
+            edits.WriteLines(dockerfilePath, lines);
+            return new MigrationResult(
+                findings: [UpgradeFinding.Changed("project.imageTagUpdated", image, AppPaths.Dockerfile, [.. changed])]
+            );
         }
 
-        log.Todo("No .NET base image found in the Dockerfile. Update the .NET version by hand to match the app.");
-        return 3;
+        var finding =
+            current.Count > 0
+                ? UpgradeFinding.Skip("project.imageTagCurrent", image, AppPaths.Dockerfile, [.. current])
+                : UpgradeFinding.Manual(
+                    "project.noDotnetImage",
+                    image,
+                    AppPaths.Dockerfile,
+                    [ProjectEvidence.File(AppPaths.Dockerfile)]
+                );
+        return new MigrationResult(findings: [finding]);
     }
 
     /// <summary>

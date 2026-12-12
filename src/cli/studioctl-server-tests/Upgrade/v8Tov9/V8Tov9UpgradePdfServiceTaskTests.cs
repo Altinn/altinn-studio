@@ -103,7 +103,8 @@ public sealed class V8Tov9UpgradePdfServiceTaskTests : IDisposable
 
         var report = await Upgrade();
 
-        var pdfStep = Assert.Single(report.Steps, step => step.Name == "PDF service tasks");
+        var rendered = report.RenderedSteps;
+        var pdfStep = Assert.Single(rendered, step => step.Name == "PDF service tasks");
         Assert.DoesNotContain(pdfStep.Messages, message => message.Status == UpgradeMessageStatus.Todo);
         Assert.Equal(
             [
@@ -139,7 +140,7 @@ public sealed class V8Tov9UpgradePdfServiceTaskTests : IDisposable
             flows
         );
 
-        var policyStep = Assert.Single(report.Steps, step => step.Name == "User access to inserted service tasks");
+        var policyStep = Assert.Single(rendered, step => step.Name == "User access to inserted service tasks");
         Assert.Contains(
             policyStep.Messages,
             message => message.Text.Contains("read, write on PdfTask_Task_2", StringComparison.Ordinal)

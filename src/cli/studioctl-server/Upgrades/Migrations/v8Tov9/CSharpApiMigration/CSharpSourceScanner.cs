@@ -56,6 +56,9 @@ internal sealed class ScannedCSharpFile
     /// <summary>Line in the current revision used by the CLI.</summary>
     public int GetLine(SyntaxNode node) => Root.SyntaxTree.GetLineSpan(node.Span).StartLinePosition.Line + 1;
 
+    /// <summary>Record the location before a rewrite can move the node or retire its file.</summary>
+    public CSharpLocation At(SyntaxNode node) => new(RelativePath, GetLine(node), GetOriginalLine(node));
+
     /// <summary>
     /// Evidence points into the checkout the user inspected, even after a rewrite removed imports.
     /// Map unchanged spans back through Roslyn's edits. Generated spans only have a file location.

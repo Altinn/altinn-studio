@@ -4,6 +4,12 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
+internal sealed record TextServiceReference(CSharpLocation Location, string Symbol, bool ImplementsInterface)
+    : CSharpSite(Location, Symbol);
+
+internal sealed record TextMethodRename(CSharpLocation Location, string Symbol, string Replacement)
+    : CSharpSite(Location, Symbol);
+
 /// <summary>
 /// Auto-migration for the removed <c>Altinn.App.Core.Internal.Texts.IText</c> interface and its
 /// <c>TextClient</c> implementation: <c>IText</c> is replaced by the already-registered
@@ -40,14 +46,6 @@ internal sealed class TextServiceMigration
         OldClassName,
     };
 
-    private const string RewriteSummary =
-        "Migrated the removed IText interface to IAppResources.GetTexts(org, app, language) - the same "
-        + "method IText.GetText(org, app, language) exposed, under its v9 name. Rewrites:";
-
-    private const string UnresolvedSummary =
-        "IText and TextClient are removed in v9 and could not be migrated automatically. Inject "
-        + "IAppResources instead and call GetTexts(org, app, language):";
-
     private readonly CSharpSourceScanner _scanner;
 
     public TextServiceMigration(CSharpSourceScanner scanner)
@@ -57,8 +55,8 @@ internal sealed class TextServiceMigration
 
     public MigrationResult Migrate()
     {
-        var rewrites = new List<string>();
-        var unresolved = new List<string>();
+        var rewrites = new List<CSharpSite>();
+        var unresolved = new List<CSharpSite>();
 
         // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
         foreach (var file in _scanner.Files.ToArray())
@@ -71,10 +69,7 @@ internal sealed class TextServiceMigration
             {
                 foreach (var match in implementers)
                 {
-                    unresolved.Add(
-                        $"{match.Location}: {match.Symbol} - implements IText directly. Port it to implement "
-                            + "IAppResources instead, or delete it and inject IAppResources where IText was used."
-                    );
+                    unresolved.Add(new TextServiceReference(match.Site, match.Symbol, ImplementsInterface: true));
                 }
 
                 continue;
@@ -86,7 +81,7 @@ internal sealed class TextServiceMigration
             {
                 foreach (var match in classReferences)
                 {
-                    unresolved.Add($"{match.Location}: TextClient referenced directly - inject IAppResources instead.");
+                    unresolved.Add(new TextServiceReference(match.Site, match.Symbol, ImplementsInterface: false));
                 }
 
                 continue;
@@ -103,20 +98,12 @@ internal sealed class TextServiceMigration
             rewrites.AddRange(rewriter.Changes);
         }
 
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
         if (rewrites.Count > 0)
-        {
-            messages.Warn(RewriteSummary);
-            messages.WarnRange(rewrites);
-        }
-
+            findings.Add(CSharpSites.Review("csharp.rewrite.replaceTextService", rewrites));
         if (unresolved.Count > 0)
-        {
-            messages.Todo(UnresolvedSummary);
-            messages.WarnRange(unresolved);
-        }
-
-        return new MigrationResult(messages);
+            findings.Add(CSharpSites.Manual("csharp.rewrite.portTextService", unresolved));
+        return new MigrationResult(findings: findings);
     }
 
     private sealed class Rewriter : CSharpSyntaxRewriter
@@ -133,7 +120,7 @@ internal sealed class TextServiceMigration
             _file = file;
         }
 
-        public List<string> Changes { get; } = [];
+        public List<CSharpSite> Changes { get; } = [];
 
         public override SyntaxNode? VisitIdentifierName(IdentifierNameSyntax node)
         {
@@ -144,7 +131,7 @@ internal sealed class TextServiceMigration
 
             RecordDeclaringIdentifier(node);
 
-            Changes.Add($"{_file.RelativePath}:{_file.GetLine(node)}: IText -> IAppResources");
+            Changes.Add(new RenamedSymbol(_file.At(node), OldInterfaceName, NewInterfaceName));
             return SyntaxFactory.IdentifierName(NewInterfaceName).WithTriviaFrom(node);
         }
 
@@ -166,7 +153,7 @@ internal sealed class TextServiceMigration
                 return visited;
             }
 
-            Changes.Add($"{_file.RelativePath}:{_file.GetLine(node)}: .GetText(..) -> .GetTexts(..)");
+            Changes.Add(new TextMethodRename(_file.At(node), OldMethodName, NewMethodName));
 
             return visited.WithExpression(
                 memberAccess.WithName(SyntaxFactory.IdentifierName(NewMethodName).WithTriviaFrom(memberAccess.Name))

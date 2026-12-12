@@ -9,7 +9,8 @@ internal sealed class KnownScenarioMigration(CSharpSourceScanner scanner)
     public static readonly IReadOnlyList<IKnownScenario> All = [new UnlockWriteRelockInProcessDataReadScenario()];
 
     /// <summary>
-    /// Applies every scenario in order; the messages come in that order, each scenario's sorted by file and line.
+    /// Applies every scenario in order, preserving each scenario's own ordering of source sites.
     /// </summary>
-    public MigrationResult Migrate() => new([.. All.SelectMany(scenario => scenario.Apply(scanner).LegacyMessages)]);
+    public MigrationResult Migrate() =>
+        new(findings: [.. All.SelectMany(scenario => scenario.Apply(scanner).Findings)]);
 }

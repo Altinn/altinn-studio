@@ -39,6 +39,10 @@ internal sealed record UpgradeFinding(
 {
     internal UpgradeDetail? Detail { get; init; }
 
+    internal T RequireDetail<T>()
+        where T : UpgradeDetail =>
+        Detail as T ?? throw new InvalidDataException($"Expected {typeof(T).Name} for {Code}.");
+
     // A blocked proposal can still require a manual decision. Keep severity and
     // disposition independent and use this same test in the engine and the corpus.
     internal bool RequiresManualWork => Severity == UpgradeSeverity.Manual || Disposition == UpgradeDisposition.Manual;
@@ -46,6 +50,10 @@ internal sealed record UpgradeFinding(
 
     /// <summary>The producing rule, shared with progress, steps and changed file owners.</summary>
     public string? RuleId { get; init; }
+
+    /// <summary>Identifies a distinct check sharing the rule's verified edit batch.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PartId { get; init; }
 
     /// <summary>Zero-based position in the rule's local messages for a message-backed action.</summary>
     public int? MessageIndex { get; init; }
@@ -150,6 +158,12 @@ internal sealed record UpgradeEvidence(string Path, int Line, string Symbol)
     /// <summary>Version selection constraints and, for a failed lookup, the affected package.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PackageTargetLocation? PackageTarget { get; init; }
+
+    internal static string Relative(string root, string file) =>
+        System.IO.Path.GetRelativePath(root, file).Replace(System.IO.Path.DirectorySeparatorChar, '/');
+
+    internal static UpgradeEvidence File(string path, int line = 0, string symbol = "") =>
+        new(path.Replace(System.IO.Path.DirectorySeparatorChar, '/'), line, symbol);
 
     internal static UpgradeEvidence InApp(string relativePath, int line, string symbol) =>
         new(AppPaths.App + "/" + relativePath.Replace(System.IO.Path.DirectorySeparatorChar, '/'), line, symbol);

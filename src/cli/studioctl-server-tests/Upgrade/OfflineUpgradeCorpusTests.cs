@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 using Altinn.Studio.Common.Domain;
 using Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -140,6 +141,7 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
 
     private sealed record ManualAction(
         string? Rule,
+        string? Part,
         string Code,
         string Topic,
         string Action,
@@ -153,6 +155,7 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         internal static ManualAction From(UpgradeFinding finding) =>
             new(
                 finding.RuleId,
+                finding.PartId,
                 finding.Code,
                 finding.Topic,
                 finding.ActionId,
@@ -173,9 +176,19 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         private static UpgradeDetail? WithoutLocations(UpgradeDetail? detail) =>
             detail switch
             {
+                // Original describes what happened to the source folder during the copy.
+                // The remaining decision concerns the destination folder and its blockers.
+                PdfFolderCopy copy => copy with { Original = null },
+                PdfModels models => models with { CreationSites = [.. models.CreationSites.Select(WithoutLines)] },
+                CSharpSites changes => changes with
+                {
+                    Items = [.. changes.Items.Select(site => site with { Location = WithoutLines(site.Location) })],
+                },
                 RemovedApiSites sites => new RemovedApiSites([.. sites.Matches.Select(WithoutLines)]),
                 _ => detail,
             };
+
+        private static CSharpLocation WithoutLines(CSharpLocation site) => site with { Line = 0, OriginalLine = 0 };
 
         private static CSharpApiMatch WithoutLines(CSharpApiMatch match) =>
             new(match.RelativePath, 0, match.Symbol) { BaseType = match.BaseType, Usage = match.Usage };

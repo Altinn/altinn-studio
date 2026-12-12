@@ -27,13 +27,8 @@ public sealed class RedundantUsingDirectiveMigrationTests : IDisposable
     private (int ChangedFiles, MigrationResult Result) Migrate()
     {
         var csproj = _app.Write("App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>");
-        var log = new MigrationLog();
-        var changedFiles = new RedundantUsingDirectiveMigration(
-            CSharpSourceScanner.ForProject(csproj),
-            _globalNamespaces,
-            log
-        ).Migrate();
-        return (changedFiles, log.Result);
+        var result = RedundantUsingDirectiveMigration.Run(CSharpSourceScanner.ForProject(csproj), _globalNamespaces);
+        return (result.Findings.Single().Evidence.Count, result);
     }
 
     [Fact]
@@ -56,6 +51,9 @@ public sealed class RedundantUsingDirectiveMigrationTests : IDisposable
         var (changedFiles, result) = Migrate();
 
         Assert.Equal(1, changedFiles);
+        var removals = Assert.IsType<RemovedUsings>(Assert.Single(result.Findings).Detail);
+        Assert.Equal(4, removals.Count);
+        Assert.Equal(new UsingRemoval("Program.cs", 4), Assert.Single(removals.Files));
         Assert.Contains(
             "Removed 4 redundant using directive(s)",
             Assert.Single(result.Messages).Text,
@@ -88,6 +86,9 @@ public sealed class RedundantUsingDirectiveMigrationTests : IDisposable
         Assert.All(result.Messages, message => Assert.Equal(UpgradeMessageStatus.Ok, message.Status));
         var finding = Assert.Single(result.Findings);
         Assert.Equal(["App/A.cs", "App/B.cs"], finding.Evidence.Select(e => e.Path));
+        var removals = Assert.IsType<RemovedUsings>(finding.Detail);
+        Assert.Equal(2, removals.Count);
+        Assert.All(removals.Files, file => Assert.Equal(1, file.Count));
     }
 
     [Fact]

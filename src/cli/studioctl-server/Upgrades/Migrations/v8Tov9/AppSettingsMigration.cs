@@ -1,29 +1,12 @@
 using System.Collections.Frozen;
-using System.Collections.Immutable;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
-internal sealed record SettingsStep(string Name, MigrationResult Result, string Unchanged = "")
-{
-    internal UpgradeStep AsStep() =>
-        Result.LegacyMessages.Count > 0
-            ? new UpgradeStep(Name, Result.LegacyMessages)
-            : new UpgradeStep(Name, [new UpgradeMessage(Unchanged, UpgradeMessageStatus.Skip)]) { IsUnchanged = true };
-}
+internal sealed record SettingChange(string File, SettingFlag? Flag);
 
-internal sealed record SettingsPlan(IReadOnlyList<DocumentEdit> Edits, IReadOnlyList<SettingsStep> Steps)
-{
-    internal MigrationResult AsResult() =>
-        new(
-            [.. Steps.SelectMany(step => step.Result.LegacyMessages)],
-            findings: [.. Steps.SelectMany(step => step.Result.Findings)],
-            edits: Edits
-        )
-        {
-            Parts = Steps.Select(step => step.AsStep()).ToImmutableArray(),
-        };
-}
+internal sealed record SettingChanges(ValueList<SettingChange> Files) : UpgradeDetail;
 
 /// <summary>
 /// Independent rules on appsettings share a source revision and produce at most one edit per file.
@@ -31,86 +14,40 @@ internal sealed record SettingsPlan(IReadOnlyList<DocumentEdit> Edits, IReadOnly
 /// </summary>
 internal static class AppSettingsMigration
 {
-    private enum SettingAction
+    internal const string HostName = "GeneralSettings:HostName";
+    internal const string DataResponse = "FeatureManagement:JsonObjectInDataResponse";
+    internal const string EnforceTaskId = "AppSettings:EnforceDataTypeTaskId";
+
+    private sealed record Rule(string Id, string Key)
     {
-        Removed,
-        Review,
-        RemoveManually,
-    }
-
-    private sealed record Rule(
-        string Key,
-        string Name,
-        string Unchanged,
-        string Explanation,
-        string? WhenDisabled = null,
-        bool ReviewUnknownValue = false,
-        bool ShowEnabledValue = false
-    )
-    {
-        internal string Reason => WhenDisabled is null ? Explanation : $"v9 {Explanation}";
-
-        internal UpgradeMessage Message(string file, SettingFlag? flag, SettingAction action)
-        {
-            if (action == SettingAction.RemoveManually)
-            {
-                var reason = WhenDisabled is null ? Explanation : $"v9 no longer reads it and {Explanation}";
-                return new(
-                    $"Remove {Key} from {file}: {reason}, but it could not be removed automatically.",
-                    UpgradeMessageStatus.Todo
-                );
-            }
-
-            // Keep only recognized feature flag literals. Host names and unrecognized
-            // settings can contain private values and are never echoed to the CLI.
-            var showValue = action == SettingAction.Review || ShowEnabledValue;
-            var value = showValue && flag is { } setting ? $" = {setting.Literal}" : "";
-            var advice = action == SettingAction.Review ? $" {WhenDisabled}" : "";
-            return new($"Removed {Key}{value} from {file}: {Reason}.{advice}", UpgradeMessageStatus.Warning);
-        }
-
-        internal SettingAction Decide(SettingDecision decision)
+        internal UpgradeDisposition Decide(SettingDecision decision)
         {
             if (!decision.Removed)
-                return SettingAction.RemoveManually;
-            var disabled = decision.Flag is { } flag ? !flag.Enabled : ReviewUnknownValue;
-            return disabled && WhenDisabled is not null ? SettingAction.Review : SettingAction.Removed;
+                return UpgradeDisposition.Manual;
+
+            // An unknown JsonObjectInDataResponse value needs the same review as false.
+            var review = Key switch
+            {
+                DataResponse => decision.Flag is not { Enabled: true },
+                EnforceTaskId => decision.Flag is { Enabled: false },
+                _ => false,
+            };
+            return review ? UpgradeDisposition.Advisory : UpgradeDisposition.Verified;
         }
     }
 
     private static readonly Rule[] _rules =
     [
-        new(
-            "GeneralSettings:HostName",
-            "GeneralSettings host name",
-            "No GeneralSettings:HostName in the appsettings files",
-            "the platform and studioctl set it"
-        ),
-        new(
-            "FeatureManagement:JsonObjectInDataResponse",
-            "JsonObjectInDataResponse feature flag",
-            "No JsonObjectInDataResponse feature flag in the appsettings files",
-            "always returns validation issues from the data API as JSON",
-            "A client of the obsolete POST .../data?dataType= now gets a list of validation issues instead of a text.",
-            ReviewUnknownValue: true
-        ),
-        new(
-            "AppSettings:EnforceDataTypeTaskId",
-            "EnforceDataTypeTaskId setting",
-            "No AppSettings:EnforceDataTypeTaskId in the appsettings files",
-            "always refuses changes through the app APIs to a data type's data outside the tasks it is bound to",
-            "If the app writes such data in another task, fix a data binding that points at another task's data "
-                + "model, or, if that task writes it on purpose, add the task to the data type's taskIds in "
-                + "applicationmetadata.json.",
-            ShowEnabledValue: true
-        ),
+        new("settings.hostName", HostName),
+        new("settings.dataResponse", DataResponse),
+        new("settings.enforceTaskId", EnforceTaskId),
     ];
 
     private static readonly FrozenSet<string> _keys = _rules
         .Select(rule => rule.Key)
         .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    internal static async Task<SettingsPlan> Plan(string appFolder, CancellationToken cancellationToken)
+    internal static async Task<MigrationResult> Plan(string appFolder, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var files = new List<(string Path, byte[] Content)>();
@@ -119,7 +56,7 @@ internal static class AppSettingsMigration
         return Plan(files, cancellationToken);
     }
 
-    internal static SettingsPlan Plan(
+    internal static MigrationResult Plan(
         IEnumerable<(string Path, byte[] Content)> files,
         CancellationToken cancellationToken
     )
@@ -147,87 +84,60 @@ internal static class AppSettingsMigration
                 actions.Add((file, decision));
         }
 
-        List<SettingsStep> steps = [unused.Report()];
+        List<UpgradeStep> steps = [unused.Report()];
         foreach (var rule in _rules)
         {
             var matches = actions.Where(a => a.Decision.Key.Equals(rule.Key, StringComparison.OrdinalIgnoreCase));
-            steps.Add(Describe(rule, matches));
+            var groups = matches.GroupBy(match => rule.Decide(match.Decision));
+            steps.Add(UpgradeStep.Part(rule.Id, [.. groups.Select(group => Describe(rule, group))]));
         }
         if (unreadable.Count != 0)
-            steps.Add(UncheckedFiles(unreadable));
-        return new SettingsPlan(edits, steps);
+            steps.Add(
+                UpgradeStep.Part(
+                    "settings.unreadable",
+                    [
+                        UpgradeFinding.Decision(
+                            "v9.settings.unreadable",
+                            "Settings",
+                            "checkFile",
+                            UpgradeSeverity.Review,
+                            UpgradeDisposition.Advisory,
+                            unreadable
+                        ),
+                    ]
+                )
+            );
+        return MigrationResult.Grouped(steps, edits);
     }
 
-    private static SettingsStep UncheckedFiles(List<UpgradeEvidence> files)
-    {
-        const string guidance =
-            "Check for invalid UTF-8, duplicate keys or malformed JSON. Save a JSON object in each file and rerun the upgrade.";
-        var result = new MigrationResult(
-            [
-                new(
-                    $"Could not check {string.Join(", ", files.Select(file => file.Path))}. {guidance}",
-                    UpgradeMessageStatus.Warning
-                ),
-            ],
-            findings:
-            [
-                new UpgradeFinding(
-                    "v9.settings.unreadable",
-                    "Settings",
-                    "checkFile",
-                    "",
-                    UpgradeSeverity.Review,
-                    "Some settings files could not be checked",
-                    guidance,
-                    files
-                ),
-            ]
-        );
-        return new SettingsStep("Unchecked settings", result);
-    }
-
-    private static SettingsStep Describe(Rule rule, IEnumerable<(string File, SettingDecision Decision)> matches)
-    {
-        var messages = new List<UpgradeMessage>();
-        var groups = new Dictionary<SettingAction, List<UpgradeEvidence>>();
-        foreach (var (file, decision) in matches)
-        {
-            var action = rule.Decide(decision);
-            messages.Add(rule.Message(file, decision.Flag, action));
-            if (!groups.TryGetValue(action, out var evidence))
-                groups[action] = evidence = [];
-            evidence.Add(UpgradeEvidence.InApp(file, 0, rule.Key));
-        }
-
-        var result = new MigrationResult(
-            messages,
-            findings: [.. groups.Select(group => DescribeAction(rule, group.Key, group.Value))]
-        );
-        return new SettingsStep(rule.Name, result, rule.Unchanged);
-    }
-
-    private static UpgradeFinding DescribeAction(
+    private static UpgradeFinding Describe(
         Rule rule,
-        SettingAction action,
-        IReadOnlyList<UpgradeEvidence> evidence
+        IGrouping<UpgradeDisposition, (string File, SettingDecision Decision)> group
     )
     {
-        var (id, severity, title) = action switch
+        var (id, severity) = group.Key switch
         {
-            SettingAction.RemoveManually => ("remove", UpgradeSeverity.Manual, $"Remove {rule.Key} manually"),
-            SettingAction.Review => ("review", UpgradeSeverity.Review, $"Check behavior after removing {rule.Key}"),
-            SettingAction.Removed => ("removed", UpgradeSeverity.Info, $"Removed {rule.Key}"),
-            _ => throw new ArgumentOutOfRangeException(nameof(action)),
+            UpgradeDisposition.Manual => ("remove", UpgradeSeverity.Manual),
+            UpgradeDisposition.Advisory => ("review", UpgradeSeverity.Review),
+            UpgradeDisposition.Verified => ("removed", UpgradeSeverity.Info),
+            _ => throw new ArgumentOutOfRangeException(nameof(group)),
         };
-        return new UpgradeFinding(
+        return UpgradeFinding.Decision(
             $"v9.settings.{rule.Key}.{id}",
             "Settings",
             id,
-            rule.Key,
             severity,
-            title,
-            action == SettingAction.Review ? $"{rule.Reason}. {rule.WhenDisabled}" : $"{rule.Reason}.",
-            evidence
-        );
+            group.Key,
+            [.. group.Select(match => UpgradeEvidence.InApp(match.File, 0, rule.Key))]
+        ) with
+        {
+            Subject = rule.Key,
+            Detail = new SettingChanges([
+                .. group.Select(match => new SettingChange(
+                    match.File,
+                    rule.Key == HostName ? null : match.Decision.Flag
+                )),
+            ]),
+        };
     }
 }

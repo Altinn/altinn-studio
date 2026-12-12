@@ -28,12 +28,7 @@ public sealed class AssemblyNameMigrationTests : IDisposable
 
     private string? Property(string name) => XDocument.Load(ProjectFile).Descendants(name).SingleOrDefault()?.Value;
 
-    private async Task<(int ExitCode, MigrationResult Result)> Migrate()
-    {
-        var log = new MigrationLog();
-        var exitCode = await AssemblyNameMigration.Migrate(_app, ProjectFile, default, log);
-        return (exitCode, log.Result);
-    }
+    private Task<MigrationResult> Migrate() => AssemblyNameMigration.Migrate(_app, ProjectFile, default);
 
     [Fact]
     public async Task TheAssemblyIsRenamedAndKeepsItsRootNamespace()
@@ -51,9 +46,9 @@ public sealed class AssemblyNameMigrationTests : IDisposable
             """
         );
 
-        var (exitCode, result) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.False(result.RequiresManualFollowUp);
         Assert.Equal("Altinn.Application", Property("AssemblyName"));
         Assert.Equal("Altinn.App", Property("RootNamespace"));
         Assert.Contains(
@@ -99,7 +94,7 @@ public sealed class AssemblyNameMigrationTests : IDisposable
         Write("App/Dockerfile", "CMD dotnet Altinn.App.dll\n");
         Write(".vscode/launch.json", """{ "program": "${workspaceFolder}/App/bin/Debug/net8.0/Altinn.App.dll" }""");
 
-        var (_, result) = await Migrate();
+        var result = await Migrate();
 
         Assert.Equal(
             "FROM mcr.microsoft.com/dotnet/aspnet:8.0-alpine AS final\nCOPY Altinn.App.Core.dll .\nENTRYPOINT [\"dotnet\", \"Altinn.Application.dll\"]\n",
@@ -147,7 +142,7 @@ public sealed class AssemblyNameMigrationTests : IDisposable
         const string buildOutput = "var asm = \",Altinn.App\";";
         Write("Tests/obj/Debug/Generated.cs", buildOutput);
 
-        var (_, result) = await Migrate();
+        var result = await Migrate();
 
         Assert.Equal(
             """
@@ -171,6 +166,22 @@ public sealed class AssemblyNameMigrationTests : IDisposable
             Read("Tests/PrefillTest.cs")
         );
         Assert.Equal(buildOutput, Read("Tests/obj/Debug/Generated.cs"));
+        var usages = result.Findings.Where(f => f.Code == "project.assemblyUsages").ToArray();
+        Assert.Equal(
+            ["App/Configuration/XsdValidatorConfig.cs", "Tests/PrefillTest.cs"],
+            usages.Select(f => f.Subject)
+        );
+        Assert.Equal([5, 6], usages[0].Evidence.Select(e => e.Line));
+        Assert.Equal([2, 3], usages[1].Evidence.Select(e => e.Line));
+        Assert.All(
+            usages,
+            finding =>
+            {
+                Assert.Equal(new AssemblyRename("Altinn.App", "Altinn.Application"), finding.Detail);
+                Assert.All(finding.Evidence, location => Assert.Equal(finding.Subject, location.Path));
+            }
+        );
+
         var configuration = Path.Combine("App", "Configuration", "XsdValidatorConfig.cs");
         var test = Path.Combine("Tests", "PrefillTest.cs");
         foreach (var location in new[] { $"{configuration}:5", $"{test}:2", $"{test}:3" })
@@ -261,9 +272,15 @@ public sealed class AssemblyNameMigrationTests : IDisposable
         var latin1 = Encoding.Latin1.GetBytes(content);
         await File.WriteAllBytesAsync(Path.Combine(_app, file), latin1, TestContext.Current.CancellationToken);
 
-        var (exitCode, result) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(3, exitCode);
+        Assert.True(result.RequiresManualFollowUp);
+        var action = Assert.Single(result.Findings, finding => finding.RequiresManualWork);
+        Assert.Equal(
+            file == "Dockerfile" ? "project.assemblyLaunchEncoding" : "project.assemblySourceEncoding",
+            action.Code
+        );
+        Assert.Equal(file, Assert.Single(action.Evidence).Path);
         Assert.Equal(
             latin1,
             await File.ReadAllBytesAsync(Path.Combine(_app, file), TestContext.Current.CancellationToken)
@@ -287,9 +304,9 @@ public sealed class AssemblyNameMigrationTests : IDisposable
         Write("Dockerfile", dockerfile);
         Write("App/Code.cs", code);
 
-        var (exitCode, result) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.False(result.RequiresManualFollowUp);
         Assert.Equal(project, Read("App/App.csproj"));
         Assert.Equal(dockerfile, Read("Dockerfile"));
         Assert.Equal(code, Read("App/Code.cs"));

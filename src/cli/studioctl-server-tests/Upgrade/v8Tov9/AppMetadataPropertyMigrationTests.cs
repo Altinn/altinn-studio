@@ -48,6 +48,14 @@ public sealed class AppMetadataPropertyMigrationTests : IDisposable
         Assert.Contains("var again = (_appMetadata.ApplicationMetadata).Id;", migrated);
         Assert.DoesNotContain("GetApplication", migrated);
         Assert.False(result.RequiresManualFollowUp);
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("csharp.rewrite.readMetadataProperties", action.Code);
+        var reads = Assert.IsType<CSharpSites>(action.Detail).Items;
+        Assert.Equal(4, reads.Count);
+        var policy = Assert.IsType<MetadataRead>(reads[1]);
+        Assert.Equal("this._appMetadata", policy.Receiver);
+        Assert.Equal("XacmlPolicy", policy.Property);
+        Assert.Equal(new UpgradeEvidence("App/logic/Handler.cs", 10, "GetApplicationXACMLPolicy"), action.Evidence[1]);
         Assert.Equal(4, result.Warnings.Count(w => w.Contains("Handler.cs:", StringComparison.Ordinal)));
     }
 

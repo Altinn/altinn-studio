@@ -8,9 +8,6 @@ namespace Altinn.Studio.StudioctlServer.Studioctl;
 
 internal static partial class UpgradePresentation
 {
-    private static string? PdfText(UpgradeFinding finding) =>
-        finding.Code.StartsWith("pdf.", StringComparison.Ordinal) ? SubformPdfText(finding) : null;
-
     private static string? SubformPdfText(UpgradeFinding finding)
     {
         var taskId = finding.Subject;

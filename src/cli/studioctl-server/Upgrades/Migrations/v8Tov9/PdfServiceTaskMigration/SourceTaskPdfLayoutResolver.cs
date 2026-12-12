@@ -24,9 +24,9 @@ internal abstract record SourceTaskPdfLayout
         : SourceTaskPdfLayout;
 
     /// <summary>
-    /// The task's PDF cannot be migrated automatically. <paramref name="Reason"/> says why and what to do.
+    /// The task's PDF cannot be migrated automatically. <paramref name="Finding"/> records the cause.
     /// </summary>
-    public sealed record Unresolved(string Reason) : SourceTaskPdfLayout
+    public sealed record Unresolved(UpgradeFinding Finding) : SourceTaskPdfLayout
     {
         // The source layout can still be inspected before the task folder exists.
         internal Custom? Source { get; init; }
@@ -91,10 +91,17 @@ internal sealed class SourceTaskPdfLayoutResolver
             return layout;
 
         return new SourceTaskPdfLayout.Unresolved(
-            $"Task '{taskId}' renders its PDF from the custom layout '{custom.PdfLayoutName}' (pages.pdfLayoutName "
-                + $"in layout set '{layoutSetId}'), and its PDF service task needs a layout set of its own, made "
-                + "from the task's folder. Layout sets have not been moved to task folders yet, so skipped PDF "
-                + "service task insertion - finish the layout-set migration and re-run the upgrade."
+            UpgradeFinding.Review(
+                "pdf.pendingLayoutSet",
+                new PdfLayoutSet(layoutSetId, custom.PdfLayoutName),
+                taskId,
+                [
+                    new UpgradeEvidence(DisplayPath(layoutSetsFile), 0, layoutSetId)
+                    {
+                        Pdf = new PdfLayoutLocation(taskId, custom.PdfLayoutName),
+                    },
+                ]
+            )
         )
         {
             Source = custom,
@@ -115,8 +122,11 @@ internal sealed class SourceTaskPdfLayoutResolver
             if (TaskSettingsDocument.Parse(text) is not { } binding)
             {
                 return new SourceTaskPdfLayout.Unresolved(
-                    $"{DisplayPath(settingsFile)} must contain one settings object without duplicate or ambiguous "
-                        + $"declarations. Skipped PDF service task insertion for '{taskId}' until the file is fixed."
+                    UpgradeFinding.Review(
+                        "pdf.ambiguousSettings",
+                        subject: taskId,
+                        evidence: [new(DisplayPath(settingsFile), 0, "pages.pdfLayoutName")]
+                    )
                 );
             }
 
@@ -142,9 +152,11 @@ internal sealed class SourceTaskPdfLayoutResolver
                     ),
                 JsonValueKind.String or JsonValueKind.Null => new SourceTaskPdfLayout.Automatic(),
                 _ => new SourceTaskPdfLayout.Unresolved(
-                    $"pages.pdfLayoutName in {DisplayPath(settingsFile)} is not a string, so it is unknown which "
-                        + $"layout task '{taskId}' renders its PDF from. Skipped PDF service task insertion - set it "
-                        + "to the name of the PDF layout (or remove it) and re-run the upgrade."
+                    UpgradeFinding.Review(
+                        "pdf.invalidLayoutName",
+                        subject: taskId,
+                        evidence: [new(DisplayPath(settingsFile), 0, "pages.pdfLayoutName")]
+                    )
                 ),
             };
         }
@@ -155,16 +167,22 @@ internal sealed class SourceTaskPdfLayoutResolver
         catch (DecoderFallbackException)
         {
             return new SourceTaskPdfLayout.Unresolved(
-                $"{DisplayPath(settingsFile)} cannot be read as UTF-8. Skipped PDF service task insertion for "
-                    + $"'{taskId}' until the file is fixed."
+                UpgradeFinding.Review(
+                    "pdf.invalidSettingsEncoding",
+                    subject: taskId,
+                    evidence: [new(DisplayPath(settingsFile), 0, "")]
+                )
             );
         }
     }
 
     private SourceTaskPdfLayout.Unresolved Unreadable(string file, string taskId, JsonException ex) =>
         new(
-            $"{DisplayPath(file)} is not valid JSON ({ex.Message}), so it is unknown whether task '{taskId}' "
-                + "renders its PDF from a custom layout (pages.pdfLayoutName). Skipped PDF service task "
-                + "insertion - fix the file and re-run the upgrade."
+            UpgradeFinding.Review(
+                "pdf.unreadableSettings",
+                ProcessReadFailure.From(ex),
+                taskId,
+                [new(DisplayPath(file), 0, "")]
+            )
         );
 }
