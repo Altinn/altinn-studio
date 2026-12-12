@@ -369,9 +369,14 @@ public class InstanceCreationAborterTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Abort_SomeoneElseResumedTheStoppedWorkflowFirst_GoesByWhatTheWorkflowIsNow(bool completed)
+    [InlineData(true, HttpStatusCode.Conflict)]
+    [InlineData(false, HttpStatusCode.Conflict)]
+    [InlineData(true, null)]
+    [InlineData(false, null)]
+    public async Task Abort_ResumeIsRefusedOrNotAnswered_GoesByWhatTheWorkflowIsNow(
+        bool completed,
+        HttpStatusCode? resumeStatus
+    )
     {
         StepStatusResponse released = CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Completed);
         WorkflowStatusResponse latest = CreateWorkflow(
@@ -396,7 +401,7 @@ public class InstanceCreationAborterTests
                         [released, CreateStep(EnqueueAuxiliaryWorkflows.Key, PersistentItemStatus.Failed)]
                     );
                 return Task.FromException<ResumeWorkflowResponse>(
-                    new HttpRequestException("not resumable", null, HttpStatusCode.Conflict)
+                    new HttpRequestException("no resume answer", null, resumeStatus)
                 );
             });
         Instance stored = SetupStoredInstance(
@@ -553,9 +558,14 @@ public class InstanceCreationAborterTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Abort_EngineDoesNotAnswerTheCancel_GoesByWhetherTheNextReadShowsItAccepted(bool accepted)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Abort_EngineDoesNotAnswerTheCancel_GoesByWhetherTheNextReadShowsItAccepted(
+        bool accepted,
+        bool answerCannotBeRead
+    )
     {
         SetupWorkflowReads(
             CreateWorkflow(PersistentItemStatus.Processing, _workflowSteps),
@@ -568,7 +578,11 @@ public class InstanceCreationAborterTests
         );
         _engine
             .Setup(c => c.CancelWorkflow(Namespace, _workflowId, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new HttpRequestException("the answer to the cancel was lost"));
+            .ThrowsAsync(
+                answerCannotBeRead
+                    ? new System.Text.Json.JsonException("the answer to the cancel is not a cancel response")
+                    : new HttpRequestException("the answer to the cancel was lost")
+            );
         SetupStoredInstance(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3));
         SetupStorageWrites();
         _engine
@@ -713,8 +727,12 @@ public class InstanceCreationAborterTests
         Assert.Single(_deletes);
     }
 
-    [Fact]
-    public async Task Abort_ReleaseWasAppliedUnansweredAndSomeoneWroteBeforeItWasSentAgain_LeavesTheInstanceAndTheWorkflowAsTheyAre()
+    [Theory]
+    [InlineData(HttpStatusCode.PreconditionFailed)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task Abort_ReleaseWasAppliedUnansweredAndStorageRefusesItWhenSentAgain_LeavesTheInstanceAndTheWorkflowAsTheyAre(
+        HttpStatusCode refusal
+    )
     {
         _workflowSteps =
         [
@@ -729,7 +747,7 @@ public class InstanceCreationAborterTests
             releaseFailures:
             [
                 new HttpRequestException("the answer to the release was lost"),
-                new PlatformHttpException(HttpStatusCode.PreconditionFailed, "version mismatch"),
+                new PlatformHttpException(refusal, "refused"),
             ]
         );
         _engine

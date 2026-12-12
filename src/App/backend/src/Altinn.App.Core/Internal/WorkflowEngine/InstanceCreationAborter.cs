@@ -211,9 +211,10 @@ internal sealed class InstanceCreationAborter
         {
             // The workflow became terminal between the read and the cancel. The next read says how.
         }
-        catch (Exception exception) when (IsUnanswered(exception) && !cancellationToken.IsCancellationRequested)
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
-            // The engine may have taken the cancellation without answering. A read says whether it did.
+            // The engine may have taken the cancellation without an answer that could be read. A read says whether
+            // it did.
             WorkflowStatusResponse? latest = await _workflowEngineClient.GetWorkflow(ns, workflowId, cancellationToken);
             if (latest is null)
             {
@@ -540,8 +541,8 @@ internal sealed class InstanceCreationAborter
     /// versions Storage then holds. A release that Storage does not answer is sent again under the same idempotency
     /// key, which Storage answers with the first one's result. Returns <see langword="null"/> when that leaves open
     /// whether the instance is released, or at which versions: Storage never answered, it refused the release when
-    /// it was sent again, as it does when someone has written to the instance after the first one was applied, or
-    /// its answer to a release it took could not be read.
+    /// it was sent again, as it does when someone has written to the instance after the first one was applied and
+    /// may do before it looks the first one up, or its answer to a release it took could not be read.
     /// </summary>
     private async Task<StorageVersionMetadata?> Release(
         InstanceIdentifier instanceIdentifier,
@@ -578,9 +579,7 @@ internal sealed class InstanceCreationAborter
                     );
                 return released.Metadata;
             }
-            catch (PlatformHttpException exception)
-                when (unanswered && exception.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.Conflict
-                )
+            catch (PlatformHttpException exception) when (unanswered && !IsUnanswered(exception))
             {
                 _logger.LogError(
                     "Storage refused the release of instance {InstanceId} with {StatusCode} when it was sent again after an attempt it did not answer. The first attempt may have been applied.",
@@ -833,9 +832,10 @@ internal sealed class InstanceCreationAborter
                 );
                 return true;
             }
-            catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.Conflict)
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
-                // The workflow is no longer stopped: someone else resumed it. The next read says whether it goes on.
+                // Someone else may have resumed the workflow, or the engine may have without an answer that could be
+                // read. The next read says whether it goes on.
                 WorkflowStatusResponse? latest = await _workflowEngineClient.GetWorkflow(
                     GetNamespace(),
                     workflow.DatabaseId,

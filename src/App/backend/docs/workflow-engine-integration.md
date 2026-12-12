@@ -425,12 +425,14 @@ the instance again. v8 created the instance within the request and deleted it wh
   unclaimed, and keeps one that its workflow holds. A workflow with nothing to enqueue, because the app registers no
   events and sends no notification, has no such step, and its instance is deleted as any other.
 - The request resumes a stopped workflow at the same time as anyone else may. When the engine refuses the resume
-  because the workflow is no longer stopped, the request reads the workflow again and goes by what it is now.
+  because the workflow is no longer stopped, or does not answer it, the request reads the workflow again and goes by
+  what it is now.
 - Each read of the workflow while the cancellation lands gets the time that is left of the five seconds, and at
   least a polling interval of 200 ms. The read that starts as the wait ends shows whether the cancellation landed.
 - A read of the workflow that the engine does not answer while the cancellation lands is tried again.
-- A cancel that the engine does not answer may have been taken. The request reads the workflow, and goes on when
-  the workflow has stopped or shows the cancellation. Otherwise it leaves the instance alone.
+- A cancel that the engine does not answer, or whose answer cannot be read, may have been taken. The request reads
+  the workflow, and goes on when the workflow has stopped or shows the cancellation. Otherwise it leaves the instance
+  alone.
 - A delete that Storage does not answer may have been applied. The request reads the instance again and reports it
   as deleted when it is gone. It does the same when Storage answers a write with 404, which it also gives when it
   is not the instance it does not find.
