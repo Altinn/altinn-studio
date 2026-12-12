@@ -82,8 +82,41 @@ internal sealed class PdfProcessRewriter
     /// <summary>Task ids whose PDF service task this rewriter inserted (not counting already migrated ones).</summary>
     public IReadOnlyList<string> GetInsertedTasks() => _insertedTasks;
 
+    public const string PdfTaskPrefix = "PdfTask_";
+
     /// <summary>The id of the PDF service task inserted after <paramref name="taskId"/>.</summary>
-    public static string PdfTaskIdFor(string taskId) => $"PdfTask_{taskId}";
+    public static string PdfTaskIdFor(string taskId) => PdfTaskPrefix + taskId;
+
+    private static string PdfFlowId(string pdfTaskId, string target) => $"Flow_{pdfTaskId}_to_{target}";
+
+    /// <summary>
+    /// The source tasks of custom PDFs matching the service task and flow this rewriter inserts.
+    /// A matching folder name alone cannot tell us that a PDF was migrated.
+    /// </summary>
+    public IEnumerable<string> CustomPdfSources()
+    {
+        if (_doc.Root?.Elements().Where(e => e.Name.LocalName == "process").ToArray() is not [var process])
+            yield break;
+
+        foreach (var pdf in process.Elements().Where(IsPdfServiceTask))
+        {
+            if (
+                pdf.Attribute("id")?.Value is not { } id
+                || !id.StartsWith(PdfTaskPrefix, StringComparison.Ordinal)
+                || pdf.Descendants().Any(e => e.Name.LocalName == "autoPdfTaskIds")
+            )
+                continue;
+
+            var taskId = id[PdfTaskPrefix.Length..];
+            if (
+                ElementById(process, taskId)?.Name.LocalName == "task"
+                && FlowsWhere(process, "sourceRef", id) is [var flow]
+                && flow.Attribute("targetRef")?.Value is { } target
+                && flow.Attribute("id")?.Value == PdfFlowId(id, target)
+            )
+                yield return taskId;
+        }
+    }
 
     /// <summary>
     /// Whether the process already has the PDF service task for <paramref name="taskId"/>, typically
@@ -257,7 +290,7 @@ internal sealed class PdfProcessRewriter
             flow.Attribute("targetRef")?.Value
             ?? throw new InvalidOperationException($"sequenceFlow '{flowId}' missing targetRef");
 
-        var newFlowId = $"Flow_{pdfTaskId}_to_{originalTarget}";
+        var newFlowId = PdfFlowId(pdfTaskId, originalTarget);
 
         if (process.Elements().Any(e => e.Attribute("id")?.Value == newFlowId))
         {

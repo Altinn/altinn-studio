@@ -85,40 +85,22 @@ internal sealed class PdfServiceTaskMigrator
         }
 
         using var _ = metadata;
-        if (tasksRequiringPdf.Count > 0)
-        {
-            var processFile = AppFiles.Resolve(_projectFolder, "config/process/process.bpmn");
-            if (processFile is null)
-            {
-                messages.Todo(
-                    "applicationmetadata.json enables PDF creation, but config/process/process.bpmn was not "
-                        + "found; cannot add PDF service task(s). Left applicationmetadata.json unchanged."
-                );
-                return new MigrationResult(messages);
-            }
+        var taskUi = new TaskUiSettings(_projectFolder);
+        var needsInsertion = tasksRequiringPdf.Count > 0;
+        var checkCopies =
+            taskUi.UiFolder is { } folder
+            && !File.Exists(Path.Combine(folder, TaskUiSettings.LayoutSetsFileName))
+            && Directory.EnumerateDirectories(folder, PdfProcessRewriter.PdfTaskPrefix + "*").Any();
+        PdfProcessRewriter? processRewriter = null;
+        if (needsInsertion || checkCopies)
+            processRewriter = ReadProcess(needsInsertion ? messages : null);
+        if (checkCopies && processRewriter is not null)
+            ReviewCopiedFolders(processRewriter, taskUi, messages);
 
-            PdfProcessRewriter processRewriter;
-            try
-            {
-                processRewriter = new PdfProcessRewriter(processFile);
-            }
-            catch (DecoderFallbackException)
-            {
-                messages.Todo(
-                    "config/process/process.bpmn is not valid UTF-8 (it may use a legacy encoding such as "
-                        + "ISO-8859-1); cannot add PDF service task(s). Left applicationmetadata.json unchanged. "
-                        + "Convert the file to UTF-8 and re-run the upgrade."
-                );
+        if (needsInsertion)
+        {
+            if (processRewriter is null)
                 return new MigrationResult(messages);
-            }
-            catch (XmlException ex)
-            {
-                messages.Todo(
-                    $"config/process/process.bpmn is not valid XML ({ex.Message}); cannot add PDF service "
-                        + "task(s). Left applicationmetadata.json unchanged. Fix the file and re-run the upgrade."
-                );
-                return new MigrationResult(messages);
-            }
 
             var creators = DataElementCreators.Find(
                 _projectFolder,
@@ -126,12 +108,7 @@ internal sealed class PdfServiceTaskMigrator
                 metadata.RootElement,
                 processRewriter.Document
             );
-            var (tasks, uncertain) = PlanPdfTasks(
-                tasksRequiringPdf,
-                creators,
-                new TaskUiSettings(_projectFolder),
-                messages
-            );
+            var (tasks, uncertain) = PlanPdfTasks(tasksRequiringPdf, creators, taskUi, messages);
 
             // Decide how each task's PDF must render before changing anything. A task whose legacy PDF
             // came from a custom layout gets a layout set of its own for its PDF service task.
@@ -250,6 +227,66 @@ internal sealed class PdfServiceTaskMigrator
         }
 
         return new MigrationResult(messages);
+    }
+
+    // An unreadable process prevents inserting required tasks. A recheck alone has no such requirement.
+    private PdfProcessRewriter? ReadProcess(List<UpgradeMessage>? messages)
+    {
+        var processFile = AppFiles.Resolve(_projectFolder, "config/process/process.bpmn");
+        if (processFile is null)
+        {
+            messages?.Todo(
+                "applicationmetadata.json enables PDF creation, but config/process/process.bpmn was not "
+                    + "found; cannot add PDF service task(s). Left applicationmetadata.json unchanged."
+            );
+            return null;
+        }
+
+        try
+        {
+            return new PdfProcessRewriter(processFile);
+        }
+        catch (DecoderFallbackException)
+        {
+            messages?.Todo(
+                "config/process/process.bpmn is not valid UTF-8 (it may use a legacy encoding such as "
+                    + "ISO-8859-1); cannot add PDF service task(s). Left applicationmetadata.json unchanged. "
+                    + "Convert the file to UTF-8 and re-run the upgrade."
+            );
+            return null;
+        }
+        catch (XmlException ex)
+        {
+            messages?.Todo(
+                $"config/process/process.bpmn is not valid XML ({ex.Message}); cannot add PDF service "
+                    + "task(s). Left applicationmetadata.json unchanged. Fix the file and re-run the upgrade."
+            );
+            return null;
+        }
+    }
+
+    private static void ReviewCopiedFolders(
+        PdfProcessRewriter process,
+        TaskUiSettings taskUi,
+        List<UpgradeMessage> messages
+    )
+    {
+        if (taskUi.UiFolder is not { } folder)
+            return;
+
+        foreach (var taskId in process.CustomPdfSources().Where(TaskUiSettings.IsPlainFolderName))
+        {
+            var taskFolder = Path.Combine(folder, taskId);
+            var pdfFolder = Path.Combine(folder, PdfProcessRewriter.PdfTaskIdFor(taskId));
+            if (PdfTaskUiPlanner.ReviewCopy(taskId, taskFolder, pdfFolder) is { } copy)
+            {
+                messages.Todo(
+                    $"The custom PDF layout '{copy.Layout}' in {taskUi.DisplayPath(pdfFolder)} still uses a copy "
+                        + $"of {taskUi.DisplayPath(taskFolder)}: {string.Join("; ", copy.Blockers)}. "
+                        + ReplaceCopy(taskId, copy.Layout)
+                );
+            }
+        }
     }
 
     /// <summary>
@@ -407,8 +444,12 @@ internal sealed class PdfServiceTaskMigrator
         + $"which refers to content only the task's own folder has: {string.Join("; ", blockers)}. So that the PDF "
         + $"keeps working, copied {layoutResolver.DisplayPath(custom.UiFolder)} to "
         + $"{layoutResolver.DisplayPath(custom.PdfTaskUiFolder)}, with an empty pages.order, which PDF service task "
-        + $"'{PdfProcessRewriter.PdfTaskIdFor(taskId)}' renders the PDF from. {removal} Replace the copy with the layout set "
-        + $"Altinn Studio uses for a custom PDF ({V9MigrationDocs.Pdf}): keep only layouts/{custom.PdfLayoutName}.json "
+        + $"'{PdfProcessRewriter.PdfTaskIdFor(taskId)}' renders the PDF from. {removal} "
+        + ReplaceCopy(taskId, custom.PdfLayoutName);
+
+    private static string ReplaceCopy(string taskId, string layout) =>
+        "Replace the copy with the layout set "
+        + $"Altinn Studio uses for a custom PDF ({V9MigrationDocs.Pdf}): keep only layouts/{layout}.json "
         + "and an empty pages.order (keep pdfLayoutName and defaultDataType); point each Summary2 at task "
         + $"'{taskId}' with target.taskId, replace Summary components "
         + "with Summary2, and rework what is listed above.";

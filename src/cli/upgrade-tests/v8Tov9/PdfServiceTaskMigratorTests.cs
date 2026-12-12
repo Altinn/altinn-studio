@@ -1414,6 +1414,98 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         );
         Assert.Contains("target.taskId", todo, StringComparison.Ordinal);
         Assert.Contains("https://docs.altinn.studio/", todo, StringComparison.Ordinal);
+
+        // The flag and the data task's PDF layout are gone. The copy still has the same dependency.
+        var afterFirst = Files("");
+        var second = await MigrateResult();
+        var outstanding = Assert.Single(second.Todos);
+        Assert.Contains(reason, outstanding, StringComparison.Ordinal);
+        Assert.Contains("App/ui/PdfTask_Task_1", outstanding, StringComparison.Ordinal);
+        Assert.Contains("target.taskId", outstanding, StringComparison.Ordinal);
+        Assert.DoesNotContain("Removed", outstanding, StringComparison.Ordinal);
+        Assert.Equal(afterFirst, Files(""));
+    }
+
+    [Fact]
+    public async Task RetargetedPdf_NoLongerNeedsFollowUpEvenIfExtraFilesRemain()
+    {
+        WriteMetadataForTask1();
+        WriteDataThenFeedbackProcess();
+        WriteTaskUi(DataTaskFolder, LayoutSettings(), """{ "id": "nav", "type": "NavigationBar" }""");
+        Assert.Single((await MigrateResult()).Todos);
+
+        // Removing the incompatible component alone leaves the summary on the copied pages.
+        _app.Write($"{PdfTaskFolder}/layouts/pdfReceipt.json", Layout("""{ "id": "summary", "type": "Summary2" }"""));
+        var outstanding = Assert.Single(await MigrateTodos());
+        Assert.DoesNotContain("NavigationBar", outstanding, StringComparison.Ordinal);
+        Assert.Contains("summaries", outstanding, StringComparison.Ordinal);
+
+        _app.Write(
+            $"{PdfTaskFolder}/layouts/pdfReceipt.json",
+            Layout("""{ "id": "summary", "type": "Summary2", "target": { "type": "layoutSet", "taskId": "Task_1" } }""")
+        );
+        var afterFix = Files("");
+
+        Assert.Empty((await MigrateResult()).Todos);
+        Assert.Equal(afterFix, Files(""));
+    }
+
+    [Fact]
+    public async Task CopyWithoutADataModel_StillNeedsOneAfterStrippingTheFlag()
+    {
+        _app.Write(
+            "config/applicationmetadata.json",
+            Metadata(
+                """
+                    {
+                      "appLogic": { "classRef": "Form" },
+                      "taskId": "Task_1",
+                      "enablePdfCreation": true
+                    }
+                """
+            )
+        );
+        WriteDataThenFeedbackProcess();
+        WriteTaskUi(DataTaskFolder, LayoutSettings(defaultDataType: null));
+
+        Assert.Contains("no data model", Assert.Single(await MigrateTodos()), StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "enablePdfCreation",
+            _app.Read("config/applicationmetadata.json"),
+            StringComparison.Ordinal
+        );
+        Assert.Contains("defaultDataType", Assert.Single(await MigrateTodos()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task StandaloneCustomPdf_IsNotACopyJustBecauseItsLayoutWouldBlockRetargeting()
+    {
+        WriteMetadataForTask1();
+        WriteDataThenFeedbackProcess();
+        WriteTaskUi(DataTaskFolder, LayoutSettings());
+        Assert.Empty((await MigrateResult()).Todos);
+
+        _app.Write($"{PdfTaskFolder}/layouts/pdfReceipt.json", Layout("""{ "id": "nav", "type": "NavigationBar" }"""));
+        _app.Write($"{PdfTaskFolder}/layouts/01_Intro.json", Layout("""{ "id": "other", "type": "Heading" }"""));
+
+        Assert.Empty((await MigrateResult()).Todos);
+    }
+
+    [Theory]
+    [InlineData("Flow_PdfTask_Task_1_to_Task_2", "DifferentFlow")]
+    [InlineData("</altinn:taskExtension>", "<altinn:autoPdfTaskIds /></altinn:taskExtension>")]
+    public async Task CopiedPages_WithoutAMatchingCustomServiceTask_NeedNoFollowUp(string before, string after)
+    {
+        WriteMetadataForTask1();
+        WriteDataThenFeedbackProcess();
+        WriteTaskUi(DataTaskFolder, LayoutSettings(), """{ "id": "nav", "type": "NavigationBar" }""");
+        Assert.Single((await MigrateResult()).Todos);
+
+        const string process = "config/process/process.bpmn";
+        Assert.Contains(before, _app.Read(process), StringComparison.Ordinal);
+        _app.Write(process, _app.Read(process).Replace(before, after, StringComparison.Ordinal));
+
+        Assert.Empty((await MigrateResult()).Todos);
     }
 
     [Fact]
@@ -1441,6 +1533,11 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
             """{"pdfLayoutName":"pdfReceipt","order":[]}""",
             Json($"{PdfTaskFolder}/Settings.json")["pages"]?.ToJsonString()
         );
+
+        // Another task may have held the flag back. The existing copy still needs just one to-do.
+        WriteMetadataForTask1();
+        var rerun = await MigrateResult();
+        Assert.Contains("NavigationBar", Assert.Single(rerun.Todos), StringComparison.Ordinal);
     }
 
     [Fact]

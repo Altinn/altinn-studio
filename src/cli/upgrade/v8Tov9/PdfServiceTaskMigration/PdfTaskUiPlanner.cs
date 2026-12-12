@@ -133,6 +133,73 @@ internal static class PdfTaskUiPlanner
     }
 
     /// <summary>
+    /// A migrated PDF can still render from a copy after its source task lost both enablePdfCreation
+    /// and pdfLayoutName. Require a shared page as evidence of a copy, then recheck the current PDF
+    /// itself. A standalone custom layout may legitimately use components we cannot retarget.
+    /// </summary>
+    public static (string Layout, IReadOnlyList<string> Blockers)? ReviewCopy(
+        string taskId,
+        string taskFolder,
+        string pdfFolder
+    )
+    {
+        var settingsFile = Path.Combine(pdfFolder, TaskUiSettings.SettingsFileName);
+        if (!File.Exists(settingsFile))
+            return null;
+
+        try
+        {
+            var options = _documentOptions with { AllowDuplicateProperties = false };
+            var settings = JsonNode.Parse(TextFile.Read(settingsFile).Text, documentOptions: options) as JsonObject;
+            if (
+                settings?["pages"] is not JsonObject pages
+                || pages["order"] is not JsonArray { Count: 0 }
+                || pages.ContainsKey("groups")
+                || StringValue(pages["pdfLayoutName"]) is not { } name
+                || !TaskUiSettings.IsPlainFolderName(name)
+            )
+                return null;
+
+            var layouts = Path.Combine(pdfFolder, "layouts");
+            var pdf = Path.Combine(layouts, $"{name}.json");
+            if (!File.Exists(pdf) || !HasCopiedPage(taskFolder, layouts, pdf))
+                return null;
+
+            // Fixing an unsupported component might make the layout convertible without actually
+            // pointing its summaries at the source task. Compare the proposal without writing it.
+            var layout = JsonNode.Parse(TextFile.Read(pdf).Text, documentOptions: options);
+            var proposed = layout?.DeepClone();
+            var blockers = PdfLayoutRetargeting.Retarget(proposed, name, taskId).Blockers;
+            if (blockers.Count > 0)
+                return (name, blockers);
+            if (StringValue(settings["defaultDataType"]) is null)
+                return (name, ["the PDF settings have no defaultDataType"]);
+            if (!JsonNode.DeepEquals(layout, proposed))
+                return (name, ["its summaries still need to be converted or pointed at the source task"]);
+            return null;
+        }
+        catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
+        {
+            // Unreadable files are not evidence of a previous copy.
+            return null;
+        }
+    }
+
+    private static bool HasCopiedPage(string taskFolder, string layouts, string pdf)
+    {
+        foreach (var file in Directory.EnumerateFiles(layouts, "*.json"))
+        {
+            if (file == pdf)
+                continue;
+
+            var original = Path.Combine(taskFolder, "layouts", Path.GetFileName(file));
+            if (File.Exists(original) && File.ReadAllBytes(file).AsSpan().SequenceEqual(File.ReadAllBytes(original)))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// The settings Altinn Studio gives a PDF service task's layout set, keeping the source task's
     /// <c>hideAppNameInPdf</c>: a folder's own value overrides the app's for the PDF it renders. The order lists
     /// no page, since v9 shows the pages it lists while the task runs.
