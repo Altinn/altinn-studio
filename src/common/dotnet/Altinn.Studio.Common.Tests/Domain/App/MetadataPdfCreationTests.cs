@@ -1,7 +1,7 @@
 using Altinn.Studio.Common.Domain.App;
 using Xunit;
 
-namespace Altinn.Studio.Common.AppEditing.Tests;
+namespace Altinn.Studio.Common.Tests.Domain.App;
 
 using Assert = Xunit.Assert;
 
@@ -36,17 +36,17 @@ public sealed class MetadataPdfCreationTests
             }
             """;
 
-        var updated = MetadataPdfCreation.Remove(Read(source));
+        var updated = Read(source).RemovePdfCreation();
         Assert.NotNull(updated);
         Assert.Equal(expected, updated);
-        Assert.Same(updated, MetadataPdfCreation.Remove(Read(updated)));
+        Assert.Same(updated, Read(updated).RemovePdfCreation());
     }
 
     [Theory]
     [InlineData("""{"enablePdfCreation":true,"dataTypes":[{"enablePdfCreation":false}]}""", """{"dataTypes":[{}]}""")]
     [InlineData("{\r\n  \"id\":\"a\",\r\n  \"enablePdfCreation\":true\r\n}\r\n", "{\r\n  \"id\":\"a\"\r\n}\r\n")]
     public void PreservesOtherPropertiesAndLineEndings(string source, string expected) =>
-        Assert.Equal(expected, MetadataPdfCreation.Remove(Read(source)));
+        Assert.Equal(expected, Read(source).RemovePdfCreation());
 
     [Theory]
     [InlineData("""{"enablePdfCreation":null}""")]
@@ -56,7 +56,7 @@ public sealed class MetadataPdfCreationTests
     [InlineData("""{"dataTypes":[],"dataTypes":[{"enablePdfCreation":false}]}""")]
     [InlineData("""{"dataTypes":{},"enablePdfCreation":false}""")]
     public void DeclinesTheWholeEditWhenAnyDeclarationIsAmbiguous(string source) =>
-        Assert.Null(MetadataPdfCreation.Remove(Read(source)));
+        Assert.Null(Read(source).RemovePdfCreation());
 
     private static MetadataBindings Read(string source) =>
         Assert.IsType<MetadataBindings>(MetadataBindings.Parse(source));

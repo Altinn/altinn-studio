@@ -1,5 +1,4 @@
 using System.Text;
-using Altinn.Studio.Common.AppEditing;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
@@ -51,13 +50,13 @@ internal static class DataTypeTaskIdsMigration
         var edits = new TaskIdEdit[document.DataTypes.Count];
         foreach (var action in actions)
             edits[action.Index] = action.Edit;
-        var text = MetadataTaskIds.Apply(document, edits);
-        if (!TaskBindingPolicy.PreservesBindings(document, MetadataBindings.Parse(text), edits))
+        var text = document.ApplyTaskIdEdits(edits);
+        if (!document.PreservesTaskBindings(MetadataBindings.Parse(text), edits))
             return DocumentIssue("metadata.verificationFailed", failed: true);
 
         var updated = Utf8TextFile.ReplaceSource(path, bytes, text) with
         {
-            AcceptsLaterRevision = candidate => TaskBindingPolicy.PreservesBindings(document, Parse(candidate), edits),
+            AcceptsLaterRevision = candidate => document.PreservesTaskBindings(Parse(candidate), edits),
         };
         return new MigrationResult { Findings = findings, Edits = [updated] };
     }

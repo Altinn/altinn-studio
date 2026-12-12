@@ -51,6 +51,34 @@ public sealed class PdfMetadataPlanTests
     }
 
     [Fact]
+    public void AConflictingBindingBlocksRetiringItsPdfFlag()
+    {
+        const string source = """
+            {"dataTypes":[
+                {"id":"model","taskId":"A","taskIds":["B"],"enablePdfCreation":true,"appLogic":{"classRef":"Model"}}
+            ]}
+            """;
+        var document = Assert.IsType<MetadataBindings>(MetadataBindings.Parse(source));
+
+        Assert.Null(PdfMetadataPlan.Create(document));
+    }
+
+    [Fact]
+    public void AnUnrelatedConflictStaysVisibleWhileAnotherModelsPdfIsMigrated()
+    {
+        const string source = """
+            {"dataTypes":[
+                {"id":"other","taskId":"A","taskIds":["B"]},
+                {"id":"model","taskId":"C","enablePdfCreation":true,"appLogic":{"classRef":"Model"}}
+            ]}
+            """;
+        var plan = Create(source);
+
+        Assert.Equal("C", Assert.Single(plan.Tasks).TaskId);
+        Assert.Equal(source.Replace("\"enablePdfCreation\":true,", "", StringComparison.Ordinal), plan.Updated);
+    }
+
+    [Fact]
     public void FormDataTypesAreListedOncePerTaskInDocumentOrder()
     {
         var plan = Create(

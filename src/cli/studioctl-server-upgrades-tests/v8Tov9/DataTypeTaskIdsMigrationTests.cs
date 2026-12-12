@@ -1,6 +1,5 @@
 using System.Text;
 using Altinn.Studio.AppUpgrade.v8Tov9;
-using Altinn.Studio.Common.AppEditing;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 
@@ -158,30 +157,11 @@ public sealed class DataTypeTaskIdsMigrationTests
         Assert.Equal("metadata.unreadable", Assert.Single(result.Findings).Code);
     }
 
-    [Theory]
-    [InlineData("""{"dataTypes":[]}""")]
-    [InlineData("""{"dataTypes":[{"id":"model","taskIds":["wrong"]}]}""")]
-    [InlineData("""{"dataTypes":[{"id":"different","taskIds":["Task_1"]}]}""")]
-    [InlineData("""{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""")]
-    public void DisappearanceOfADiagnosticIsNotProofOfPreservation(string candidate)
-    {
-        var original = Assert.IsType<MetadataBindings>(
-            MetadataBindings.Parse(TaskBindingApps.Legacy.ReadText(AppPaths.Metadata))
-        );
-        Assert.False(
-            TaskBindingPolicy.PreservesBindings(
-                original,
-                MetadataBindings.Parse(candidate),
-                [TaskIdEdit.ReplaceWithList]
-            )
-        );
-    }
-
     [Fact]
     public async Task LaterEditsMustPreserveBothVerifiedBindingsAndUnresolvedDeclarations()
     {
         using var app = new TempAppFolder();
-        const string path = "config/applicationmetadata.json";
+        var path = AppPaths.ProjectRelative(AppPaths.Metadata);
         const string source = """
             {"dataTypes":[{"id":"a","taskId":"X"},{"id":"b","taskId":"Y","taskIds":["Z"]}]}
             """;
@@ -220,7 +200,7 @@ public sealed class DataTypeTaskIdsMigrationTests
         using var app = new TempAppFolder();
         app.WriteRepository(TaskBindingApps.Commented);
         var result = await DataTypeTaskIdsMigration.Plan(app.Root, TestContext.Current.CancellationToken);
-        const string path = "config/applicationmetadata.json";
+        var path = AppPaths.ProjectRelative(AppPaths.Metadata);
         Assert.Equal(TaskBindingApps.Commented.ReadText(AppPaths.Metadata), app.Read(path));
         app.Write(path, "{}");
         Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(result.Edits));

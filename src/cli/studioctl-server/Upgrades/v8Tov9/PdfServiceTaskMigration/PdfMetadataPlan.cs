@@ -1,4 +1,3 @@
-using Altinn.Studio.Common.AppEditing;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
@@ -19,28 +18,25 @@ internal sealed record PdfMetadataPlan(
     // before all affected bindings are understood and the revised metadata has been verified.
     internal static PdfMetadataPlan? Create(MetadataBindings metadata)
     {
-        var updated = MetadataPdfCreation.Remove(metadata);
+        var updated = metadata.RemovePdfCreation();
         if (updated is null)
             return null;
         if (updated == metadata.Source)
             return new(updated, [], []);
 
-        if (
-            metadata.DataTypes.Any(t => t.PdfCreation is not null && t.TaskId is not null)
-            && TaskBindingPolicy.UnresolvedIndices(metadata).Any(i => metadata.DataTypes[i].PdfCreation is not null)
-        )
-            return null;
-
         var declarations = new DataTypeDeclarations(metadata);
         var unbound = new List<string?>();
         var models = new List<(string Task, string? Model)>();
-        foreach (var binding in metadata.DataTypes)
+        for (var i = 0; i < metadata.DataTypes.Count; i++)
         {
+            var binding = metadata.DataTypes[i];
             if (binding.PdfCreation is not { } flag)
                 continue;
 
+            // Retiring a flag while its task is unresolved would lose the link needed to move PDF generation.
             if (
-                binding.HasInvalidId
+                TaskBindingPolicy.Decide(i, binding, declarations) is { Edit: TaskIdEdit.Keep }
+                || binding.HasInvalidId
                 || binding.HasDuplicateId
                 || (binding.Id is { } id && (string.IsNullOrWhiteSpace(id) || declarations.IsDuplicate(id)))
                 || binding.HasDuplicateTaskIds
@@ -68,7 +64,7 @@ internal sealed record PdfMetadataPlan(
         if (
             candidate is not { PdfCreation: null }
             || candidate.DataTypes.Any(t => t.PdfCreation is not null)
-            || !TaskBindingPolicy.PreservesBindings(metadata, candidate)
+            || !metadata.PreservesTaskBindings(candidate)
         )
             return null;
 

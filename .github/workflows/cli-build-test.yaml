@@ -11,7 +11,7 @@ on:
       # Its tests import the snapshot package from src/common through another replace directive.
       - "src/common/go/**"
       - "src/common/dotnet/Altinn.Studio.Common/**"
-      - "src/common/dotnet/Altinn.Studio.Common.AppEditing*/**"
+      - "src/common/dotnet/Altinn.Studio.Common.Sources.props"
       - "src/common/dotnet/Altinn.Studio.Common.AppTesting/**"
       - "src/tools/releaser/**"
       # studioctl's tests check the names its v9 upgrade writes against the App library's public API.

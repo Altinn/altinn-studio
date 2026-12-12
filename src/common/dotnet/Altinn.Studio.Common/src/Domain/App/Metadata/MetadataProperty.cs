@@ -23,13 +23,13 @@ abstract class MetadataProperty
     }
 
     /// <summary>The position after the previous value, or after the opening brace for the first property.</summary>
-    public int PreviousEnd { get; }
+    internal int PreviousEnd { get; }
 
     /// <summary>The opening quote of the property name.</summary>
-    public int Start { get; }
+    internal int Start { get; }
 
     /// <summary>The position after the closing quote of the property name.</summary>
-    public int NameEnd { get; }
+    internal int NameEnd { get; }
 
     /// <summary>The start of the value, including the opening quote for a string.</summary>
     public int ValueStart { get; }

@@ -12,7 +12,7 @@ It also has the Altinn Studio domain model, which every component uses for the c
 - [Domain/App](dotnet/Altinn.Studio.Common/src/Domain/App) describes app files and checks their relationships.
   The app analyzer uses the `AltinnStudioCommonAppAnalysis` selection in [the shared source list](dotnet/Altinn.Studio.Common.Sources.props)
   to compile just the metadata and task definitions it needs.
-- [Altinn.Studio.Common.AppEditing](dotnet/Altinn.Studio.Common.AppEditing) provides edits to supplied app documents.
+  It also supports pure edits to supplied app documents.
   The caller decides which operations are appropriate and owns file access.
 - [Altinn.Studio.Common.AppTesting](dotnet/Altinn.Studio.Common.AppTesting) supplies immutable repository files for tests.
   Each test host provides its own disk, compiler or in-memory adapter.

@@ -4,7 +4,7 @@ using Altinn.Studio.Common.Serialization;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// The task bindings declared in <c>config/applicationmetadata.json</c>. Each position refers to the
+/// The task bindings declared in application metadata. Each position refers to the
 /// text that was parsed, so an editor can keep the spelling of values and the formatting around them.
 /// </summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
@@ -12,7 +12,7 @@ public
 #else
 internal
 #endif
-sealed class MetadataBindings
+sealed partial class MetadataBindings
 {
     private MetadataBindings(string source, NanoJsonValue root)
     {

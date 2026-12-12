@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="../Altinn.Studio.Common.Tests.props" />
-
-  <ItemGroup>
-    <ProjectReference Include="../Altinn.Studio.Common.AppEditing/Altinn.Studio.Common.AppEditing.csproj" />
-    <ProjectReference Include="../Altinn.Studio.Common.AppTesting/Altinn.Studio.Common.AppTesting.csproj" />
-  </ItemGroup>
-</Project>
