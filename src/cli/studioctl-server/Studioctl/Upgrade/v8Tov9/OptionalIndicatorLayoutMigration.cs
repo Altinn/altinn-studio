@@ -2,7 +2,6 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Altinn.Studio.Cli.Upgrade.JsonWhitespaceRestoration;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -34,7 +33,7 @@ internal static class OptionalIndicatorLayoutMigration
             return new OptionalIndicatorLayoutMigrationResult(0, 0, []);
 
         var warnings = new List<string>();
-        var changedFiles = new List<string>();
+        var filesChanged = 0;
         var propertiesRemoved = 0;
         foreach (var layoutFile in FindLayoutFiles(uiDirectory))
         {
@@ -77,29 +76,17 @@ internal static class OptionalIndicatorLayoutMigration
                 continue;
             }
 
-            var hadTrailingNewline = decoded.Text.EndsWith('\n');
-            var updated = root.ToJsonString(_jsonOptions);
-            if (hadTrailingNewline)
-                updated += Environment.NewLine;
-
-            await Utf8TextFile.Write(layoutFile, updated, decoded.HadBom);
-            changedFiles.Add(layoutFile);
+            await Utf8TextFile.WriteUpdatedJson(
+                layoutFile,
+                root.ToJsonString(_jsonOptions),
+                decoded.Text,
+                decoded.HadBom
+            );
+            filesChanged++;
             propertiesRemoved += removedInFile;
         }
 
-        if (changedFiles.Count > 0)
-        {
-            try
-            {
-                new WhitespaceRestorationProcessor(uiDirectory).RestoreWhitespaceOnlyChanges(changedFiles);
-            }
-            catch
-            {
-                // Formatting restoration is best-effort, for example when upgrading outside a Git repository.
-            }
-        }
-
-        return new OptionalIndicatorLayoutMigrationResult(changedFiles.Count, propertiesRemoved, warnings);
+        return new OptionalIndicatorLayoutMigrationResult(filesChanged, propertiesRemoved, warnings);
     }
 
     private static string? ResolveUiDirectory(string projectFolder)

@@ -1,7 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Altinn.Studio.Cli.Upgrade.JsonWhitespaceRestoration;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -131,41 +130,12 @@ internal sealed class LayoutMigrationWorkspace
 
     public async Task Save()
     {
-        var changedFiles = new List<string>();
         foreach (var document in _documents.Where(static document => document.IsModified))
         {
             var text = document.Root.ToJsonString(_jsonOptions);
             text = LayoutJsonComments.Restore(document.OriginalText, text);
             text = document.AddManualConversionComments(text);
-            text = document.NormalizeLineEndings(text);
-            if (document.HadTrailingNewline)
-                text += document.LineEnding;
-
-            await Utf8TextFile.Write(document.FilePath, text, document.HadBom);
-            changedFiles.Add(document.FilePath);
-        }
-
-        if (changedFiles.Count == 0)
-            return;
-
-        try
-        {
-            new WhitespaceRestorationProcessor(UiDirectory).RestoreWhitespaceOnlyChanges(changedFiles);
-        }
-        catch
-        {
-            // Formatting restoration is best-effort when the app is not in a Git repository.
-        }
-
-        // Whitespace restoration uses the repository version as its source. Reassert the traits of
-        // the file supplied to this run so dirty-worktree upgrades do not change BOM or line endings.
-        foreach (var document in _documents.Where(static document => document.IsModified))
-        {
-            var (text, _) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(document.FilePath));
-            text = document.NormalizeLineEndings(text).TrimEnd('\r', '\n');
-            if (document.HadTrailingNewline)
-                text += document.LineEnding;
-            await Utf8TextFile.Write(document.FilePath, text, document.HadBom);
+            await Utf8TextFile.WriteUpdatedJson(document.FilePath, text, document.OriginalText, document.HadBom);
         }
     }
 
@@ -207,15 +177,11 @@ internal sealed class LayoutMigrationWorkspace
             OriginalText = originalText;
             HadBom = hadBom;
             Root = root;
-            HadTrailingNewline = originalText.EndsWith('\n');
-            LineEnding = originalText.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         }
 
         public string FilePath { get; }
         public string OriginalText { get; }
         public bool HadBom { get; }
-        public bool HadTrailingNewline { get; }
-        public string LineEnding { get; }
         public JsonNode Root { get; private set; }
         public bool IsModified { get; private set; }
 
@@ -226,11 +192,6 @@ internal sealed class LayoutMigrationWorkspace
             Root = root;
             IsModified = true;
         }
-
-        public string NormalizeLineEndings(string text) =>
-            LineEnding == "\n"
-                ? text.Replace("\r\n", "\n", StringComparison.Ordinal)
-                : text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal);
 
         public string AddManualConversionComments(string jsonText)
         {

@@ -2,7 +2,6 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Altinn.Studio.Cli.Upgrade.JsonWhitespaceRestoration;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -36,7 +35,7 @@ internal static class RequiredIndicatorTextMigration
             return new RequiredIndicatorTextMigrationResult(0, 0, []);
 
         var warnings = new List<string>();
-        var changedFiles = new List<string>();
+        var filesChanged = 0;
         var labelOverridesRemoved = 0;
 
         foreach (var resourceFile in Directory.EnumerateFiles(textsDirectory, "resource.*.json"))
@@ -91,29 +90,17 @@ internal static class RequiredIndicatorTextMigration
                 );
             }
 
-            var hadTrailingNewline = decoded.Text.EndsWith('\n');
-            var updated = root.ToJsonString(_jsonOptions);
-            if (hadTrailingNewline)
-                updated += Environment.NewLine;
-
-            await Utf8TextFile.Write(resourceFile, updated, decoded.HadBom);
-            changedFiles.Add(resourceFile);
+            await Utf8TextFile.WriteUpdatedJson(
+                resourceFile,
+                root.ToJsonString(_jsonOptions),
+                decoded.Text,
+                decoded.HadBom
+            );
+            filesChanged++;
             labelOverridesRemoved += labelOverrides.Count;
         }
 
-        if (changedFiles.Count > 0)
-        {
-            try
-            {
-                new WhitespaceRestorationProcessor(textsDirectory).RestoreWhitespaceOnlyChanges(changedFiles);
-            }
-            catch
-            {
-                // Formatting restoration is best-effort, for example when upgrading outside a Git repository.
-            }
-        }
-
-        return new RequiredIndicatorTextMigrationResult(changedFiles.Count, labelOverridesRemoved, warnings);
+        return new RequiredIndicatorTextMigrationResult(filesChanged, labelOverridesRemoved, warnings);
     }
 
     /// <summary>

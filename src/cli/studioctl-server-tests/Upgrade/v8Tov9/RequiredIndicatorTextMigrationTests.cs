@@ -14,6 +14,48 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public async Task PreservesUncommittedSpacesInsideValuesAndInputLineEndings(string newline)
+    {
+        const string path = "config/texts/resource.nb.json";
+        var original = """
+            {
+              "resources": [
+                {
+                  "id": "appName",
+                  "value": "AB"
+                },
+                {
+                  "id": "description",
+                  "value": "Description"
+                },
+                {
+                  "id": "help",
+                  "value": "Help"
+                },
+                {
+                  "id": "form_filler.required_label",
+                  "value": "*"
+                }
+              ]
+            }
+
+            """.ReplaceLineEndings(newline);
+        _app.Write(path, original);
+        _app.CommitEverything();
+        _app.Write(path, original.Replace("AB", "A B", StringComparison.Ordinal));
+
+        var result = await RequiredIndicatorTextMigration.Migrate(_app.Root);
+
+        Assert.Equal(1, result.LabelOverridesRemoved);
+        var updated = _app.Read(path);
+        Assert.Contains("\"A B\"", updated, StringComparison.Ordinal);
+        Assert.Equal(updated.ReplaceLineEndings(newline), updated);
+        Assert.EndsWith(newline, updated, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task RemovesRequiredLabelOverrideButKeepsDescriptionAndOtherTexts()
     {

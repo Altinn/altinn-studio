@@ -39,11 +39,7 @@ internal sealed class TempAppFolder : IDisposable
         return resolved;
     }
 
-    /// <summary>
-    /// Turns the folder into a Git repository holding everything written so far, so that migrators
-    /// which restore formatting against <c>HEAD</c> have something to compare with. Without this, a
-    /// fixture exercises only the rewrite, never the restoration on top of it.
-    /// </summary>
+    /// <summary>Records the current fixture as the Git baseline for worktree tests.</summary>
     public void CommitEverything()
     {
         Repository.Init(Root);

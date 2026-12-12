@@ -28,6 +28,19 @@ internal static class Utf8TextFile
         return (text, hadBom);
     }
 
+    /// <summary>Use the actual input as the formatting baseline, including any uncommitted changes.</summary>
+    public static Task WriteUpdatedJson(string path, string updated, string original, bool hadBom)
+    {
+        // Only normalize CRLF and LF. Unicode line separators may be part of JSON string values.
+        var newline = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var text = updated.TrimEnd('\r', '\n').Replace("\r\n", "\n", StringComparison.Ordinal);
+        if (newline == "\r\n")
+            text = text.Replace("\n", newline, StringComparison.Ordinal);
+        if (original.EndsWith('\n'))
+            text += newline;
+        return Write(path, text, hadBom);
+    }
+
     /// <summary>Writes <paramref name="text"/> as UTF-8, with a BOM iff <paramref name="withBom"/>.</summary>
     public static async Task Write(string path, string text, bool withBom)
     {

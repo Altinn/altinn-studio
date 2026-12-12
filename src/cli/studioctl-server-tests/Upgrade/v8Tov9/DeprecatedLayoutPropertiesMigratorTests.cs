@@ -765,10 +765,6 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
         Assert.True(StartsWithBom(_app.ReadBytes("ui/Task_1/layouts/Side1.json")));
     }
 
-    /// <summary>
-    /// A layout the migrator changes, holding an array compact enough that reserializing expands it -
-    /// so the run produces a whitespace-only hunk for the restoration pass to put back.
-    /// </summary>
     private const string LayoutWithSomethingToReformat = """
         {
           "data": {
