@@ -147,3 +147,20 @@ func TestUpgradeResponseContractFollowsRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestUpgradeChangeKeepsAbsentFileHashesNull(t *testing.T) {
+	t.Parallel()
+	for _, wire := range []string{
+		`{"path":"new.cs","operation":"create","beforeHash":null,"afterHash":"new","owners":["rule"],"applied":true,"staged":true}`,
+		`{"path":"old.cs","operation":"delete","beforeHash":"old","afterHash":null,"owners":[],"applied":false,"staged":false}`,
+	} {
+		var change UpgradeChange
+		if err := json.Unmarshal([]byte(wire), &change); err != nil {
+			t.Fatal(err)
+		}
+		got, err := json.Marshal(change)
+		if err != nil || string(got) != wire {
+			t.Fatalf("round trip changed report: %s, %v", got, err)
+		}
+	}
+}

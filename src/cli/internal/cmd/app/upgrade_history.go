@@ -224,7 +224,11 @@ func (s SavedUpgrade) Stale(checkout string) bool {
 		if change.Applied {
 			hash = change.AfterHash
 		}
-		expected[change.Path] = hash
+		if hash == nil {
+			expected[change.Path] = ""
+		} else {
+			expected[change.Path] = *hash
+		}
 	}
 	stale := false
 	for path, hash := range expected {

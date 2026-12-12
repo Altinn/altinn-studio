@@ -88,9 +88,9 @@ func TestSavedUpgradeUsesExpectedFileState(t *testing.T) {
 	path := filepath.Join(checkout, "file.cs")
 	digest := func(value string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(value))) }
 	report := SavedUpgrade{Report: &studioctlserver.UpgradeReport{Changes: []studioctlserver.UpgradeChange{
-		{Path: "file.cs", BeforeHash: digest("before"), AfterHash: digest("after")},
-		{Path: "added.cs", AfterHash: digest("added")},
-		{Path: "removed.cs", Applied: true, BeforeHash: digest("removed")},
+		{Path: "file.cs", BeforeHash: new(digest("before")), AfterHash: new(digest("after"))},
+		{Path: "added.cs", AfterHash: new(digest("added"))},
+		{Path: "removed.cs", Applied: true, BeforeHash: new(digest("removed"))},
 	}}}
 	if err := os.WriteFile(path, []byte("before"), osutil.FilePermDefault); err != nil {
 		t.Fatal(err)
@@ -150,8 +150,8 @@ func TestSavedUpgradeChecksEvidenceAndPartialReceipt(t *testing.T) {
 	saved := SavedUpgrade{Report: &studioctlserver.UpgradeReport{
 		EvidenceHashes: map[string]string{"settings.json": digest("manual"), "first.cs": digest("old")},
 		Changes: []studioctlserver.UpgradeChange{
-			{Path: "first.cs", BeforeHash: digest("old"), AfterHash: digest("installed"), Applied: true},
-			{Path: "second.cs", BeforeHash: digest("unmodified"), AfterHash: digest("planned")},
+			{Path: "first.cs", BeforeHash: new(digest("old")), AfterHash: new(digest("installed")), Applied: true},
+			{Path: "second.cs", BeforeHash: new(digest("unmodified")), AfterHash: new(digest("planned"))},
 		},
 	}}
 	if saved.Stale(checkout) {

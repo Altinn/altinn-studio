@@ -22,7 +22,7 @@ var (
 
 // UpgradeReport is the durable, structured subset. Never persist free-form server output or steps.
 type UpgradeReport struct {
-	EvidenceHashes  map[string]string `json:"evidenceHashes,omitempty"`
+	EvidenceHashes  map[string]string `json:"evidenceHashes"`
 	RunID           string            `json:"runId"`
 	EngineVersion   string            `json:"engineVersion,omitempty"`
 	Mode            string            `json:"mode"`
@@ -46,9 +46,9 @@ func (r *UpgradeReport) Preview() bool {
 type UpgradeChange struct {
 	Path       string   `json:"path"`
 	Operation  string   `json:"operation"`
-	BeforeHash string   `json:"beforeHash"`
-	AfterHash  string   `json:"afterHash"`
-	Owners     []string `json:"owners,omitempty"`
+	BeforeHash *string  `json:"beforeHash"`
+	AfterHash  *string  `json:"afterHash"`
+	Owners     []string `json:"owners"`
 	Applied    bool     `json:"applied"`
 	Staged     bool     `json:"staged"`
 }
