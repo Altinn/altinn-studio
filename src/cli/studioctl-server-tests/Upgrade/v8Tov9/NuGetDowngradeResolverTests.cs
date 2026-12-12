@@ -39,15 +39,17 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
         Assert.Contains("Missing.Sdk", todo);
     }
 
-    [Fact]
-    public void SetPackageReferenceVersions_RaisesExistingReferenceOnly()
+    [Theory]
+    [InlineData("Version")]
+    [InlineData("version")]
+    public void SetPackageReferenceVersions_RaisesExistingReferenceOnly(string metadataName)
     {
         var csproj = _app.Write(
             "App.csproj",
-            """
+            $"""
             <Project Sdk="Microsoft.NET.Sdk.Web">
               <ItemGroup>
-                <PackageReference Include="Azure.Identity" Version="1.17.1" />
+                <PackageReference Include="Azure.Identity" {metadataName}="1.17.1" />
               </ItemGroup>
             </Project>
             """
@@ -63,10 +65,9 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
         Assert.DoesNotContain("Not.Referenced", updated);
 
         var doc = XDocument.Load(csproj);
-        var version = doc.Descendants("PackageReference")
-            .Single(e => e.Attribute("Include")?.Value == "Azure.Identity")
-            .Attribute("Version")
-            ?.Value;
-        Assert.Equal("1.21.0", version);
+        var reference = Assert.Single(doc.Descendants("PackageReference"));
+        Assert.Equal("Azure.Identity", reference.Attribute("Include")?.Value);
+        Assert.Equal("1.21.0", reference.Attribute(metadataName)?.Value);
+        Assert.Equal(2, reference.Attributes().Count());
     }
 }

@@ -212,7 +212,13 @@ internal sealed class ProjectFileRewriter
                 continue;
             }
 
-            packageElements.ForEach(e => e.SetAttributeValue("Version", version));
+            foreach (var element in packageElements)
+            {
+                if (AltinnPackageReferences.VersionAttribute(element) is { } attribute)
+                    attribute.SetValue(version);
+                else
+                    element.Add(new XAttribute("Version", version));
+            }
             updated.Add(packageName);
         }
 
@@ -336,7 +342,9 @@ internal sealed class ProjectFileRewriter
         return _doc
             .Root?.Elements("ItemGroup")
             .Elements("PackageReference")
-            .Where(x => string.Equals(x.Attribute("Include")?.Value, packageName, StringComparison.OrdinalIgnoreCase))
+            .Where(x =>
+                string.Equals(x.Attribute("Include")?.Value.Trim(), packageName, StringComparison.OrdinalIgnoreCase)
+            )
             .ToList();
     }
 

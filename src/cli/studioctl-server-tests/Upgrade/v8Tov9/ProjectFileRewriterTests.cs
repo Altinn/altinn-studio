@@ -139,6 +139,43 @@ public sealed class ProjectFileRewriterTests : IDisposable
         Assert.Equal("9.0.5", resumed.DeclaredLibrary?.SemanticVersion?.Value);
     }
 
+    [Theory]
+    [InlineData("version", "Version")]
+    [InlineData("Version", "VERSION")]
+    public void UpgradeRewritesTheVersionAttributeThatTheProjectReaderRecognized(string api, string core)
+    {
+        var path = _app.Write(
+            "App.csproj",
+            $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" {api}="8.12.13">
+                  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+                </PackageReference>
+                <PackageReference Include="Altinn.App.Core" {core}="8.12.13" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        ProjectChecks ReadProject() =>
+            new(
+                TestAppSource.Describe(
+                    TestApp.Empty().WithFile(AppPaths.Project, _app.ReadBytes(AppPaths.ProjectFileName))
+                )
+            );
+
+        Assert.True(ReadProject().SupportedSourceVersion());
+        UpgradeAndApply(path, "net11.0");
+
+        var packages = XDocument.Load(path).Descendants("PackageReference").ToArray();
+        Assert.Equal("9.0.5", packages[0].Attribute(api)?.Value);
+        Assert.Equal("9.0.5", packages[1].Attribute(core)?.Value);
+        Assert.All(packages, p => Assert.Equal(2, p.Attributes().Count()));
+        Assert.Equal("PreserveNewest", packages[0].Element("CopyToOutputDirectory")?.Value);
+        Assert.True(ReadProject().IsTargetVersion());
+    }
+
     [Fact]
     public void Upgrade_LeavesAltinnAppCoreUndeclared_WhenOnlyApiWasPresent()
     {
