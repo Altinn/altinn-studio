@@ -1,10 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Text;
 using System.Xml;
-using System.Xml.Linq;
 
 namespace Altinn.Studio.Common.Domain.App;
 
@@ -19,8 +16,6 @@ internal
 #endif
 sealed class TaskBindingReader : IAppSourceReader
 {
-    private static readonly XNamespace _bpmn = "http://www.omg.org/spec/BPMN/20100524/MODEL";
-    private static readonly XNamespace _altinn = "http://altinn.no/process";
     private AppFilePath? _metadataPath;
     private AppFilePath? _processPath;
     private DataTypeDeclarations? _dataTypes;
@@ -77,56 +72,31 @@ sealed class TaskBindingReader : IAppSourceReader
 
     private static Dictionary<string, string?>? ReadTasks(string content)
     {
-        XElement? root;
+        FormsProcess process;
         try
         {
-            using var input = new StringReader(content);
-            using var xml = XmlReader.Create(input, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
-            root = XDocument.Load(xml, LoadOptions.PreserveWhitespace).Root;
+            process = FormsProcess.Parse(content);
         }
         catch (XmlException)
         {
             return null;
         }
 
-        if (root is null || root.Name != _bpmn + "definitions")
-        {
-            return null;
-        }
-
-        var processes = root.Elements(_bpmn + "process").Take(2).ToArray();
-        if (processes.Length != 1)
+        if (!process.HasSingleProcess)
         {
             return null;
         }
 
         var tasks = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (var task in processes[0].Elements())
+        foreach (var task in process.Tasks)
         {
-            if (task.Name != _bpmn + "task" && task.Name != _bpmn + "serviceTask")
-            {
-                continue;
-            }
-
-            if (task.Attribute("id")?.Value is not { Length: > 0 } id || tasks.ContainsKey(id))
+            if (task.Id is not { Length: > 0 } id || tasks.ContainsKey(id) || task.HasAmbiguousType)
             {
                 return null;
             }
 
-            var types = task.Elements(_bpmn + "extensionElements")
-                .Elements(_altinn + "taskExtension")
-                .Elements(_altinn + "taskType")
-                .Take(2)
-                .ToArray();
-            if (types.Length > 1)
-            {
-                return null;
-            }
-
-            // The runtime resolves the exact type string against registered tasks, including custom ones.
-            tasks.Add(id, types.Length == 1 ? types[0].Value : null);
+            tasks.Add(id, task.Type);
         }
-
         return tasks;
     }
 }

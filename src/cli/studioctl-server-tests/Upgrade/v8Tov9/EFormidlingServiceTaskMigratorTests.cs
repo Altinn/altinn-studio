@@ -459,6 +459,169 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
     }
 
     [Fact]
+    public async Task RetainedInlineGate_StillNeedsCleanupAfterTheMetadataWasRemoved()
+    {
+        const string settings = "appsettings.Staging.json";
+        const string gate = """
+            {
+              "AppSettings": {"EnableEFormidling": true, "Other": 17}
+            }
+            """;
+        _app.Write("config/applicationmetadata.json", MetadataWithEFormidling(_fullConfig));
+        _app.Write("config/process/process.bpmn", LinearProcess());
+        _app.Write(settings, gate);
+
+        var original = await MigrateResult();
+        var task = _app.Read("config/process/process.bpmn");
+        Assert.DoesNotContain("eFormidling", _app.Read("config/applicationmetadata.json"), StringComparison.Ordinal);
+
+        var repeat = await MigrateResult();
+
+        Assert.Equal(task, _app.Read("config/process/process.bpmn"));
+        Assert.Equal(gate, _app.Read(settings));
+        Assert.Equal(
+            ["eformidling.retainedGate", "eformidling.finishCleanup"],
+            repeat.Findings.Select(item => item.Code)
+        );
+        foreach (var run in new[] { original, repeat })
+        {
+            var action = Assert.Single(run.Findings, item => item.RequiresManualWork);
+            Assert.Equal("eformidling.finishCleanup", action.Code);
+            Assert.Equal(
+                new UpgradeEvidence("App/appsettings.Staging.json", 2, "AppSettings:EnableEFormidling"),
+                Assert.Single(action.Evidence)
+            );
+        }
+
+        _app.Write(settings, """{"AppSettings":{"Other":17}}""");
+        Assert.Empty((await MigrateResult()).Findings);
+    }
+
+    [Fact]
+    public async Task ChangedGate_RejectsTheBatchPlannedFromTheEarlierSettings()
+    {
+        var metadata = MetadataWithEFormidling(_fullConfig);
+        var process = LinearProcess();
+        _app.Write("config/applicationmetadata.json", metadata);
+        var processFile = _app.Write("config/process/process.bpmn", process);
+        WriteEnableEFormidling(enabled: true);
+        var proposed = new List<DocumentEdit>();
+        var writer = new CandidateWriter(batch =>
+        {
+            proposed.AddRange(batch);
+            // Simulate an edit between calculating the gate and cleaning up the legacy settings.
+            if (batch.Any(edit => edit.Path == processFile))
+                WriteEnableEFormidling(enabled: false);
+        });
+
+        await new EFormidlingServiceTaskMigrator(_app.Root).Migrate(writer);
+
+        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(proposed));
+        Assert.Equal(metadata, _app.Read("config/applicationmetadata.json"));
+        Assert.Equal(process, _app.Read("config/process/process.bpmn"));
+        Assert.Contains("\"EnableEFormidling\": false", _app.Read("appsettings.json"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RetainedMetadata_PreservesTheGateUntilARetryCanVerifyTheInstalledTask()
+    {
+        const string file = "config/applicationmetadata.json";
+        var removable = MetadataWithEFormidling(_fullConfig);
+        var inline = removable.Replace("\n  \"eFormidling\"", " \"eFormidling\"", StringComparison.Ordinal);
+        _app.Write(file, inline);
+        _app.Write("config/process/process.bpmn", LinearProcess());
+        WriteEnableEFormidling(enabled: true);
+        var gate = _app.Read("appsettings.json");
+
+        var first = await MigrateResult();
+        var task = _app.Read("config/process/process.bpmn");
+        var repeat = await MigrateResult();
+
+        Assert.Equal(gate, _app.Read("appsettings.json"));
+        Assert.Equal(inline, _app.Read(file));
+        Assert.Equal(task, _app.Read("config/process/process.bpmn"));
+        foreach (var run in new[] { first, repeat })
+        {
+            var action = Assert.Single(run.Findings, item => item.RequiresManualWork);
+            Assert.Equal("eformidling.finishCleanup", action.Code);
+            Assert.Equal("eFormidling", Assert.Single(action.Evidence).Symbol);
+        }
+
+        _app.Write(file, removable);
+        var resumed = await MigrateResult();
+
+        Assert.False(resumed.RequiresManualFollowUp);
+        Assert.Equal(task, _app.Read("config/process/process.bpmn"));
+        Assert.DoesNotContain("eFormidling", _app.Read(file), StringComparison.Ordinal);
+        Assert.DoesNotContain("EnableEFormidling", _app.Read("appsettings.json"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GateCleanup_OnlyTouchesTheFlagInTheAppSettingsSection()
+    {
+        const string settings = """
+            {
+              "Other": {
+                "EnableEFormidling": true
+              },
+              "Example": "EnableEFormidling",
+              "AppSettings": {
+                "Nested": {"EnableEFormidling":true},
+                "EnableEFormidling": false
+              }
+            }
+            """;
+        _app.Write("config/applicationmetadata.json", MetadataWithEFormidling(_fullConfig));
+        _app.Write("config/process/process.bpmn", LinearProcess());
+        _app.Write("appsettings.json", settings);
+
+        var result = await MigrateResult();
+
+        var expected = settings.Replace(",\n    \"EnableEFormidling\": false", "", StringComparison.Ordinal);
+        Assert.False(result.RequiresManualFollowUp);
+        Assert.Equal(expected, _app.Read("appsettings.json"));
+        Assert.Empty((await MigrateResult()).Findings);
+        Assert.Equal(expected, _app.Read("appsettings.json"));
+    }
+
+    [Theory]
+    [InlineData("true // keep this comment")]
+    [InlineData("\"UNKNOWN\"")]
+    [InlineData("42")]
+    public async Task UnexpectedGateSyntax_IsPreservedAndStillReportedOnRetry(string value)
+    {
+        var settings = "{\n  \"AppSettings\": {\n    \"EnableEFormidling\": " + value + "\n  }\n}";
+        _app.Write("config/applicationmetadata.json", MetadataWithEFormidling(_fullConfig));
+        _app.Write("config/process/process.bpmn", LinearProcess());
+        _app.Write("appsettings.json", settings);
+
+        var first = await MigrateResult();
+        var repeat = await MigrateResult();
+
+        Assert.Equal(settings, _app.Read("appsettings.json"));
+        foreach (var run in new[] { first, repeat })
+        {
+            var gate = Assert.Single(run.Findings, item => item.Code == "eformidling.retainedGate");
+            Assert.Equal(3, Assert.Single(gate.Evidence).Line);
+            Assert.Equal(
+                "eformidling.finishCleanup",
+                Assert.Single(run.Findings, item => item.RequiresManualWork).Code
+            );
+        }
+    }
+
+    [Fact]
+    public async Task AbsentLegacyBlock_DoesNotRetireAStandaloneWholeLineGate()
+    {
+        _app.Write("config/applicationmetadata.json", """{"dataTypes":[]}""");
+        WriteEnableEFormidling(enabled: false);
+        var settings = _app.Read("appsettings.json");
+        var result = await MigrateResult();
+        Assert.Empty(result.Findings);
+        Assert.Equal(settings, _app.Read("appsettings.json"));
+    }
+
+    [Fact]
     public async Task ConflictingAliases_KeepBothSourcesAndEnableTheEnvironment()
     {
         _app.Write("config/applicationmetadata.json", MetadataWithEFormidling(_fullConfig));

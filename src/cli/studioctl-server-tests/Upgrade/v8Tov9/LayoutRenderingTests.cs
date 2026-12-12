@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
@@ -7,6 +8,32 @@ namespace Studioctl.Tests.Upgrade.v8Tov9;
 
 public sealed class LayoutRenderingTests
 {
+    [Fact]
+    public void AppSourceRetainsTheOriginalRuleAndItsManualMarker()
+    {
+        var component = new JsonObject();
+        ManualRuleMarker.AttachSource(component, "{}", "obj => obj.a");
+        Assert.Equal(
+            "Rule config: {} | Original JS function: obj => obj.a",
+            component["_conversionFailureInfo"]?.GetValue<string>()
+        );
+        var value = ManualRuleMarker.Placeholder("rule-1").ToJsonString();
+        Assert.Equal("\"__MANUAL_CONVERSION_REQUIRED_rule-1__\"", value);
+        const string comment = """
+              /* TODO: MANUAL CONVERSION REQUIRED for legacy rule 'rule-1'.
+                 Use _conversionFailureInfo above to finish the conversion, then remove it.
+                 Replace MANUAL_CONVERSION_REQUIRED with a valid hidden expression.
+                 Remove this rule from RuleConfiguration.json before rerunning the upgrade.
+              */
+            """;
+        var property = ManualRuleMarker.Render("  \"hidden\": " + value + ",");
+        var operand = ManualRuleMarker.Render("  " + value);
+        Assert.Equal(comment + "\n  \"hidden\": MANUAL_CONVERSION_REQUIRED,", property);
+        Assert.Equal(comment + "\n  MANUAL_CONVERSION_REQUIRED", operand);
+        Assert.True(ManualRuleMarker.IsPresent(property));
+        Assert.True(ManualRuleMarker.IsPresent(operand));
+    }
+
     [Fact]
     public async Task OptionalIndicatorCleanupSkipsOnlyThePageNeedingManualConversionOnBothRuns()
     {

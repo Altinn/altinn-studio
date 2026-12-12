@@ -54,20 +54,18 @@ internal sealed class EFormidlingServiceTaskMigrator
                     ),
                 ]
             );
-        if (config is null)
+        var appFolder = Path.Combine(_projectFolder, AppPaths.App);
+        if (config is null || config.IsEmpty)
         {
-            // No eFormidling block at all - nothing to migrate.
-            return new MigrationResult(findings: findings);
-        }
-
-        if (config.IsEmpty)
-        {
-            // An empty (or null) block never configured anything; removing it clears the analyzer
-            // error without adding a service task.
-            if (metadataRewriter.TryStripEFormidlingBlock(edits))
+            // An empty block never configured a shipment. A previous migration may also have
+            // removed the block but left an inline gate which still needs manual cleanup.
+            if (config is not null && metadataRewriter.TryStripEFormidlingBlock(edits))
                 findings.Add(
                     UpgradeFinding.Review("eformidling.emptyBlock", evidence: [EFormidlingEvidence.Metadata()])
                 );
+            var remaining = await AppSettingsEFormidlingRewriter.Read(appFolder, cleanupOnly: true);
+            remaining.CheckGateCleanup(retire: false);
+            findings.AddRange(remaining.Findings);
             return Finish(findings);
         }
 
@@ -98,8 +96,7 @@ internal sealed class EFormidlingServiceTaskMigrator
             return new MigrationResult(findings: findings);
         }
 
-        var appFolder = Path.Combine(_projectFolder, AppPaths.App);
-        var settingsRewriter = new AppSettingsEFormidlingRewriter(appFolder);
+        var settingsRewriter = await AppSettingsEFormidlingRewriter.Read(appFolder);
         var gate = settingsRewriter.ReadGate();
 
         var processRewriter = new EFormidlingProcessRewriter(processFile, findings);
@@ -141,9 +138,10 @@ internal sealed class EFormidlingServiceTaskMigrator
             }
         }
 
-        // Strip the legacy configuration last, so a failure above leaves it untouched.
-        metadataRewriter.TryStripEFormidlingBlock(edits);
-        await settingsRewriter.StripEnableEFormidling(edits);
+        // A retry compares the installed task to the legacy configuration, including the gate.
+        // Retiring the gate alone would make a matching, enabled task look like a conflict.
+        var stripped = metadataRewriter.TryStripEFormidlingBlock(edits);
+        settingsRewriter.CheckGateCleanup(retire: stripped, edits);
         findings.AddRange(settingsRewriter.Findings);
 
         if (config.ServiceId is not null)

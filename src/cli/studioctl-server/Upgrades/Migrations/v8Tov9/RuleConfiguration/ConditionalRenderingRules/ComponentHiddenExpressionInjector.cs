@@ -20,116 +20,40 @@ internal sealed class ComponentHiddenExpressionInjector(LayoutFileManager layout
         string? ruleConfigJson = null
     )
     {
-        // Find the component
-        var componentLocation = layoutManager.FindComponentById(componentId);
-        if (componentLocation == null)
-        {
+        if (layoutManager.FindComponentById(componentId) is not { } location)
             return new InjectionResult(componentId, InjectionStatus.ComponentNotFound);
-        }
 
-        var (document, component) = componentLocation.Value;
-        var layoutFile = document.RelativePath;
+        var (document, component) = location;
+        var existing = component["hidden"];
+        var manual = conversionResult.Failure is not null;
+        var expression = manual
+            ? ManualRuleMarker.Placeholder(ruleId)
+            : JsonSerializer.SerializeToNode(conversionResult.Expression)
+                ?? throw new InvalidOperationException("Failed to serialize expression");
 
-        // Check for existing hidden property
-        bool hasExistingHidden = component["hidden"] is not null;
-        JsonNode? existingHiddenExpression = null;
-        if (hasExistingHidden)
-        {
-            existingHiddenExpression = component["hidden"]?.DeepClone();
-        }
-
-        // Handle conversion failure
-        if (conversionResult.Status == ConversionStatus.Failed)
-        {
-            var placeholder = $"__MANUAL_CONVERSION_REQUIRED_{ruleId}__";
-            if (ContainsExpression(existingHiddenExpression, JsonValue.Create(placeholder)))
-            {
-                return new InjectionResult(componentId, InjectionStatus.PendingConversion, layoutFile);
-            }
-
-            // Store the rule config and JS function in a comment property for developer reference
-            var commentInfo = "";
-            if (!string.IsNullOrEmpty(ruleConfigJson))
-            {
-                commentInfo += $"Rule config: {ruleConfigJson}";
-            }
-            if (!string.IsNullOrEmpty(jsFunctionBody))
-            {
-                if (!string.IsNullOrEmpty(commentInfo))
-                {
-                    commentInfo += " | ";
-                }
-                commentInfo += $"Original JS function: {jsFunctionBody}";
-            }
-
-            component["_conversionFailureInfo"] = commentInfo;
-
-            // Inject placeholder that will be replaced with invalid JSON
-            var placeholderNode = JsonValue.Create(placeholder);
-            if (placeholderNode == null)
-            {
-                throw new InvalidOperationException("Failed to create placeholder node");
-            }
-
-            // If there's an existing hidden expression, combine with 'or'
-            JsonNode finalExpression;
-            if (existingHiddenExpression != null)
-            {
-                var serializedNode = JsonSerializer.SerializeToNode(
-                    new object[] { "or", existingHiddenExpression, placeholderNode }
-                );
-                if (serializedNode == null)
-                {
-                    throw new InvalidOperationException("Failed to serialize combined expression");
-                }
-                finalExpression = serializedNode;
-            }
-            else
-            {
-                finalExpression = placeholderNode;
-            }
-
-            component["hidden"] = finalExpression;
-            document.MarkModified(requiresManualConversion: true);
-
-            return new InjectionResult(componentId, InjectionStatus.ConversionFailed, layoutFile);
-        }
-
-        // Inject the successfully converted expression
-        var expressionNode = JsonSerializer.SerializeToNode(conversionResult.Expression);
-        if (expressionNode == null)
-        {
-            throw new InvalidOperationException("Failed to serialize expression");
-        }
-
-        if (ContainsExpression(existingHiddenExpression, expressionNode))
-        {
-            return new InjectionResult(componentId, InjectionStatus.AlreadyApplied, layoutFile);
-        }
-
-        // If there's an existing hidden expression, combine with 'or'
-        JsonNode finalHiddenExpression;
-        if (existingHiddenExpression != null)
-        {
-            var serializedNode = JsonSerializer.SerializeToNode(
-                new object[] { "or", existingHiddenExpression, expressionNode }
+        if (ContainsExpression(existing, expression))
+            return new InjectionResult(
+                componentId,
+                manual ? InjectionStatus.PendingConversion : InjectionStatus.AlreadyApplied,
+                document.RelativePath
             );
-            if (serializedNode == null)
-            {
-                throw new InvalidOperationException("Failed to serialize combined expression");
-            }
-            finalHiddenExpression = serializedNode;
-        }
-        else
+
+        if (manual)
+            ManualRuleMarker.AttachSource(component, ruleConfigJson, jsFunctionBody);
+
+        component["hidden"] = existing is null
+            ? expression
+            : JsonSerializer.SerializeToNode(new object[] { "or", existing, expression })
+                ?? throw new InvalidOperationException("Failed to serialize combined expression");
+        document.MarkModified(requiresManualConversion: manual);
+
+        var status = (manual, existing) switch
         {
-            finalHiddenExpression = expressionNode;
-        }
-
-        component["hidden"] = finalHiddenExpression;
-        document.MarkModified();
-
-        var status = hasExistingHidden ? InjectionStatus.ExistingHiddenConflict : InjectionStatus.Success;
-        return new InjectionResult(componentId, status, layoutFile);
+            (true, _) => InjectionStatus.ConversionFailed,
+            (false, null) => InjectionStatus.Success,
+            _ => InjectionStatus.ExistingHiddenConflict,
+        };
+        return new InjectionResult(componentId, status, document.RelativePath);
     }
 
     private static bool ContainsExpression(JsonNode? existing, JsonNode expected)

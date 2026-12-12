@@ -42,8 +42,8 @@ internal sealed class RuleHandlerParser
             // Extract global constants first (they may be used in function bodies)
             ExtractGlobalConstants(program);
 
-            ExtractFunctionsFromObject(program, "conditionalRuleHandlerObject", _conditionalFunctions);
-            ExtractFunctionsFromObject(program, "ruleHandlerObject", _dataProcessingFunctions);
+            ExtractFunctionsFromObject(program, jsContent, "conditionalRuleHandlerObject", _conditionalFunctions);
+            ExtractFunctionsFromObject(program, jsContent, "ruleHandlerObject", _dataProcessingFunctions);
             var assigned = AssignedNames(program).ToHashSet(StringComparer.Ordinal);
             RemoveReassigned("conditionalRuleHandlerObject", _conditionalFunctions);
             RemoveReassigned("ruleHandlerObject", _dataProcessingFunctions);
@@ -96,8 +96,9 @@ internal sealed class RuleHandlerParser
     /// <summary>
     /// Extract functions from a JavaScript object declaration using AST
     /// </summary>
-    private void ExtractFunctionsFromObject(
+    private static void ExtractFunctionsFromObject(
         Script program,
+        string source,
         string objectName,
         Dictionary<string, JavaScriptFunction> targetDict
     )
@@ -114,7 +115,7 @@ internal sealed class RuleHandlerParser
                         // Found the object, now extract its functions
                         if (declarator.Init is ObjectExpression objExpr)
                         {
-                            ExtractFunctionsFromObjectExpression(objExpr, targetDict);
+                            ExtractFunctionsFromObjectExpression(objExpr, source, targetDict);
                         }
                         return;
                     }
@@ -126,8 +127,9 @@ internal sealed class RuleHandlerParser
     /// <summary>
     /// Extract functions from an ObjectExpression AST node
     /// </summary>
-    private void ExtractFunctionsFromObjectExpression(
+    private static void ExtractFunctionsFromObjectExpression(
         ObjectExpression objExpr,
+        string source,
         Dictionary<string, JavaScriptFunction> targetDict
     )
     {
@@ -166,13 +168,10 @@ internal sealed class RuleHandlerParser
                             ? paramId.Name
                             : string.Empty;
 
-                    // Reconstruct the function implementation from the AST
-                    var functionImpl = ReconstructFunction(function);
-
                     targetDict[functionName] = new JavaScriptFunction
                     {
                         Name = functionName,
-                        Implementation = functionImpl,
+                        Implementation = FunctionSource(function, source),
                         ParameterName = paramName,
                         FunctionAst = function,
                     };
@@ -181,27 +180,12 @@ internal sealed class RuleHandlerParser
         }
     }
 
-    /// <summary>
-    /// Reconstruct a function implementation string from a function AST node (FunctionExpression or ArrowFunctionExpression)
-    /// </summary>
-    private string ReconstructFunction(IFunction function)
+    // Acornima's offsets belong to the exact revision we parsed. The file may have changed
+    // on disk since the legacy inputs were captured.
+    private static string FunctionSource(IFunction function, string source)
     {
-        // Get the original source code for the function
-        // Acornima preserves the original range, so we can extract it
-        var start = function.Range.Start;
-        var end = function.Range.End;
-
-        var jsContent = File.ReadAllText(_ruleHandlerPath);
-        var functionCode = jsContent.Substring(start, end - start);
-
-        // If this is a FunctionExpression (anonymous function), wrap it in parentheses
-        // so it can be parsed as an expression statement
-        if (function is FunctionExpression)
-        {
-            functionCode = $"({functionCode})";
-        }
-
-        return functionCode;
+        var body = source[function.Range.Start..function.Range.End];
+        return function is FunctionExpression ? $"({body})" : body;
     }
 
     /// <summary>

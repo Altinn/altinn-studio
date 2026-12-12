@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -74,7 +75,7 @@ internal sealed class LayoutMigrationWorkspace
             }
             catch (JsonException exception)
             {
-                if (text.Contains("MANUAL CONVERSION REQUIRED", StringComparison.Ordinal))
+                if (ManualRuleMarker.IsPresent(text))
                     manualConversionFiles.Add(path);
                 else
                     unreadableFiles.Add(
@@ -152,7 +153,7 @@ internal sealed class LayoutMigrationWorkspace
             cancellationToken.ThrowIfCancellationRequested();
             var text = document.Root.ToJsonString(_jsonOptions);
             text = LayoutJsonComments.Restore(document.OriginalText, text);
-            text = document.AddManualConversionComments(text);
+            text = ManualRuleMarker.Render(text);
             edits.Add(Utf8TextFile.ReplaceJson(document.FilePath, text, document.OriginalText, document.HadBom));
         }
         return edits;
@@ -218,49 +219,6 @@ internal sealed class LayoutMigrationWorkspace
         {
             Root = root;
             IsModified = true;
-        }
-
-        public string AddManualConversionComments(string jsonText)
-        {
-            if (!jsonText.Contains("__MANUAL_CONVERSION_REQUIRED_", StringComparison.Ordinal))
-                return jsonText;
-
-            var lines = jsonText.Split('\n');
-            var output = new List<string>(lines.Length);
-            foreach (var line in lines)
-            {
-                var trimmed = line.TrimStart();
-                var isArrayValue = trimmed.StartsWith("\"__MANUAL_CONVERSION_REQUIRED_", StringComparison.Ordinal);
-                var isHiddenProperty = trimmed.StartsWith(
-                    "\"hidden\": \"__MANUAL_CONVERSION_REQUIRED_",
-                    StringComparison.Ordinal
-                );
-                if (!isArrayValue && !isHiddenProperty)
-                {
-                    output.Add(line);
-                    continue;
-                }
-
-                var markerStart =
-                    line.IndexOf("__MANUAL_CONVERSION_REQUIRED_", StringComparison.Ordinal)
-                    + "__MANUAL_CONVERSION_REQUIRED_".Length;
-                var markerEnd = line.IndexOf("__\"", markerStart, StringComparison.Ordinal);
-                var ruleId = markerEnd > markerStart ? line[markerStart..markerEnd] : "unknown";
-                var indent = line[..(line.Length - line.TrimStart().Length)];
-                output.Add($"{indent}/* TODO: MANUAL CONVERSION REQUIRED for legacy rule '{ruleId}'.");
-                output.Add($"{indent}   Use _conversionFailureInfo above to finish the conversion, then remove it.");
-                output.Add($"{indent}   Replace MANUAL_CONVERSION_REQUIRED with a valid hidden expression.");
-                output.Add($"{indent}   Remove this rule from RuleConfiguration.json before rerunning the upgrade.");
-                output.Add($"{indent}*/");
-                var trailingComma = line.TrimEnd().EndsWith(',') ? "," : "";
-                output.Add(
-                    isArrayValue
-                        ? $"{indent}MANUAL_CONVERSION_REQUIRED{trailingComma}"
-                        : $"{indent}\"hidden\": MANUAL_CONVERSION_REQUIRED{trailingComma}"
-                );
-            }
-
-            return string.Join("\n", output);
         }
     }
 }

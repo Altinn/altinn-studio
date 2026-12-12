@@ -8,9 +8,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// <summary>Only a verified change carries replacement bytes. A blocked decision can coexist with safe edits.</summary>
 internal sealed record SettingsEdit(byte[]? Replacement, IReadOnlyList<SettingDecision> Decisions);
 
-// The two obsolete switches require value-dependent advice. Do not retain arbitrary configuration
+// Obsolete switches may require value-dependent advice. Do not retain arbitrary configuration
 // values or a node with a reference to the entire source document in a decision.
-internal sealed record SettingDecision(string Key, bool Removed, SettingFlag? Flag);
+internal sealed record SettingDecision(string Key, bool Removed, SettingFlag? Flag, int Line);
 
 internal readonly record struct SettingFlag(bool Enabled, string Literal);
 
@@ -59,7 +59,7 @@ internal sealed class AppSettingsDocument
     private static ReadOnlySpan<byte> WithoutBom(ReadOnlySpan<byte> bytes) =>
         bytes.StartsWith(Encoding.UTF8.Preamble) ? bytes[Encoding.UTF8.Preamble.Length..] : bytes;
 
-    internal SettingsEdit Remove(IReadOnlySet<string> keys)
+    internal SettingsEdit Remove(IReadOnlySet<string> keys, bool allowTrailingComment = true)
     {
         var json = WithoutBom(_source);
         var matches = Locate(json, keys);
@@ -83,7 +83,7 @@ internal sealed class AppSettingsDocument
                 group.Count() == 1
                 && value is not (JsonArray or JsonObject)
                 && !_root.Any(p => p.Key.Equals(match.Key, StringComparison.OrdinalIgnoreCase))
-                && TryRemoveLine(json, match, removals);
+                && TryRemoveLine(json, match, removals, allowTrailingComment);
             if (remove)
             {
                 previousRemoval = match;
@@ -94,7 +94,8 @@ internal sealed class AppSettingsDocument
                 value is JsonValue && bool.TryParse(value.ToString(), out var enabled)
                     ? new SettingFlag(enabled, value.ToJsonString())
                     : null;
-            decisions.Add(new SettingDecision(match.Key, remove, flag));
+            var line = json[..match.Start].Count((byte)'\n') + 1;
+            decisions.Add(new SettingDecision(match.Key, remove, flag, line));
         }
 
         if (removals.Count == 0)
@@ -162,7 +163,12 @@ internal sealed class AppSettingsDocument
         return matches;
     }
 
-    private static bool TryRemoveLine(ReadOnlySpan<byte> json, Property property, List<Range> removals)
+    private static bool TryRemoveLine(
+        ReadOnlySpan<byte> json,
+        Property property,
+        List<Range> removals,
+        bool allowTrailingComment
+    )
     {
         var start = json[..property.Start].LastIndexOf((byte)'\n') + 1;
         var newline = json[property.End..].IndexOf((byte)'\n');
@@ -178,7 +184,7 @@ internal sealed class AppSettingsDocument
         var hasComma = suffix.StartsWith(","u8);
         if (hasComma)
             suffix = suffix[1..].Trim(" \t\r"u8);
-        if (!suffix.IsEmpty && !suffix.StartsWith("//"u8))
+        if (!suffix.IsEmpty && (!allowTrailingComment || !suffix.StartsWith("//"u8)))
             return false;
 
         // A final property without its own comma takes the separator of the last retained sibling.

@@ -5,11 +5,13 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.EFormidlingServiceTaskMigration;
 
 internal static class EFormidlingEvidence
 {
+    public const string GateKey = "AppSettings:EnableEFormidling";
+
     public static UpgradeEvidence Metadata(string? property = null) =>
         new(AppPaths.Metadata, 0, property is null ? "eFormidling" : $"eFormidling.{property}");
 
     public static UpgradeEvidence Gate(string file, int line = 0) =>
-        UpgradeEvidence.InApp(Path.GetFileName(file), line, "AppSettings:EnableEFormidling");
+        UpgradeEvidence.InApp(Path.GetFileName(file), line, GateKey);
 }
 
 internal sealed record EFormidlingFields(ValueList<string> Names) : UpgradeDetail;
