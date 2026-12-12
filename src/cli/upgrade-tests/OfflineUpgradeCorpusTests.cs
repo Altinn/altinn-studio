@@ -26,6 +26,7 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         Assert.Equal(0, totals.Errors);
         Assert.Equal(0, totals.RepeatedEdits);
         Assert.Equal(0, totals.Regressions);
+        Assert.Equal(0, totals.ManualToCompleted);
     }
 
     [Fact]
