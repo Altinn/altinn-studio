@@ -81,8 +81,7 @@ public sealed class UpgradePlan : IDisposable
 
         List<UpgradeCheck> checks = [report.Analysis, report.Restore, new UpgradeCheck("build", "not run")];
         MigrationBlocked = !report.CanApply;
-        if (MigrationBlocked)
-            checks.Add(new UpgradeCheck("migration", "blocked", "No candidate could be applied"));
+        checks.AddRange(report.BlockedChecks);
         Checks = checks.ToImmutableArray();
     }
 

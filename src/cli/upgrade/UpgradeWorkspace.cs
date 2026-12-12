@@ -73,6 +73,26 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
         return new UpgradeCandidate(proposed.Description, proposed.Digest, changes);
     }
 
+    // A blocked plan never reaches InspectCandidate. Recheck the journal before reading anything
+    // else from a workspace where an external tool or a failed rule may have left partial changes.
+    internal static void VerifyRecovery(
+        string root,
+        ChangeJournal journal,
+        string failedRule,
+        CancellationToken cancellationToken
+    )
+    {
+        var files = Enumerate(root, null, cancellationToken)
+            .ToDictionary(
+                file => Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/'),
+                file => Hash(file) ?? throw new IOException($"App file disappeared: {file}"),
+                StringComparer.Ordinal
+            );
+        var changes = journal.Verify(files);
+        if (changes.Any(change => change.Owners.Contains(failedRule, StringComparer.Ordinal)))
+            throw new InvalidDataException($"Migration '{failedRule}' left partial changes in the working copy.");
+    }
+
     // Compare the original manifest directly, without materializing another copy or app model.
     public void EnsureSourceUnchanged(CancellationToken cancellationToken)
     {

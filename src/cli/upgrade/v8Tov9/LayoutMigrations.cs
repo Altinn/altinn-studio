@@ -20,13 +20,18 @@ internal sealed class LayoutMigrations(string projectFolder)
     {
         const string retained =
             "Kept all legacy rule files and layout-set folders because a migration failed. Resolve the reported error before rerunning.";
-        yield return new Migration("layouts.documents", "Layout files", "No v9 layout changes found", ConvertLayouts)
+        yield return Migration.Define(
+            "layouts.documents",
+            "Layout files",
+            "No v9 layout changes found",
+            ConvertLayouts
+        ) with
         {
             FailureGuidance = retained,
         };
         foreach (var migration in AppMigrations.LayoutSettings(projectFolder))
             yield return migration;
-        yield return Migration.Sync(
+        yield return Migration.Define(
             "layouts.calculations",
             "Calculations and data processors",
             "No calculations to convert",
@@ -35,13 +40,13 @@ internal sealed class LayoutMigrations(string projectFolder)
         {
             FailureGuidance = retained,
         };
-        yield return Migration.Sync(
+        yield return Migration.Define(
             "layouts.cleanup",
             "Legacy rule files",
             "No legacy rule files found to clean up",
             Cleanup
         );
-        yield return Migration.Sync(
+        yield return Migration.Define(
             "layouts.tasks",
             "Task-folder UI settings",
             "No layout-sets.json found",
@@ -194,7 +199,7 @@ internal sealed class LayoutMigrations(string projectFolder)
 
         if (!result.LayoutSetsDeleted)
         {
-            if (result.Todos.Count > 0)
+            if (result.Findings.Count > 0)
                 return log.Result;
 
             log.Skip("No layout-sets.json found, skipping migration");

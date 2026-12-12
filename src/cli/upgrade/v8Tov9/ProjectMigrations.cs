@@ -15,7 +15,7 @@ internal sealed class ProjectMigrations(
     private const string MinimumPackageVersion = "9.0.0-preview.10";
 
     internal Migration AssemblyName() =>
-        new Migration(
+        Migration.Define(
             "project.assemblyName",
             "Assembly name",
             "No changes",
@@ -27,7 +27,11 @@ internal sealed class ProjectMigrations(
             }
         );
 
-    internal Migration Framework() => new("project.framework", "Project file", "No changes", UpgradeProject);
+    internal Migration Framework() =>
+        Migration.Define("project.framework", "Project file", "No changes", UpgradeProject) with
+        {
+            RequiredForApplication = true,
+        };
 
     private async ValueTask<MigrationResult> UpgradeProject(MigrationContext context)
     {
@@ -41,7 +45,7 @@ internal sealed class ProjectMigrations(
                 log.Message(message.Status, message.Text);
             frameworkPlan = inspection.Plan;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
         {
             log.Todo(
                 $"Could not read the app's target framework: {FileAccessDiagnostics.Describe(ex)}. Set one explicit, unconditional TargetFramework to {options.TargetFramework} manually before updating its packages, Dockerfile, and dependent projects."
@@ -92,10 +96,9 @@ internal sealed class ProjectMigrations(
 
         if (options.ConvertPackageReferences && projectChecks.HasInheritedAltinnPackageReferences())
         {
-            log.Failed(
+            return MigrationResult.Unavailable(
                 "Altinn.App package references remain in imported properties. Convert those references manually before targeting the source libraries' framework."
             );
-            return log.Result;
         }
 
         // Finish preparation before mutating the in-memory project. Each operation then changes
@@ -110,12 +113,15 @@ internal sealed class ProjectMigrations(
             );
         else if (!projectChecks.HasAltinnProjectReferences())
         {
-            targetVersion = await V9PackageVersionResolver.ResolveLatestTargetVersion(
+            var target = await V9PackageVersionResolver.ResolveLatestTargetVersion(
                 options.ProjectFolder,
                 options.TargetMajorVersion,
                 MinimumPackageVersion,
                 options.CancellationToken
             );
+            if (target is not PackageTarget.Available available)
+                return TargetUnavailable(target);
+            targetVersion = available.Version;
         }
 
         var rewriter = new ProjectFileRewriter(
@@ -157,13 +163,42 @@ internal sealed class ProjectMigrations(
         return log.Result;
     }
 
+    private MigrationResult TargetUnavailable(PackageTarget target)
+    {
+        // Keep the original tool diagnostic for the interactive step. Only the typed, allowlisted
+        // cause belongs in the durable report.
+        var failure = target as PackageTarget.SearchFailed;
+        var message = failure is null
+            ? $"Could not find a common Altinn.App.Api/Altinn.App.Core version with major version {options.TargetMajorVersion} "
+                + $"at least {MinimumPackageVersion} in the configured NuGet package sources."
+            : $"dotnet package search failed for {failure.PackageId} with exit code {failure.ExitCode}: {failure.Diagnostic}";
+        var evidence = new UpgradeEvidence(options.ProjectFile, 0, "")
+        {
+            PackageTarget = new PackageTargetLocation(
+                options.TargetMajorVersion,
+                MinimumPackageVersion,
+                failure?.PackageId,
+                failure?.ExitCode
+            ),
+        };
+        var finding = UpgradeFinding.Decision(
+            failure is null ? "project.noCompatibleTarget" : "project.packageSearchFailed",
+            "project",
+            "checkPackageSources",
+            UpgradeSeverity.Error,
+            UpgradeDisposition.Failed,
+            [evidence]
+        );
+        return MigrationResult.Unavailable(message) with { Findings = [finding] };
+    }
+
     internal IEnumerable<Migration> References()
     {
         if (!options.SkipCsprojUpgrade)
         {
             var projectFolder = options.ProjectFolder;
             var targetFramework = AppTargetFrameworkMigration.BaseFramework(options.TargetFramework);
-            yield return new Migration(
+            yield return Migration.Define(
                 "project.dockerfile",
                 "Dockerfile",
                 "No changes",
@@ -174,7 +209,7 @@ internal sealed class ProjectMigrations(
                     return log.Result;
                 }
             );
-            yield return new Migration(
+            yield return Migration.Define(
                 "project.dependentProjects",
                 "Dependent projects",
                 "No changes",
@@ -192,7 +227,7 @@ internal sealed class ProjectMigrations(
             "Logging.Debug package",
             "Microsoft.Extensions.Logging.Debug"
         );
-        yield return new Migration(
+        yield return Migration.Define(
             "project.implicitUsings",
             "Implicit usings",
             "No changes",
@@ -219,7 +254,7 @@ internal sealed class ProjectMigrations(
     }
 
     private Migration RemovePackage(string id, string name, string package) =>
-        new(
+        Migration.Define(
             id,
             name,
             $"No {package} package reference",
@@ -233,7 +268,7 @@ internal sealed class ProjectMigrations(
         );
 
     internal Migration ResolveDependencies() =>
-        new(
+        Migration.Define(
             "project.dependencies",
             "NuGet downgrades",
             "No package downgrades against the v9 dependency floors",
@@ -245,7 +280,10 @@ internal sealed class ProjectMigrations(
                     context.Edits
                 ),
             UpgradeMessageStatus.Ok
-        );
+        ) with
+        {
+            RequiredForApplication = true,
+        };
 
     private static string ValidateConversionRoot(string projectFolder, string? studioRoot)
     {

@@ -68,10 +68,10 @@ internal sealed class CSharpMigrations
     }
 
     private Migration Rule(string id, string name, string unchanged, Func<MigrationContext, MigrationResult> run) =>
-        Migration.Sync(id, name, unchanged, context => Finish(run(context)));
+        Migration.Define(id, name, unchanged, context => Finish(run(context)));
 
     internal Migration CheckEncoding() =>
-        Migration.Sync(
+        Migration.Define(
             "csharp.encoding",
             "C# source files",
             "All C# sources use UTF-8",

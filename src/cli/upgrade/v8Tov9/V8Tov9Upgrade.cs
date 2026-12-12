@@ -77,42 +77,50 @@ internal static class V8Tov9Upgrade
         var source = new CSharpMigrations(projectFile, analysis?.Compilation);
 
         report.PhaseStarted?.Invoke("Plan");
-        if (!options.SkipCsprojUpgrade && await pipeline.Run(project.Framework()) != MigrationStatus.Completed)
-        {
-            report.CanApply = false;
-            return Outcome(pipeline.Status);
-        }
-        await pipeline.Run(project.References());
-        await pipeline.Run(source.BeforeRestore());
-
-        string? appPackageVersion = null;
-        if (pipeline.Status == MigrationStatus.Failed)
-            return UpgradeOutcome.Failed;
-        if (!options.SkipCsprojUpgrade && !options.ConvertPackageReferences && !usesProjectReferences)
-        {
-            if (await pipeline.Run(project.ResolveDependencies()) != MigrationStatus.Completed)
-            {
-                report.Restore = new UpgradeCheck("restore", "failed");
-                report.CanApply = false;
-                return Outcome(pipeline.Status);
-            }
-            report.Restore = new UpgradeCheck("restore", "passed");
-            appPackageVersion = new ProjectChecks.ProjectChecks(projectFile).AppPackageVersion();
-        }
-
-        await pipeline.Run(source.AfterRestore());
         var app = new AppMigrations(projectFolder, projectFile, source);
-        await pipeline.Run(app.BeforeLayouts());
-        await pipeline.Run(new LayoutMigrations(projectFolder).Rules());
-        await pipeline.Run(app.AfterLayouts(appPackageVersion));
-        await pipeline.Run(
-            GeneratedTypeReferenceFinalizer.Rule(
+        var framework = options.SkipCsprojUpgrade ? null : project.Framework();
+        var restore =
+            framework is not null && !options.ConvertPackageReferences && !usesProjectReferences
+                ? project.ResolveDependencies().Requires(framework)
+                : null;
+
+        await pipeline.Run(Rules());
+        if (restore is not null)
+            report.Restore = pipeline.Check("restore", restore);
+        return Outcome(pipeline.Status);
+
+        IEnumerable<Migration> Rules()
+        {
+            if (framework is not null)
+                yield return framework;
+            foreach (var rule in project.References().Concat(source.BeforeRestore()))
+                yield return rule.Requires(framework);
+
+            if (restore is not null)
+                yield return restore;
+            var target = restore ?? framework;
+            foreach (var rule in TargetRules())
+                yield return rule.Requires(target);
+            foreach (var check in app.SourceChecks())
+                yield return check;
+        }
+
+        IEnumerable<Migration> TargetRules()
+        {
+            foreach (var rule in source.AfterRestore())
+                yield return rule;
+            foreach (var rule in app.BeforeLayouts())
+                yield return rule;
+            foreach (var rule in new LayoutMigrations(projectFolder).Rules())
+                yield return rule;
+            foreach (var rule in app.AfterLayouts(usePackageVersion: restore is not null))
+                yield return rule;
+            yield return GeneratedTypeReferenceFinalizer.Rule(
                 source.Scanner,
                 options.SkipSemanticAnalysis,
                 ct => TargetProjectLoader.LoadAsync(projectFolder, projectFile, ct)
-            )
-        );
-        return Outcome(pipeline.Status);
+            );
+        }
     }
 
     private static UpgradeOutcome Outcome(MigrationStatus status) =>

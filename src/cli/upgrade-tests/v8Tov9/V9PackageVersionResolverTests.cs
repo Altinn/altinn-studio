@@ -17,7 +17,7 @@ public sealed class V9PackageVersionResolverTests
             "9.0.0-preview.8"
         );
 
-        Assert.Equal("9.0.1", version);
+        Assert.Equal("9.0.1", Assert.IsType<PackageTarget.Available>(version).Version);
     }
 
     [Fact]
@@ -33,7 +33,7 @@ public sealed class V9PackageVersionResolverTests
             "9.0.0-preview.8"
         );
 
-        Assert.Equal("9.0.0-preview.9", version);
+        Assert.Equal("9.0.0-preview.9", Assert.IsType<PackageTarget.Available>(version).Version);
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class V9PackageVersionResolverTests
             "9.0.0-preview.8"
         );
 
-        Assert.Equal("9.0.0-preview.8", version);
+        Assert.Equal("9.0.0-preview.8", Assert.IsType<PackageTarget.Available>(version).Version);
     }
 
     [Theory]
@@ -60,10 +60,13 @@ public sealed class V9PackageVersionResolverTests
         string[] apiVersions = apiPublished ? ["9.0.0-preview.7", "9.0.0-preview.8"] : ["9.0.0-preview.7"];
         string[] coreVersions = ["9.0.0-preview.7"];
 
-        var error = Assert.Throws<InvalidOperationException>(() =>
-            V9PackageVersionResolver.ResolveLatestTargetVersion(apiVersions, coreVersions, 9, "9.0.0-preview.8")
+        var result = V9PackageVersionResolver.ResolveLatestTargetVersion(
+            apiVersions,
+            coreVersions,
+            9,
+            "9.0.0-preview.8"
         );
 
-        Assert.Contains("at least 9.0.0-preview.8", error.Message, StringComparison.Ordinal);
+        Assert.IsType<PackageTarget.NoCompatibleVersion>(result);
     }
 }

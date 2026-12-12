@@ -10,6 +10,12 @@ internal sealed record MigrationResult(IReadOnlyList<UpgradeMessage> Messages)
     public MigrationResult()
         : this([]) { }
 
+    /// <summary>A known failure before any edits. The proposal is withheld but other checks can still run.</summary>
+    internal static MigrationResult Unavailable(string reason) =>
+        new([new(reason, UpgradeMessageStatus.Failed)]) { CanContinueAfterFailure = true };
+
+    internal bool CanContinueAfterFailure { get; private init; }
+
     /// <summary>A batch relative to the inputs read by this rule.</summary>
     public IReadOnlyList<DocumentEdit> Edits { get; init; } = [];
 

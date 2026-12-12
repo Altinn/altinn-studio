@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>
@@ -46,11 +48,40 @@ public sealed record UpgradeStep(
 internal sealed class UpgradeReport
 {
     private readonly List<StepState> _steps = [];
+    private readonly Dictionary<string, string> _blocked = new(StringComparer.Ordinal);
+
+    private string? _applicationBlocker;
 
     public Action<string>? PhaseStarted { get; init; }
     public UpgradeCheck Analysis { get; set; } = new("analysis", "not run");
     public UpgradeCheck Restore { get; set; } = new("restore", "not run");
-    public bool CanApply { get; set; } = true;
+    public bool CanApply => _applicationBlocker is null;
+
+    internal void Withhold(string rule) => _applicationBlocker ??= rule;
+
+    internal IReadOnlyDictionary<string, string> Blocked => _blocked;
+
+    internal void Block(string rule, string prerequisite) => _blocked.Add(rule, prerequisite);
+
+    internal IEnumerable<UpgradeCheck> BlockedChecks
+    {
+        get
+        {
+            var groups = _blocked.ToLookup(entry => entry.Value, entry => entry.Key, StringComparer.Ordinal);
+            if (_applicationBlocker is { } blocker)
+                yield return new UpgradeCheck("migration", "blocked")
+                {
+                    BlockedBy = blocker,
+                    BlockedRules = groups[blocker].ToImmutableArray(),
+                };
+            foreach (var group in groups.Where(group => group.Key != _applicationBlocker))
+                yield return new UpgradeCheck("rules", "blocked")
+                {
+                    BlockedBy = group.Key,
+                    BlockedRules = group.ToImmutableArray(),
+                };
+        }
+    }
 
     /// <summary>The observer sees each activity as soon as it begins, before it reports any messages.</summary>
     public Action<string, string?>? StepStarted { get; init; }

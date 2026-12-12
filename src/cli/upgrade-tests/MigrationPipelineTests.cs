@@ -26,7 +26,7 @@ public sealed class MigrationPipelineTests
         );
 
         Migration Increment(string id, bool requiresReview) =>
-            Migration.Sync(
+            Migration.Define(
                 id,
                 "Increment",
                 "Unchanged",
@@ -54,12 +54,62 @@ public sealed class MigrationPipelineTests
     }
 
     [Fact]
-    public async Task AFailedRulePreventsDependentCleanup()
+    public async Task AManualDecisionCanRetainInputsWithoutWithholdingIndependentEdits()
+    {
+        using var app = new TempAppFolder();
+        app.Write("old", "input");
+        var token = TestContext.Current.CancellationToken;
+        using var workspace = UpgradeWorkspace.Create(app.Root, token);
+        var report = new UpgradeReport();
+        var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, token);
+        var convert = Migration.Define(
+            "convert",
+            "Convert",
+            "Unchanged",
+            _ => new MigrationResult([new("Choose a binding", UpgradeMessageStatus.Todo)])
+        );
+        var cleanup = Migration
+            .Define(
+                "cleanup",
+                "Retire",
+                "Unchanged",
+                context =>
+                {
+                    context.Edits.Delete(Path.Join(context.Root, "App", "old"));
+                    return new MigrationResult();
+                }
+            )
+            .Requires(convert);
+        var independent = Migration.Define(
+            "independent",
+            "Independent",
+            "Unchanged",
+            context => new MigrationResult { Edits = [new DocumentEdit(Path.Join(context.Root, "new"), null, [1])] }
+        );
+
+        await pipeline.Run([convert, cleanup, independent]);
+
+        Assert.Equal(MigrationStatus.Manual, pipeline.Status);
+        Assert.True(report.CanApply);
+        var check = Assert.Single(report.BlockedChecks);
+        Assert.Equal("rules", check.Name);
+        Assert.Equal("convert", check.BlockedBy);
+        Assert.Equal(["cleanup"], check.BlockedRules);
+        Assert.Equal("new", Assert.Single(workspace.InspectCandidate(token).Changes).Path);
+    }
+
+    [Fact]
+    public async Task AnUnexpectedFailureStopsEvenIndependentRules()
     {
         var report = new UpgradeReport();
         var pipeline = new MigrationPipeline(".", null, report, CancellationToken.None);
-        var convert = Migration.Sync("convert", "Convert", "Unchanged", _ => throw new IOException("unreadable file"));
-        var cleanup = Migration.Sync("cleanup", "Delete inputs", "Unchanged", _ => new MigrationResult());
+        var convert = Migration.Define(
+            "convert",
+            "Convert",
+            "Unchanged",
+            MigrationResult (_) => throw new IOException("unreadable file")
+        );
+        var cleanup = Migration.Define("cleanup", "Delete inputs", "Unchanged", _ => new MigrationResult());
 
         await pipeline.Run([convert, cleanup]);
 
@@ -67,6 +117,128 @@ public sealed class MigrationPipelineTests
         var failure = Assert.Single(Assert.Single(report.Steps).Messages);
         Assert.Equal(UpgradeMessageStatus.Failed, failure.Status);
         Assert.Contains("unreadable file", failure.Text);
+    }
+
+    [Fact]
+    public async Task UnavailableInputBlocksOnlyConsumersAndCarriesTheCauseThroughReadOnlyChecks()
+    {
+        var report = new UpgradeReport();
+        var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
+        var target = Migration.Define(
+            "target",
+            "Select target",
+            "Unchanged",
+            _ => MigrationResult.Unavailable("No packages")
+        );
+        var restore = Migration.Define("restore", "Restore", "Unchanged", _ => new MigrationResult()).Requires(target);
+        var finding = UpgradeFinding.Decision(
+            "binding",
+            "metadata",
+            "fix",
+            UpgradeSeverity.Manual,
+            UpgradeDisposition.Manual,
+            []
+        );
+        var convert = Migration
+            .Define("convert", "Convert", "Unchanged", _ => new MigrationResult())
+            .Requires(restore) with
+        {
+            AnalyzeIfBlocked = _ => Task.FromResult(new MigrationResult { Findings = [finding] }),
+        };
+        var cleanup = Migration.Define("cleanup", "Cleanup", "Unchanged", _ => new MigrationResult()).Requires(convert);
+        var independent = Migration.Define("inspect", "Inspect", "Unchanged", _ => new MigrationResult());
+
+        await pipeline.Run([target, restore, convert, cleanup, independent]);
+
+        Assert.Equal(MigrationStatus.Failed, pipeline.Status);
+        Assert.False(report.CanApply);
+        Assert.Equal(["target", "convert", "inspect"], report.Steps.Select(step => step.RuleId));
+        Assert.True(report.Steps[1].Structured);
+        Assert.Empty(report.Steps[1].Messages);
+        Assert.Equal(finding with { RuleId = "convert" }, Assert.Single(report.Findings));
+        var blocked = Assert.Single(report.BlockedChecks);
+        Assert.Equal("target", blocked.BlockedBy);
+        Assert.Equal(["restore", "convert", "cleanup"], blocked.BlockedRules);
+        Assert.Equal("blocked", pipeline.Check("convert", convert).Status);
+        Assert.Equal("passed", pipeline.Check("inspect", independent).Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecoveryRequiresAnIntactJournalAndNoPartialWrites(bool declared)
+    {
+        using var app = new TempAppFolder();
+        var token = TestContext.Current.CancellationToken;
+        using var workspace = UpgradeWorkspace.Create(app.Root, token);
+        var report = new UpgradeReport();
+        var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, token);
+        var failed = Migration.Define(
+            "resolve",
+            "Resolve",
+            "Unchanged",
+            context =>
+            {
+                var path = Path.Join(context.Root, "output");
+                if (declared)
+                    context.Edits.Write(path, "partial");
+                else
+                    File.WriteAllText(path, "undeclared");
+                return MigrationResult.Unavailable("No packages");
+            }
+        );
+        var inspect = Migration.Define("inspect", "Inspect", "Unchanged", _ => new MigrationResult());
+
+        await pipeline.Run([failed, inspect]);
+
+        var message = Assert.Single(Assert.Single(report.Steps).Messages);
+        Assert.Equal(UpgradeMessageStatus.Failed, message.Status);
+        Assert.Contains(declared ? "partial changes" : "undeclared write", message.Text, StringComparison.Ordinal);
+        Assert.Equal("not run", pipeline.Check("inspect", inspect).Status);
+    }
+
+    [Fact]
+    public async Task ABlockedCheckCannotProposeEdits()
+    {
+        using var app = new TempAppFolder();
+        var token = TestContext.Current.CancellationToken;
+        using var workspace = UpgradeWorkspace.Create(app.Root, token);
+        var report = new UpgradeReport();
+        var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, token);
+        var prerequisite = Migration.Define(
+            "resolve",
+            "Resolve",
+            "Unchanged",
+            _ => new MigrationResult([new("Choose a target", UpgradeMessageStatus.Todo)])
+        );
+        var edit = new DocumentEdit(Path.Join(workspace.Root, "output"), null, [1]);
+        var rule = Migration.Define("rule", "Rule", "Unchanged", _ => new MigrationResult()).Requires(prerequisite) with
+        {
+            AnalyzeIfBlocked = _ => Task.FromResult(new MigrationResult { Edits = [edit] }),
+        };
+
+        await pipeline.Run([prerequisite, rule]);
+
+        Assert.Equal(MigrationStatus.Failed, pipeline.Status);
+        Assert.Empty(workspace.InspectCandidate(token).Changes);
+        var failure = Assert.Single(report.Steps[1].Messages);
+        Assert.Equal(UpgradeMessageStatus.Failed, failure.Status);
+        Assert.Contains("read-only check", failure.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AForwardReferenceIsRejectedBeforeTheFirstRuleRuns()
+    {
+        var report = new UpgradeReport();
+        var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
+        var first = Migration.Define("first", "First", "Unchanged", _ => new MigrationResult());
+        var last = Migration.Define("last", "Last", "Unchanged", _ => new MigrationResult());
+        var second = Migration.Define("second", "Second", "Unchanged", _ => new MigrationResult()).Requires(last);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.Run([first, second, last]));
+
+        Assert.Contains("requires 'last'", error.Message, StringComparison.Ordinal);
+        Assert.Empty(report.Steps);
     }
 
     [Fact]
@@ -81,7 +253,7 @@ public sealed class MigrationPipelineTests
             new UpgradeReport(),
             cancellation.Token
         );
-        var migration = Migration.Sync(
+        var migration = Migration.Define(
             "create",
             "Create",
             "Unchanged",
@@ -100,7 +272,7 @@ public sealed class MigrationPipelineTests
     public async Task TheSameRuleCannotBeRegisteredTwice()
     {
         var pipeline = new MigrationPipeline(".", null, new UpgradeReport(), CancellationToken.None);
-        var migration = Migration.Sync("same", "Step", "Unchanged", _ => new MigrationResult());
+        var migration = Migration.Define("same", "Step", "Unchanged", _ => new MigrationResult());
         await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.Run([migration, migration]));
     }
 }

@@ -8,33 +8,8 @@ internal enum MigrationStatus
 }
 
 /// <summary>
-/// Input to one migration. Rules can return a batch of edits. File-based transformations can
-/// instead publish revisions as they work, for instance to keep a Roslyn compilation in sync.
-/// </summary>
-internal sealed record MigrationContext(string Root, CandidateWriter Edits, CancellationToken CancellationToken);
-
-/// <summary>One independently executable rule. Its identity is independent of display text.</summary>
-internal sealed record Migration(
-    string Id,
-    string Name,
-    string Unchanged,
-    Func<MigrationContext, ValueTask<MigrationResult>> Execute,
-    UpgradeMessageStatus CleanStatus = UpgradeMessageStatus.Skip
-)
-{
-    public string? FailureGuidance { get; init; }
-
-    public static Migration Sync(
-        string id,
-        string name,
-        string unchanged,
-        Func<MigrationContext, MigrationResult> execute
-    ) => new(id, name, unchanged, context => ValueTask.FromResult(execute(context)));
-}
-
-/// <summary>
-/// Runs an ordered set of rules over one candidate. A failed rule invalidates the entire plan.
-/// Prerequisites can also stop a phase on a manual result, without losing the reason it stopped.
+/// Runs rules in their declared order. A missing prerequisite blocks dependent rules while
+/// independent checks remain available. An unexpected failure invalidates the working copy itself.
 /// </summary>
 internal sealed class MigrationPipeline(
     string root,
@@ -43,36 +18,92 @@ internal sealed class MigrationPipeline(
     CancellationToken cancellationToken
 )
 {
-    private readonly HashSet<string> _started = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, MigrationStatus> _executed = new(StringComparer.Ordinal);
+    private bool _stopped;
 
     public MigrationStatus Status { get; private set; }
 
     public async Task Run(IEnumerable<Migration> migrations)
     {
-        foreach (var migration in migrations)
+        var rules = migrations.ToArray();
+        Validate(rules);
+        foreach (var rule in rules)
         {
-            if (Status == MigrationStatus.Failed)
+            if (_stopped)
                 break;
-            await Run(migration);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var blocker = BlockedBy(rule.Prerequisite);
+            if (blocker is not null)
+            {
+                report.Block(rule.Id, blocker);
+                if (rule.RequiredForApplication)
+                    report.Withhold(blocker);
+                if (rule.AnalyzeIfBlocked is null)
+                    continue;
+            }
+            await Execute(rule, blocker is null ? null : rule.AnalyzeIfBlocked);
         }
     }
 
     public async Task<MigrationStatus> Run(Migration migration)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (Status == MigrationStatus.Failed)
-            return Status;
-        if (!_started.Add(migration.Id))
-            throw new InvalidOperationException($"Duplicate migration id '{migration.Id}'.");
+        await Run([migration]);
+        return report.Blocked.ContainsKey(migration.Id) ? Status : _executed.GetValueOrDefault(migration.Id, Status);
+    }
 
-        var step = report.BeginStep(migration.Name, migration.Id);
-        var context = new MigrationContext(root, journal?.For(migration.Id) ?? default, cancellationToken);
+    internal UpgradeCheck Check(string name, Migration rule)
+    {
+        if (report.Blocked.TryGetValue(rule.Id, out var blocker))
+            return new UpgradeCheck(name, "blocked") { BlockedBy = blocker };
+        if (!_executed.TryGetValue(rule.Id, out var result))
+            return new UpgradeCheck(name, "not run");
+        return new UpgradeCheck(name, result == MigrationStatus.Completed ? "passed" : "failed");
+    }
+
+    private string? BlockedBy(string? prerequisite)
+    {
+        if (prerequisite is null)
+            return null;
+        if (report.Blocked.TryGetValue(prerequisite, out var blocker))
+            return blocker;
+        return _executed[prerequisite] == MigrationStatus.Completed ? null : prerequisite;
+    }
+
+    private void Validate(Migration[] rules)
+    {
+        var registered = new HashSet<string>(_executed.Keys, StringComparer.Ordinal);
+        registered.UnionWith(report.Blocked.Keys);
+        foreach (var rule in rules)
+        {
+            if (rule.Prerequisite is { } prerequisite && !registered.Contains(prerequisite))
+                throw new InvalidOperationException($"Migration '{rule.Id}' requires '{prerequisite}' to run first.");
+            if (!registered.Add(rule.Id))
+                throw new InvalidOperationException($"Duplicate migration id '{rule.Id}'.");
+        }
+    }
+
+    private async Task Execute(Migration rule, Func<CancellationToken, Task<MigrationResult>>? analyze)
+    {
+        var step = report.BeginStep(rule.Name, rule.Id);
+        var context = new MigrationContext(root, journal?.For(rule.Id) ?? default, cancellationToken);
         MigrationResult result;
         try
         {
-            result = await migration.Execute(context);
+            result = analyze is not null ? await analyze(cancellationToken) : await rule.Execute(context);
             cancellationToken.ThrowIfCancellationRequested();
-            if (result.Status != MigrationStatus.Failed && result.Edits.Count != 0)
+            if (analyze is not null && result.Edits.Count != 0)
+                throw new InvalidOperationException($"The read-only check for '{rule.Id}' proposed edits.");
+            if (
+                result.CanContinueAfterFailure
+                || (rule.RequiredForApplication && result.Status == MigrationStatus.Manual)
+            )
+            {
+                if (journal is not null)
+                    UpgradeWorkspace.VerifyRecovery(root, journal, rule.Id, cancellationToken);
+                report.Withhold(rule.Id);
+            }
+            else if (result.Status != MigrationStatus.Failed && result.Edits.Count != 0)
                 context.Edits.Apply(result.Edits);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -80,6 +111,11 @@ internal sealed class MigrationPipeline(
             result = new MigrationResult([new(FileAccessDiagnostics.Describe(exception), UpgradeMessageStatus.Failed)]);
         }
 
+        Record(rule, step, result);
+    }
+
+    private void Record(Migration rule, UpgradeReport.StepState step, MigrationResult result)
+    {
         foreach (var message in result.Messages)
             step.Add(message.Text, message.Status);
         if (result.Findings.Count != 0)
@@ -87,13 +123,17 @@ internal sealed class MigrationPipeline(
         else if (result.Messages.Count == 0 && result.Edits.Count > 0)
             step.Ok($"Updated {result.Edits.Count} file(s)");
         else if (result.Messages.Count == 0)
-            step.Add(migration.Unchanged, migration.CleanStatus);
+            step.Add(rule.Unchanged, rule.CleanStatus);
 
         var status = result.Status;
-        if (status == MigrationStatus.Failed && migration.FailureGuidance is { } guidance)
-            step.Add(guidance, UpgradeMessageStatus.Todo);
-        if (status != MigrationStatus.Completed)
+        _executed.Add(rule.Id, status);
+        if (status == MigrationStatus.Failed)
+        {
+            if (rule.FailureGuidance is { } guidance)
+                step.Add(guidance, UpgradeMessageStatus.Todo);
+            _stopped = !result.CanContinueAfterFailure;
+        }
+        if (Status != MigrationStatus.Failed && status != MigrationStatus.Completed)
             Status = status;
-        return status;
     }
 }

@@ -1,0 +1,91 @@
+using Altinn.Studio.AppUpgrade.Tests.v8Tov9;
+using Altinn.Studio.Common.AppTesting;
+
+namespace Altinn.Studio.AppUpgrade.Tests;
+
+public sealed class BlockedUpgradeTests
+{
+    [Theory]
+    [InlineData("net10.0", UpgradeOutcome.Failed)]
+    [InlineData("custom", UpgradeOutcome.Manual)]
+    public async Task UnavailableTargetWithholdsEditsButKeepsMetadataAndProcessFindings(
+        string framework,
+        UpgradeOutcome expected
+    )
+    {
+        // A v9 preview resume does not need a source compilation. The empty feed prevents
+        // selecting a new package even if the development machine already has it cached.
+        var files = TestApp
+            .MinimalV8()
+            .WithFile("NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>")
+            .WithFile(
+                "App/App.csproj",
+                $"""
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup><TargetFramework>{framework}</TargetFramework></PropertyGroup>
+                  <ItemGroup><PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.10"/></ItemGroup>
+                </Project>
+                """
+            )
+            .WithFile(TestApp.MetadataPath, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""")
+            .WithFile("App/config/process/process.bpmn", BpmnBuilder.Process(BpmnBuilder.Task("Task_1", "custom")))
+            .WithFile("App/ui/Task_1/settings.json", "{}");
+        using var app = new TempAppFolder();
+        app.WriteRepository(files);
+        var progress = new List<UpgradeProgress>();
+        var token = TestContext.Current.CancellationToken;
+
+        using var plan = await new UpgradeEngine().Plan(
+            new UpgradeRequest(app.Root, UpgradeTarget.V9),
+            progress.Add,
+            token
+        );
+
+        Assert.Equal(expected, plan.Outcome);
+        Assert.True(plan.MigrationBlocked);
+        Assert.False(plan.CanApply);
+        Assert.Null(plan.CandidateDigest);
+        Assert.Empty(plan.Changes);
+        Assert.Throws<InvalidOperationException>(() => plan.Apply(cancellationToken: token));
+        var restore = Assert.Single(plan.Checks, check => check.Name == "restore");
+        Assert.Equal("blocked", restore.Status);
+        Assert.Equal("project.framework", restore.BlockedBy);
+        var migration = Assert.Single(plan.Checks, check => check.Name == "migration");
+        Assert.Equal("blocked", migration.Status);
+        Assert.Equal(restore.BlockedBy, migration.BlockedBy);
+        Assert.NotNull(migration.BlockedRules);
+        Assert.Contains("project.dockerfile", migration.BlockedRules);
+        Assert.Contains("project.dependencies", migration.BlockedRules);
+        Assert.Contains("app.dataTypeTaskIds", migration.BlockedRules);
+        Assert.Contains("layouts.cleanup", migration.BlockedRules);
+        Assert.DoesNotContain("app.customTaskTypes", migration.BlockedRules);
+        Assert.DoesNotContain(
+            progress,
+            p => p.RuleId is "project.dockerfile" or "layouts.cleanup" or "project.dependencies"
+        );
+
+        if (expected == UpgradeOutcome.Failed)
+        {
+            var error = Assert.Single(plan.Findings, f => f.RuleId == "project.framework");
+            Assert.Equal(UpgradeSeverity.Error, error.Severity);
+            Assert.Equal(UpgradeDisposition.Failed, error.Disposition);
+            // SDKs may reject an empty source list or return an empty set of results.
+            Assert.True(error.Code is "project.noCompatibleTarget" or "project.packageSearchFailed");
+            var target = Assert.Single(error.Evidence).PackageTarget;
+            Assert.NotNull(target);
+            Assert.Equal(9, target.MajorVersion);
+            Assert.Equal("9.0.0-preview.10", target.MinimumVersion);
+            Assert.Equal(error.Code == "project.packageSearchFailed", target.ExitCode.HasValue);
+        }
+
+        var finding = Assert.Single(plan.Findings, f => f.Code == "metadata.convertTaskId");
+        Assert.Equal(UpgradeDisposition.Blocked, finding.Disposition);
+        Assert.Equal("ALTINNAPP0603", Assert.Single(finding.Evidence).Binding?.DiagnosticId);
+        Assert.Contains(plan.Findings, f => f.RuleId == "app.appFileNameCase" && f.Severity == UpgradeSeverity.Manual);
+        var process = Assert.Single(plan.Steps, s => s.RuleId == "app.customTaskTypes");
+        Assert.Contains(process.Messages, m => m.Text.Contains("custom", StringComparison.Ordinal));
+
+        foreach (var path in files.Paths)
+            Assert.Equal(files.ReadBytes(path), await File.ReadAllBytesAsync(Path.Join(app.Root, path), token));
+    }
+}

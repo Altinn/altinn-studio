@@ -52,6 +52,10 @@ public sealed record UpgradeEvidence(string Path, int Line, string Symbol)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TaskBindingLocation? Binding { get; init; }
 
+    /// <summary>Version selection constraints and, for a failed lookup, the affected package.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PackageTargetLocation? PackageTarget { get; init; }
+
     internal static UpgradeEvidence InApp(string relativePath, int line, string symbol) =>
         new("App/" + relativePath.Replace(System.IO.Path.DirectorySeparatorChar, '/'), line, symbol);
 }
@@ -77,3 +81,9 @@ public sealed record TaskBindingLocation(
     int Start,
     int End
 );
+
+/// <summary>
+/// NuGet major and floor used for the app library pair. A failed package search also identifies
+/// the package and exit code. Full tool output can include local paths or feed details.
+/// </summary>
+public sealed record PackageTargetLocation(int MajorVersion, string MinimumVersion, string? PackageId, int? ExitCode);

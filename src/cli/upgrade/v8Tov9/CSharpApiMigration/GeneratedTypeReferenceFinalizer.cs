@@ -36,7 +36,7 @@ internal static class GeneratedTypeReferenceFinalizer
         bool skipSemanticAnalysis,
         Func<CancellationToken, Task<TargetProjectAnalysis>> loadTarget
     ) =>
-        new(
+        Migration.Define(
             "csharp.names",
             "Generated type names",
             "No generated references to simplify",
