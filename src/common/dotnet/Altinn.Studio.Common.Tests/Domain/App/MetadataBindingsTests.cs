@@ -26,6 +26,47 @@ public sealed class MetadataBindingsTests
     }
 
     [Fact]
+    public void ReadsPdfFlagsAndBackendCreationSettingsUsingTheAppsPropertyMatching()
+    {
+        var metadata = MetadataBindings.Parse(
+            """
+            {
+              "enablePdfCreation": false,
+              "DataTypes": [{
+                "enablePdfCreation": false, "EnablePdfCreation": true,
+                "AppLogic": {
+                  "ClassRef": "App.Form", "AutoCreate": true,
+                  "shadowFields": {"SaveToDataType": "shadow"}
+                }
+              }]
+            }
+            """
+        );
+
+        Assert.NotNull(metadata);
+        Assert.True(metadata.PdfCreation is { Enabled: false, IsRepeated: false });
+        var binding = Assert.Single(metadata.DataTypes);
+        Assert.True(binding.PdfCreation is { Enabled: true, IsRepeated: true });
+        Assert.True(
+            binding.AppLogic
+                is { IsInvalid: false, ClassRef: "App.Form", AutoCreate: true, SaveShadowFieldsTo: "shadow" }
+        );
+    }
+
+    [Theory]
+    [InlineData("""{"appLogic":true}""")]
+    [InlineData("""{"appLogic":{}, "APPLOGIC":null}""")]
+    [InlineData("""{"appLogic":{"classRef":"A", "ClassRef":"B"}}""")]
+    [InlineData("""{"appLogic":{"autoCreate":"true"}}""")]
+    [InlineData("""{"appLogic":{"shadowFields":{"saveToDataType":"a", "saveToDataType":"b"}}}""")]
+    public void RetainsAmbiguousBackendCreationSettings(string item)
+    {
+        var metadata = MetadataBindings.Parse($$"""{"dataTypes":[{{item}}]}""");
+        Assert.NotNull(metadata);
+        Assert.True(Assert.Single(metadata.DataTypes).AppLogic?.IsInvalid);
+    }
+
+    [Fact]
     public void KeepsEachPositionAndReportsTheLastDeclaration()
     {
         var metadata = MetadataBindings.Parse(

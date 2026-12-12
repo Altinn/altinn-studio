@@ -24,6 +24,8 @@ sealed class DataTypeBinding
         }
 
         NanoJsonValue id = default;
+        NanoJsonValue logic = default;
+        bool invalidLogic = false;
         NanoJsonValue taskIds = default;
         TaskIdDeclaration? first = null;
         List<TaskIdDeclaration>? repeated = null;
@@ -34,6 +36,15 @@ sealed class DataTypeBinding
             {
                 HasDuplicateId = id.Type != NanoJsonType.Undefined;
                 id = property.Value;
+            }
+            else if (property.IsPropertyNameIgnoreCase("appLogic".AsSpan()))
+            {
+                invalidLogic = logic.Type != NanoJsonType.Undefined;
+                logic = property.Value;
+            }
+            else if (property.IsPropertyNameIgnoreCase("enablePdfCreation".AsSpan()))
+            {
+                PdfCreation = new PdfCreationDeclaration(property, previousEnd, PdfCreation is not null);
             }
             else if (property.IsPropertyNameIgnoreCase("taskId".AsSpan()))
             {
@@ -57,6 +68,11 @@ sealed class DataTypeBinding
         }
 
         Id = id.TryGetString(out var value) ? value : null;
+        if (logic.Type != NanoJsonType.Undefined)
+        {
+            AppLogic = new DataTypeAppLogic(logic, invalidLogic);
+        }
+
         TaskIdDeclarations =
             repeated is not null ? new ValueList<TaskIdDeclaration>(repeated.ToArray())
             : first is null ? []
@@ -73,6 +89,12 @@ sealed class DataTypeBinding
 
     /// <summary>Whether this entry declares its own <c>id</c> more than once.</summary>
     public bool HasDuplicateId { get; }
+
+    /// <summary>How the app creates this data type and stores its shadow fields, when specified.</summary>
+    public DataTypeAppLogic? AppLogic { get; }
+
+    /// <summary>The effective legacy <c>enablePdfCreation</c> declaration, when specified.</summary>
+    public PdfCreationDeclaration? PdfCreation { get; }
 
     /// <summary>Every declaration of the v8 <c>taskId</c> property in file order.</summary>
     public ValueList<TaskIdDeclaration> TaskIdDeclarations { get; }

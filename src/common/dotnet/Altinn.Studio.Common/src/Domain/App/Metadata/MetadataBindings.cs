@@ -18,6 +18,7 @@ sealed class MetadataBindings
     {
         Source = source;
         NanoJsonValue dataTypes = default;
+        int previousEnd = root.Start + 1;
         foreach (var property in root.EnumerateObject())
         {
             if (property.IsPropertyNameIgnoreCase("dataTypes".AsSpan()))
@@ -25,6 +26,12 @@ sealed class MetadataBindings
                 HasDuplicateDataTypes = dataTypes.Type != NanoJsonType.Undefined;
                 dataTypes = property.Value;
             }
+            else if (property.IsPropertyNameIgnoreCase("enablePdfCreation".AsSpan()))
+            {
+                PdfCreation = new PdfCreationDeclaration(property, previousEnd, PdfCreation is not null);
+            }
+
+            previousEnd = property.Value.End;
         }
 
         HasDataTypes = dataTypes.Type == NanoJsonType.Array;
@@ -44,6 +51,9 @@ sealed class MetadataBindings
 
     /// <summary>The decoded text, including comments, escapes and whitespace.</summary>
     public string Source { get; }
+
+    /// <summary>The legacy root flag, if present. Only per-data-type flags identify tasks.</summary>
+    public PdfCreationDeclaration? PdfCreation { get; }
 
     /// <summary>Whether the effective <c>dataTypes</c> property holds an array.</summary>
     public bool HasDataTypes { get; }
