@@ -280,7 +280,8 @@ sealed class AppDescriptionReader : IAppSourceReader
 
         // MSBuild imports Directory.Build.props, then Directory.Packages.props, then the project. It sets every
         // property before it reads an item, so an item gets the values the properties have in the end.
-        ProjectFile?[] files = [Nearest(_buildProps, path.Directory), Nearest(_packagesProps, path.Directory), project];
+        var buildProps = Nearest(_buildProps, path.Directory);
+        ProjectFile?[] files = [buildProps, Nearest(_packagesProps, path.Directory), project];
         var properties = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var packageVersions = new PackageItems();
         var packageReferences = new PackageItems();
@@ -301,7 +302,7 @@ sealed class AppDescriptionReader : IAppSourceReader
 
             if (
                 !packageVersions.Apply(file.PackageVersions, budget)
-                || !packageReferences.Apply(file.PackageReferences, budget)
+                || !packageReferences.Apply(file.References.Packages, budget)
             )
             {
                 return new ProjectDescription.NotRead(path);
@@ -351,7 +352,9 @@ sealed class AppDescriptionReader : IAppSourceReader
                 path,
                 [.. TargetFrameworks(properties)],
                 [.. references],
-                [.. projectReferences]
+                [.. projectReferences],
+                project.References,
+                buildProps?.References
             );
     }
 
@@ -367,14 +370,14 @@ sealed class AppDescriptionReader : IAppSourceReader
     {
         var references = new List<AppFilePath>();
         var seen = new HashSet<AppFilePath>();
-        foreach (ProjectFile.Item item in project.ProjectReferences)
+        foreach (ProjectReferenceItems.Item item in project.References.Projects)
         {
             if (!budget.Spend(1 + item.Name.Length))
             {
                 return null;
             }
 
-            if (item.Conditional || item.Operation != ProjectFile.Operation.Include)
+            if (item.Conditional || item.Operation != ProjectReferenceItems.Operation.Include)
             {
                 continue;
             }
@@ -478,9 +481,9 @@ sealed class AppDescriptionReader : IAppSourceReader
 
         // Applies the elements in order, or returns false when the budget does not cover them. An element lists
         // up to as many names as it has characters, so those are what it costs.
-        public bool Apply(IReadOnlyList<ProjectFile.Item> items, WorkBudget budget)
+        public bool Apply(IReadOnlyList<ProjectReferenceItems.Item> items, WorkBudget budget)
         {
-            foreach (ProjectFile.Item item in items)
+            foreach (ProjectReferenceItems.Item item in items)
             {
                 if (!budget.Spend(1 + item.Name.Length))
                 {
@@ -493,13 +496,13 @@ sealed class AppDescriptionReader : IAppSourceReader
             return true;
         }
 
-        private void Apply(ProjectFile.Item item)
+        private void Apply(ProjectReferenceItems.Item item)
         {
             // An element names one package, several with ; between them, or a pattern such as @(PackageReference).
             // What a pattern matches is not known here, so it leaves the version of every item so far unknown.
             if (IsExpression(item.Name))
             {
-                if (item.Operation != ProjectFile.Operation.Include)
+                if (item.Operation != ProjectReferenceItems.Operation.Include)
                 {
                     _unknownBefore = Included.Count;
                 }
@@ -517,9 +520,9 @@ sealed class AppDescriptionReader : IAppSourceReader
             }
         }
 
-        private void Apply(ProjectFile.Item item, string name)
+        private void Apply(ProjectReferenceItems.Item item, string name)
         {
-            bool include = item.Operation == ProjectFile.Operation.Include;
+            bool include = item.Operation == ProjectReferenceItems.Operation.Include;
             if (_byName.TryGetValue(name, out Entry? entry))
             {
                 entry.IsUnknown = true;

@@ -354,14 +354,24 @@ abstract record ProjectDescription
             AppFilePath path,
             ValueList<string> targetFrameworks,
             ValueList<PackageReference> packageReferences,
-            ValueList<AppFilePath> projectReferences
+            ValueList<AppFilePath> projectReferences,
+            ProjectReferenceItems declarations,
+            ProjectReferenceItems? buildPropsReferences
         )
             : base(path)
         {
             TargetFrameworks = targetFrameworks;
             PackageReferences = packageReferences;
             ProjectReferences = projectReferences;
+            Declarations = declarations;
+            BuildPropsReferences = buildPropsReferences;
         }
+
+        /// <summary>Reference declarations in the project, before expansion or evaluation.</summary>
+        public ProjectReferenceItems Declarations { get; }
+
+        /// <summary>Reference declarations in its nearest readable <c>Directory.Build.props</c>, if any.</summary>
+        public ProjectReferenceItems? BuildPropsReferences { get; }
 
         /// <summary>From <c>TargetFramework</c> or <c>TargetFrameworks</c>.</summary>
         public ValueList<string> TargetFrameworks { get; }

@@ -50,6 +50,7 @@ internal sealed class UpgradePlan : IDisposable
         Problem = report.Problem;
         SourceDigest = workspace?.SourceDigest;
         CandidateDigest = candidate?.Digest;
+        Library = report.Library;
         TargetVersion = (candidate?.Description as AppDescription.FormsApp.V9)?.Library.Version;
 
         // Keep the observations independent of both the mutable collector and the private write set.
@@ -86,7 +87,9 @@ internal sealed class UpgradePlan : IDisposable
     public UpgradeFinding? Problem { get; }
     public string? SourceDigest { get; }
     public string? CandidateDigest { get; }
+    /// <summary>The candidate project declaration, if unambiguous. Resolution is separate.</summary>
     public string? TargetVersion { get; }
+    public UpgradeLibrary Library { get; }
     public IReadOnlyList<UpgradeChange> Changes { get; }
     public IReadOnlyList<UpgradeStep> Steps { get; }
     public IReadOnlyList<UpgradeFinding> Findings { get; }

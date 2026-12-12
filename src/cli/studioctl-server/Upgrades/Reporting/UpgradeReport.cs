@@ -15,6 +15,7 @@ internal sealed class UpgradeReport
 
     public UpgradeTrace Trace { get; init; } = new();
     internal UpgradeFinding? Problem { get; set; }
+    public UpgradeLibrary Library { get; set; } = new();
 
     public UpgradeCheck Analysis { get; set; } = new("analysis", UpgradeCheckStatus.NotRun);
     public UpgradeCheck Restore { get; set; } = new("restore", UpgradeCheckStatus.NotRun);

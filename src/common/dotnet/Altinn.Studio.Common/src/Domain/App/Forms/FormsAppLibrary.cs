@@ -141,7 +141,7 @@ sealed record FormsAppLibrary
     /// Returns the name in <see cref="PackageNames"/> that a package ID is, in that casing, or <c>null</c> when the ID
     /// is not an Altinn.App package. NuGet compares package IDs without regard to case.
     /// </summary>
-    internal static string? FindName(string packageId)
+    public static string? FindName(string? packageId)
     {
         foreach (string name in PackageNames)
         {

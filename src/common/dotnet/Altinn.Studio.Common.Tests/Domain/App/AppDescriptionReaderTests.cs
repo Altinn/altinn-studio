@@ -56,6 +56,45 @@ public sealed class AppDescriptionReaderTests
     }
 
     [Fact]
+    public void Build_RetainsTheDeclarationAlongsideTheVersionItCanResolve()
+    {
+        var app = TestAppSource.Describe(
+            (
+                "Directory.Build.props",
+                """
+                <Project>
+                  <PropertyGroup><LibVersion>8.11.3</LibVersion></PropertyGroup>
+                  <ItemGroup Condition="'$(Local)' == 'true'"><ProjectReference Include="../Library.csproj" /></ItemGroup>
+                </Project>
+                """
+            ),
+            (
+                AppPaths.Project,
+                """
+                <Project><ItemGroup>
+                  <PackageReference Include="altinn.app.api" Version="$(LibVersion)" />
+                  <PackageReference Include="Altinn.App.Core"><Version>8.11.3</Version></PackageReference>
+                </ItemGroup></Project>
+                """
+            )
+        );
+
+        var project = WellFormed(Assert.Single(app.Projects));
+        Assert.Equal("8.11.3", project.PackageReferences[0].Version);
+        var api = project.Declarations.Packages[0];
+        Assert.Equal("altinn.app.api", api.Name);
+        Assert.Equal(FormsAppLibrary.ApiPackageName, FormsAppLibrary.FindName(api.Name));
+        Assert.Equal("$(LibVersion)", api.Version);
+        Assert.True(api.VersionAttribute);
+        Assert.Equal("8.11.3", project.Declarations.Packages[1].Version);
+        Assert.False(project.Declarations.Packages[1].VersionAttribute);
+        Assert.Empty(project.ProjectReferences);
+        Assert.Empty(project.Declarations.Projects);
+        var props = Assert.IsType<ProjectReferenceItems>(project.BuildPropsReferences);
+        Assert.True(Assert.Single(props.Projects).Conditional);
+    }
+
+    [Fact]
     public void Build_DescribesATypicalV9AppWithItsUiFolders()
     {
         var reader = new AppDescriptionReader();
