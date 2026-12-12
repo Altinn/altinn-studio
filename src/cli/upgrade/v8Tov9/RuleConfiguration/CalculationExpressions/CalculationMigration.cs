@@ -38,41 +38,25 @@ internal static partial class CalculationMigration
     public static CalculationMigrationResult Migrate(
         string projectFolder,
         CandidateWriter edits = default,
-        Action<string>? warn = null
+        Action<string>? warn = null,
+        LegacyRuleInputs? inputs = null
     )
     {
-        var uiPath = Path.Combine(projectFolder, "App", "ui");
-        if (!Directory.Exists(uiPath))
-            return new(
-                new Dictionary<string, IReadOnlySet<string>>(),
-                [],
-                new Dictionary<string, IReadOnlySet<string>>()
-            );
-        var modelResolver = new DataModelResolver(projectFolder);
-        modelResolver.LoadConfiguration();
+        inputs ??= new LegacyRuleInputs(projectFolder);
         var candidates = new List<Candidate>();
-        foreach (var directory in Directory.GetDirectories(uiPath).Order(StringComparer.Ordinal))
+        foreach (var set in inputs.Sets)
         {
-            var configPath = Path.Combine(directory, "RuleConfiguration.json");
-            if (!File.Exists(configPath))
+            if (set.Rules.RuleConnection is not { Count: > 0 } rules)
                 continue;
-            var config = new RuleConfigurationParser(configPath);
-            config.Parse();
-            var rules = config.GetDataProcessingRules();
-            if (rules.Count == 0)
-                continue;
-            var layout = Path.GetFileName(directory);
-            var model = modelResolver.GetDataModelInfo(layout);
-            if (model == null)
-                continue; // Existing C# migration reports unresolved models and retains the legacy files.
-            var types = new DataModelTypeResolver(projectFolder, warn);
-            var loaded = types.LoadDataModelType(model);
+            var directory = set.Folder;
+            var layout = set.Name;
+            var model = inputs.Model(layout);
+            if (model is null)
+                continue; // Processor generation reports unresolved models and retains the sources.
+            var types = inputs.Types(model, warn);
             var numericOptionInputs = NumericOptionInputs.Load(projectFolder, directory, model.DataType);
             var selectionOptions = CalculationInputOptions.Load(projectFolder, directory, model.DataType);
-            var handlerPath = Path.Combine(directory, "RuleHandler.js");
-            var handler = new RuleHandlerParser(handlerPath, warn);
-            if (File.Exists(handlerPath))
-                handler.Parse();
+            var handler = set.Handler(warn);
             foreach (var (id, rule) in rules)
             {
                 var candidate = new Candidate(layout, id, model.DataType, rule);
@@ -94,8 +78,8 @@ internal static partial class CalculationMigration
                     if (Placeholder().Matches(target).Any(match => match.Index + match.Length == target.Length))
                         throw new NotSupportedException("Repeating scalar collection outputs require C# conversion.");
                     candidate.Target = NormalizePath(target);
-                    var outputType = types.ResolveType(candidate.Target);
-                    if (!loaded || outputType == null)
+                    var outputType = types?.ResolveType(candidate.Target);
+                    if (types == null || outputType == null)
                         throw new NotSupportedException("Output model type could not be resolved.");
                     var normalized = new DataProcessingRule
                     {
@@ -119,7 +103,9 @@ internal static partial class CalculationMigration
                             "No mapped inputs; the legacy frontend did not execute this rule."
                         );
                     var function =
-                        rule.SelectedFunction == null ? null : handler.GetDataProcessingFunction(rule.SelectedFunction);
+                        rule.SelectedFunction == null
+                            ? null
+                            : handler?.GetDataProcessingFunction(rule.SelectedFunction);
                     if (function == null)
                         throw new NotSupportedException("JavaScript calculation function could not be resolved.");
                     var converter = new CalculationExpressionConverter();

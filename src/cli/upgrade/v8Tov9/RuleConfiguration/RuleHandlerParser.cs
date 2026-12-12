@@ -25,19 +25,15 @@ internal sealed class RuleHandlerParser
     /// <summary>
     /// Parse the RuleHandler.js file
     /// </summary>
-    public void Parse()
+    public void Parse() => Parse(File.Exists(_ruleHandlerPath) ? File.ReadAllText(_ruleHandlerPath) : null);
+
+    internal void Parse(string? jsContent)
     {
         _conditionalFunctions.Clear();
         _dataProcessingFunctions.Clear();
         _globalConstants.Clear();
-        if (!File.Exists(_ruleHandlerPath))
-        {
-            // It's okay if the file doesn't exist - some layout sets may not have it
+        if (jsContent is null)
             return;
-        }
-
-        var jsContent = File.ReadAllText(_ruleHandlerPath);
-
         try
         {
             var parser = new Parser();

@@ -27,30 +27,17 @@ internal sealed class ConditionalRenderingConverter
     /// <summary>
     /// Convert all layout sets in the app
     /// </summary>
-    public ConversionStatistics ConvertAllLayoutSets()
+    public ConversionStatistics ConvertAllLayoutSets(LegacyRuleInputs? inputs = null)
     {
         var stats = new ConversionStatistics();
 
-        var uiPath = Path.Combine(_appBasePath, "App", "ui");
-        if (!Directory.Exists(uiPath))
+        inputs ??= new LegacyRuleInputs(_appBasePath);
+        foreach (var set in inputs.Sets)
         {
-            // Try alternative path without App/ prefix
-            uiPath = Path.Combine(_appBasePath, "ui");
-            if (!Directory.Exists(uiPath))
-            {
-                return stats; // No UI directory, nothing to convert
-            }
-        }
-
-        // Enumerate all layout sets (subdirectories in ui/)
-        var layoutSetDirectories = Directory.GetDirectories(uiPath).Order(StringComparer.Ordinal);
-        foreach (var layoutSetPath in layoutSetDirectories)
-        {
-            var layoutSetName = Path.GetFileName(layoutSetPath);
-
+            var layoutSetName = set.Name;
             try
             {
-                var result = ConvertLayoutSet(layoutSetPath, layoutSetName);
+                var result = ConvertLayoutSet(inputs, set);
                 stats.TotalLayoutSets++;
                 stats.TotalRules += result.RulesProcessed;
                 stats.SuccessfulConversions += result.SuccessfulConversions;
@@ -71,29 +58,14 @@ internal sealed class ConditionalRenderingConverter
     /// <summary>
     /// Convert a single layout set
     /// </summary>
-    private LayoutSetConversionResult ConvertLayoutSet(string layoutSetPath, string layoutSetName)
+    private LayoutSetConversionResult ConvertLayoutSet(LegacyRuleInputs inputs, LegacyRuleSet set)
     {
+        var layoutSetPath = set.Folder;
+        var layoutSetName = set.Name;
         var result = new LayoutSetConversionResult { LayoutSetName = layoutSetName };
-
-        // Check for RuleConfiguration.json
-        var ruleConfigPath = Path.Combine(layoutSetPath, "RuleConfiguration.json");
-        if (!File.Exists(ruleConfigPath))
-        {
-            return result; // No rules to process
-        }
-
-        // Parse rule files
-        var configParser = new RuleConfigurationParser(ruleConfigPath);
-        configParser.Parse();
-        var rules = configParser.GetConditionalRenderingRules();
-
-        if (rules.Count == 0)
-        {
-            return result; // No conditional rendering rules
-        }
-
-        var ruleHandlerPath = Path.Combine(layoutSetPath, "RuleHandler.js");
-        if (!File.Exists(ruleHandlerPath))
+        if (set.Rules.ConditionalRendering is not { Count: > 0 } rules)
+            return result;
+        if (set.Handler(_messages.Warn) is not { } jsParser)
         {
             _messages.Todo(
                 $"Layout set '{layoutSetName}': RuleHandler.js was not found, so conditional rendering rules "
@@ -104,8 +76,6 @@ internal sealed class ConditionalRenderingConverter
             result.FailedConversions = rules.Count;
             return result;
         }
-        var jsParser = new RuleHandlerParser(ruleHandlerPath, _messages.Warn);
-        jsParser.Parse();
 
         // Initialize layout file manager
         var layoutsPath = Path.Combine(layoutSetPath, "layouts");
@@ -143,7 +113,7 @@ internal sealed class ConditionalRenderingConverter
         }
 
         var layoutManager = new LayoutFileManager(_workspace, layoutsPath);
-        var inputMetadata = new ConditionalRuleInputMetadata(_appBasePath, layoutSetPath, _messages.Warn);
+        var inputMetadata = new ConditionalRuleInputMetadata(_appBasePath, layoutSetPath, _messages.Warn, inputs);
 
         // Process each rule
         foreach (var ruleEntry in rules)

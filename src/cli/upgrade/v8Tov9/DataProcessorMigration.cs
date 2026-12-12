@@ -6,33 +6,25 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 internal static class DataProcessorMigration
 {
-    internal static MigrationResult Convert(MigrationContext context, HashSet<string> layoutSetsToKeep)
+    internal static MigrationResult Convert(
+        MigrationContext context,
+        LegacyRuleInputs inputs,
+        HashSet<string> layoutSetsToKeep
+    )
     {
         var projectFolder = context.Root;
         var log = new MigrationLog();
-        var uiPath = Path.Combine(projectFolder, "App", "ui");
-        if (!Directory.Exists(uiPath))
-        {
-            uiPath = Path.Combine(projectFolder, "ui");
-            if (!Directory.Exists(uiPath))
-            {
-                log.Skip("No UI directory found, skipping data processor generation");
-                return log.Result;
-            }
-        }
-
-        var expressions = CalculationMigration.Migrate(projectFolder, context.Edits, log.Warning);
+        var expressions = CalculationMigration.Migrate(projectFolder, context.Edits, log.Warning, inputs);
         var expressionCount = expressions.ConvertedRules.Values.Sum(rules => rules.Count);
         if (expressionCount > 0)
             log.Ok($"Converted {expressionCount} calculation(s) to data model expressions");
         foreach (var reason in expressions.FallbackReasons)
             log.Info($"[Expression conversion skipped] {reason}");
 
-        var layoutSetDirectories = Directory.GetDirectories(uiPath).Order(StringComparer.Ordinal).ToArray();
-        var collidingProcessorNames = layoutSetDirectories
-            .Where(directory =>
+        var collidingProcessorNames = inputs
+            .Sets.Where(set =>
             {
-                var layout = Path.GetFileName(directory);
+                var layout = set.Name;
                 var existingProcessor = File.Exists(
                     Path.Combine(
                         projectFolder,
@@ -42,22 +34,14 @@ internal static class DataProcessorMigration
                         CSharpCodeGenerator.ProcessorClassName(layout) + ".cs"
                     )
                 );
-                var configPath = Path.Combine(directory, "RuleConfiguration.json");
-                if (!File.Exists(configPath))
+                if (set.Rules.RuleConnection is not { Count: > 0 } rules)
                     return existingProcessor;
-                var config = new RuleConfigurationParser(configPath);
-                config.Parse();
                 expressions.ConvertedRules.TryGetValue(layout, out var converted);
                 expressions.ManualRules.TryGetValue(layout, out var manual);
-                return config
-                        .GetDataProcessingRules()
-                        .Keys.Any(id => converted?.Contains(id) != true && manual?.Contains(id) != true)
+                return rules.Keys.Any(id => converted?.Contains(id) != true && manual?.Contains(id) != true)
                     || existingProcessor;
             })
-            .GroupBy(
-                directory => CSharpCodeGenerator.ProcessorClassName(Path.GetFileName(directory)),
-                StringComparer.OrdinalIgnoreCase
-            )
+            .GroupBy(set => CSharpCodeGenerator.ProcessorClassName(set.Name), StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() > 1)
             .Select(group => group.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -65,27 +49,12 @@ internal static class DataProcessorMigration
         var generationFailed = false;
         var messages = new List<UpgradeMessage>();
 
-        foreach (var layoutSetPath in layoutSetDirectories)
+        foreach (var set in inputs.Sets)
         {
             context.CancellationToken.ThrowIfCancellationRequested();
-            var layoutSetName = Path.GetFileName(layoutSetPath);
-            var ruleConfigPath = Path.Combine(layoutSetPath, "RuleConfiguration.json");
-
-            if (!File.Exists(ruleConfigPath))
-            {
+            if (set.Rules.RuleConnection is not { Count: > 0 } dataProcessingRules)
                 continue;
-            }
-
-            // Parse rule configuration
-            var configParser = new RuleConfigurationParser(ruleConfigPath);
-            configParser.Parse();
-            var dataProcessingRules = configParser.GetDataProcessingRules();
-
-            if (dataProcessingRules.Count == 0)
-            {
-                continue;
-            }
-
+            var layoutSetName = set.Name;
             if (expressions.ConvertedRules.TryGetValue(layoutSetName, out var converted))
                 dataProcessingRules = dataProcessingRules.Where(rule => !converted.Contains(rule.Key)).ToDictionary();
             if (expressions.ManualRules.TryGetValue(layoutSetName, out var manual))
@@ -103,8 +72,7 @@ internal static class DataProcessorMigration
             }
 
             // Parse JavaScript handler
-            var ruleHandlerPath = Path.Combine(layoutSetPath, "RuleHandler.js");
-            if (!File.Exists(ruleHandlerPath))
+            if (set.Handler(log.Warning) is not { } jsParser)
             {
                 messages.Todo(
                     $"Layout set '{layoutSetName}': RuleHandler.js was not found, so data processing rules "
@@ -114,14 +82,7 @@ internal static class DataProcessorMigration
                 continue;
             }
 
-            var jsParser = new RuleHandlerParser(ruleHandlerPath, log.Warning);
-            jsParser.Parse();
-
-            // Resolve data model
-            var dataModelResolver = new DataModelResolver(projectFolder);
-            dataModelResolver.LoadConfiguration();
-            var dataModelInfo = dataModelResolver.GetDataModelInfo(layoutSetName);
-
+            var dataModelInfo = inputs.Model(layoutSetName);
             if (dataModelInfo == null)
             {
                 messages.Todo(
@@ -132,11 +93,6 @@ internal static class DataProcessorMigration
                 continue;
             }
 
-            // Initialize type resolver
-            var typeResolver = new DataModelTypeResolver(projectFolder, log.Warning);
-            var typeResolverLoaded = typeResolver.LoadDataModelType(dataModelInfo);
-
-            // Generate C# code
             if (collidingProcessorNames.Contains(CSharpCodeGenerator.ProcessorClassName(layoutSetName)))
             {
                 messages.Todo(
@@ -150,7 +106,7 @@ internal static class DataProcessorMigration
                 dataModelInfo,
                 dataProcessingRules,
                 jsParser,
-                typeResolverLoaded ? typeResolver : null
+                inputs.Types(dataModelInfo, log.Warning)
             );
             var generationResult = generator.Generate();
 

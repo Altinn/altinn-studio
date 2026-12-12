@@ -14,19 +14,21 @@ internal sealed class ConditionalRuleInputMetadata
     private readonly CalculationSchema? _schema;
     private readonly Dictionary<string, IReadOnlyList<string>> _options = new(StringComparer.Ordinal);
 
-    public ConditionalRuleInputMetadata(string projectFolder, string layoutFolder, Action<string>? warn = null)
+    public ConditionalRuleInputMetadata(
+        string projectFolder,
+        string layoutFolder,
+        Action<string>? warn = null,
+        LegacyRuleInputs? inputs = null
+    )
     {
-        var models = new DataModelResolver(projectFolder);
-        models.LoadConfiguration();
+        inputs ??= new LegacyRuleInputs(projectFolder);
         string? modelDataType = null;
-        if (models.GetDataModelInfo(Path.GetFileName(layoutFolder)) is { } model)
+        if (inputs.Model(Path.GetFileName(layoutFolder)) is { } model)
         {
             modelDataType = model.DataType;
             if (!model.DataType.Contains('/') && !model.DataType.Contains('\\'))
                 _schema = CalculationSchema.Load(projectFolder, model.DataType);
-            var types = new DataModelTypeResolver(projectFolder, warn);
-            if (types.LoadDataModelType(model))
-                _types = types;
+            _types = inputs.Types(model, warn);
         }
         var layouts = Path.Combine(layoutFolder, "layouts");
         if (!Directory.Exists(layouts))

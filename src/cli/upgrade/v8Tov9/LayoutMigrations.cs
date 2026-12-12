@@ -2,6 +2,7 @@ using Altinn.Studio.Cli.Upgrade.v8Tov9.DatepickerMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.DeprecatedLayoutPropertiesMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.NavigationButtonsMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -12,6 +13,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// </summary>
 internal sealed class LayoutMigrations(string projectFolder)
 {
+    private readonly LegacyRuleInputs _inputs = new(projectFolder);
     private readonly HashSet<string> layoutSetsToKeep = new(StringComparer.Ordinal);
 
     internal IEnumerable<Migration> Rules()
@@ -28,7 +30,7 @@ internal sealed class LayoutMigrations(string projectFolder)
             "layouts.calculations",
             "Calculations and data processors",
             "No calculations to convert",
-            context => DataProcessorMigration.Convert(context, layoutSetsToKeep)
+            context => DataProcessorMigration.Convert(context, _inputs, layoutSetsToKeep)
         ) with
         {
             FailureGuidance = retained,
@@ -85,7 +87,7 @@ internal sealed class LayoutMigrations(string projectFolder)
         }
 
         var converter = new ConditionalRenderingConverter(projectFolder, workspace);
-        var stats = converter.ConvertAllLayoutSets();
+        var stats = converter.ConvertAllLayoutSets(_inputs);
         messages.AddRange(converter.MigrationResult.Messages);
 
         layoutSetsToKeep.UnionWith(converter.LayoutSetsRequiringManualWork);
@@ -137,20 +139,24 @@ internal sealed class LayoutMigrations(string projectFolder)
         return layoutsDirectory is null ? "<unknown>" : Directory.GetParent(layoutsDirectory)?.Name ?? "<unknown>";
     }
 
-    /// <summary>
     private MigrationResult Cleanup(MigrationContext context)
     {
         var log = new MigrationLog();
-        var cleanup = new LegacyRuleFileCleanup(projectFolder);
-        var stats = cleanup.CleanupAllLayoutSets(layoutSetsToKeep, context.Edits);
-        if (stats.RuleConfigFilesDeleted + stats.RuleHandlerFilesDeleted > 0)
+        var removals = new List<DocumentEdit>();
+        var kept = 0;
+        foreach (var set in _inputs.Sets)
         {
-            log.Ok($"Deleted {stats.RuleConfigFilesDeleted} RuleConfiguration.json files");
-            log.Ok($"Deleted {stats.RuleHandlerFilesDeleted} RuleHandler.js files");
+            context.CancellationToken.ThrowIfCancellationRequested();
+            if (layoutSetsToKeep.Contains(set.Name))
+                kept++;
+            else
+                removals.AddRange(set.Retire());
         }
-        if (stats.LayoutSetsKept > 0)
-            log.Todo($"Kept legacy rule files in {stats.LayoutSetsKept} layout set(s) that still need manual work.");
-        return log.Result;
+        if (removals.Count > 0)
+            log.Ok($"Retired {removals.Count} legacy rule file(s)");
+        if (kept > 0)
+            log.Todo($"Kept legacy rule files in {kept} layout set(s) that still need manual work.");
+        return log.Result with { Edits = removals };
     }
 
     private MigrationResult MoveToTasks(MigrationContext context)
