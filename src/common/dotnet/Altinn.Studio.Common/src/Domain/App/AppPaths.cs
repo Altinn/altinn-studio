@@ -28,6 +28,9 @@ static class AppPaths
     /// <summary>The project created by the template. An app may rename it.</summary>
     public const string Project = App + "/" + ProjectFileName;
 
+    /// <summary>The default NuGet dependency lock file next to a project.</summary>
+    public const string PackagesLockFileName = "packages.lock.json";
+
     /// <summary>The entry point in the template.</summary>
     public const string Program = App + "/Program.cs";
 

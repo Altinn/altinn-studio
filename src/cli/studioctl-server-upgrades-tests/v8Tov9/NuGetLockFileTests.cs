@@ -1,0 +1,79 @@
+using Altinn.Studio.Common.Domain.App;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
+
+public sealed class NuGetLockFileTests
+{
+    private const string OldLock = """{"version":1,"dependencies":{"net10.0":{}}}""";
+    private const string NewLock = """{"version":1,"dependencies":{"net11.0":{}}}""";
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyRepairCanPublishTheProjectLock(bool alreadyExists)
+    {
+        using var app = new TempAppFolder();
+        app.Write("App.csproj", "<Project />");
+        if (alreadyExists)
+            app.Write(AppPaths.PackagesLockFileName, OldLock);
+        var token = TestContext.Current.CancellationToken;
+        using var workspace = UpgradeWorkspace.Create(app.Root, token);
+        var path = Path.Join(workspace.Root, AppPaths.App, AppPaths.PackagesLockFileName);
+
+        var analysis = NuGetLockFile.Capture(workspace.Root, AppPaths.Project);
+        File.WriteAllText(path, NewLock);
+        analysis.Collect(null);
+        Assert.Empty(workspace.InspectCandidate(token).Changes);
+        Assert.Equal(alreadyExists, File.Exists(path));
+
+        var repair = NuGetLockFile.Capture(workspace.Root, Path.Join(workspace.Root, AppPaths.Project));
+        File.WriteAllText(path, NewLock);
+        repair.Collect(workspace.Journal.For("project.dependencies"));
+
+        var candidate = workspace.InspectCandidate(token);
+        var change = Assert.Single(candidate.Changes);
+        Assert.Equal(["project.dependencies"], change.Owners);
+        Assert.Equal(alreadyExists, File.Exists(Path.Join(app.Root, change.Path)));
+        workspace.Apply(candidate, token);
+        Assert.Equal(NewLock, app.Read(AppPaths.PackagesLockFileName));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{")]
+    [InlineData("{}")]
+    [InlineData("""{"version":1,"dependencies":false}""")]
+    public void RejectsDeletionAndMalformedToolOutput(string? output)
+    {
+        using var app = new TempAppFolder();
+        var path = app.Write(AppPaths.PackagesLockFileName, OldLock);
+        var capture = NuGetLockFile.Capture(app.Root, AppPaths.Project);
+        if (output is null)
+            File.Delete(path);
+        else
+            File.WriteAllText(path, output);
+        Assert.Throws<InvalidDataException>(() => capture.Collect(new CandidateWriter()));
+    }
+
+    [Fact]
+    public void NeitherEarlierWritesNorOtherFilesCanBeClaimedByRestore()
+    {
+        using var app = new TempAppFolder();
+        app.Write(AppPaths.PackagesLockFileName, OldLock);
+        var token = TestContext.Current.CancellationToken;
+        using var workspace = UpgradeWorkspace.Create(app.Root, token);
+        var path = Path.Join(workspace.Root, AppPaths.App, AppPaths.PackagesLockFileName);
+        File.WriteAllText(path, NewLock);
+        var capture = NuGetLockFile.Capture(workspace.Root, AppPaths.Project);
+        File.WriteAllText(path, OldLock);
+        Assert.Throws<InvalidDataException>(() => capture.Collect(workspace.Journal.For("restore")));
+
+        File.WriteAllText(path, OldLock);
+        capture = NuGetLockFile.Capture(workspace.Root, AppPaths.Project);
+        File.WriteAllText(path, NewLock);
+        File.WriteAllText(Path.Join(workspace.Root, "other.json"), NewLock);
+        capture.Collect(workspace.Journal.For("restore"));
+        Assert.Throws<InvalidDataException>(() => workspace.InspectCandidate(token));
+    }
+}

@@ -47,7 +47,8 @@ internal sealed class NuGetDowngradeResolver
                 projectFolder,
                 projectFile,
                 configuration: null,
-                cancellationToken
+                cancellationToken,
+                edits
             );
             var downgrades = ParseDowngrades(restoreOutput.Output);
 

@@ -23,11 +23,13 @@ internal static class DotnetRestore
     /// </summary>
     /// <param name="projectFolder">Working directory for <c>dotnet restore</c>.</param>
     /// <param name="configuration">The configuration to restore for, or null for the project's default.</param>
+    /// <param name="edits">The dependency rule owns lock changes. Analysis restores discard them.</param>
     public static async Task<(string Output, int ExitCode)> RunAsync(
         string projectFolder,
         string projectFile,
         string? configuration,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        CandidateWriter? edits = null
     )
     {
         var startInfo = DotnetProcess.StartInfo("restore", projectFile, "-tl:off");
@@ -49,11 +51,13 @@ internal static class DotnetRestore
         startInfo.RedirectStandardOutput = true;
         startInfo.RedirectStandardError = true;
 
+        var lockFile = NuGetLockFile.Capture(projectFolder, projectFile);
         using var process =
             Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start dotnet restore.");
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
         await DotnetProcess.WaitForExitOrKillAsync(process, cancellationToken);
+        lockFile.Collect(edits);
         return ($"{await stdoutTask}\n{await stderrTask}", process.ExitCode);
     }
 
