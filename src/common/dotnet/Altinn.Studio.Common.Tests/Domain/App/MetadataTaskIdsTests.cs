@@ -124,6 +124,21 @@ public sealed class MetadataTaskIdsTests
         Assert.False(original.PreservesTaskBindings(revised));
     }
 
+    [Theory]
+    [InlineData("""{"id":"lost","ID":"model"}""")]
+    [InlineData("""{"id":"lost","ID":"ignored","id":"model"}""")]
+    [InlineData("""{"id":{"key":"lost"}}""")]
+    [InlineData("""{"id":"model","ID":{"key":"lost"}}""")]
+    [InlineData("""["lost"]""")]
+    public void AnUnrelatedEditCannotReplaceUnresolvedDataTypeIds(string item)
+    {
+        var original = Read(item);
+        var changed = Read(item.Replace("lost", "other", StringComparison.Ordinal));
+        Assert.Equal(original.DataTypes[0].Id, changed.DataTypes[0].Id);
+        Assert.False(original.PreservesTaskBindings(changed));
+        Assert.True(original.PreservesTaskBindings(Read("/* unrelated */" + item)));
+    }
+
     [Fact]
     public void ReorderingDistinctPropertiesPreservesUnresolvedValues()
     {

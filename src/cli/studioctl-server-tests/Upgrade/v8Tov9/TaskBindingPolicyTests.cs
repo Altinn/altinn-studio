@@ -56,6 +56,17 @@ public sealed class TaskBindingPolicyTests
         Assert.False(TaskBindingPolicy.Preserves(original, lostDeclaration, edits));
     }
 
+    [Fact]
+    public void AManualConflictRetainsTheEarlierModelIdThroughSubsequentEdits()
+    {
+        var original = Read("""{"id":"A","taskId":"t"},{"id":"B","ID":"C","taskId":"u"}""");
+        var retained = Read("""{"id":"A","taskIds":["t"]},{"id":"B","ID":"C","taskId":"u"}""");
+        var changed = Read("""{"id":"A","taskIds":["t"]},{"id":"D","ID":"C","taskId":"u"}""");
+        TaskIdEdit[] edits = [TaskIdEdit.ReplaceWithList, TaskIdEdit.Keep];
+        Assert.True(TaskBindingPolicy.Preserves(original, retained, edits));
+        Assert.False(TaskBindingPolicy.Preserves(original, changed, edits));
+    }
+
     private static MetadataBindings Read(string items) =>
         Assert.IsType<MetadataBindings>(MetadataBindings.Parse($$"""{"dataTypes":[{{items}}]}"""));
 }

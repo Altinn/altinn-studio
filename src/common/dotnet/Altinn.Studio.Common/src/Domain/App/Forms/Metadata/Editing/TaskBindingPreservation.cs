@@ -55,6 +55,7 @@ sealed partial class MetadataBindings
                 || before.IsObject != after.IsObject
                 || before.HasInvalidId != after.HasInvalidId
                 || before.HasDuplicateId != after.HasDuplicateId
+                || !SameTokens(before.UnresolvedIds, candidate.Source, after.UnresolvedIds)
             )
             {
                 return false;
@@ -75,7 +76,7 @@ sealed partial class MetadataBindings
             || before.ListedTasks != after.ListedTasks
             || before.HasDuplicateTaskIds != after.HasDuplicateTaskIds
             || original.Count != updated.Count
-            || before.UnresolvedTaskLists.Count != after.UnresolvedTaskLists.Count
+            || !SameTokens(before.UnresolvedTaskLists, candidate.Source, after.UnresolvedTaskLists)
         )
         {
             return false;
@@ -92,24 +93,33 @@ sealed partial class MetadataBindings
             }
             if (
                 left.Kind == TaskIdKind.Invalid
-                && !SameToken((left.ValueStart, left.End), (right.ValueStart, right.End))
+                && !SameToken((left.ValueStart, left.End), candidate.Source, (right.ValueStart, right.End))
             )
             {
                 return false;
             }
         }
-        for (int i = 0; i < before.UnresolvedTaskLists.Count; i++)
+        return true;
+    }
+
+    private bool SameTokens(ValueList<(int Start, int End)> left, string revised, ValueList<(int Start, int End)> right)
+    {
+        if (left.Count != right.Count)
         {
-            if (!SameToken(before.UnresolvedTaskLists[i], after.UnresolvedTaskLists[i]))
+            return false;
+        }
+        for (int i = 0; i < left.Count; i++)
+        {
+            if (!SameToken(left[i], revised, right[i]))
             {
                 return false;
             }
         }
         return true;
-
-        bool SameToken((int Start, int End) left, (int Start, int End) right) =>
-            Source
-                .AsSpan(left.Start, left.End - left.Start)
-                .SequenceEqual(candidate.Source.AsSpan(right.Start, right.End - right.Start));
     }
+
+    private bool SameToken((int Start, int End) left, string revised, (int Start, int End) right) =>
+        Source
+            .AsSpan(left.Start, left.End - left.Start)
+            .SequenceEqual(revised.AsSpan(right.Start, right.End - right.Start));
 }

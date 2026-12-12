@@ -20,10 +20,12 @@ sealed class DataTypeBinding
         IsObject = dataType.Type == NanoJsonType.Object;
         if (!IsObject)
         {
+            UnresolvedIds = [(dataType.Start, dataType.End)];
             return;
         }
 
         NanoJsonValue id = default;
+        List<(int Start, int End)>? unresolvedIds = null;
         NanoJsonValue logic = default;
         bool invalidLogic = false;
         NanoJsonValue taskIds = default;
@@ -35,7 +37,11 @@ sealed class DataTypeBinding
         {
             if (property.IsPropertyNameIgnoreCase("id".AsSpan()))
             {
-                HasDuplicateId = id.Type != NanoJsonType.Undefined;
+                if (id.Type != NanoJsonType.Undefined)
+                {
+                    HasDuplicateId = true;
+                    (unresolvedIds ??= []).Add((id.Start, id.End));
+                }
                 id = property.Value;
             }
             else if (property.IsPropertyNameIgnoreCase("appLogic".AsSpan()))
@@ -74,6 +80,14 @@ sealed class DataTypeBinding
 
         HasInvalidId = id.Type is not (NanoJsonType.Undefined or NanoJsonType.String);
         Id = id.TryGetString(out var value) ? value : null;
+        if (HasInvalidId)
+        {
+            (unresolvedIds ??= []).Add((id.Start, id.End));
+        }
+        if (unresolvedIds is not null)
+        {
+            UnresolvedIds = new ValueList<(int, int)>(unresolvedIds.ToArray());
+        }
         if (logic.Type != NanoJsonType.Undefined)
         {
             AppLogic = new DataTypeAppLogic(logic, invalidLogic);
@@ -105,6 +119,9 @@ sealed class DataTypeBinding
 
     /// <summary>Whether this entry declares its own <c>id</c> more than once.</summary>
     public bool HasDuplicateId { get; }
+
+    // The final ID cannot prove that a shadowed ID, an invalid value or a malformed entry survived an edit.
+    internal ValueList<(int Start, int End)> UnresolvedIds { get; }
 
     /// <summary>How the app creates this data type and stores its shadow fields, when specified.</summary>
     public DataTypeAppLogic? AppLogic { get; }
