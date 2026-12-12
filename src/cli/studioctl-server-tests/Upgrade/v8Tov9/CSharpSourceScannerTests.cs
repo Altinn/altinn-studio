@@ -6,6 +6,22 @@ namespace Studioctl.Tests.Upgrade.v8Tov9;
 public sealed class CSharpSourceScannerTests
 {
     [Fact]
+    public void Remove_InvalidatesReferencesInUnchangedCallers()
+    {
+        using var app = new TempAppFolder();
+        app.Write("Base.cs", "public class Base { }");
+        app.Write("Derived.cs", "public class Derived : Base { }");
+        var scanner = SemanticScannerFactory.CreateScanner(Path.Combine(app.Root, "App"));
+        var derived = scanner.Files.Single(f => f.RelativePath == "Derived.cs");
+        Assert.NotNull(derived.SemanticModel?.Compilation.GetTypeByMetadataName("Base"));
+
+        scanner.Remove(scanner.Files.Single(f => f.RelativePath == "Base.cs"));
+
+        Assert.NotNull(derived.SemanticModel);
+        Assert.Null(derived.SemanticModel.Compilation.GetTypeByMetadataName("Base"));
+    }
+
+    [Fact]
     public void SyntaxScan_ParsesCSharp15Unions()
     {
         // Without a compilation, files are parsed with the default language version of the Roslyn the

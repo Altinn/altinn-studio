@@ -165,7 +165,7 @@ internal sealed class CSharpSourceScanner
             // model valid.
             var newTree = oldTree.WithRootAndOptions(newRoot, oldTree.Options);
             canonicalRoot = (CompilationUnitSyntax)newTree.GetRoot();
-            _compilation = _compilation.ReplaceSyntaxTree(oldTree, newTree);
+            ChangeCompilation(_compilation.ReplaceSyntaxTree(oldTree, newTree));
 
             var updatedFile = new ScannedCSharpFile(this, file.Path, file.RelativePath, canonicalRoot);
             _trees[updatedFile] = newTree;
@@ -192,16 +192,22 @@ internal sealed class CSharpSourceScanner
         File.Delete(file.Path);
         if (_compilation is not null && _trees.Remove(file, out var tree))
         {
-            _compilation = _compilation.RemoveSyntaxTrees(tree);
+            ChangeCompilation(_compilation.RemoveSyntaxTrees(tree));
         }
 
         _pristine?._files.Value.RemoveAll(pristineFile => pristineFile.Path == file.Path);
     }
 
+    private void ChangeCompilation(Compilation compilation)
+    {
+        // Even an untouched caller binds to symbols from the previous compilation. Rebind on
+        // demand so symbol comparisons across files always see the same version of the app.
+        _compilation = compilation;
+        _semanticModels.Clear();
+    }
+
     internal SemanticModel? GetSemanticModel(ScannedCSharpFile file)
     {
-        // Cached per file: a fresh model per access would re-bind from scratch every time. Update
-        // replaces the file instance, so entries never go stale — they just stop being reachable.
         if (_semanticModels.TryGetValue(file, out var cached))
         {
             return cached;
