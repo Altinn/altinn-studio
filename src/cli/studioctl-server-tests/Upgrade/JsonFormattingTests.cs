@@ -28,6 +28,71 @@ public sealed class JsonFormattingTests
         Assert.Equal([.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(expected)], edit.Proposed);
     }
 
+    [Fact]
+    public void RepeatedCompactRowsKeepTheirSpacingWithoutUniqueLinesAroundTheEdit()
+    {
+        const string before = """
+            {
+              "rows": [
+                { "type": "Input", "choices": [1, 2] },
+
+                { "type": "Input", "choices": [1, 2] }
+              ]
+            }
+            """;
+        const string proposed = """
+            {
+              "rows": [
+                {
+                  "type": "Input",
+                  "choices": [
+                    1,
+                    2
+                  ]
+                },
+                {
+                  "type": "Input",
+                  "choices": [
+                    1,
+                    3
+                  ]
+                }
+              ]
+            }
+            """;
+        const string expected = """
+            {
+              "rows": [
+                { "type": "Input", "choices": [1, 2] },
+
+                { "type": "Input", "choices": [1, 3] }
+              ]
+            }
+            """;
+        Assert.Equal(expected, JsonFormatting.Preserve(before, proposed));
+    }
+
+    [Fact]
+    public void ChangedMembersOnlyBorrowSpacingFromCorrespondingNestedValues()
+    {
+        const string before = """{"a":[1,2],"old":"x","b":[ 1, 2 ]}""";
+        const string proposed = """{"b": [1, 2], "added": [3, 4], "a": [4, 5]}""";
+        const string expected = """{"b": [ 1, 2 ], "added": [3, 4], "a": [4,5]}""";
+        Assert.Equal(expected, JsonFormatting.Preserve(before, proposed));
+    }
+
+    [Theory]
+    [InlineData("""{"x":1,"x":2}""", """{ "x": 2 }""")]
+    [InlineData("""{"x":1}""", """{"x": MANUAL_CONVERSION_REQUIRED}""")]
+    [InlineData("""[ 1 , 2 , ]""", """[1, 2, 3]""")]
+    [InlineData("""[1/*old*/,2]""", """[1 /*new*/, 2]""")]
+    [InlineData("""["a b",1]""", """["ab" /*stay*/,1.0]""")]
+    [InlineData("""{"key":1}""", """{"key":/*comment*/1}""")]
+    public void CannotRestorePunctuationOrAnyPartOfAToken(string before, string proposed)
+    {
+        Assert.Equal(proposed, JsonFormatting.Preserve(before, proposed));
+    }
+
     [Theory]
     [InlineData("\"new name\"", "\"newname\"")]
     [InlineData("/* a b */ 1", "/* ab */ 1")]

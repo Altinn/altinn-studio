@@ -1,109 +1,120 @@
 using System.Text;
-using System.Text.Json;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
-/// Preserve compact sections of the supplied document when a serializer reformats the whole file.
-/// Work against the actual input, including local edits. No Git checkout or previous commit is needed.
+/// A serializer can expand hundreds of untouched lines for one changed field. Reuse the
+/// working file's spacing between corresponding tokens. Values and comments always come
+/// from the proposal, including changes to whitespace inside a string.
 /// </summary>
 internal static class JsonFormatting
 {
-    // More than two three-line contexts separates the sections in the usual Git diff.
-    private const int Context = 7;
-
     internal static string Preserve(string source, string proposed)
     {
         if (source == proposed)
             return proposed;
-        var before = source.Split('\n');
-        var after = proposed.Split('\n');
-        if (before.Length <= Context || after.Length <= Context)
+        using var before = new NanoJsonReader(allowComments: true, allowTrailingCommas: true);
+        using var after = new NanoJsonReader(allowComments: true, allowTrailingCommas: true);
+        // A manual conversion marker deliberately produces invalid JSON. Duplicate keys
+        // also prevent matching a value to an unambiguous source.
+        if (!before.TryRead(source, out var original, out _) || !after.TryRead(proposed, out var updated, out _))
             return proposed;
 
-        // Only align unique, identical runs in source order.
-        var positions = new Dictionary<Window, int>();
-        for (var i = 0; i <= before.Length - Context; i++)
+        var spacing = new Spacing(source, proposed);
+        spacing.Visit(original, updated);
+        return spacing.Finish();
+    }
+
+    private sealed class Spacing(string source, string proposed)
+    {
+        private StringBuilder? _output;
+        private int _position;
+
+        internal string Finish() => _output?.Append(proposed.AsSpan(_position)).ToString() ?? proposed;
+
+        internal void Visit(NanoJsonValue before, NanoJsonValue after)
         {
-            var key = new Window(before, i);
-            if (!positions.TryAdd(key, i))
-                positions[key] = -1;
+            if (before.Type != after.Type || before.RawSpan.SequenceEqual(after.RawSpan))
+                return;
+
+            if (after.Type == NanoJsonType.Array)
+                VisitArray(before, after);
+            else if (after.Type == NanoJsonType.Object)
+                VisitObject(before, after);
         }
 
-        var output = new StringBuilder(proposed.Length);
-        var oldStart = 0;
-        var newStart = 0;
-        var line = 0;
-        while (line <= after.Length - Context)
+        private void VisitArray(NanoJsonValue before, NanoJsonValue after)
         {
-            if (!positions.TryGetValue(new Window(after, line), out var match) || match < oldStart)
+            var oldStart = before.Start + 1;
+            var newStart = after.Start + 1;
+            var items = before.EnumerateArray();
+            foreach (var item in after.EnumerateArray())
             {
-                line++;
-                continue;
+                if (!items.MoveNext())
+                    return;
+                if (before.Count == after.Count)
+                    CopySpacing(oldStart, items.Current.Start, newStart, item.Start);
+                Visit(items.Current, item);
+                oldStart = items.Current.End;
+                newStart = item.End;
+            }
+            if (before.Count == after.Count)
+                CopySpacing(oldStart, before.End - 1, newStart, after.End - 1);
+        }
+
+        private void VisitObject(NanoJsonValue before, NanoJsonValue after)
+        {
+            if (!SameProperties(before, after))
+            {
+                // Keep the serializer's layout for added, removed and reordered properties.
+                // Unchanged children can still keep their own compact representation.
+                var values = before.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
+                foreach (var property in after.EnumerateObject())
+                    if (values.TryGetValue(property.Name, out var original))
+                        Visit(original, property.Value);
+                return;
             }
 
-            AppendSection(match, line);
-            for (var i = 0; i < Context; i++)
-                output.Append(after[line + i]).Append('\n');
-            oldStart = match + Context;
-            newStart = line + Context;
-            line += Context;
+            var oldStart = before.Start + 1;
+            var newStart = after.Start + 1;
+            var properties = before.EnumerateObject();
+            foreach (var property in after.EnumerateObject())
+            {
+                properties.MoveNext();
+                var previous = properties.Current;
+                CopySpacing(oldStart, previous.Key.Start, newStart, property.Key.Start);
+                CopySpacing(previous.Key.End, previous.Value.Start, property.Key.End, property.Value.Start);
+                Visit(previous.Value, property.Value);
+                oldStart = previous.Value.End;
+                newStart = property.Value.End;
+            }
+            CopySpacing(oldStart, before.End - 1, newStart, after.End - 1);
         }
 
-        if (oldStart == 0)
-            return proposed;
-        AppendSection(before.Length, after.Length);
-        var restored = output.ToString().TrimEnd('\n');
-        // Line alignment is only a hint. Validate every token, including strings, comments,
-        // number spelling, duplicate keys and their order before accepting a restoration.
-        return restored != proposed && SameTokens(proposed, restored) ? restored : proposed;
-
-        void AppendSection(int oldEnd, int newEnd)
+        private static bool SameProperties(NanoJsonValue before, NanoJsonValue after)
         {
-            if (oldStart == oldEnd && newStart == newEnd)
-                return;
-            var original = string.Join('\n', before, oldStart, oldEnd - oldStart);
-            var updated = string.Join('\n', after, newStart, newEnd - newStart);
-            var keep = original != updated && WithoutSpaces(original).SequenceEqual(WithoutSpaces(updated));
-            if (keep ? oldStart != oldEnd : newStart != newEnd)
-                output.Append(keep ? original : updated).Append('\n');
-        }
-    }
-
-    private static IEnumerable<char> WithoutSpaces(string text) =>
-        text.Where(c => c is not (' ' or '\t' or '\n' or '\r'));
-
-    private readonly record struct Window(string[] Lines, int Start)
-    {
-        private ReadOnlySpan<string> Content => Lines.AsSpan(Start, Context);
-
-        public bool Equals(Window other) => Content.SequenceEqual(other.Content);
-
-        public override int GetHashCode()
-        {
-            var hash = new HashCode();
-            foreach (var line in Content)
-                hash.Add(line, StringComparer.Ordinal);
-            return hash.ToHashCode();
-        }
-    }
-
-    private static bool SameTokens(string expected, string actual)
-    {
-        var options = new JsonReaderOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Allow };
-        var a = new Utf8JsonReader(Encoding.UTF8.GetBytes(expected), options);
-        var b = new Utf8JsonReader(Encoding.UTF8.GetBytes(actual), options);
-        try
-        {
-            while (a.Read())
-                if (!b.Read() || a.TokenType != b.TokenType || !a.ValueSpan.SequenceEqual(b.ValueSpan))
+            if (before.Count != after.Count)
+                return false;
+            var properties = before.EnumerateObject();
+            foreach (var property in after.EnumerateObject())
+                if (!properties.MoveNext() || !properties.Current.NameSpan.SequenceEqual(property.NameSpan))
                     return false;
-            return !b.Read();
+            return true;
         }
-        catch (JsonException)
+
+        private void CopySpacing(int oldStart, int oldEnd, int newStart, int newEnd)
         {
-            // Layouts may intentionally contain an unfinished manual conversion.
-            return false;
+            var original = source.AsSpan(oldStart, oldEnd - oldStart);
+            var updated = proposed.AsSpan(newStart, newEnd - newStart);
+            // Only whitespace and, between members, the same comma or colon are eligible.
+            // Never restore a trailing comma or transfer a comment from another position.
+            var separator = original.Trim();
+            if (original.SequenceEqual(updated) || separator.Length > 1 || !separator.SequenceEqual(updated.Trim()))
+                return;
+            _output ??= new StringBuilder(proposed.Length);
+            _output.Append(proposed.AsSpan(_position, newStart - _position)).Append(original);
+            _position = newEnd;
         }
     }
 }
