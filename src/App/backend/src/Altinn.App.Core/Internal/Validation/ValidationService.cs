@@ -91,7 +91,7 @@ internal sealed class ValidationService : IValidationService
                         ValidationIssueWithSource.FromIssue(issue, v.ValidationSource, v.NoIncrementalValidation)
                     )
                     .ToList();
-                await MapIssuesToOriginalRows(issuesWithSource, accessor);
+                await MapIssuesToOriginalRows(issuesWithSource, accessor, v, dataAccessor.Instance);
                 await _translationService.TranslateValidationIssues(issuesWithSource, language);
                 return KeyValuePair.Create(v.ValidationSource, issuesWithSource);
             }
@@ -187,7 +187,7 @@ internal sealed class ValidationService : IValidationService
                             )
                         )
                         .ToList();
-                    await MapIssuesToOriginalRows(issuesWithSource, localAccessor);
+                    await MapIssuesToOriginalRows(issuesWithSource, localAccessor, validator, dataAccessor.Instance);
                     await _translationService.TranslateValidationIssues(issuesWithSource, language);
                     return new ValidationSourcePair(validator.ValidationSource, issuesWithSource);
                 }
@@ -221,14 +221,32 @@ internal sealed class ValidationService : IValidationService
     /// The cleaned data has no rows for hidden repeating group rows, so an index in the field of an issue found in the
     /// cleaned data can point to another row in the data the user sees. Map it back to the same row.
     /// </summary>
-    private static async Task MapIssuesToOriginalRows(
+    /// <remarks>
+    /// An issue whose component isn't in the layout, or whose row indexes don't match it, loses both, and the problem
+    /// is logged as an error in the validator.
+    /// </remarks>
+    private async Task MapIssuesToOriginalRows(
         List<ValidationIssueWithSource> issues,
-        IInstanceDataAccessor accessor
+        IInstanceDataAccessor accessor,
+        IValidator validator,
+        Instance instance
     )
     {
-        if (accessor is CleanInstanceDataAccessor cleanAccessor)
+        if (accessor is not CleanInstanceDataAccessor cleanAccessor)
         {
-            await cleanAccessor.MapIssuesToOriginalRows(issues);
+            return;
+        }
+
+        foreach (var (issue, problem) in await cleanAccessor.MapIssuesToOriginalRows(issues))
+        {
+            _logger.LogError(
+                "Validator {ValidationSource} returned an issue with code {Code} on instance {InstanceId} where {Problem}. "
+                    + "Its ComponentId and RowIndexes were removed.",
+                validator.ValidationSource,
+                issue.Code,
+                instance.Id,
+                problem
+            );
         }
     }
 
