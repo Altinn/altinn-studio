@@ -225,6 +225,26 @@ public sealed class UpgradeExecutionTests
     }
 
     [Fact]
+    public async Task DirtyCheckoutHasAStableRefusalCodeWithoutPersistingLocalDiagnostics()
+    {
+        using var app = new TempAppFolder();
+        app.WriteSourceApp();
+        app.CommitEverything();
+        app.Write("Program.cs", "private work");
+        using var service = new AppUpgradeService();
+        var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        var result = await service.RunAsync(request, TestContext.Current.CancellationToken);
+        Assert.False(result.IsValid);
+        var report = Assert.IsType<UpgradeSummary>(result.Summary);
+        var check = Assert.Single(report.Checks, check => check.Status == "failed");
+        Assert.Equal("checkout.dirty", check.Code);
+        Assert.Empty(report.SourceDigest);
+        Assert.Empty(report.Changes);
+        Assert.Empty(report.Findings);
+        Assert.Equal("private work", app.Read("Program.cs"));
+    }
+
+    [Fact]
     public async Task FlushesProgressBeforeTheSdkCheckCompletes()
     {
         using var app = new TempAppFolder();
@@ -256,7 +276,14 @@ public sealed class UpgradeExecutionTests
         var result = final.RootElement.GetProperty("result");
         Assert.Equal("SDK unavailable", result.GetProperty("error").GetString());
         Assert.Equal(1, result.GetProperty("exitCode").GetInt32());
-        Assert.Equal("failed", result.GetProperty("report").GetProperty("outcome").GetString());
+        var report = result.GetProperty("report");
+        Assert.Equal("failed", report.GetProperty("outcome").GetString());
+        var failure = Assert.Single(
+            report.GetProperty("checks").EnumerateArray(),
+            c => c.GetProperty("status").GetString() == "failed"
+        );
+        Assert.Equal("sdk.unavailable", failure.GetProperty("code").GetString());
+        Assert.DoesNotContain("SDK unavailable", report.GetRawText(), StringComparison.Ordinal);
         Assert.Equal(
             progress.RootElement.GetProperty("runId").GetString(),
             final.RootElement.GetProperty("runId").GetString()

@@ -31,7 +31,7 @@ internal sealed class AppUpgradeService : IDisposable
 
         var projectFolder = Path.GetFullPath(request.ProjectFolder);
         if (!Directory.Exists(projectFolder))
-            return AppUpgradeResult.Invalid($"projectFolder does not exist: {projectFolder}");
+            return run.Refuse("checkout.missing", $"projectFolder does not exist: {projectFolder}");
 
         if (run.Preview && (request.Kind != UpgradeKinds.V9 || request.ConvertPackageReferences))
             return AppUpgradeResult.Invalid("Preview requires a standalone v9 upgrade.");
@@ -66,7 +66,8 @@ internal sealed class AppUpgradeService : IDisposable
         try
         {
             if (!run.Preview && !allowDirty && !GitOperations.IsWorkingTreeClean(projectFolder, out var gitError))
-                return AppUpgradeResult.Invalid(
+                return run.Refuse(
+                    gitError is null ? "checkout.dirty" : "checkout.statusFailed",
                     gitError is null
                         ? "The git repository has local changes. Commit or stash them before upgrading or run with --allow-dirty to ignore the check."
                         : $"Could not determine whether the git repository has local changes: {gitError}. Fix the repository before upgrading."
@@ -74,7 +75,7 @@ internal sealed class AppUpgradeService : IDisposable
 
             using var plan = await _engine.Plan(request, run.Activity, cancellationToken);
             if (plan.Outcome == UpgradeOutcome.Refused)
-                return AppUpgradeResult.Invalid(plan.Error);
+                return run.Refuse("sdk.unavailable", plan.Error);
 
             var publish = !run.Preview && plan.CanApply && plan.Changes.Count > 0;
             try

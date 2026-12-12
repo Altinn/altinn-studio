@@ -106,6 +106,7 @@ type TaskBindingLocation struct {
 
 // UpgradeCheck records the coverage of one verification step.
 type UpgradeCheck struct {
+	Code         string   `json:"code,omitempty"`
 	BlockedBy    string   `json:"blockedBy,omitempty"`
 	Name         string   `json:"name"`
 	Status       string   `json:"status"`

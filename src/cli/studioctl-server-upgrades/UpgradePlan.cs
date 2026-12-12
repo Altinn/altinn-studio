@@ -199,7 +199,7 @@ internal sealed class UpgradePlan : IDisposable
                 step.Name,
                 severity,
                 step.Name,
-                "See the diagnostic in the original upgrade output.",
+                "See the original diagnostic or run studioctl app upgrade v9 --dry-run --verbose on the original checkout.",
                 []
             )
             {

@@ -43,6 +43,14 @@ internal sealed class UpgradeRun(string kind, bool preview, Action<UpgradeProgre
 
     public void Activity(UpgradeProgress activity) => progress?.Invoke(activity);
 
+    // Keep the original diagnostic on the local response. A stream consumer can act on
+    // the check code without learning checkout paths, Git errors or SDK output.
+    public AppUpgradeResult Refuse(string code, string message) =>
+        AppUpgradeResult.Invalid(message) with
+        {
+            Summary = Summary("failed", new UpgradeCheck("preflight", "failed") { Code = code }),
+        };
+
     public void Record(UpgradePlan plan)
     {
         _plan = plan;
