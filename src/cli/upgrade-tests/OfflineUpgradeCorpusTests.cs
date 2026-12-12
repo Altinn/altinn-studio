@@ -26,6 +26,7 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         Assert.Equal(0, totals.RepeatedEdits);
         Assert.Equal(0, totals.Regressions);
         Assert.Equal(0, totals.ManualToCompleted);
+        Assert.Equal(0, totals.ChangedManualActions);
     }
 
     [Fact]
@@ -58,6 +59,74 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         Assert.DoesNotContain("private-missing-folder", JsonSerializer.Serialize(failed), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void DetectsOneLostActionEvenIfManualWorkRemains()
+    {
+        var location = new UpgradeEvidence("App/config/applicationmetadata.json", 2, "")
+        {
+            Binding = new TaskBindingLocation(0, "form", "Task_1", "ALTINNAPP0603", 12, 20),
+        };
+        var first = UpgradeFinding.Decision(
+            "metadata.conflictingBinding",
+            "metadata",
+            "resolveBinding",
+            UpgradeSeverity.Manual,
+            UpgradeDisposition.Manual,
+            [location]
+        );
+        var second = first with
+        {
+            Evidence = [location with { Binding = location.Binding with { TaskId = "Task_2" } }],
+        };
+        var moved = first with
+        {
+            Evidence = [location with { Line = 4, Binding = location.Binding with { Start = 24, End = 32 } }],
+        };
+
+        Assert.True(SameManualActions([first, second], [second, moved]));
+        Assert.False(SameManualActions([first, second], [moved]));
+        Assert.False(SameManualActions([first, second], [first, moved]));
+    }
+
+    // Offsets can move when an earlier declaration is edited. Keep the actual decision,
+    // affected declarations and multiplicity local to this comparison.
+    private static bool SameManualActions(IReadOnlyList<UpgradeFinding> before, IReadOnlyList<UpgradeFinding> after)
+    {
+        static Dictionary<ManualAction, int> Actions(IReadOnlyList<UpgradeFinding> findings) =>
+            findings
+                .Where(f => f.Disposition == UpgradeDisposition.Manual)
+                .SelectMany(f =>
+                    f.Evidence.DefaultIfEmpty()
+                        .Select(site => new ManualAction(
+                            f.RuleId,
+                            f.Code,
+                            f.ActionId,
+                            f.Subject,
+                            site?.Path,
+                            site?.Symbol,
+                            site?.Layout,
+                            site?.Binding is { } b ? b with { Start = 0, End = 0 } : null
+                        ))
+                )
+                .CountBy(action => action)
+                .ToDictionary();
+
+        var expected = Actions(before);
+        var actual = Actions(after);
+        return expected.Count == actual.Count && expected.All(pair => actual.GetValueOrDefault(pair.Key) == pair.Value);
+    }
+
+    private sealed record ManualAction(
+        string? Rule,
+        string Code,
+        string Action,
+        string Subject,
+        string? Path,
+        string? Symbol,
+        LayoutSetLocation? Layout,
+        TaskBindingLocation? Binding
+    );
+
     private sealed record Totals(
         int Inputs,
         int Completed,
@@ -66,6 +135,7 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         int Unsupported,
         int VerifiedFiles,
         int ManualToCompleted,
+        int ChangedManualActions,
         int RepeatedEdits,
         int Regressions,
         int Errors
@@ -75,7 +145,8 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         UpgradeOutcome? First,
         int Files = 0,
         UpgradeOutcome? Second = null,
-        bool ChangedAgain = false
+        bool ChangedAgain = false,
+        bool ChangedManualActions = false
     );
 
     private static async Task<Totals> Measure(string manifest, CancellationToken token)
@@ -120,6 +191,7 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
             ManualToCompleted: results.Count(r =>
                 r is { First: UpgradeOutcome.Manual, Second: UpgradeOutcome.Completed }
             ),
+            ChangedManualActions: results.Count(r => r.ChangedManualActions),
             RepeatedEdits: results.Count(r => r.ChangedAgain),
             Regressions: results.Count(r =>
                 r.Second is UpgradeOutcome.Failed or UpgradeOutcome.Unsupported
@@ -135,7 +207,7 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
             throw new InvalidDataException();
 
         using var first = UpgradeWorkspace.Create(root, token);
-        var (outcome, candidate) = await Run(first, token);
+        var (outcome, candidate, originalActions) = await Run(first, token);
         if (outcome is UpgradeOutcome.Failed or UpgradeOutcome.Unsupported)
             return new Observation(outcome);
 
@@ -143,14 +215,21 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         using var second = UpgradeWorkspace.Create(first.Root, token);
         if (second.SourceDigest != candidate.Digest)
             throw new InvalidDataException();
-        var (again, repeated) = await Run(second, token);
-        return new Observation(outcome, candidate.Changes.Count, again, repeated.Digest != candidate.Digest);
+        var (again, repeated, remainingActions) = await Run(second, token);
+        return new Observation(
+            outcome,
+            candidate.Changes.Count,
+            again,
+            repeated.Digest != candidate.Digest,
+            !SameManualActions(originalActions, remainingActions)
+        );
     }
 
-    private static async Task<(UpgradeOutcome Outcome, UpgradeCandidate Candidate)> Run(
-        UpgradeWorkspace copy,
-        CancellationToken token
-    )
+    private static async Task<(
+        UpgradeOutcome Outcome,
+        UpgradeCandidate Candidate,
+        IReadOnlyList<UpgradeFinding> Findings
+    )> Run(UpgradeWorkspace copy, CancellationToken token)
     {
         var report = new UpgradeReport();
         var outcome = await OfflineUpgrade.Run(copy.Root, report, TextWriter.Null, copy.Journal, token);
@@ -166,6 +245,6 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
             || candidate.Changes.Any(c => c.Owners.Count == 0)
         )
             throw new InvalidDataException();
-        return (outcome, candidate);
+        return (outcome, candidate, report.Findings);
     }
 }
