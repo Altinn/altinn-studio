@@ -112,13 +112,7 @@ internal sealed class MigrationPipeline(
             cancellationToken,
             rule.Id
         );
-        var writer = journal.For(rule.Id);
-        var pending = new PendingEdits();
-        var context = new MigrationContext(
-            _files,
-            rule.Kind == MigrationKind.Tool ? writer : pending.Collector,
-            cancellationToken
-        );
+        var context = new MigrationContext(_files, cancellationToken);
         MigrationResult result;
         try
         {
@@ -127,11 +121,17 @@ internal sealed class MigrationPipeline(
                 result = new MigrationResult(findings: await inspect(_files, cancellationToken));
             }
             else
-                result = await rule.Execute(context);
+                result = rule switch
+                {
+                    Migration.Rule transformation => await transformation.Plan(context),
+                    Migration.SourceCheck check => await check.Inspect(_files),
+                    Migration.Tool tool => await tool.Run(context, journal.For(rule.Id)),
+                    _ => throw new InvalidOperationException($"Unknown migration {rule.Id}."),
+                };
             cancellationToken.ThrowIfCancellationRequested();
             if (
-                (inspect is not null || rule.Kind == MigrationKind.SourceCheck)
-                && (result.Edits.Count > 0 || result.Findings.Any(f => f.Disposition == UpgradeDisposition.Verified))
+                (inspect is not null || rule is Migration.SourceCheck)
+                && (result.HasChanges || result.Findings.Any(f => f.Disposition == UpgradeDisposition.Verified))
             )
                 throw new InvalidOperationException($"The read-only check for '{rule.Id}' claimed a verified edit.");
             if (
@@ -144,10 +144,7 @@ internal sealed class MigrationPipeline(
             }
             else if (result.Status != MigrationStatus.Failed)
             {
-                result = pending.Complete(result);
-                if (result.Edits.Count > 0)
-                    writer.Apply(result.Edits);
-                pending.RetireDirectories(journal.Root, writer, result.RetireIfEmpty);
+                journal.Apply(rule.Id, result);
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)

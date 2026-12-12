@@ -48,7 +48,7 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
     internal Migration AssemblyName() =>
         Migration.Define(
             "project.assemblyName",
-            context => AssemblyNameMigration.Migrate(paths.Workspace, _projectFile, context.Edits)
+            context => AssemblyNameMigration.Plan(paths.Workspace, _projectFile, context.CancellationToken)
         );
 
     internal Migration Framework() =>
@@ -97,8 +97,7 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
         if (ValidateReferences() is { } problem)
             return problem;
 
-        // Finish preparation before mutating the in-memory project. Each operation then changes
-        // both framework and dependencies together and writes the project once.
+        // Resolve the package target before planning the combined framework and dependency edit.
         context.CancellationToken.ThrowIfCancellationRequested();
         string? sourceRoot = null;
         if (mode is V9UpgradeMode.UseStudioProjects studio)
@@ -124,19 +123,14 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
             _selected = available;
         }
 
-        var log = new MigrationLog();
-        var rewriter = new ProjectFileRewriter(
-            _projectFile,
-            targetVersion: _selected?.Version.Value ?? MinimumPackageVersion,
-            targetFramework: framework.TargetFramework,
-            edits: context.Edits
-        );
+        var builder = new MigrationResultBuilder();
+        var rewriter = new ProjectFileRewriter(_projectFile);
         if (sourceRoot is not null)
         {
-            var missing = await rewriter.ConvertToProjectReferences(
+            var missing = rewriter.ConvertToProjectReferences(
                 sourceRoot,
-                Path.Combine(paths.Source, AppPaths.Project),
-                context.CancellationToken
+                framework.TargetFramework,
+                Path.Combine(paths.Source, AppPaths.Project)
             );
             if (missing is not null)
                 return Failure(
@@ -144,7 +138,7 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
                     new StudioSourcePath(missing.ProjectPath),
                     missing.PackageId
                 );
-            log.Add(
+            builder.Findings.Add(
                 UpgradeFinding.Changed(
                     "project.sourceReferences",
                     new StudioSourcePath(sourceRoot),
@@ -154,24 +148,29 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
         }
         else if (_selected is not null)
         {
-            var changes = await rewriter.Upgrade(preserveNewerPackageVersions: true, context.CancellationToken);
+            var changes = rewriter.Upgrade(
+                _selected.Version.Value,
+                framework.TargetFramework,
+                preserveNewerPackageVersions: true
+            );
             var packages = new AppPackageTarget(_selected.Version.Value, framework.TargetFramework, changes);
-            log.Add(
+            builder.Findings.Add(
                 changes.Count > 0
                     ? UpgradeFinding.Changed("project.packageFloor", packages, evidence: [_project])
                     : UpgradeFinding.Checked("project.packageFloor", packages, evidence: [_project])
             );
         }
         else
-            await rewriter.SetTargetFramework(context.CancellationToken);
+            rewriter.SetTargetFramework(framework.TargetFramework);
 
+        builder.Edits.AddRange(rewriter.PlanEdits(context.CancellationToken));
         var targetFramework = new FrameworkTarget(framework.CurrentFramework, framework.TargetFramework);
-        log.Add(
+        builder.Findings.Add(
             string.Equals(framework.CurrentFramework, framework.TargetFramework, StringComparison.OrdinalIgnoreCase)
                 ? UpgradeFinding.Skip("project.frameworkCurrent", targetFramework, evidence: [_project])
                 : UpgradeFinding.Changed("project.frameworkMoved", targetFramework, evidence: [_project])
         );
-        return log.Result;
+        return builder.Build();
     }
 
     private MigrationResult Manual(string code, UpgradeDetail? detail = null, UpgradeEvidence? constraint = null) =>
@@ -205,31 +204,34 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
             var targetFramework = AppTargetFrameworkMigration.BaseFramework(TargetFramework);
             yield return Migration.Define(
                 "project.dockerfile",
-                context => DockerfileMigration.Migrate(projectFolder, targetFramework, context.Edits)
+                context => DockerfileMigration.Plan(projectFolder, targetFramework, context.CancellationToken)
             );
             yield return Migration.RunTool(
                 "project.dependentProjects",
-                context => DependentProjectsMigration.Migrate(projectFolder, _projectFile, context.Edits)
+                (_, writer) => DependentProjectsMigration.Migrate(projectFolder, _projectFile, writer)
             );
         }
         yield return RemovePackage("project.swashbuckle", "Swashbuckle.AspNetCore");
         yield return RemovePackage("project.loggingDebug", "Microsoft.Extensions.Logging.Debug");
         yield return Migration.Define(
             "project.implicitUsings",
-            async context =>
+            context =>
             {
-                var log = new MigrationLog();
-                var rewriter = new ProjectFileRewriter(_projectFile, edits: context.Edits);
-                var change = await rewriter.EnableImplicitUsings(FeaturesNamespace);
+                var builder = new MigrationResultBuilder();
+                var rewriter = new ProjectFileRewriter(_projectFile);
+                var change = rewriter.EnableImplicitUsings(FeaturesNamespace);
+                builder.Edits.AddRange(rewriter.PlanEdits(context.CancellationToken));
                 if (!change.Any)
-                    log.Add(
+                    builder.Findings.Add(
                         UpgradeFinding.Skip("project.usingsCurrent", subject: FeaturesNamespace, evidence: [_project])
                     );
                 if (change.EnabledImplicitUsings)
-                    log.Add(UpgradeFinding.Changed("project.implicitUsingsEnabled", evidence: [_project]));
+                    builder.Findings.Add(UpgradeFinding.Changed("project.implicitUsingsEnabled", evidence: [_project]));
                 foreach (var ns in change.AddedNamespaces)
-                    log.Add(UpgradeFinding.Changed("project.globalUsingAdded", subject: ns, evidence: [_project]));
-                return log.Result;
+                    builder.Findings.Add(
+                        UpgradeFinding.Changed("project.globalUsingAdded", subject: ns, evidence: [_project])
+                    );
+                return builder.Build();
             }
         );
     }
@@ -237,30 +239,32 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
     private Migration RemovePackage(string id, string package) =>
         Migration.Define(
             id,
-            async context =>
+            context =>
             {
-                var rewriter = new ProjectFileRewriter(_projectFile, edits: context.Edits);
-                return await rewriter.RemovePackageReference(package)
-                    ? new MigrationResult(
-                        findings:
-                        [
-                            UpgradeFinding.Changed("project.packageRemoved", subject: package, evidence: [_project]),
-                        ]
-                    )
-                    : new MigrationResult();
+                var rewriter = new ProjectFileRewriter(_projectFile);
+                if (!rewriter.RemovePackageReference(package))
+                    return new MigrationResult();
+
+                return new MigrationResult(
+                    findings:
+                    [
+                        UpgradeFinding.Changed("project.packageRemoved", subject: package, evidence: [_project]),
+                    ],
+                    edits: rewriter.PlanEdits(context.CancellationToken)
+                );
             }
         );
 
     internal Migration ResolveDependencies() =>
         Migration.RunTool(
             "project.dependencies",
-            async context =>
+            async (context, writer) =>
             {
                 var target = _selected ?? throw new InvalidOperationException("Expected a selected package target.");
                 var resolution = await new NuGetDowngradeResolver(target).ResolveAsync(
                     paths.Workspace,
                     _projectFile,
-                    context.Edits,
+                    writer,
                     context.CancellationToken
                 );
                 RestoredApi = resolution.Api;

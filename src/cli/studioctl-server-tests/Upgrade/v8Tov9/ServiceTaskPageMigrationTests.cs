@@ -44,7 +44,7 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => ServiceTaskPageMigration.Migrate(_app.Files, TempAppFolder.DirectEdits);
+    private Task<MigrationResult> Migrate() => TempAppFolder.ApplyAsync(ServiceTaskPageMigration.Plan(_app.Files));
 
     [Theory]
     [InlineData("PDF")]
@@ -386,14 +386,13 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
         _app.Write(ProcessPath, Process(ServiceTask("Service", "subformPdf")));
         var settings = _app.Write("ui/Service/Settings.json", """{ "pages": { "order": ["ServiceTask"] } }""");
         var page = _app.Write("ui/Service/layouts/ServiceTask.json", """{ "data": { "layout": [] } }""");
-        var edits = new List<DocumentEdit>();
-        var folders = new List<string>();
+        var result = await ServiceTaskPageMigration.Plan(_app.Files);
 
-        await ServiceTaskPageMigration.Migrate(_app.Files, new CandidateWriter(edits.AddRange, folders.Add));
-
-        Assert.Equal([settings, page], edits.Select(edit => edit.Path));
-        Assert.All(edits, edit => Assert.Null(edit.Proposed));
-        Assert.Equal(Path.GetDirectoryName(settings), Assert.Single(folders));
+        Assert.Equal([settings, page], result.Edits.Select(edit => edit.Path));
+        Assert.All(result.Edits, edit => Assert.Null(edit.Proposed));
+        var cleanup = Assert.Single(result.Retirements);
+        Assert.Equal(Path.GetDirectoryName(settings), cleanup.Path);
+        Assert.True(cleanup.IncludeEmptyDescendants);
         Assert.True(File.Exists(page));
         Assert.True(File.Exists(settings));
     }

@@ -6,23 +6,56 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 /// Captures the documents at the time of the layout conversion. Earlier steps may have edited both
 /// the process and the layouts since source analysis. Planning itself requires no checkout.
 /// </summary>
-internal sealed class LayoutSetsToTaskUiMigrator(AppFiles app, CandidateWriter edits) : AppSource
+internal sealed class LayoutSetsToTaskUiMigrator(AppFiles app) : AppSource
 {
-    public LayoutSetPlan Migrate()
+    public MigrationResult Plan() => ToResult(ReadLayoutPlan());
+
+    internal LayoutSetPlan ReadLayoutPlan()
     {
         if (app.ReadLayoutSets() is not { } mapping)
             return new LayoutSetPlan();
 
         var ui = AppFiles.UiDirectory(app.Root);
-        var plan = LayoutSetMigration.Plan(ReadUi(ui), app.ReadBindings(), mapping);
-        if (plan.Edits.Count == 0)
-            return plan;
+        return LayoutSetMigration.Plan(ReadUi(ui), app.ReadBindings(), mapping);
+    }
 
-        var batch = plan.Edits.Select(edit => edit with { Path = Path.Combine(ui, edit.Path) }).ToList();
-        edits.Apply(batch);
-        foreach (var source in plan.RetiredFolders)
-            edits.RetireDirectory(Path.Combine(ui, source));
-        return plan;
+    internal MigrationResult ToResult(LayoutSetPlan plan)
+    {
+        var ui = AppFiles.UiDirectory(app.Root);
+        var findings = new List<UpgradeFinding>(plan.Findings);
+        if (plan.LayoutSetsDeleted || plan.Transfers.Count > 0)
+        {
+            var completed = plan.LayoutSetsDeleted
+                ? new LayoutFolderSummary(
+                    plan.MigratedFolderCount,
+                    plan.RenamedFolderCount,
+                    plan.CopiedFolderCount,
+                    plan.DeletedSourceFolderCount,
+                    plan.MigratedGlobalSettings
+                )
+                : null;
+            findings.Add(
+                UpgradeFinding.Changed(
+                    plan.LayoutSetsDeleted ? "layouts.movedFolders" : "layouts.copiedPages",
+                    new LayoutFolders(plan.Transfers, completed),
+                    evidence: [.. plan.Edits.Select(edit => UpgradeEvidence.File($"{AppPaths.Ui}/{edit.Path}"))]
+                )
+            );
+        }
+        else if (plan.Findings.Count == 0)
+            findings.Add(UpgradeFinding.Skip("layouts.noLayoutSets"));
+
+        return new MigrationResult(
+            findings,
+            edits: [.. plan.Edits.Select(edit => edit with { Path = Path.Combine(ui, edit.Path) })],
+            retirements:
+            [
+                .. plan.RetiredFolders.Select(folder => new DirectoryRetirement(
+                    Path.Combine(ui, folder),
+                    IncludeEmptyDescendants: true
+                )),
+            ]
+        );
     }
 
     private static Dictionary<string, byte[]> ReadUi(string ui)

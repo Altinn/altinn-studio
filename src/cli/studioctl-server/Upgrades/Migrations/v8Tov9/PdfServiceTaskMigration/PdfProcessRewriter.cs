@@ -30,6 +30,7 @@ internal sealed class PdfProcessRewriter
 {
     private readonly XDocument _doc;
     private readonly string _processFile;
+    private readonly byte[] _source;
     private readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
     private readonly XNamespace _bpmndiNs = FormsProcess.BpmnDiagramNamespace;
     private readonly XNamespace _dcNs = FormsProcess.DiagramCoordinatesNamespace;
@@ -50,9 +51,10 @@ internal sealed class PdfProcessRewriter
     public PdfProcessRewriter(string processFile)
     {
         _processFile = processFile;
+        _source = File.ReadAllBytes(processFile);
         // Strict decode: throws DecoderFallbackException on non-UTF-8 content instead of silently
         // corrupting it, and strips the BOM (XDocument.Parse rejects a leading BOM character).
-        var (text, hadBom) = Utf8TextFile.Decode(File.ReadAllBytes(processFile));
+        var (text, hadBom) = Utf8TextFile.Decode(_source);
         _sourceHadBom = hadBom;
         _newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         _hadTrailingNewline = text.EndsWith('\n');
@@ -131,7 +133,7 @@ internal sealed class PdfProcessRewriter
     /// Inserts a pdf service task after each of the given tasks. The paired data type id, the data model a gateway
     /// after the task read in v8, is pinned as <c>connectedDataTypeId</c> on any downstream gateway whose
     /// expressions previously inferred their data model from the data task. Changes are held in
-    /// memory until <see cref="Write"/> is called.
+    /// memory until <see cref="PlanEdit"/> is called.
     /// </summary>
     /// <param name="tasks">The tasks to insert a pdf service task after.</param>
     /// <param name="tasksWithOwnUiFolder">
@@ -757,10 +759,10 @@ internal sealed class PdfProcessRewriter
         );
 
     /// <summary>
-    /// Serializes the document back to the process file, preserving the source file's encoding
+    /// Proposes the process replacement, preserving the source file's encoding
     /// (UTF-8, BOM iff the source had one), newline style and trailing-newline presence.
     /// </summary>
-    public async Task Write(CandidateWriter edits)
+    public async Task<DocumentEdit> PlanEdit()
     {
         var settings = new XmlWriterSettings
         {
@@ -784,6 +786,6 @@ internal sealed class PdfProcessRewriter
         if (_hadTrailingNewline)
             await buffer.WriteAsync(Encoding.UTF8.GetBytes(_newline));
 
-        edits.Write(_processFile, buffer.ToArray());
+        return new DocumentEdit(_processFile, _source, buffer.ToArray());
     }
 }

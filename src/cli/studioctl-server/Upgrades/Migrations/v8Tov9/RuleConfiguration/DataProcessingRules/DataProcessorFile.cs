@@ -14,16 +14,12 @@ internal enum ProcessorWrite
 /// An earlier run may have asked the developer to finish a rule in this file. A clean Git
 /// checkout can contain that work too. Only create a missing file or accept an identical one.
 /// </summary>
-internal sealed class DataProcessorFileWriter(string appBasePath)
+internal sealed class DataProcessorFile(string appBasePath)
 {
     internal static string FilePath(string root, string className) =>
         Path.Combine(root, AppPaths.App, "logic", "ConvertedLegacyRules", $"{className}.cs");
 
-    public (ProcessorWrite Outcome, string RelativePath) WriteDataProcessor(
-        string className,
-        string code,
-        CandidateWriter edits
-    )
+    public (ProcessorWrite Outcome, string RelativePath, DocumentEdit? Creation) Plan(string className, string code)
     {
         var path = FilePath(appBasePath, className);
         var relativePath = UpgradeEvidence.Relative(appBasePath, path);
@@ -31,17 +27,9 @@ internal sealed class DataProcessorFileWriter(string appBasePath)
         if (File.Exists(path))
         {
             var same = File.ReadAllBytes(path).AsSpan().SequenceEqual(content);
-            return (same ? ProcessorWrite.Unchanged : ProcessorWrite.Conflict, relativePath);
+            return (same ? ProcessorWrite.Unchanged : ProcessorWrite.Conflict, relativePath, null);
         }
 
-        try
-        {
-            edits.Apply([new DocumentEdit(path, null, content)]);
-            return (ProcessorWrite.Created, relativePath);
-        }
-        catch (IOException) when (File.Exists(path))
-        {
-            return (ProcessorWrite.Conflict, relativePath);
-        }
+        return (ProcessorWrite.Created, relativePath, new DocumentEdit(path, null, content));
     }
 }

@@ -26,37 +26,39 @@ internal static class OnProcessEndConfirmMigration
         CommentHandling = JsonCommentHandling.Skip,
     };
 
-    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits)
+    public static async Task<MigrationResult> Plan(string projectFolder)
     {
-        var log = new MigrationLog();
-        var origin = ConfirmationTasks(projectFolder, log);
+        var builder = new MigrationResultBuilder();
+        var origin = ConfirmationTasks(projectFolder, builder);
         if (origin is null)
         {
             // A rerun finds no reason once the Fiks Arkiv step has removed MarkInstanceComplete.
             if (await AlreadyConfirms(projectFolder))
-                log.Add(
+                builder.Findings.Add(
                     UpgradeFinding.Checked(
                         "process.alreadyConfirms",
                         evidence: [new(AppPaths.Metadata, 0, "onProcessEnd.confirm")]
                     )
                 );
-            return log.Result;
+            return builder.Build();
         }
 
         var evidence = origin.Evidence();
         var metadataFile = AppFiles.Find(projectFolder, AppPaths.Metadata);
         if (metadataFile is null)
         {
-            log.Add(UpgradeFinding.Manual("process.missingConfirmationMetadata", origin, evidence: evidence));
-            return log.Result;
+            builder.Findings.Add(
+                UpgradeFinding.Manual("process.missingConfirmationMetadata", origin, evidence: evidence)
+            );
+            return builder.Build();
         }
 
         bool hadBom;
+        string text;
         byte[] json;
         MetadataObject? root;
         try
         {
-            string text;
             (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(metadataFile));
             json = Encoding.UTF8.GetBytes(text);
             root = ReadRoot(json, out var error);
@@ -76,19 +78,19 @@ internal static class OnProcessEndConfirmMigration
         }
         else if (onProcessEnd.Object is not { } settings)
         {
-            log.Add(
+            builder.Findings.Add(
                 UpgradeFinding.Manual(
                     "process.invalidEndSettings",
                     new ConfirmationSetting(origin, Raw(json, onProcessEnd)),
                     evidence: evidence
                 )
             );
-            return log.Result;
+            return builder.Build();
         }
         else if (settings.Find(ConfirmName) is { } confirm)
         {
             // Only someone who has already upgraded the app writes onProcessEnd, so this is their choice.
-            log.Add(
+            builder.Findings.Add(
                 confirm.Kind == JsonTokenType.True
                     ? UpgradeFinding.Checked("process.alreadyConfirms", origin, evidence: evidence)
                     : UpgradeFinding.Review(
@@ -97,27 +99,27 @@ internal static class OnProcessEndConfirmMigration
                         evidence: evidence
                     )
             );
-            return log.Result;
+            return builder.Build();
         }
         else
         {
             edited = AddProperty(json, settings, $"\"{ConfirmName}\": true");
         }
 
-        Utf8TextFile.Write(metadataFile, Encoding.UTF8.GetString(edited), hadBom, edits);
-        log.Add(UpgradeFinding.Changed("process.enabledConfirmation", origin, evidence: evidence));
-        return log.Result;
+        builder.Edits.Add(Utf8TextFile.ReplaceText(metadataFile, text, Encoding.UTF8.GetString(edited), hadBom));
+        builder.Findings.Add(UpgradeFinding.Changed("process.enabledConfirmation", origin, evidence: evidence));
+        return builder.Build();
 
         MigrationResult Unreadable(ProcessReadFailure failure)
         {
-            log.Add(
+            builder.Findings.Add(
                 UpgradeFinding.Manual(
                     "process.unreadableConfirmationMetadata",
                     new ConfirmationReadFailure(origin, failure),
                     evidence: evidence
                 )
             );
-            return log.Result;
+            return builder.Build();
         }
     }
 
@@ -139,7 +141,7 @@ internal static class OnProcessEndConfirmMigration
     }
 
     /// <summary>The tasks and settings that confirmed instances in v8.</summary>
-    private static ProcessConfirmation? ConfirmationTasks(string projectFolder, MigrationLog log)
+    private static ProcessConfirmation? ConfirmationTasks(string projectFolder, MigrationResultBuilder builder)
     {
         var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
@@ -152,7 +154,7 @@ internal static class OnProcessEndConfirmMigration
         }
         catch (Exception ex) when (ex is XmlException or DecoderFallbackException)
         {
-            log.Add(
+            builder.Findings.Add(
                 UpgradeFinding.Review(
                     "process.unreadableConfirmationTasks",
                     ProcessReadFailure.From(ex),
@@ -194,7 +196,7 @@ internal static class OnProcessEndConfirmMigration
                 if (defaultOff || off.Count > 0)
                 {
                     var affected = defaultOff ? off.Prepend(AppPaths.AppSettingsFileName) : off;
-                    log.Add(
+                    builder.Findings.Add(
                         UpgradeFinding.Review(
                             "process.confirmationOverrides",
                             new ConfirmationOverrides(defaultOff, [.. off]),
@@ -215,7 +217,7 @@ internal static class OnProcessEndConfirmMigration
             return new ProcessConfirmation(sending, [], []);
         if (eFormidlingTasks.Count > 0)
         {
-            log.Add(
+            builder.Findings.Add(
                 UpgradeFinding.Review(
                     "process.deliveryDisabled",
                     evidence: [.. eFormidlingTasks.Select(t => ProcessEvidence.Task(t.Id, "eFormidling"))]

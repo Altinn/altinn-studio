@@ -70,6 +70,13 @@ internal sealed class AppFiles(string root) : AppSource
         return Path.Combine(folder, project ? AppPaths.ProjectRelative(AppPaths.Ui) : AppPaths.Ui);
     }
 
+    // Use the same BOM detection as File.ReadAllText while retaining the exact input for an edit.
+    internal static string DecodeText(byte[] content)
+    {
+        using var reader = new StreamReader(new MemoryStream(content, writable: false));
+        return reader.ReadToEnd();
+    }
+
     internal static string? Find(string repository, string path)
     {
         var file = SafePath.Resolve(repository, path);

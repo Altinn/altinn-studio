@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -8,12 +9,13 @@ public sealed class EFormidlingRegistrationMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private CSharpSourceScanner Scanner() => _app.Scan();
+    private MigrationResult Migrate() =>
+        _app.Scan().RunAndApply(scanner => new EFormidlingRegistrationMigration(scanner).Migrate());
 
     private string Migrate(string source)
     {
         var path = _app.Write("Program.cs", source);
-        new EFormidlingRegistrationMigration(Scanner()).Migrate();
+        Migrate();
         return File.ReadAllText(path);
     }
 
@@ -109,7 +111,7 @@ public sealed class EFormidlingRegistrationMigrationTests : IDisposable
             """
         );
 
-        var result = new EFormidlingRegistrationMigration(Scanner()).Migrate();
+        var result = Migrate();
 
         Assert.Empty(result.Todos);
         Assert.Contains(
@@ -211,7 +213,7 @@ public sealed class EFormidlingRegistrationMigrationTests : IDisposable
             """
         );
 
-        var result = new EFormidlingRegistrationMigration(Scanner()).Migrate();
+        var result = Migrate();
 
         Assert.Contains(
             result.Todos,
@@ -238,7 +240,7 @@ public sealed class EFormidlingRegistrationMigrationTests : IDisposable
             """
         );
 
-        var result = new EFormidlingRegistrationMigration(Scanner()).Migrate();
+        var result = Migrate();
 
         // Still rewritten - it has to be, or the app will not compile - but the developer is told the
         // settings source may not have carried over.

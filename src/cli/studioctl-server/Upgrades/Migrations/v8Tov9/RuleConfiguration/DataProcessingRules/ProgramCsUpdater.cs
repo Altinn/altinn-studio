@@ -18,19 +18,19 @@ internal sealed class ProgramCsUpdater
     }
 
     /// <summary>
-    /// Register a data processor in Program.cs using Roslyn
+    /// Plan a data processor registration in Program.cs.
     /// </summary>
     /// <param name="className">The class name (e.g., "ChangenameDataProcessor")</param>
-    /// <returns>True if registration was added or already exists, false if Program.cs not found</returns>
-    public bool RegisterDataProcessor(string className, CandidateWriter edits)
+    /// <returns>The proposed file, or null if the entry point cannot be updated.</returns>
+    public DocumentEdit? PlanRegistration(string className)
     {
         var programCsPath = AppFiles.Find(_appBasePath, AppPaths.Program);
         if (programCsPath is null)
-            return false;
+            return null;
 
         var input = File.ReadAllBytes(programCsPath);
         if (!System.Text.Unicode.Utf8.IsValid(input))
-            return false;
+            return null;
         var (content, _) = Utf8TextFile.Decode(input);
 
         // Parse the file using Roslyn
@@ -43,7 +43,7 @@ internal sealed class ProgramCsUpdater
 
         if (!rewriter.RegistrationAdded)
         {
-            return false;
+            return null;
         }
 
         // Check if the using statement needs to be added
@@ -81,10 +81,6 @@ internal sealed class ProgramCsUpdater
             }
         }
 
-        // Write back the updated content
-        // Use ToFullString() to preserve original formatting as much as possible
-        edits.Apply([Utf8TextFile.RewriteCSharp(programCsPath, input, newRoot.ToFullString())]);
-
-        return true;
+        return Utf8TextFile.RewriteCSharp(programCsPath, input, newRoot.ToFullString());
     }
 }

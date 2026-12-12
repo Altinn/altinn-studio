@@ -11,12 +11,10 @@ public sealed class AppResourcesParameterNameMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private CSharpSourceScanner Scanner() => _app.Scan();
-
     private (string Source, MigrationResult Result) Migrate(string source)
     {
         _app.Write("logic/Handler.cs", source);
-        var result = new AppResourcesParameterNameMigration(Scanner()).Migrate();
+        var result = _app.Scan().RunAndApply(scanner => new AppResourcesParameterNameMigration(scanner).Migrate());
         return (_app.Read("logic/Handler.cs"), result);
     }
 
@@ -142,7 +140,7 @@ public sealed class AppResourcesParameterNameMigrationTests : IDisposable
         var scanner = SemanticScannerFactory.CreateScanner(Path.Combine(_app.Root, "App"), _coreStub.Value);
         Assert.True(scanner.HasSemanticModels);
 
-        var result = new AppResourcesParameterNameMigration(scanner).Migrate();
+        var result = scanner.RunAndApply(scan => new AppResourcesParameterNameMigration(scan).Migrate());
 
         Assert.Contains("appResources?.GetPrefillJson(dataTypeId: \"model\")", _app.Read("logic/Handler.cs"));
         Assert.False(result.RequiresManualFollowUp);

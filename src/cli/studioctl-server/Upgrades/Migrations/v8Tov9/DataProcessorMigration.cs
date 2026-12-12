@@ -40,15 +40,16 @@ internal static class DataProcessorMigration
         if (!inputs.Sets.Any(set => set.Rules?.RuleConnection is { Count: > 0 }))
             return new MigrationResult(findings: [UpgradeFinding.Skip("layouts.processorNone")]);
 
-        var log = new MigrationLog();
-        var expressions = CalculationMigration.Migrate(inputs, context.Edits, log.Add);
+        var builder = new MigrationResultBuilder();
+        var expressions = CalculationMigration.Plan(inputs, builder.Findings.Add);
+        builder.Edits.AddRange(expressions.Edits);
         var plans = inputs.Sets.Select(set => ProcessorPlan.Create(set, expressions)).ToArray();
-        ReportExpressions(expressions, plans, log);
+        ReportExpressions(expressions, plans, builder);
 
         // A processor already on disk still owns its name, even if the original rules are gone.
         var collisions = plans
             .Where(plan =>
-                plan.Pending.Count > 0 || File.Exists(DataProcessorFileWriter.FilePath(context.Root, plan.ClassName))
+                plan.Pending.Count > 0 || File.Exists(DataProcessorFile.FilePath(context.Root, plan.ClassName))
             )
             .GroupBy(plan => plan.ClassName, StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() > 1)
@@ -78,25 +79,25 @@ internal static class DataProcessorMigration
             if (plan.Pending.Count > 0)
             {
                 collisions.TryGetValue(plan.ClassName, out var peers);
-                GenerateProcessor(context, inputs, plan, peers, log, followUps);
+                GenerateProcessor(context, inputs, plan, peers, builder, followUps);
             }
             if (followUps.Skip(first).Any(finding => finding.RequiresManualWork))
                 layoutSetsToKeep.Add(set.Name);
         }
 
-        log.AddRange(followUps);
-        return log.Result;
+        builder.Findings.AddRange(followUps);
+        return builder.Build();
     }
 
     private static void ReportExpressions(
         CalculationMigrationResult expressions,
         ProcessorPlan[] plans,
-        MigrationLog log
+        MigrationResultBuilder builder
     )
     {
         var converted = plans.Where(plan => plan.Converted.Count > 0).ToArray();
         if (converted.Length > 0)
-            log.Add(
+            builder.Findings.Add(
                 UpgradeFinding.Checked(
                     "layouts.expressionConversions",
                     new ConvertedCalculations([
@@ -112,7 +113,7 @@ internal static class DataProcessorMigration
         foreach (var fallback in expressions.Fallbacks)
         {
             var source = sources[fallback.LayoutSet];
-            log.Add(
+            builder.Findings.Add(
                 UpgradeFinding.Info(
                     "layouts.expressionFallback",
                     fallback,
@@ -130,12 +131,12 @@ internal static class DataProcessorMigration
         LegacyRuleInputs inputs,
         ProcessorPlan plan,
         LegacyRuleSet[]? collisions,
-        MigrationLog log,
+        MigrationResultBuilder builder,
         List<UpgradeFinding> followUps
     )
     {
         var set = plan.Set;
-        if (set.Handler(log.Add) is not { } handler)
+        if (set.Handler(builder.Findings.Add) is not { } handler)
         {
             followUps.Add(
                 UpgradeFinding.Manual(
@@ -171,12 +172,11 @@ internal static class DataProcessorMigration
             model,
             plan.Pending,
             handler,
-            inputs.Types(model, log.Add)
+            inputs.Types(model, builder.Findings.Add)
         ).Generate();
-        var (outcome, path) = new DataProcessorFileWriter(context.Root).WriteDataProcessor(
+        var (outcome, path, creation) = new DataProcessorFile(context.Root).Plan(
             generated.ClassName,
-            generated.GeneratedCode,
-            context.Edits
+            generated.GeneratedCode
         );
         var processor = UpgradeEvidence.File(path);
         if (outcome == ProcessorWrite.Conflict)
@@ -191,8 +191,10 @@ internal static class DataProcessorMigration
             );
             return;
         }
-        if (outcome == ProcessorWrite.Created)
-            log.Add(
+        if (creation is not null)
+        {
+            builder.Edits.Add(creation);
+            builder.Findings.Add(
                 UpgradeFinding.Changed(
                     "layouts.processorCreated",
                     new ProcessorClass(generated.ClassName),
@@ -200,8 +202,11 @@ internal static class DataProcessorMigration
                     [processor]
                 )
             );
+        }
 
-        if (!new ProgramCsUpdater(context.Root).RegisterDataProcessor(generated.ClassName, context.Edits))
+        if (new ProgramCsUpdater(context.Root).PlanRegistration(generated.ClassName) is { } registration)
+            builder.Edits.Add(registration);
+        else
             followUps.Add(
                 UpgradeFinding.Manual(
                     "layouts.processorRegistration",

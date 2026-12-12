@@ -149,19 +149,22 @@ public sealed class ExclusiveGatewaySignatureMigrationTests : IDisposable
         """;
 
     private CSharpSourceScanner Scanner(bool semantic) =>
-        semantic
-            ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value)
-            : new(AppFolder, TempAppFolder.DirectEdits);
+        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : new(AppFolder);
 
     private MigrationResult Migrate(bool semantic) =>
-        new ExclusiveGatewaySignatureMigration(Scanner(semantic)).Migrate(TestContext.Current.CancellationToken);
+        Scanner(semantic)
+            .RunAndApply(scanner =>
+                new ExclusiveGatewaySignatureMigration(scanner).Migrate(TestContext.Current.CancellationToken)
+            );
 
     /// <summary>Runs this step and the Async suffix step that follows it in the upgrade, on one scanner, as the upgrade does.</summary>
     private MigrationResult MigrateThroughAsyncSuffix(bool semantic)
     {
         var scanner = Scanner(semantic);
-        var result = new ExclusiveGatewaySignatureMigration(scanner).Migrate(TestContext.Current.CancellationToken);
-        new AsyncSuffixApiMigration(scanner).Migrate();
+        var result = scanner.RunAndApply(scan =>
+            new ExclusiveGatewaySignatureMigration(scan).Migrate(TestContext.Current.CancellationToken)
+        );
+        scanner.RunAndApply(scan => new AsyncSuffixApiMigration(scan).Migrate());
         return result;
     }
 

@@ -23,13 +23,14 @@ internal static class RequiredIndicatorTextMigration
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits)
+    public static async Task<MigrationResult> Plan(string projectFolder)
     {
         var textsDirectory = AppTextResources.ResolveTextsDirectory(projectFolder);
         if (textsDirectory is null)
             return NoOverrides();
 
         var findings = new List<UpgradeFinding>();
+        var edits = new List<DocumentEdit>();
         foreach (var resourceFile in Directory.EnumerateFiles(textsDirectory, AppPaths.TextResourceFilePattern))
         {
             var path = UpgradeEvidence.Relative(projectFolder, resourceFile);
@@ -83,9 +84,9 @@ internal static class RequiredIndicatorTextMigration
                 values.Add(entry["value"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null);
             }
 
-            edits.Apply([
-                Utf8TextFile.ReplaceJson(resourceFile, root.ToJsonString(_jsonOptions), decoded.Text, decoded.HadBom),
-            ]);
+            edits.Add(
+                Utf8TextFile.ReplaceJson(resourceFile, root.ToJsonString(_jsonOptions), decoded.Text, decoded.HadBom)
+            );
             findings.Add(
                 UpgradeFinding.Changed(
                     "layouts.requiredLabelsRemoved",
@@ -99,7 +100,7 @@ internal static class RequiredIndicatorTextMigration
             );
         }
 
-        return findings.Count == 0 ? NoOverrides() : new MigrationResult(findings: findings);
+        return findings.Count == 0 ? NoOverrides() : new MigrationResult(findings, edits);
 
         static MigrationResult NoOverrides() =>
             new(findings: [UpgradeFinding.Skip("layouts.noRequiredLabels", subject: RequiredLabelKey)]);

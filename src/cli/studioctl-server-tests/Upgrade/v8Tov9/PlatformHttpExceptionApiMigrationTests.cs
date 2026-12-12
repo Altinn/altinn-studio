@@ -19,10 +19,13 @@ public sealed class PlatformHttpExceptionApiMigrationTests : IDisposable
     private static IEnumerable<string> Locations(MigrationResult result) =>
         result.Warnings.Where(static w => w.Contains(".cs:", StringComparison.Ordinal));
 
+    private MigrationResult Migrate() =>
+        Scanner().RunAndApply(scanner => new PlatformHttpExceptionApiMigration(scanner).Migrate());
+
     private string Migrate(string relativePath, string source)
     {
         _app.Write(relativePath, source);
-        new PlatformHttpExceptionApiMigration(Scanner()).Migrate();
+        Migrate();
         return _app.Read(relativePath);
     }
 
@@ -86,7 +89,7 @@ public sealed class PlatformHttpExceptionApiMigrationTests : IDisposable
             """
         );
 
-        var result = new PlatformHttpExceptionApiMigration(Scanner()).Migrate();
+        var result = Migrate();
 
         Assert.NotEmpty(result.Todos);
         Assert.Contains(Locations(result), w => w.Contains("Client.cs") && w.Contains("could not"));
@@ -187,11 +190,11 @@ public sealed class PlatformHttpExceptionApiMigrationTests : IDisposable
             """
         );
 
-        new PlatformHttpExceptionApiMigration(Scanner()).Migrate();
+        Migrate();
         var afterFirst = _app.Read("logic/Client.cs");
 
         // A second pass must not rewrite the already-migrated argument again.
-        var second = new PlatformHttpExceptionApiMigration(Scanner()).Migrate();
+        var second = Migrate();
         var afterSecond = _app.Read("logic/Client.cs");
 
         Assert.Equal(afterFirst, afterSecond);
@@ -275,7 +278,7 @@ public sealed class PlatformHttpExceptionApiMigrationTests : IDisposable
             """
         );
 
-        var result = new PlatformHttpExceptionApiMigration(Scanner()).Migrate();
+        var result = Migrate();
 
         Assert.Empty(result.Todos);
         Assert.Empty(Locations(result));
@@ -303,7 +306,7 @@ public sealed class PlatformHttpExceptionApiMigrationTests : IDisposable
             """
         );
 
-        var result = new PlatformHttpExceptionApiMigration(Scanner()).Migrate();
+        var result = Migrate();
 
         Assert.NotEmpty(result.Todos);
         Assert.Contains(Locations(result), w => w.Contains("Builder.cs") && w.Contains("could not"));
@@ -324,7 +327,7 @@ public sealed class PlatformHttpExceptionApiMigrationTests : IDisposable
             """
         );
 
-        var result = new PlatformHttpExceptionApiMigration(Scanner()).Migrate();
+        var result = Migrate();
 
         Assert.NotEmpty(result.Todos);
         Assert.Contains(Locations(result), w => w.Contains("Bare.cs"));

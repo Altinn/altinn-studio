@@ -18,9 +18,10 @@ internal sealed class EFormidlingServiceTaskMigrator(AppFiles files)
     /// no to-dos means a clean migration (or nothing to migrate). Throws if a required file is
     /// malformed in a way we cannot recover from.
     /// </summary>
-    public async Task<MigrationResult> Migrate(CandidateWriter edits)
+    public async Task<MigrationResult> Plan()
     {
         var findings = new List<UpgradeFinding>();
+        var edits = new List<DocumentEdit>();
         var metadataFile = AppFiles.Find(files.Root, AppPaths.Metadata);
         if (metadataFile is null)
         {
@@ -52,14 +53,17 @@ internal sealed class EFormidlingServiceTaskMigrator(AppFiles files)
         {
             // An empty block never configured a shipment. A previous migration may also have
             // removed the block but left an inline gate which still needs manual cleanup.
-            if (config is not null && metadataRewriter.TryStripEFormidlingBlock(edits))
+            if (config is not null && metadataRewriter.PlanBlockRemoval() is { } empty)
+            {
+                edits.Add(empty);
                 findings.Add(
                     UpgradeFinding.Review("eformidling.emptyBlock", evidence: [EFormidlingEvidence.Metadata()])
                 );
+            }
             var remaining = await AppSettingsEFormidlingRewriter.Read(appFolder, cleanupOnly: true);
-            remaining.CheckGateCleanup(retire: false, edits);
+            edits.AddRange(remaining.PlanGateCleanup(retire: false));
             findings.AddRange(remaining.Findings);
-            return Finish(findings);
+            return Finish(findings, edits);
         }
 
         if (string.IsNullOrWhiteSpace(config.SendAfterTaskId))
@@ -117,7 +121,7 @@ internal sealed class EFormidlingServiceTaskMigrator(AppFiles files)
 
         if (result is EFormidlingInsertResult.Installed { Created: true } installed)
         {
-            await processRewriter.Write(edits);
+            edits.Add(await processRewriter.PlanEdit());
             if (!gate.EnabledEverywhere)
             {
                 findings.Add(
@@ -133,8 +137,10 @@ internal sealed class EFormidlingServiceTaskMigrator(AppFiles files)
 
         // A retry compares the installed task to the legacy configuration, including the gate.
         // Retiring the gate alone would make a matching, enabled task look like a conflict.
-        var stripped = metadataRewriter.TryStripEFormidlingBlock(edits);
-        settingsRewriter.CheckGateCleanup(retire: stripped, edits);
+        var removal = metadataRewriter.PlanBlockRemoval();
+        if (removal is not null)
+            edits.Add(removal);
+        edits.AddRange(settingsRewriter.PlanGateCleanup(retire: removal is not null));
         findings.AddRange(settingsRewriter.Findings);
 
         if (config.ServiceId is not null)
@@ -158,11 +164,11 @@ internal sealed class EFormidlingServiceTaskMigrator(AppFiles files)
             );
         }
 
-        return Finish(findings);
+        return Finish(findings, edits);
     }
 
     // One follow-up covers every setting the editors could not remove safely.
-    private static MigrationResult Finish(List<UpgradeFinding> findings)
+    private static MigrationResult Finish(List<UpgradeFinding> findings, List<DocumentEdit> edits)
     {
         var retained = findings
             .Where(item => item.Detail is EFormidlingCleanupIssue)
@@ -170,7 +176,7 @@ internal sealed class EFormidlingServiceTaskMigrator(AppFiles files)
             .ToArray();
         if (retained.Length > 0)
             findings.Add(UpgradeFinding.Manual("eformidling.finishCleanup", evidence: retained));
-        return new MigrationResult(findings: findings);
+        return new MigrationResult(findings, edits);
     }
 
     /// <summary>

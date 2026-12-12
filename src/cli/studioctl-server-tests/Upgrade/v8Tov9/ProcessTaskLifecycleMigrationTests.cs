@@ -160,12 +160,13 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
         """;
 
     private CSharpSourceScanner Scanner(bool semantic) =>
-        semantic
-            ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value)
-            : new(AppFolder, TempAppFolder.DirectEdits);
+        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : new(AppFolder);
 
     private MigrationResult Migrate(bool semantic) =>
-        new ProcessTaskLifecycleMigration(Scanner(semantic)).Migrate(TestContext.Current.CancellationToken);
+        Scanner(semantic)
+            .RunAndApply(scanner =>
+                new ProcessTaskLifecycleMigration(scanner).Migrate(TestContext.Current.CancellationToken)
+            );
 
     private static IReadOnlyList<string> Oks(MigrationResult result) =>
         [.. result.Messages.Where(static m => m.Status == UpgradeMessageStatus.Ok).Select(static m => m.Text)];
@@ -345,7 +346,9 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
     {
         var task = Write("logic/ParallelSigningTask.cs", Usings + "\n" + LegacyTask);
         var scanner = Scanner(semantic: false);
-        new ProcessTaskLifecycleMigration(scanner).Migrate(TestContext.Current.CancellationToken);
+        scanner.RunAndApply(scan =>
+            new ProcessTaskLifecycleMigration(scan).Migrate(TestContext.Current.CancellationToken)
+        );
         using var workspace = new AdhocWorkspace();
 
         var finalized = await GeneratedTypeReferenceFinalizer.PlanAsync(

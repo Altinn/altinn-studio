@@ -105,7 +105,7 @@ internal sealed class ScannedCSharpFile
 /// </summary>
 internal sealed class CSharpSourceScanner
 {
-    private readonly CandidateWriter? _edits;
+    private readonly Dictionary<string, DocumentEdit>? _edits;
     private readonly List<string> _unsupportedEncoding = [];
     private readonly string _sourceDirectory;
     private readonly Lazy<List<ScannedCSharpFile>> _files;
@@ -123,20 +123,45 @@ internal sealed class CSharpSourceScanner
     /// scanning. Files on disk that are not part of the compilation (for example excluded by the
     /// csproj) still get syntax-based scanning; they just carry no semantic model.
     /// </param>
-    public CSharpSourceScanner(string sourceDirectory, CandidateWriter edits, Compilation? compilation = null)
+    public CSharpSourceScanner(string sourceDirectory, Compilation? compilation = null)
     {
-        _edits = edits;
+        _edits = new(StringComparer.Ordinal);
         _sourceDirectory = sourceDirectory;
         _compilation = compilation;
         _files = new Lazy<List<ScannedCSharpFile>>(Load);
     }
 
     /// <summary>Convenience overload that scans the directory containing <paramref name="projectFile"/>.</summary>
-    public static CSharpSourceScanner ForProject(
-        string projectFile,
-        CandidateWriter edits,
-        Compilation? compilation = null
-    ) => new(System.IO.Path.GetDirectoryName(projectFile) ?? projectFile, edits, compilation);
+    public static CSharpSourceScanner ForProject(string projectFile, Compilation? compilation = null) =>
+        new(System.IO.Path.GetDirectoryName(projectFile) ?? projectFile, compilation);
+
+    // Several syntax passes in a rule can edit the same document. Keep the original
+    // bytes as the precondition and only publish the last revision of each file.
+    private void Propose(DocumentEdit edit)
+    {
+        if (_edits is null)
+            throw new InvalidOperationException("The pristine detection view is read-only.");
+        if (_edits.TryGetValue(edit.Path, out var prior))
+        {
+            if (prior.Proposed is null || !prior.Proposed.AsSpan().SequenceEqual(edit.Expected))
+                throw new InvalidDataException($"Conflicting C# revisions for {edit.Path}.");
+            edit = prior with { Proposed = edit.Proposed };
+        }
+        _edits[edit.Path] = edit;
+    }
+
+    internal MigrationResult Complete() => new(edits: TakeEdits());
+
+    internal MigrationResult Complete(MigrationResult result) => result.WithAdditionalEdits(TakeEdits());
+
+    private IReadOnlyList<DocumentEdit> TakeEdits()
+    {
+        if (_edits is not { Count: > 0 })
+            return [];
+        var batch = _edits.Values.ToArray();
+        _edits.Clear();
+        return batch;
+    }
 
     /// <summary>The parsed app source files (lazily loaded on first access).</summary>
     public IReadOnlyList<ScannedCSharpFile> Files => _files.Value;
@@ -224,7 +249,7 @@ internal sealed class CSharpSourceScanner
             : AsciiSourceEdits.Rewrite(file, newRoot);
         var content =
             edit.Proposed ?? throw new InvalidOperationException("A syntax rewrite cannot delete its source.");
-        _edits.Apply([edit]);
+        Propose(edit);
 
         CompilationUnitSyntax canonicalRoot;
         if (_compilation is not null && _trees.Remove(file, out var oldTree))
@@ -273,7 +298,7 @@ internal sealed class CSharpSourceScanner
             throw new ArgumentException($"File is not part of this scanner: {file.Path}", nameof(file));
         }
 
-        _edits.Apply([new DocumentEdit(file.Path, file.Content, null)]);
+        Propose(new DocumentEdit(file.Path, file.Content, null));
         if (_compilation is not null && _trees.Remove(file, out var tree))
         {
             ChangeCompilation(_compilation.RemoveSyntaxTrees(tree));

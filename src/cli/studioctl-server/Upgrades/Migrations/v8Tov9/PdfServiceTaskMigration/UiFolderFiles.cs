@@ -1,6 +1,9 @@
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 
-internal readonly record struct UiFileWrite(string RelativePath, bool AlreadyPresent);
+internal readonly record struct UiFileWrite(string RelativePath, DocumentEdit? Creation)
+{
+    public bool AlreadyPresent => Creation is null;
+}
 
 /// <summary>
 /// The files planned for a UI folder, by path relative to it (with forward slashes). Writing never
@@ -47,10 +50,10 @@ internal sealed class UiFolderFiles
         );
 
     /// <summary>
-    /// Writes every planned file <paramref name="folder"/> does not have yet. Throws if a file there differs
+    /// Proposes every file <paramref name="folder"/> does not have yet. Throws if a file there differs
     /// from its plan, which <see cref="CanWriteTo"/> rules out.
     /// </summary>
-    public IReadOnlyList<UiFileWrite> WriteTo(string folder, CandidateWriter edits)
+    public IReadOnlyList<UiFileWrite> PlanCopies(string folder)
     {
         var written = new List<UiFileWrite>(_files.Count);
         foreach (var (relativePath, content) in _files)
@@ -58,11 +61,9 @@ internal sealed class UiFolderFiles
             var path = Path.Combine(folder, relativePath);
 
             bool existing = File.Exists(path);
-            if (!existing)
-                edits.Write(path, content);
-            else if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(content))
+            if (existing && !File.ReadAllBytes(path).AsSpan().SequenceEqual(content))
                 throw new InvalidOperationException($"Cannot write {path}, because it exists with other content.");
-            written.Add(new UiFileWrite(relativePath, existing));
+            written.Add(new UiFileWrite(relativePath, existing ? null : new DocumentEdit(path, null, content)));
         }
         return written;
     }

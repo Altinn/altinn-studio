@@ -310,7 +310,7 @@ public sealed class UnlockWriteRelockInProcessDataReadScenarioTests : IDisposabl
     }
 
     private static MigrationResult Apply(CSharpSourceScanner scanner) =>
-        new UnlockWriteRelockInProcessDataReadScenario().Apply(scanner);
+        scanner.RunAndApply(new UnlockWriteRelockInProcessDataReadScenario().Apply);
 
     /// <summary>The line <paramref name="text"/> first occurs on in <paramref name="source"/>.</summary>
     private static int LineOf(string source, string text)
@@ -741,7 +741,7 @@ public sealed class UnlockWriteRelockInProcessDataReadScenarioTests : IDisposabl
     {
         var scanner = Scanner(Surface.New, ProcessorPath, Kept);
 
-        var result = new KnownScenarioMigration(scanner).Migrate();
+        var result = scanner.RunAndApply(scan => new KnownScenarioMigration(scan).Migrate());
 
         Assert.Equal([Warning(Message(ProcessorPath, LineOf(Kept, Unlock)))], result.Messages);
         Assert.Equal(Rewritten, _app.Read(ProcessorPath));
@@ -1252,7 +1252,7 @@ public sealed class UnlockWriteRelockInProcessDataReadScenarioTests : IDisposabl
         _app.Write("Models.cs", Models);
         _app.Write(ProcessorPath, Kept);
 
-        var result = Apply(new CSharpSourceScanner(AppFolder, TempAppFolder.DirectEdits));
+        var result = Apply(new CSharpSourceScanner(AppFolder));
 
         Assert.Empty(result.Messages);
         Assert.Equal(Kept, _app.Read(ProcessorPath));

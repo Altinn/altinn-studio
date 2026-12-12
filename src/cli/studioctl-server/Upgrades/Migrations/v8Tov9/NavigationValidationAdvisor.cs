@@ -18,9 +18,9 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
     public async Task<MigrationResult> Analyze()
     {
         var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
-        var log = new MigrationLog();
+        var builder = new MigrationResultBuilder();
         if (workspace is null)
-            return log.Result;
+            return builder.Build();
 
         foreach (var document in workspace.Documents)
         {
@@ -56,17 +56,17 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
                     );
                     var context = new PageContext(document.FilePath, page, order);
                     if (AnalyzeSetting(location, config, context, inherited) is { } finding)
-                        log.Add(finding);
+                        builder.Findings.Add(finding);
                 }
             }
         }
 
         // A failed layout read cannot count as a clean navigation check.
         foreach (var issue in workspace.UnreadableFiles)
-            log.Add(Unchecked("layouts.navigationUnreadable", issue.FilePath));
+            builder.Findings.Add(Unchecked("layouts.navigationUnreadable", issue.FilePath));
         foreach (var file in workspace.ManualConversionFiles)
-            log.Add(Unchecked("layouts.navigationUnconverted", file));
-        return log.Result;
+            builder.Findings.Add(Unchecked("layouts.navigationUnconverted", file));
+        return builder.Build();
 
         UpgradeFinding Unchecked(string code, string file)
         {

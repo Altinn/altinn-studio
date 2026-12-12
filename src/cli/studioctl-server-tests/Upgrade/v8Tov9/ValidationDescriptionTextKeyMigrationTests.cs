@@ -33,12 +33,14 @@ public sealed class ValidationDescriptionTextKeyMigrationTests : IDisposable
         var appFolder = Path.Combine(_app.Root, "App");
         var scanner = semantic
             ? SemanticScannerFactory.CreateScanner(appFolder, _coreStub.Value)
-            : new CSharpSourceScanner(appFolder, TempAppFolder.DirectEdits);
+            : new CSharpSourceScanner(appFolder);
         var textIds = await AppTextResources.ReadIds(_app.Root, TestContext.Current.CancellationToken);
         Assert.NotNull(textIds);
         var renamed = TextResourceKeyMigration.KeyRenames.ToDictionary(r => r.Old, r => r.New);
 
-        var result = new ValidationDescriptionTextKeyMigration(scanner, textIds, renamed).Migrate();
+        var result = scanner.RunAndApply(scan =>
+            new ValidationDescriptionTextKeyMigration(scan, textIds, renamed).Migrate()
+        );
         return (_app.Read("logic/Validator.cs"), result);
     }
 

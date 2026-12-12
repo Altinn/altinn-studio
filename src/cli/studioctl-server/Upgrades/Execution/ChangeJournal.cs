@@ -25,15 +25,24 @@ internal sealed class ChangeJournal(string root, IReadOnlyDictionary<string, str
 
     internal string Root => root;
 
-    public CandidateWriter For(string owner) => new(edits => Apply(owner, edits), Retire);
+    public CandidateWriter For(string owner) => new(edits => Apply(owner, edits));
 
-    private void Retire(string folder)
+    internal void Apply(string owner, MigrationResult proposal)
     {
-        var relative = Path.GetRelativePath(root, folder).Replace(Path.DirectorySeparatorChar, '/');
-        CandidateWriter.RemoveEmptyDirectories(
-            SafePath.Resolve(root, relative),
-            path => _retired.Add(Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/'))
-        );
+        if (proposal.Edits.Count > 0)
+            Apply(owner, proposal.Edits);
+        foreach (var folder in proposal.Retirements)
+        {
+            var relative = Path.GetRelativePath(root, folder.Path).Replace(Path.DirectorySeparatorChar, '/');
+            var path = SafePath.Resolve(root, relative);
+            FileInstallation.Retire(
+                folder with
+                {
+                    Path = path,
+                },
+                removed => _retired.Add(Path.GetRelativePath(root, removed).Replace(Path.DirectorySeparatorChar, '/'))
+            );
+        }
     }
 
     // A later migration may have reused a folder. Apply only net retirements, deepest first.

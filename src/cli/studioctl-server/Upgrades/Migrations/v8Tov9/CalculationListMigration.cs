@@ -24,13 +24,13 @@ internal static class CalculationListMigration
         AllowTrailingCommas = true,
     };
 
-    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits)
+    public static async Task<MigrationResult> Plan(string projectFolder)
     {
         var modelsFolder = Path.Combine(projectFolder, AppPaths.Models);
         if (!Directory.Exists(modelsFolder))
             return new MigrationResult();
 
-        var log = new MigrationLog();
+        var builder = new MigrationResultBuilder();
         // The same files the app reads: directly in models/, with the suffix in this exact case.
         var files = Directory
             .EnumerateFiles(modelsFolder)
@@ -52,7 +52,7 @@ internal static class CalculationListMigration
             }
             catch (JsonException ex)
             {
-                log.Add(
+                builder.Findings.Add(
                     UpgradeFinding.Manual(
                         "layouts.calculationJson",
                         LayoutJsonFailure.From(ex),
@@ -65,7 +65,7 @@ internal static class CalculationListMigration
 
             if (conversion.Problems.Count > 0)
             {
-                log.Add(
+                builder.Findings.Add(
                     UpgradeFinding.Manual(
                         "layouts.calculationListProblems",
                         new CalculationListProblems([.. conversion.Problems]),
@@ -79,11 +79,11 @@ internal static class CalculationListMigration
             if (conversion.Converted is null)
                 continue;
 
-            edits.Write(file, conversion.Converted);
-            log.Add(UpgradeFinding.Changed("layouts.calculationList", subject: path, evidence: [site]));
+            builder.Edits.Add(new DocumentEdit(file, json, conversion.Converted));
+            builder.Findings.Add(UpgradeFinding.Changed("layouts.calculationList", subject: path, evidence: [site]));
         }
 
-        return log.Result;
+        return builder.Build();
     }
 
     /// <summary>

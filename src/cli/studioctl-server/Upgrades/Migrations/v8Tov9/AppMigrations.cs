@@ -11,10 +11,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
     public IEnumerable<Migration> BeforeLayouts()
     {
         var scanner = source.Scanner;
-        yield return Migration.Define(
-            "app.serviceTaskElements",
-            context => ServiceTaskElementMigration.Migrate(projectFolder, context.Edits)
-        );
+        yield return Migration.Define("app.serviceTaskElements", _ => ServiceTaskElementMigration.Plan(projectFolder));
         yield return Migration.Define(
             "app.maskinportenSettingsSection",
             _ => MaskinportenScopeInventory.Inspect(scanner, projectFolder)
@@ -45,21 +42,15 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
     {
         yield return Migration.Define(
             "app.requiredIndicatorTexts",
-            context => RequiredIndicatorTextMigration.Migrate(projectFolder, context.Edits)
+            _ => RequiredIndicatorTextMigration.Plan(projectFolder)
         );
-        yield return Migration.Define(
-            "app.calculationLists",
-            context => CalculationListMigration.Migrate(projectFolder, context.Edits)
-        );
+        yield return Migration.Define("app.calculationLists", _ => CalculationListMigration.Plan(projectFolder));
     }
 
     public IEnumerable<Migration> AfterLayouts(RestoredApi? api, Migration? restore)
     {
         var scanner = source.Scanner;
-        yield return Migration.Define(
-            "app.subformPdfConfig",
-            context => SubformPdfConfigMigration.Migrate(projectFolder, context.Edits)
-        );
+        yield return Migration.Define("app.subformPdfConfig", _ => SubformPdfConfigMigration.Plan(projectFolder));
         yield return Migration.Define(
             "app.invalidValidationMasks",
             context => InvalidValidationMaskMigration.Plan(projectFolder, context.CancellationToken, settingsOnly: true)
@@ -71,10 +62,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         {
             AnalyzeIfBlocked = IndexCshtmlMigrator.InspectSource,
         };
-        yield return Migration.Define(
-            "app.serviceTaskPages",
-            context => ServiceTaskPageMigration.Migrate(context.Files, context.Edits)
-        );
+        yield return Migration.Define("app.serviceTaskPages", context => ServiceTaskPageMigration.Plan(context.Files));
         yield return Migration.Define(
             "app.navigationValidation",
             _ => new NavigationValidationAdvisor(projectFolder).Analyze()
@@ -90,8 +78,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         yield return Migration.Define(
             "app.pdfServiceTasks",
             context =>
-                new PdfServiceTaskMigration.PdfServiceTaskMigrator(context.Files, scanner.PristineView).Migrate(
-                    context.Edits,
+                new PdfServiceTaskMigration.PdfServiceTaskMigrator(context.Files, scanner.PristineView).Plan(
                     context.CancellationToken
                 )
         ) with
@@ -100,25 +87,21 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         };
         yield return Migration.Define(
             "app.serviceOwnerPolicy",
-            context => new PolicyMigration.ServiceOwnerPolicyMigrator(projectFolder).Migrate(context.Edits)
+            _ => new PolicyMigration.ServiceOwnerPolicyMigrator(projectFolder).Plan()
         );
         yield return Migration.Define(
             "app.eFormidlingServiceTasks",
-            context =>
-                new EFormidlingServiceTaskMigration.EFormidlingServiceTaskMigrator(context.Files).Migrate(context.Edits)
+            context => new EFormidlingServiceTaskMigration.EFormidlingServiceTaskMigrator(context.Files).Plan()
         );
         yield return Migration.Define(
             "app.insertedServiceTaskPolicy",
-            context => new PolicyMigration.InsertedServiceTaskPolicyMigrator(projectFolder).Migrate(context.Edits)
+            _ => new PolicyMigration.InsertedServiceTaskPolicyMigrator(projectFolder).Plan()
         );
         yield return Migration.CheckSource(
             "app.feedbackTasksBehindServiceTasks",
             _ => new ProcessAdvisories.FeedbackAfterServiceTaskAdvisor(projectFolder).Analyze()
         );
-        yield return Migration.Define(
-            "app.onProcessEndConfirm",
-            context => OnProcessEndConfirmMigration.Migrate(projectFolder, context.Edits)
-        );
+        yield return Migration.Define("app.onProcessEndConfirm", _ => OnProcessEndConfirmMigration.Plan(projectFolder));
         yield return Migration.CheckSource(
             "app.customTaskTypes",
             _ => ProcessAdvisories.CustomTaskTypeAdvisor.Analyze(projectFolder)
@@ -129,7 +112,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         );
         yield return Migration.Define(
             "app.fiksArkivSettings",
-            context => new FiksArkivSettingsMigration.FiksArkivSettingsMigrator(projectFolder).Migrate(context.Edits)
+            _ => new FiksArkivSettingsMigration.FiksArkivSettingsMigrator(projectFolder).Plan()
         );
         yield return Migration.Define(
             "app.allowedContributors",

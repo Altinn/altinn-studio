@@ -30,10 +30,9 @@ internal static class SourcePdfLayoutRemoval
     };
 
     /// <summary>Removes the task's PDF layout if it is safe to, and says what was done.</summary>
-    public static async Task<PdfSourceChange> Remove(
+    public static async Task<(PdfSourceChange Change, IReadOnlyList<DocumentEdit> Edits)> Plan(
         SourceTaskPdfLayout.Custom source,
-        Func<string, string> displayPath,
-        CandidateWriter edits
+        Func<string, string> displayPath
     )
     {
         var name = source.PdfLayoutName;
@@ -41,22 +40,23 @@ internal static class SourcePdfLayoutRemoval
         var layoutFile = Path.Combine(source.UiFolder, AppPaths.LayoutsFolderName, $"{name}.json");
         var (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(settingsFile));
         if (JsonNode.Parse(text, documentOptions: _lenientOptions) is not JsonObject settings)
-            return new(PdfSourceDisposition.InvalidSettings);
+            return (new(PdfSourceDisposition.InvalidSettings), []);
 
         if (IsInPageOrder(settings, name))
-            return new(PdfSourceDisposition.ListedPage);
+            return (new(PdfSourceDisposition.ListedPage), []);
 
         if (FindReference(source) is { } referrer)
-            return new(PdfSourceDisposition.Referenced, displayPath(referrer));
+            return (new(PdfSourceDisposition.Referenced, displayPath(referrer)), []);
 
         if (WithoutPdfLayoutName(text, settings) is not { } updated)
-            return new(PdfSourceDisposition.UnsafeEdit);
+            return (new(PdfSourceDisposition.UnsafeEdit), []);
 
         // Settings first: should the run stop in between, a layout file nothing names is harmless, while a
         // pdfLayoutName naming a missing layout is not.
-        Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
-        edits.Delete(layoutFile);
-        return new(PdfSourceDisposition.Removed);
+        var edits = new List<DocumentEdit> { Utf8TextFile.ReplaceText(settingsFile, text, updated, hadBom) };
+        if (File.Exists(layoutFile))
+            edits.Add(new DocumentEdit(layoutFile, await File.ReadAllBytesAsync(layoutFile), null));
+        return (new(PdfSourceDisposition.Removed), edits);
     }
 
     private static bool IsInPageOrder(JsonObject settings, string page)

@@ -6,6 +6,20 @@ namespace Altinn.Studio.Cli.Upgrade;
 /// </summary>
 internal static class FileInstallation
 {
+    // Inspect again after deleting the owned files. Never prune an unowned sibling folder.
+    internal static void Retire(DirectoryRetirement folder, Action<string>? removed = null)
+    {
+        if (!Directory.Exists(folder.Path) || new DirectoryInfo(folder.Path).LinkTarget is not null)
+            return;
+        if (folder.IncludeEmptyDescendants)
+            foreach (var child in Directory.EnumerateDirectories(folder.Path))
+                Retire(new DirectoryRetirement(child, IncludeEmptyDescendants: true), removed);
+        if (Directory.EnumerateFileSystemEntries(folder.Path).Any())
+            return;
+        Directory.Delete(folder.Path);
+        removed?.Invoke(folder.Path);
+    }
+
     // A rename on Unix can replace a read-only file in a writable directory.
     internal static void EnsureWritable(string path)
     {

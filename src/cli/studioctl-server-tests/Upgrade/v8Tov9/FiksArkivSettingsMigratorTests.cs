@@ -13,7 +13,7 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> Migrate() =>
-        await new FiksArkivSettingsMigrator(_app.Root).Migrate(TempAppFolder.DirectEdits);
+        await TempAppFolder.ApplyAsync(new FiksArkivSettingsMigrator(_app.Root).Plan());
 
     [Fact]
     public async Task PreservesBomAndIsIdempotent()

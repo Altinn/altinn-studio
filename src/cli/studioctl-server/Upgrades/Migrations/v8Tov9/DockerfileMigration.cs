@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using Altinn.Studio.Common.Domain.App;
 
@@ -22,10 +23,10 @@ internal static class DockerfileMigration
         TimeSpan.FromSeconds(1)
     );
 
-    internal static async Task<MigrationResult> Migrate(
+    internal static async Task<MigrationResult> Plan(
         string projectFolder,
         string targetFramework,
-        CandidateWriter edits
+        CancellationToken cancellationToken
     )
     {
         var dockerfilePath = Path.Combine(projectFolder, AppPaths.Dockerfile);
@@ -35,27 +36,29 @@ internal static class DockerfileMigration
             );
 
         var image = new DockerImageTarget(GetImageTag(targetFramework));
-        var lines = await File.ReadAllLinesAsync(dockerfilePath);
+        var source = await File.ReadAllBytesAsync(dockerfilePath, cancellationToken);
+        using var reader = new StringReader(AppFiles.DecodeText(source));
+        var proposed = new StringBuilder();
         var changed = new List<UpgradeEvidence>();
         var current = new List<UpgradeEvidence>();
-        for (var i = 0; i < lines.Length; i++)
+        var line = 0;
+        while (await reader.ReadLineAsync(cancellationToken) is { } original)
         {
-            var original = lines[i];
+            line++;
             var updated = ReplaceImageTag(original, image.Tag);
+            proposed.AppendLine(updated);
             if (updated != original)
-            {
-                lines[i] = updated;
-                changed.Add(UpgradeEvidence.File(AppPaths.Dockerfile, i + 1, "FROM"));
-            }
+                changed.Add(UpgradeEvidence.File(AppPaths.Dockerfile, line, "FROM"));
             else if (IsDotnetBaseImage(original))
-                current.Add(UpgradeEvidence.File(AppPaths.Dockerfile, i + 1, "FROM"));
+                current.Add(UpgradeEvidence.File(AppPaths.Dockerfile, line, "FROM"));
         }
 
         if (changed.Count > 0)
         {
-            edits.WriteLines(dockerfilePath, lines);
+            var edit = new DocumentEdit(dockerfilePath, source, Encoding.UTF8.GetBytes(proposed.ToString()));
             return new MigrationResult(
-                findings: [UpgradeFinding.Changed("project.imageTagUpdated", image, AppPaths.Dockerfile, [.. changed])]
+                findings: [UpgradeFinding.Changed("project.imageTagUpdated", image, AppPaths.Dockerfile, [.. changed])],
+                edits: [edit]
             );
         }
 

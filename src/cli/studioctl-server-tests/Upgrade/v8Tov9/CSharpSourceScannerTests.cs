@@ -34,7 +34,7 @@ public sealed class CSharpSourceScannerTests
         using var app = new TempAppFolder();
         app.Write("Pet.cs", "public record Cat; public record Dog; public union Pet(Cat, Dog);");
 
-        var file = Assert.Single(new CSharpSourceScanner(app.Root, TempAppFolder.DirectEdits).Files);
+        var file = Assert.Single(new CSharpSourceScanner(app.Root).Files);
 
         Assert.DoesNotContain(
             file.Root.GetDiagnostics(),
@@ -54,10 +54,14 @@ public sealed class CSharpSourceScannerTests
         File.WriteAllText(path, "class Changed {}");
 
         if (remove)
-            Assert.Throws<IOException>(() => scanner.Remove(original));
+            scanner.Remove(original);
         else
-            Assert.Throws<IOException>(() => scanner.Update(original, original.Root.WithUsings(default)));
+            scanner.Update(original, original.Root.WithUsings(default));
 
+        var edit = Assert.Single(scanner.Complete().Edits);
+        Assert.Equal(original.Content, edit.Expected);
+        Assert.Equal(remove, edit.Proposed is null);
+        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll([edit]));
         Assert.Equal("class Changed {}", app.Read("Model.cs"));
     }
 
@@ -74,9 +78,7 @@ public sealed class CSharpSourceScannerTests
             new System.Text.UTF8Encoding(true)
         );
         var appFolder = Path.Combine(app.Root, "App");
-        var scanner = semantic
-            ? SemanticScannerFactory.CreateScanner(appFolder)
-            : new CSharpSourceScanner(appFolder, TempAppFolder.DirectEdits);
+        var scanner = semantic ? SemanticScannerFactory.CreateScanner(appFolder) : new CSharpSourceScanner(appFolder);
         var original = Assert.Single(scanner.Files);
         var first = scanner.Update(original, original.Root.WithUsings(original.Root.Usings.RemoveAt(0)));
         var second = scanner.Update(first, first.Root.WithUsings(default));
@@ -90,7 +92,41 @@ public sealed class CSharpSourceScannerTests
         Assert.Equal("IProcessTaskEnd", match.BaseType);
         Assert.Equal(3, match.Line);
         Assert.Equal(5, Assert.Single(finding.Evidence).Line);
+        var edit = Assert.Single(scanner.Complete().Edits);
+        Assert.Empty(scanner.Complete().Edits);
+        Assert.Equal(original.Content, File.ReadAllBytes(file));
+        Assert.Equal(original.Content, edit.Expected);
+        Assert.Equal(second.Content, edit.Proposed);
+        DocumentEdit.ApplyAll([edit]);
+        Assert.Equal(second.Content, File.ReadAllBytes(file));
         Assert.False(File.ReadAllBytes(file).AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble));
+    }
+
+    [Fact]
+    public void CompletingARuleCombinesItsEditsAndStartsTheNextRuleAtTheAcceptedRevision()
+    {
+        using var app = new TempAppFolder();
+        var path = app.Write("Model.cs", "using System; class Model {}");
+        var scanner = app.Scan();
+        var original = Assert.Single(scanner.Files);
+        var changed = scanner.Update(original, original.Root.WithUsings(default));
+        var companion = new DocumentEdit(Path.Combine(app.Root, "model.json"), null, "{}"u8.ToArray());
+
+        var proposal = scanner.Complete(new MigrationResult(edits: [companion]));
+
+        Assert.Equal([companion.Path, path], proposal.Edits.Select(edit => edit.Path));
+        Assert.False(File.Exists(companion.Path));
+        Assert.Equal(original.Content, File.ReadAllBytes(path));
+        TempAppFolder.Apply(proposal);
+        Assert.Equal(changed.Content, File.ReadAllBytes(path));
+        Assert.Empty(scanner.Complete().Edits);
+
+        scanner.Remove(changed);
+        var removal = Assert.Single(scanner.Complete().Edits);
+        Assert.Equal(changed.Content, removal.Expected);
+        Assert.Null(removal.Proposed);
+        DocumentEdit.ApplyAll([removal]);
+        Assert.False(File.Exists(path));
     }
 
     [Theory]
@@ -103,9 +139,7 @@ public sealed class CSharpSourceScannerTests
         var encoding = System.Text.Encoding.Latin1;
         var path = app.WriteBytes("Model.cs", encoding.GetBytes(code));
         var dir = Path.Join(app.Root, "App");
-        var scanner = semantic
-            ? SemanticScannerFactory.CreateScanner(dir)
-            : new CSharpSourceScanner(dir, TempAppFolder.DirectEdits);
+        var scanner = semantic ? SemanticScannerFactory.CreateScanner(dir) : new CSharpSourceScanner(dir);
         var file = Assert.Single(scanner.Files);
         var method = Assert.Single(file.Root.DescendantNodes().OfType<MethodDeclarationSyntax>());
         var root = file.Root.ReplaceToken(
@@ -113,6 +147,7 @@ public sealed class CSharpSourceScannerTests
             Microsoft.CodeAnalysis.CSharp.SyntaxFactory.Identifier("ReadAsync")
         );
         var updated = scanner.Update(file, root);
+        DocumentEdit.ApplyAll(scanner.Complete().Edits);
 
         Assert.Equal(
             encoding.GetBytes(code.Replace("Example", "ReadAsync", StringComparison.Ordinal)),
@@ -120,7 +155,7 @@ public sealed class CSharpSourceScannerTests
         );
         Assert.Equal(semantic, updated.SemanticModel is not null);
         Assert.Empty(scanner.UnsupportedEncoding);
-        Assert.Empty(new CSharpSourceScanner(dir, TempAppFolder.DirectEdits).UnsupportedEncoding);
+        Assert.Empty(new CSharpSourceScanner(dir).UnsupportedEncoding);
     }
 
     [Fact]
@@ -135,6 +170,7 @@ public sealed class CSharpSourceScannerTests
         var proposal = file.Root.ReplaceNode(type, type.WithMembers(default));
         Assert.Throws<InvalidDataException>(() => scanner.Update(file, proposal));
         Assert.Throws<InvalidDataException>(() => scanner.Remove(file));
+        Assert.Empty(scanner.Complete().Edits);
         Assert.Equal(bytes, File.ReadAllBytes(path));
     }
 

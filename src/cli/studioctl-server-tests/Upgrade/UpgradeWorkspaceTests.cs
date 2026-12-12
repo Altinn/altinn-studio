@@ -52,7 +52,10 @@ public sealed class UpgradeWorkspaceTests
         var writer = workspace.Journal.For("move");
         var candidateFolder = Path.Join(workspace.Root, "App/ui/old");
         writer.Delete(Path.Join(candidateFolder, "layouts/Page.json"));
-        writer.RetireDirectory(candidateFolder);
+        workspace.Journal.Apply(
+            "move",
+            new MigrationResult(retirements: [new(candidateFolder, IncludeEmptyDescendants: true)])
+        );
         var candidate = workspace.InspectCandidate(CancellationToken.None);
 
         Assert.Equal(["App/ui/old/layouts", "App/ui/old"], candidate.RetiredDirectories);

@@ -316,8 +316,8 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
         """;
 
     private MigrationResult Migrate() =>
-        new PreviewPipelineMigration(new CSharpSourceScanner(AppFolder, TempAppFolder.DirectEdits)).Migrate(
-            TestContext.Current.CancellationToken
+        new CSharpSourceScanner(AppFolder).RunAndApply(scanner =>
+            new PreviewPipelineMigration(scanner).Migrate(TestContext.Current.CancellationToken)
         );
 
     private static IReadOnlyList<string> Oks(MigrationResult result) =>
@@ -778,10 +778,14 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
             }
             """
         );
-        var scanner = new CSharpSourceScanner(AppFolder, TempAppFolder.DirectEdits);
+        var scanner = new CSharpSourceScanner(AppFolder);
 
-        var result = new PreviewPipelineMigration(scanner).Migrate(TestContext.Current.CancellationToken);
-        var lifecycle = new ProcessTaskLifecycleMigration(scanner).Migrate(TestContext.Current.CancellationToken);
+        var result = scanner.RunAndApply(scan =>
+            new PreviewPipelineMigration(scan).Migrate(TestContext.Current.CancellationToken)
+        );
+        var lifecycle = scanner.RunAndApply(scan =>
+            new ProcessTaskLifecycleMigration(scan).Migrate(TestContext.Current.CancellationToken)
+        );
 
         Assert.Empty(result.Todos);
         Assert.Contains("still stops the build until Start is ported to stages", Assert.Single(Oks(result)));

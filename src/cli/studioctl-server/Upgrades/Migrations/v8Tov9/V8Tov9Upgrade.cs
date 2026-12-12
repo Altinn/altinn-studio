@@ -109,9 +109,7 @@ internal static class V8Tov9Upgrade
         }
         await pipeline.Run(
             TargetRules()
-                .Select(rule =>
-                    rule.Kind == MigrationKind.SourceCheck ? rule : rule.Requires(framework ?? sourceBlocker)
-                )
+                .Select(rule => rule is Migration.SourceCheck ? rule : rule.Requires(framework ?? sourceBlocker))
         );
         return sourceBlocker is not null && pipeline.Status is MigrationStatus.Completed or MigrationStatus.Manual
             ? UpgradeOutcome.Unsupported

@@ -40,46 +40,19 @@ internal sealed class CSharpMigrations
         ("Altinn.Common.EFormidlingClient.Models.SBD", "Altinn.App.Core.EFormidling.Models.SBD"),
     ];
 
-    private readonly Dictionary<string, DocumentEdit> _pending = new(StringComparer.Ordinal);
     private readonly string projectFile;
     private readonly CSharpSourceScanner scanner;
 
     internal CSharpMigrations(string projectFile, Microsoft.CodeAnalysis.Compilation? compilation)
     {
         this.projectFile = projectFile;
-        scanner = CSharpSourceScanner.ForProject(projectFile, new CandidateWriter(Collect), compilation);
+        scanner = CSharpSourceScanner.ForProject(projectFile, compilation);
     }
 
     public CSharpSourceScanner Scanner => scanner;
 
-    private void Collect(IReadOnlyList<DocumentEdit> edits)
-    {
-        foreach (var edit in edits)
-        {
-            // Several syntax passes within one rule can update the same tree. Each pass must
-            // consume the previous proposal. Only the original and final bytes touch disk.
-            if (_pending.TryGetValue(edit.Path, out var prior))
-            {
-                if (prior.Proposed is null || !prior.Proposed.AsSpan().SequenceEqual(edit.Expected))
-                    throw new InvalidDataException($"Conflicting C# revisions for {edit.Path}.");
-                _pending[edit.Path] = prior with { Proposed = edit.Proposed };
-            }
-            else
-                _pending.Add(edit.Path, edit);
-        }
-    }
-
-    private MigrationResult Finish(MigrationResult result)
-    {
-        if (_pending.Count == 0)
-            return result;
-        var edits = _pending.Values.ToArray();
-        _pending.Clear();
-        return result.WithEdits(edits);
-    }
-
     private Migration Rule(string id, Func<MigrationContext, MigrationResult> run) =>
-        Migration.Define(id, context => Finish(run(context)));
+        Migration.Define(id, context => scanner.Complete(run(context)));
 
     internal Migration CheckEncoding() =>
         Migration.Define(
@@ -134,10 +107,10 @@ internal sealed class CSharpMigrations
             "csharp.openApiNamespace",
             _ =>
             {
-                var log = new MigrationLog();
-                var migration = new UsingNamespaceMigration(scanner, log);
+                var builder = new MigrationResultBuilder();
+                var migration = new UsingNamespaceMigration(scanner, builder);
                 migration.Migrate("Microsoft.OpenApi.Models", "Microsoft.OpenApi", _programCsPathMatcher);
-                return log.Result;
+                return builder.Build();
             }
         );
     }
@@ -148,10 +121,10 @@ internal sealed class CSharpMigrations
             "csharp.serviceTaskNamespace",
             _ =>
             {
-                var log = new MigrationLog();
-                var migration = new UsingNamespaceMigration(scanner, log);
+                var builder = new MigrationResultBuilder();
+                var migration = new UsingNamespaceMigration(scanner, builder);
                 migration.Migrate(ServiceTaskOldNamespace, ServiceTaskNewNamespace, _allCSharpFilesMatcher);
-                return log.Result;
+                return builder.Build();
             }
         );
         yield return Rule(
@@ -169,14 +142,14 @@ internal sealed class CSharpMigrations
             "csharp.eFormidlingClientNamespaces",
             _ =>
             {
-                var log = new MigrationLog();
-                var migration = new UsingNamespaceMigration(scanner, log);
+                var builder = new MigrationResultBuilder();
+                var migration = new UsingNamespaceMigration(scanner, builder);
                 foreach (var (oldNamespace, newNamespace) in EFormidlingNamespaces)
                 {
                     migration.Migrate(oldNamespace, newNamespace, _allCSharpFilesMatcher);
                 }
 
-                return log.Result;
+                return builder.Build();
             }
         );
         yield return Rule(
@@ -214,14 +187,14 @@ internal sealed class CSharpMigrations
             "csharp.fileAnalysisNamespace",
             _ =>
             {
-                var log = new MigrationLog();
-                var migration = new UsingNamespaceMigration(scanner, log);
+                var builder = new MigrationResultBuilder();
+                var migration = new UsingNamespaceMigration(scanner, builder);
                 migration.Migrate(
                     "Altinn.App.Core.Features.FileAnalyzis",
                     "Altinn.App.Core.Features.FileAnalysis",
                     _allCSharpFilesMatcher
                 );
-                return log.Result;
+                return builder.Build();
             }
         );
         yield return Rule("csharp.textService", _ => new TextServiceMigration(scanner).Migrate());
@@ -288,6 +261,6 @@ internal sealed class CSharpMigrations
             ? new MigrationResult(findings: [UpgradeFinding.Skip("texts.incompleteCatalog")])
             : new ValidationDescriptionTextKeyMigration(scanner, textIds, renamedTextIds).Migrate();
         var calls = new CreateValidationIssueDescriptionMigration(scanner).Migrate();
-        return Finish(new MigrationResult(findings: [.. initializers.Findings, .. calls.Findings]));
+        return scanner.Complete(new MigrationResult(findings: [.. initializers.Findings, .. calls.Findings]));
     }
 }

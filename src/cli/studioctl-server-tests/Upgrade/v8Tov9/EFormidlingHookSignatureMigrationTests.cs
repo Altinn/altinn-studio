@@ -175,14 +175,15 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
     private const string AccessorType = "global::Altinn.App.Core.Features.IInstanceDataAccessor";
 
     private CSharpSourceScanner Scanner(bool semantic) =>
-        semantic
-            ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value)
-            : new(AppFolder, TempAppFolder.DirectEdits);
+        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : new(AppFolder);
 
     private MigrationResult Migrate(bool semantic, bool nullableAnnotations = true) =>
-        new EFormidlingHookSignatureMigration(Scanner(semantic), nullableAnnotations).Migrate(
-            TestContext.Current.CancellationToken
-        );
+        Scanner(semantic)
+            .RunAndApply(scanner =>
+                new EFormidlingHookSignatureMigration(scanner, nullableAnnotations).Migrate(
+                    TestContext.Current.CancellationToken
+                )
+            );
 
     private void AssertCompilesAgainstV9()
     {
@@ -790,7 +791,7 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
         );
 
         var scanner = SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value);
-        var registration = new EFormidlingRegistrationMigration(scanner).Migrate();
+        var registration = scanner.RunAndApply(scan => new EFormidlingRegistrationMigration(scan).Migrate());
         Assert.Contains(registration.Warnings, static w => w.Contains("dropped the 'DefaultEFormidlingReceivers'"));
 
         var result = CSharpMigrations.RemovedApis(scanner, Path.Combine(AppFolder, "App.csproj"));

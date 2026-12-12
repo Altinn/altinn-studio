@@ -15,8 +15,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() =>
-        RequiredIndicatorTextMigration.Migrate(_app.Root, TempAppFolder.DirectEdits);
+    private Task<MigrationResult> Migrate() => TempAppFolder.ApplyAsync(RequiredIndicatorTextMigration.Plan(_app.Root));
 
     private static IEnumerable<RequiredLabelOverrides> Removals(MigrationResult result) =>
         result.Findings.Select(finding => finding.Detail).OfType<RequiredLabelOverrides>();

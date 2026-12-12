@@ -1,5 +1,6 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 using LibGit2Sharp;
@@ -15,14 +16,30 @@ internal sealed class TempAppFolder : IDisposable
     public string Root { get; }
     public AppFiles Files { get; }
 
-    // Individual transformations on a disposable fixture can apply edits immediately. A pipeline
-    // always uses the same journal and recovery checks as a full upgrade.
-    internal static CandidateWriter DirectEdits { get; } =
-        new(DocumentEdit.ApplyAll, path => CandidateWriter.RemoveEmptyDirectories(path));
+    // Only SDK operations install intermediate revisions while they run.
+    internal static CandidateWriter DirectEdits { get; } = new(DocumentEdit.ApplyAll);
 
-    internal MigrationContext Context => new(Files, DirectEdits, TestContext.Current.CancellationToken);
+    internal MigrationContext Context => new(Files, TestContext.Current.CancellationToken);
 
-    internal CSharpSourceScanner Scan() => new(Path.Combine(Root, AppPaths.App), DirectEdits);
+    internal static async Task<MigrationResult> ApplyAsync(Task<MigrationResult> proposal) => Apply(await proposal);
+
+    internal static MigrationResult Apply(MigrationResult proposal)
+    {
+        DocumentEdit.ApplyAll(proposal.Edits);
+        foreach (var folder in proposal.Retirements)
+            FileInstallation.Retire(folder);
+        return proposal;
+    }
+
+    internal LayoutSetPlan MoveLayouts()
+    {
+        var migrator = new LayoutSetsToTaskUiMigrator(Files);
+        var plan = migrator.ReadLayoutPlan();
+        Apply(migrator.ToResult(plan));
+        return plan;
+    }
+
+    internal CSharpSourceScanner Scan() => new(Path.Combine(Root, AppPaths.App));
 
     internal MigrationPipeline Pipeline(UpgradeReport report, CancellationToken token) =>
         new(new ChangeJournal(Root, UpgradeWorkspace.HashFiles(Root, token)), report, token);

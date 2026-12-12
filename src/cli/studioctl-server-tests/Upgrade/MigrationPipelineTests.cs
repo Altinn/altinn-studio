@@ -23,11 +23,11 @@ public sealed class MigrationPipelineTests
             "batch",
             context =>
             {
-                context.Edits.Write(file, "candidate");
+                var edit = new DocumentEdit(file, File.ReadAllBytes(file), "candidate"u8.ToArray());
                 observed = File.ReadAllText(file);
                 if (fail)
                     throw new InvalidDataException("A later transformation was unsafe");
-                return new MigrationResult();
+                return new MigrationResult(edits: [edit]);
             }
         );
 
@@ -53,6 +53,44 @@ public sealed class MigrationPipelineTests
         await pipeline.Run(rule);
         Assert.Equal(MigrationStatus.Failed, pipeline.Status);
         Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task SourceChecksCannotRetireAnEmptyFolder()
+    {
+        using var app = new TempAppFolder();
+        var folder = Directory.CreateDirectory(Path.Join(app.Root, "keep")).FullName;
+        var pipeline = app.Pipeline(new UpgradeReport(), TestContext.Current.CancellationToken);
+        await pipeline.Run(Migration.CheckSource("source", _ => new MigrationResult(retirements: [new(folder)])));
+        Assert.Equal(MigrationStatus.Failed, pipeline.Status);
+        Assert.True(Directory.Exists(folder));
+    }
+
+    [Fact]
+    public async Task ToolsCanObserveIntermediateRevisionsInThePrivateWorkspace()
+    {
+        using var app = new TempAppFolder();
+        var token = TestContext.Current.CancellationToken;
+        using var workspace = UpgradeWorkspace.Create(app.Root, token);
+        var pipeline = new MigrationPipeline(workspace.Journal, new UpgradeReport(), token);
+        var path = Path.Join(workspace.Root, "value");
+        var rule = Migration.RunTool(
+            "restore",
+            async (context, writer) =>
+            {
+                writer.Write(path, "first");
+                var input = await File.ReadAllTextAsync(path, context.CancellationToken);
+                writer.Write(path, input + " second");
+                return new MigrationResult();
+            }
+        );
+
+        await pipeline.Run(rule);
+
+        Assert.Equal(MigrationStatus.Completed, pipeline.Status);
+        Assert.Equal("first second", await File.ReadAllTextAsync(path, token));
+        Assert.Equal(["restore"], Assert.Single(workspace.InspectCandidate(token).Changes).Owners);
+        Assert.False(File.Exists(Path.Join(app.Root, "value")));
     }
 
     [Fact]
@@ -110,8 +148,8 @@ public sealed class MigrationPipelineTests
                 "cleanup",
                 context =>
                 {
-                    context.Edits.Delete(Path.Join(context.Root, "App", "old"));
-                    return new MigrationResult();
+                    var path = Path.Join(context.Root, "App", "old");
+                    return new MigrationResult(edits: [new DocumentEdit(path, File.ReadAllBytes(path), null)]);
                 }
             )
             .Requires(convert);
@@ -292,7 +330,7 @@ public sealed class MigrationPipelineTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RecoveryRequiresAnIntactJournalAndNoPartialWrites(bool declared)
+    public async Task RecoveryRequiresAnIntactJournalAndNoPartialWrites(bool intact)
     {
         using var app = new TempAppFolder();
         var token = TestContext.Current.CancellationToken;
@@ -304,9 +342,7 @@ public sealed class MigrationPipelineTests
             context =>
             {
                 var path = Path.Join(context.Root, "output");
-                if (declared)
-                    context.Edits.Write(path, "partial");
-                else
+                if (!intact)
                     File.WriteAllText(path, "undeclared");
                 return MigrationResult.Unavailable(UpgradeFinding.Failed("test.noPackages"));
             }
@@ -315,7 +351,7 @@ public sealed class MigrationPipelineTests
 
         await pipeline.Run([failed, inspect]);
 
-        if (declared)
+        if (intact)
         {
             Assert.False(File.Exists(Path.Join(workspace.Root, "output")));
             Assert.Equal(MigrationStatus.Unavailable, pipeline.Status);
@@ -401,7 +437,7 @@ public sealed class MigrationPipelineTests
     }
 
     [Fact]
-    public void ResultsRetainTheirDecisionAndRejectConflictingBatches()
+    public void HelpersCanContributeEditsToTheSameDecisionWithoutChangingTheOriginal()
     {
         var decisions = new List<UpgradeFinding> { UpgradeFinding.Manual("test.review") };
         var edits = new List<DocumentEdit> { new("file", null, [1]) };
@@ -412,9 +448,13 @@ public sealed class MigrationPipelineTests
         Assert.Equal(MigrationStatus.Manual, result.Status);
         Assert.Equal("test.review", Assert.Single(result.Findings).Code);
         Assert.Equal("file", Assert.Single(result.Edits).Path);
-        Assert.Throws<InvalidOperationException>(() => result.WithEdits(result.Edits));
+        var combined = result.WithAdditionalEdits([new DocumentEdit("second", null, [2])]);
+        Assert.Equal(["file", "second"], combined.Edits.Select(edit => edit.Path));
+        Assert.Single(result.Edits);
+        Assert.Equal(result.Findings, combined.Findings);
+        Assert.Equal(MigrationStatus.Manual, combined.Status);
         Assert.Throws<InvalidOperationException>(() =>
-            MigrationResult.Unavailable(UpgradeFinding.Failed("test.offline")).WithEdits(result.Edits)
+            MigrationResult.Unavailable(UpgradeFinding.Failed("test.offline")).WithAdditionalEdits(result.Edits)
         );
         Assert.Throws<InvalidOperationException>(() =>
             new MigrationResult([UpgradeFinding.Failed("test.failed")], edits: result.Edits)

@@ -56,7 +56,7 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// developer (e.g. the analysis was inconclusive, or a required grant could not be inserted). No
     /// warnings and no to-dos means the policy already covered everything.
     /// </summary>
-    public async Task<MigrationResult> Migrate(CandidateWriter edits)
+    public async Task<MigrationResult> Plan()
     {
         var policyFile = AppFiles.Find(_projectFolder, AppPaths.Policy);
         if (policyFile is null)
@@ -139,6 +139,7 @@ internal sealed class ServiceOwnerPolicyMigrator
         }
 
         var findings = new List<UpgradeFinding>();
+        DocumentEdit? replacement = null;
         var endEventIds = EndEventIds(out var failure);
         if (endEventIds is null)
         {
@@ -187,7 +188,7 @@ internal sealed class ServiceOwnerPolicyMigrator
             );
             if (edit is PolicyEdit.Proposed proposed)
             {
-                Utf8TextFile.Write(policyFile, proposed.Text, withBom: hadBom, edits: edits);
+                replacement = Utf8TextFile.ReplaceText(policyFile, text, proposed.Text, hadBom);
                 findings.Add(
                     UpgradeFinding.Review(
                         "policy.addedOwnerGrant",
@@ -207,7 +208,7 @@ internal sealed class ServiceOwnerPolicyMigrator
                 );
             }
         }
-        return new MigrationResult(findings: findings);
+        return new MigrationResult(findings, replacement is null ? [] : [replacement]);
     }
 
     /// <summary>

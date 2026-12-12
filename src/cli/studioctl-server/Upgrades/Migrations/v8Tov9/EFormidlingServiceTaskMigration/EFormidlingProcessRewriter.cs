@@ -36,6 +36,7 @@ internal sealed class EFormidlingProcessRewriter
 {
     private readonly XDocument _doc;
     private readonly string _processFile;
+    private readonly byte[] _source;
     private readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
     private readonly XNamespace _bpmnNs = FormsProcess.BpmnNamespace;
     private readonly XNamespace _bpmndiNs = FormsProcess.BpmnDiagramNamespace;
@@ -53,7 +54,8 @@ internal sealed class EFormidlingProcessRewriter
     {
         _findings = findings;
         _processFile = processFile;
-        var bytes = File.ReadAllBytes(processFile);
+        _source = File.ReadAllBytes(processFile);
+        var bytes = _source;
         _sourceHadBom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
         // XDocument.Parse rejects a leading BOM character, so decode past it.
         _doc = XDocument.Parse(
@@ -66,7 +68,7 @@ internal sealed class EFormidlingProcessRewriter
     /// PDF service task the PDF migration inserted for that task). The optional
     /// <paramref name="gatewayDataTypeId"/> (the task's form data model) is used to pin
     /// <c>connectedDataTypeId</c> on downstream gateways whose expressions previously inferred their
-    /// data model from the task. Changes are held in memory until <see cref="Write"/> is called.
+    /// data model from the task. Changes are held in memory until <see cref="PlanEdit"/> is called.
     /// </summary>
     public EFormidlingInsertResult InsertEFormidlingServiceTask(
         string sendAfterTaskId,
@@ -576,7 +578,7 @@ internal sealed class EFormidlingProcessRewriter
             new XAttribute("y", y.ToString(CultureInfo.InvariantCulture))
         );
 
-    public async Task Write(CandidateWriter edits)
+    public async Task<DocumentEdit> PlanEdit()
     {
         var settings = new XmlWriterSettings
         {
@@ -589,6 +591,6 @@ internal sealed class EFormidlingProcessRewriter
         using var buffer = new MemoryStream();
         await using (var writer = XmlWriter.Create(buffer, settings))
             await _doc.WriteToAsync(writer, CancellationToken.None);
-        edits.Write(_processFile, buffer.ToArray());
+        return new DocumentEdit(_processFile, _source, buffer.ToArray());
     }
 }

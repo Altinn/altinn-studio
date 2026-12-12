@@ -13,7 +13,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressi
 internal sealed record CalculationMigrationResult(
     IReadOnlyDictionary<string, IReadOnlySet<string>> ConvertedRules,
     IReadOnlyList<CalculationFallback> Fallbacks,
-    IReadOnlyDictionary<string, IReadOnlySet<string>> ManualRules
+    IReadOnlyDictionary<string, IReadOnlySet<string>> ManualRules,
+    IReadOnlyList<DocumentEdit> Edits
 );
 
 internal static partial class CalculationMigration
@@ -36,13 +37,10 @@ internal static partial class CalculationMigration
 
     // Plan all layout sets together: the calculation file belongs to the data model, and two
     // processors must not independently own the same field or a connected chain of fields.
-    public static CalculationMigrationResult Migrate(
-        LegacyRuleInputs inputs,
-        CandidateWriter edits,
-        Action<UpgradeFinding>? warn = null
-    )
+    public static CalculationMigrationResult Plan(LegacyRuleInputs inputs, Action<UpgradeFinding>? warn = null)
     {
         var projectFolder = inputs.Root;
+        var edits = new List<DocumentEdit>();
         var candidates = new List<Candidate>();
         foreach (var set in inputs.Sets)
         {
@@ -182,7 +180,9 @@ internal static partial class CalculationMigration
             }
 
             var filePath = Path.Combine(projectFolder, AppPaths.Models, group.Key + ".calculation.json");
-            var originalContent = File.Exists(filePath) ? File.ReadAllText(filePath) : null;
+            var original = File.Exists(filePath) ? File.ReadAllBytes(filePath) : null;
+            var sourceText = original is null ? null : AppFiles.DecodeText(original);
+            var originalContent = sourceText;
             JsonObject document;
             try
             {
@@ -238,7 +238,7 @@ internal static partial class CalculationMigration
             {
                 if (rule.Target == null)
                     continue;
-                var processorPath = DataProcessorFileWriter.FilePath(
+                var processorPath = DataProcessorFile.FilePath(
                     projectFolder,
                     CSharpCodeGenerator.ProcessorClassName(rule.Layout)
                 );
@@ -304,13 +304,13 @@ internal static partial class CalculationMigration
             var accepted = rules.Where(rule => rule.Problem == null).ToArray();
             if (accepted.Length == 0)
                 continue;
-            var schemaContent = schema.AllowNull(
+            var schemaEdit = schema.PlanNullableFields(
                 accepted
                     .Where(rule => rule.NeedsNullableSchema)
                     .Select(rule => rule.Target ?? throw new InvalidOperationException())
             );
-            if (schemaContent != null)
-                WriteCalculationFile(schema.FilePath, schemaContent, edits);
+            if (schemaEdit is not null)
+                edits.Add(schemaEdit);
             var targets = calculations.Select(Field).ToHashSet(StringComparer.Ordinal);
             var appended = new List<JsonObject>();
             foreach (var rule in accepted)
@@ -326,10 +326,10 @@ internal static partial class CalculationMigration
                     : AppendDefinitions(originalContent, appended);
             // Don't rewrite an existing file on resumed upgrades unless it actually gained entries.
             if (
-                !File.Exists(filePath)
+                sourceText is null
                 || !JsonNode.DeepEquals(
                     JsonNode.Parse(
-                        File.ReadAllText(filePath),
+                        sourceText,
                         documentOptions: new()
                         {
                             CommentHandling = JsonCommentHandling.Skip,
@@ -339,7 +339,7 @@ internal static partial class CalculationMigration
                     document
                 )
             )
-                WriteCalculationFile(filePath, content, edits);
+                edits.Add(new DocumentEdit(filePath, original, Encoding.UTF8.GetBytes(content)));
         }
         var converted = candidates
             .Where(c => c.Problem == null)
@@ -369,7 +369,7 @@ internal static partial class CalculationMigration
                 g => (IReadOnlySet<string>)g.Select(c => c.Id).ToHashSet(StringComparer.Ordinal),
                 StringComparer.Ordinal
             );
-        return new(converted, fallbacks, manualRules);
+        return new(converted, fallbacks, manualRules, edits);
     }
 
     // Older apps often copied the same calculation for each fixed table row. Emit one
@@ -464,11 +464,6 @@ internal static partial class CalculationMigration
                 path = path.Remove(match.Index, match.Length);
         }
         return path;
-    }
-
-    private static void WriteCalculationFile(string path, string content, CandidateWriter edits)
-    {
-        edits.Write(path, content);
     }
 
     private static bool ProcessorMayWrite(string path, string target)

@@ -13,7 +13,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> MigrateResult() =>
-        await new EFormidlingServiceTaskMigrator(_app.Files).Migrate(TempAppFolder.DirectEdits);
+        await TempAppFolder.ApplyAsync(new EFormidlingServiceTaskMigrator(_app.Files).Plan());
 
     private async Task<IReadOnlyList<string>> Migrate() => (await MigrateResult()).Warnings;
 
@@ -505,18 +505,11 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         _app.Write("config/applicationmetadata.json", metadata);
         var processFile = _app.Write("config/process/process.bpmn", process);
         WriteEnableEFormidling(enabled: true);
-        var proposed = new List<DocumentEdit>();
-        var writer = new CandidateWriter(batch =>
-        {
-            proposed.AddRange(batch);
-            // Simulate an edit between calculating the gate and cleaning up the legacy settings.
-            if (batch.Any(edit => edit.Path == processFile))
-                WriteEnableEFormidling(enabled: false);
-        });
+        var plan = await new EFormidlingServiceTaskMigrator(_app.Files).Plan();
+        Assert.Contains(plan.Edits, edit => edit.Path == processFile);
+        WriteEnableEFormidling(enabled: false);
 
-        await new EFormidlingServiceTaskMigrator(_app.Files).Migrate(writer);
-
-        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(proposed));
+        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(plan.Edits));
         Assert.Equal(metadata, _app.Read("config/applicationmetadata.json"));
         Assert.Equal(process, _app.Read("config/process/process.bpmn"));
         Assert.Contains("\"EnableEFormidling\": false", _app.Read("appsettings.json"), StringComparison.Ordinal);

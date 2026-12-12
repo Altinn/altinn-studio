@@ -20,7 +20,7 @@ public sealed class OptionalIndicatorLayoutMigrationTests : IDisposable
     {
         _app.Write("ui/form/layouts/Page.json", """{"data":{"layout":[{"id":"a","type":"Input"}]}}""");
         var rule = new LayoutMigrations(_app.Root).Rules().First();
-        var result = await rule.Execute(_app.Context);
+        var result = await Assert.IsType<Migration.Rule>(rule).Plan(_app.Context);
 
         Assert.Equal(["layouts.pages", "layouts.markers"], result.Parts.Select(p => p.Id));
         Assert.True(result.Parts[0].IsUnchanged);
@@ -176,7 +176,7 @@ public sealed class OptionalIndicatorLayoutMigrationTests : IDisposable
         _app.Write("ui/Task_1/layouts/Side1.json", valid);
 
         var rule = new LayoutMigrations(_app.Root).Rules().First();
-        var result = await rule.Execute(_app.Context);
+        var result = await Assert.IsType<Migration.Rule>(rule).Plan(_app.Context);
         Assert.Equal(MigrationStatus.Manual, result.Status);
         Assert.Contains(result.Todos, message => message.Contains("Broken.json", StringComparison.Ordinal));
         DocumentEdit.ApplyAll(result.Edits);

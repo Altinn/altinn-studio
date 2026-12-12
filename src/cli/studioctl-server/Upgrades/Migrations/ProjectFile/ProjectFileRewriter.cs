@@ -9,11 +9,10 @@ namespace Altinn.Studio.Cli.Upgrade.ProjectFile;
 internal sealed record PackageVersionEdit(string PackageId, string PreviousVersion, string TargetVersion);
 
 /// <summary>
-/// Upgrade the csproj file
+/// Edits a single project revision in memory. The caller chooses when to apply the combined edit.
 /// </summary>
 internal sealed class ProjectFileRewriter
 {
-    private readonly CandidateWriter _edits;
     private static readonly (string Package, string[] RelPath)[] _packagesInfo =
     {
         (
@@ -45,44 +44,29 @@ internal sealed class ProjectFileRewriter
     private readonly XDocument _doc;
     private readonly XDocument _originalDoc;
     private readonly string _projectFilePath;
-    private readonly string _targetVersion;
-    private readonly string _targetFramework;
+    private readonly byte[] _originalBytes;
 
-    /// <summary>
-    /// Initializes a new instance of the <see cref="ProjectFileRewriter"/> class.
-    /// </summary>
-    /// <param name="projectFilePath"></param>
-    /// <param name="targetVersion"></param>
-    /// <param name="targetFramework"></param>
-    public ProjectFileRewriter(
-        string projectFilePath,
-        CandidateWriter edits,
-        string targetVersion = "8.0.0",
-        string targetFramework = "net8.0"
-    )
+    /// <summary>Capture the project once so the proposal describes the exact bytes that were read.</summary>
+    public ProjectFileRewriter(string projectFilePath)
     {
-        _edits = edits;
         _projectFilePath = projectFilePath;
-        _targetVersion = targetVersion;
-        var xmlString = File.ReadAllText(projectFilePath);
-        _doc = XDocument.Parse(xmlString);
-        _originalDoc = XDocument.Parse(xmlString);
-        _targetFramework = targetFramework;
+        _originalBytes = File.ReadAllBytes(projectFilePath);
+        _originalDoc = XDocument.Parse(AppFiles.DecodeText(_originalBytes));
+        _doc = new XDocument(_originalDoc);
     }
 
-    /// <summary>
-    /// Upgrades and writes an upgraded version of the project file to disk
-    /// </summary>
-    public async Task<ValueList<PackageVersionEdit>> Upgrade(
-        bool preserveNewerPackageVersions = false,
-        CancellationToken cancellationToken = default
+    /// <summary>Update app package references and the framework together.</summary>
+    public ValueList<PackageVersionEdit> Upgrade(
+        string targetVersion,
+        string targetFramework,
+        bool preserveNewerPackageVersions = false
     )
     {
-        var target = SemanticVersion.Parse(_targetVersion);
+        var target = SemanticVersion.Parse(targetVersion);
         var changes = new List<PackageVersionEdit>();
         foreach (var (package, attribute) in AltinnPackageReferences.Find(_doc))
         {
-            if (attribute is null || attribute.Value == _targetVersion)
+            if (attribute is null || attribute.Value == targetVersion)
                 continue;
             if (
                 preserveNewerPackageVersions
@@ -91,49 +75,38 @@ internal sealed class ProjectFileRewriter
                 && version >= target
             )
                 continue;
-            changes.Add(new PackageVersionEdit(package, attribute.Value, _targetVersion));
-            attribute.SetValue(_targetVersion);
+            changes.Add(new PackageVersionEdit(package, attribute.Value, targetVersion));
+            attribute.SetValue(targetVersion);
         }
 
         IgnoreWarnings("1591", "1998"); // Require xml doc and await in async methods
 
-        RewriteTargetFramework();
-
-        await Save(cancellationToken);
+        SetTargetFramework(targetFramework);
         return [.. changes];
     }
 
     /// <summary>Removes every <c>PackageReference</c> to <paramref name="packageName"/>.</summary>
     /// <returns>Whether the project referenced the package at all, so the caller can report accurately.</returns>
-    public async Task<bool> RemovePackageReference(string packageName)
+    public bool RemovePackageReference(string packageName)
     {
         var packageElements = GetPackageReferenceElement(packageName);
         packageElements?.ForEach(e => e.Remove());
-        await Save();
         return packageElements is { Count: > 0 };
     }
 
-    public async Task SetTargetFramework(CancellationToken cancellationToken = default)
-    {
-        RewriteTargetFramework();
-        await Save(cancellationToken);
-    }
-
-    private void RewriteTargetFramework()
+    /// <summary>Change the existing target framework declarations.</summary>
+    public void SetTargetFramework(string targetFramework)
     {
         foreach (var element in GetTargetFrameworkElement() ?? [])
-            element.SetValue(_targetFramework);
+            element.SetValue(targetFramework);
     }
 
-    /// <summary>Whether the project names its assembly <paramref name="name"/>.</summary>
-    public bool NamesAssembly(string name) => AssemblyNames(name).Count > 0;
-
     /// <summary>
-    /// Renames the assembly from <paramref name="from"/> to <paramref name="to"/>. The root namespace stays: without one
-    /// in the project, the SDK takes it from the project file's name, not the assembly's.
+    /// Renames the assembly from <paramref name="from"/> to <paramref name="to"/>. The SDK derives a missing
+    /// root namespace from the project file name, so changing the assembly name leaves the namespace alone.
     /// </summary>
     /// <returns>Whether the project named the assembly <paramref name="from"/>.</returns>
-    public async Task<bool> RenameAssembly(string from, string to)
+    public bool RenameAssembly(string from, string to)
     {
         var renamed = AssemblyNames(from);
         if (renamed.Count == 0)
@@ -141,7 +114,6 @@ internal sealed class ProjectFileRewriter
 
         foreach (var name in renamed)
             name.SetValue(to);
-        await Save();
         return true;
     }
 
@@ -154,11 +126,10 @@ internal sealed class ProjectFileRewriter
     /// as is, so running this again on an upgraded project changes nothing.
     /// </summary>
     /// <returns>What was added, so the caller can report accurately.</returns>
-    public async Task<ImplicitUsingsChange> EnableImplicitUsings(params string[] namespaces)
+    public ImplicitUsingsChange EnableImplicitUsings(params string[] namespaces)
     {
         var enabledImplicitUsings = EnableImplicitUsingsProperty();
         var addedNamespaces = namespaces.Where(AddGlobalUsing).ToArray();
-        await Save();
         return new ImplicitUsingsChange(enabledImplicitUsings, addedNamespaces);
     }
 
@@ -228,7 +199,7 @@ internal sealed class ProjectFileRewriter
     /// </summary>
     /// <param name="versionsByPackage">Package id → required version.</param>
     /// <returns>The package ids that had an explicit reference and were updated.</returns>
-    public async Task<IReadOnlyCollection<string>> SetPackageReferenceVersions(
+    public IReadOnlyCollection<string> SetPackageReferenceVersions(
         IReadOnlyDictionary<string, string> versionsByPackage
     )
     {
@@ -245,7 +216,6 @@ internal sealed class ProjectFileRewriter
             updated.Add(packageName);
         }
 
-        await Save();
         return updated;
     }
 
@@ -271,15 +241,10 @@ internal sealed class ProjectFileRewriter
     /// Converts package references to project references for local development.
     /// Updates the target framework in the same edit, after validating the source projects.
     /// </summary>
-    public Task<MissingProject?> ConvertToProjectReferences(
+    public MissingProject? ConvertToProjectReferences(
         string repoRoot,
-        CancellationToken cancellationToken = default
-    ) => ConvertToProjectReferences(repoRoot, null, cancellationToken);
-
-    public async Task<MissingProject?> ConvertToProjectReferences(
-        string repoRoot,
-        string? destinationProject,
-        CancellationToken cancellationToken
+        string targetFramework,
+        string? destinationProject = null
     )
     {
         if (FindMissingProject(repoRoot) is { } missing)
@@ -332,8 +297,7 @@ internal sealed class ProjectFileRewriter
             itemGroup.Remove();
         }
 
-        RewriteTargetFramework();
-        await Save(cancellationToken);
+        SetTargetFramework(targetFramework);
         return null;
     }
 
@@ -376,26 +340,24 @@ internal sealed class ProjectFileRewriter
             .ToList();
     }
 
-    private async Task Save(CancellationToken cancellationToken = default)
+    /// <summary>Return a single replacement for all changes, preserving an unchanged project byte for byte.</summary>
+    public IReadOnlyList<DocumentEdit> PlanEdits(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        // Compare the current document with the original to detect actual changes
-        // This comparison ignores formatting differences and only checks semantic changes
         if (XNode.DeepEquals(_doc, _originalDoc))
-        {
-            return;
-        }
+            return [];
 
-        XmlWriterSettings xws = new XmlWriterSettings();
-        xws.Async = true;
-        xws.OmitXmlDeclaration = true;
-        xws.Indent = true;
-        xws.Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        var settings = new XmlWriterSettings
+        {
+            OmitXmlDeclaration = true,
+            Indent = true,
+            Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+        };
         using var buffer = new MemoryStream();
-        await using (var writer = XmlWriter.Create(buffer, xws))
-            await _doc.WriteToAsync(writer, cancellationToken);
+        using (var writer = XmlWriter.Create(buffer, settings))
+            _doc.WriteTo(writer);
         cancellationToken.ThrowIfCancellationRequested();
-        _edits.Write(_projectFilePath, buffer.ToArray());
+        return [new DocumentEdit(_projectFilePath, _originalBytes, buffer.ToArray())];
     }
 }
 

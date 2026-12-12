@@ -19,7 +19,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
     public async Task MissingUiSkipsAllLayoutTransforms()
     {
         var rule = new LayoutMigrations(_app.Root).Rules().First();
-        var result = await rule.Execute(_app.Context);
+        var result = await Assert.IsType<Migration.Rule>(rule).Plan(_app.Context);
         Assert.Equal(MigrationStatus.Completed, result.Status);
         Assert.Equal(["layouts.pages", "layouts.markers"], result.Parts.Select(part => part.Id));
         Assert.Equal(
@@ -56,7 +56,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         );
 
         var rule = new LayoutMigrations(_app.Root).Rules().First();
-        var result = await rule.Execute(_app.Context);
+        var result = await Assert.IsType<Migration.Rule>(rule).Plan(_app.Context);
 
         Assert.Equal(MigrationStatus.Manual, result.Status);
         var manual = Assert.Single(result.Findings, finding => finding.RequiresManualWork);
@@ -203,7 +203,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
     }
 
     private Task<MigrationResult> CheckLayouts() =>
-        new LayoutMigrations(_app.Root).Rules().First().Execute(_app.Context);
+        Assert.IsType<Migration.Rule>(new LayoutMigrations(_app.Root).Rules().First()).Plan(_app.Context);
 
     [Fact]
     public async Task StaleLastLayoutPreventsTheEntireBatchFromBeingWritten()
@@ -213,7 +213,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         _app.Write(LayoutPath, original);
         _app.Write(other, original);
         var rule = new LayoutMigrations(_app.Root).Rules().First();
-        var result = await rule.Execute(_app.Context);
+        var result = await Assert.IsType<Migration.Rule>(rule).Plan(_app.Context);
         Assert.Equal(2, result.Edits.Count);
         var changed = Assert.Single(result.Parts[0].Findings);
         Assert.Equal("layouts.updated", changed.Code);

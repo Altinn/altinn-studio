@@ -24,7 +24,7 @@ public sealed class OnProcessEndConfirmMigrationTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> Migrate() =>
-        await OnProcessEndConfirmMigration.Migrate(_app.Root, TempAppFolder.DirectEdits);
+        await TempAppFolder.ApplyAsync(OnProcessEndConfirmMigration.Plan(_app.Root));
 
     public static TheoryData<string, string, string> ConfirmedInV8 =>
         new()

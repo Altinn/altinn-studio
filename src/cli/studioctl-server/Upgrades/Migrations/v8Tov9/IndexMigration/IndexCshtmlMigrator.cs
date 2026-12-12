@@ -103,11 +103,12 @@ internal sealed class IndexCshtmlMigrator
         AddExtractions("assets.extractedScripts", extractor.Scripts());
         edits.Add(new DocumentEdit(_indexCshtmlPath, source, null));
         findings.Add(UpgradeFinding.Changed("assets.removedIndex", evidence: [IndexFile]));
-        var result = new MigrationResult(findings: findings);
         var home = Directory.GetParent(_indexCshtmlPath);
-        return home?.Parent is { } views
-            ? result.WithEdits(edits, retireIfEmpty: [home.FullName, views.FullName])
-            : result.WithEdits(edits);
+        return new MigrationResult(
+            findings,
+            edits,
+            retirements: home?.Parent is { } views ? [new(home.FullName), new(views.FullName)] : []
+        );
 
         void AddExtractions(string code, IReadOnlyList<InlineExtraction> extracted)
         {

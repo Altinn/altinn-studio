@@ -8,14 +8,16 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 internal sealed record NamespaceMove(string Previous, string Replacement) : UpgradeDetail;
 
-internal sealed class UsingNamespaceMigration(CSharpSourceScanner scanner, MigrationLog log)
+internal sealed class UsingNamespaceMigration(CSharpSourceScanner scanner, MigrationResultBuilder builder)
 {
     public bool Migrate(string oldNamespace, string newNamespace, Regex pathMatcher)
     {
         var csharpFiles = scanner.Files.Where(file => pathMatcher.IsMatch(file.RelativePath)).ToArray();
         if (csharpFiles.Length == 0)
         {
-            log.Add(UpgradeFinding.Skip("csharp.rewrite.noMatchingSources", subject: pathMatcher.ToString()));
+            builder.Findings.Add(
+                UpgradeFinding.Skip("csharp.rewrite.noMatchingSources", subject: pathMatcher.ToString())
+            );
             return false;
         }
 
@@ -28,11 +30,11 @@ internal sealed class UsingNamespaceMigration(CSharpSourceScanner scanner, Migra
 
         if (migrated.Count == 0)
         {
-            log.Add(UpgradeFinding.Skip("csharp.rewrite.namespaceAbsent", subject: oldNamespace));
+            builder.Findings.Add(UpgradeFinding.Skip("csharp.rewrite.namespaceAbsent", subject: oldNamespace));
             return false;
         }
 
-        log.Add(
+        builder.Findings.Add(
             UpgradeFinding.Changed(
                 "csharp.rewrite.moveNamespace",
                 new NamespaceMove(oldNamespace, newNamespace),

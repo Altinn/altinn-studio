@@ -109,12 +109,12 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
     /// mismatched), and is only removed when it occupies whole lines by itself; otherwise the file
     /// is left unchanged with a warning. Verifies the result still parses.
     /// </summary>
-    public bool TryStripEFormidlingBlock(CandidateWriter edits)
+    public DocumentEdit? PlanBlockRemoval()
     {
         var bytes = _source;
 
         if (!TryLocateBlock(bytes, out var propertyStart, out var valueEnd, out var previousEnd))
-            return false;
+            return null;
 
         // The property must start its own line (only whitespace before it).
         int lineStart = propertyStart;
@@ -125,7 +125,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
             if (bytes[i] != (byte)' ' && bytes[i] != (byte)'\t')
             {
                 ReportRetainedBlock(propertyStart);
-                return false;
+                return null;
             }
         }
 
@@ -156,7 +156,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
         else
         {
             ReportRetainedBlock(propertyStart);
-            return false;
+            return null;
         }
 
         // Start at the previous token, since the last comma on the preceding line
@@ -180,11 +180,10 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
                     evidence: [EFormidlingEvidence.Metadata()]
                 )
             );
-            return false;
+            return null;
         }
 
-        edits.Apply([new DocumentEdit(_metadataFile, bytes, resultBytes)]);
-        return true;
+        return new DocumentEdit(_metadataFile, bytes, resultBytes);
     }
 
     /// <summary>

@@ -20,7 +20,7 @@ internal static class ServiceTaskElementMigration
     private static readonly XNamespace _bpmnNs = FormsProcess.BpmnNamespace;
     private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
-    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits)
+    public static async Task<MigrationResult> Plan(string projectFolder)
     {
         var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
@@ -77,8 +77,10 @@ internal static class ServiceTaskElementMigration
             );
         }
 
-        Utf8TextFile.Write(processFile, updated, hadBom, edits);
-        return new MigrationResult(findings: [UpgradeFinding.Review("process.renamedServiceTasks", evidence: sites)]);
+        return new MigrationResult(
+            findings: [UpgradeFinding.Review("process.renamedServiceTasks", evidence: sites)],
+            edits: [Utf8TextFile.ReplaceText(processFile, text, updated, hadBom)]
+        );
     }
 
     private static string? TaskType(XElement task) =>

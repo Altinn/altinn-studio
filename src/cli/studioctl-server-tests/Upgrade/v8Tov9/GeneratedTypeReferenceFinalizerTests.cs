@@ -38,7 +38,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
     // Only the placeholder is migration-generated. Existing qualified references deliberately have no marker.
     private CSharpSourceScanner Rewrite(string fullName = TokenName)
     {
-        var scanner = new CSharpSourceScanner(AppFolder, TempAppFolder.DirectEdits);
+        var scanner = new CSharpSourceScanner(AppFolder);
         foreach (var file in scanner.Files.ToArray())
         {
             var references = file
@@ -58,6 +58,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
             }
         }
 
+        DocumentEdit.ApplyAll(scanner.Complete().Edits);
         return scanner;
     }
 

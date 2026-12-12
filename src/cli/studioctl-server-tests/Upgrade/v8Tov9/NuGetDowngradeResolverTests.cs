@@ -40,7 +40,7 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
     }
 
     [Fact]
-    public async Task SetPackageReferenceVersions_RaisesExistingReferenceOnly()
+    public void SetPackageReferenceVersions_RaisesExistingReferenceOnly()
     {
         var csproj = _app.Write(
             "App.csproj",
@@ -53,10 +53,12 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
             """
         );
 
-        var updated = await new ProjectFileRewriter(csproj, TempAppFolder.DirectEdits).SetPackageReferenceVersions(
+        var rewriter = new ProjectFileRewriter(csproj);
+        var updated = rewriter.SetPackageReferenceVersions(
             new Dictionary<string, string> { ["Azure.Identity"] = "1.21.0", ["Not.Referenced"] = "9.9.9" }
         );
 
+        DocumentEdit.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
         Assert.Contains("Azure.Identity", updated);
         Assert.DoesNotContain("Not.Referenced", updated);
 

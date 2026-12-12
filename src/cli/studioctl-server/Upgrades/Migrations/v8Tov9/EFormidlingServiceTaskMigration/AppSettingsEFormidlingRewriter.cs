@@ -162,8 +162,9 @@ internal sealed class AppSettingsEFormidlingRewriter
     /// Only retire a whole-line switch after its metadata was successfully removed. Look for the
     /// same blocked edits on a retry, without changing settings in apps that had no legacy block.
     /// </summary>
-    public void CheckGateCleanup(bool retire, CandidateWriter edits)
+    public IReadOnlyList<DocumentEdit> PlanGateCleanup(bool retire)
     {
+        var edits = new List<DocumentEdit>();
         foreach (var (file, source) in _files)
         {
             if (!MentionsGate(source))
@@ -212,8 +213,9 @@ internal sealed class AppSettingsEFormidlingRewriter
             }
 
             if (retire)
-                edits.Apply([new DocumentEdit(file, source, edit.Replacement)]);
+                edits.Add(new DocumentEdit(file, source, edit.Replacement));
         }
+        return edits;
     }
 
     /// <summary>Returns the environment part of appsettings.{Environment}.json, or null for appsettings.json.</summary>

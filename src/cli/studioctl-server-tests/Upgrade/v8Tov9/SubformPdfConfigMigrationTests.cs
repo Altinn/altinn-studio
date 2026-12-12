@@ -23,7 +23,7 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => SubformPdfConfigMigration.Migrate(_app.Root, TempAppFolder.DirectEdits);
+    private Task<MigrationResult> Migrate() => TempAppFolder.ApplyAsync(SubformPdfConfigMigration.Plan(_app.Root));
 
     [Fact]
     public async Task NamesTheSubformFolderAndRemovesTheCopy()
@@ -311,7 +311,10 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
         WriteTaskFolder("SubformPdf_A", GeneratedCopy);
         WriteTaskFolder("SubformPdf_B", GeneratedCopy);
 
-        var result = await Migrate();
+        var plan = await SubformPdfConfigMigration.Plan(_app.Root);
+        var settings = Assert.Single(plan.Edits, edit => Path.GetFileName(edit.Path) == "Settings.json");
+        Assert.Equal(_app.ReadBytes("ui/SubformFolder/Settings.json"), settings.Expected);
+        var result = TempAppFolder.Apply(plan);
 
         Assert.Equal(
             "ModelA",

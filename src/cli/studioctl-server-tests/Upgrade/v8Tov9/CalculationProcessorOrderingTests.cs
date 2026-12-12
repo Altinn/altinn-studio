@@ -1,4 +1,5 @@
 using System.Reflection;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
@@ -32,13 +33,13 @@ public sealed class CalculationProcessorOrderingTests
         var before = RegisteredProcessors(original);
         app.Write("Program.cs", original);
         var updater = new ProgramCsUpdater(app.Root);
-        Assert.True(updater.RegisterDataProcessor("FormDataProcessor", TempAppFolder.DirectEdits));
+        Assert.True(Register(updater, "FormDataProcessor"));
         var first = app.Read("Program.cs");
         var after = RegisteredProcessors(first);
         Assert.Equal(["FormDataProcessor", .. before.Updates], after.Updates);
         Assert.Equal(["FormDataProcessor", .. before.Writes], after.Writes);
         Assert.Contains("// Keep the application's processors in their original order.", first);
-        Assert.True(updater.RegisterDataProcessor("FormDataProcessor", TempAppFolder.DirectEdits));
+        Assert.True(Register(updater, "FormDataProcessor"));
         Assert.Equal(first, app.Read("Program.cs"));
     }
 
@@ -64,7 +65,7 @@ public sealed class CalculationProcessorOrderingTests
             )
         );
         var updater = new ProgramCsUpdater(app.Root);
-        Assert.True(updater.RegisterDataProcessor("FormDataProcessor", TempAppFolder.DirectEdits));
+        Assert.True(Register(updater, "FormDataProcessor"));
         var first = app.Read("Program.cs");
         var actual = RegisteredProcessors(first);
         Assert.Equal(
@@ -72,7 +73,7 @@ public sealed class CalculationProcessorOrderingTests
             actual.Updates
         );
         Assert.Equal(["FormDataProcessor", "Existing"], actual.Writes);
-        Assert.True(updater.RegisterDataProcessor("FormDataProcessor", TempAppFolder.DirectEdits));
+        Assert.True(Register(updater, "FormDataProcessor"));
         Assert.Equal(first, app.Read("Program.cs"));
     }
 
@@ -92,12 +93,12 @@ public sealed class CalculationProcessorOrderingTests
         );
 
         var updater = new ProgramCsUpdater(app.Root);
-        Assert.True(updater.RegisterDataProcessor("FormDataProcessor", TempAppFolder.DirectEdits));
+        Assert.True(Register(updater, "FormDataProcessor"));
         var source = app.Read("Program.cs");
         Assert.Contains($"services.AddTransient<IDataProcessor, {appProcessor}>();", source);
         Assert.Contains("ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>()", source);
         Assert.Contains("ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>()", source);
-        Assert.True(updater.RegisterDataProcessor("FormDataProcessor", TempAppFolder.DirectEdits));
+        Assert.True(Register(updater, "FormDataProcessor"));
         Assert.Equal(source, app.Read("Program.cs"));
     }
 
@@ -110,12 +111,12 @@ public sealed class CalculationProcessorOrderingTests
         foreach (
             var name in new[] { "FormDataProcessor", "OtherDataProcessor", "FormDataProcessor", "OtherDataProcessor" }
         )
-            Assert.True(updater.RegisterDataProcessor(name, TempAppFolder.DirectEdits));
+            Assert.True(Register(updater, name));
         var actual = RegisteredProcessors(app.Read("Program.cs"));
         Assert.Equal(["OtherDataProcessor", "FormDataProcessor", "Existing"], actual.Updates);
         Assert.Equal(["OtherDataProcessor", "FormDataProcessor", "Existing"], actual.Writes);
         var before = app.Read("Program.cs");
-        Assert.True(updater.RegisterDataProcessor("OtherDataProcessor", TempAppFolder.DirectEdits));
+        Assert.True(Register(updater, "OtherDataProcessor"));
         Assert.Equal(before, app.Read("Program.cs"));
     }
 
@@ -135,13 +136,13 @@ public sealed class CalculationProcessorOrderingTests
         app.Write("Program.cs", AppSource(registrations));
         var updater = new ProgramCsUpdater(app.Root);
 
-        Assert.True(updater.RegisterDataProcessor("FormDataProcessor", TempAppFolder.DirectEdits));
+        Assert.True(Register(updater, "FormDataProcessor"));
         var first = app.Read("Program.cs");
         var actual = RegisteredProcessors(first);
         Assert.Equal(["FormDataProcessor", "Existing"], actual.Updates);
         Assert.Equal(["FormDataProcessor"], actual.Writes);
 
-        Assert.True(updater.RegisterDataProcessor("FormDataProcessor", TempAppFolder.DirectEdits));
+        Assert.True(Register(updater, "FormDataProcessor"));
         Assert.Equal(first, app.Read("Program.cs"));
     }
 
@@ -170,7 +171,7 @@ public sealed class CalculationProcessorOrderingTests
             """
         );
         var updater = new ProgramCsUpdater(app.Root);
-        Assert.True(updater.RegisterDataProcessor("FormDataProcessor", TempAppFolder.DirectEdits));
+        Assert.True(Register(updater, "FormDataProcessor"));
         var source = app.Read("Program.cs");
         Assert.Equal(1, source.Split("IDataWriteProcessor, FormDataProcessor").Length - 1);
         Assert.Equal(1, source.Split("IDataProcessor, FormDataProcessor").Length - 1);
@@ -179,8 +180,16 @@ public sealed class CalculationProcessorOrderingTests
             source.IndexOf("IDataProcessor, FormDataProcessor", StringComparison.Ordinal)
                 > source.IndexOf("IDataProcessor, Existing", StringComparison.Ordinal)
         );
-        Assert.True(updater.RegisterDataProcessor("FormDataProcessor", TempAppFolder.DirectEdits));
+        Assert.True(Register(updater, "FormDataProcessor"));
         Assert.Equal(source, app.Read("Program.cs"));
+    }
+
+    private static bool Register(ProgramCsUpdater updater, string processor)
+    {
+        if (updater.PlanRegistration(processor) is not { } edit)
+            return false;
+        DocumentEdit.ApplyAll([edit]);
+        return true;
     }
 
     private static (string[] Updates, string[] Writes) RegisteredProcessors(string source)
@@ -223,9 +232,7 @@ public sealed class CalculationProcessorOrderingTests
             .WithFile(AppPaths.ProjectRelative(AppPaths.Program), source);
         app.WriteRepository(repository);
 
-        Assert.False(
-            new ProgramCsUpdater(app.Root).RegisterDataProcessor("FormDataProcessor", TempAppFolder.DirectEdits)
-        );
+        Assert.False(Register(new ProgramCsUpdater(app.Root), "FormDataProcessor"));
         Assert.Equal(source, File.ReadAllText(Path.Combine(app.Root, AppPaths.ProjectRelative(AppPaths.Program))));
     }
 

@@ -137,12 +137,13 @@ public sealed class CancellationTokenParameterMigrationTests : IDisposable
         """;
 
     private CSharpSourceScanner Scanner(bool semantic, MetadataReference? sdk = null) =>
-        semantic
-            ? SemanticScannerFactory.CreateScanner(AppFolder, sdk ?? _v8Sdk.Value)
-            : new(AppFolder, TempAppFolder.DirectEdits);
+        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, sdk ?? _v8Sdk.Value) : new(AppFolder);
 
     private MigrationResult Migrate(bool semantic, MetadataReference? sdk = null) =>
-        new CancellationTokenParameterMigration(Scanner(semantic, sdk)).Migrate(TestContext.Current.CancellationToken);
+        Scanner(semantic, sdk)
+            .RunAndApply(scanner =>
+                new CancellationTokenParameterMigration(scanner).Migrate(TestContext.Current.CancellationToken)
+            );
 
     private void AssertCompilesAgainstV9(params string[] preprocessorSymbols)
     {
@@ -460,7 +461,10 @@ public sealed class CancellationTokenParameterMigrationTests : IDisposable
                 Microsoft.CodeAnalysis.CSharp.SyntaxFactory.LineFeed
             )
         );
-        var result = new CancellationTokenParameterMigration(scanner).Migrate(TestContext.Current.CancellationToken);
+        DocumentEdit.ApplyAll(scanner.Complete().Edits);
+        var result = scanner.RunAndApply(scan =>
+            new CancellationTokenParameterMigration(scan).Migrate(TestContext.Current.CancellationToken)
+        );
 
         Assert.Same(rewritten.SemanticModel?.Compilation, caller.SemanticModel?.Compilation);
         Assert.Contains("method group", Assert.Single(result.Todos));

@@ -76,13 +76,13 @@ internal static class ServiceTaskPageMigration
     /// Runs the migration. A warning names each page and folder removed; a to-do names the pages a service task's
     /// folder still lists, or settings that could not be read. No messages means no service task lists a page.
     /// </summary>
-    public static async Task<MigrationResult> Migrate(AppFiles files, CandidateWriter edits)
+    public static async Task<MigrationResult> Plan(AppFiles files)
     {
-        var log = new MigrationLog();
+        var builder = new MigrationResultBuilder();
 
         var processFile = AppFiles.Find(files.Root, AppPaths.Process);
         if (processFile is null)
-            return log.Result;
+            return builder.Build();
 
         List<(string TaskId, string? TaskType)> tasks;
         try
@@ -92,18 +92,18 @@ internal static class ServiceTaskPageMigration
         }
         catch (Exception ex) when (ex is DecoderFallbackException or XmlException)
         {
-            log.Add(
+            builder.Findings.Add(
                 UpgradeFinding.Manual(
                     "process.unreadableServicePages",
                     ProcessReadFailure.From(ex),
                     evidence: [ProcessEvidence.Document]
                 )
             );
-            return log.Result;
+            return builder.Build();
         }
 
         if (tasks.Count == 0)
-            return log.Result;
+            return builder.Build();
 
         var uiPath = AppFiles.UiDirectory(files.Root);
         if (files.ReadLayoutSets() is { } mapping)
@@ -111,9 +111,9 @@ internal static class ServiceTaskPageMigration
             // Automatic PDF tasks created by an earlier pass have no pages of their own. Do not
             // manufacture a new manual action on every retry of an unrelated layout conversion.
             if (!tasks.Any(task => HasPendingUi(uiPath, mapping, task.TaskId)))
-                return log.Result;
+                return builder.Build();
 
-            log.Add(
+            builder.Findings.Add(
                 UpgradeFinding.Manual(
                     "process.pendingServiceLayouts",
                     evidence:
@@ -123,13 +123,13 @@ internal static class ServiceTaskPageMigration
                     ]
                 )
             );
-            return log.Result;
+            return builder.Build();
         }
 
         foreach (var (taskId, taskType) in tasks)
-            await MigrateTask(Path.Combine(uiPath, taskId), taskId, taskType, log, edits);
+            await PlanTask(Path.Combine(uiPath, taskId), taskId, taskType, builder);
 
-        return log.Result;
+        return builder.Build();
     }
 
     private static bool HasPendingUi(string uiPath, LayoutSetRevision mapping, string taskId) =>
@@ -161,13 +161,7 @@ internal static class ServiceTaskPageMigration
         }
     }
 
-    private static async Task MigrateTask(
-        string folder,
-        string taskId,
-        string? taskType,
-        MigrationLog log,
-        CandidateWriter edits
-    )
+    private static async Task PlanTask(string folder, string taskId, string? taskType, MigrationResultBuilder builder)
     {
         var settingsFile = Path.Combine(folder, AppPaths.TaskSettingsFileName);
         if (!File.Exists(settingsFile))
@@ -175,11 +169,12 @@ internal static class ServiceTaskPageMigration
 
         var site = ProcessEvidence.TaskSettings(taskId, "pages.order");
         string text;
-        bool hadBom;
+        byte[] original;
         JsonObject settings;
         try
         {
-            (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(settingsFile));
+            original = await File.ReadAllBytesAsync(settingsFile);
+            (text, _) = Utf8TextFile.Decode(original);
             if (JsonNode.Parse(text, documentOptions: _documentOptions) is not JsonObject parsed)
             {
                 Unreadable(new ProcessReadFailure(ProcessReadError.NotAnObject));
@@ -194,7 +189,7 @@ internal static class ServiceTaskPageMigration
         }
 
         void Unreadable(ProcessReadFailure failure) =>
-            log.Add(
+            builder.Findings.Add(
                 UpgradeFinding.Manual(
                     "process.unreadableServiceSettings",
                     new ServiceSettingsFailure(taskType == PdfTaskType, failure),
@@ -221,16 +216,8 @@ internal static class ServiceTaskPageMigration
                 && groupPages?.Contains(page, StringComparer.OrdinalIgnoreCase) != true
             )
             .ToList();
-        var removable = candidates
-            .Select(page =>
-                (Page: page, Components: ReadPage(Path.Combine(folder, AppPaths.LayoutsFolderName, $"{page}.json")))
-            )
-            .Where(page =>
-                page.Components is { } components
-                && (components.Count == 0 || JsonNode.DeepEquals(components, _generatedPage))
-            )
-            .ToList();
-        var removed = removable.Select(page => page.Page).ToList();
+        var removable = candidates.Select(page => RemovablePage(folder, page)).OfType<PageRemoval>().ToList();
+        var removed = removable.Select(page => page.Name).ToList();
         var failurePages =
             taskType == SubformPdfTaskType || (taskType == PdfTaskType && pdfLayoutName is not null)
                 ? candidates.Except(removed, StringComparer.Ordinal).ToList()
@@ -246,22 +233,21 @@ internal static class ServiceTaskPageMigration
         if (leaving.Count > 0 && updated is null)
             listed = [.. leaving, .. listed];
 
-        // Work out the final contents from the proposed removals. The writer need not apply a
-        // change until the rule returns, and each file must have exactly one replacement.
+        // Decide between replacing and deleting settings from the same input revision.
         bool retire = listed.Count == 0 && pdfLayoutName is null && HoldsOnlySettings(folder, removed);
         if (retire)
-            edits.Delete(settingsFile);
+            builder.Edits.Add(new DocumentEdit(settingsFile, original, null));
         else if (updated is not null)
-            Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
+            builder.Edits.Add(Utf8TextFile.ReplaceSource(settingsFile, original, updated));
 
         if (updated is not null)
         {
-            foreach (var (page, components) in removable)
+            foreach (var (page, empty, deletion) in removable)
             {
-                edits.Delete(Path.Combine(folder, AppPaths.LayoutsFolderName, $"{page}.json"));
-                log.Add(
+                builder.Edits.Add(deletion);
+                builder.Findings.Add(
                     UpgradeFinding.Review(
-                        components is { Count: 0 } ? "process.removedEmptyPage" : "process.removedGeneratedPage",
+                        empty ? "process.removedEmptyPage" : "process.removedGeneratedPage",
                         new ServiceTaskPages(taskType, [page]),
                         taskId,
                         [site]
@@ -270,7 +256,7 @@ internal static class ServiceTaskPageMigration
             }
 
             if (failurePages.Count > 0)
-                log.Add(
+                builder.Findings.Add(
                     UpgradeFinding.Review(
                         "process.unlistedFailurePages",
                         new ServiceTaskPages(taskType, [.. failurePages]),
@@ -282,7 +268,7 @@ internal static class ServiceTaskPageMigration
 
         if (listed.Count > 0)
         {
-            log.Add(
+            builder.Findings.Add(
                 UpgradeFinding.Manual(
                     taskType == PdfTaskType ? "process.reviewPdfPages" : "process.reviewServicePages",
                     new ServiceTaskPages(taskType, [.. listed]),
@@ -295,8 +281,8 @@ internal static class ServiceTaskPageMigration
 
         if (retire)
         {
-            edits.RetireDirectory(folder);
-            log.Add(
+            builder.Retirements.Add(new DirectoryRetirement(folder, IncludeEmptyDescendants: true));
+            builder.Findings.Add(
                 UpgradeFinding.Review(
                     "process.removedServiceFolder",
                     new ServiceTaskPages(taskType, []),
@@ -319,24 +305,26 @@ internal static class ServiceTaskPageMigration
             .All(file => retiring.Contains(Path.GetRelativePath(folder, file)));
     }
 
-    /// <summary>
-    /// The components of a page whose layout file holds nothing besides them and a <c>$schema</c>, or null when
-    /// the file holds more, is missing or cannot be read.
-    /// </summary>
-    private static JsonArray? ReadPage(string layoutFile)
+    private sealed record PageRemoval(string Name, bool Empty, DocumentEdit Deletion);
+
+    private static PageRemoval? RemovablePage(string folder, string name)
     {
+        var layoutFile = Path.Combine(folder, AppPaths.LayoutsFolderName, $"{name}.json");
         if (!File.Exists(layoutFile))
             return null;
         try
         {
-            var (text, _) = Utf8TextFile.Decode(File.ReadAllBytes(layoutFile));
-            return
+            var bytes = File.ReadAllBytes(layoutFile);
+            var (text, _) = Utf8TextFile.Decode(bytes);
+            if (
                 JsonNode.Parse(text, documentOptions: _documentOptions) is JsonObject root
                 && root.All(property => property.Key is "$schema" or "data")
                 && root["data"] is JsonObject { Count: 1 } data
                 && data["layout"] is JsonArray layout
-                ? layout
-                : null;
+                && (layout.Count == 0 || JsonNode.DeepEquals(layout, _generatedPage))
+            )
+                return new(name, layout.Count == 0, new DocumentEdit(layoutFile, bytes, null));
+            return null;
         }
         catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
         {

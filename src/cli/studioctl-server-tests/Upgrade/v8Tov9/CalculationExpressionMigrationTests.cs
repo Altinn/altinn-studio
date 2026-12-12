@@ -905,17 +905,20 @@ public sealed class CalculationExpressionMigrationTests
     public void ProcessorWriter_ReusesIdenticalBytesWithoutWriting()
     {
         using var app = CreateApp();
-        var writer = new DataProcessorFileWriter(app.Root);
+        var processor = new DataProcessorFile(app.Root);
         const string source = "class FormDataProcessor { }";
-        var created = writer.WriteDataProcessor("FormDataProcessor", source, TempAppFolder.DirectEdits);
+        var created = processor.Plan("FormDataProcessor", source);
         Assert.Equal(ProcessorWrite.Created, created.Outcome);
+        Assert.NotNull(created.Creation);
+        DocumentEdit.ApplyAll([created.Creation]);
         var path = Path.Combine(app.Root, created.RelativePath);
         File.SetLastWriteTimeUtc(path, DateTime.UnixEpoch);
         var before = File.GetLastWriteTimeUtc(path);
 
-        var repeated = writer.WriteDataProcessor("FormDataProcessor", source, TempAppFolder.DirectEdits);
+        var repeated = processor.Plan("FormDataProcessor", source);
 
         Assert.Equal(ProcessorWrite.Unchanged, repeated.Outcome);
+        Assert.Null(repeated.Creation);
         Assert.Equal(before, File.GetLastWriteTimeUtc(path));
     }
 
@@ -1472,8 +1475,12 @@ public sealed class CalculationExpressionMigrationTests
     private static Task<UpgradeOutcome> RunUpgrade(TempAppFolder app, UpgradeReport? report = null) =>
         OfflineUpgrade.Run(app.Root, report);
 
-    private static CalculationMigrationResult Migrate(TempAppFolder app) =>
-        CalculationMigration.Migrate(new LegacyRuleInputs(app.Files), TempAppFolder.DirectEdits);
+    private static CalculationMigrationResult Migrate(TempAppFolder app)
+    {
+        var plan = CalculationMigration.Plan(new LegacyRuleInputs(app.Files));
+        DocumentEdit.ApplyAll(plan.Edits);
+        return plan;
+    }
 
     internal static TempAppFolder CreateApp(bool integerInputs = false)
     {

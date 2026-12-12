@@ -87,28 +87,34 @@ internal sealed class PdfServiceTaskMigrator
     /// required (e.g. a task that could not be migrated left the legacy flag in place). No warnings and
     /// no to-dos means a clean migration.
     /// </summary>
-    public async Task<MigrationResult> Migrate(CandidateWriter edits, CancellationToken token = default)
+    public async Task<MigrationResult> Plan(CancellationToken token = default)
     {
-        var log = new MigrationLog();
+        var builder = new MigrationResultBuilder();
 
         var revision = await _files.ReadMetadata(token);
         if (revision is null)
         {
             // Nothing to migrate and no flag left behind, so no manual follow-up is implied.
-            log.Add(UpgradeFinding.Review("pdf.missingMetadata", evidence: [new(AppPaths.Metadata, 0, "")]));
-            return log.Result;
+            builder.Findings.Add(
+                UpgradeFinding.Review("pdf.missingMetadata", evidence: [new(AppPaths.Metadata, 0, "")])
+            );
+            return builder.Build();
         }
 
         var metadata = revision.Document;
         if (revision.InvalidEncoding)
         {
-            log.Add(UpgradeFinding.Manual("pdf.invalidMetadataEncoding", evidence: [new(revision.Path.Value, 0, "")]));
-            return log.Result;
+            builder.Findings.Add(
+                UpgradeFinding.Manual("pdf.invalidMetadataEncoding", evidence: [new(revision.Path.Value, 0, "")])
+            );
+            return builder.Build();
         }
         if (metadata is null)
         {
-            log.Add(UpgradeFinding.Manual("pdf.invalidMetadataJson", evidence: [new(revision.Path.Value, 0, "")]));
-            return log.Result;
+            builder.Findings.Add(
+                UpgradeFinding.Manual("pdf.invalidMetadataJson", evidence: [new(revision.Path.Value, 0, "")])
+            );
+            return builder.Build();
         }
 
         var plan = PdfMetadataPlan.Create(metadata);
@@ -131,7 +137,7 @@ internal sealed class PdfServiceTaskMigrator
 
         foreach (var id in plan.UnboundModels)
         {
-            log.Add(
+            builder.Findings.Add(
                 UpgradeFinding.Review(
                     "pdf.unboundModel",
                     new UnboundPdfModel(id),
@@ -149,17 +155,17 @@ internal sealed class PdfServiceTaskMigrator
             && Directory.EnumerateDirectories(folder, PdfProcessRewriter.PdfTaskPrefix + "*").Any();
         PdfProcessRewriter? processRewriter = null;
         if (needsInsertion || checkCopies)
-            processRewriter = ReadProcess(needsInsertion ? log : null);
+            processRewriter = ReadProcess(needsInsertion ? builder : null);
         if (checkCopies && processRewriter is not null)
-            ReviewCopiedFolders(processRewriter, taskUi, log);
+            ReviewCopiedFolders(processRewriter, taskUi, builder);
 
         if (needsInsertion)
         {
             if (processRewriter is null)
-                return log.Result;
+                return builder.Build();
 
             var creators = DataElementCreators.Find(taskUi, _code, metadata, processRewriter.Document);
-            var (tasks, uncertain) = PlanPdfTasks(plan.Tasks, creators, taskUi, log);
+            var (tasks, uncertain) = PlanPdfTasks(plan.Tasks, creators, taskUi, builder);
 
             // Decide how each task's PDF must render before changing anything. A task whose legacy PDF
             // came from a custom layout gets a layout set of its own for its PDF service task.
@@ -173,7 +179,7 @@ internal sealed class PdfServiceTaskMigrator
                 switch (layoutResolver.Resolve(taskId))
                 {
                     case SourceTaskPdfLayout.Unresolved unresolved:
-                        log.Add(unresolved.Finding);
+                        builder.Findings.Add(unresolved.Finding);
                         blockedTasks.Add(taskId);
                         break;
                     case SourceTaskPdfLayout.Custom custom when processRewriter.HasPdfServiceTaskFor(taskId):
@@ -182,7 +188,7 @@ internal sealed class PdfServiceTaskMigrator
                         if (!Directory.Exists(custom.PdfTaskUiFolder))
                         {
                             var folders = PdfLayoutFolders.From(custom, layoutResolver);
-                            log.Add(
+                            builder.Findings.Add(
                                 UpgradeFinding.Manual(
                                     "pdf.existingTaskIgnoresLayout",
                                     folders,
@@ -196,7 +202,7 @@ internal sealed class PdfServiceTaskMigrator
                         var ui = PlanPdfTaskUi(layoutResolver, taskId, dataTypeId, custom);
                         if (ui is PdfTaskUi.Unresolved unresolvedUi)
                         {
-                            log.Add(unresolvedUi.Finding);
+                            builder.Findings.Add(unresolvedUi.Finding);
                             blockedTasks.Add(taskId);
                         }
                         else
@@ -220,33 +226,36 @@ internal sealed class PdfServiceTaskMigrator
             {
                 if (pdfTaskUis.TryGetValue(taskId, out var pdfTaskUi) && FilesOf(pdfTaskUi.Ui) is { } files)
                 {
-                    written.Add((taskId, files.WriteTo(pdfTaskUi.Source.PdfTaskUiFolder, edits)));
+                    var copies = files.PlanCopies(pdfTaskUi.Source.PdfTaskUiFolder);
+                    builder.Edits.AddRange(copies.Select(copy => copy.Creation).OfType<DocumentEdit>());
+                    written.Add((taskId, copies));
                 }
             }
 
             // Only write when something changed; a run where every insertion was skipped or already
             // satisfied must not reformat the file for nothing.
             if (processRewriter.HasChanges)
-                await processRewriter.Write(edits);
-            log.AddRange(processRewriter.Findings);
+                builder.Edits.Add(await processRewriter.PlanEdit());
+            builder.Findings.AddRange(processRewriter.Findings);
             foreach (var taskId in processRewriter.GetInsertedTasks())
             {
                 if (uncertain.TryGetValue(taskId, out var todo))
-                    log.Add(todo);
+                    builder.Findings.Add(todo);
             }
 
             // Only now that their PDF service tasks render the PDFs are the data tasks' own PDF layouts unused.
             foreach (var (taskId, files) in written)
             {
                 var (source, ui) = pdfTaskUis[taskId];
-                var removal = await SourcePdfLayoutRemoval.Remove(source, layoutResolver.DisplayPath, edits);
+                var (removal, edits) = await SourcePdfLayoutRemoval.Plan(source, layoutResolver.DisplayPath);
+                builder.Edits.AddRange(edits);
                 var folders = PdfLayoutFolders.From(source, layoutResolver);
                 var settings = folders.SourceSettings(taskId);
                 var transfers = folders.Transfers(files, removal);
                 switch (ui)
                 {
                     case PdfTaskUi.OwnLayoutSet layoutSet:
-                        log.Add(
+                        builder.Findings.Add(
                             UpgradeFinding.Review(
                                 "pdf.createdLayoutSet",
                                 new PdfLayoutChange(folders, removal, transfers),
@@ -257,7 +266,7 @@ internal sealed class PdfServiceTaskMigrator
                         if (layoutSet.Retargeting is { ConvertedSummaries.Count: > 0 } converted)
                         {
                             var path = $"{folders.Destination}/{AppPaths.LayoutsFolderName}/{folders.Name}.json";
-                            log.Add(
+                            builder.Findings.Add(
                                 UpgradeFinding.Review(
                                     "pdf.convertedSummaries",
                                     new PdfSummaries(
@@ -272,7 +281,9 @@ internal sealed class PdfServiceTaskMigrator
                         }
                         break;
                     case PdfTaskUi.TaskFolderCopy copy:
-                        log.Add(new PdfFolderCopy(folders, copy.Blockers, removal, transfers).Review(taskId));
+                        builder.Findings.Add(
+                            new PdfFolderCopy(folders, copy.Blockers, removal, transfers).Review(taskId)
+                        );
                         break;
                 }
             }
@@ -288,7 +299,7 @@ internal sealed class PdfServiceTaskMigrator
                 .ToList();
             if (skippedTasks.Count > 0)
             {
-                log.Add(
+                builder.Findings.Add(
                     UpgradeFinding.Manual(
                         "pdf.insertTasks",
                         new PendingPdfTasks([.. skippedTasks]),
@@ -299,7 +310,7 @@ internal sealed class PdfServiceTaskMigrator
                         ]
                     )
                 );
-                return log.Result;
+                return builder.Build();
             }
         }
 
@@ -311,19 +322,19 @@ internal sealed class PdfServiceTaskMigrator
                 AcceptsLaterRevision = candidate =>
                     PdfMetadataPlan.AcceptsRevision(metadata, MetadataRevision.Parse(candidate)),
             };
-            edits.Apply([updated]);
+            builder.Edits.Add(updated);
         }
 
-        return log.Result;
+        return builder.Build();
     }
 
     // An unreadable process prevents inserting required tasks. A recheck alone has no such requirement.
-    private PdfProcessRewriter? ReadProcess(MigrationLog? log)
+    private PdfProcessRewriter? ReadProcess(MigrationResultBuilder? builder)
     {
         var processFile = AppFiles.Find(ProjectFolder, AppPaths.Process);
         if (processFile is null)
         {
-            log?.Add(UpgradeFinding.Manual("pdf.missingProcess", evidence: [ProcessEvidence.Document]));
+            builder?.Findings.Add(UpgradeFinding.Manual("pdf.missingProcess", evidence: [ProcessEvidence.Document]));
             return null;
         }
 
@@ -333,12 +344,14 @@ internal sealed class PdfServiceTaskMigrator
         }
         catch (DecoderFallbackException)
         {
-            log?.Add(UpgradeFinding.Manual("pdf.invalidProcessEncoding", evidence: [ProcessEvidence.Document]));
+            builder?.Findings.Add(
+                UpgradeFinding.Manual("pdf.invalidProcessEncoding", evidence: [ProcessEvidence.Document])
+            );
             return null;
         }
         catch (XmlException ex)
         {
-            log?.Add(
+            builder?.Findings.Add(
                 UpgradeFinding.Manual(
                     "pdf.invalidProcessXml",
                     ProcessReadFailure.From(ex),
@@ -349,7 +362,11 @@ internal sealed class PdfServiceTaskMigrator
         }
     }
 
-    private static void ReviewCopiedFolders(PdfProcessRewriter process, TaskUiSettings taskUi, MigrationLog log)
+    private static void ReviewCopiedFolders(
+        PdfProcessRewriter process,
+        TaskUiSettings taskUi,
+        MigrationResultBuilder builder
+    )
     {
         if (taskUi.UiFolder is not { } folder)
             return;
@@ -365,7 +382,7 @@ internal sealed class PdfServiceTaskMigrator
                     taskUi.DisplayPath(pdfFolder),
                     copy.Layout
                 );
-                log.Add(new PdfFolderCopy(folders, copy.Blockers).Review(taskId));
+                builder.Findings.Add(new PdfFolderCopy(folders, copy.Blockers).Review(taskId));
             }
         }
     }
@@ -379,7 +396,7 @@ internal sealed class PdfServiceTaskMigrator
         IReadOnlyList<TaskRequiringPdf> tasksRequiringPdf,
         DataElementCreators creators,
         TaskUiSettings taskUiSettings,
-        MigrationLog log
+        MigrationResultBuilder builder
     )
     {
         var tasks = new List<(string TaskId, string? DataTypeId)>();
@@ -396,7 +413,7 @@ internal sealed class PdfServiceTaskMigrator
             var unknown = creations.Where(c => c.Creation == DataElementCreation.Unknown).ToList();
             if (created.Count == 0 && unknown.Count == 0)
             {
-                log.Add(
+                builder.Findings.Add(
                     UpgradeFinding.Info(
                         "pdf.noCreatedModels",
                         new PdfModels([.. creations.Select(c => c.Id).OfType<string>()]),

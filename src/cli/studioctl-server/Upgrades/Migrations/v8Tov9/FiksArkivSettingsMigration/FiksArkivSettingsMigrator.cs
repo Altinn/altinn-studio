@@ -40,9 +40,10 @@ internal sealed class FiksArkivSettingsMigrator
     /// Runs the migration. Warnings describe what was removed; a to-do means the app's behavior changes in
     /// v9 or its process needs work before the app starts. No findings means there was nothing to do.
     /// </summary>
-    public async Task<MigrationResult> Migrate(CandidateWriter edits)
+    public async Task<MigrationResult> Plan()
     {
         var findings = new List<UpgradeFinding>();
+        var edits = new List<DocumentEdit>();
 
         foreach (var file in EnumerateAppSettingsFiles(Path.Combine(_projectFolder, AppPaths.App)))
         {
@@ -51,7 +52,7 @@ internal sealed class FiksArkivSettingsMigrator
 
         AdviseOnProcessShape(findings);
 
-        return new MigrationResult(findings: findings);
+        return new MigrationResult(findings, edits);
     }
 
     /// <summary>
@@ -62,7 +63,7 @@ internal sealed class FiksArkivSettingsMigrator
     /// braces, so a same-named property elsewhere in the file is left alone. A property with unexpected
     /// formatting is left in place with a to-do. Verifies the result still parses before writing it.
     /// </summary>
-    private static async Task StripRemovedSettings(string file, List<UpgradeFinding> findings, CandidateWriter edits)
+    private static async Task StripRemovedSettings(string file, List<UpgradeFinding> findings, List<DocumentEdit> edits)
     {
         var (original, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(file));
         if (!_settingNames.Any(name => original.Contains(name, StringComparison.OrdinalIgnoreCase)))
@@ -137,7 +138,7 @@ internal sealed class FiksArkivSettingsMigrator
             return;
         }
 
-        Utf8TextFile.Write(file, result, hadBom, edits);
+        edits.Add(Utf8TextFile.ReplaceText(file, original, result, hadBom));
         foreach (var flag in removed)
             findings.Add(ReviewRemoval(fileName, flag));
     }

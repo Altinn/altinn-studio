@@ -162,7 +162,7 @@ internal sealed class LayoutMigrations(string projectFolder)
 
     private MigrationResult Cleanup(MigrationContext context)
     {
-        var log = new MigrationLog();
+        var builder = new MigrationResultBuilder();
         var removals = new List<DocumentEdit>();
         var kept = new List<LegacyRuleSet>();
         foreach (var set in Inputs(context).Sets)
@@ -176,7 +176,7 @@ internal sealed class LayoutMigrations(string projectFolder)
         if (removals.Count > 0)
         {
             var configurations = removals.Count(edit => Path.GetFileName(edit.Path) == LegacyRuleSet.ConfigurationName);
-            log.Add(
+            builder.Findings.Add(
                 UpgradeFinding.Changed(
                     "layouts.retiredRules",
                     new LegacyRulesRetired(configurations, removals.Count - configurations),
@@ -190,56 +190,33 @@ internal sealed class LayoutMigrations(string projectFolder)
             );
         }
         if (kept.Count > 0)
-            log.Add(
+            builder.Findings.Add(
                 UpgradeFinding.Manual(
                     "layouts.keptRules",
                     new RetainedLayoutSets([.. kept.Select(set => set.Name)]),
                     evidence: [.. kept.Select(set => UpgradeEvidence.File(set.RelativeFolder))]
                 )
             );
-        return log.Result.WithEdits(removals);
+        builder.Edits.AddRange(removals);
+        return builder.Build();
     }
 
     private MigrationResult MoveToTasks(MigrationContext context)
     {
-        var log = new MigrationLog();
+        var builder = new MigrationResultBuilder();
         var uiPath = AppFiles.UiDirectory(projectFolder);
         if (layoutSetsToKeep.Count > 0 && File.Exists(Path.Combine(uiPath, AppPaths.LayoutSetsFileName)))
         {
-            log.Add(
+            builder.Findings.Add(
                 UpgradeFinding.Manual(
                     "layouts.keptFolders",
                     new RetainedLayoutSets([.. layoutSetsToKeep.Order(StringComparer.Ordinal)]),
                     evidence: [UpgradeEvidence.File(AppPaths.LayoutSets)]
                 )
             );
-            return log.Result;
+            return builder.Build();
         }
 
-        var result = new LayoutSetsToTaskUiMigrator(context.Files, context.Edits).Migrate();
-        log.AddRange(result.Findings);
-        if (result.LayoutSetsDeleted || result.Transfers.Count > 0)
-        {
-            var completed = result.LayoutSetsDeleted
-                ? new LayoutFolderSummary(
-                    result.MigratedFolderCount,
-                    result.RenamedFolderCount,
-                    result.CopiedFolderCount,
-                    result.DeletedSourceFolderCount,
-                    result.MigratedGlobalSettings
-                )
-                : null;
-            log.Add(
-                UpgradeFinding.Changed(
-                    result.LayoutSetsDeleted ? "layouts.movedFolders" : "layouts.copiedPages",
-                    new LayoutFolders(result.Transfers, completed),
-                    evidence: [.. result.Edits.Select(edit => UpgradeEvidence.File($"{AppPaths.Ui}/{edit.Path}"))]
-                )
-            );
-        }
-        else if (result.Findings.Count == 0)
-            log.Add(UpgradeFinding.Skip("layouts.noLayoutSets"));
-
-        return log.Result;
+        return new LayoutSetsToTaskUiMigrator(context.Files).Plan();
     }
 }

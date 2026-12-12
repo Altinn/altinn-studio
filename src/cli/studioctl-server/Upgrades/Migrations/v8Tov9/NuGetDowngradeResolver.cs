@@ -28,7 +28,7 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
         CancellationToken cancellationToken
     )
     {
-        var log = new MigrationLog();
+        var builder = new MigrationResultBuilder();
         var site = UpgradeEvidence.File(UpgradeEvidence.Relative(projectFolder, projectFile));
 
         // A project can keep reporting the same downgrade when there is no direct reference to edit.
@@ -43,14 +43,14 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
             {
                 // A failed restore cannot establish that the dependency graph is clean.
                 if (restore.Failure is { } failure)
-                    log.Add(UpgradeFinding.Manual("project.restoreFailed", failure, site.Path, [site]));
+                    builder.Findings.Add(UpgradeFinding.Manual("project.restoreFailed", failure, site.Path, [site]));
                 break;
             }
 
             // A dependency diagnostic cannot choose a different app major for this migration.
             if (iteration == MaxIterations || pending.Any(ChangesTargetMajor))
             {
-                log.Add(
+                builder.Findings.Add(
                     UpgradeFinding.Manual(
                         "project.remainingDowngrades",
                         new RemainingDowngrades([.. pending]),
@@ -71,8 +71,10 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
                 d => d.RequiredVersion,
                 StringComparer.OrdinalIgnoreCase
             );
-            var rewriter = new ProjectFileRewriter(projectFile, edits: edits);
-            var updated = await rewriter.SetPackageReferenceVersions(versions);
+            var rewriter = new ProjectFileRewriter(projectFile);
+            var updated = rewriter.SetPackageReferenceVersions(versions);
+            // The next restore must see this iteration's package versions.
+            edits.Apply(rewriter.PlanEdits(cancellationToken));
             foreach (var floor in floors)
             {
                 var finding = updated.Contains(floor.PackageId)
@@ -81,11 +83,11 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
                         Severity = UpgradeSeverity.Review,
                     }
                     : UpgradeFinding.Manual("project.addPackage", floor, floor.PackageId, [site]);
-                log.Add(finding);
+                builder.Findings.Add(finding);
             }
         }
 
-        var result = log.Result;
+        var result = builder.Build();
         var api = result.Status == MigrationStatus.Completed ? RestoredApi.Read(projectFile, target) : null;
         return new DependencyResolution(result, api);
     }

@@ -14,15 +14,23 @@ internal enum MigrationStatus
     Failed,
 }
 
+/// <summary>Remove an obsolete folder only if empty. A layout tree can own empty descendants too.</summary>
+internal sealed record DirectoryRetirement(string Path, bool IncludeEmptyDescendants = false);
+
 /// <summary>One rule's decisions and proposed edits, captured before publication.</summary>
 internal sealed class MigrationResult
 {
-    public MigrationResult(IReadOnlyList<UpgradeFinding>? findings = null, IReadOnlyList<DocumentEdit>? edits = null)
+    public MigrationResult(
+        IReadOnlyList<UpgradeFinding>? findings = null,
+        IReadOnlyList<DocumentEdit>? edits = null,
+        IReadOnlyList<DirectoryRetirement>? retirements = null
+    )
     {
         Findings = findings?.ToImmutableArray() ?? [];
         Edits = edits?.ToImmutableArray() ?? [];
+        Retirements = retirements?.ToImmutableArray() ?? [];
         Status = Outcome(Findings);
-        if (Status == MigrationStatus.Failed && Edits.Count != 0)
+        if (Status == MigrationStatus.Failed && HasChanges)
             throw new InvalidOperationException("A failed migration cannot propose edits.");
     }
 
@@ -47,6 +55,8 @@ internal sealed class MigrationResult
     public MigrationStatus Status { get; private init; }
     public IReadOnlyList<UpgradeFinding> Findings { get; }
     public IReadOnlyList<DocumentEdit> Edits { get; }
+    public IReadOnlyList<DirectoryRetirement> Retirements { get; }
+    public bool HasChanges => Edits.Count != 0 || Retirements.Count != 0;
 
     internal MigrationResult WithFailureAction(UpgradeFinding action)
     {
@@ -63,21 +73,15 @@ internal sealed class MigrationResult
         );
     }
 
-    // Some deleted documents leave a now-unused parent folder. Do not prune siblings, even
-    // when empty. The journal records which of the proposed folders actually disappeared.
-    internal IReadOnlyList<string> RetireIfEmpty { get; private init; } = [];
-
-    internal MigrationResult WithEdits(IReadOnlyList<DocumentEdit> edits, IReadOnlyList<string>? retireIfEmpty = null)
+    // A helper can contribute more edits to the same input revision. The journal validates
+    // destinations across the entire batch before it installs the first document.
+    internal MigrationResult WithAdditionalEdits(IReadOnlyList<DocumentEdit> edits)
     {
         if (edits.Count == 0)
             return this;
-        if (Edits.Count != 0 || Status is MigrationStatus.Unavailable or MigrationStatus.Failed)
-            throw new InvalidOperationException("Only a successful plan without an edit batch can accept edits.");
-        return new MigrationResult(Findings, edits)
-        {
-            Parts = Parts,
-            RetireIfEmpty = retireIfEmpty?.ToImmutableArray() ?? [],
-        };
+        if (Status is MigrationStatus.Unavailable or MigrationStatus.Failed)
+            throw new InvalidOperationException("An unsuccessful migration cannot propose edits.");
+        return new MigrationResult(Findings, [.. Edits, .. edits], Retirements) { Parts = Parts };
     }
 
     private static MigrationStatus Outcome(IReadOnlyList<UpgradeFinding> findings)

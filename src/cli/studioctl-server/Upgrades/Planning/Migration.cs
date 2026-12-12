@@ -2,10 +2,8 @@ using System.Collections.Immutable;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
-/// <summary>
-/// Input to one migration. A rule returns its edits directly or proposes them through the edit collector.
-/// </summary>
-internal sealed record MigrationContext(AppFiles Files, CandidateWriter Edits, CancellationToken CancellationToken)
+/// <summary>A stable input revision. Only the returned proposal can change it.</summary>
+internal sealed record MigrationContext(AppFiles Files, CancellationToken CancellationToken)
 {
     internal string Root => Files.Root;
 }
@@ -16,27 +14,23 @@ internal delegate Task<IReadOnlyList<UpgradeFinding>> InspectSource(
     CancellationToken cancellationToken
 );
 
-/// <summary>Which revisions the rule needs to see while it runs.</summary>
-internal enum MigrationKind
+/// <summary>Each kind of rule receives only the operations it needs.</summary>
+internal abstract record Migration
 {
-    Transform,
-    SourceCheck,
-    Tool,
-}
-
-/// <summary>One independently executable rule. Its identity is independent of display text.</summary>
-internal sealed record Migration
-{
-    private Migration(string id, Func<MigrationContext, Task<MigrationResult>> execute)
+    private Migration(string id)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         Id = id;
-        Execute = execute;
     }
 
     public string Id { get; }
-    public Func<MigrationContext, Task<MigrationResult>> Execute { get; }
-    internal MigrationKind Kind { get; private init; }
+
+    internal sealed record Rule(string Id, Func<MigrationContext, Task<MigrationResult>> Plan) : Migration(Id);
+
+    internal sealed record SourceCheck(string Id, Func<AppFiles, Task<MigrationResult>> Inspect) : Migration(Id);
+
+    internal sealed record Tool(string Id, Func<MigrationContext, CandidateWriter, Task<MigrationResult>> Run)
+        : Migration(Id);
 
     /// <summary>A recovery action that also applies when the rule cannot return its own findings.</summary>
     public UpgradeFinding? FailureAction { get; init; }
@@ -46,11 +40,13 @@ internal sealed record Migration
         CheckSource(id, files => Task.FromResult(inspect(files)));
 
     public static Migration CheckSource(string id, Func<AppFiles, Task<MigrationResult>> inspect) =>
-        new(id, context => inspect(context.Files)) { Kind = MigrationKind.SourceCheck };
+        new SourceCheck(id, inspect);
 
     /// <summary>MSBuild and NuGet must observe each intermediate revision in the private tree.</summary>
-    internal static Migration RunTool(string id, Func<MigrationContext, Task<MigrationResult>> execute) =>
-        new(id, execute) { Kind = MigrationKind.Tool };
+    internal static Migration RunTool(
+        string id,
+        Func<MigrationContext, CandidateWriter, Task<MigrationResult>> execute
+    ) => new Tool(id, execute);
 
     /// <summary>Manual work here must withhold the entire proposal, including independent changes.</summary>
     public bool RequiredForApplication { get; init; }
@@ -70,9 +66,8 @@ internal sealed record Migration
                 Prerequisites = Prerequisites.Add(prerequisite.Id),
             };
 
-    public static Migration Define(string id, Func<MigrationContext, MigrationResult> execute) =>
+    public static Rule Define(string id, Func<MigrationContext, MigrationResult> execute) =>
         new(id, context => Task.FromResult(execute(context)));
 
-    public static Migration Define(string id, Func<MigrationContext, Task<MigrationResult>> execute) =>
-        new(id, execute);
+    public static Rule Define(string id, Func<MigrationContext, Task<MigrationResult>> execute) => new(id, execute);
 }

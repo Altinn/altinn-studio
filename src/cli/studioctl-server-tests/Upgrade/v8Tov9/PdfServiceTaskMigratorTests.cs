@@ -7,7 +7,6 @@ using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 using Altinn.Studio.Common.Domain.App;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
-using LayoutSetsToTaskUiMigrator = Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration.LayoutSetsToTaskUiMigrator;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -18,9 +17,8 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> MigrateResult() =>
-        await new PdfServiceTaskMigrator(_app.Files, _app.Scan()).Migrate(
-            TempAppFolder.DirectEdits,
-            token: TestContext.Current.CancellationToken
+        await TempAppFolder.ApplyAsync(
+            new PdfServiceTaskMigrator(_app.Files, _app.Scan()).Plan(TestContext.Current.CancellationToken)
         );
 
     private async Task<IReadOnlyList<string>> Migrate() => (await MigrateResult()).Warnings;
@@ -96,9 +94,9 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         Assert.Empty(DataTypeTaskIdsMigration.Plan(await files.ReadMetadata(token)).Edits);
         var migrator = new PdfServiceTaskMigrator(
             files,
-            new CSharpSourceScanner(Path.Combine(workspace.Root, AppPaths.App), TempAppFolder.DirectEdits)
+            new CSharpSourceScanner(Path.Combine(workspace.Root, AppPaths.App))
         );
-        await migrator.Migrate(workspace.Journal.For("pdf"), token);
+        workspace.Journal.Apply("pdf", await migrator.Plan(token));
         var contributors = AllowedContributorsMigration.Plan(await files.ReadMetadata(token));
         workspace.Journal.For("contributors").Apply(contributors.Edits);
 
@@ -435,9 +433,8 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         );
         second.Write("config/process/process.bpmn", bpmn);
 
-        await new PdfServiceTaskMigrator(second.Files, second.Scan()).Migrate(
-            TempAppFolder.DirectEdits,
-            token: TestContext.Current.CancellationToken
+        await TempAppFolder.ApplyAsync(
+            new PdfServiceTaskMigrator(second.Files, second.Scan()).Plan(TestContext.Current.CancellationToken)
         );
         Assert.False(
             second.ReadBytes("config/process/process.bpmn") is [0xEF, 0xBB, 0xBF, ..],
@@ -1294,7 +1291,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         );
         WriteTaskUi("ui/form", LayoutSettings(defaultDataType: null));
 
-        var layoutSets = new LayoutSetsToTaskUiMigrator(_app.Files, TempAppFolder.DirectEdits).Migrate();
+        var layoutSets = _app.MoveLayouts();
         var result = await MigrateResult();
 
         Assert.True(layoutSets.LayoutSetsDeleted);
@@ -1330,7 +1327,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         Assert.Contains(heldBack.Warnings, w => w.Contains("layout set 'form'", StringComparison.Ordinal));
         Assert.Contains(heldBack.Todos, t => t.Contains("[Task_1]", StringComparison.Ordinal));
 
-        new LayoutSetsToTaskUiMigrator(_app.Files, TempAppFolder.DirectEdits).Migrate();
+        _app.MoveLayouts();
         var rerun = await MigrateResult();
 
         Assert.Empty(rerun.Todos);

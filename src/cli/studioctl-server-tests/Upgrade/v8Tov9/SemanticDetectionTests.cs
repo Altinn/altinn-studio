@@ -18,7 +18,7 @@ public sealed class SemanticDetectionTests : IDisposable
 
     private string AppFolder => Path.Combine(_app.Root, "App");
 
-    private CSharpSourceScanner SyntaxScanner() => new(AppFolder, TempAppFolder.DirectEdits);
+    private CSharpSourceScanner SyntaxScanner() => new(AppFolder);
 
     private static readonly Lazy<MetadataReference> _coreStub = new(static () =>
         SemanticScannerFactory.EmitStubAssembly(
@@ -280,12 +280,12 @@ public sealed class SemanticDetectionTests : IDisposable
 
         // Syntax cannot type `holder.Payload` (its declaration lives in the SDK, not the app) and
         // reports it for the developer to finish.
-        var syntax = new CorrespondenceApiMigration(SyntaxScanner()).Migrate(TestContext.Current.CancellationToken);
+        var syntax = SyntaxScanner().ApplyCorrespondence();
         Assert.NotEmpty(syntax.Todos);
         Assert.DoesNotContain("MemoryStream", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
 
         // Overload resolution proves it a byte array, so the rewrite completes.
-        var semantic = new CorrespondenceApiMigration(SemanticScanner()).Migrate(TestContext.Current.CancellationToken);
+        var semantic = SemanticScanner().ApplyCorrespondence();
         Assert.Empty(semantic.Todos);
         Assert.Contains(
             "WithData(new MemoryStream(holder.Payload))",
@@ -312,7 +312,7 @@ public sealed class SemanticDetectionTests : IDisposable
             """
         );
 
-        var semantic = new CorrespondenceApiMigration(SemanticScanner()).Migrate(TestContext.Current.CancellationToken);
+        var semantic = SemanticScanner().ApplyCorrespondence();
 
         // `new MemoryStream(readOnlyMemory)` would not compile, so this must stay a report - and the
         // report must say the type IS known and give advice that compiles.
@@ -341,7 +341,7 @@ public sealed class SemanticDetectionTests : IDisposable
             """
         );
 
-        var semantic = new CorrespondenceApiMigration(SemanticScanner()).Migrate(TestContext.Current.CancellationToken);
+        var semantic = SemanticScanner().ApplyCorrespondence();
 
         Assert.Empty(semantic.Todos);
         Assert.DoesNotContain("MemoryStream", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
@@ -370,7 +370,7 @@ public sealed class SemanticDetectionTests : IDisposable
 
         var scanner = SemanticScanner();
 
-        new UsingNamespaceMigration(scanner, new MigrationLog()).Migrate(
+        new UsingNamespaceMigration(scanner, new MigrationResultBuilder()).Migrate(
             "Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks",
             "Altinn.App.Core.Features.Process",
             new System.Text.RegularExpressions.Regex(@"\.cs$")
@@ -425,12 +425,13 @@ public sealed class SemanticDetectionTests : IDisposable
 
         var scanner = SemanticScanner();
 
-        new UsingNamespaceMigration(scanner, new MigrationLog()).Migrate(
+        new UsingNamespaceMigration(scanner, new MigrationResultBuilder()).Migrate(
             "Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks",
             "Altinn.App.Core.Features.Process",
             new System.Text.RegularExpressions.Regex(@"\.cs$")
         );
-        var correspondence = new CorrespondenceApiMigration(scanner).Migrate(TestContext.Current.CancellationToken);
+        DocumentEdit.ApplyAll(scanner.Complete().Edits);
+        var correspondence = scanner.ApplyCorrespondence();
         Assert.Contains(correspondence.Warnings, static w => w.Contains("WithSender"));
 
         var result = CSharpMigrations.RemovedApis(scanner, ProjectFile());
