@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -14,7 +15,6 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9;
 /// </summary>
 internal static class OnProcessEndConfirmMigration
 {
-    private const string MetadataPath = "config/applicationmetadata.json";
     private const string PropertyName = "onProcessEnd";
     private const string ConfirmName = "confirm";
     private const string BaseSettings = "appsettings.json";
@@ -35,17 +35,17 @@ internal static class OnProcessEndConfirmMigration
             // A rerun finds no reason once the Fiks Arkiv step has removed MarkInstanceComplete.
             if (await AlreadyConfirms(projectFolder))
                 messages.Ok(
-                    $"{MetadataPath} already sets onProcessEnd.confirm, so the app keeps confirming instances."
+                    $"{AppPaths.ProjectRelative(AppPaths.Metadata)} already sets onProcessEnd.confirm, so the app keeps confirming instances."
                 );
             return new MigrationResult(messages);
         }
 
         var inV8 = $"in v8 {string.Join("; and ", reasons)}";
-        var metadataFile = AppFiles.Resolve(projectFolder, MetadataPath);
+        var metadataFile = AppFiles.Find(projectFolder, AppPaths.Metadata);
         if (metadataFile is null)
         {
             messages.Todo(
-                $"Could not find {MetadataPath}; add \"onProcessEnd\": {{ \"confirm\": true }} to it: {inV8}."
+                $"Could not find {AppPaths.ProjectRelative(AppPaths.Metadata)}; add \"onProcessEnd\": {{ \"confirm\": true }} to it: {inV8}."
             );
             return new MigrationResult(messages);
         }
@@ -63,7 +63,7 @@ internal static class OnProcessEndConfirmMigration
         catch (Exception ex) when (ex is DecoderFallbackException or JsonException or InvalidOperationException)
         {
             messages.Todo(
-                $"Could not read {MetadataPath} ({ex.Message}); add \"onProcessEnd\": {{ \"confirm\": true }} to it "
+                $"Could not read {AppPaths.ProjectRelative(AppPaths.Metadata)} ({ex.Message}); add \"onProcessEnd\": {{ \"confirm\": true }} to it "
                     + $"manually: {inV8}."
             );
             return new MigrationResult(messages);
@@ -78,7 +78,7 @@ internal static class OnProcessEndConfirmMigration
         else if (onProcessEnd.Object is not { } settings)
         {
             messages.Todo(
-                $"{MetadataPath} has an onProcessEnd that is not an object ({Raw(json, onProcessEnd)}). Left it as it "
+                $"{AppPaths.ProjectRelative(AppPaths.Metadata)} has an onProcessEnd that is not an object ({Raw(json, onProcessEnd)}). Left it as it "
                     + $"is; make it {{ \"confirm\": true }}: {inV8}."
             );
             return new MigrationResult(messages);
@@ -88,14 +88,14 @@ internal static class OnProcessEndConfirmMigration
             if (confirm.Kind == JsonTokenType.True)
             {
                 messages.Ok(
-                    $"{MetadataPath} already sets onProcessEnd.confirm, so the app keeps confirming instances: {inV8}."
+                    $"{AppPaths.ProjectRelative(AppPaths.Metadata)} already sets onProcessEnd.confirm, so the app keeps confirming instances: {inV8}."
                 );
             }
             else
             {
                 // Only someone who has already upgraded the app writes onProcessEnd, so this is their choice.
                 messages.Warn(
-                    $"{MetadataPath} sets onProcessEnd.confirm to {Raw(json, confirm)}, so the v9 app does not "
+                    $"{AppPaths.ProjectRelative(AppPaths.Metadata)} sets onProcessEnd.confirm to {Raw(json, confirm)}, so the v9 app does not "
                         + $"confirm instances as complete, while {inV8}. Left it as it is; set it to true if the "
                         + "service owner relies on the confirmation."
                 );
@@ -109,7 +109,7 @@ internal static class OnProcessEndConfirmMigration
 
         Utf8TextFile.Write(metadataFile, Encoding.UTF8.GetString(edited), hadBom, edits);
         messages.Ok(
-            $"Set onProcessEnd.confirm in {MetadataPath}: {inV8}. The v9 tasks do not confirm, so the app confirms "
+            $"Set onProcessEnd.confirm in {AppPaths.ProjectRelative(AppPaths.Metadata)}: {inV8}. The v9 tasks do not confirm, so the app confirms "
                 + "the instance as complete when the process ends instead."
         );
         return new MigrationResult(messages);
@@ -117,7 +117,7 @@ internal static class OnProcessEndConfirmMigration
 
     private static async Task<bool> AlreadyConfirms(string projectFolder)
     {
-        var metadataFile = AppFiles.Resolve(projectFolder, MetadataPath);
+        var metadataFile = AppFiles.Find(projectFolder, AppPaths.Metadata);
         if (metadataFile is null)
             return false;
         try
@@ -135,7 +135,7 @@ internal static class OnProcessEndConfirmMigration
     /// <summary>What confirmed the app's instances in v8, one phrase per task; empty when nothing did.</summary>
     private static List<string> ReasonsToConfirm(string projectFolder, List<UpgradeMessage> messages)
     {
-        var processFile = AppFiles.Resolve(projectFolder, "config/process/process.bpmn");
+        var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
             return [];
 
@@ -215,7 +215,7 @@ internal static class OnProcessEndConfirmMigration
             messages.Warn(
                 $"The eFormidling task(s) {ids} are disabled in every environment, so in v8 they sent nothing and "
                     + "confirmed nothing, and onProcessEnd.confirm was not set. When you enable one, also set "
-                    + $"\"onProcessEnd\": {{ \"confirm\": true }} in {MetadataPath} to confirm instances as complete, "
+                    + $"\"onProcessEnd\": {{ \"confirm\": true }} in {AppPaths.ProjectRelative(AppPaths.Metadata)} to confirm instances as complete, "
                     + "as v8 did once a shipment was delivered."
             );
         }
@@ -243,12 +243,12 @@ internal static class OnProcessEndConfirmMigration
     /// </summary>
     private static (List<string> On, List<string> Off) ReadMarkInstanceComplete(string projectFolder)
     {
-        var appFolder = Path.Combine(projectFolder, "App");
-        if (!Directory.Exists(appFolder))
-            appFolder = projectFolder;
+        var appFolder = Path.Combine(projectFolder, AppPaths.App);
 
         var on = new List<string>();
         var off = new List<string>();
+        if (!Directory.Exists(appFolder))
+            return (on, off);
         foreach (var file in Directory.EnumerateFiles(appFolder, "appsettings*.json").Order(StringComparer.Ordinal))
         {
             JsonDocument doc;

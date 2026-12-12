@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -33,7 +34,7 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
             var folder =
                 Path.GetDirectoryName(Path.GetDirectoryName(document.FilePath))
                 ?? throw new InvalidOperationException($"Layout file has no UI folder: {document.FilePath}");
-            var settings = ReadSettings(Path.Combine(folder, "Settings.json"));
+            var settings = ReadSettings(Path.Combine(folder, AppPaths.TaskSettingsFileName));
             var order = PageOrder(settings.Root);
             var page = Path.GetFileNameWithoutExtension(document.FilePath);
             foreach (var component in NavigationComponents(components))
@@ -163,14 +164,14 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
         if (task.Root?["pages"] is JsonObject pages && pages["validationOnNavigation"] is { } local)
             return new InheritedValidation(local, task.File, "task");
 
-        var global = ReadSettings(Path.Combine(ui, "Settings.json"));
+        var global = ReadSettings(Path.Combine(ui, AppPaths.TaskSettingsFileName));
         if (global.Error is not null)
             return new InheritedValidation(null, global.File, "app", global.Error);
         if (global.Root?["validationOnNavigation"] is { } app)
             return new InheritedValidation(app, global.File, "app");
 
         // The folder migration can be held back by other TODOs. Its legacy app settings still need review.
-        var legacy = ReadSettings(Path.Combine(ui, "layout-sets.json"));
+        var legacy = ReadSettings(Path.Combine(ui, AppPaths.LayoutSetsFileName));
         if (legacy.Error is not null)
             return new InheritedValidation(null, legacy.File, "app", legacy.Error);
         return legacy.Root?["uiSettings"] is JsonObject oldSettings && oldSettings["validationOnNavigation"] is { } old

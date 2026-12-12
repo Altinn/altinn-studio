@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -25,10 +26,8 @@ internal static class CalculationListMigration
 
     public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
-        var appFolder = Path.Combine(projectFolder, "App");
-        if (!Directory.Exists(appFolder))
-            appFolder = projectFolder;
-        var modelsFolder = Path.Combine(appFolder, "models");
+        var appFolder = Path.Combine(projectFolder, AppPaths.App);
+        var modelsFolder = Path.Combine(projectFolder, AppPaths.Models);
         if (!Directory.Exists(modelsFolder))
             return new MigrationResult();
 

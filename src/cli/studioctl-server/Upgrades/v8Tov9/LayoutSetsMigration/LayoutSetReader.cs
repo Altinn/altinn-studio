@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration;
 
@@ -57,8 +58,8 @@ internal static class LayoutSetReader
         && !id.Any(char.IsControl)
         && id.IndexOfAny([':', '*', '?', '"', '<', '>', '|']) < 0
         && !Reserved(id)
-        && !id.Equals(TaskUiSettings.SettingsFileName, StringComparison.OrdinalIgnoreCase)
-        && !id.Equals(TaskUiSettings.LayoutSetsFileName, StringComparison.OrdinalIgnoreCase);
+        && !id.Equals(AppPaths.TaskSettingsFileName, StringComparison.OrdinalIgnoreCase)
+        && !id.Equals(AppPaths.LayoutSetsFileName, StringComparison.OrdinalIgnoreCase);
 
     private static bool Reserved(string name)
     {

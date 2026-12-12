@@ -14,7 +14,6 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9;
 /// </summary>
 internal static class ServiceTaskElementMigration
 {
-    private const string ProcessPath = "config/process/process.bpmn";
     private const string TaskName = "task";
     private const string ServiceTaskName = "serviceTask";
 
@@ -25,7 +24,7 @@ internal static class ServiceTaskElementMigration
     {
         var messages = new List<UpgradeMessage>();
 
-        var processFile = AppFiles.Resolve(projectFolder, ProcessPath);
+        var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
             return new MigrationResult(messages);
 
@@ -40,7 +39,7 @@ internal static class ServiceTaskElementMigration
         catch (Exception ex) when (ex is DecoderFallbackException or XmlException)
         {
             messages.Todo(
-                $"Could not read {ProcessPath} ({ex.Message}); skipped changing built-in service task types on "
+                $"Could not read {AppPaths.ProjectRelative(AppPaths.Process)} ({ex.Message}); skipped changing built-in service task types on "
                     + "bpmn:task elements to bpmn:serviceTask. Fix the file and run the upgrade again."
             );
             return new MigrationResult(messages);
@@ -66,7 +65,7 @@ internal static class ServiceTaskElementMigration
         if (updated is null || !XNode.DeepEquals(document, Reparse(updated)))
         {
             messages.Todo(
-                $"Could not change task(s) {described} in {ProcessPath} safely; left the file unchanged. Change "
+                $"Could not change task(s) {described} in {AppPaths.ProjectRelative(AppPaths.Process)} safely; left the file unchanged. Change "
                     + "each from bpmn:task to bpmn:serviceTask by hand: v9 does not build or start while a built-in "
                     + "service task type is on a bpmn:task element."
             );
@@ -75,7 +74,7 @@ internal static class ServiceTaskElementMigration
 
         Utf8TextFile.Write(processFile, updated, hadBom, edits);
         messages.Warn(
-            $"Changed task(s) {described} in {ProcessPath} from bpmn:task to bpmn:serviceTask, the element v9 "
+            $"Changed task(s) {described} in {AppPaths.ProjectRelative(AppPaths.Process)} from bpmn:task to bpmn:serviceTask, the element v9 "
                 + "requires for a built-in service task type."
         );
         return new MigrationResult(messages);

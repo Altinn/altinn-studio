@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -183,7 +184,7 @@ internal static partial class CalculationMigration
                 }
             }
 
-            var filePath = Path.Combine(projectFolder, "App", "models", group.Key + ".calculation.json");
+            var filePath = Path.Combine(projectFolder, AppPaths.Models, group.Key + ".calculation.json");
             var originalContent = File.Exists(filePath) ? File.ReadAllText(filePath) : null;
             JsonObject document;
             try

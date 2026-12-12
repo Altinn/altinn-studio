@@ -12,7 +12,6 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9.ProcessAdvisories;
 /// </summary>
 internal static class CustomTaskTypeAdvisor
 {
-    private const string ProcessPath = "config/process/process.bpmn";
     private static readonly XNamespace _altinnNs = "http://altinn.no/process";
 
     /// <summary>
@@ -22,7 +21,7 @@ internal static class CustomTaskTypeAdvisor
     {
         var messages = new List<UpgradeMessage>();
 
-        var processFile = AppFiles.Resolve(projectFolder, ProcessPath);
+        var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
             return new MigrationResult(messages);
 
@@ -35,7 +34,7 @@ internal static class CustomTaskTypeAdvisor
         catch (Exception ex) when (ex is DecoderFallbackException or XmlException)
         {
             messages.Todo(
-                $"Could not read {ProcessPath} ({ex.Message}); skipped the check for custom task types. Fix the file "
+                $"Could not read {AppPaths.ProjectRelative(AppPaths.Process)} ({ex.Message}); skipped the check for custom task types. Fix the file "
                     + "and run the upgrade again."
             );
             return new MigrationResult(messages);

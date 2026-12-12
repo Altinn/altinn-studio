@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -19,9 +20,7 @@ internal static class InvalidValidationMaskMigration
         MigrationLog log
     )
     {
-        var uiDirectory = Path.Combine(projectFolder, "App", "ui");
-        if (!Directory.Exists(uiDirectory))
-            uiDirectory = Path.Combine(projectFolder, "ui");
+        var uiDirectory = AppFiles.UiDirectory(projectFolder);
         if (!Directory.Exists(uiDirectory))
         {
             log.Skip("No UI directory found");
@@ -32,7 +31,7 @@ internal static class InvalidValidationMaskMigration
         foreach (var file in Directory.EnumerateFiles(uiDirectory, "*.json", SearchOption.AllDirectories))
         {
             if (
-                Path.GetFileName(file) != "Settings.json"
+                Path.GetFileName(file) != AppPaths.TaskSettingsFileName
                 && (settingsOnly || Path.GetFileName(Path.GetDirectoryName(file)) != "layouts")
             )
                 continue;

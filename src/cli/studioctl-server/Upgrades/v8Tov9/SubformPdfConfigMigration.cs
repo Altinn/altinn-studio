@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -22,7 +23,6 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9;
 /// </summary>
 internal static class SubformPdfConfigMigration
 {
-    private const string ProcessPath = "config/process/process.bpmn";
     private const string ComponentIdName = "subformComponentId";
     private const string DataTypeIdName = "subformDataTypeId";
     private const string UiFolderName = "subformUiFolder";
@@ -65,7 +65,7 @@ internal static class SubformPdfConfigMigration
     {
         var messages = new List<UpgradeMessage>();
 
-        var processFile = AppFiles.Resolve(projectFolder, ProcessPath);
+        var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
             return new MigrationResult(messages);
 
@@ -80,7 +80,7 @@ internal static class SubformPdfConfigMigration
         catch (Exception ex) when (ex is DecoderFallbackException or XmlException)
         {
             messages.Todo(
-                $"Could not read {ProcessPath} ({ex.Message}); skipped the subform PDF task migration. Fix the file "
+                $"Could not read {AppPaths.ProjectRelative(AppPaths.Process)} ({ex.Message}); skipped the subform PDF task migration. Fix the file "
                     + "and run the upgrade again."
             );
             return new MigrationResult(messages);
@@ -90,10 +90,8 @@ internal static class SubformPdfConfigMigration
         if (tasks.Count == 0)
             return new MigrationResult(messages);
 
-        var uiPath = Path.Combine(projectFolder, "App", "ui");
-        if (!Directory.Exists(uiPath))
-            uiPath = Path.Combine(projectFolder, "ui");
-        if (File.Exists(Path.Combine(uiPath, "layout-sets.json")))
+        var uiPath = AppFiles.UiDirectory(projectFolder);
+        if (File.Exists(Path.Combine(uiPath, AppPaths.LayoutSetsFileName)))
         {
             messages.Todo(
                 $"Left the subform PDF task(s) [{string.Join(", ", tasks.Select(t => t.TaskId))}] unchanged, because "
@@ -133,7 +131,7 @@ internal static class SubformPdfConfigMigration
         catch (XmlException ex)
         {
             messages.Todo(
-                $"Rewriting the subform PDF tasks would make {ProcessPath} invalid ({ex.Message}); left it unchanged. "
+                $"Rewriting the subform PDF tasks would make {AppPaths.ProjectRelative(AppPaths.Process)} invalid ({ex.Message}); left it unchanged. "
                     + $"Replace {ComponentIdName} and {DataTypeIdName} in each subformPdfConfig with {UiFolderName}, "
                     + "the UI folder of the subform."
             );
@@ -275,7 +273,7 @@ internal static class SubformPdfConfigMigration
         }
 
         var dataTypeId = dataTypeIds.Count == 1 ? dataTypeIds[0].Value.Trim() : null;
-        var settings = ReadSettings(Path.Combine(uiPath, uiFolder, "Settings.json"));
+        var settings = ReadSettings(Path.Combine(uiPath, uiFolder, AppPaths.TaskSettingsFileName));
         var defaultDataType = StringValue(settings?["defaultDataType"]);
         // Settings without a defaultDataType get the task's, as the subform's data type.
         var dataTypeToAdd =
@@ -317,7 +315,7 @@ internal static class SubformPdfConfigMigration
         {
             messages.Todo(
                 $"Left subform PDF task '{plan.TaskId}' unchanged, because its {ComponentIdName} or {DataTypeIdName} "
-                    + $"does not sit alone on a line of {ProcessPath}. Replace both with "
+                    + $"does not sit alone on a line of {AppPaths.ProjectRelative(AppPaths.Process)}. Replace both with "
                     + $"<altinn:{UiFolderName}>{SecurityElement.Escape(plan.UiFolder)}</altinn:{UiFolderName}>, and "
                     + $"remove ui/{plan.TaskId} unless its pages are wanted while the task runs."
             );
@@ -383,7 +381,7 @@ internal static class SubformPdfConfigMigration
         CandidateWriter edits
     )
     {
-        var settingsFile = Path.Combine(uiPath, plan.UiFolder, "Settings.json");
+        var settingsFile = Path.Combine(uiPath, plan.UiFolder, AppPaths.TaskSettingsFileName);
         if (!File.Exists(settingsFile))
             return [];
 

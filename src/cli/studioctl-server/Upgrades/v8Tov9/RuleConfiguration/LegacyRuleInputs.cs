@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration;
 
@@ -36,9 +37,7 @@ internal sealed class LegacyRuleInputs(string projectFolder)
 
     private static LegacyRuleSet[] ReadSets(string projectFolder)
     {
-        var ui = Path.Combine(projectFolder, "App", "ui");
-        if (!Directory.Exists(ui))
-            ui = Path.Combine(projectFolder, "ui");
+        var ui = AppFiles.UiDirectory(projectFolder);
         if (!Directory.Exists(ui))
             return [];
         return

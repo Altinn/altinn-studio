@@ -4,6 +4,7 @@ using Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration;
 using Altinn.Studio.AppUpgrade.v8Tov9.NavigationButtonsMigration;
 using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -176,10 +177,8 @@ internal sealed class LayoutMigrations(string projectFolder)
     private MigrationResult MoveToTasks(MigrationContext context)
     {
         var log = new MigrationLog();
-        var uiPath = Path.Combine(projectFolder, "App", "ui");
-        if (!Directory.Exists(uiPath))
-            uiPath = Path.Combine(projectFolder, "ui");
-        if (layoutSetsToKeep.Count > 0 && File.Exists(Path.Combine(uiPath, "layout-sets.json")))
+        var uiPath = AppFiles.UiDirectory(projectFolder);
+        if (layoutSetsToKeep.Count > 0 && File.Exists(Path.Combine(uiPath, AppPaths.LayoutSetsFileName)))
         {
             log.Todo(
                 "Kept layout-sets.json and its folders because layouts or legacy rules still need manual work in: "

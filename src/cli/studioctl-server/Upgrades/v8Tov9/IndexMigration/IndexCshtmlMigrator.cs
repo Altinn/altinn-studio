@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.IndexMigration;
 
@@ -15,8 +16,8 @@ internal sealed class IndexCshtmlMigrator
     public IndexCshtmlMigrator(string projectFolder)
     {
         _projectFolder = projectFolder;
-        _indexCshtmlPath = Path.Combine(projectFolder, "App", "views", "Home", "Index.cshtml");
-        _configOutputPath = Path.Combine(projectFolder, "App", "config", "assets.json");
+        _indexCshtmlPath = Path.Combine(projectFolder, AppPaths.Index);
+        _configOutputPath = Path.Combine(projectFolder, AppPaths.Assets);
     }
 
     /// <summary>Check every output before retiring the exact index revision we parsed.</summary>
@@ -135,10 +136,7 @@ internal sealed class IndexCshtmlMigrator
                     UpgradeSeverity.Manual,
                     "Reconcile the browser assets",
                     guidance,
-                    [
-                        UpgradeEvidence.InApp("views/Home/Index.cshtml", 0, ""),
-                        UpgradeEvidence.InApp("config/assets.json", 0, ""),
-                    ]
+                    [new UpgradeEvidence(AppPaths.Index, 0, ""), new UpgradeEvidence(AppPaths.Assets, 0, "")]
                 ),
             ],
         };
@@ -176,7 +174,7 @@ internal sealed class IndexCshtmlMigrator
     /// <returns>Tuple of (org, app) or null if not found</returns>
     private async Task<(string Org, string App)?> ReadOrgAndAppFromMetadata(CancellationToken cancellationToken)
     {
-        var metadataPath = Path.Combine(_projectFolder, "App", "config", "applicationmetadata.json");
+        var metadataPath = Path.Combine(_projectFolder, AppPaths.Metadata);
         if (!File.Exists(metadataPath))
         {
             return null;

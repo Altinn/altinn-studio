@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -201,7 +202,7 @@ internal static class ComponentFormPropertiesMigration
         )
             return false;
 
-        var settingsPath = Path.Combine(uiDirectory, layoutSet, "Settings.json");
+        var settingsPath = Path.Combine(uiDirectory, layoutSet, AppPaths.TaskSettingsFileName);
         var relativePath = Path.GetRelativePath(uiDirectory, settingsPath);
         if (
             Path.IsPathRooted(relativePath)
@@ -218,7 +219,7 @@ internal static class ComponentFormPropertiesMigration
             return false;
 
         dataType = defaultDataType;
-        var metadataPath = Path.Combine(uiDirectory, "..", "config", "applicationmetadata.json");
+        var metadataPath = Path.Combine(uiDirectory, "..", AppPaths.ProjectRelative(AppPaths.Metadata));
         var metadata = ReadJsonObject(metadataPath);
         var definition = (metadata?["dataTypes"] as JsonArray)
             ?.OfType<JsonObject>()

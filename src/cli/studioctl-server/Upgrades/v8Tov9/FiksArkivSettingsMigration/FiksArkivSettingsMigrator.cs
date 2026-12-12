@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.FiksArkivSettingsMigration;
 
@@ -43,7 +44,7 @@ internal sealed class FiksArkivSettingsMigrator
     {
         var messages = new List<UpgradeMessage>();
 
-        foreach (var file in EnumerateAppSettingsFiles(ResolveAppFolder()))
+        foreach (var file in EnumerateAppSettingsFiles(Path.Combine(_projectFolder, AppPaths.App)))
         {
             await StripRemovedSettings(file, messages, edits);
         }
@@ -205,7 +206,7 @@ internal sealed class FiksArkivSettingsMigrator
     /// </summary>
     private void AdviseOnProcessShape(List<UpgradeMessage> messages)
     {
-        var processFile = AppFiles.Resolve(_projectFolder, "config/process/process.bpmn");
+        var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
             return;
 
@@ -289,12 +290,6 @@ internal sealed class FiksArkivSettingsMigrator
                 }
             }
         }
-    }
-
-    private string ResolveAppFolder()
-    {
-        var appFolder = Path.Combine(_projectFolder, "App");
-        return Directory.Exists(appFolder) ? appFolder : _projectFolder;
     }
 
     private static IEnumerable<string> EnumerateAppSettingsFiles(string appFolder)

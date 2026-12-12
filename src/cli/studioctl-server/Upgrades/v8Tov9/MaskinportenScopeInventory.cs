@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -202,7 +203,7 @@ internal sealed class MaskinportenScopeInventory
     /// </summary>
     private bool HasFiksServiceTask()
     {
-        var processFile = AppFiles.Resolve(_projectFolder, "config/process/process.bpmn");
+        var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
         {
             return false;

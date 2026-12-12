@@ -1,6 +1,7 @@
 using Altinn.Studio.AppUpgrade.Backend.v7Tov8.BackendUpgrade;
 using Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.FrontendUpgrade;
 using Altinn.Studio.AppUpgrade.v8Tov9;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade;
 
@@ -10,19 +11,12 @@ namespace Altinn.Studio.AppUpgrade;
 /// </summary>
 internal static class UpgradeMigrations
 {
-    internal const string ProjectFile = "App/App.csproj";
-    private const string DefaultProcessFile = "App/config/process/process.bpmn";
-    private const string DefaultAppSettingsFolder = "App";
     private const string DefaultBackendTargetFramework = "net8.0";
     private const string DefaultV9TargetFramework = "net11.0";
     private const int DefaultV9TargetMajorVersion = 9;
     private const string DefaultFrontendTargetVersion = "4";
     private const string DefaultBackendTargetVersion = "8.7.0";
-    private const string DefaultIndexFile = "App/views/Home/Index.cshtml";
-    private const string DefaultUiFolder = "App/ui/";
-    private const string DefaultTextsFolder = "App/config/texts/";
     private const string DefaultLayoutSetName = "form";
-    private const string DefaultApplicationMetadataFile = "App/config/applicationmetadata.json";
     private const string DefaultReceiptLayoutSetName = "receipt";
 
     internal static async Task<UpgradeOutcome> Run(
@@ -38,7 +32,7 @@ internal static class UpgradeMigrations
             return await V8Tov9Upgrade.Run(
                 new V8Tov9UpgradeOptions(
                     ProjectFolder: workspace.Root,
-                    ProjectFile: ProjectFile,
+                    ProjectFile: AppPaths.Project,
                     TargetMajorVersion: DefaultV9TargetMajorVersion,
                     TargetFramework: DefaultV9TargetFramework,
                     SkipCsprojUpgrade: false,
@@ -59,11 +53,11 @@ internal static class UpgradeMigrations
                 new FrontendUpgradeOptions(
                     ProjectFolder: workspace.Root,
                     TargetVersion: DefaultFrontendTargetVersion,
-                    IndexFile: DefaultIndexFile,
-                    UiFolder: DefaultUiFolder,
-                    TextsFolder: DefaultTextsFolder,
+                    IndexFile: AppPaths.Index,
+                    UiFolder: AppPaths.Ui + "/",
+                    TextsFolder: AppPaths.Texts + "/",
                     LayoutSetName: DefaultLayoutSetName,
-                    ApplicationMetadataFile: DefaultApplicationMetadataFile,
+                    ApplicationMetadataFile: AppPaths.Metadata,
                     ReceiptLayoutSetName: DefaultReceiptLayoutSetName,
                     SkipIndexFileUpgrade: false,
                     SkipLayoutSetUpgrade: false,
@@ -82,9 +76,9 @@ internal static class UpgradeMigrations
             UpgradeTarget.BackendV8 => await BackendUpgrade.RunAsync(
                 new BackendUpgradeOptions(
                     ProjectFolder: workspace.Root,
-                    ProjectFile: ProjectFile,
-                    ProcessFile: DefaultProcessFile,
-                    AppSettingsFolder: DefaultAppSettingsFolder,
+                    ProjectFile: AppPaths.Project,
+                    ProcessFile: AppPaths.Process,
+                    AppSettingsFolder: AppPaths.App,
                     TargetVersion: DefaultBackendTargetVersion,
                     TargetFramework: DefaultBackendTargetFramework,
                     SkipCodeUpgrade: false,

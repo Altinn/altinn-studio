@@ -1,3 +1,4 @@
+using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -387,7 +388,7 @@ internal sealed class DataModelTypeResolver
     /// </summary>
     private string? FindModelSourceFile(DataModelInfo dataModelInfo)
     {
-        var modelsDir = Path.Combine(_appBasePath, "App", "models");
+        var modelsDir = Path.Combine(_appBasePath, AppPaths.Models);
         if (!Directory.Exists(modelsDir))
         {
             _warn?.Invoke($"Models directory not found: {modelsDir}");

@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -152,11 +153,7 @@ internal sealed class LayoutMigrationWorkspace
 
     private static string? ResolveUiDirectory(string projectFolder)
     {
-        var appUiDirectory = Path.Combine(projectFolder, "App", "ui");
-        if (Directory.Exists(appUiDirectory))
-            return appUiDirectory;
-
-        var uiDirectory = Path.Combine(projectFolder, "ui");
+        var uiDirectory = AppFiles.UiDirectory(projectFolder);
         return Directory.Exists(uiDirectory) ? uiDirectory : null;
     }
 

@@ -1,4 +1,5 @@
 using System.Text;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.IndexMigration;
 
@@ -17,7 +18,7 @@ internal sealed class InlineContentExtractor(string projectFolder, Categorizatio
             .KnownCustomizations.Where(c => c.CustomizationType == type)
             .Select(c => c.ExtractionHint)
             .ToArray();
-        var directory = Path.Combine(projectFolder, "App", "wwwroot", folder);
+        var directory = Path.Combine(projectFolder, AppPaths.WebRoot, folder);
         var edits = new List<DocumentEdit>(content.Length);
         for (var i = 0; i < content.Length; i++)
         {

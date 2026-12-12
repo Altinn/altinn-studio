@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade;
 
@@ -62,7 +63,7 @@ internal sealed record UpgradeEvidence(string Path, int Line, string Symbol)
     public PackageTargetLocation? PackageTarget { get; init; }
 
     internal static UpgradeEvidence InApp(string relativePath, int line, string symbol) =>
-        new("App/" + relativePath.Replace(System.IO.Path.DirectorySeparatorChar, '/'), line, symbol);
+        new(AppPaths.App + "/" + relativePath.Replace(System.IO.Path.DirectorySeparatorChar, '/'), line, symbol);
 }
 
 /// <summary>Whether this decision has been checked on a candidate. Publication is recorded separately.</summary>

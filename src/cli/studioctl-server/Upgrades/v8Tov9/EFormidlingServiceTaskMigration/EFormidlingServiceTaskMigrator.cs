@@ -1,3 +1,5 @@
+using Altinn.Studio.Common.Domain.App;
+
 namespace Altinn.Studio.AppUpgrade.v8Tov9.EFormidlingServiceTaskMigration;
 
 /// <summary>
@@ -27,7 +29,7 @@ internal sealed class EFormidlingServiceTaskMigrator
     {
         var messages = new List<UpgradeMessage>();
 
-        var metadataFile = AppFiles.Resolve(_projectFolder, "config/applicationmetadata.json");
+        var metadataFile = AppFiles.Find(_projectFolder, AppPaths.Metadata);
         if (metadataFile is null)
         {
             // Nothing to migrate and no block left behind, so no manual follow-up is implied.
@@ -48,7 +50,7 @@ internal sealed class EFormidlingServiceTaskMigrator
                         "checkMetadata",
                         UpgradeSeverity.Manual,
                         UpgradeDisposition.Manual,
-                        [UpgradeEvidence.InApp("config/applicationmetadata.json", 0, "eFormidling")]
+                        [new UpgradeEvidence(AppPaths.Metadata, 0, "eFormidling")]
                     ),
                 ],
             };
@@ -88,7 +90,7 @@ internal sealed class EFormidlingServiceTaskMigrator
             return new MigrationResult(messages);
         }
 
-        var processFile = AppFiles.Resolve(_projectFolder, "config/process/process.bpmn");
+        var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
         {
             messages.Todo(
@@ -99,9 +101,7 @@ internal sealed class EFormidlingServiceTaskMigrator
             return new MigrationResult(messages);
         }
 
-        // applicationmetadata.json lives in {appFolder}/config/, and the appsettings files in {appFolder}.
-        var configFolder = Path.GetDirectoryName(metadataFile);
-        var appFolder = (configFolder is null ? null : Path.GetDirectoryName(configFolder)) ?? _projectFolder;
+        var appFolder = Path.Combine(_projectFolder, AppPaths.App);
         var settingsRewriter = new AppSettingsEFormidlingRewriter(appFolder);
         var gate = settingsRewriter.ReadGate();
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 
@@ -62,7 +63,7 @@ internal static partial class NumericOptionInputs
         {
             if (id.Contains('/') || id.Contains('\\'))
                 return false;
-            var path = Path.Combine(projectFolder, "App", "options", id + ".json");
+            var path = Path.Combine(projectFolder, AppPaths.Options, id + ".json");
             if (!File.Exists(path))
                 return false;
             try

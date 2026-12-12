@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
 
@@ -54,7 +55,7 @@ internal sealed class SourceTaskPdfLayoutResolver
         if (_taskUiSettings.UiFolder is not { } uiFolder || !TaskUiSettings.IsPlainFolderName(taskId))
             return new SourceTaskPdfLayout.Automatic();
 
-        var layoutSetsFile = Path.Combine(uiFolder, TaskUiSettings.LayoutSetsFileName);
+        var layoutSetsFile = Path.Combine(uiFolder, AppPaths.LayoutSetsFileName);
         return File.Exists(layoutSetsFile)
             ? ResolveFromLayoutSets(uiFolder, layoutSetsFile, taskId)
             : ResolveFromFolder(uiFolder, taskId, taskId);
@@ -94,7 +95,7 @@ internal sealed class SourceTaskPdfLayoutResolver
     private SourceTaskPdfLayout ResolveFromFolder(string uiFolder, string folderName, string taskId)
     {
         var folder = Path.Combine(uiFolder, folderName);
-        var settingsFile = Path.Combine(folder, TaskUiSettings.SettingsFileName);
+        var settingsFile = Path.Combine(folder, AppPaths.TaskSettingsFileName);
         if (!File.Exists(settingsFile))
             return new SourceTaskPdfLayout.Automatic();
 

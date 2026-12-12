@@ -1,4 +1,5 @@
 using Altinn.Studio.AppUpgrade;
+
 namespace Altinn.Studio.StudioctlServer.Studioctl;
 
 internal sealed class AppUpgradeService : IDisposable

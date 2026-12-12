@@ -3,6 +3,7 @@ using Altinn.Studio.AppUpgrade.Backend.v7Tov8.CodeRewriters;
 using Altinn.Studio.AppUpgrade.Backend.v7Tov8.DockerfileRewriters;
 using Altinn.Studio.AppUpgrade.Backend.v7Tov8.ProcessRewriter;
 using Altinn.Studio.AppUpgrade.ProjectFile;
+using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.MSBuild;
@@ -54,7 +55,7 @@ internal sealed class BackendUpgrade(BackendUpgradeOptions options)
                 exitCode: 2
             );
 
-        var dockerFile = Path.Combine(projectFolder, "Dockerfile");
+        var dockerFile = Path.Combine(projectFolder, AppPaths.Dockerfile);
         if (!options.SkipDockerfileUpgrade && !File.Exists(dockerFile))
             return WriteError($"Dockerfile does not exist: {dockerFile}");
         if (!options.SkipProcessUpgrade && !File.Exists(processFile))

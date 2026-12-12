@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.PolicyMigration;
 
@@ -63,7 +64,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
         if (insertedTasks.Count == 0)
             return Result();
 
-        var policyFile = AppFiles.Resolve(_projectFolder, "config/authorization/policy.xml");
+        var policyFile = AppFiles.Find(_projectFolder, AppPaths.Policy);
         if (policyFile is null)
         {
             _messages.Warn("Could not find config/authorization/policy.xml; skipped extending user rules.");
@@ -137,7 +138,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
     private Dictionary<string, IReadOnlyList<string>> FindInsertedServiceTasks()
     {
         var result = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-        var processFile = AppFiles.Resolve(_projectFolder, "config/process/process.bpmn");
+        var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
             return result;
 

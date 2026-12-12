@@ -1,3 +1,4 @@
+using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -24,7 +25,7 @@ internal sealed class ProgramCsUpdater
     public bool RegisterDataProcessor(string className, CandidateWriter edits = default)
     {
         // Try with App folder first, then without
-        var programCsPath = Path.Combine(_appBasePath, "App", "Program.cs");
+        var programCsPath = Path.Combine(_appBasePath, AppPaths.Program);
         if (!File.Exists(programCsPath))
         {
             programCsPath = Path.Combine(_appBasePath, "Program.cs");

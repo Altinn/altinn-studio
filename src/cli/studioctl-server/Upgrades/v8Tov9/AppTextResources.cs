@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -9,15 +10,11 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9;
 internal static class AppTextResources
 {
     /// <summary>
-    /// The app's texts directory, under <c>App/config/texts</c> or <c>config/texts</c>, or null when there is none.
+    /// The app's texts directory, under <c>App/config/texts</c>, or null when there is none.
     /// </summary>
     public static string? ResolveTextsDirectory(string projectFolder)
     {
-        var appTexts = Path.Combine(projectFolder, "App", "config", "texts");
-        if (Directory.Exists(appTexts))
-            return appTexts;
-
-        var texts = Path.Combine(projectFolder, "config", "texts");
+        var texts = Path.Combine(projectFolder, AppPaths.Texts);
         return Directory.Exists(texts) ? texts : null;
     }
 

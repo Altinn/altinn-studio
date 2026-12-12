@@ -9,8 +9,6 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9;
 /// </summary>
 internal static class DataTypeTaskIdsMigration
 {
-    private const string MetadataPath = "config/applicationmetadata.json";
-
     internal static Task<MigrationResult> Analyze(string projectFolder, CancellationToken cancellationToken) =>
         Read(projectFolder, false, cancellationToken);
 
@@ -20,7 +18,7 @@ internal static class DataTypeTaskIdsMigration
         CancellationToken cancellationToken
     )
     {
-        var file = AppFiles.Resolve(projectFolder, MetadataPath);
+        var file = AppFiles.Find(projectFolder, AppPaths.Metadata);
         if (file is null)
             return new MigrationResult();
 
@@ -102,7 +100,7 @@ internal static class DataTypeTaskIdsMigration
                 }
                 var diagnostic = check?.Start == start ? check.Code : null;
                 locations.Add(
-                    UpgradeEvidence.InApp(MetadataPath, line, "") with
+                    new UpgradeEvidence(AppPaths.Metadata, line, "") with
                     {
                         Binding = new TaskBindingLocation(
                             action.Index,
@@ -151,7 +149,7 @@ internal static class DataTypeTaskIdsMigration
                     "checkMetadata",
                     failed ? UpgradeSeverity.Error : UpgradeSeverity.Manual,
                     failed ? UpgradeDisposition.Failed : UpgradeDisposition.Manual,
-                    [UpgradeEvidence.InApp(MetadataPath, 0, "dataTypes")]
+                    [new UpgradeEvidence(AppPaths.Metadata, 0, "dataTypes")]
                 ),
             ],
         };

@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.ProcessAdvisories;
 
@@ -39,7 +40,7 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
     {
         var messages = new List<UpgradeMessage>();
 
-        var processFile = AppFiles.Resolve(_projectFolder, "config/process/process.bpmn");
+        var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
             return new MigrationResult(messages);
 

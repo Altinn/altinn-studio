@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -9,9 +10,6 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9;
 /// </summary>
 internal sealed class TaskUiSettings
 {
-    public const string LayoutSetsFileName = "layout-sets.json";
-    public const string SettingsFileName = "Settings.json";
-
     public static readonly JsonDocumentOptions JsonOptions = new()
     {
         CommentHandling = JsonCommentHandling.Skip,
@@ -23,11 +21,8 @@ internal sealed class TaskUiSettings
     public TaskUiSettings(string projectFolder)
     {
         _projectFolder = projectFolder;
-        // The same two locations the layout-set migration accepts.
-        UiFolder = Array.Find(
-            [Path.Combine(projectFolder, "App", "ui"), Path.Combine(projectFolder, "ui")],
-            Directory.Exists
-        );
+        var ui = AppFiles.UiDirectory(projectFolder);
+        UiFolder = Directory.Exists(ui) ? ui : null;
     }
 
     /// <summary>The app's ui folder; null when it has none.</summary>
@@ -73,7 +68,7 @@ internal sealed class TaskUiSettings
         if (UiFolder is not { } uiFolder)
             return null;
 
-        var settingsFile = Path.Combine(uiFolder, folderName, SettingsFileName);
+        var settingsFile = Path.Combine(uiFolder, folderName, AppPaths.TaskSettingsFileName);
         if (IsPlainFolderName(folderName) && File.Exists(settingsFile))
         {
             try
@@ -94,7 +89,7 @@ internal sealed class TaskUiSettings
             }
         }
 
-        var layoutSetsFile = Path.Combine(uiFolder, LayoutSetsFileName);
+        var layoutSetsFile = Path.Combine(uiFolder, AppPaths.LayoutSetsFileName);
         if (!File.Exists(layoutSetsFile))
             return null;
 

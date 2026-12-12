@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.PolicyMigration;
 
@@ -59,7 +60,7 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// </summary>
     public async Task<MigrationResult> Migrate(CandidateWriter edits = default)
     {
-        var policyFile = AppFiles.Resolve(_projectFolder, "config/authorization/policy.xml");
+        var policyFile = AppFiles.Find(_projectFolder, AppPaths.Policy);
         if (policyFile is null)
         {
             // Nothing to inspect and nothing left half-done, so no manual follow-up is implied.
@@ -201,7 +202,7 @@ internal sealed class ServiceOwnerPolicyMigrator
 
     private async Task<(string? Org, string? App)> GetOrgAndAppFromApplicationMetadata()
     {
-        var metadataFile = AppFiles.Resolve(_projectFolder, "config/applicationmetadata.json");
+        var metadataFile = AppFiles.Find(_projectFolder, AppPaths.Metadata);
         if (metadataFile is null)
             return (null, null);
 
@@ -553,7 +554,7 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// </summary>
     private ProcessInfo? TryLoadProcessInfo()
     {
-        var processFile = AppFiles.Resolve(_projectFolder, "config/process/process.bpmn");
+        var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
             return null;
 

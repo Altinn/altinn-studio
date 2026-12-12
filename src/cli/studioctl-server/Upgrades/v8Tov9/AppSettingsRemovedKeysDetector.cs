@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -24,12 +25,12 @@ internal sealed class AppSettingsRemovedKeysDetector
         ["TextFolder"] = "texts/",
         ["ProcessFolder"] = "process/",
         ["AuthorizationFolder"] = "authorization/",
-        ["FormLayoutSettingsFileName"] = "Settings.json",
+        ["FormLayoutSettingsFileName"] = AppPaths.TaskSettingsFileName,
         ["FooterFileName"] = "footer.json",
         ["JsonSchemaFileName"] = "schema.json",
         ["ValidationConfigurationFileName"] = "validation.json",
         ["CalculationConfigurationFileName"] = "calculation.json",
-        ["ApplicationMetadataFileName"] = "applicationmetadata.json",
+        ["ApplicationMetadataFileName"] = AppPaths.MetadataFileName,
         ["ApplicationXACMLPolicyFileName"] = "policy.xml",
         ["ProcessFileName"] = "process.bpmn",
     };

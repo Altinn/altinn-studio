@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -31,7 +32,7 @@ internal static class DockerfileMigration
         MigrationLog log
     )
     {
-        var dockerfilePath = Path.Combine(projectFolder, "Dockerfile");
+        var dockerfilePath = Path.Combine(projectFolder, AppPaths.Dockerfile);
         if (!File.Exists(dockerfilePath))
         {
             log.Skip("No Dockerfile found");

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 
@@ -62,8 +63,8 @@ internal sealed class DataModelResolver
     /// </summary>
     public void LoadConfiguration()
     {
-        var layoutSetsPath = Path.Combine(_appBasePath, "App", "ui", "layout-sets.json");
-        var appMetadataPath = Path.Combine(_appBasePath, "App", "config", "applicationmetadata.json");
+        var layoutSetsPath = Path.Combine(_appBasePath, AppPaths.LayoutSets);
+        var appMetadataPath = Path.Combine(_appBasePath, AppPaths.Metadata);
         if (File.Exists(layoutSetsPath))
         {
             var json = File.ReadAllText(layoutSetsPath);

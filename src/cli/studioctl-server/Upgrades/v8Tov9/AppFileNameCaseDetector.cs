@@ -1,3 +1,5 @@
+using Altinn.Studio.Common.Domain.App;
+
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
 /// <summary>
@@ -47,24 +49,24 @@ internal sealed class AppFileNameCaseDetector
         }
 
         var root = new Listing(_appFolder);
-        var config = ExpectDirectory(root, "config", findings);
+        var config = ExpectDirectory(root, Path.GetFileName(AppPaths.Config), findings);
         if (config is not null)
         {
-            ExpectFile(config, "applicationmetadata.json", findings);
-            ExpectFile(config, "assets.json", findings);
+            ExpectFile(config, AppPaths.MetadataFileName, findings);
+            ExpectFile(config, Path.GetFileName(AppPaths.Assets), findings);
             var authorization = ExpectDirectory(config, "authorization", findings);
             if (authorization is not null)
             {
-                ExpectFile(authorization, "policy.xml", findings);
+                ExpectFile(authorization, Path.GetFileName(AppPaths.Policy), findings);
             }
 
             var process = ExpectDirectory(config, "process", findings);
             if (process is not null)
             {
-                ExpectFile(process, "process.bpmn", findings);
+                ExpectFile(process, Path.GetFileName(AppPaths.Process), findings);
             }
 
-            var texts = ExpectDirectory(config, "texts", findings);
+            var texts = ExpectDirectory(config, Path.GetFileName(AppPaths.Texts), findings);
             if (texts is not null)
             {
                 foreach (var name in texts.Files)
@@ -74,7 +76,7 @@ internal sealed class AppFileNameCaseDetector
             }
         }
 
-        var models = ExpectDirectory(root, "models", findings);
+        var models = ExpectDirectory(root, Path.GetFileName(AppPaths.Models), findings);
         if (models is not null)
         {
             foreach (var name in models.Files)
@@ -86,7 +88,7 @@ internal sealed class AppFileNameCaseDetector
             }
         }
 
-        var options = ExpectDirectory(root, "options", findings);
+        var options = ExpectDirectory(root, Path.GetFileName(AppPaths.Options), findings);
         if (options is not null)
         {
             foreach (var name in options.Files)
@@ -95,15 +97,15 @@ internal sealed class AppFileNameCaseDetector
             }
         }
 
-        var ui = ExpectDirectory(root, "ui", findings);
+        var ui = ExpectDirectory(root, Path.GetFileName(AppPaths.Ui), findings);
         if (ui is not null)
         {
-            ExpectFile(ui, "Settings.json", findings);
+            ExpectFile(ui, AppPaths.TaskSettingsFileName, findings);
             ExpectFile(ui, "footer.json", findings);
             foreach (var folderName in ui.Directories)
             {
                 var folder = ui.Directory(folderName);
-                ExpectFile(folder, "Settings.json", findings);
+                ExpectFile(folder, AppPaths.TaskSettingsFileName, findings);
                 var layouts = ExpectDirectory(folder, "layouts", findings);
                 if (layouts is not null)
                 {

@@ -33,7 +33,6 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9;
 /// </summary>
 internal static class ServiceTaskPageMigration
 {
-    private const string ProcessPath = "config/process/process.bpmn";
     private const string PdfTaskType = "pdf";
     private const string SubformPdfTaskType = "subformPdf";
     private static readonly XNamespace _altinnNs = "http://altinn.no/process";
@@ -85,7 +84,7 @@ internal static class ServiceTaskPageMigration
     {
         var messages = new List<UpgradeMessage>();
 
-        var processFile = AppFiles.Resolve(projectFolder, ProcessPath);
+        var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
             return new MigrationResult(messages);
 
@@ -98,7 +97,7 @@ internal static class ServiceTaskPageMigration
         catch (Exception ex) when (ex is DecoderFallbackException or XmlException)
         {
             messages.Todo(
-                $"Could not read {ProcessPath} ({ex.Message}); skipped the pages of service tasks. Fix the file and "
+                $"Could not read {AppPaths.ProjectRelative(AppPaths.Process)} ({ex.Message}); skipped the pages of service tasks. Fix the file and "
                     + "run the upgrade again."
             );
             return new MigrationResult(messages);
@@ -107,10 +106,8 @@ internal static class ServiceTaskPageMigration
         if (tasks.Count == 0)
             return new MigrationResult(messages);
 
-        var uiPath = Path.Combine(projectFolder, "App", "ui");
-        if (!Directory.Exists(uiPath))
-            uiPath = Path.Combine(projectFolder, "ui");
-        if (File.Exists(Path.Combine(uiPath, "layout-sets.json")))
+        var uiPath = AppFiles.UiDirectory(projectFolder);
+        if (File.Exists(Path.Combine(uiPath, AppPaths.LayoutSetsFileName)))
         {
             messages.Todo(
                 $"Left the pages of service task(s) [{string.Join(", ", tasks.Select(task => task.TaskId))}] unchanged, "
@@ -155,7 +152,7 @@ internal static class ServiceTaskPageMigration
         CandidateWriter edits
     )
     {
-        var settingsFile = Path.Combine(folder, "Settings.json");
+        var settingsFile = Path.Combine(folder, AppPaths.TaskSettingsFileName);
         if (!File.Exists(settingsFile))
             return;
 
@@ -289,7 +286,7 @@ internal static class ServiceTaskPageMigration
     private static bool HoldsOnlySettings(string folder) =>
         Directory
             .EnumerateFiles(folder, "*", SearchOption.AllDirectories)
-            .All(file => Path.GetRelativePath(folder, file) == "Settings.json");
+            .All(file => Path.GetRelativePath(folder, file) == AppPaths.TaskSettingsFileName);
 
     /// <summary>
     /// The components of a page whose layout file holds nothing besides them and a <c>$schema</c>, or null when

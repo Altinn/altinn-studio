@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
 
@@ -37,7 +38,7 @@ internal static class SourcePdfLayoutRemoval
     )
     {
         var name = source.PdfLayoutName;
-        var settingsFile = Path.Combine(source.UiFolder, "Settings.json");
+        var settingsFile = Path.Combine(source.UiFolder, AppPaths.TaskSettingsFileName);
         var layoutFile = Path.Combine(source.UiFolder, "layouts", $"{name}.json");
         var what = $"{PropertyName} and layouts/{name}.json";
         string Kept(string reason) =>
@@ -97,7 +98,7 @@ internal static class SourcePdfLayoutRemoval
             .EnumerateFiles(uiFolder, "*.json", SearchOption.AllDirectories)
             .Where(file =>
                 file != layoutFile
-                && Path.GetFileName(file) != "Settings.json"
+                && Path.GetFileName(file) != AppPaths.TaskSettingsFileName
                 && !file.StartsWith(pdfTaskUiFolder, StringComparison.Ordinal)
             );
 

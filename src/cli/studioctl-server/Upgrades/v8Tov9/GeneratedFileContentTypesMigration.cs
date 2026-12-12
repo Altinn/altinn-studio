@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -30,8 +31,6 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9;
 /// </summary>
 internal static class GeneratedFileContentTypesMigration
 {
-    private const string MetadataPath = "config/applicationmetadata.json";
-    private const string ProcessPath = "config/process/process.bpmn";
     private const string PdfContentType = "application/pdf";
     private const string JsonContentType = "application/json";
     private const string PdfServiceDataType = "ref-data-as-pdf";
@@ -48,8 +47,8 @@ internal static class GeneratedFileContentTypesMigration
     {
         var messages = new List<UpgradeMessage>();
 
-        var processFile = AppFiles.Resolve(projectFolder, ProcessPath);
-        var metadataFile = AppFiles.Resolve(projectFolder, MetadataPath);
+        var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
+        var metadataFile = AppFiles.Find(projectFolder, AppPaths.Metadata);
         if (processFile is null || metadataFile is null)
             return new MigrationResult(messages);
 
@@ -60,7 +59,7 @@ internal static class GeneratedFileContentTypesMigration
         }
         catch (Exception ex) when (ex is DecoderFallbackException or XmlException)
         {
-            messages.Todo($"Could not read {ProcessPath} ({ex.Message}); {ManualCheck}");
+            messages.Todo($"Could not read {AppPaths.ProjectRelative(AppPaths.Process)} ({ex.Message}); {ManualCheck}");
             return new MigrationResult(messages);
         }
 
@@ -79,7 +78,9 @@ internal static class GeneratedFileContentTypesMigration
         }
         catch (Exception ex) when (ex is DecoderFallbackException or JsonException)
         {
-            messages.Todo($"Could not read {MetadataPath} ({ex.Message}); {ManualCheck}");
+            messages.Todo(
+                $"Could not read {AppPaths.ProjectRelative(AppPaths.Metadata)} ({ex.Message}); {ManualCheck}"
+            );
             return new MigrationResult(messages);
         }
 
@@ -109,7 +110,7 @@ internal static class GeneratedFileContentTypesMigration
                     .Where(file => file.ContentType == contentType)
                     .Select(file => file.Description);
                 messages.Warn(
-                    $"Added {contentType} to allowedContentTypes on data type '{dataTypeId}' in {MetadataPath}. v9 "
+                    $"Added {contentType} to allowedContentTypes on data type '{dataTypeId}' in {AppPaths.ProjectRelative(AppPaths.Metadata)}. v9 "
                         + $"stores {JoinWithAnd(producers)} there, and refuses a file whose content type the data type "
                         + "does not allow."
                 );

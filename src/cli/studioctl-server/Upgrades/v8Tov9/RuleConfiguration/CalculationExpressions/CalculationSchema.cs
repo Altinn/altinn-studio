@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 
@@ -12,7 +13,7 @@ internal sealed partial class CalculationSchema(string filePath, JsonObject? doc
 
     public static CalculationSchema Load(string projectFolder, string model)
     {
-        var path = Path.Combine(projectFolder, "App", "models", model + ".schema.json");
+        var path = Path.Combine(projectFolder, AppPaths.Models, model + ".schema.json");
         if (!File.Exists(path))
             return new(path, null, true);
         try

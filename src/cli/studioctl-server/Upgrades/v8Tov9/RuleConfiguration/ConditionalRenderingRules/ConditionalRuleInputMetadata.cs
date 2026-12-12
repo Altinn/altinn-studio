@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 
@@ -138,7 +139,7 @@ internal sealed class ConditionalRuleInputMetadata
             || id is "." or ".."
         )
             return null;
-        var file = Path.Combine(projectFolder, "App", "options", id + ".json");
+        var file = Path.Combine(projectFolder, AppPaths.Options, id + ".json");
         if (!File.Exists(file))
             return null;
         try

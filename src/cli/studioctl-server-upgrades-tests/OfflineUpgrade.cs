@@ -1,4 +1,5 @@
 using Altinn.Studio.AppUpgrade.v8Tov9;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.Tests;
 
@@ -24,7 +25,7 @@ internal static class OfflineUpgrade
         V8Tov9Upgrade.Run(
             new V8Tov9UpgradeOptions(
                 folder,
-                UpgradeMigrations.ProjectFile,
+                AppPaths.Project,
                 9,
                 "net11.0",
                 SkipCsprojUpgrade: true,

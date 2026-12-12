@@ -12,8 +12,8 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration;
 /// </summary>
 internal sealed class LayoutSetMigration
 {
-    private const string Mapping = TaskUiSettings.LayoutSetsFileName;
-    private const string Settings = TaskUiSettings.SettingsFileName;
+    private const string Mapping = AppPaths.LayoutSetsFileName;
+    private const string Settings = AppPaths.TaskSettingsFileName;
     private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
 
     private readonly TaskBindings _bindings;
@@ -100,8 +100,10 @@ internal sealed class LayoutSetMigration
             PlanGlobalSettings(files.GetValueOrDefault(Settings), global);
 
         // One metadata problem can block every task. Report each repeated ID once, with all its declarations.
-        if (_duplicateDataTypesBlockBinding)
-            _issues.AddRange(_bindings.DuplicateDataTypes.Select(LayoutFindings.DuplicateId));
+        if (_duplicateDataTypesBlockBinding && _bindings.Metadata is { } metadata)
+            _issues.AddRange(
+                _bindings.DuplicateDataTypes.Select(duplicate => LayoutFindings.DuplicateId(metadata, duplicate))
+            );
 
         var destinations = layouts.SelectMany(layout => layout.Destinations).ToHashSet(StringComparer.Ordinal);
         var remaining = _folders
@@ -235,7 +237,7 @@ internal sealed class LayoutSetMigration
             if (binding.Issue == TaskBindingIssue.DuplicateDataTypeId)
                 _duplicateDataTypesBlockBinding = true;
             else
-                _issues.Add(LayoutFindings.Binding(id, set, binding.Issue));
+                _issues.Add(LayoutFindings.Binding(_bindings, id, set, binding.Issue));
             return;
         }
         if (edit is TaskSettings.Conflict)

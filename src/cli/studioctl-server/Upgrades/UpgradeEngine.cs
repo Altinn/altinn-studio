@@ -1,5 +1,6 @@
 using System.Globalization;
 using Altinn.Studio.AppUpgrade.v8Tov9;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade;
 
@@ -110,7 +111,7 @@ internal sealed class UpgradeEngine
 
     private async Task<string?> CheckSdk(string source, CancellationToken cancellationToken)
     {
-        var project = Path.Combine(source, UpgradeMigrations.ProjectFile);
+        var project = Path.Combine(source, AppPaths.Project);
         if (!File.Exists(project))
             throw new FileNotFoundException($"Project file does not exist: {project}");
 

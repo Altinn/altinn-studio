@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 
@@ -75,7 +76,7 @@ internal static class CalculationInputOptions
                 || id is "." or ".."
             )
                 return null;
-            var path = Path.Combine(projectFolder, "App", "options", id + ".json");
+            var path = Path.Combine(projectFolder, AppPaths.Options, id + ".json");
             if (!File.Exists(path))
                 return null;
             try

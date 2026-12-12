@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -12,13 +13,12 @@ internal static class AllowedContributorsMigration
 {
     private const string OldName = "allowedContributers";
     private const string NewName = "allowedContributors";
-    private const string MetadataPath = "config/applicationmetadata.json";
 
     public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var messages = new List<UpgradeMessage>();
 
-        var metadataFile = AppFiles.Resolve(projectFolder, MetadataPath);
+        var metadataFile = AppFiles.Find(projectFolder, AppPaths.Metadata);
         if (metadataFile is null)
             return new MigrationResult(messages);
 
@@ -35,7 +35,7 @@ internal static class AllowedContributorsMigration
         catch (Exception ex) when (ex is DecoderFallbackException or JsonException)
         {
             messages.Todo(
-                $"Could not read {MetadataPath} ({ex.Message}); rename any {OldName} property to {NewName} manually."
+                $"Could not read {AppPaths.ProjectRelative(AppPaths.Metadata)} ({ex.Message}); rename any {OldName} property to {NewName} manually."
             );
             return new MigrationResult(messages);
         }
@@ -44,7 +44,7 @@ internal static class AllowedContributorsMigration
         if (conflicts.Count > 0)
         {
             messages.Todo(
-                $"Left {MetadataPath} unchanged: data type(s) {Ids(conflicts)} have both {OldName} and {NewName}, and "
+                $"Left {AppPaths.ProjectRelative(AppPaths.Metadata)} unchanged: data type(s) {Ids(conflicts)} have both {OldName} and {NewName}, and "
                     + $"the app uses {OldName} when it is not empty. Keep the list you want under {NewName}, remove "
                     + $"{OldName} and re-run the upgrade."
             );
@@ -68,7 +68,7 @@ internal static class AllowedContributorsMigration
 
         Utf8TextFile.Write(metadataFile, Encoding.UTF8.GetString([.. result]), hadBom, edits);
         messages.Warn(
-            $"Renamed {OldName} to {NewName} on data type(s) {Ids(renamed)} in {MetadataPath}, the spelling the "
+            $"Renamed {OldName} to {NewName} on data type(s) {Ids(renamed)} in {AppPaths.ProjectRelative(AppPaths.Metadata)}, the spelling the "
                 + "application metadata schema accepts."
         );
         return new MigrationResult(messages);

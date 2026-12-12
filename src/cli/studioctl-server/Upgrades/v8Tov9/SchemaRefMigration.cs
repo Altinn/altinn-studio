@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
@@ -47,7 +48,7 @@ internal static partial class SchemaRefMigration
     )
     {
         var warnings = new List<string>();
-        var appFolder = Path.Combine(projectFolder, "App");
+        var appFolder = Path.Combine(projectFolder, AppPaths.App);
 
         var updated = 0;
         foreach (var file in JsonFiles(appFolder))

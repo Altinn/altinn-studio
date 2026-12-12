@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.CustomReceiptRewriter;
 
@@ -36,7 +37,7 @@ internal sealed class CustomReceiptUpgrader
         var layoutSetDirectories = Directory.GetDirectories(_uiFolder);
         foreach (var layoutSet in layoutSetDirectories)
         {
-            var settingsFileName = Path.Combine(layoutSet, "Settings.json");
+            var settingsFileName = Path.Combine(layoutSet, AppPaths.TaskSettingsFileName);
             if (File.Exists(settingsFileName))
             {
                 // Try to find a receiptLayout in settings
@@ -94,7 +95,7 @@ internal sealed class CustomReceiptUpgrader
         }
 
         // Add new layout-set for receiptLayout
-        var layoutSetsNode = JsonNode.Parse(File.ReadAllText(Path.Combine(_uiFolder, "layout-sets.json")));
+        var layoutSetsNode = JsonNode.Parse(File.ReadAllText(Path.Combine(_uiFolder, AppPaths.LayoutSetsFileName)));
         if (layoutSetsNode is JsonObject layoutSetsObject)
         {
             layoutSetsObject.TryGetPropertyValue("sets", out var setsNode);
@@ -168,7 +169,7 @@ internal sealed class CustomReceiptUpgrader
 
             // Overwrite layout-sets
             var layoutSetsText = _layoutSets.ToJsonString(options);
-            await File.WriteAllTextAsync(Path.Combine(_uiFolder, "layout-sets.json"), layoutSetsText);
+            await File.WriteAllTextAsync(Path.Combine(_uiFolder, AppPaths.LayoutSetsFileName), layoutSetsText);
 
             // Move receiptLayout to its own layout-set
             Directory.CreateDirectory(Path.Combine(_uiFolder, _receiptLayoutSetName, "layouts"));

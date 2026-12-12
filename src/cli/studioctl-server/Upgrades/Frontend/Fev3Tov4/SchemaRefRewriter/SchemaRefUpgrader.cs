@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.SchemaRefRewriter;
 
@@ -107,7 +108,7 @@ internal sealed class SchemaRefUpgrader
         }
 
         // Layout sets
-        var layoutSetsFile = Path.Combine(_uiFolder, "layout-sets.json");
+        var layoutSetsFile = Path.Combine(_uiFolder, AppPaths.LayoutSetsFileName);
         var layoutSetsJson = JsonNode.Parse(
             File.ReadAllText(layoutSetsFile),
             null,
@@ -127,7 +128,7 @@ internal sealed class SchemaRefUpgrader
         foreach (var layoutSet in layoutSets)
         {
             // Layout settings
-            var layoutSettingsFile = Path.Combine(layoutSet, "Settings.json");
+            var layoutSettingsFile = Path.Combine(layoutSet, AppPaths.TaskSettingsFileName);
             var compactSettingsFilePath = string.Join(
                 Path.DirectorySeparatorChar,
                 layoutSettingsFile.Split(Path.DirectorySeparatorChar)[^2..]

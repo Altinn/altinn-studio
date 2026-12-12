@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
 
@@ -62,7 +63,7 @@ internal static class PdfTaskUiPlanner
         Func<string, string> displayPath
     )
     {
-        var settingsFile = Path.Combine(source.UiFolder, "Settings.json");
+        var settingsFile = Path.Combine(source.UiFolder, AppPaths.TaskSettingsFileName);
         var layoutFile = Path.Combine(source.UiFolder, "layouts", $"{source.PdfLayoutName}.json");
         if (source.PdfLayoutName.IndexOfAny(['/', '\\']) >= 0 || !File.Exists(layoutFile))
         {
@@ -116,7 +117,7 @@ internal static class PdfTaskUiPlanner
         return new PdfTaskUi.OwnLayoutSet(
             new UiFolderFiles([
                 KeyValuePair.Create(
-                    "Settings.json",
+                    AppPaths.TaskSettingsFileName,
                     settingsText.Encode(
                         PdfTaskSettings(settingsRoot, source.PdfLayoutName, dataType).ToJsonString(_serializerOptions)
                     )
@@ -143,7 +144,7 @@ internal static class PdfTaskUiPlanner
         string pdfFolder
     )
     {
-        var settingsFile = Path.Combine(pdfFolder, TaskUiSettings.SettingsFileName);
+        var settingsFile = Path.Combine(pdfFolder, AppPaths.TaskSettingsFileName);
         if (!File.Exists(settingsFile))
             return null;
 
@@ -232,7 +233,7 @@ internal static class PdfTaskUiPlanner
         pages.Remove("groups");
         pages["order"] = new JsonArray();
         return copy.With(
-            "Settings.json",
+            AppPaths.TaskSettingsFileName,
             settingsText.Encode(
                 LayoutJsonComments.Restore(settingsText.Text, copiedSettings.ToJsonString(_serializerOptions))
             )

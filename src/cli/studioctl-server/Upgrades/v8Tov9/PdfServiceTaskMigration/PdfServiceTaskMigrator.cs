@@ -49,7 +49,7 @@ internal sealed class PdfServiceTaskMigrator
     {
         var messages = new List<UpgradeMessage>();
 
-        var metadataFile = AppFiles.Resolve(_projectFolder, "config/applicationmetadata.json");
+        var metadataFile = AppFiles.Find(_projectFolder, AppPaths.Metadata);
         if (metadataFile is null)
         {
             // Nothing to migrate and no flag left behind, so no manual follow-up is implied.
@@ -94,7 +94,7 @@ internal sealed class PdfServiceTaskMigrator
                         "resolvePdfBinding",
                         UpgradeSeverity.Manual,
                         UpgradeDisposition.Manual,
-                        [UpgradeEvidence.InApp("config/applicationmetadata.json", 0, "enablePdfCreation")]
+                        [new UpgradeEvidence(AppPaths.Metadata, 0, "enablePdfCreation")]
                     ),
                 ],
             };
@@ -112,7 +112,7 @@ internal sealed class PdfServiceTaskMigrator
         var needsInsertion = plan.Tasks.Count > 0;
         var checkCopies =
             taskUi.UiFolder is { } folder
-            && !File.Exists(Path.Combine(folder, TaskUiSettings.LayoutSetsFileName))
+            && !File.Exists(Path.Combine(folder, AppPaths.LayoutSetsFileName))
             && Directory.EnumerateDirectories(folder, PdfProcessRewriter.PdfTaskPrefix + "*").Any();
         PdfProcessRewriter? processRewriter = null;
         if (needsInsertion || checkCopies)
@@ -243,7 +243,7 @@ internal sealed class PdfServiceTaskMigrator
     // An unreadable process prevents inserting required tasks. A recheck alone has no such requirement.
     private PdfProcessRewriter? ReadProcess(List<UpgradeMessage>? messages)
     {
-        var processFile = AppFiles.Resolve(_projectFolder, "config/process/process.bpmn");
+        var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
         {
             messages?.Todo(

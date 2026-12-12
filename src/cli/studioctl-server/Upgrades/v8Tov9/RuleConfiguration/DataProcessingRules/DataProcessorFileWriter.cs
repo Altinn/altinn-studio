@@ -1,4 +1,5 @@
 using System.Text;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 
@@ -21,7 +22,7 @@ internal sealed class DataProcessorFileWriter(string appBasePath)
         CandidateWriter edits = default
     )
     {
-        var app = Path.Combine(appBasePath, "App");
+        var app = Path.Combine(appBasePath, AppPaths.App);
         var directory = Path.Combine(Directory.Exists(app) ? app : appBasePath, "logic", "ConvertedLegacyRules");
         var path = Path.Combine(directory, $"{className}.cs");
         var relativePath = Path.GetRelativePath(appBasePath, path);
