@@ -26,6 +26,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../common/dotnet/Altinn.Studio.Common.AppTesting/Altinn.Studio.Common.AppTesting.csproj" />
     <ProjectReference Include="../studioctl-server/studioctl-server.csproj" />
   </ItemGroup>
 

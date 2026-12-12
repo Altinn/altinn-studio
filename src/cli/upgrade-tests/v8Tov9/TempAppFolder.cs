@@ -1,3 +1,4 @@
+using Altinn.Studio.Common.AppTesting;
 using LibGit2Sharp;
 
 namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
@@ -49,23 +50,32 @@ internal sealed class TempAppFolder : IDisposable
         repository.Commit("fixture", author, author);
     }
 
+    /// <summary>Copies a complete fixture using paths relative to the repository root.</summary>
+    public void WriteRepository(TestApp app)
+    {
+        foreach (var file in app.Paths)
+        {
+            File.WriteAllBytes(PreparePath(Root, file), app.ReadBytes(file));
+        }
+    }
+
     public string Write(string relativePath, string content)
     {
-        var path = PreparePath(relativePath);
+        var path = PreparePath(Root, "App", relativePath);
         File.WriteAllText(path, content);
         return path;
     }
 
     public string WriteBytes(string relativePath, byte[] content)
     {
-        var path = PreparePath(relativePath);
+        var path = PreparePath(Root, "App", relativePath);
         File.WriteAllBytes(path, content);
         return path;
     }
 
-    private string PreparePath(string relativePath)
+    private static string PreparePath(params ReadOnlySpan<string> segments)
     {
-        var path = Path.Combine(Root, "App", relativePath);
+        var path = Path.Combine(segments);
         if (Path.GetDirectoryName(path) is { } directory)
             Directory.CreateDirectory(directory);
         return path;

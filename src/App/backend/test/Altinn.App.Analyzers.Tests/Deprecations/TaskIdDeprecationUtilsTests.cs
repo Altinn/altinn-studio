@@ -1,12 +1,13 @@
 using Altinn.App.Analyzers.Deprecations;
 using Altinn.App.Analyzers.Tests.Fixtures;
+using Altinn.Studio.Common.AppTesting;
 using Microsoft.CodeAnalysis;
 
 namespace Altinn.App.Analyzers.Tests.Deprecations;
 
 public class TaskIdDeprecationUtilsTests
 {
-    private const string Path = "/repo/App/config/applicationmetadata.json";
+    private const string Path = "/repo/" + TestApp.MetadataPath;
 
     private static List<Diagnostic> Collect(string json)
     {
@@ -28,6 +29,33 @@ public class TaskIdDeprecationUtilsTests
               ]
             }
             """;
+
+    public static TheoryData<string, string?, string?> UpgradeInputs =>
+        new()
+        {
+            { TaskBindingApps.Legacy.ReadText(TestApp.MetadataPath), "ALTINNAPP0603", "\"Task_1\"" },
+            { TaskBindingApps.Commented.ReadText(TestApp.MetadataPath), "ALTINNAPP0603", "\"Task_1\"" },
+            { TaskBindingApps.Duplicate.ReadText(TestApp.MetadataPath), "ALTINNAPP0603", "\"Task_2\"" },
+            { TaskBindingApps.Conflicting.ReadText(TestApp.MetadataPath), "ALTINNAPP0604", "\"Task_1\"" },
+            { TaskBindingApps.EmptyTaskId.ReadText(TestApp.MetadataPath), null, null },
+        };
+
+    [Theory]
+    [MemberData(nameof(UpgradeInputs))]
+    public void Reports_The_Effective_Binding_On_The_Upgrade_Inputs(string json, string? code, string? value)
+    {
+        var diagnostics = Collect(json);
+        if (code is null)
+        {
+            Assert.Empty(diagnostics);
+            return;
+        }
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal(code, diagnostic.Id);
+        var span = diagnostic.Location.SourceSpan;
+        Assert.Equal(value, json.Substring(span.Start, span.Length));
+    }
 
     [Fact]
     public void A_Task_Id_Without_Task_Ids_Is_An_Error_On_The_Task_Id()
