@@ -1,6 +1,6 @@
 using Acornima.Ast;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingMatchers;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.ConditionalRenderingMatchers;
 
 /// <summary>
 /// Matches window.location.host checks and converts them to frontendSettings environment checks

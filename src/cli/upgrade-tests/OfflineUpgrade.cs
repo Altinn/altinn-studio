@@ -1,7 +1,6 @@
-using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.AppUpgrade.v8Tov9;
 
-namespace Studioctl.Tests.Upgrade;
+namespace Altinn.Studio.AppUpgrade.Tests;
 
 /// <summary>Runs the file and syntax rules without loading a project or resolving dependencies.</summary>
 internal static class OfflineUpgrade

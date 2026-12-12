@@ -1,9 +1,9 @@
 using System.Text.Json;
 using System.Xml.Linq;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
-using LayoutSetsToTaskUiMigrator = Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration.LayoutSetsToTaskUiMigrator;
+using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
+using LayoutSetsToTaskUiMigrator = Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration.LayoutSetsToTaskUiMigrator;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
 
 /// <summary>Whether anything in the app creates elements of a data type.</summary>
 internal enum DataElementCreation

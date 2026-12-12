@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
 
 /// <summary>
 /// The outcome of <see cref="PdfLayoutRetargeting.Retarget"/>.

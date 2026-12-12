@@ -1,4 +1,4 @@
-namespace Altinn.Studio.Cli.Upgrade;
+namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>
 /// An edit relative to the document the rule actually read. Absence differs from an empty file.

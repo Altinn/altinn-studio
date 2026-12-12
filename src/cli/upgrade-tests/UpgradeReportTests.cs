@@ -1,6 +1,4 @@
-using Altinn.Studio.Cli.Upgrade;
-
-namespace Studioctl.Tests.Upgrade;
+namespace Altinn.Studio.AppUpgrade.Tests;
 
 public sealed class UpgradeReportTests
 {

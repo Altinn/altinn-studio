@@ -1,6 +1,6 @@
 using Altinn.Studio.AppEditing;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration;
 
 /// <summary>The upgrade's decisions about what to retain and how to fix a blocked conversion.</summary>
 internal static class LayoutFindings

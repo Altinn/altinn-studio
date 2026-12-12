@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
 /// <summary>
 /// Rewrites each <c>subformPdf</c> service task to the v9 configuration. In v8 the task names a Subform

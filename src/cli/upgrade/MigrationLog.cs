@@ -1,4 +1,4 @@
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>Accumulates a result for transformations which discover messages as they work.</summary>
 internal sealed class MigrationLog

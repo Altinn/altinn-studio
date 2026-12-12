@@ -1,4 +1,4 @@
-namespace Altinn.Studio.Cli.Upgrade;
+namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>One net file change. Null hashes denote absent files. Owners are ordered by first contribution.</summary>
 public sealed record UpgradeChange(string Path, string? BeforeHash, string? AfterHash)

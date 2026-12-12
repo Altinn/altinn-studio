@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
 /// <summary>
 /// Converts boolean <c>saveWhileTyping</c>, which v4 ignores: <c>true</c> (the default) is removed and

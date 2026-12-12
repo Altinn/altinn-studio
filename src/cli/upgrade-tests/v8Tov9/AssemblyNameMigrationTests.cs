@@ -1,9 +1,8 @@
 using System.Text;
 using System.Xml.Linq;
-using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.AppUpgrade.v8Tov9;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 /// <summary>
 /// The upgrade renames an app's assembly from Altinn.App to Altinn.Application, as 167 apps in production have it,

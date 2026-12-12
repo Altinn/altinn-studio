@@ -1,13 +1,12 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.AppUpgrade.v8Tov9;
+using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.Build.Locator;
 using Microsoft.CodeAnalysis;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 public sealed class SdkIsolationTests
 {

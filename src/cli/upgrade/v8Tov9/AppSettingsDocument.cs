@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Unicode;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
 /// <summary>Only a verified change carries replacement bytes. A blocked decision can coexist with safe edits.</summary>
 internal sealed record SettingsEdit(byte[]? Replacement, IReadOnlyList<SettingDecision> Decisions);

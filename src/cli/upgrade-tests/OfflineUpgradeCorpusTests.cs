@@ -1,9 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade;
-using Studioctl.Tests.Upgrade.v8Tov9;
+using Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
-namespace Studioctl.Tests.Upgrade;
+namespace Altinn.Studio.AppUpgrade.Tests;
 
 /// <summary>
 /// Set STUDIOCTL_UPGRADE_CORPUS to a UTF-8 text file with one absolute app repository root per line.

@@ -2,7 +2,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.LayoutSetRewriter;
+namespace Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.LayoutSetRewriter;
 
 internal sealed class LayoutSetUpgrader
 {

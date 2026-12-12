@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>
 /// Renames app code that uses the SDK methods v9 dropped the <c>Async</c> suffix from: the options and

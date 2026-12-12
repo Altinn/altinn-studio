@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 
 /// <summary>
 /// Locates and modifies components in layout documents owned by a migration workspace.

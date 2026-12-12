@@ -1,9 +1,9 @@
 using System.Text.RegularExpressions;
-using Altinn.Studio.Cli.Upgrade.ProjectFile;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
+using Altinn.Studio.AppUpgrade.ProjectFile;
+using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.AppUpgrade.v8Tov9.KnownScenarios;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
 /// <summary>
 /// The C# rules share a compilation and the latest syntax trees. Each rule returns one final

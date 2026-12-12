@@ -1,6 +1,6 @@
 using Microsoft.CodeAnalysis;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>The target configurations and their workspaces, retained until simplification finishes.</summary>
 internal sealed class TargetProjectAnalysis(IReadOnlyList<Project> projects, string? unavailableReason) : IDisposable

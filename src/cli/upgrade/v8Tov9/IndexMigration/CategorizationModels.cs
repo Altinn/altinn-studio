@@ -1,4 +1,4 @@
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.IndexMigration;
 
 /// <summary>
 /// Category of an element in Index.cshtml

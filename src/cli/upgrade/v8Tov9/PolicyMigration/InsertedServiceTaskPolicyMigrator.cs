@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PolicyMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.PolicyMigration;
 
 /// <summary>
 /// Gives users read and write on the service tasks the upgrade inserted after a task

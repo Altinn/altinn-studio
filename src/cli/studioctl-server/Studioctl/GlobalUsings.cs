@@ -1,1 +1,1 @@
-global using Altinn.Studio.Cli.Upgrade;
+global using Altinn.Studio.AppUpgrade;

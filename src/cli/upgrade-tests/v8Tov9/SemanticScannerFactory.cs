@@ -1,8 +1,8 @@
-using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 /// <summary>
 /// Builds a <see cref="CSharpSourceScanner"/> whose files carry semantic models, without restoring

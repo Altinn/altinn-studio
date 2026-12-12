@@ -1,8 +1,8 @@
 using Acornima;
 using Acornima.Ast;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.Models;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration;
 
 /// <summary>
 /// Parses RuleHandler.js files to extract function implementations using Acornima AST parser

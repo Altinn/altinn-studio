@@ -1,8 +1,8 @@
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
 internal static class DataProcessorMigration
 {

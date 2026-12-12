@@ -1,4 +1,4 @@
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
 /// <summary>
 /// The task types the v9 app libraries implement themselves: a copy of <c>BuiltInTaskTypes</c> in

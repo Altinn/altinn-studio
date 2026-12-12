@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.IndexMigration;
 
 /// <summary>
 /// Matches standard framework elements that are expected in Index.cshtml.

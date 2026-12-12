@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration;
 
 // These rewrites preserve evaluation order. In particular, arithmetic on the right of
 // another operation is not regrouped: floating point addition is not associative.

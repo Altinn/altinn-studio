@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
 
 /// <summary>
 /// What a task's legacy PDF was rendered from, which decides how its PDF service task must render.

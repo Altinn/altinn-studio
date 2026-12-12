@@ -1,7 +1,6 @@
-using Altinn.Studio.Cli.Upgrade;
-using Studioctl.Tests.Upgrade.v8Tov9;
+using Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
-namespace Studioctl.Tests.Upgrade;
+namespace Altinn.Studio.AppUpgrade.Tests;
 
 public sealed class ChangeJournalTests
 {

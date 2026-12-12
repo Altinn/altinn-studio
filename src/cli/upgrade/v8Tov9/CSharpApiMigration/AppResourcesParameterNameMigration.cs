@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>
 /// Renames the argument in calls that pass the model parameter of <c>IAppResources.GetModelJsonSchema</c>,

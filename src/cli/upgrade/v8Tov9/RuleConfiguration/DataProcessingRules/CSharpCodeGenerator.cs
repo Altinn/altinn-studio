@@ -1,6 +1,6 @@
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.Models;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 
 internal sealed class FailedRuleInfo
 {

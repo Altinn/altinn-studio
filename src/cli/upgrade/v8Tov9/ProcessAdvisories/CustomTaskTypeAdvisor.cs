@@ -2,7 +2,7 @@ using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.ProcessAdvisories;
 
 /// <summary>
 /// Read-only advisory: names the task types in process.bpmn that no app library implements, so the app does. An

@@ -1,12 +1,11 @@
 using System.Xml.Linq;
-using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
+using Altinn.Studio.AppUpgrade.v8Tov9;
+using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
 using Microsoft.CodeAnalysis;
-using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
+using static Altinn.Studio.AppUpgrade.Tests.v8Tov9.BpmnBuilder;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 /// <summary>
 /// v8 made a task's PDF only when the instance had an element of one of its data types, so the PDF service task

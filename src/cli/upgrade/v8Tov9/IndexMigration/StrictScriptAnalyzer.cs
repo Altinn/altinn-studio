@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 using Acornima;
 using Acornima.Ast;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.IndexMigration;
 
 /// <summary>
 /// Result of analyzing an inline script

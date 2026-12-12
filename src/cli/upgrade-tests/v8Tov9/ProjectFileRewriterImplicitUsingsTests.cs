@@ -1,7 +1,7 @@
 using System.Xml.Linq;
-using Altinn.Studio.Cli.Upgrade.ProjectFile;
+using Altinn.Studio.AppUpgrade.ProjectFile;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 /// <summary>
 /// Covers the csproj output of <see cref="ProjectFileRewriter.EnableImplicitUsings"/>: the property is

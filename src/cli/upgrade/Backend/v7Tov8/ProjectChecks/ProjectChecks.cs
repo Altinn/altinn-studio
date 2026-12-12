@@ -1,8 +1,8 @@
 using System.Xml.Linq;
-using Altinn.Studio.Cli.Upgrade.ProjectFile;
+using Altinn.Studio.AppUpgrade.ProjectFile;
 using NuGet.Versioning;
 
-namespace Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.ProjectChecks;
+namespace Altinn.Studio.AppUpgrade.Backend.v7Tov8.ProjectChecks;
 
 internal static class ProjectChecks
 {

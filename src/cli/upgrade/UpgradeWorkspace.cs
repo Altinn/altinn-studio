@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.Cli.Upgrade;
+namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>
 /// A candidate tree for the existing file-based migrations. Only the application step can write

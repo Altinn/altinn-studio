@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
 /// <summary>
 /// Renames the misspelled <c>allowedContributers</c> property on the data types in applicationmetadata.json to

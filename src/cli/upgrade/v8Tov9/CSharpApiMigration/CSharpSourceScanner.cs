@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>
 /// A single app C# source file, parsed once and shared across the v8-&gt;v9 C# API migration steps so

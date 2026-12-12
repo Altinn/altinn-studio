@@ -1,11 +1,11 @@
-using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.KnownScenarios;
 
 /// <summary>
 /// Removes the unlock, write and lock of the data element being read from an <c>IDataProcessor.ProcessDataRead</c>

@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
-    <RootNamespace>Studioctl.Tests.Upgrade</RootNamespace>
+    <RootNamespace>Altinn.Studio.AppUpgrade.Tests</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>

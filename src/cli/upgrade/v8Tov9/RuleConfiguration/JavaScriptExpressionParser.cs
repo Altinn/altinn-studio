@@ -1,7 +1,7 @@
 using Acornima;
 using Acornima.Ast;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration;
 
 /// <summary>
 /// Lowers pure conditional functions to one expression, preserving assignments and return paths.

@@ -1,8 +1,8 @@
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingMatchers;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.ConditionalRenderingMatchers;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.Models;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration;
 
 /// <summary>
 /// Main orchestrator for converting JavaScript rule functions to expression language

@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 
 // Option values are strings even when the app uses them as numeric calculation inputs.
 internal static partial class NumericOptionInputs

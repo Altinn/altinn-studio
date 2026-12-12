@@ -1,7 +1,7 @@
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.AppUpgrade.v8Tov9;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 /// <summary>
 /// Pins the v9 rename of app-overridable built-in text-resource keys: an override left under the old

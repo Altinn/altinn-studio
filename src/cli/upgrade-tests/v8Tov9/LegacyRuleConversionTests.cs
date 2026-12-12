@@ -1,12 +1,12 @@
 using System.Reflection;
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.Models;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 // The generated C# is a best-effort translation over the typed model. These cases are the rule
 // shapes legacy apps use, with plausible form input.

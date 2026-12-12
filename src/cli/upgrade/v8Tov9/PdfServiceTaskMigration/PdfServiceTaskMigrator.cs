@@ -1,9 +1,9 @@
 using System.Text;
 using System.Text.Json;
 using System.Xml;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
 
 /// <summary>
 /// Coordinates the migration away from the deprecated <c>enablePdfCreation</c> flag: adds a <c>pdf</c>

@@ -2,7 +2,7 @@ using System.Collections.Frozen;
 using System.Collections.Immutable;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.Cli.Upgrade;
+namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>The result of planning. Manual work may accompany verified edits or block the entire migration.</summary>
 public enum UpgradeOutcome

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.Checks;
+namespace Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.Checks;
 
 /// <summary>
 /// Checks for known issues in the app

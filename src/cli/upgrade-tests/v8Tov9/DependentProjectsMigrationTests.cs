@@ -1,8 +1,7 @@
 using System.Text;
-using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.AppUpgrade.v8Tov9;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 /// <summary>
 /// A service owner's test project references the app project, so it has to move to the app's new

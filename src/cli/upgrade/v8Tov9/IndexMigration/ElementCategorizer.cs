@@ -1,7 +1,7 @@
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.IndexMigration;
 
 /// <summary>
 /// Categorizes all elements in Index.cshtml into expected, known customizations, and unexpected

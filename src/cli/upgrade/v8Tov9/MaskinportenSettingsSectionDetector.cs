@@ -1,7 +1,7 @@
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
 /// <summary>
 /// <para>Warn-only detector for the configuration the built-in Maskinporten client was fed in v8 and that v9

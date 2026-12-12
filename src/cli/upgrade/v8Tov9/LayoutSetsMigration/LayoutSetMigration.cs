@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 using Altinn.Studio.AppEditing;
 using UiFiles = System.Collections.Generic.IReadOnlyDictionary<string, byte[]>;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration;
 
 /// <summary>
 /// Plans one transition from paths relative to App/ui. No file is written while a decision is outstanding.

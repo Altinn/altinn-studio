@@ -1,4 +1,4 @@
-namespace Altinn.Studio.Cli.Upgrade;
+namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>
 /// Turns file-system failures during an upgrade into more user friendly messages.

@@ -1,9 +1,8 @@
-using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.AppUpgrade.v8Tov9;
+using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 /// <summary>
 /// Covers the v9 eFormidling metadata and receivers signatures, which take the instance's data accessor instead of

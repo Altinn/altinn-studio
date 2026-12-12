@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>
 /// The data types the app's code creates data elements of, found from its calls to the v8 APIs that create one:

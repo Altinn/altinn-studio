@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using NuGet.Versioning;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
 internal static class V9PackageVersionResolver
 {

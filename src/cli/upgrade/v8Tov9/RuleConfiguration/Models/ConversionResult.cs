@@ -1,4 +1,4 @@
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.Models;
 
 /// <summary>
 /// Result of attempting to convert a JavaScript rule function to an expression

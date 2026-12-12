@@ -1,8 +1,7 @@
-using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 using Altinn.Studio.Common.Domain.App;
-using Studioctl.Tests.Upgrade.v8Tov9;
 
-namespace Studioctl.Tests.Upgrade;
+namespace Altinn.Studio.AppUpgrade.Tests;
 
 public sealed class UpgradeWorkspaceTests
 {

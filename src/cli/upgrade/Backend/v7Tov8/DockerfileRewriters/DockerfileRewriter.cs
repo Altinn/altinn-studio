@@ -1,6 +1,6 @@
-using Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.DockerfileRewriters.Extensions;
+using Altinn.Studio.AppUpgrade.Backend.v7Tov8.DockerfileRewriters.Extensions;
 
-namespace Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.DockerfileRewriters;
+namespace Altinn.Studio.AppUpgrade.Backend.v7Tov8.DockerfileRewriters;
 
 /// <summary>
 /// Rewrites the dockerfile

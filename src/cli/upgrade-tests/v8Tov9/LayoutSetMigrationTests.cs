@@ -1,9 +1,9 @@
 using System.Text;
 using System.Text.Json;
 using Altinn.Studio.AppEditing;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
+using Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 public sealed class LayoutSetMigrationTests
 {

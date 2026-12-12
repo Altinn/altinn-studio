@@ -1,7 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.MSBuild;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>Owns the workspace as long as its project is needed for semantic analysis or editing.</summary>
 internal sealed class LoadedProject(Project project, IReadOnlyList<string> loadFailures, string? restoreError)

@@ -1,4 +1,4 @@
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>
 /// Everything a migration job has to say. Any to-do message means a manual follow-up is required to finish the

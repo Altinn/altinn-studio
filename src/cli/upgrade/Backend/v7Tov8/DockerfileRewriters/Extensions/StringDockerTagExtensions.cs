@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.DockerfileRewriters.Extensions;
+namespace Altinn.Studio.AppUpgrade.Backend.v7Tov8.DockerfileRewriters.Extensions;
 
 /// <summary>
 /// Extensions for string replacing tags in dockerfiles

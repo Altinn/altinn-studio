@@ -1,13 +1,13 @@
-using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.Checks;
-using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.CustomReceiptRewriter;
-using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.FooterRewriter;
-using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.IndexFileRewriter;
-using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.LayoutRewriter;
-using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.LayoutSetRewriter;
-using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.SchemaRefRewriter;
-using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.SettingsWriter;
+using Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.Checks;
+using Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.CustomReceiptRewriter;
+using Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.FooterRewriter;
+using Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.IndexFileRewriter;
+using Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.LayoutRewriter;
+using Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.LayoutSetRewriter;
+using Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.SchemaRefRewriter;
+using Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.SettingsWriter;
 
-namespace Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.FrontendUpgrade;
+namespace Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.FrontendUpgrade;
 
 internal sealed record FrontendUpgradeOptions(
     string ProjectFolder,

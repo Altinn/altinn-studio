@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 
 /// <summary>
 /// Resolves C# types for JSON paths in data models by parsing source code with Roslyn

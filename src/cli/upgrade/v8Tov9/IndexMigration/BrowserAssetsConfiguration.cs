@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.IndexMigration;
 
 /// <summary>
 /// Configuration model for assets.json

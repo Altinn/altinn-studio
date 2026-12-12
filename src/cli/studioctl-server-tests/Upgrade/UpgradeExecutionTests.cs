@@ -1,9 +1,10 @@
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.AppUpgrade;
+using Altinn.Studio.AppUpgrade.Tests;
+using Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 using Altinn.Studio.StudioctlServer.Studioctl;
 using LibGit2Sharp;
 using Microsoft.AspNetCore.Http;
-using Studioctl.Tests.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade;
 

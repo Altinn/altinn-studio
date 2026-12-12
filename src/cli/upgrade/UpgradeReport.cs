@@ -1,4 +1,4 @@
-namespace Altinn.Studio.Cli.Upgrade;
+namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>
 /// Why a message is being shown. Rendering - color, label, layout - is the CLI's job; this only says

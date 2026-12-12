@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Acornima.Ast;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 
 // Best-effort translation of a legacy calculation function into a C# method over the typed data
 // model. Numbers become decimal, text stays string, and JS conversions map to their usual C#

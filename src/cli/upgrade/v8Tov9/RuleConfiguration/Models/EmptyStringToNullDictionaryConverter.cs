@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.Models;
 
 /// <summary>
 /// Custom JSON converter that treats empty strings as null for Dictionary properties

@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using Acornima.Ast;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingMatchers;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.ConditionalRenderingMatchers;
 
 /// <summary>
 /// Converts comparisons only when expression coercion preserves the JavaScript comparison.

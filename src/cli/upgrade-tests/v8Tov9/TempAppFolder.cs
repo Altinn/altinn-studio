@@ -1,6 +1,6 @@
 using LibGit2Sharp;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 /// <summary>
 /// A disposable app folder (repo-root layout with an <c>App/</c> subfolder) in the system temp

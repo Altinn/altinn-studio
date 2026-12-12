@@ -1,6 +1,6 @@
 using Acornima.Ast;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingMatchers;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.ConditionalRenderingMatchers;
 
 /// <summary>
 /// Matches property access expressions (e.g., obj.value, obj.field) and converts them to dataModel lookups

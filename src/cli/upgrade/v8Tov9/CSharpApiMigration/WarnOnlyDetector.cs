@@ -1,4 +1,4 @@
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>The same guidance can apply to many sites. The ID is independent of wording and source locations.</summary>
 internal sealed record ApiAction(string Topic, string Id, string Title);

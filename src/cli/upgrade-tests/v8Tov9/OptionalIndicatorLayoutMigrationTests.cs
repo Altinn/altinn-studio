@@ -1,8 +1,8 @@
 using System.Text;
 using System.Text.Json.Nodes;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.AppUpgrade.v8Tov9;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 /// <summary>
 /// Pins the v9 cleanup of <c>labelSettings.optionalIndicator: true</c>, which became the default.

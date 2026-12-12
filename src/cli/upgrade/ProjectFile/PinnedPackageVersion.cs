@@ -1,6 +1,6 @@
 using NuGet.Versioning;
 
-namespace Altinn.Studio.Cli.Upgrade.ProjectFile;
+namespace Altinn.Studio.AppUpgrade.ProjectFile;
 
 /// <summary>Reads a bare package version or an exact NuGet bracketed version.</summary>
 internal static class PinnedPackageVersion

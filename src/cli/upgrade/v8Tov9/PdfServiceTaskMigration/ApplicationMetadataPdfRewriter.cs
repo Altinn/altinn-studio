@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
 
 /// <summary>
 /// Reads applicationmetadata.json to determine which tasks need a PDF service task, and strips the

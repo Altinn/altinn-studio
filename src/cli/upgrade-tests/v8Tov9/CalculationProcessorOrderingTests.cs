@@ -1,10 +1,10 @@
 using System.Reflection;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 public sealed class CalculationProcessorOrderingTests
 {

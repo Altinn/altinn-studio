@@ -1,6 +1,6 @@
 using AngleSharp.Dom;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.IndexMigration;
 
 /// <summary>
 /// Matches known customization patterns that can be migrated

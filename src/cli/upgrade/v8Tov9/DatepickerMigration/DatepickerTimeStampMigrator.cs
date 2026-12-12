@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.DatepickerMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.DatepickerMigration;
 
 /// <summary>
 /// Adds explicit <c>timeStamp: true</c> on Datepicker components that omit the property.

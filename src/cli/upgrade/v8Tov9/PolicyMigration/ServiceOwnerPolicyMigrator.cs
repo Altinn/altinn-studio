@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PolicyMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.PolicyMigration;
 
 /// <summary>
 /// Ensures the app's authorization policy lets the service owner (org) perform the process

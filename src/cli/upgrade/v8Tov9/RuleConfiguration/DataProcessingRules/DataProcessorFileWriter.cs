@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 
 internal enum ProcessorWrite
 {

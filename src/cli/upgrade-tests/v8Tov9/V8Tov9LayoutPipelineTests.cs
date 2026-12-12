@@ -1,10 +1,9 @@
 using System.Text;
 using System.Text.Json.Nodes;
-using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
+using Altinn.Studio.AppUpgrade.v8Tov9;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 public sealed class V8Tov9LayoutPipelineTests : IDisposable
 {

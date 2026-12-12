@@ -1,8 +1,8 @@
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.Models;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration;
 
 /// <summary>
 /// Conditional expressions, calculations and generated processors consume the same revisions.

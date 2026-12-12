@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.LayoutRewriter.Mutators;
+namespace Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.LayoutRewriter.Mutators;
 
 /// <summary>
 /// Converts boolean saveWhileTyping, which v4 ignores: true (the default) is removed and false becomes

@@ -1,6 +1,6 @@
 using Microsoft.Build.Locator;
 
-namespace Altinn.Studio.Cli.Upgrade;
+namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>Registers a runtime-compatible SDK once for the code that evaluates MSBuild in process.</summary>
 internal static class MSBuildRegistration

@@ -1,9 +1,8 @@
 using System.Text;
-using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
+using Altinn.Studio.AppUpgrade.v8Tov9;
+using Altinn.Studio.AppUpgrade.v8Tov9.IndexMigration;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 public sealed class IndexCshtmlMigratorTests : IDisposable
 {

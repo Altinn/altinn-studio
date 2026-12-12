@@ -1,6 +1,6 @@
 using System.Collections.Frozen;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
 internal sealed record SettingsStep(string Name, MigrationResult Result);
 

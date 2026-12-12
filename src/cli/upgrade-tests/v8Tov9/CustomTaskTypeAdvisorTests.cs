@@ -1,8 +1,8 @@
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
-using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
+using Altinn.Studio.AppUpgrade.v8Tov9;
+using Altinn.Studio.AppUpgrade.v8Tov9.ProcessAdvisories;
+using static Altinn.Studio.AppUpgrade.Tests.v8Tov9.BpmnBuilder;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 public sealed class CustomTaskTypeAdvisorTests : IDisposable
 {

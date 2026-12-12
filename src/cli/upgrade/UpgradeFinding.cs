@@ -1,4 +1,4 @@
-namespace Altinn.Studio.Cli.Upgrade;
+namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>How a finding affects an upgrade, independent of how a client renders it.</summary>
 public enum UpgradeSeverity

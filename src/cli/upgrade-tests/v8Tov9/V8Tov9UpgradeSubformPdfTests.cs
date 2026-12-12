@@ -1,8 +1,7 @@
-using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
-using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
+using Altinn.Studio.AppUpgrade.v8Tov9;
+using static Altinn.Studio.AppUpgrade.Tests.v8Tov9.BpmnBuilder;
 
-namespace Studioctl.Tests.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 
 /// <summary>
 /// End-to-end ordering check for the subform PDF task step: it runs after the layout migrations and the layout-set

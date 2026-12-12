@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Altinn.Studio.Cli.Upgrade;
+namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>
 /// The adapter for rules that still operate on files. The upgrade supplies a writer bound to a

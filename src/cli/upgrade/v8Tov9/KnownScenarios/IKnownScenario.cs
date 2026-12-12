@@ -1,6 +1,6 @@
-using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.KnownScenarios;
 
 /// <summary>
 /// A narrow rewrite of one code pattern found in deployed v8 apps that v9 refuses or breaks. A scenario matches

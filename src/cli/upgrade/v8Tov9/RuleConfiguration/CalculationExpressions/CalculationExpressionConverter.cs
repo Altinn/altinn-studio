@@ -1,10 +1,10 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Acornima.Ast;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
+using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.Models;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 
 // Unlike conditional rendering, calculations need the value returned by the whole function,
 // including assignments and branch-local returns. Unsupported JS semantics stay in C#.

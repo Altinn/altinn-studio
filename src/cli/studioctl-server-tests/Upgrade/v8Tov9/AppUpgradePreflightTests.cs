@@ -1,3 +1,4 @@
+using Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;

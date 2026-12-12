@@ -3,7 +3,7 @@ using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.EFormidlingServiceTaskMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.EFormidlingServiceTaskMigration;
 
 /// <summary>
 /// Outcome of the eFormidling service task insertion.

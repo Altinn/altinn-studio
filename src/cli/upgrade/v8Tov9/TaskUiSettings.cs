@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
 /// <summary>
 /// Finds a task's UI settings for the steps that run after the layout-set migration: in the task folder

@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.DeprecatedLayoutPropertiesMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.DeprecatedLayoutPropertiesMigration;
 
 internal sealed record DeprecatedLayoutPropertiesMigrationResult(
     int FilesChanged,

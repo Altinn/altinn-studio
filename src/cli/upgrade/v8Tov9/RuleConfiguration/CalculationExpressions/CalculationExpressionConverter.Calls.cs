@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using Acornima.Ast;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 
 internal sealed partial class CalculationExpressionConverter
 {

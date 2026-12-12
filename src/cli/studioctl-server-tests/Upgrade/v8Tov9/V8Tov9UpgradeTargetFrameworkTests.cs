@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Xml.Linq;
-using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.AppUpgrade;
+using Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;

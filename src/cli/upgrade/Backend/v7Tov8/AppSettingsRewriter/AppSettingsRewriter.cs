@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.AppSettingsRewriter;
+namespace Altinn.Studio.AppUpgrade.Backend.v7Tov8.AppSettingsRewriter;
 
 /// <summary>
 /// Rewrites the appsettings.*.json files

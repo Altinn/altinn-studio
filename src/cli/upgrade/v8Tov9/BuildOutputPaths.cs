@@ -1,4 +1,4 @@
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade.v8Tov9;
 
 /// <summary>
 /// Helper for skipping build output (<c>bin</c>/<c>obj</c>) when walking an app's source tree, so

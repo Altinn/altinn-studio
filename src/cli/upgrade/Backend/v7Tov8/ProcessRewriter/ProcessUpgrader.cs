@@ -2,7 +2,7 @@ using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 
-namespace Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.ProcessRewriter;
+namespace Altinn.Studio.AppUpgrade.Backend.v7Tov8.ProcessRewriter;
 
 /// <summary>
 /// Upgrade the process file

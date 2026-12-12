@@ -2,7 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
+namespace Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration;
 
 internal sealed record LayoutSet(string Id, string? DataType, string? Type, bool IsSubform, IReadOnlyList<string> Tasks)
 {

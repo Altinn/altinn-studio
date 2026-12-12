@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.CodeRewriters;
+namespace Altinn.Studio.AppUpgrade.Backend.v7Tov8.CodeRewriters;
 
 /// <summary>
 /// Rewrite the types of moved interfaces
