@@ -1305,6 +1305,84 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         Assert.DoesNotContain("layouts/pdfReceipt.json", Files(DataTaskFolder).Keys);
     }
 
+    private void WritePartialLayoutMigration(bool copyRequired)
+    {
+        WriteMetadataForTask1();
+        WriteDataThenFeedbackProcess();
+        _app.Write(
+            "ui/layout-sets.json",
+            """
+            { "sets": [
+              { "id": "form", "dataType": "datamodel", "tasks": ["Task_1"] },
+              { "id": "other", "tasks": ["other"] }
+            ] }
+            """
+        );
+        _app.Write("ui/other/Settings.json", "{}");
+        WriteTaskUi(
+            "ui/form",
+            LayoutSettings(defaultDataType: null),
+            copyRequired ? ["""{ "id": "nav", "type": "NavigationBar" }"""] : []
+        );
+
+        var plan = _app.MoveLayouts();
+        Assert.False(plan.LayoutSetsDeleted);
+        Assert.Equal("other", Assert.Single(plan.Findings).Subject);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CustomPdfUsesVerifiedTaskFolderWhileAnUnrelatedBindingIsPending(bool copyRequired)
+    {
+        WritePartialLayoutMigration(copyRequired);
+        var original = _app.ReadBytes("ui/form/layouts/pdfReceipt.json");
+
+        var result = await MigrateResult();
+
+        Assert.False(HasAutoPdfTaskIds(PdfTaskAfter("Task_1")));
+        Assert.Equal("datamodel", Json($"{PdfTaskFolder}/Settings.json")["defaultDataType"]?.GetValue<string>());
+        Assert.Equal(
+            "pdfReceipt",
+            Json($"{PdfTaskFolder}/Settings.json")["pages"]?["pdfLayoutName"]?.GetValue<string>()
+        );
+        Assert.DoesNotContain(
+            "enablePdfCreation",
+            _app.Read("config/applicationmetadata.json"),
+            StringComparison.Ordinal
+        );
+        Assert.Equal(original, _app.ReadBytes("ui/form/layouts/pdfReceipt.json"));
+        Assert.Equal(original, _app.ReadBytes($"{DataTaskFolder}/layouts/pdfReceipt.json"));
+        Assert.Equal(copyRequired, result.RequiresManualFollowUp);
+        Assert.Empty(_app.MoveLayouts().Edits);
+        var repeat = await MigrateResult();
+        Assert.Empty(repeat.Edits);
+        Assert.Equal(copyRequired, repeat.RequiresManualFollowUp);
+        if (copyRequired)
+            Assert.Contains(repeat.Findings, f => f.Code == "pdf.reviewCopiedFolder");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CustomPdfWaitsWhenTheCopiedTaskFolderIsIncompleteOrDivergent(bool missing)
+    {
+        WritePartialLayoutMigration(copyRequired: false);
+        var page = $"{DataTaskFolder}/layouts/{_pageOrder[0]}.json";
+        if (missing)
+            File.Delete(Path.Combine(_app.Root, "App", page));
+        else
+            _app.Write(page, "{}");
+
+        var result = await MigrateResult();
+
+        Assert.Contains(result.Findings, f => f.Code == "pdf.pendingLayoutSet");
+        Assert.True(result.RequiresManualFollowUp);
+        Assert.Empty(result.Edits);
+        Assert.False(FolderExists(PdfTaskFolder));
+        Assert.Contains("enablePdfCreation", _app.Read("config/applicationmetadata.json"), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task LayoutSetMigrationHeldBack_TaskWithCustomPdfLayout_IsSkippedUntilRerun()
     {

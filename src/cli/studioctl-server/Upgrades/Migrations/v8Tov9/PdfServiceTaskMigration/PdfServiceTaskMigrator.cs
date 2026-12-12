@@ -151,7 +151,6 @@ internal sealed class PdfServiceTaskMigrator
         var needsInsertion = plan.Tasks.Count > 0;
         var checkCopies =
             taskUi.UiFolder is { } folder
-            && !File.Exists(Path.Combine(folder, AppPaths.LayoutSetsFileName))
             && Directory.EnumerateDirectories(folder, PdfProcessRewriter.PdfTaskPrefix + "*").Any();
         PdfProcessRewriter? processRewriter = null;
         if (needsInsertion || checkCopies)
@@ -373,6 +372,9 @@ internal sealed class PdfServiceTaskMigrator
 
         foreach (var taskId in process.CustomPdfSources().Where(TaskUiSettings.IsPlainFolderName))
         {
+            if (!taskUi.CanUseTaskFolder(taskId))
+                continue;
+
             var taskFolder = Path.Combine(folder, taskId);
             var pdfFolder = Path.Combine(folder, PdfProcessRewriter.PdfTaskIdFor(taskId));
             if (PdfTaskUiPlanner.ReviewCopy(taskId, taskFolder, pdfFolder) is { } copy)

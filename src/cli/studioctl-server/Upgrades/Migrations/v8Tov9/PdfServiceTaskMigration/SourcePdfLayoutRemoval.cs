@@ -35,6 +35,9 @@ internal static class SourcePdfLayoutRemoval
         Func<string, string> displayPath
     )
     {
+        if (source.RetainForLayoutMigration)
+            return (new(PdfSourceDisposition.RetainedLayoutSet), []);
+
         var name = source.PdfLayoutName;
         var settingsFile = Path.Combine(source.UiFolder, AppPaths.TaskSettingsFileName);
         var layoutFile = Path.Combine(source.UiFolder, AppPaths.LayoutsFolderName, $"{name}.json");

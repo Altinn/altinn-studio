@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -18,17 +20,24 @@ internal sealed class TaskUiSettings
 
     private readonly string _projectFolder;
     private readonly Lazy<LayoutSetRevision?> _layoutSets;
+    private readonly Lazy<ValueList<string>> _verifiedTaskFolders;
 
     internal TaskUiSettings(AppFiles files)
     {
         _projectFolder = files.Root;
         _layoutSets = new Lazy<LayoutSetRevision?>(files.ReadLayoutSets);
+        // A retained mapping can describe a partial conversion. Reuse the same collision,
+        // binding and copy checks against this revision, only if a later rule needs proof.
+        _verifiedTaskFolders = new(() => new LayoutSetsToTaskUiMigrator(files).ReadLayoutPlan().VerifiedTaskFolders);
         var ui = AppFiles.UiDirectory(files.Root);
         UiFolder = Directory.Exists(ui) ? ui : null;
     }
 
     // One task or PDF pass may resolve many folders against the same retained v8 mapping.
     internal LayoutSetRevision? LayoutSets => _layoutSets.Value;
+
+    internal bool CanUseTaskFolder(string taskId) =>
+        LayoutSets is null || _verifiedTaskFolders.Value.Contains(taskId, StringComparer.Ordinal);
 
     internal static ProcessReadFailure MappingFailure(LayoutSetRevision mapping) =>
         mapping switch

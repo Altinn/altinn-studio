@@ -21,7 +21,11 @@ internal abstract record SourceTaskPdfLayout
     /// PDF service task renders it from a copy of the task folder in <paramref name="PdfTaskUiFolder"/>.
     /// </summary>
     public sealed record Custom(string UiFolder, string PdfTaskUiFolder, string PdfLayoutName, string? DefaultDataType)
-        : SourceTaskPdfLayout;
+        : SourceTaskPdfLayout
+    {
+        // Both folders must still agree when the layout migration resumes.
+        internal bool RetainForLayoutMigration { get; init; }
+    }
 
     /// <summary>
     /// The task's PDF cannot be migrated automatically. <paramref name="Finding"/> records the cause.
@@ -60,8 +64,8 @@ internal sealed class SourceTaskPdfLayoutResolver(TaskUiSettings taskUiSettings)
     }
 
     /// <summary>
-    /// The layout-set migration was held back, so the task's UI is still in a v8 layout set. A custom
-    /// layout cannot be copied for the PDF service task until that migration has moved it to a task folder.
+    /// A v8 mapping may still be needed by another task. Use a custom layout only from a
+    /// verified task folder. Otherwise report the original set that still needs conversion.
     /// </summary>
     private SourceTaskPdfLayout ResolveFromLayoutSets(string uiFolder, LayoutSetRevision mapping, string taskId)
     {
@@ -76,6 +80,12 @@ internal sealed class SourceTaskPdfLayoutResolver(TaskUiSettings taskUiSettings)
         var layout = ResolveFromFolder(uiFolder, layoutSetId, taskId);
         if (layout is not SourceTaskPdfLayout.Custom custom)
             return layout;
+
+        if (
+            taskUiSettings.CanUseTaskFolder(taskId)
+            && ResolveFromFolder(uiFolder, taskId, taskId) is SourceTaskPdfLayout.Custom ready
+        )
+            return ready with { RetainForLayoutMigration = true };
 
         return new SourceTaskPdfLayout.Unresolved(
             UpgradeFinding.Review(

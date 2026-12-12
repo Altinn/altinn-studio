@@ -58,6 +58,7 @@ internal enum PdfSourceDisposition
     Removed,
     InvalidSettings,
     ListedPage,
+    RetainedLayoutSet,
     Referenced,
     UnsafeEdit,
 }

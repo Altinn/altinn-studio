@@ -169,6 +169,8 @@ internal static partial class UpgradePresentation
         var settings = $"{folders.Source}/{AppPaths.TaskSettingsFileName}";
         var reason = change.Disposition switch
         {
+            PdfSourceDisposition.RetainedLayoutSet =>
+                "the task folder must still match its original layout set while the remaining bindings are resolved",
             PdfSourceDisposition.InvalidSettings => $"{settings} is not a JSON object",
             PdfSourceDisposition.ListedPage => $"'{folders.Name}' is one of the task's pages too",
             PdfSourceDisposition.Referenced => $"{change.Reference} refers to '{folders.Name}'",

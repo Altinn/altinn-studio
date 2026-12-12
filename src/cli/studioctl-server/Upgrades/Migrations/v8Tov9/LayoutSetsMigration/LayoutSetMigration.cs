@@ -22,6 +22,7 @@ internal sealed class LayoutSetMigration
     private readonly List<UpgradeFinding> _issues = [];
     private readonly List<UpgradeFinding> _missingBindings = [];
     private readonly List<LayoutPageCopy> _pageCopies = [];
+    private readonly List<string> _verifiedTaskFolders = [];
     private int _copies;
     private int _renames;
 
@@ -123,6 +124,7 @@ internal sealed class LayoutSetMigration
             {
                 Edits = _edits,
                 Findings = _missingBindings,
+                VerifiedTaskFolders = [.. _verifiedTaskFolders],
                 Transfers = LayoutPageTransfer.From(_pageCopies, _ => false),
             };
 
@@ -208,7 +210,9 @@ internal sealed class LayoutSetMigration
             return;
         }
 
-        if (!PlanSettings(set, id, source?.GetValueOrDefault(Settings), target?.GetValueOrDefault(Settings)))
+        int before = _edits.Count;
+        var binding = PlanSettings(set, id, source?.GetValueOrDefault(Settings), target?.GetValueOrDefault(Settings));
+        if (binding == Binding.Conflict)
             return;
 
         if (set.Id != id && source is not null)
@@ -231,6 +235,11 @@ internal sealed class LayoutSetMigration
             else
                 _copies++;
         }
+
+        // A later rule may use the folder only when the current bytes already satisfy this
+        // transition. A proposed copy or repair is not evidence about the files on disk.
+        if (binding == Binding.BoundTask && target is not null && _edits.Count == before)
+            _verifiedTaskFolders.Add(id);
     }
 
     private static bool CanResumeCopy(UiFiles source, UiFiles target) =>
@@ -239,7 +248,15 @@ internal sealed class LayoutSetMigration
             || source.TryGetValue(file.Key, out var original) && original.AsSpan().SequenceEqual(file.Value)
         );
 
-    private bool PlanSettings(LayoutSet set, string id, byte[]? source, byte[]? target)
+    private enum Binding
+    {
+        BoundTask,
+        Standalone,
+        Missing,
+        Conflict,
+    }
+
+    private Binding PlanSettings(LayoutSet set, string id, byte[]? source, byte[]? target)
     {
         var taskId = set.IsSubform || (set.Tasks.Count == 0 && set.Source.Type == "receipt") ? null : id;
         V9TaskSettingsEdit Bind(byte[]? bytes) =>
@@ -262,17 +279,17 @@ internal sealed class LayoutSetMigration
                 _edits.Add(new DocumentEdit($"{id}/{Settings}", null, source));
             else if (source is not null && !source.AsSpan().SequenceEqual(target))
                 _issues.Add(LayoutFindings.SettingsConflict(id, set, id));
-            return true;
+            return Binding.Missing;
         }
         if (edit is V9TaskSettingsEdit.InvalidBinding binding)
         {
             _issues.Add(LayoutFindings.Binding(_bindings, id, set, binding.Issue));
-            return false;
+            return Binding.Conflict;
         }
         if (edit is V9TaskSettingsEdit.Conflict)
         {
             _issues.Add(LayoutFindings.SettingsConflict(id, set, target is null ? set.Id : id));
-            return false;
+            return Binding.Conflict;
         }
         var proposed = edit is V9TaskSettingsEdit.Changed replacement ? FormatSettings(replacement) : current;
         // A resumed destination must still contain all unrelated source settings. Otherwise deleting
@@ -287,12 +304,12 @@ internal sealed class LayoutSetMigration
             )
             {
                 _issues.Add(LayoutFindings.SettingsConflict(id, set, id));
-                return false;
+                return Binding.Conflict;
             }
         }
         if (proposed is not null && (target is null || !target.AsSpan().SequenceEqual(proposed)))
             _edits.Add(new DocumentEdit($"{id}/{Settings}", target, proposed));
-        return true;
+        return !set.IsSubform && set.Tasks.Count != 0 ? Binding.BoundTask : Binding.Standalone;
     }
 
     // The v9 upgrader emits indented UTF-8 without a preamble for ordinary JSON.
@@ -342,6 +359,9 @@ internal sealed class LayoutSetPlan
     public ValueList<LayoutPageTransfer> Transfers { get; init; }
     public IReadOnlyList<string> RetiredFolders { get; init; } = [];
     public IReadOnlyList<UpgradeFinding> Findings { get; init; } = [];
+
+    /// <summary>Task folders already complete even though other bindings keep the v8 mapping in place.</summary>
+    public ValueList<string> VerifiedTaskFolders { get; init; }
     public bool LayoutSetsDeleted { get; init; }
     public int MigratedFolderCount { get; init; }
     public int RenamedFolderCount { get; init; }
