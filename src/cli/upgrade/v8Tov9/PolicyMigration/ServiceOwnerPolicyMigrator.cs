@@ -207,7 +207,7 @@ internal sealed class ServiceOwnerPolicyMigrator
 
         try
         {
-            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(metadataFile));
+            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(metadataFile), AppFileJson.Document);
             var org = doc.RootElement.TryGetProperty("org", out var orgProp) ? orgProp.GetString() : null;
 
             // An app that deletes its own instances at process end does so as the service owner, so

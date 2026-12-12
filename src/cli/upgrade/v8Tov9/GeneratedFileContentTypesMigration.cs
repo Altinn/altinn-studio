@@ -44,12 +44,6 @@ internal static class GeneratedFileContentTypesMigration
     private static readonly XNamespace _bpmnNs = "http://www.omg.org/spec/BPMN/20100524/MODEL";
     private static readonly XNamespace _altinnNs = "http://altinn.no/process";
 
-    private static readonly JsonReaderOptions _readerOptions = new()
-    {
-        CommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true,
-    };
-
     public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var messages = new List<UpgradeMessage>();
@@ -217,7 +211,7 @@ internal static class GeneratedFileContentTypesMigration
     /// </summary>
     private static List<DataType> ReadDataTypes(byte[] json)
     {
-        var reader = new Utf8JsonReader(json, _readerOptions);
+        var reader = new Utf8JsonReader(json, AppFileJson.Reader);
         var dataTypes = new List<DataType>();
         string? rootProperty = null;
         var inDataTypes = false;

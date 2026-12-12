@@ -14,12 +14,6 @@ internal static class AllowedContributorsMigration
     private const string NewName = "allowedContributors";
     private const string MetadataPath = "config/applicationmetadata.json";
 
-    private static readonly JsonReaderOptions _readerOptions = new()
-    {
-        CommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true,
-    };
-
     public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var messages = new List<UpgradeMessage>();
@@ -87,7 +81,7 @@ internal static class AllowedContributorsMigration
     /// </summary>
     private static List<DataType> ReadDataTypes(byte[] json)
     {
-        var reader = new Utf8JsonReader(json, _readerOptions);
+        var reader = new Utf8JsonReader(json, AppFileJson.Reader);
         var dataTypes = new List<DataType>();
         string? rootProperty = null;
         var inDataTypes = false;

@@ -26,12 +26,6 @@ internal static class OnProcessEndConfirmMigration
         CommentHandling = JsonCommentHandling.Skip,
     };
 
-    private static readonly JsonReaderOptions _metadataOptions = new()
-    {
-        AllowTrailingCommas = true,
-        CommentHandling = JsonCommentHandling.Skip,
-    };
-
     public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
         var messages = new List<UpgradeMessage>();
@@ -357,7 +351,7 @@ internal static class OnProcessEndConfirmMigration
     /// <summary>Reads the root object, and the <c>onProcessEnd</c> object in it.</summary>
     private static MetadataObject ReadRoot(byte[] json)
     {
-        var reader = new Utf8JsonReader(json, _metadataOptions);
+        var reader = new Utf8JsonReader(json, AppFileJson.Reader);
         if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
             throw new JsonException("The root is not an object.");
         var root = ReadObject(ref reader, descend: true);

@@ -51,7 +51,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
     /// </summary>
     public LegacyEFormidlingConfiguration? ReadLegacyConfiguration()
     {
-        using var doc = JsonDocument.Parse(File.ReadAllText(_metadataFile));
+        using var doc = JsonDocument.Parse(File.ReadAllText(_metadataFile), AppFileJson.Document);
         if (
             doc.RootElement.ValueKind != JsonValueKind.Object
             || !doc.RootElement.TryGetProperty("eFormidling", out var block)
@@ -172,7 +172,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
         var resultBytes = RemoveSpan(bytes, removeStart, removeEnd, danglingCommaIndex);
         try
         {
-            using var _ = JsonDocument.Parse(StripUtf8Bom(resultBytes));
+            using var _ = JsonDocument.Parse(StripUtf8Bom(resultBytes), AppFileJson.Document);
         }
         catch (JsonException ex)
         {
@@ -198,7 +198,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
 
         var memory = StripUtf8Bom(bytes);
         var bomLength = bytes.Length - memory.Length;
-        var reader = new Utf8JsonReader(memory.Span);
+        var reader = new Utf8JsonReader(memory.Span, AppFileJson.Reader);
         while (reader.Read())
         {
             if (

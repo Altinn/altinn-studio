@@ -183,7 +183,7 @@ internal sealed class IndexCshtmlMigrator
         }
 
         var json = await File.ReadAllTextAsync(metadataPath, cancellationToken);
-        using var doc = JsonDocument.Parse(json);
+        using var doc = JsonDocument.Parse(json, AppFileJson.Document);
 
         if (doc.RootElement.TryGetProperty("id", out var idElement))
         {
