@@ -119,10 +119,17 @@ internal static class DataTypeTaskIdsMigration
     }
 
     // Merely silencing ALTINNAPP0603 would also succeed if an edit deleted the entire data type.
-    internal static bool PreservesBindings(MetadataBindings source, MetadataBindings? candidate, TaskIdEdit[] edits)
+    internal static bool PreservesBindings(
+        MetadataBindings source,
+        MetadataBindings? candidate,
+        TaskIdEdit[]? edits = null
+    )
     {
         if (
-            candidate is not { HasDataTypes: true, HasDuplicateDataTypes: false }
+            candidate is null
+            || candidate.HasDuplicateDataTypes
+            || candidate.HasInvalidDataTypes
+            || candidate.HasDataTypes != source.HasDataTypes
             || candidate.DataTypes.Count != source.DataTypes.Count
         )
             return false;
@@ -134,7 +141,8 @@ internal static class DataTypeTaskIdsMigration
             if (before.Id != after.Id || before.BoundTasks != after.BoundTasks)
                 return false;
             if (
-                edits[i] != TaskIdEdit.Keep
+                edits is not null
+                && edits[i] != TaskIdEdit.Keep
                 && (
                     after.TaskId is not null
                     || after.HasDuplicateTaskIds
