@@ -98,10 +98,14 @@ func TestSavedReportLabelsLineNumbersOnce(t *testing.T) {
 		t.Fatal(stdout.String())
 	}
 	stdout.Reset()
-	if err := saved.SelectTopic("Imports"); err != nil {
+	selected, err := saved.ForTopic("Imports")
+	if err != nil {
 		t.Fatal(err)
 	}
-	saved.Print(out, root, "Imports")
+	selected.Print(out, root, "Imports")
+	if len(saved.Report.Findings) != 2 {
+		t.Fatal("topic selection mutated the saved report")
+	}
 	if strings.Contains(stdout.String(), "time of analysis") {
 		t.Fatal(stdout.String())
 	}

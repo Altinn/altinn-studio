@@ -146,7 +146,8 @@ func (c *AppCommand) runUpgradeReport(ctx context.Context, args []string) error 
 	if err != nil {
 		return fmt.Errorf("upgrade report: %w", err)
 	}
-	if err = saved.SelectTopic(topic); err != nil {
+	saved, err = saved.ForTopic(topic)
+	if err != nil {
 		return fmt.Errorf("upgrade report: %w", err)
 	}
 	if asJSON {

@@ -22,18 +22,19 @@ var (
 
 // UpgradeReport is the durable, structured subset. Never persist free-form server output or steps.
 type UpgradeReport struct {
-	RunID           string           `json:"runId"`
-	EngineVersion   string           `json:"engineVersion,omitempty"`
-	Mode            string           `json:"mode"`
-	Kind            string           `json:"kind"`
-	SourceDigest    string           `json:"sourceDigest"`
-	CandidateDigest string           `json:"candidateDigest"`
-	Target          string           `json:"target"`
-	Outcome         string           `json:"outcome"`
-	Changes         []UpgradeChange  `json:"changes"`
-	Findings        []UpgradeFinding `json:"findings"`
-	Checks          []UpgradeCheck   `json:"checks"`
-	SchemaVersion   int              `json:"schemaVersion"`
+	EvidenceHashes  map[string]string `json:"evidenceHashes,omitempty"`
+	RunID           string            `json:"runId"`
+	EngineVersion   string            `json:"engineVersion,omitempty"`
+	Mode            string            `json:"mode"`
+	Kind            string            `json:"kind"`
+	SourceDigest    string            `json:"sourceDigest"`
+	CandidateDigest string            `json:"candidateDigest"`
+	Target          string            `json:"target"`
+	Outcome         string            `json:"outcome"`
+	Changes         []UpgradeChange   `json:"changes"`
+	Findings        []UpgradeFinding  `json:"findings"`
+	Checks          []UpgradeCheck    `json:"checks"`
+	SchemaVersion   int               `json:"schemaVersion"`
 }
 
 // UpgradeChange distinguishes proposed edits from actual effects.

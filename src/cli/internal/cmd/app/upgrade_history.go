@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +22,7 @@ import (
 const upgradeHistoryLimit = 10
 
 var (
+	errTopicMissing      = errors.New("no findings for this topic")
 	errReportMissing     = errors.New("no matching saved upgrade report in this checkout")
 	errInvalidReport     = errors.New("invalid or unsupported upgrade report")
 	errHistoryInsideApp  = errors.New("cannot store upgrade history inside the app")
@@ -179,24 +181,57 @@ func (s *Service) LoadUpgrade(checkout, runID string) (SavedUpgrade, error) {
 	return SavedUpgrade{}, errReportMissing
 }
 
-// Stale reports whether a file in the upgrade changed since the run. A
-// preview expects the original bytes, an applied edit expects the new bytes.
-func (s *SavedUpgrade) Stale(checkout string) bool {
+// ForTopic returns a report with just the requested actions. File counts and
+// outcome still describe the entire run. The original report stays intact.
+func (s SavedUpgrade) ForTopic(topic string) (SavedUpgrade, error) {
+	if topic == "" {
+		return s, nil
+	}
+	report := *s.Report
+	report.Findings = nil
+	for _, f := range s.Report.Findings {
+		if strings.EqualFold(f.Topic, topic) {
+			report.Findings = append(report.Findings, f)
+		}
+	}
+	if len(report.Findings) == 0 {
+		return SavedUpgrade{}, fmt.Errorf("%w: %s", errTopicMissing, topic)
+	}
+	s.Report = &report
+	return s, nil
+}
+
+// Stale checks the expected working copy, including locations that required
+// manual work and were never edited. A partial application can contain both
+// original and new files. The recorded write receipt determines which to use.
+func (s SavedUpgrade) Stale(checkout string) bool {
 	root, err := os.OpenRoot(checkout)
 	if err != nil {
 		return true
 	}
-	stale := slices.ContainsFunc(s.Report.Changes, func(change studioctlserver.UpgradeChange) bool {
+	expected := make(map[string]string, len(s.Report.Changes)+len(s.Report.EvidenceHashes))
+	maps.Copy(expected, s.Report.EvidenceHashes)
+	for _, change := range s.Report.Changes {
 		hash := change.BeforeHash
 		if change.Applied {
 			hash = change.AfterHash
 		}
-		return !matchesFile(root, change.Path, hash)
-	})
+		expected[change.Path] = hash
+	}
+	stale := false
+	for path, hash := range expected {
+		if !matchesFile(root, path, hash) {
+			stale = true
+			break
+		}
+	}
 	return root.Close() != nil || stale
 }
 
 func matchesFile(root *os.Root, path, hash string) bool {
+	if !filepath.IsLocal(path) {
+		return false
+	}
 	info, err := root.Lstat(path)
 	if hash == "" {
 		return errors.Is(err, os.ErrNotExist)

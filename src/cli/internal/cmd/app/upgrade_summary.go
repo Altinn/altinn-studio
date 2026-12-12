@@ -2,7 +2,6 @@ package app
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,30 +12,8 @@ import (
 	"altinn.studio/studioctl/internal/ui"
 )
 
-var errTopicMissing = errors.New("no findings for this topic")
-
-// SelectTopic narrows a copy of the report to one topic, including all of its
-// actions and locations. The outcome and file counts still describe the run.
-func (s *SavedUpgrade) SelectTopic(topic string) error {
-	if topic == "" {
-		return nil
-	}
-	report := *s.Report
-	report.Findings = nil
-	for _, f := range s.Report.Findings {
-		if strings.EqualFold(f.Topic, topic) {
-			report.Findings = append(report.Findings, f)
-		}
-	}
-	if len(report.Findings) == 0 {
-		return fmt.Errorf("%w: %s", errTopicMissing, topic)
-	}
-	s.Report = &report
-	return nil
-}
-
 // Print renders a saved report without consulting the upgrade server.
-func (s *SavedUpgrade) Print(out *ui.Output, checkout string, topic string) {
+func (s SavedUpgrade) Print(out *ui.Output, checkout string, topic string) {
 	out.Printlnf("Saved %s  ·  %s", s.SavedAt.Format(time.RFC3339), s.Report.RunID)
 	if s.Report.EngineVersion != "" {
 		out.Printlnf("Upgrade engine %s", s.Report.EngineVersion)

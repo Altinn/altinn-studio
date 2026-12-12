@@ -122,3 +122,32 @@ func TestUpgradeHistoryCannotWriteIntoCheckout(t *testing.T) {
 		t.Fatalf("link to checkout: %v", err)
 	}
 }
+
+func TestSavedUpgradeChecksEvidenceAndPartialReceipt(t *testing.T) {
+	t.Parallel()
+	checkout := t.TempDir()
+	digest := func(value string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(value))) }
+	write := func(path, value string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(checkout, path), []byte(value), osutil.FilePermOwnerOnly); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("first.cs", "installed")
+	write("second.cs", "unmodified")
+	write("settings.json", "manual")
+	saved := SavedUpgrade{Report: &studioctlserver.UpgradeReport{
+		EvidenceHashes: map[string]string{"settings.json": digest("manual"), "first.cs": digest("old")},
+		Changes: []studioctlserver.UpgradeChange{
+			{Path: "first.cs", BeforeHash: digest("old"), AfterHash: digest("installed"), Applied: true},
+			{Path: "second.cs", BeforeHash: digest("unmodified"), AfterHash: digest("planned")},
+		},
+	}}
+	if saved.Stale(checkout) {
+		t.Fatal("partial receipt failed to supersede original evidence")
+	}
+	write("settings.json", "edited by hand")
+	if !saved.Stale(checkout) {
+		t.Fatal("missing stale warning for an unmodified file cited by a finding")
+	}
+}
