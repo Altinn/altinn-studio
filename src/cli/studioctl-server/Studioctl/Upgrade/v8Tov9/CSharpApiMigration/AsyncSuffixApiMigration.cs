@@ -25,7 +25,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// <p><c>LayoutEvaluator</c> also lost its obsolete two-parameter overloads, one of which was a blocking
 /// synchronous <c>RemoveHiddenData</c> that would otherwise collide with the renamed method. A renamed
 /// two-argument <c>RemoveHiddenDataAsync</c> call gets the <c>evaluateRemoveWhenHidden: false</c> argument
-/// the obsolete overload passed; a synchronous call cannot be awaited mechanically and is reported.</p>
+/// the obsolete overload passed. A synchronous call that is a statement in an async method or lambda is awaited and
+/// gets the same argument; any other synchronous call is reported.</p>
 /// </remarks>
 internal sealed class AsyncSuffixApiMigration
 {
@@ -127,8 +128,8 @@ internal sealed class AsyncSuffixApiMigration
         {
             messages.Todo(
                 $"{location}: the synchronous LayoutEvaluator.RemoveHiddenData(state, rowRemovalOption) was "
-                    + "removed - await LayoutEvaluator.RemoveHiddenData(state, rowRemovalOption, "
-                    + "evaluateRemoveWhenHidden: false) instead"
+                    + "removed - await LayoutEvaluator.RemoveHiddenData(state, evaluateRemoveWhenHidden: false) "
+                    + "instead"
             );
         }
 
@@ -178,7 +179,8 @@ internal sealed class AsyncSuffixApiMigration
         public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
         {
             var invokedName = CSharpSemanticQueries.InvokedName(node)?.Identifier.ValueText;
-            if (invokedName == RemoveHiddenData && IsTwoArgumentLayoutEvaluatorCall(node))
+            var syncCall = invokedName == RemoveHiddenData && IsTwoArgumentLayoutEvaluatorCall(node);
+            if (syncCall && !CanAwait(node))
             {
                 SyncRemoveHiddenData.Add($"{_file.RelativePath}:{_file.GetLine(node)}");
             }
@@ -186,6 +188,28 @@ internal sealed class AsyncSuffixApiMigration
             if (base.VisitInvocationExpression(node) is not InvocationExpressionSyntax visited)
             {
                 return node;
+            }
+
+            if (syncCall && CanAwait(node))
+            {
+                // The removed overload passed evaluateRemoveWhenHidden: false, and v9 only has the async method
+                Changes.Add(
+                    $"{_file.RelativePath}:{_file.GetLine(node)}: awaited the synchronous {RemoveHiddenData} and "
+                        + "added evaluateRemoveWhenHidden: false"
+                );
+                var call = visited
+                    .WithArgumentList(
+                        visited.ArgumentList.WithArguments(
+                            AppendLikeLast(visited.ArgumentList.Arguments, _evaluateRemoveWhenHidden)
+                        )
+                    )
+                    .WithoutLeadingTrivia();
+                return SyntaxFactory
+                    .AwaitExpression(
+                        SyntaxFactory.Token(SyntaxKind.AwaitKeyword).WithTrailingTrivia(SyntaxFactory.Space),
+                        call
+                    )
+                    .WithLeadingTrivia(visited.GetLeadingTrivia());
             }
 
             var renamed =
@@ -244,6 +268,32 @@ internal sealed class AsyncSuffixApiMigration
         {
             Changes.Add($"{_file.RelativePath}:{_file.GetLine(parent)}: {token.ValueText} -> {replacement}");
             return SyntaxFactory.Identifier(replacement).WithTriviaFrom(token);
+        }
+
+        /// <summary>
+        /// Whether the call is a statement of its own in an async method, local function or lambda, so that awaiting
+        /// it keeps the order the code runs in.
+        /// </summary>
+        private static bool CanAwait(InvocationExpressionSyntax node)
+        {
+            if (node.Parent is not ExpressionStatementSyntax)
+            {
+                return false;
+            }
+
+            var modifiers = node.Ancestors()
+                .Select(ancestor =>
+                    ancestor switch
+                    {
+                        MethodDeclarationSyntax method => (SyntaxTokenList?)method.Modifiers,
+                        LocalFunctionStatementSyntax function => function.Modifiers,
+                        AnonymousFunctionExpressionSyntax function => function.Modifiers,
+                        AccessorDeclarationSyntax accessor => accessor.Modifiers,
+                        _ => null,
+                    }
+                )
+                .FirstOrDefault(found => found is not null);
+            return modifiers?.Any(SyntaxKind.AsyncKeyword) == true;
         }
 
         private bool IsTwoArgumentLayoutEvaluatorCall(InvocationExpressionSyntax node)

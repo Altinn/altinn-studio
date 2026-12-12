@@ -150,7 +150,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
                     public static class LayoutEvaluator
                     {
                         public static System.Threading.Tasks.Task RemoveHiddenData(
-                            LayoutEvaluatorState state, Altinn.App.Core.Helpers.RowRemovalOption option, bool evaluateRemoveWhenHidden) => null!;
+                            LayoutEvaluatorState state, bool evaluateRemoveWhenHidden) => null!;
                     }
                 }
                 """
