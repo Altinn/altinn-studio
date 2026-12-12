@@ -20,6 +20,12 @@ const StaleUpgradeWarning = "Files have changed since this run. Locations may be
 type reportView int
 
 const (
+	blockedStatus = "blocked"
+	manualStatus  = "manual"
+	failedStatus  = "failed"
+)
+
+const (
 	compact reportView = iota
 	detailed
 	offline
@@ -92,7 +98,7 @@ func printUpgradeSummary(out *ui.Output, report *studioctlserver.UpgradeReport, 
 	verdict, style := upgradeVerdict(report)
 	out.Printlnf("%s  ·  %s", out.Styled(target+verb, ui.CellStyleBold), out.Styled(verdict, style))
 	printChangeCounts(out, report)
-	printChecks(out, report.Checks)
+	printChecks(out, report.Checks, view)
 	if view != compact && hasLineNumbers(report.Findings) {
 		out.Println("Line numbers refer to the files at the time of analysis.")
 	}
@@ -100,9 +106,9 @@ func printUpgradeSummary(out *ui.Output, report *studioctlserver.UpgradeReport, 
 }
 
 func upgradeVerdict(report *studioctlserver.UpgradeReport) (string, ui.CellStyle) {
-	if report.Outcome == "manual" {
+	if report.Outcome == manualStatus {
 		for _, check := range report.Checks {
-			if check.Name == "migration" && check.Status == "blocked" {
+			if check.Name == "migration" && check.Status == blockedStatus {
 				return "blocked · manual follow-up required", ui.CellStyleAction
 			}
 		}
@@ -135,7 +141,7 @@ func printChangeCounts(out *ui.Output, report *studioctlserver.UpgradeReport) {
 	out.Printlnf("%s changed  ·  %d staged", fileCount(applied), staged)
 }
 
-func printChecks(out *ui.Output, checks []studioctlserver.UpgradeCheck) {
+func printChecks(out *ui.Output, checks []studioctlserver.UpgradeCheck, view reportView) {
 	if len(checks) == 0 {
 		return
 	}
@@ -145,7 +151,7 @@ func printChecks(out *ui.Output, checks []studioctlserver.UpgradeCheck) {
 		switch check.Status {
 		case "passed":
 			style = ui.CellStyleSuccess
-		case "blocked", "failed":
+		case blockedStatus, failedStatus:
 			style = ui.CellStyleError
 		case "unavailable":
 			style = ui.CellStyleWarning
@@ -153,12 +159,24 @@ func printChecks(out *ui.Output, checks []studioctlserver.UpgradeCheck) {
 			style = ui.CellStyleDim
 		}
 		label := check.Name + " " + out.Styled(check.Status, style)
-		if check.Reason != "" {
+		if len(check.BlockedRules) > 0 {
+			label += fmt.Sprintf(" (%d rules)", len(check.BlockedRules))
+		}
+		if check.BlockedBy != "" {
+			label += " by " + check.BlockedBy
+		} else if check.Reason != "" {
 			label += " (" + check.Reason + ")"
 		}
 		labels = append(labels, label)
 	}
 	out.Println(strings.Join(labels, "  ·  "))
+	if view != compact {
+		for _, check := range checks {
+			if len(check.BlockedRules) > 0 {
+				out.Println("  Blocked by " + check.BlockedBy + "  " + strings.Join(check.BlockedRules, ", "))
+			}
+		}
+	}
 }
 
 func hasLineNumbers(findings []studioctlserver.UpgradeFinding) bool {
@@ -182,13 +200,24 @@ func findingSection(severity string) findingGroup {
 	switch severity {
 	case "error":
 		return findingGroup{"Errors", 0, ui.CellStyleError}
-	case "manual":
+	case manualStatus:
 		return findingGroup{"Needs attention", 1, ui.CellStyleAction}
 	case "info":
 		const summaryOrder = 3
 		return findingGroup{"Summary", summaryOrder, ui.CellStyleSuccess}
 	default:
 		return findingGroup{"Review", 2, ui.CellStyleWarning}
+	}
+}
+
+func topicName(topic string) string {
+	switch topic {
+	case "metadata":
+		return "Metadata"
+	case "project":
+		return "Project"
+	default:
+		return topic
 	}
 }
 
@@ -213,12 +242,13 @@ func printFindings(out *ui.Output, findings []studioctlserver.UpgradeFinding, vi
 			out.Println("\n" + out.Styled(section.label, section.style))
 			previous, topic = section.label, ""
 		}
-		label := out.Styled(finding.Topic, ui.CellStyleBold)
+		name := topicName(finding.Topic)
+		label := out.Styled(name, ui.CellStyleBold)
 		if topic == finding.Topic {
-			label = strings.Repeat(" ", ui.DisplayWidth(finding.Topic))
+			label = strings.Repeat(" ", ui.DisplayWidth(name))
 		}
 		topic = finding.Topic
-		title := finding.Title
+		title, guidance := findingText(finding)
 		if finding.Subject != "" && !strings.Contains(title, finding.Subject) {
 			title += " (" + finding.Subject + ")"
 		}
@@ -230,25 +260,49 @@ func printFindings(out *ui.Output, findings []studioctlserver.UpgradeFinding, vi
 		}
 		out.Printlnf("  %s  %s", label, title)
 		if view != compact {
-			printEvidence(out, finding)
+			printEvidence(out, finding, title, guidance)
 		}
 	}
 }
 
-func printEvidence(out *ui.Output, finding studioctlserver.UpgradeFinding) {
-	if finding.Guidance != "" && finding.Guidance != finding.Title {
-		out.Println("    " + finding.Guidance)
+func printEvidence(out *ui.Output, finding studioctlserver.UpgradeFinding, title, guidance string) {
+	if guidance != "" && guidance != title {
+		out.Println("    " + guidance)
 	}
 	for _, item := range finding.Evidence {
-		location := item.Path
-		if item.Line > 0 {
-			location += fmt.Sprintf(":%d", item.Line)
-		}
-		if item.Symbol != "" {
-			location += "  " + item.Symbol
-		}
-		out.Println("    " + location)
+		out.Println("    " + evidenceLabel(item))
 	}
+}
+
+func evidenceLabel(item studioctlserver.UpgradeEvidence) string {
+	location := item.Path
+	if item.Line > 0 {
+		location += fmt.Sprintf(":%d", item.Line)
+	}
+	switch {
+	case item.PackageTarget != nil:
+		target := item.PackageTarget
+		if target.SourceVersion != "" {
+			location += "  " + target.PackageID + "  " + target.SourceVersion
+		} else {
+			location += fmt.Sprintf(
+				"  %s  v%d (minimum %s)",
+				target.PackageID,
+				target.MajorVersion,
+				target.MinimumVersion,
+			)
+		}
+		if target.ExitCode != nil {
+			location += fmt.Sprintf("  ·  exit %d", *target.ExitCode)
+		}
+	case item.Binding != nil:
+		location += "  " + bindingLabel(item.Binding)
+	case item.Layout != nil:
+		location += "  " + layoutLabel(item.Layout)
+	case item.Symbol != "":
+		location += "  " + item.Symbol
+	}
+	return location
 }
 
 func printChanges(out *ui.Output, report *studioctlserver.UpgradeReport) {

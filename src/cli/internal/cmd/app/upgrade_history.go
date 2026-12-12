@@ -90,7 +90,7 @@ func validRunID(id string) bool {
 // leave the last run intact. Keep failures with evidence.
 func (s *Service) StoreUpgrade(checkout string, result studioctlserver.AppUpgradeResult) (bool, error) {
 	report := result.Report
-	if report == nil || (report.Outcome == "failed" && report.SourceDigest == "" &&
+	if report == nil || (report.Outcome == failedStatus && report.SourceDigest == "" &&
 		len(report.Changes) == 0 && len(report.Findings) == 0) {
 		return false, nil
 	}

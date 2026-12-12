@@ -25,7 +25,8 @@ func printUpgradeOutput(out *ui.Output, result studioctlserver.AppUpgradeResult)
 // supporting information, when a step requires attention.
 func renderRemainingSteps(out *ui.Output, steps []studioctlserver.AppUpgradeStep, verbose bool) {
 	for _, step := range steps {
-		if step.Structured || !verbose && !hasDiagnostic(step) {
+		// Only a failed tool's transient output may add information to a structured step.
+		if step.Structured && (!verbose || !hasToolFailure(step)) || !verbose && !hasDiagnostic(step) {
 			continue
 		}
 		out.Println("\n" + out.Styled(step.Name, ui.CellStyleBold))
@@ -92,4 +93,10 @@ func hasLegacyDiagnostics(result studioctlserver.AppUpgradeResult) bool {
 		slices.ContainsFunc(result.Steps, func(step studioctlserver.AppUpgradeStep) bool {
 			return !step.Structured && hasDiagnostic(step)
 		})
+}
+
+func hasToolFailure(step studioctlserver.AppUpgradeStep) bool {
+	return slices.ContainsFunc(step.Messages, func(message studioctlserver.AppUpgradeMessage) bool {
+		return message.Status == studioctlserver.AppUpgradeStatusFail
+	})
 }

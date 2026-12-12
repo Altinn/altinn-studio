@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 
 	appsvc "altinn.studio/studioctl/internal/cmd/app"
@@ -65,7 +64,10 @@ func (c *AppCommand) executeUpgrade(ctx context.Context, flags appUpgradeFlags, 
 	}
 
 	var progress appsvc.UpgradeProgress
-	if !flags.jsonOutput && flags.kind == appUpgradeKindV9 {
+	stream := appsvc.UpgradeStream{Out: c.out}
+	if flags.jsonStream {
+		upgrade.OnProgress = stream.Progress
+	} else if !flags.jsonOutput && flags.kind == appUpgradeKindV9 {
 		progress = appsvc.NewUpgradeProgress(c.out)
 		upgrade.OnProgress = progress.Update
 	}
@@ -74,7 +76,12 @@ func (c *AppCommand) executeUpgrade(ctx context.Context, flags appUpgradeFlags, 
 	if err != nil {
 		return fmt.Errorf("upgrade app: %w", err)
 	}
-	if err := c.finishUpgrade(flags, detection.AppRoot, result); err != nil {
+	if flags.jsonStream {
+		c.saveUpgrade(detection.AppRoot, result)
+		if err := stream.Finish(result.Report); err != nil {
+			return fmt.Errorf("stream upgrade: %w", err)
+		}
+	} else if err := c.finishUpgrade(flags, detection.AppRoot, result); err != nil {
 		return err
 	}
 	if result.Failed() {
@@ -83,7 +90,7 @@ func (c *AppCommand) executeUpgrade(ctx context.Context, flags appUpgradeFlags, 
 	return nil
 }
 
-func (c *AppCommand) finishUpgrade(flags appUpgradeFlags, root string, result studioctlserver.AppUpgradeResult) error {
+func (c *AppCommand) saveUpgrade(root string, result studioctlserver.AppUpgradeResult) bool {
 	saved, err := c.service.StoreUpgrade(root, result)
 	if err != nil {
 		c.out.Diagnostic(
@@ -92,15 +99,15 @@ func (c *AppCommand) finishUpgrade(flags appUpgradeFlags, root string, result st
 		)
 		c.out.Verbosef("%v", err)
 	}
+	return saved
+}
+
+func (c *AppCommand) finishUpgrade(flags appUpgradeFlags, root string, result studioctlserver.AppUpgradeResult) error {
+	saved := c.saveUpgrade(root, result)
 	if flags.jsonOutput {
 		if !flags.preview {
 			// Existing scripts expect the original object even when the server streams.
-			result.Report = nil
-			result.Steps = slices.Clone(result.Steps)
-			for i := range result.Steps {
-				result.Steps[i].RuleID = ""
-				result.Steps[i].Structured = false
-			}
+			result = appsvc.LegacyUpgradeResult(result)
 		}
 		return printJSONOutput(c.out, "app upgrade", result)
 	}
@@ -161,6 +168,7 @@ type appUpgradeFlags struct {
 	verbose    bool
 	allowDirty bool
 	jsonOutput bool
+	jsonStream bool
 }
 
 const (
@@ -179,6 +187,7 @@ func (c *AppCommand) parseAppUpgradeFlags(args []string) (appUpgradeFlags, bool,
 	fs.BoolVar(&flags.verbose, "verbose", false, "Include locations and steps")
 	fs.BoolVar(&flags.preview, "dry-run", false, "Preview the v9 upgrade")
 	fs.BoolVar(&flags.allowDirty, "allow-dirty", false, "Upgrade even with uncommitted local changes")
+	fs.BoolVar(&flags.jsonStream, "json-stream", false, "Stream v9 progress and the final report as NDJSON")
 	fs.BoolVar(&flags.jsonOutput, "json", false, "Output as JSON")
 
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -196,12 +205,17 @@ func (c *AppCommand) parseAppUpgradeFlags(args []string) (appUpgradeFlags, bool,
 	remaining := fs.Args()
 	if flags.kind == "" && len(remaining) == 0 {
 		flags.kind = appUpgradeKindV9
-		return flags, false, nil
 	}
 	if flags.kind == "" && len(remaining) == 1 {
 		flags.kind = remaining[0]
 	} else if len(remaining) > 0 {
 		return flags, false, fmt.Errorf("%w: usage: %s", ErrInvalidFlagValue, c.appUpgradeUsageLine())
+	}
+	if flags.jsonStream && (flags.kind != appUpgradeKindV9 || flags.jsonOutput) {
+		return flags, false, fmt.Errorf(
+			"%w: --json-stream requires v9 and cannot be combined with --json",
+			ErrInvalidFlagValue,
+		)
 	}
 	if flags.preview && flags.kind != appUpgradeKindV9 {
 		return flags, false, fmt.Errorf("%w: --dry-run is only available for v9", ErrInvalidFlagValue)
@@ -218,7 +232,7 @@ func isSupportedAppUpgradeKind(kind string) bool {
 }
 
 func (c *AppCommand) appUpgradeUsageLine() string {
-	return osutil.CurrentBin() + " app upgrade [frontend-v4|backend-v8|v9] [-p PATH] [--dry-run] [--allow-dirty] [--verbose] [--json]"
+	return osutil.CurrentBin() + " app upgrade [frontend-v4|backend-v8|v9] [-p PATH] [--dry-run] [--allow-dirty] [--verbose] [--json|--json-stream]"
 }
 
 func (c *AppCommand) appUpgradeReportUsageLine() string {
@@ -241,6 +255,7 @@ func (c *AppCommand) appUpgradeUsage() string {
 		"  -v, --verbose               Include findings, locations and steps.",
 		"  --allow-dirty               Allow updating when the repository contains modified or untracked files.",
 		"  --json                      Output the upgrade result as JSON instead of the rendered report.",
+		"  --json-stream               Stream v9 progress and the final report as newline-delimited JSON.",
 		"  -h, --help                  Show this help",
 	)
 }

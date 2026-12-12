@@ -51,7 +51,8 @@ func TestPreviewProgressPrecedesResult(t *testing.T) {
 		})},
 	}
 	got, err := client.UpgradeApp(ctx, AppUpgrade{Preview: true, Kind: "v9", OnProgress: func(p UpgradeProgress) {
-		if p.Phase != "Analyze" || p.Activity != "Compiling" || p.RuleID != "csharp.analysis" {
+		if p.Sequence != 1 || p.RunID != "abc" || p.Phase != "Analyze" || p.Activity != "Compiling" ||
+			p.RuleID != "csharp.analysis" {
 			t.Errorf("progress %v", p)
 		}
 		close(observed)

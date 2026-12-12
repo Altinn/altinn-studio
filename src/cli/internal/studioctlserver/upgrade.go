@@ -55,36 +55,71 @@ type UpgradeChange struct {
 
 // UpgradeFinding represents one decision with zero or more supporting locations.
 type UpgradeFinding struct {
-	RuleID   string            `json:"ruleId,omitempty"`
-	Code     string            `json:"code"`
-	Topic    string            `json:"topic"`
-	ActionID string            `json:"actionId"`
-	Subject  string            `json:"subject"`
-	Severity string            `json:"severity"`
-	Title    string            `json:"title"`
-	Guidance string            `json:"guidance"`
-	Evidence []UpgradeEvidence `json:"evidence"`
+	Disposition string            `json:"disposition,omitempty"`
+	RuleID      string            `json:"ruleId,omitempty"`
+	Code        string            `json:"code"`
+	Topic       string            `json:"topic"`
+	ActionID    string            `json:"actionId"`
+	Subject     string            `json:"subject"`
+	Severity    string            `json:"severity"`
+	Title       string            `json:"title,omitempty"`
+	Guidance    string            `json:"guidance,omitempty"`
+	Evidence    []UpgradeEvidence `json:"evidence"`
 }
 
 // UpgradeEvidence locates a finding relative to the app root.
 type UpgradeEvidence struct {
-	Path   string `json:"path"`
-	Symbol string `json:"symbol"`
-	Line   int    `json:"line"`
+	Layout        *LayoutSetLocation     `json:"layout,omitempty"`
+	PackageTarget *PackageTargetLocation `json:"packageTarget,omitempty"`
+	Binding       *TaskBindingLocation   `json:"binding,omitempty"`
+	Path          string                 `json:"path"`
+	Symbol        string                 `json:"symbol"`
+	Line          int                    `json:"line"`
+}
+
+// LayoutSetLocation preserves the declaration that maps a layout to a task or UI folder.
+type LayoutSetLocation struct {
+	LayoutSetID string `json:"layoutSetId"`
+	DataType    string `json:"dataType,omitempty"`
+	Type        string `json:"type,omitempty"`
+}
+
+// PackageTargetLocation identifies the dependency query without exposing feed URLs or tool output.
+type PackageTargetLocation struct {
+	ExitCode       *int   `json:"exitCode,omitempty"`
+	MinimumVersion string `json:"minimumVersion"`
+	PackageID      string `json:"packageId,omitempty"`
+	SourceVersion  string `json:"sourceVersion,omitempty"`
+	MajorVersion   int    `json:"majorVersion"`
+}
+
+// TaskBindingLocation describes a declaration at [Start, End) in the decoded source,
+// using UTF-16 offsets without the encoding preamble, as in the app analyzer.
+type TaskBindingLocation struct {
+	DataTypeID    string `json:"dataTypeId,omitempty"`
+	TaskID        string `json:"taskId,omitempty"`
+	DiagnosticID  string `json:"diagnosticId,omitempty"`
+	DataTypeIndex int    `json:"dataTypeIndex"`
+	Start         int    `json:"start"`
+	End           int    `json:"end"`
 }
 
 // UpgradeCheck records the coverage of one verification step.
 type UpgradeCheck struct {
-	Name   string `json:"name"`
-	Status string `json:"status"`
-	Reason string `json:"reason"`
+	BlockedBy    string   `json:"blockedBy,omitempty"`
+	Name         string   `json:"name"`
+	Status       string   `json:"status"`
+	Reason       string   `json:"reason"`
+	BlockedRules []string `json:"blockedRules,omitempty"`
 }
 
 // UpgradeProgress describes the current activity of an in-flight upgrade.
 type UpgradeProgress struct {
+	RunID    string `json:"runId"`
 	RuleID   string `json:"ruleId,omitempty"`
 	Phase    string `json:"phase"`
 	Activity string `json:"activity"`
+	Sequence int    `json:"sequence"`
 }
 
 // A missing or null exit code must never be mistaken for success.
@@ -153,7 +188,13 @@ func decodeUpgradeStream(decoder *json.Decoder, upgrade AppUpgrade) (AppUpgradeR
 			}
 			sequence = frame.Sequence
 			if upgrade.OnProgress != nil {
-				upgrade.OnProgress(UpgradeProgress{Phase: frame.Phase, Activity: frame.Activity, RuleID: frame.RuleID})
+				upgrade.OnProgress(UpgradeProgress{
+					RunID:    frame.RunID,
+					Sequence: frame.Sequence,
+					Phase:    frame.Phase,
+					Activity: frame.Activity,
+					RuleID:   frame.RuleID,
+				})
 			}
 		case "result":
 			if err := decoder.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {

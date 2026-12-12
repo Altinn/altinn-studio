@@ -214,3 +214,120 @@ func TestRejectedUpgradePreservesLastReport(t *testing.T) {
 		t.Fatal("rejected request entered history")
 	}
 }
+
+func TestUpgradeStreamIsLiveAndEndsWithTheSavedReport(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig(t)
+	root := newUpgradeTestApp(t)
+	var stdout, stderr bytes.Buffer
+	const id = "0123456789abcdef0123456789abcdef"
+	server := &upgradeTestServer{upgrade: func(r studioctlserver.AppUpgrade) studioctlserver.AppUpgradeResult {
+		if !r.Preview || r.OnProgress == nil {
+			t.Fatalf("missing progress or preview: %+v", r)
+		}
+		r.OnProgress(
+			studioctlserver.UpgradeProgress{
+				RunID:    id,
+				Sequence: 1,
+				Phase:    "Plan",
+				Activity: "Data type taskIds",
+				RuleID:   "app.dataTypeTaskIds",
+			},
+		)
+		if !strings.Contains(stdout.String(), `"type":"progress"`) || !strings.HasSuffix(stdout.String(), "\n") {
+			t.Fatalf("missing live frame %q", stdout.String())
+		}
+		return studioctlserver.AppUpgradeResult{
+			Output:   "private tool output",
+			Error:    "private diagnostic",
+			ExitCode: 1,
+			Report: &studioctlserver.UpgradeReport{
+				SchemaVersion: 1,
+				RunID:         id,
+				Kind:          "v9",
+				Mode:          "preview",
+				Outcome:       "failed",
+				Checks: []studioctlserver.UpgradeCheck{
+					{
+						Name:         "migration",
+						Status:       "blocked",
+						BlockedBy:    "project.framework",
+						BlockedRules: []string{"app.dataTypeTaskIds"},
+					},
+				},
+				Findings: []studioctlserver.UpgradeFinding{
+					{
+						Topic:       "metadata",
+						Code:        "metadata.convertTaskId",
+						Severity:    "info",
+						Disposition: "blocked",
+						Evidence: []studioctlserver.UpgradeEvidence{
+							{Path: "App/config/applicationmetadata.json", Binding: &studioctlserver.TaskBindingLocation{
+								DataTypeID:    "model",
+								TaskID:        "Task_1",
+								DataTypeIndex: 3,
+								DiagnosticID:  "ALTINNAPP0603",
+								Start:         25,
+								End:           33,
+							}},
+						},
+					},
+				},
+			},
+		}
+	}}
+	command := AppCommand{
+		cfg: cfg, service: appsvc.NewService(cfg), out: ui.NewOutput(&stdout, &stderr, false),
+		server: studioctlServerAccess{client: server},
+	}
+	if err := command.Run(
+		t.Context(),
+		[]string{"upgrade", "--dry-run", "--json-stream", "-p", root},
+	); !errors.Is(
+		err,
+		errAppUpgradeFailed,
+	) {
+		t.Fatalf("expected failed upgrade, got %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if len(lines) != 2 || strings.Contains(stdout.String(), "private") || stderr.Len() != 0 {
+		t.Fatalf("unexpected stream %q, stderr %q", stdout.String(), stderr.String())
+	}
+	report := finalUpgradeReport(t, lines[1])
+	stdout.Reset()
+	command.server = studioctlServerAccess{}
+	if err := command.Run(t.Context(), []string{"upgrade", "report", "--json", "-p", root}); err != nil {
+		t.Fatal(err)
+	}
+	if string(report) != strings.TrimSpace(stdout.String()) || !strings.Contains(stdout.String(), "ALTINNAPP0603") ||
+		!strings.Contains(stdout.String(), `"blockedBy":"project.framework"`) {
+		t.Fatalf("report differs after reopening: %s / %s", report, stdout.String())
+	}
+}
+
+func finalUpgradeReport(t *testing.T, line string) json.RawMessage {
+	t.Helper()
+	var result struct {
+		RunID         string          `json:"runId"`
+		Type          string          `json:"type"`
+		Report        json.RawMessage `json:"report"`
+		SchemaVersion int             `json:"schemaVersion"`
+	}
+	if err := json.Unmarshal(
+		[]byte(line),
+		&result,
+	); err != nil || result.RunID != "0123456789abcdef0123456789abcdef" || result.Type != "result" ||
+		result.SchemaVersion != 1 {
+		t.Fatalf("invalid final frame %v: %q", err, line)
+	}
+	return result.Report
+}
+
+func TestUpgradeStreamRejectsIncompatibleOptions(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{{"backend-v8", "--json-stream"}, {"--json-stream", "--json"}, {"v9", "--json", "--json-stream"}} {
+		if _, _, err := (&AppCommand{}).parseAppUpgradeFlags(args); !errors.Is(err, ErrInvalidFlagValue) {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+}

@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -166,5 +168,109 @@ func TestUpgradePartialApplicationShowsReceiptAndOwners(t *testing.T) {
 	}
 	if strings.Contains(stdout.String(), "\x1b") || stderr.String() != "Write conflict\n" {
 		t.Fatalf("unexpected pipe output: %q, %q", stdout.String(), stderr.String())
+	}
+}
+
+func TestBindingDecisionsRenderWithoutServerText(t *testing.T) {
+	t.Parallel()
+	report := &studioctlserver.UpgradeReport{
+		Kind: "v9", Mode: "preview", Outcome: "manual",
+		Findings: []studioctlserver.UpgradeFinding{
+			{Topic: "metadata", Code: "metadata.conflictingBinding", Severity: "manual", Disposition: "manual",
+				Evidence: []studioctlserver.UpgradeEvidence{
+					{
+						Path: "App/config/applicationmetadata.json",
+						Line: 4,
+						Binding: &studioctlserver.TaskBindingLocation{
+							DataTypeID:   "model",
+							TaskID:       "Task_1",
+							DiagnosticID: "ALTINNAPP0604",
+						},
+					},
+				}},
+			{Topic: "metadata", Code: "metadata.futureRule", Severity: "manual"},
+		},
+	}
+	var stdout, stderr bytes.Buffer
+	out := ui.NewOutput(&stdout, &stderr, false)
+	printUpgradeSummary(out, report, compact)
+	if got := stdout.String(); !strings.Contains(got, "Resolve conflicting task bindings") ||
+		strings.Contains(got, "Task_1") ||
+		!strings.Contains(got, "metadata.futureRule") {
+		t.Fatalf("compact output %q", got)
+	}
+	stdout.Reset()
+	printUpgradeSummary(out, report, offline)
+	for _, want := range []string{"applicationmetadata.json:4", "model", "Task_1", "ALTINNAPP0604", "Keep the intended tasks"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("missing %q in %q", want, stdout.String())
+		}
+	}
+	if report.Findings[0].Title != "" {
+		t.Error("rendering modified the structured result")
+	}
+}
+
+func TestLegacyUpgradeResultIncludesTypedManualActionsWithoutChangingReport(t *testing.T) {
+	t.Parallel()
+	const rule = "app.dataTypeTaskIds"
+	result := studioctlserver.AppUpgradeResult{
+		Steps: []studioctlserver.AppUpgradeStep{{Name: "Task bindings", RuleID: rule, Structured: true}},
+		Report: &studioctlserver.UpgradeReport{
+			Findings: []studioctlserver.UpgradeFinding{{
+				Code: "metadata.conflictingBinding", Disposition: "manual", RuleID: rule,
+				Evidence: []studioctlserver.UpgradeEvidence{
+					{
+						Path: "App/config/applicationmetadata.json",
+						Line: 3,
+						Binding: &studioctlserver.TaskBindingLocation{
+							DataTypeID:   "form",
+							TaskID:       "Task_1",
+							DiagnosticID: "ALTINNAPP0604",
+						},
+					},
+				},
+			}},
+		},
+	}
+	legacy := LegacyUpgradeResult(result)
+	step := legacy.Steps[0]
+	if legacy.Report != nil || step.RuleID != "" || step.Structured || len(step.Messages) != 1 ||
+		step.Messages[0].Status != "TODO" {
+		t.Fatalf("lost the manual action: %+v", legacy)
+	}
+	for _, part := range []string{"Resolve conflicting task bindings", "applicationmetadata.json:3", "Task_1", "ALTINNAPP0604"} {
+		if !strings.Contains(step.Messages[0].Text, part) {
+			t.Fatalf("missing %q in %+v", part, step)
+		}
+	}
+	if len(result.Steps[0].Messages) != 0 || !result.Steps[0].Structured || result.Report == nil {
+		t.Fatal("mutated the original upgrade")
+	}
+}
+
+type interruptedStream struct{ writes int }
+
+func (s *interruptedStream) Write(_ []byte) (int, error) {
+	s.writes++
+	return 0, io.ErrClosedPipe
+}
+
+func TestStreamStopsWritingAfterProgressFailure(t *testing.T) {
+	t.Parallel()
+	var out interruptedStream
+	stream := UpgradeStream{Out: ui.NewOutput(&out, io.Discard, false)}
+	stream.Progress(studioctlserver.UpgradeProgress{RunID: "run", Sequence: 1, Phase: "Inspect", Activity: "Metadata"})
+	err := stream.Finish(
+		&studioctlserver.UpgradeReport{
+			Kind:          "v9",
+			SchemaVersion: 1,
+			Mode:          "preview",
+			Outcome:       "completed",
+			RunID:         "run",
+		},
+	)
+	if !errors.Is(err, io.ErrClosedPipe) || out.writes != 1 {
+		t.Fatalf("writes %d, err %v", out.writes, err)
 	}
 }
