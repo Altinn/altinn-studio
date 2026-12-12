@@ -1979,6 +1979,23 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
         Assert.Contains(result.Todos, todo => todo.StartsWith(differing, StringComparison.Ordinal));
         // Three lines up from where it was before the upgrade.
         Assert.Equal(40, LineOf("public class DifferingTask") + 4);
+        var action = Assert.Single(
+            result.Findings,
+            static finding => finding.Code == "csharp.rewrite.preview.blockedComposition"
+        );
+        Assert.True(action.RequiresManualWork);
+        Assert.Contains(
+            result.Findings,
+            static finding => finding.RequiresManualWork && finding.Code == "csharp.rewrite.preview.references"
+        );
+        var blocked = Assert.IsType<BlockedPipeline>(action.Detail);
+        Assert.Equal("DifferingTask.DefineExecute", blocked.Method.Symbol);
+        Assert.Equal((40, 43), (blocked.Method.Location.Line, blocked.Method.Location.OriginalLine));
+        var problem = Assert.Single(blocked.Problems);
+        Assert.Equal(PipelineConstraint.DifferentOptions, problem.Constraint);
+        Assert.Equal((42, 45), (problem.Site.Line, problem.Site.OriginalLine));
+        Assert.Equal(problem.Site with { Line = 43, OriginalLine = 46 }, problem.Related);
+        Assert.Equal([43, 45, 46], action.Evidence.Select(site => site.Line));
     }
 
     [Fact]

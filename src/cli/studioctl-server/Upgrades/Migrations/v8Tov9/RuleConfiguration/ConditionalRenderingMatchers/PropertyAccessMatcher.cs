@@ -25,7 +25,7 @@ internal class PropertyAccessMatcher : IExpressionMatcher
         }
 
         var propertyPath = ExtractPropertyPath(memberExpr);
-        return context.Reject($"❌ Could not resolve property access: {propertyPath}");
+        return context.Reject(ConditionalExpressionIssue.PropertyAccess, propertyPath);
     }
 
     private string ExtractPropertyPath(MemberExpression memberExpr)

@@ -20,6 +20,9 @@ internal sealed record RemovedDataWrite(CSharpLocation Location, bool WroteType)
 /// <summary>Keep all occurrences of the same action together, in rule order.</summary>
 internal sealed record CSharpSites(ValueList<CSharpSite> Items) : UpgradeDetail
 {
+    internal CSharpSites MapLocations(Func<CSharpLocation, CSharpLocation> map) =>
+        new([.. Items.Select(site => site with { Location = map(site.Location) })]);
+
     internal static UpgradeFinding Review(string code, params IReadOnlyList<CSharpSite> sites) =>
         UpgradeFinding.Review(code, new CSharpSites([.. sites]), evidence: Evidence(sites));
 

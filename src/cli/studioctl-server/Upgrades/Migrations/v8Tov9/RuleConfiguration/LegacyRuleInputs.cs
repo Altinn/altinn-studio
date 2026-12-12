@@ -24,7 +24,7 @@ internal sealed class LegacyRuleInputs(string projectFolder)
 
     public DataModelInfo? Model(string layoutSet) => _models.Value.GetDataModelInfo(layoutSet);
 
-    public DataModelTypeResolver? Types(DataModelInfo model, Action<string>? warn)
+    public DataModelTypeResolver? Types(DataModelInfo model, Action<UpgradeFinding>? warn)
     {
         if (!_types.TryGetValue(model.FullClassRef, out var types))
         {
@@ -42,7 +42,10 @@ internal sealed class LegacyRuleInputs(string projectFolder)
             return [];
         return
         [
-            .. Directory.EnumerateDirectories(ui).Order(StringComparer.Ordinal).Select(path => new LegacyRuleSet(path)),
+            .. Directory
+                .EnumerateDirectories(ui)
+                .Order(StringComparer.Ordinal)
+                .Select(path => new LegacyRuleSet(projectFolder, path)),
         ];
     }
 }
@@ -64,9 +67,10 @@ internal sealed class LegacyRuleSet
     private readonly Document? _handler;
     private RuleHandlerParser? _parser;
 
-    public LegacyRuleSet(string folder)
+    public LegacyRuleSet(string projectFolder, string folder)
     {
         Folder = folder;
+        RelativeFolder = UpgradeEvidence.Relative(projectFolder, folder);
         Name = Path.GetFileName(folder);
         _configuration = Document.Read(Path.Combine(folder, ConfigurationName));
         _handler = Document.Read(Path.Combine(folder, HandlerName));
@@ -81,18 +85,27 @@ internal sealed class LegacyRuleSet
     }
 
     public string Folder { get; }
+    public string RelativeFolder { get; }
+    public UpgradeEvidence Configuration => UpgradeEvidence.File($"{RelativeFolder}/{ConfigurationName}");
+    public UpgradeEvidence HandlerFile => UpgradeEvidence.File($"{RelativeFolder}/{HandlerName}");
     public string Name { get; }
 
     /// <summary>A missing configuration is empty. An unreadable one blocks retirement.</summary>
     public RuleConfigurationData? Rules { get; }
 
-    public RuleHandlerParser? Handler(Action<string>? warn)
+    public RuleHandlerParser? Handler(Action<UpgradeFinding>? warn)
     {
         if (_handler is null)
             return null;
         if (_parser is null)
         {
-            _parser = new RuleHandlerParser(_handler.Path, warn);
+            _parser = new RuleHandlerParser(
+                _handler.Path,
+                diagnostic =>
+                    warn?.Invoke(
+                        UpgradeFinding.Review("layouts.handlerInvalid", diagnostic, HandlerFile.Path, [HandlerFile])
+                    )
+            );
             _parser.Parse(_handler.Text());
         }
         return _parser;

@@ -11,30 +11,27 @@ internal static class SaveWhileTypingMigration
 {
     private const int DisabledSaveWhileTypingTimeout = 4000;
 
-    internal static string? Apply(LayoutMigrationWorkspace workspace)
+    internal static UpgradeFinding? Apply(LayoutMigrationWorkspace workspace)
     {
-        var disabledComponents = new List<DisabledComponent>();
-        workspace.ApplyDocuments(document => MigrateNode(document.Root, document.FilePath, disabledComponents));
-        return disabledComponents.Count == 0 ? null : DisabledWarning(disabledComponents);
+        var disabledComponents = new List<LayoutComponent>();
+        workspace.ApplyDocuments(document => MigrateNode(document.Root, document.RelativePath, disabledComponents));
+        if (disabledComponents.Count == 0)
+            return null;
+
+        return UpgradeFinding.Changed(
+            "layouts.saveWhileTyping",
+            new SaveDelay(DisabledSaveWhileTypingTimeout, [.. disabledComponents]),
+            evidence:
+            [
+                .. disabledComponents.Select(c => UpgradeEvidence.File(c.Path, symbol: "saveWhileTyping")).Distinct(),
+            ]
+        ) with
+        {
+            Severity = UpgradeSeverity.Review,
+        };
     }
 
-    // File names only, since a later step moves layout-set folders to task folders.
-    private static string DisabledWarning(List<DisabledComponent> disabledComponents)
-    {
-        var locations = disabledComponents
-            .GroupBy(component => component.FilePath, StringComparer.Ordinal)
-            .Select(file =>
-                $"{Path.GetFileName(file.Key)} ({string.Join(", ", file.Select(component => $"{component.Type} '{component.Id}'"))})"
-            );
-        return $"`saveWhileTyping` was set to `false` on {disabledComponents.Count} component(s): "
-            + $"{string.Join(", ", locations)}. Boolean values are no longer supported, so they were set to "
-            + $"{DisabledSaveWhileTypingTimeout} milliseconds to wait considerably longer before saving while the "
-            + "user types than the default of 400 milliseconds. To further reduce the number of automatic saves, "
-            + "set `autoSaveBehavior` to `onChangePage`, either for all tasks in App/ui/Settings.json or for one "
-            + "task under `pages` in App/ui/<task>/Settings.json.";
-    }
-
-    private static int MigrateNode(JsonNode node, string filePath, List<DisabledComponent> disabledComponents)
+    private static int MigrateNode(JsonNode node, string filePath, List<LayoutComponent> disabledComponents)
     {
         var changes = 0;
         if (node is JsonObject obj)
@@ -63,7 +60,7 @@ internal static class SaveWhileTypingMigration
     private static bool MigrateComponent(
         JsonObject component,
         string filePath,
-        List<DisabledComponent> disabledComponents
+        List<LayoutComponent> disabledComponents
     )
     {
         if (
@@ -83,15 +80,10 @@ internal static class SaveWhileTypingMigration
                 return true;
             case JsonValueKind.False:
                 component["saveWhileTyping"] = DisabledSaveWhileTypingTimeout;
-                disabledComponents.Add(new DisabledComponent(filePath, type, ComponentId(component)));
+                disabledComponents.Add(LayoutComponent.From(filePath, type, component));
                 return true;
             default:
                 return false;
         }
     }
-
-    private static string ComponentId(JsonObject component) =>
-        component["id"] is JsonValue idValue && idValue.TryGetValue<string>(out var id) ? id : "<unknown>";
-
-    private sealed record DisabledComponent(string FilePath, string Type, string Id);
 }

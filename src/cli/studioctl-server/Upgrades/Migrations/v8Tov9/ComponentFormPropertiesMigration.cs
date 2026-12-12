@@ -7,7 +7,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 internal sealed record ComponentFormPropertiesMigrationResult(
     int FilesChanged,
     int PropertiesRemoved,
-    MigrationResult Messages
+    MigrationResult Report
 );
 
 /// <summary>
@@ -75,24 +75,22 @@ internal static class ComponentFormPropertiesMigration
 
     internal static ComponentFormPropertiesMigrationResult Apply(LayoutMigrationWorkspace workspace)
     {
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
         var result = workspace.ApplyDocuments(document =>
-        {
-            var relativePath = Path.GetRelativePath(workspace.UiDirectory, document.FilePath).Replace('\\', '/');
-            return MigrateComponents(document.Root, relativePath, workspace.UiDirectory, messages);
-        });
+            MigrateComponents(document.Root, document.RelativePath, workspace.UiDirectory, findings)
+        );
         return new ComponentFormPropertiesMigrationResult(
             result.FilesChanged,
             result.Changes,
-            new MigrationResult(messages)
+            new MigrationResult(findings: findings)
         );
     }
 
     private static int MigrateComponents(
         JsonNode node,
-        string fileName,
+        string filePath,
         string uiDirectory,
-        List<UpgradeMessage> messages
+        List<UpgradeFinding> findings
     )
     {
         if (
@@ -115,13 +113,14 @@ internal static class ComponentFormPropertiesMigration
             {
                 if (RequiredConflict(component, type, requiredNode, uiDirectory) is { } conflict)
                 {
-                    var componentId =
-                        component["id"] is JsonValue value && value.TryGetValue<string>(out var id)
-                            ? id
-                            : "<missing id>";
-                    messages.Todo(
-                        $"{fileName}: {type} '{componentId}' {conflict} "
-                            + "Kept `required` for review. Set the intended minimum, then remove `required`."
+                    var target = LayoutComponent.From(filePath, type, component);
+                    findings.Add(
+                        UpgradeFinding.Manual(
+                            "layouts.minimum",
+                            new LayoutRequirement(target, conflict),
+                            filePath,
+                            [UpgradeEvidence.File(filePath, symbol: "required")]
+                        )
                     );
                 }
                 else
@@ -138,7 +137,7 @@ internal static class ComponentFormPropertiesMigration
         return propertiesRemoved;
     }
 
-    private static string? RequiredConflict(
+    private static RequirementConflict? RequiredConflict(
         JsonObject component,
         string type,
         JsonNode? requiredNode,
@@ -155,34 +154,29 @@ internal static class ComponentFormPropertiesMigration
             return null;
 
         if (requiredNode is JsonArray)
-            return $"uses an expression for `required`. Check whether `{property}` enforces the same condition.";
+            return new RequirementConflict.Expression(property);
         if (requiredNode is not JsonValue requiredValue || !requiredValue.TryGetValue<bool>(out var required))
             return null;
 
         int minimum;
-        string description;
+        string? dataType = null;
+        var defaulted = false;
         if (type == "Subform")
         {
-            if (!TryGetSubformMinimum(uiDirectory, component, out var dataType, out minimum))
-                return "could not resolve `minCount` through `layoutSet`, Settings.json and config/applicationmetadata.json.";
-            description = $"`minCount` for data type '{dataType}' in config/applicationmetadata.json";
+            if (!TryGetSubformMinimum(uiDirectory, component, out dataType, out minimum))
+                return new RequirementConflict.UnresolvedSubform(property);
         }
         else if (!component.TryGetPropertyValue(property, out var minimumNode))
         {
             minimum = 0;
-            description = $"the default `{property}`";
+            defaulted = true;
         }
-        else
-        {
-            if (minimumNode is not JsonValue value || !value.TryGetValue(out minimum))
-                return $"has a `{property}` value that cannot be compared to `required` automatically.";
-            description = $"`{property}`";
-        }
+        else if (minimumNode is not JsonValue value || !value.TryGetValue(out minimum))
+            return new RequirementConflict.InvalidMinimum(property);
 
-        if ((minimum > 0) == required)
-            return null;
-
-        return $"has conflicting requiredness. `required` is {required.ToString().ToLowerInvariant()} but {description} is {minimum}.";
+        return (minimum > 0) == required
+            ? null
+            : new RequirementConflict.Mismatch(property, required, minimum, defaulted, dataType);
     }
 
     private static bool TryGetSubformMinimum(

@@ -92,6 +92,14 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
         );
         Assert.Equal(expected, _app.Read(PolicyPath));
         Assert.Empty(result.Todos);
+        var added = Assert.Single(result.Findings);
+        var rule = Assert.Single(added.RequireDetail<TaskGrantsAdded>().Rules);
+        Assert.Equal("urn:altinn:example:ruleid:2", rule.Source.Id);
+        Assert.Equal("urn:altinn:example:ruleid:5", rule.RuleId);
+        Assert.Equal(["read", "write"], rule.Actions);
+        Assert.Equal(["pdf", "eFormidling"], rule.Targets.Select(target => target.Type));
+        Assert.Contains(rule.Source.Evidence, added.Evidence);
+        Assert.All(rule.Targets, task => Assert.Contains(task.Evidence, added.Evidence));
         var warning = Assert.Single(result.Warnings);
         Assert.Contains(
             "added rule urn:altinn:example:ruleid:5 giving the subjects of rule urn:altinn:example:ruleid:2 "
@@ -227,6 +235,17 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
 
         var result = await Migrate(policy);
 
+        var action = Assert.Single(result.Findings);
+        var review = action.RequireDetail<TaskGrantReview>();
+        var blocker = Assert.IsType<TaskGrantObstacle.Rule>(review.Obstacle);
+        Assert.Equal(PolicyRuleIssue.Deny, blocker.Issue);
+        Assert.Equal("urn:altinn:example:ruleid:2", blocker.Source.Id);
+        var scope = Assert.Single(review.Scopes);
+        Assert.Equal("Task_1", scope.Anchor);
+        Assert.Equal(["PdfTask_Task_1", "EFormidlingTask_Task_1"], scope.Targets.Select(task => task.Id));
+        var repeated = Assert.Single((await new InsertedServiceTaskPolicyMigrator(_app.Root).Migrate()).Findings);
+        Assert.Equal(review, repeated.Detail);
+        Assert.Equal(action.Evidence, repeated.Evidence);
         var todo = Assert.Single(result.Todos);
         Assert.Contains("Deny rules", todo, StringComparison.Ordinal);
         Assert.Contains("Task_1 -> PdfTask_Task_1, EFormidlingTask_Task_1", todo, StringComparison.Ordinal);
@@ -257,6 +276,8 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
 
         var result = await Migrate(policy);
 
+        var obstacle = Assert.Single(result.Findings).RequireDetail<TaskGrantReview>().Obstacle;
+        Assert.Equal(PolicyRuleIssue.Condition, Assert.IsType<TaskGrantObstacle.Rule>(obstacle).Issue);
         Assert.Contains(result.Todos, t => t.Contains("Condition", StringComparison.Ordinal));
         Assert.Empty(result.Warnings);
         Assert.Equal(policy, _app.Read(PolicyPath));
@@ -269,7 +290,27 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
 
         var result = await Migrate(policy);
 
+        var obstacle = Assert.Single(result.Findings).RequireDetail<TaskGrantReview>().Obstacle;
+        Assert.Equal(PolicyRuleIssue.InvalidTaskResource, Assert.IsType<TaskGrantObstacle.Rule>(obstacle).Issue);
         Assert.Contains(result.Todos, t => t.Contains("outside an org and app resource", StringComparison.Ordinal));
+        Assert.Equal(policy, _app.Read(PolicyPath));
+    }
+
+    [Fact]
+    public async Task CommentedInsertionPoint_LeavesOriginalPolicyAndIdentifiesTheFailedVerification()
+    {
+        var policy = Policy(
+            Rule("1", Users(), AnyOf(TaskResource("Task_1")), Actions("read")),
+            "  <!-- disabled\n  <xacml:ObligationExpressions>\n  </xacml:ObligationExpressions>\n  -->"
+        );
+
+        var result = await Migrate(policy);
+
+        var review = Assert.Single(result.Findings).RequireDetail<TaskGrantReview>();
+        var blocked = Assert.IsType<TaskGrantObstacle.Insertion>(review.Obstacle);
+        Assert.Equal(PolicyEditFailure.MissingInsertedRule, blocked.Failure.Reason);
+        Assert.True(blocked.Evidence.Line > 0);
+        Assert.Contains("Could not add the rules", Assert.Single(result.Todos), StringComparison.Ordinal);
         Assert.Equal(policy, _app.Read(PolicyPath));
     }
 

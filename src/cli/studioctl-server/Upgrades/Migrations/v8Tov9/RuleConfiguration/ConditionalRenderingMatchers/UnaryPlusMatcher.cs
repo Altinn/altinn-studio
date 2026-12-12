@@ -45,7 +45,7 @@ internal class UnaryPlusMatcher : IExpressionMatcher
             var argument = context.ConvertExpression(unaryExpr.Argument);
             if (argument == null)
             {
-                return context.Reject("❌ Failed to convert argument of unary - expression");
+                return context.Reject(ConditionalExpressionIssue.NegationArgument);
             }
 
             // If the argument is a number, negate it
@@ -61,16 +61,14 @@ internal class UnaryPlusMatcher : IExpressionMatcher
             if (context.GetValueType(unaryExpr.Argument) == "number")
                 return new object[] { "minus", 0, argument };
 
-            return context.Reject("⚠️ Unary minus applied to non-numeric value");
+            return context.Reject(ConditionalExpressionIssue.NegationType);
         }
 
         // Numeric coercion must remain numeric. Returning the input unchanged loses
         // the distinction between +"01" and "01" during equality comparisons.
         if (context.GetValueType(unaryExpr.Argument) != "number")
         {
-            return context.Reject(
-                "Unary numeric coercion requires a present numeric input so undefined does not become zero"
-            );
+            return context.Reject(ConditionalExpressionIssue.NumericCoercion);
         }
         var positiveArgument = context.ConvertExpression(unaryExpr.Argument);
         return positiveArgument == null ? null : new object[] { "plus", positiveArgument, 0 };

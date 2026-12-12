@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -53,13 +52,6 @@ internal sealed partial class PreviewPipelineMigration
     /// </summary>
     private static readonly SyntaxAnnotation _heldAsReturned = new(nameof(MarkHeldResults));
 
-    private enum Role
-    {
-        Execute,
-        Phase,
-        Helper,
-    }
-
     /// <summary>
     /// What becomes of a <c>return</c> in a <c>Define</c> method that returned a pipeline and now returns nothing.
     /// </summary>
@@ -89,13 +81,13 @@ internal sealed partial class PreviewPipelineMigration
     /// <summary>
     /// A method that takes or returns the previews' builder, and what is known about it.
     /// </summary>
-    private sealed class PipelineMethod(ScannedCSharpFile file, MethodDeclarationSyntax method, Role role)
+    private sealed class PipelineMethod(ScannedCSharpFile file, MethodDeclarationSyntax method, PipelineRole role)
     {
         public ScannedCSharpFile File { get; } = file;
 
         public MethodDeclarationSyntax Method { get; } = method;
 
-        public Role Role { get; } = role;
+        public PipelineRole Role { get; } = role;
 
         /// <summary>
         /// The names in the method that hold the builder.
@@ -118,7 +110,7 @@ internal sealed partial class PreviewPipelineMigration
     public MigrationResult Migrate(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
         var names = new TypeNames(_scanner.Files);
         MarkHeldResults(names);
 
@@ -142,12 +134,11 @@ internal sealed partial class PreviewPipelineMigration
                 .ToList();
             if (found.Count > 0 && !tellsBuildersApart)
             {
-                messages.Todo(
-                    $"{file.RelativePath}: the app declares its own {PipelineApi.Builder}, which cannot be told apart "
-                        + "from the Altinn one without a compilation of the app. If this file composes Altinn pipelines, "
-                        + $"make {PipelineApi.DefineExecute} a void method that takes a {PipelineApi.ServiceTaskBuilder} "
-                        + "and composes Stage and ExternalStage, and DefineStart, DefineEnd and DefineAbandon void "
-                        + $"methods that take a {PipelineApi.LifecycleBuilder}, without Build()."
+                findings.Add(
+                    CSharpSites.Manual(
+                        "csharp.rewrite.preview.appBuilder",
+                        new CSharpSite(new CSharpLocation(file.RelativePath, 0, 0), PipelineApi.Builder)
+                    )
                 );
                 reported.UnionWith(found);
                 leftAsItIs.AddRange(found.Select(method => (file, (SyntaxNode)method)));
@@ -171,7 +162,7 @@ internal sealed partial class PreviewPipelineMigration
         {
             cancellationToken.ThrowIfCancellationRequested();
             reported.Add(method.Method);
-            if (Plan(method, helpers, steps, messages) is { } rewriter)
+            if (Plan(method, helpers, steps, findings) is { } rewriter)
             {
                 rewriters[method] = rewriter;
             }
@@ -181,11 +172,11 @@ internal sealed partial class PreviewPipelineMigration
             }
         }
 
-        var stepRewrites = steps.Decide(messages);
+        var stepRewrites = steps.Decide(findings);
 
         foreach (var file in tellsBuildersApart ? files : [])
         {
-            ReportStrayBuilders(file, reported, messages);
+            ReportStrayBuilders(file, reported, findings);
         }
 
         var replacements = new Dictionary<ScannedCSharpFile, Dictionary<SyntaxNode, SyntaxNode>>();
@@ -216,7 +207,7 @@ internal sealed partial class PreviewPipelineMigration
             Replace(file, node, node.WithAdditionalAnnotations(_leftAsItIs));
         }
 
-        messages = ResolveLines(messages, replacements);
+        AdjustLocations(findings, replacements);
         foreach (var (file, fileReplacements) in replacements)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -231,43 +222,43 @@ internal sealed partial class PreviewPipelineMigration
         foreach (var file in tellsBuildersApart ? _scanner.Files.ToArray() : [])
         {
             cancellationToken.ThrowIfCancellationRequested();
-            RewriteDocReferences(file, names, messages);
+            RewriteDocReferences(file, names, findings);
         }
 
         foreach (var file in _scanner.Files.ToArray())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            RenameEverywhere(file, names, messages);
+            RenameEverywhere(file, names, findings);
         }
 
         foreach (var file in _scanner.Files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            ReportLeftovers(file, names, messages);
+            ReportLeftovers(file, names, findings);
         }
 
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: findings);
     }
 
-    private static Role RoleOf(MethodDeclarationSyntax method)
+    private static PipelineRole RoleOf(MethodDeclarationSyntax method)
     {
         if (method.ParameterList.Parameters is not [{ Type: var parameterType }] || !IsBuilder(parameterType))
         {
-            return Role.Helper;
+            return PipelineRole.Helper;
         }
 
         var name = method.Identifier.ValueText;
         if (name == PipelineApi.DefineExecute && SimpleName(method.ReturnType) == PreviewApi.ServiceTaskPipeline)
         {
-            return Role.Execute;
+            return PipelineRole.Execute;
         }
 
         return
             name.StartsWith("Define", StringComparison.Ordinal)
             && _phases.Contains(name["Define".Length..], StringComparer.Ordinal)
             && SimpleName(method.ReturnType) == PreviewApi.ProcessTaskPipeline
-            ? Role.Phase
-            : Role.Helper;
+            ? PipelineRole.Phase
+            : PipelineRole.Helper;
     }
 
     /// <summary>
@@ -317,9 +308,10 @@ internal sealed partial class PreviewPipelineMigration
     /// </summary>
     private static void DecideVariants(List<PipelineMethod> methods, HelperResolver helpers)
     {
-        foreach (var method in methods.Where(static method => method.Role != Role.Helper))
+        foreach (var method in methods.Where(static method => method.Role != PipelineRole.Helper))
         {
-            var variant = method.Role == Role.Execute ? PipelineApi.ServiceTaskVariant : PipelineApi.LifecycleVariant;
+            var variant =
+                method.Role == PipelineRole.Execute ? PipelineApi.ServiceTaskVariant : PipelineApi.LifecycleVariant;
             method.Variants.Add(variant);
             foreach (var invocation in method.Method.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
@@ -336,14 +328,16 @@ internal sealed partial class PreviewPipelineMigration
                     continue;
                 }
 
-                foreach (var helper in helpers.Resolve(invocation, method).Where(static h => h.Role == Role.Helper))
+                foreach (
+                    var helper in helpers.Resolve(invocation, method).Where(static h => h.Role == PipelineRole.Helper)
+                )
                 {
                     helper.Variants.Add(variant);
                 }
             }
         }
 
-        foreach (var method in methods.Where(static method => method.Role == Role.Helper))
+        foreach (var method in methods.Where(static method => method.Role == PipelineRole.Helper))
         {
             foreach (var (name, invocation) in BuilderCalls(method, helpers))
             {
@@ -369,37 +363,34 @@ internal sealed partial class PreviewPipelineMigration
         PipelineMethod method,
         HelperResolver helpers,
         StepTies steps,
-        List<UpgradeMessage> messages
+        List<UpgradeFinding> findings
     )
     {
-        var location = $"{Location(method.File, method.Method)}: {MemberName(method.Method)}";
+        var target = new CSharpSite(method.File.At(method.Method), MemberName(method.Method));
         if (method.Variants.Count != 1)
         {
-            messages.Todo(
-                $"{location} takes or returns a {PipelineApi.Builder}, and "
-                    + (
-                        method.Variants.Count == 0
-                            ? "nothing shows whether it composes a service task or a lifecycle phase"
-                            : "it composes both a service task and a lifecycle phase"
-                    )
-                    + $". Give it {PipelineApi.ServiceTaskBuilder} for {PipelineApi.DefineExecute} or "
-                    + $"{PipelineApi.LifecycleBuilder} for DefineStart, DefineEnd and DefineAbandon, one copy for "
-                    + "each when both use it, and compose a service task's with Stage and ExternalStage."
+            findings.Add(
+                CSharpSites.Manual(
+                    method.Variants.Count == 0
+                        ? "csharp.rewrite.preview.unknownVariant"
+                        : "csharp.rewrite.preview.bothVariants",
+                    target
+                )
             );
             return null;
         }
 
         var variant = method.Variants.Single();
-        var phase = method.Role == Role.Phase ? method.Method.Identifier.ValueText["Define".Length..] : null;
+        var phase = method.Role == PipelineRole.Phase ? method.Method.Identifier.ValueText["Define".Length..] : null;
         if (phase is not null && method.Method.Body is { Statements.Count: 0 } stubBody)
         {
-            return PortStub(method, phase, stubBody, location, messages);
+            return PortStub(method, phase, stubBody, target, findings);
         }
 
         var rewriter = new MethodRewriter(
             variant,
-            returnsVoid: method.Role != Role.Helper,
-            returnsChain: method.Role == Role.Execute
+            returnsVoid: method.Role != PipelineRole.Helper,
+            returnsChain: method.Role == PipelineRole.Execute
         );
         foreach (var node in method.Method.DescendantNodesAndSelf())
         {
@@ -409,7 +400,7 @@ internal sealed partial class PreviewPipelineMigration
             }
         }
 
-        var unsupported = new List<string>();
+        var unsupported = new List<PipelineProblem>();
         var stepArguments = new List<(ArgumentSyntax Argument, StepRole Role)>();
         if (variant == PipelineApi.ServiceTaskVariant)
         {
@@ -424,35 +415,23 @@ internal sealed partial class PreviewPipelineMigration
         unsupported.AddRange(StepTies.Check(method, stepArguments));
         if (unsupported.Count > 0)
         {
-            messages.Todo(
-                $"{location} has {string.Join("; ", unsupported)}, so it was left as it is. "
-                    + (
-                        variant == PipelineApi.LifecycleVariant
-                            ? $"Make it take a {PipelineApi.LifecycleBuilder} and compose its stages with Stage, "
-                                + "returning nothing, as in public void DefineEnd(PipelineBuilder.Lifecycle pipeline) "
-                                + "=> pipeline.Stage(First).Stage(Second);"
-                            : $"Make it take a {PipelineApi.ServiceTaskBuilder} and compose a stage with Stage and "
-                                + "a send with its reply handler with ExternalStage, as in public void "
-                                + "DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.ExternalStage(Send, "
-                                + "OnReply, timeout: TimeSpan.FromDays(7), onTimeout: OnTimeout).Stage(Archive);"
-                    )
-            );
+            findings.Add(new BlockedPipeline(target, variant, [.. unsupported]).Manual());
             return null;
         }
 
         steps.Add(method, rewriter, stepArguments);
-        var renamed = rewriter.Renames.Count > 0 ? ", with Finally as Stage" : "";
-        var merged =
-            rewriter.ExternalStages.Count > 0 ? ", with each send and its reply handler as one ExternalStage" : "";
-        messages.Ok(
-            method.Role switch
-            {
-                Role.Execute =>
-                    $"{location} takes a {PipelineApi.ServiceTaskBuilder} and returns nothing{renamed}{merged}.",
-                Role.Phase => $"{location} takes a {PipelineApi.LifecycleBuilder} and returns nothing.",
-                _ => $"{location} takes a {PipelineApi.Builder}.{variant}, as the pipelines it is part of"
-                    + $"{renamed}{merged}.",
-            }
+        findings.Add(
+            CSharpSites.Changed(
+                "csharp.rewrite.preview.compose",
+                new PipelineEdit(
+                    target.Location,
+                    target.Symbol,
+                    method.Role,
+                    variant,
+                    rewriter.Renames.Count > 0,
+                    rewriter.ExternalStages.Count > 0
+                )
+            )
         );
         return rewriter;
     }
@@ -466,10 +445,13 @@ internal sealed partial class PreviewPipelineMigration
         HelperResolver helpers,
         MethodRewriter rewriter,
         List<(ArgumentSyntax Argument, StepRole Role)> stepArguments,
-        List<string> unsupported
+        List<PipelineProblem> unsupported
     )
     {
-        if (method.Role == Role.Helper && SimpleName(method.Method.ReturnType) == PreviewApi.ServiceTaskPipeline)
+        if (
+            method.Role == PipelineRole.Helper
+            && SimpleName(method.Method.ReturnType) == PreviewApi.ServiceTaskPipeline
+        )
         {
             rewriter.Replace[method.Method.ReturnType] = ServiceTaskBuilderType(method);
         }
@@ -494,13 +476,13 @@ internal sealed partial class PreviewPipelineMigration
                     handlers.Add(invocation);
                     break;
                 case PreviewApi.Build:
-                    unsupported.Add($"Build() at line {CallLine(method.File, invocation)}");
+                    unsupported.Add(new(PipelineConstraint.Build, CallSite(method.File, invocation), PreviewApi.Build));
                     break;
             }
         }
 
         PlanExternalStages(method, sends, handlers, rewriter, stepArguments, unsupported);
-        if (method.Role == Role.Execute)
+        if (method.Role == PipelineRole.Execute)
         {
             PlanReturns(method, helpers, rewriter, [], unsupported);
         }
@@ -526,7 +508,7 @@ internal sealed partial class PreviewPipelineMigration
         PipelineMethod method,
         HelperResolver helpers,
         MethodRewriter rewriter,
-        List<string> unsupported
+        List<PipelineProblem> unsupported
     )
     {
         var builds = new List<InvocationExpressionSyntax>();
@@ -538,18 +520,18 @@ internal sealed partial class PreviewPipelineMigration
             }
             else if (name != PipelineApi.Stage || HasOutArgument(invocation))
             {
-                unsupported.Add($"{name} at line {CallLine(method.File, invocation)}");
+                unsupported.Add(new(PipelineConstraint.LifecycleCall, CallSite(method.File, invocation), name));
             }
         }
 
         if (
-            method.Role == Role.Helper
+            method.Role == PipelineRole.Helper
             && (builds.Count > 0 || SimpleName(method.Method.ReturnType) == PreviewApi.ProcessTaskPipeline)
         )
         {
-            unsupported.Add("Build(), which its callers return");
+            unsupported.Add(new(PipelineConstraint.ReturnedBuild, method.File.At(method.Method), PreviewApi.Build));
         }
-        else if (method.Role == Role.Phase)
+        else if (method.Role == PipelineRole.Phase)
         {
             PlanReturns(method, helpers, rewriter, builds, unsupported);
         }
@@ -576,7 +558,11 @@ internal sealed partial class PreviewPipelineMigration
     /// <c>PipelineBuilder</c> that is not retyped, such as a type argument, a pipeline type the method does not lose,
     /// and code disabled by a directive that names any of them.
     /// </summary>
-    private static IEnumerable<string> Unplaced(PipelineMethod method, HelperResolver helpers, MethodRewriter rewriter)
+    private static IEnumerable<PipelineProblem> Unplaced(
+        PipelineMethod method,
+        HelperResolver helpers,
+        MethodRewriter rewriter
+    )
     {
         var builderCalls = BuilderCalls(method, helpers).Select(static call => call.Invocation).ToHashSet();
         foreach (var invocation in method.Method.DescendantNodes().OfType<InvocationExpressionSyntax>())
@@ -598,8 +584,11 @@ internal sealed partial class PreviewPipelineMigration
                 && !IsNotBuilder(receiver, method, helpers)
             )
             {
-                yield return $"{name} at line {CallLine(method.File, invocation)} on something it cannot tell apart "
-                    + "from the builder";
+                yield return new PipelineProblem(
+                    PipelineConstraint.UnknownReceiver,
+                    CallSite(method.File, invocation),
+                    name
+                );
             }
         }
 
@@ -612,13 +601,13 @@ internal sealed partial class PreviewPipelineMigration
                 && !IsNotBuilder(access.Expression, method, helpers)
             )
             {
-                yield return $"{name} at line {Line(method.File, access)} as a method group";
+                yield return new PipelineProblem(PipelineConstraint.MethodGroup, method.File.At(access), name);
             }
         }
 
         foreach (var type in BuilderReferences(method.Method).Where(t => !rewriter.Retype.Contains(t)))
         {
-            yield return $"a {PipelineApi.Builder} it cannot give a variant at line {Line(method.File, type)}";
+            yield return new PipelineProblem(PipelineConstraint.Variant, method.File.At(type), PipelineApi.Builder);
         }
 
         foreach (
@@ -632,7 +621,11 @@ internal sealed partial class PreviewPipelineMigration
                 )
         )
         {
-            yield return $"a {pipeline.Identifier.ValueText} at line {Line(method.File, pipeline)}";
+            yield return new PipelineProblem(
+                PipelineConstraint.PipelineType,
+                method.File.At(pipeline),
+                pipeline.Identifier.ValueText
+            );
         }
 
         foreach (
@@ -645,9 +638,10 @@ internal sealed partial class PreviewPipelineMigration
                 )
         )
         {
-            var line = Line(method.File, disabled.GetLocation().GetLineSpan().StartLinePosition.Line + 1);
-            yield return $"code disabled by a preprocessor directive at line {line} that names the previews' "
-                + "pipeline API";
+            yield return new PipelineProblem(
+                PipelineConstraint.DisabledCode,
+                method.File.AtPosition(disabled.SpanStart)
+            );
         }
     }
 
@@ -659,7 +653,7 @@ internal sealed partial class PreviewPipelineMigration
     {
         var returnType = method.Method.ReturnType;
         var isReturnType = returnType.Span.Contains(name.Span) && SimpleName(returnType) == name.Identifier.ValueText;
-        return isReturnType && (method.Role != Role.Helper || rewriter.Replace.ContainsKey(returnType));
+        return isReturnType && (method.Role != PipelineRole.Helper || rewriter.Replace.ContainsKey(returnType));
     }
 
     /// <summary>
@@ -723,7 +717,7 @@ internal sealed partial class PreviewPipelineMigration
         HelperResolver helpers,
         MethodRewriter rewriter,
         List<InvocationExpressionSyntax> builds,
-        List<string> unsupported
+        List<PipelineProblem> unsupported
     )
     {
         var handled = new HashSet<InvocationExpressionSyntax>();
@@ -731,7 +725,7 @@ internal sealed partial class PreviewPipelineMigration
         {
             if (ReturnedChain(arrow, method, helpers, rewriter) is not { } chain)
             {
-                unsupported.Add("an expression body that is not a composed pipeline");
+                unsupported.Add(new(PipelineConstraint.ExpressionBody, method.File.At(arrow)));
                 return;
             }
 
@@ -749,7 +743,7 @@ internal sealed partial class PreviewPipelineMigration
                     .Any(IsDirectiveOrDisabled)
             )
             {
-                unsupported.Add("preprocessor directives in an expression body that is only Build()");
+                unsupported.Add(new(PipelineConstraint.ExpressionDirectives, method.File.At(arrow)));
                 return;
             }
         }
@@ -765,7 +759,7 @@ internal sealed partial class PreviewPipelineMigration
                 || ReturnedChain(returned, method, helpers, rewriter) is not { } chain
             )
             {
-                unsupported.Add($"a return at line {Line(method.File, statement)} that is not a composed pipeline");
+                unsupported.Add(new(PipelineConstraint.ReturnValue, method.File.At(statement)));
                 continue;
             }
 
@@ -793,14 +787,14 @@ internal sealed partial class PreviewPipelineMigration
             };
             if (change is not { } planned)
             {
-                unsupported.Add($"an early return at line {Line(method.File, statement)} outside a block");
+                unsupported.Add(new(PipelineConstraint.EarlyReturn, method.File.At(statement)));
                 continue;
             }
 
             // Without the chain, a directive inside the return has nothing left to hold in every configuration.
             if (planned is ReturnChange.Remove or ReturnChange.ReturnVoid && HasInnerDirectives(statement))
             {
-                unsupported.Add($"preprocessor directives in the return at line {Line(method.File, statement)}");
+                unsupported.Add(new(PipelineConstraint.ReturnDirectives, method.File.At(statement)));
                 continue;
             }
 
@@ -809,7 +803,7 @@ internal sealed partial class PreviewPipelineMigration
 
         foreach (var build in builds.Where(build => !handled.Contains(build)))
         {
-            unsupported.Add($"Build() at line {CallLine(method.File, build)}");
+            unsupported.Add(new(PipelineConstraint.Build, CallSite(method.File, build), PreviewApi.Build));
         }
     }
 
@@ -873,23 +867,27 @@ internal sealed partial class PreviewPipelineMigration
         PipelineMethod method,
         string phase,
         BlockSyntax body,
-        string location,
-        List<UpgradeMessage> messages
+        CSharpSite target,
+        List<UpgradeFinding> findings
     )
     {
         if (StubCallName().Match(body.ToFullString()) is not { Success: true } match)
         {
-            messages.Todo(
-                $"{location} has no statements, so it returns no pipeline. Make it public void "
-                    + $"Define{phase}({PipelineApi.LifecycleBuilder} pipeline) and compose its stages on pipeline."
+            findings.Add(
+                CSharpSites.Manual(
+                    "csharp.rewrite.preview.emptyPhase",
+                    new PipelineStub(target.Location, target.Symbol, phase)
+                )
             );
             return null;
         }
 
         var callName = match.Groups["call"].Value;
-        messages.Ok(
-            $"{location} was a port stub from an earlier upgrade. It takes a {PipelineApi.LifecycleBuilder} now, "
-                + $"and still stops the build until {callName} is ported to stages."
+        findings.Add(
+            CSharpSites.Changed(
+                "csharp.rewrite.preview.updateStub",
+                new PipelineStub(target.Location, target.Symbol, phase, callName)
+            )
         );
         var stub = ProcessTaskLifecycleMigration
             .Definition(phase, callName, method.Method)
@@ -1001,27 +999,25 @@ internal sealed partial class PreviewPipelineMigration
     private static void ReportStrayBuilders(
         ScannedCSharpFile file,
         HashSet<SyntaxNode> reported,
-        List<UpgradeMessage> messages
+        List<UpgradeFinding> findings
     )
     {
-        var lines = new SortedSet<int>();
+        var sites = new SortedDictionary<int, CSharpLocation>();
         foreach (
             var identifier in file.Root.DescendantNodes(node => !reported.Contains(node)).OfType<IdentifierNameSyntax>()
         )
         {
             if (BuilderReference(identifier) is { } type)
             {
-                lines.Add(file.GetLine(type));
+                var site = file.At(type);
+                sites.TryAdd(site.Line, site);
             }
         }
 
-        foreach (var line in lines)
+        foreach (var site in sites.Values)
         {
-            messages.Todo(
-                $"{file.RelativePath}:{Line(file, line)}: this {PipelineApi.Builder} is not a parameter or local of a "
-                    + "method that composes a pipeline, so it cannot be given a variant. "
-                    + $"Use {PipelineApi.ServiceTaskBuilder} for a service task's or {PipelineApi.LifecycleBuilder} for "
-                    + "DefineStart, DefineEnd and DefineAbandon."
+            findings.Add(
+                CSharpSites.Manual("csharp.rewrite.preview.strayBuilder", new CSharpSite(site, PipelineApi.Builder))
             );
         }
     }
@@ -1128,34 +1124,28 @@ internal sealed partial class PreviewPipelineMigration
     /// <summary>
     /// The line of the method a call names, which in a chain over several lines is not the line the chain starts on.
     /// </summary>
-    private static string CallLine(ScannedCSharpFile file, InvocationExpressionSyntax invocation) =>
+    private static CSharpLocation CallSite(ScannedCSharpFile file, InvocationExpressionSyntax invocation) =>
         invocation.Expression switch
         {
-            MemberAccessExpressionSyntax access => Line(file, access.Name),
-            MemberBindingExpressionSyntax binding => Line(file, binding.Name),
-            _ => Line(file, invocation),
+            MemberAccessExpressionSyntax access => file.At(access.Name),
+            MemberBindingExpressionSyntax binding => file.At(binding.Name),
+            _ => file.At(invocation),
         };
 
     /// <summary>
-    /// The line of the node, written into a message as a marker for <see cref="ResolveLines"/>, since the step reports
-    /// on a file before it rewrites the methods in it.
+    /// The command shows the line after earlier methods have grown or shrunk. Original evidence is unchanged.
+    /// A site within a replaced method retains its offset from the start of that method.
     /// </summary>
-    private static string Line(ScannedCSharpFile file, SyntaxNode node) => Line(file, file.GetLine(node));
-
-    private static string Line(ScannedCSharpFile file, int line) => $"\u27E6{file.Path}\u001F{line}\u27E7";
-
-    /// <summary>
-    /// The messages with each line marker replaced by the line it is on once the planned members replace the
-    /// originals: moved by what each member above it grew or shrank. A line inside a replaced member keeps its place
-    /// relative to the member's first line.
-    /// </summary>
-    private static List<UpgradeMessage> ResolveLines(
-        List<UpgradeMessage> messages,
+    private static void AdjustLocations(
+        List<UpgradeFinding> findings,
         Dictionary<ScannedCSharpFile, Dictionary<SyntaxNode, SyntaxNode>> replacements
     )
     {
+        if (findings.Count == 0 || replacements.Count == 0)
+            return;
+
         var shifts = replacements.ToDictionary(
-            static pair => pair.Key.Path,
+            static pair => pair.Key.RelativePath,
             static pair =>
                 pair.Value.Select(static replacement =>
                         (
@@ -1164,41 +1154,38 @@ internal sealed partial class PreviewPipelineMigration
                                 - replacement.Key.ToFullString().Count(static c => c == '\n')
                         )
                     )
+                    .Where(static shift => shift.Grown != 0)
                     .ToList(),
             StringComparer.Ordinal
         );
-        return
-        [
-            .. messages.Select(message =>
-                message with
+        if (shifts.Values.All(static changes => changes.Count == 0))
+            return;
+
+        CSharpLocation Shift(CSharpLocation site)
+        {
+            if (!shifts.TryGetValue(site.RelativePath, out var changes))
+                return site;
+            var line = site.Line;
+            foreach (var (end, grown) in changes)
+                if (end < site.Line)
+                    line += grown;
+            return site with { Line = line };
+        }
+
+        for (var i = 0; i < findings.Count; i++)
+        {
+            var finding = findings[i];
+            findings[i] = finding with
+            {
+                Detail = finding.Detail switch
                 {
-                    Text = LineMarker()
-                        .Replace(
-                            message.Text,
-                            match =>
-                            {
-                                var line = int.Parse(match.Groups["line"].Value, CultureInfo.InvariantCulture);
-                                var moved = shifts
-                                    .GetValueOrDefault(match.Groups["path"].Value, [])
-                                    .Where(shift => shift.End < line)
-                                    .Sum(static shift => shift.Grown);
-                                return (line + moved).ToString(CultureInfo.InvariantCulture);
-                            }
-                        ),
-                }
-            ),
-        ];
+                    CSharpSites sites => sites.MapLocations(Shift),
+                    BlockedPipeline blocked => blocked.MapLocations(Shift),
+                    _ => throw new InvalidOperationException($"Unrecognized preview pipeline finding {finding.Code}."),
+                },
+            };
+        }
     }
-
-    /// <summary>
-    /// The noun with its indefinite article.
-    /// </summary>
-    private static string A(string noun) => ("aeiou".Contains(char.ToLowerInvariant(noun[0])) ? "an " : "a ") + noun;
-
-    private static string Capitalized(string text) => char.ToUpperInvariant(text[0]) + text[1..];
-
-    private static string Location(ScannedCSharpFile file, SyntaxNode node) =>
-        $"{file.RelativePath}:{Line(file, node)}";
 
     private static string MemberName(SyntaxNode function) =>
         (function, function.Parent) switch
@@ -1209,12 +1196,6 @@ internal sealed partial class PreviewPipelineMigration
             (LocalFunctionStatementSyntax local, _) => local.Identifier.Text,
             _ => function.ToString(),
         };
-
-    /// <summary>
-    /// A line marker that <see cref="Line(ScannedCSharpFile, int)"/> writes.
-    /// </summary>
-    [GeneratedRegex("\u27E6(?<path>[^\u001F]*)\u001F(?<line>[0-9]+)\u27E7", RegexOptions.CultureInvariant)]
-    private static partial Regex LineMarker();
 
     /// <summary>
     /// The v8 method an earlier preview's port stub names, from its <c>#error</c> line or, once that is removed, its

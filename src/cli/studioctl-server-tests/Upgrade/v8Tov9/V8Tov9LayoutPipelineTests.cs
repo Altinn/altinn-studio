@@ -2,7 +2,9 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
+using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -21,12 +23,73 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
             new MigrationContext(_app.Files, default, TestContext.Current.CancellationToken)
         );
         Assert.Equal(MigrationStatus.Completed, result.Status);
-        Assert.Equal(UpgradeMessageStatus.Skip, Assert.Single(result.Parts[0].Messages).Status);
-        Assert.All(
-            result.Parts[1].Messages,
-            m => Assert.True(m.Status is UpgradeMessageStatus.Info or UpgradeMessageStatus.Skip)
+        Assert.Equal(["layouts.pages", "layouts.markers"], result.Parts.Select(part => part.RuleId));
+        Assert.Equal(
+            ["layouts.noUi", "layouts.markersUnchanged", "layouts.markerDefaults"],
+            result.Findings.Select(f => f.Code)
         );
+        var pages = UpgradePresentation.RenderPart(result.Parts[0]);
+        Assert.Equal(UpgradeMessageStatus.Skip, Assert.Single(pages.Messages).Status);
+        Assert.Equal("No UI directory found", pages.Messages[0].Text);
+        var markers = UpgradePresentation.RenderPart(result.Parts[1]);
+        Assert.Equal([UpgradeMessageStatus.Skip, UpgradeMessageStatus.Info], markers.Messages.Select(m => m.Status));
         Assert.Empty(result.Edits);
+    }
+
+    [Fact]
+    public async Task OneUntranslatableRuleGroupsItsTargetsAndKeepsTheMarkerCheckSeparate()
+    {
+        const string other = "ui/Task_1/layouts/Page2.json";
+        const string config = "ui/Task_1/RuleConfiguration.json";
+        _app.Write(LayoutPath, """{"data":{"layout":[{"id":"a","type":"Input"}]}}""");
+        _app.Write(other, """{"data":{"layout":[{"id":"b","type":"Input"}]}}""");
+        _app.Write(
+            config,
+            """
+            {"data":{"conditionalRendering":{"legacy-rule":{
+                "selectedFunction":"cannotConvert",
+                "selectedFields":{"first":"a","missing":"missing","second":"b"}
+            }}}}
+            """
+        );
+        _app.Write(
+            "ui/Task_1/RuleHandler.js",
+            "var conditionalRuleHandlerObject = { cannotConvert: function (obj) { return new Date(); } };"
+        );
+
+        var rule = new LayoutMigrations(_app.Root).Rules().First();
+        var result = await rule.Execute(
+            new MigrationContext(_app.Files, default, TestContext.Current.CancellationToken)
+        );
+
+        Assert.Equal(MigrationStatus.Manual, result.Status);
+        var manual = Assert.Single(result.Findings, finding => finding.RequiresManualWork);
+        Assert.Equal("layouts.pages", manual.PartId);
+        Assert.Equal("layouts.conditionalTargets", manual.Code);
+        var detail = Assert.IsType<ConditionalTargets>(manual.Detail);
+        Assert.Equal("legacy-rule", detail.RuleId);
+        Assert.Equal(
+            ConditionalSyntaxIssue.ObjectConstruction,
+            Assert.IsType<ConditionalFailure.Syntax>(detail.Failure).Issue
+        );
+        Assert.Equal(["a", "missing", "b"], detail.Targets.Select(target => target.ComponentId));
+        Assert.Equal(["App/" + config, "App/" + LayoutPath, "App/" + other], manual.Evidence.Select(site => site.Path));
+        var todos = result.Todos;
+        Assert.Equal(3, todos.Count);
+        Assert.Contains("component 'a': Conversion failed", todos[0], StringComparison.Ordinal);
+        Assert.Contains(
+            "Could not lower conditional function: Object construction is not supported",
+            todos[0],
+            StringComparison.Ordinal
+        );
+        Assert.Contains("component 'missing' was not found", todos[1], StringComparison.Ordinal);
+        Assert.Contains("component 'b': Conversion failed", todos[2], StringComparison.Ordinal);
+        Assert.Equal(
+            ["layouts.markersUnchanged", "layouts.markerPending", "layouts.markerPending", "layouts.markerDefaults"],
+            result.Parts[1].Findings.Select(finding => finding.Code)
+        );
+        Assert.All(result.Parts[1].Findings, finding => Assert.Equal("layouts.markers", finding.PartId));
+        Assert.Equal(2, result.Edits.Count);
     }
 
     [Fact]
@@ -41,6 +104,9 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
             new MigrationContext(_app.Files, default, TestContext.Current.CancellationToken)
         );
         Assert.Equal(2, result.Edits.Count);
+        var changed = Assert.Single(result.Parts[0].Findings);
+        Assert.Equal("layouts.updated", changed.Code);
+        Assert.Equal(["App/" + LayoutPath, "App/" + other], changed.Evidence.Select(site => site.Path));
         Assert.Equal(original, _app.Read(LayoutPath));
         _app.Write(other, "{}");
         Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(result.Edits));
@@ -332,7 +398,11 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         var report = new UpgradeReport();
         var error = new StringWriter();
         var outcome = await OfflineUpgrade.Run(_app.Root, report, error);
-        return new UpgradeRun(outcome, report.Steps.SelectMany(step => step.Messages).ToList(), error.ToString());
+        return new UpgradeRun(
+            outcome,
+            report.RenderedSteps.SelectMany(step => step.Messages).ToList(),
+            error.ToString()
+        );
     }
 
     private sealed record UpgradeRun(UpgradeOutcome Outcome, IReadOnlyList<UpgradeMessage> Messages, string Error);

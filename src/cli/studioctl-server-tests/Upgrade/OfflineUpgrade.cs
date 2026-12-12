@@ -44,4 +44,15 @@ internal static class OfflineUpgrade
             await error.WriteLineAsync(UpgradePresentation.Problem(problem));
         return outcome;
     }
+
+    public static async Task<string> RenderedLog(string folder)
+    {
+        var report = new UpgradeReport();
+        using var error = new StringWriter();
+        await Run(folder, report, error);
+        var reported = report.RenderedSteps.SelectMany(step =>
+            step.Messages.Select(message => message.Text).Prepend(step.Name)
+        );
+        return string.Join(Environment.NewLine, reported) + error.ToString();
+    }
 }

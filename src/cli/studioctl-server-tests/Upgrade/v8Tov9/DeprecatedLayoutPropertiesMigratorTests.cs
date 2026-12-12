@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.DeprecatedLayoutPropertiesMigration;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -11,7 +12,7 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private Task<DeprecatedLayoutPropertiesMigrationResult> Migrate() =>
-        _app.ApplyLayouts(new DeprecatedLayoutPropertiesMigrator().Apply);
+        _app.ApplyLayouts(DeprecatedLayoutPropertiesMigrator.Apply);
 
     /// <summary>Reads the component at <paramref name="index"/> in a written layout file.</summary>
     private JsonObject Component(string relativePath, int index)
@@ -95,7 +96,7 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
             result.FilesChanged
         );
         Assert.False(result.ManualActionRequired);
-        Assert.Empty(result.Warnings);
+        Assert.Empty(result.Issues);
         var after = _app.Read(path);
         Assert.Equal(0, (await Migrate()).FilesChanged);
         Assert.Equal(after, _app.Read(path));
@@ -151,7 +152,7 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
         Assert.Equal(1, result.FilesChanged);
         Assert.Equal(1, result.QueryParametersConverted);
         Assert.False(result.ManualActionRequired);
-        Assert.Empty(result.Warnings);
+        Assert.Empty(result.Issues);
 
         var component = Component("ui/Task_1/layouts/Side1.json", 0);
         Assert.False(component.ContainsKey("mapping"));
@@ -193,7 +194,7 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
         Assert.Equal(1, result.FilesChanged);
         Assert.Equal(2, result.QueryParametersConverted);
         Assert.False(result.ManualActionRequired);
-        Assert.Empty(result.Warnings);
+        Assert.Empty(result.Issues);
 
         var renamed = Component("ui/Task_1/layouts/Side1.json", 0);
         Assert.False(renamed.ContainsKey("mapping"));
@@ -290,7 +291,11 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
 
         Assert.Equal(0, result.FilesChanged);
         Assert.True(result.ManualActionRequired);
-        var warning = Assert.Single(result.Warnings);
+        var issue = Assert.IsType<DeprecatedProperty.DuplicateParameter>(Assert.Single(result.Issues));
+        Assert.Equal("App/ui/Task_1/layouts/Side1.json", issue.Component.Path);
+        var report = new MigrationResult(findings: [result.ManualReview()]);
+        Assert.Single(report.Todos);
+        var warning = Assert.Single(report.Warnings);
         Assert.Contains("colors", warning, StringComparison.Ordinal);
 
         var component = Component("ui/Task_1/layouts/Side1.json", 0);
@@ -331,7 +336,7 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
 
         Assert.Equal(1, result.FilesChanged);
         Assert.Equal(3, result.QueryParametersConverted);
-        Assert.Empty(result.Warnings);
+        Assert.Empty(result.Issues);
         Assert.False(result.ManualActionRequired);
         for (var index = 0; index < 3; index++)
             Assert.False(Component("ui/Task_1/layouts/Side1.json", index).ContainsKey("mapping"));
@@ -498,7 +503,7 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
         var result = await Migrate();
 
         Assert.Equal(1, result.SummaryBindingsConverted);
-        Assert.Empty(result.Warnings);
+        Assert.Empty(result.Issues);
 
         var component = Component("ui/Task_1/layouts/Side1.json", 0);
         Assert.False(component.ContainsKey("bindingToShowInSummary"));
@@ -531,7 +536,11 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
 
         Assert.Equal(0, result.FilesChanged);
         Assert.True(result.ManualActionRequired);
-        var warning = Assert.Single(result.Warnings);
+        var issue = Assert.IsType<DeprecatedProperty.MissingBinding>(Assert.Single(result.Issues));
+        Assert.Equal("App/ui/Task_1/layouts/Side1.json", issue.Component.Path);
+        var report = new MigrationResult(findings: [result.ManualReview()]);
+        Assert.Single(report.Todos);
+        var warning = Assert.Single(report.Warnings);
         Assert.Contains("SomethingElse", warning, StringComparison.Ordinal);
         Assert.True(Component("ui/Task_1/layouts/Side1.json", 0).ContainsKey("bindingToShowInSummary"));
     }
@@ -595,7 +604,7 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
 
         Assert.Equal(1, result.FilesChanged);
         Assert.Equal(0, result.QueryParametersConverted);
-        Assert.Empty(result.Warnings);
+        Assert.Empty(result.Issues);
 
         var component = Component("ui/Task_1/layouts/Side1.json", 0);
         Assert.False(component.ContainsKey("mapping"));
@@ -716,7 +725,7 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
         var result = await Migrate();
 
         Assert.Equal(1, result.FilesChanged);
-        Assert.Empty(result.Warnings);
+        Assert.Empty(result.Issues);
         Assert.Equal(
             """["dataModel","Animals.IsForeign"]""",
             Compact(Component("ui/Task_1/layouts/Side1.json", 0)["queryParameters"]?["foreign"])

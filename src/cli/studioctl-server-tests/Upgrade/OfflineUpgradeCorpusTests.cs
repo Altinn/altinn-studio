@@ -138,6 +138,28 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void PipelineComparisonsIgnoreMovedLinesButKeepTheMethodAndEachConstraint()
+    {
+        static UpgradeFinding Composition(
+            int line,
+            string member = "SendTask.DefineExecute",
+            PipelineConstraint constraint = PipelineConstraint.DifferentOptions
+        )
+        {
+            var method = new CSharpSite(new CSharpLocation("Task.cs", line, line + 3), member);
+            var send = new CSharpLocation("Task.cs", line + 1, line + 4);
+            var handler = new CSharpLocation("Task.cs", line + 2, line + 5);
+            var problem = new PipelineProblem(constraint, send, "Stage", handler);
+            return new BlockedPipeline(method, PipelineApi.ServiceTaskVariant, [problem]).Manual();
+        }
+
+        var first = Composition(7);
+        Assert.True(SameManualActions([first], [Composition(13)]));
+        Assert.False(SameManualActions([first], [Composition(13, member: "OtherTask.DefineExecute")]));
+        Assert.False(SameManualActions([first], [Composition(13, constraint: PipelineConstraint.MissingArguments)]));
+    }
+
+    [Fact]
     public void ComparesCorrectiveDataAndManualWorkBlockedByAPrerequisite()
     {
         var file = new UpgradeEvidence("App/config/Example.json", 0, "")
@@ -206,11 +228,9 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
                 // The remaining decision concerns the destination folder and its blockers.
                 PdfFolderCopy copy => copy with { Original = null },
                 PdfModels models => models with { CreationSites = [.. models.CreationSites.Select(WithoutLines)] },
-                CSharpSites changes => changes with
-                {
-                    Items = [.. changes.Items.Select(site => site with { Location = WithoutLines(site.Location) })],
-                },
+                CSharpSites changes => changes.MapLocations(WithoutLines),
                 RemovedApiSites sites => new RemovedApiSites([.. sites.Matches.Select(WithoutLines)]),
+                BlockedPipeline blocked => blocked.MapLocations(WithoutLines),
                 SignatureDecision change => change with
                 {
                     Target = change.Target with
@@ -227,7 +247,10 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         private static CSharpLocation WithoutLines(CSharpLocation site) => site with { Line = 0, OriginalLine = 0 };
 
         private static CSharpApiMatch WithoutLines(CSharpApiMatch match) =>
-            new(match.RelativePath, 0, match.Symbol) { BaseType = match.BaseType, Usage = match.Usage };
+            match with
+            {
+                Site = WithoutLines(match.Site),
+            };
     }
 
     private sealed record Totals(

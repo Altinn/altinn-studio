@@ -14,9 +14,9 @@ internal sealed class DataModelTypeResolver
     private INamedTypeSymbol? _rootDataModelType;
     private SemanticModel? _semanticModel;
 
-    private readonly Action<string>? _warn;
+    private readonly Action<UpgradeFinding>? _warn;
 
-    public DataModelTypeResolver(string appBasePath, Action<string>? warn = null)
+    public DataModelTypeResolver(string appBasePath, Action<UpgradeFinding>? warn = null)
     {
         _warn = warn;
         _appBasePath = appBasePath;
@@ -132,7 +132,13 @@ internal sealed class DataModelTypeResolver
         }
         catch (Exception ex)
         {
-            _warn?.Invoke($"Failed to load data model type from source: {ex.Message}");
+            _warn?.Invoke(
+                UpgradeFinding.Review(
+                    "layouts.modelLoad",
+                    FileFailure.From(ex),
+                    evidence: [UpgradeEvidence.File(AppPaths.Models)]
+                )
+            );
             return false;
         }
     }
@@ -391,7 +397,13 @@ internal sealed class DataModelTypeResolver
         var modelsDir = Path.Combine(_appBasePath, AppPaths.Models);
         if (!Directory.Exists(modelsDir))
         {
-            _warn?.Invoke($"Models directory not found: {modelsDir}");
+            _warn?.Invoke(
+                UpgradeFinding.Review(
+                    "layouts.modelDirectory",
+                    subject: AppPaths.Models,
+                    evidence: [UpgradeEvidence.File(AppPaths.Models)]
+                )
+            );
             return null;
         }
 
@@ -419,7 +431,13 @@ internal sealed class DataModelTypeResolver
             return csFiles[0];
         }
 
-        _warn?.Invoke($"Could not find model source file for class '{className}'");
+        _warn?.Invoke(
+            UpgradeFinding.Review(
+                "layouts.modelSource",
+                new MissingModelSource(className),
+                evidence: [UpgradeEvidence.File(AppPaths.Models)]
+            )
+        );
         return null;
     }
 }
@@ -428,3 +446,5 @@ internal sealed class DataModelTypeResolver
 /// <param name="Write">An assignable C# target that creates missing parents, or null</param>
 /// <param name="Type">The friendly C# type name, such as decimal?</param>
 internal sealed record ModelMember(string Read, string? Write, string Type);
+
+internal sealed record MissingModelSource(string? ClassName) : UpgradeDetail;

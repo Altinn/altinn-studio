@@ -9,6 +9,13 @@ internal static partial class UpgradePresentation
 {
     private static IEnumerable<UpgradeMessage> CSharpRewriteMessages(UpgradeFinding finding, string? checkoutRoot)
     {
+        if (finding.Code.StartsWith("csharp.rewrite.preview.", StringComparison.Ordinal))
+        {
+            foreach (var message in PreviewMessages(finding))
+                yield return message;
+            yield break;
+        }
+
         if (finding.Detail is NamespaceMove move)
         {
             foreach (var site in finding.Evidence)

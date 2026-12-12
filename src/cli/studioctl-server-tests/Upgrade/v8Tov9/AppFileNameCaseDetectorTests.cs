@@ -1,6 +1,5 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
-using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -11,12 +10,6 @@ public sealed class AppFileNameCaseDetectorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private MigrationResult Detect() => new AppFileNameCaseDetector(Path.Combine(_app.Root, "App")).Detect();
-
-    private static IEnumerable<string> Findings(MigrationResult result) =>
-        result
-            .Findings.SelectMany(UpgradePresentation.Messages)
-            .Where(m => m.Status == UpgradeMessageStatus.Warning)
-            .Select(m => m.Text);
 
     [Fact]
     public void Is_quiet_for_an_app_with_the_names_v9_reads()
@@ -59,7 +52,8 @@ public sealed class AppFileNameCaseDetectorTests : IDisposable
 
         Assert.True(result.RequiresManualFollowUp);
         var issue = Assert.Single(result.Findings);
-        Assert.Empty(result.Messages);
+        Assert.Equal(UpgradeSeverity.Manual, issue.Severity);
+        Assert.Single(result.Todos);
         Assert.Equal("app.fileNameCase", issue.Code);
         Assert.All(issue.Evidence, e => Assert.NotNull(e.FileName));
         Assert.Equal(
@@ -73,7 +67,7 @@ public sealed class AppFileNameCaseDetectorTests : IDisposable
                 "ui/settings.json: rename the file to Settings.json",
                 "wwwroot/Custom-CSS: rename the folder to custom-css",
             ],
-            Findings(result)
+            result.Warnings
         );
     }
 
@@ -85,7 +79,7 @@ public sealed class AppFileNameCaseDetectorTests : IDisposable
 
         var result = Detect();
 
-        Assert.Equal(["Config: rename the folder to config", "Models: rename the folder to models"], Findings(result));
+        Assert.Equal(["Config: rename the folder to config", "Models: rename the folder to models"], result.Warnings);
     }
 
     [Fact]

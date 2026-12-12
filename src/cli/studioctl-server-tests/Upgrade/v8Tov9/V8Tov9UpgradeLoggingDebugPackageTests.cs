@@ -1,6 +1,3 @@
-using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
-
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
 /// <summary>
@@ -20,19 +17,6 @@ public sealed class V8Tov9UpgradeLoggingDebugPackageTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private async Task<string> RunUpgrade()
-    {
-        var report = new UpgradeReport();
-        var error = new StringWriter();
-
-        await OfflineUpgrade.Run(_app.Root, report, error);
-
-        var reported = report.Steps.SelectMany(step =>
-            step.Messages.Select(message => message.Text).Prepend(step.Name)
-        );
-        return string.Join(Environment.NewLine, reported) + error.ToString();
-    }
-
     [Fact]
     public async Task Upgrade_RemovesExplicitLoggingDebugPackageReference()
     {
@@ -49,7 +33,7 @@ public sealed class V8Tov9UpgradeLoggingDebugPackageTests : IDisposable
             """
         );
 
-        var log = await RunUpgrade();
+        var log = await OfflineUpgrade.RenderedLog(_app.Root);
 
         Assert.Contains("Microsoft.Extensions.Logging.Debug package reference removed", log, StringComparison.Ordinal);
         Assert.DoesNotContain("Logging.Debug", _app.Read("App.csproj"), StringComparison.Ordinal);
@@ -70,7 +54,7 @@ public sealed class V8Tov9UpgradeLoggingDebugPackageTests : IDisposable
             """
         );
 
-        var log = await RunUpgrade();
+        var log = await OfflineUpgrade.RenderedLog(_app.Root);
 
         Assert.Contains("No Microsoft.Extensions.Logging.Debug package reference", log, StringComparison.Ordinal);
     }

@@ -16,14 +16,14 @@ internal class TypeofMatcher : IExpressionMatcher
             return null;
         var op = binary.Operator.ToString();
         if (op is not ("Equality" or "StrictEquality" or "Inequality" or "StrictInequality"))
-            return context.Reject("Only equality comparisons of typeof results are supported");
+            return context.Reject(ConditionalExpressionIssue.TypeOfComparison);
         var unary = (IsTypeof(binary.Left) ? binary.Left : binary.Right) as UnaryExpression;
         var other = IsTypeof(binary.Left) ? binary.Right : binary.Left;
         if (unary == null || other is not Literal { Value: string expected })
-            return context.Reject("Expected a literal type name in a typeof comparison");
+            return context.Reject(ConditionalExpressionIssue.TypeOfLiteral);
         var type = context.GetValueType(unary.Argument);
         if (type == null)
-            return context.Reject("The typeof operand could not be resolved");
+            return context.Reject(ConditionalExpressionIssue.TypeOfOperand);
         object? equal;
         if (type is "undefined" or "null" or "object")
             equal = expected == (type == "null" ? "object" : type);
@@ -32,7 +32,7 @@ internal class TypeofMatcher : IExpressionMatcher
         else if (context.IsDefinitelyNonNull(unary.Argument))
             equal = expected == type;
         else if (type == "string" && !context.HasSafeStringDomain(unary.Argument))
-            return context.Reject("An unrestricted string can contain the reserved expression value 'null'");
+            return context.Reject(ConditionalExpressionIssue.TypeOfString);
         else
         {
             var value = context.ConvertExpression(unary.Argument);

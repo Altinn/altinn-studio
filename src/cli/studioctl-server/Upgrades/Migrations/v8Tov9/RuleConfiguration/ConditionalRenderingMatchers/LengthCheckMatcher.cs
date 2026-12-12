@@ -25,20 +25,18 @@ internal class LengthCheckMatcher : IExpressionMatcher
             return new PropertyAccessMatcher().Match(expression, context);
         if (context.GetValueType(memberExpr.Object) != "string")
         {
-            return context.Reject("Only string length has a matching expression operation");
+            return context.Reject(ConditionalExpressionIssue.NonStringLength);
         }
         if (!context.HasSafeStringDomain(memberExpr.Object))
         {
-            return context.Reject(
-                "String length requires a bounded domain because reserved text values are normalized"
-            );
+            return context.Reject(ConditionalExpressionIssue.LengthDomain);
         }
 
         // Convert the object being accessed (e.g., obj.value in obj.value.length)
         var targetObject = context.ConvertExpression(memberExpr.Object);
         if (targetObject == null)
         {
-            return context.Reject("❌ Failed to convert target of .length access");
+            return context.Reject(ConditionalExpressionIssue.LengthTarget);
         }
 
         return new object[] { "stringLength", targetObject };

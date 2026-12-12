@@ -53,34 +53,38 @@ internal sealed class ScannedCSharpFile
     internal SyntaxTree Original { get; }
     private IList<TextChange>? _changes;
 
-    /// <summary>Line in the current revision used by the CLI.</summary>
-    public int GetLine(SyntaxNode node) => Root.SyntaxTree.GetLineSpan(node.Span).StartLinePosition.Line + 1;
-
     /// <summary>Record the location before a rewrite can move the node or retire its file.</summary>
-    public CSharpLocation At(SyntaxNode node) => new(RelativePath, GetLine(node), GetOriginalLine(node));
+    public CSharpLocation At(SyntaxNode node) => AtPosition(node.SpanStart);
+
+    /// <summary>A site can also be inside trivia, such as a disabled preprocessor branch.</summary>
+    public CSharpLocation AtPosition(int position)
+    {
+        var line = Root.SyntaxTree.GetText().Lines.GetLineFromPosition(position).LineNumber + 1;
+        return new CSharpLocation(RelativePath, line, OriginalLineAt(position, line));
+    }
 
     /// <summary>
     /// Evidence points into the checkout the user inspected, even after a rewrite removed imports.
     /// Map unchanged spans back through Roslyn's edits. Generated spans only have a file location.
     /// </summary>
-    public int GetOriginalLine(SyntaxNode node)
+    private int OriginalLineAt(int position, int currentLine)
     {
         if (Root.SyntaxTree == Original)
-            return GetLine(node);
+            return currentLine;
 
         _changes ??= Root.SyntaxTree.GetChanges(Original);
         var offset = 0;
         foreach (var change in _changes)
         {
             var start = change.Span.Start + offset;
-            if (node.SpanStart < start)
+            if (position < start)
                 break;
             var length = change.NewText?.Length ?? 0;
-            if (node.SpanStart < start + length)
+            if (position < start + length)
                 return 0;
             offset += length - change.Span.Length;
         }
-        return Original.GetText().Lines.GetLineFromPosition(node.SpanStart - offset).LineNumber + 1;
+        return Original.GetText().Lines.GetLineFromPosition(position - offset).LineNumber + 1;
     }
 }
 

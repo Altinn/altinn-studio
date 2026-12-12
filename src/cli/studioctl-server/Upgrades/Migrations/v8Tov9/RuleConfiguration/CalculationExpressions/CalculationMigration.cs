@@ -39,7 +39,7 @@ internal static partial class CalculationMigration
     public static CalculationMigrationResult Migrate(
         string projectFolder,
         CandidateWriter edits = default,
-        Action<string>? warn = null,
+        Action<UpgradeFinding>? warn = null,
         LegacyRuleInputs? inputs = null
     )
     {

@@ -18,7 +18,7 @@ internal sealed class ConditionalRuleInputMetadata
     public ConditionalRuleInputMetadata(
         string projectFolder,
         string layoutFolder,
-        Action<string>? warn = null,
+        Action<UpgradeFinding>? warn = null,
         LegacyRuleInputs? inputs = null
     )
     {
@@ -122,7 +122,7 @@ internal sealed class ConditionalRuleInputMetadata
             .Replace("{0}", "", StringComparison.Ordinal)
             .Replace("{1}", "", StringComparison.Ordinal);
 
-    private static JsonArray? ReadOptions(string projectFolder, JsonObject component, Action<string>? warn)
+    private static JsonArray? ReadOptions(string projectFolder, JsonObject component, Action<UpgradeFinding>? warn)
     {
         if (component["source"] != null || component["mapping"] != null)
             return null;
@@ -149,7 +149,15 @@ internal sealed class ConditionalRuleInputMetadata
         }
         catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
         {
-            warn?.Invoke($"Could not read optional options file '{file}': {exception.Message}");
+            var path = UpgradeEvidence.Relative(projectFolder, file);
+            warn?.Invoke(
+                UpgradeFinding.Review(
+                    "layouts.optionsRead",
+                    FileFailure.From(exception),
+                    path,
+                    [UpgradeEvidence.File(path)]
+                )
+            );
             return null;
         }
     }

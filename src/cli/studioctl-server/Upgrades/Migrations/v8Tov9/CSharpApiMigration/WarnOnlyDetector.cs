@@ -29,7 +29,7 @@ internal static class WarnOnlyDetector
         // Different local calls can map to one source site. Only the original location and
         // the API symbol belong in durable evidence. Arguments stay in the in-memory detail.
         var evidence = sites
-            .Select(static site => UpgradeEvidence.InApp(site.RelativePath, site.OriginalLine, site.Symbol))
+            .Select(static match => match.Site.Evidence(match.Symbol))
             .Distinct()
             .OrderBy(static site => site.Path, StringComparer.Ordinal)
             .ThenBy(static site => site.Line)

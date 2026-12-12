@@ -1,295 +1,187 @@
 using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 
-/// <summary>
-/// Main orchestrator for converting conditional rendering rules to layout hidden expressions
-/// </summary>
-internal sealed class ConditionalRenderingConverter
+/// <summary>Converts legacy rules to hidden expressions on the shared layout documents.</summary>
+internal sealed class ConditionalRenderingConverter(string projectFolder, LayoutMigrationWorkspace workspace)
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
 
-    private readonly string _appBasePath;
-    private readonly LayoutMigrationWorkspace _workspace;
-    private readonly List<UpgradeMessage> _messages = [];
-    private readonly HashSet<string> _layoutSetsRequiringManualWork = new(StringComparer.Ordinal);
-
-    public ConditionalRenderingConverter(string appBasePath, LayoutMigrationWorkspace workspace)
+    internal ConditionalConversions ConvertAllLayoutSets(LegacyRuleInputs? inputs = null)
     {
-        _appBasePath = appBasePath;
-        _workspace = workspace;
-    }
-
-    public MigrationResult MigrationResult => new(_messages);
-    public IReadOnlySet<string> LayoutSetsRequiringManualWork => _layoutSetsRequiringManualWork;
-
-    /// <summary>
-    /// Convert all layout sets in the app
-    /// </summary>
-    public ConversionStatistics ConvertAllLayoutSets(LegacyRuleInputs? inputs = null)
-    {
-        var stats = new ConversionStatistics();
-
-        inputs ??= new LegacyRuleInputs(_appBasePath);
+        inputs ??= new LegacyRuleInputs(projectFolder);
+        var findings = new List<UpgradeFinding>();
+        var retained = new HashSet<string>(StringComparer.Ordinal);
+        var counts = new List<ConditionalRuleCount>();
         foreach (var set in inputs.Sets)
         {
-            var layoutSetName = set.Name;
+            if (set.Rules is null)
+            {
+                // The common rule check reports all unreadable configurations together.
+                retained.Add(set.Name);
+                continue;
+            }
+            if (set.Rules.ConditionalRendering is not { Count: > 0 } rules)
+                continue;
+
+            var firstFinding = findings.Count;
             try
             {
-                var result = ConvertLayoutSet(inputs, set);
-                stats.TotalLayoutSets++;
-                stats.TotalRules += result.RulesProcessed;
-                stats.SuccessfulConversions += result.SuccessfulConversions;
-                stats.FailedConversions += result.FailedConversions;
-                stats.ComponentsNotFound += result.ComponentsNotFound;
-                stats.ExistingHiddenConflicts += result.ExistingHiddenConflicts;
+                var converted = ConvertLayoutSet(inputs, set, rules, findings);
+                counts.Add(new ConditionalRuleCount(set.Configuration.Path, rules.Count, converted));
             }
-            catch (Exception ex)
+            catch (Exception exception)
             {
-                _layoutSetsRequiringManualWork.Add(layoutSetName);
-                _messages.Todo($"Layout set '{layoutSetName}': conditional rendering conversion failed: {ex.Message}");
+                findings.Add(
+                    UpgradeFinding.Manual(
+                        "layouts.conditionalFailed",
+                        FileFailure.From(exception),
+                        set.Name,
+                        [set.Configuration]
+                    )
+                );
             }
+
+            if (findings.Skip(firstFinding).Any(finding => finding.RequiresManualWork))
+                retained.Add(set.Name);
         }
 
-        return stats;
+        return new ConditionalConversions(counts, findings, retained);
     }
 
-    /// <summary>
-    /// Convert a single layout set
-    /// </summary>
-    private LayoutSetConversionResult ConvertLayoutSet(LegacyRuleInputs inputs, LegacyRuleSet set)
+    private int ConvertLayoutSet(
+        LegacyRuleInputs inputs,
+        LegacyRuleSet set,
+        Dictionary<string, ConditionalRenderingRule> rules,
+        List<UpgradeFinding> findings
+    )
     {
-        var layoutSetPath = set.Folder;
-        var layoutSetName = set.Name;
-        var result = new LayoutSetConversionResult { LayoutSetName = layoutSetName };
-        if (set.Rules is null)
-        {
-            // The common rule check reports all unreadable configurations together.
-            _layoutSetsRequiringManualWork.Add(layoutSetName);
-            return result;
-        }
-        if (set.Rules.ConditionalRendering is not { Count: > 0 } rules)
-            return result;
-        if (set.Handler(_messages.Warn) is not { } jsParser)
-        {
-            _messages.Todo(
-                $"Layout set '{layoutSetName}': RuleHandler.js was not found, so conditional rendering rules "
-                    + "could not be converted. Restore the handler or migrate the rules manually."
+        if (set.Handler(findings.Add) is not { } handler)
+            return Block("layouts.conditionalHandler", set.HandlerFile);
+        var layouts = Path.Combine(set.Folder, AppPaths.LayoutsFolderName);
+        if (!Directory.Exists(layouts))
+            return Block(
+                "layouts.conditionalDirectory",
+                UpgradeEvidence.File($"{set.RelativeFolder}/{AppPaths.LayoutsFolderName}")
             );
-            _layoutSetsRequiringManualWork.Add(layoutSetName);
-            result.RulesProcessed = rules.Count;
-            result.FailedConversions = rules.Count;
-            return result;
-        }
+        if (workspace.HasManualConversionFileIn(layouts))
+            return Block("layouts.conditionalPending");
+        if (workspace.HasUnreadableFileIn(layouts))
+            return Block("layouts.conditionalUnreadable");
 
-        // Initialize layout file manager
-        var layoutsPath = Path.Combine(layoutSetPath, AppPaths.LayoutsFolderName);
-        if (!Directory.Exists(layoutsPath))
+        var injector = new ComponentHiddenExpressionInjector(new LayoutFileManager(workspace, layouts));
+        var metadata = new ConditionalRuleInputMetadata(projectFolder, set.Folder, findings.Add, inputs);
+        var converter = new ExpressionConverter(handler.GetGlobalConstants(), handler.GetAllConditionalFunctions());
+        var converted = 0;
+        foreach (var (ruleId, rule) in rules)
         {
-            _messages.Todo($"Layout set '{layoutSetName}': layouts directory not found; legacy rules were kept.");
-            _layoutSetsRequiringManualWork.Add(layoutSetName);
-            result.RulesProcessed = rules.Count;
-            result.FailedConversions = rules.Count;
-            return result;
-        }
-
-        if (_workspace.HasManualConversionFileIn(layoutsPath))
-        {
-            _messages.Todo(
-                $"Layout set '{layoutSetName}' still contains a MANUAL CONVERSION REQUIRED marker. "
-                    + "Finish that expression before re-running rule conversion."
-            );
-            _layoutSetsRequiringManualWork.Add(layoutSetName);
-            result.RulesProcessed = rules.Count;
-            result.FailedConversions = rules.Count;
-            return result;
-        }
-
-        if (_workspace.HasUnreadableFileIn(layoutsPath))
-        {
-            _messages.Todo(
-                $"Layout set '{layoutSetName}' has an unreadable layout file. Conditional rendering was not "
-                    + "converted because its target components cannot be checked safely; legacy rules were kept."
-            );
-            _layoutSetsRequiringManualWork.Add(layoutSetName);
-            result.RulesProcessed = rules.Count;
-            result.FailedConversions = rules.Count;
-            return result;
-        }
-
-        var layoutManager = new LayoutFileManager(_workspace, layoutsPath);
-        var inputMetadata = new ConditionalRuleInputMetadata(_appBasePath, layoutSetPath, _messages.Warn, inputs);
-
-        // Process each rule
-        foreach (var ruleEntry in rules)
-        {
-            var ruleId = ruleEntry.Key;
-            var rule = ruleEntry.Value;
-
-            result.RulesProcessed++;
-
-            // Serialize the rule configuration for context in failed conversions
-            var ruleConfigJson = JsonSerializer.Serialize(rule, JsonOptions);
-
-            var injectionResults = ProcessRule(ruleId, rule, jsParser, layoutManager, ruleConfigJson, inputMetadata);
-            if (injectionResults.Count == 0)
-            {
-                _layoutSetsRequiringManualWork.Add(layoutSetName);
-                _messages.Todo(
-                    $"Layout set '{layoutSetName}', rule '{ruleId}' has no target components. "
-                        + "Review and remove or migrate the rule manually."
+            var functionName = rule.SelectedFunction ?? "";
+            var function = handler.GetConditionalFunction(functionName);
+            var parameters = rule.InputParams ?? [];
+            var result = function is null
+                ? ConversionResult.Failed(
+                    new ConditionalFailure.Expression(ConditionalExpressionIssue.FunctionMissing, functionName)
+                )
+                : converter.Convert(
+                    function.Implementation,
+                    parameters,
+                    rule.SelectedAction ?? "Hide",
+                    metadata.GetTypes(parameters),
+                    metadata.GetOptions(parameters)
                 );
-                result.FailedConversions++;
+
+            if (rule.SelectedFields is not { Count: > 0 } fields)
+            {
+                findings.Add(
+                    UpgradeFinding.Manual(
+                        "layouts.conditionalEmpty",
+                        new EmptyConditionalRule(ruleId),
+                        set.Name,
+                        [set.Configuration]
+                    )
+                );
                 continue;
             }
 
-            // Determine rule-level success based on component results
-            bool ruleSucceeded = injectionResults.Any(r => r.Success && r.Status != InjectionStatus.ConversionFailed);
-            bool ruleFailed = injectionResults.Any(r => r.Status == InjectionStatus.ConversionFailed);
-
-            if (ruleFailed)
+            // Only a failed conversion embeds the source rule in the generated layout.
+            var original = result.Failure is null ? null : JsonSerializer.Serialize(rule, _jsonOptions);
+            var unresolved = new List<InjectionResult>();
+            foreach (var field in fields.Values)
             {
-                result.FailedConversions++;
-            }
-            else if (ruleSucceeded)
-            {
-                result.SuccessfulConversions++;
-            }
-
-            foreach (var injectionResult in injectionResults)
-            {
-                if (injectionResult.Status == InjectionStatus.ComponentNotFound)
-                {
-                    result.ComponentsNotFound++;
-                    _messages.Todo(
-                        $"Layout set '{layoutSetName}', rule '{ruleId}': component "
-                            + $"'{injectionResult.ComponentId}' was not found. Migrate this rule manually."
-                    );
-                }
-                else if (injectionResult.Status == InjectionStatus.ExistingHiddenConflict)
-                {
-                    result.ExistingHiddenConflicts++;
-                }
-                else if (injectionResult.Status == InjectionStatus.ConversionFailed)
-                {
-                    _messages.Todo(
-                        $"Layout set '{layoutSetName}', rule '{ruleId}', component "
-                            + $"'{injectionResult.ComponentId}': {injectionResult.Message}. "
-                            + "Replace MANUAL_CONVERSION_REQUIRED in the named layout with a valid hidden expression, "
-                            + "then remove this rule from RuleConfiguration.json before rerunning."
-                    );
-                }
-            }
-        }
-
-        if (result.FailedConversions > 0 || result.ComponentsNotFound > 0)
-            _layoutSetsRequiringManualWork.Add(layoutSetName);
-
-        return result;
-    }
-
-    /// <summary>
-    /// Process a single rule and inject into all target components
-    /// </summary>
-    private List<InjectionResult> ProcessRule(
-        string ruleId,
-        ConditionalRenderingRule rule,
-        RuleHandlerParser jsParser,
-        LayoutFileManager layoutManager,
-        string ruleConfigJson,
-        ConditionalRuleInputMetadata inputMetadata
-    )
-    {
-        var results = new List<InjectionResult>();
-
-        // Get the JavaScript function
-        var functionName = rule.SelectedFunction ?? "";
-        var jsFunction = jsParser.GetConditionalFunction(functionName);
-
-        if (jsFunction == null)
-        {
-            // Function not found - treat as conversion failure for all components
-            var failureResult = new ConversionResult
-            {
-                Status = ConversionStatus.Failed,
-                FailureReason = $"Function '{functionName}' not found in RuleHandler.js",
-            };
-
-            foreach (var field in rule.SelectedFields ?? new Dictionary<string, string>())
-            {
-                // Strip legacy placeholders [{0}], [{1}], {0}, and {1} from component IDs
-                var componentId = field
-                    .Value.Replace("[{0}]", "")
-                    .Replace("[{1}]", "")
-                    .Replace("{0}", "")
-                    .Replace("{1}", "");
-                var injector = new ComponentHiddenExpressionInjector(layoutManager);
-                var result = injector.InjectHiddenExpression(componentId, failureResult, ruleId, null, ruleConfigJson);
-                results.Add(result);
+                var target = injector.InjectHiddenExpression(
+                    ComponentId(field),
+                    result,
+                    ruleId,
+                    function?.Implementation,
+                    original
+                );
+                if (
+                    target.Status
+                    is InjectionStatus.ComponentNotFound
+                        or InjectionStatus.ConversionFailed
+                        or InjectionStatus.PendingConversion
+                )
+                    unresolved.Add(target);
             }
 
-            return results;
-        }
+            // Preserve the count of translated rules even if only some targets could be found.
+            if (result.Failure is null && unresolved.Count < fields.Count)
+                converted++;
+            if (unresolved.Count == 0)
+                continue;
 
-        // Convert to expression
-        var converter = new ExpressionConverter(jsParser.GetGlobalConstants(), jsParser.GetAllConditionalFunctions());
-
-        var conversionResult = converter.Convert(
-            jsFunction.Implementation,
-            rule.InputParams ?? new Dictionary<string, string>(),
-            rule.SelectedAction ?? "Hide",
-            inputMetadata.GetTypes(rule.InputParams ?? []),
-            inputMetadata.GetOptions(rule.InputParams ?? [])
-        );
-
-        // Inject into each component, passing the JS function body and rule config for context
-        foreach (var field in rule.SelectedFields ?? new Dictionary<string, string>())
-        {
-            // Strip legacy placeholders [{0}], [{1}], {0}, and {1} from component IDs
-            var componentId = field
-                .Value.Replace("[{0}]", "")
-                .Replace("[{1}]", "")
-                .Replace("{0}", "")
-                .Replace("{1}", "");
-            var injector = new ComponentHiddenExpressionInjector(layoutManager);
-            var result = injector.InjectHiddenExpression(
-                componentId,
-                conversionResult,
-                ruleId,
-                jsFunction.Implementation,
-                ruleConfigJson
+            findings.Add(
+                UpgradeFinding.Manual(
+                    "layouts.conditionalTargets",
+                    new ConditionalTargets(ruleId, [.. unresolved], result.Failure),
+                    set.Name,
+                    [
+                        set.Configuration,
+                        .. unresolved
+                            .Select(target => target.LayoutFile)
+                            .OfType<string>()
+                            .Distinct(StringComparer.Ordinal)
+                            .Select(path => UpgradeEvidence.File(path, symbol: "hidden")),
+                    ]
+                )
             );
-            results.Add(result);
         }
+        return converted;
 
-        return results;
+        int Block(string code, UpgradeEvidence? missing = null)
+        {
+            findings.Add(
+                UpgradeFinding.Manual(
+                    code,
+                    subject: set.Name,
+                    evidence: missing is null ? [set.Configuration] : [set.Configuration, missing]
+                )
+            );
+            return 0;
+        }
     }
+
+    private static string ComponentId(string field) =>
+        field.Replace("[{0}]", "").Replace("[{1}]", "").Replace("{0}", "").Replace("{1}", "");
 }
 
-/// <summary>
-/// Statistics for the overall conversion process
-/// </summary>
-internal sealed class ConversionStatistics
-{
-    public int TotalLayoutSets { get; set; }
-    public int TotalRules { get; set; }
-    public int SuccessfulConversions { get; set; }
-    public int FailedConversions { get; set; }
-    public int ComponentsNotFound { get; set; }
-    public int ExistingHiddenConflicts { get; set; }
-}
+internal sealed record ConditionalConversions(
+    IReadOnlyList<ConditionalRuleCount> Counts,
+    IReadOnlyList<UpgradeFinding> Findings,
+    IReadOnlySet<string> RetainedSets
+);
 
-/// <summary>
-/// Result of converting a single layout set
-/// </summary>
-internal sealed class LayoutSetConversionResult
-{
-    public string LayoutSetName { get; set; } = string.Empty;
-    public int RulesProcessed { get; set; }
-    public int SuccessfulConversions { get; set; }
-    public int FailedConversions { get; set; }
-    public int ComponentsNotFound { get; set; }
-    public int ExistingHiddenConflicts { get; set; }
-}
+internal sealed record ConditionalRuleCount(string File, int Total, int Converted);
+
+internal sealed record ConditionalRuleSummary(ValueList<ConditionalRuleCount> Counts) : UpgradeDetail;
+
+internal sealed record EmptyConditionalRule(string RuleId) : UpgradeDetail;
+
+internal sealed record ConditionalTargets(
+    string RuleId,
+    ValueList<InjectionResult> Targets,
+    ConditionalFailure? Failure
+) : UpgradeDetail;

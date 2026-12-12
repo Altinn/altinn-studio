@@ -4,19 +4,18 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>A single syntactic match found in an app C# file.</summary>
-/// <param name="RelativePath">File path relative to the scanned source directory.</param>
-/// <param name="Line">1-based line where the match starts.</param>
+/// <param name="Site">Location in the edited file and in the original checkout.</param>
 /// <param name="Symbol">The C# name or declaration recorded in evidence, without app-supplied arguments.</param>
-internal readonly record struct CSharpApiMatch(string RelativePath, int Line, string Symbol)
+internal readonly record struct CSharpApiMatch(CSharpLocation Site, string Symbol)
 {
-    // The buffered command locates a match in the file a developer will open. The original
-    // declaration remains the basis for evidence, even when preceding imports disappeared.
     public CSharpApiMatch(ScannedCSharpFile file, SyntaxNode node, string symbol)
-        : this(file.RelativePath, file.GetLine(node), symbol) => OriginalLine = file.GetOriginalLine(node);
+        : this(file.At(node), symbol) { }
 
-    public int OriginalLine { get; } = Line;
+    public CSharpApiMatch(string relativePath, int line, string symbol)
+        : this(new CSharpLocation(relativePath, line, line), symbol) { }
 
-    public CSharpLocation Site => new(RelativePath, Line, OriginalLine);
+    public string RelativePath => Site.RelativePath;
+    public int Line => Site.Line;
 
     /// <summary>The referenced type for a base-list declaration such as <c>MyHandler : IProcessTaskEnd</c>.</summary>
     public string? BaseType { get; init; }

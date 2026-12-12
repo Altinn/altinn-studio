@@ -44,7 +44,7 @@ internal static class DataProcessorMigration
             ]);
             return log.Result;
         }
-        var expressions = CalculationMigration.Migrate(projectFolder, context.Edits, log.Warning, inputs);
+        var expressions = CalculationMigration.Migrate(projectFolder, context.Edits, log.Add, inputs);
         var expressionCount = expressions.ConvertedRules.Values.Sum(rules => rules.Count);
         if (expressionCount > 0)
             log.Ok($"Converted {expressionCount} calculation(s) to data model expressions");
@@ -102,7 +102,7 @@ internal static class DataProcessorMigration
             }
 
             // Parse JavaScript handler
-            if (set.Handler(log.Warning) is not { } jsParser)
+            if (set.Handler(log.Add) is not { } jsParser)
             {
                 messages.Todo(
                     $"Layout set '{layoutSetName}': RuleHandler.js was not found, so data processing rules "
@@ -136,7 +136,7 @@ internal static class DataProcessorMigration
                 dataModelInfo,
                 dataProcessingRules,
                 jsParser,
-                inputs.Types(dataModelInfo, log.Warning)
+                inputs.Types(dataModelInfo, log.Add)
             );
             var generationResult = generator.Generate();
 

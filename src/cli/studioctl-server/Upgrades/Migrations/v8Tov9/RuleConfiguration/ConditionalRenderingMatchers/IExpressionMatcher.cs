@@ -27,11 +27,14 @@ internal interface IExpressionMatcher
 /// </summary>
 internal partial class ConversionContext
 {
-    public string? FailureReason { get; private set; }
+    public ConditionalFailure? Failure { get; private set; }
 
-    public object? Reject(string reason)
+    public object? Reject(ConditionalExpressionIssue issue, string? symbol = null) =>
+        Reject(new ConditionalFailure.Expression(issue, symbol));
+
+    public object? Reject(ConditionalFailure failure)
     {
-        FailureReason ??= reason;
+        Failure ??= failure;
         return null;
     }
 
@@ -185,7 +188,7 @@ internal partial class ConversionContext
     public object? ConvertBoolean(Expression expression)
     {
         if (--Budget.Remaining < 0)
-            return Reject("Expanded conditional expression exceeds the conversion size limit");
+            return Reject(ConditionalExpressionIssue.ExpansionLimit);
         if (
             expression is UnaryExpression numeric
             && numeric.Operator.ToString() is "UnaryPlus" or "+" or "UnaryNegation" or "-"
@@ -288,7 +291,7 @@ internal partial class ConversionContext
                 new object?[] { "notEquals", converted, null },
                 new object[] { "notEquals", converted, "" },
             };
-        return Reject("Cannot preserve JavaScript truthiness for an untyped value or an unrestricted string");
+        return Reject(ConditionalExpressionIssue.Truthiness);
     }
 
     /// <summary>
@@ -297,7 +300,7 @@ internal partial class ConversionContext
     public object? ConvertExpression(Expression expression)
     {
         if (--Budget.Remaining < 0)
-            return Reject("Expanded conditional expression exceeds the conversion size limit");
+            return Reject(ConditionalExpressionIssue.ExpansionLimit);
         foreach (var matcher in Matchers)
         {
             if (matcher.CanMatch(expression))
@@ -306,6 +309,6 @@ internal partial class ConversionContext
             }
         }
 
-        return Reject($"Unsupported conditional expression: {expression.GetType().Name}");
+        return Reject(ConditionalExpressionIssue.Expression, expression.GetType().Name);
     }
 }

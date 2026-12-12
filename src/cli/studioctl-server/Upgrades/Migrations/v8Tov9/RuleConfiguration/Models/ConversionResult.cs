@@ -1,47 +1,29 @@
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
 
-/// <summary>
-/// Result of attempting to convert a JavaScript rule function to an expression
-/// </summary>
-internal class ConversionResult
+/// <summary>Either a translated expression or the reason it needs a manual edit.</summary>
+internal sealed record ConversionResult
 {
-    /// <summary>
-    /// Whether conversion was successful
-    /// </summary>
-    public ConversionStatus Status { get; set; }
+    private ConversionResult() { }
 
-    /// <summary>
-    /// The generated expression as a nested array/object structure
-    /// Will be serialized to JSON for output
-    /// </summary>
-    public object? Expression { get; set; }
+    internal static ConversionResult Failed(ConditionalFailure failure) => new() { Failure = failure };
 
-    /// <summary>
-    /// Primary reason for failure or reduced confidence
-    /// </summary>
-    public string? FailureReason { get; set; }
+    internal static ConversionResult Converted(object? expression, bool inverted, bool requiresEnvironmentSettings) =>
+        new()
+        {
+            Expression = expression,
+            WasInverted = inverted,
+            RequiresEnvironmentSettings = requiresEnvironmentSettings,
+        };
 
-    /// <summary>
-    /// Whether the expression was inverted due to "Show" action
-    /// </summary>
-    public bool WasInverted { get; set; }
-
-    /// <summary>
-    /// Whether the conversion requires environment settings to be added to the app
-    /// This is set when window.location checks are converted to frontendSettings
-    /// </summary>
-    public bool RequiresEnvironmentSettings { get; set; }
+    internal ConversionStatus Status => Failure is null ? ConversionStatus.Success : ConversionStatus.Failed;
+    internal object? Expression { get; private init; }
+    internal ConditionalFailure? Failure { get; private init; }
+    internal bool WasInverted { get; private init; }
+    internal bool RequiresEnvironmentSettings { get; private init; }
 }
 
 internal enum ConversionStatus
 {
-    /// <summary>
-    /// Successfully converted to expression
-    /// </summary>
     Success,
-
-    /// <summary>
-    /// Could not convert automatically
-    /// </summary>
     Failed,
 }

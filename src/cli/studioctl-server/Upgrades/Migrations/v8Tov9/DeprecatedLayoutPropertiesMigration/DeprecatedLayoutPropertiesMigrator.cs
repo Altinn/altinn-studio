@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Altinn.Studio.Common.Domain;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.DeprecatedLayoutPropertiesMigration;
 
@@ -8,11 +9,40 @@ internal sealed record DeprecatedLayoutPropertiesMigrationResult(
     int FilesChanged,
     int QueryParametersConverted,
     int SummaryBindingsConverted,
-    bool ManualActionRequired,
-    IReadOnlyList<string> Warnings
+    ValueList<DeprecatedProperty> Issues
 )
 {
-    public IReadOnlyList<string> FilesRequiringManualWork { get; init; } = [];
+    internal bool ManualActionRequired => Issues.Count > 0;
+
+    internal UpgradeFinding ManualReview() =>
+        UpgradeFinding.Manual(
+            "layouts.deprecated",
+            new DeprecatedProperties(Issues),
+            evidence:
+            [
+                .. Issues
+                    .Select(issue => UpgradeEvidence.File(issue.Component.Path, symbol: issue.Property))
+                    .Distinct(),
+            ]
+        );
+}
+
+internal sealed record DeprecatedProperties(ValueList<DeprecatedProperty> Issues) : UpgradeDetail;
+
+internal abstract record DeprecatedProperty(LayoutComponent Component, string Property)
+{
+    internal sealed record NonTextName(LayoutComponent Component, string Property, string Field)
+        : DeprecatedProperty(Component, Property);
+
+    internal sealed record DuplicateParameter(
+        LayoutComponent Component,
+        string Property,
+        string Field,
+        string Parameter
+    ) : DeprecatedProperty(Component, Property);
+
+    internal sealed record MissingBinding(LayoutComponent Component, string Field)
+        : DeprecatedProperty(Component, "summaryBinding");
 }
 
 /// <summary>
@@ -27,7 +57,7 @@ internal sealed record DeprecatedLayoutPropertiesMigrationResult(
 /// </list>
 /// Instantiating <c>Button</c> components become <c>InstantiationButton</c>; other buttons lose their unused mapping.
 /// </summary>
-internal sealed class DeprecatedLayoutPropertiesMigrator
+internal static class DeprecatedLayoutPropertiesMigrator
 {
     /// <summary>
     /// Components supporting expression-based query parameters.
@@ -93,25 +123,16 @@ internal sealed class DeprecatedLayoutPropertiesMigrator
         RegexOptions.Compiled | RegexOptions.CultureInvariant
     );
 
-    private readonly List<string> _warnings = [];
-
-    internal DeprecatedLayoutPropertiesMigrationResult Apply(LayoutMigrationWorkspace workspace)
+    internal static DeprecatedLayoutPropertiesMigrationResult Apply(LayoutMigrationWorkspace workspace)
     {
-        _warnings.Clear();
+        var issues = new List<DeprecatedProperty>();
         var filesChanged = 0;
         var queryParametersConverted = 0;
         var summaryBindingsConverted = 0;
-        var manualActionRequired = false;
-        var filesRequiringManualWork = new List<string>();
         foreach (var document in workspace.Documents)
         {
             var root = document.Root.DeepClone();
-            var path = document.FilePath;
-            var fileName = Path.GetFileName(path);
-            var changes = MigrateComponents(root, fileName);
-            manualActionRequired |= changes.ManualActionRequired;
-            if (changes.ManualActionRequired)
-                filesRequiringManualWork.Add(path);
+            var changes = MigrateComponents(root, document.RelativePath, issues);
             if (!changes.Changed)
                 continue;
 
@@ -126,15 +147,11 @@ internal sealed class DeprecatedLayoutPropertiesMigrator
             filesChanged,
             queryParametersConverted,
             summaryBindingsConverted,
-            manualActionRequired,
-            _warnings
-        )
-        {
-            FilesRequiringManualWork = filesRequiringManualWork,
-        };
+            [.. issues]
+        );
     }
 
-    private ComponentChanges MigrateComponents(JsonNode node, string fileName)
+    private static ComponentChanges MigrateComponents(JsonNode node, string path, List<DeprecatedProperty> issues)
     {
         var changes = new ComponentChanges();
         if (node is JsonObject obj && obj["type"] is JsonValue typeValue && typeValue.TryGetValue<string>(out var type))
@@ -156,16 +173,16 @@ internal sealed class DeprecatedLayoutPropertiesMigrator
             }
 
             if (_componentsWithQueryParameters.Contains(type))
-                changes.Add(ConvertMapping(obj, type, fileName));
+                changes.Add(ConvertMapping(obj, type, path, issues));
 
             if (string.Equals(type, "List", StringComparison.Ordinal))
-                changes.Add(ConvertSummaryBinding(obj, fileName));
+                changes.Add(ConvertSummaryBinding(obj, path, issues));
 
             changes.Changed |= RemoveUnsupportedSummaryProperties(obj, type);
         }
 
         foreach (var child in GetChildren(node))
-            changes.Add(MigrateComponents(child, fileName));
+            changes.Add(MigrateComponents(child, path, issues));
 
         return changes;
     }
@@ -200,13 +217,17 @@ internal sealed class DeprecatedLayoutPropertiesMigrator
     /// Turns <c>mapping</c> into expression-based <c>queryParameters</c>, or <c>refetchDependencies</c>
     /// for payment details, merging into any values already configured.
     /// </summary>
-    private ComponentChanges ConvertMapping(JsonObject component, string type, string fileName)
+    private static ComponentChanges ConvertMapping(
+        JsonObject component,
+        string type,
+        string path,
+        List<DeprecatedProperty> issues
+    )
     {
         var changes = new ComponentChanges();
         if (component["mapping"] is not JsonObject mapping)
             return changes;
 
-        var componentId = ComponentId(component);
         var property = type == "PaymentDetails" ? "refetchDependencies" : "queryParameters";
         var queryParameters = component[property] as JsonObject;
         var converted = new List<KeyValuePair<string, JsonNode?>>();
@@ -215,21 +236,26 @@ internal sealed class DeprecatedLayoutPropertiesMigrator
         {
             if (parameterNode is not JsonValue parameterValue || !parameterValue.TryGetValue<string>(out var parameter))
             {
-                _warnings.Add(
-                    $"{fileName}: {type} '{componentId}' maps '{dataModelPath}' to a non-text query parameter name. "
-                        + $"Convert this entry to `{property}` by hand."
+                issues.Add(
+                    new DeprecatedProperty.NonTextName(
+                        LayoutComponent.From(path, type, component),
+                        property,
+                        dataModelPath
+                    )
                 );
-                changes.ManualActionRequired = true;
                 return changes;
             }
 
             if (queryParameters?.ContainsKey(parameter) == true)
             {
-                _warnings.Add(
-                    $"{fileName}: {type} '{componentId}' already has a `{property}` entry named '{parameter}', "
-                        + $"so the `mapping` entry for '{dataModelPath}' was left in place. Decide which one to keep."
+                issues.Add(
+                    new DeprecatedProperty.DuplicateParameter(
+                        LayoutComponent.From(path, type, component),
+                        property,
+                        dataModelPath,
+                        parameter
+                    )
                 );
-                changes.ManualActionRequired = true;
                 return changes;
             }
 
@@ -260,7 +286,11 @@ internal sealed class DeprecatedLayoutPropertiesMigrator
     /// Replaces <c>bindingToShowInSummary</c> (a data model path) with <c>summaryBinding</c>
     /// (the name of the matching key in <c>dataModelBindings</c>).
     /// </summary>
-    private ComponentChanges ConvertSummaryBinding(JsonObject component, string fileName)
+    private static ComponentChanges ConvertSummaryBinding(
+        JsonObject component,
+        string path,
+        List<DeprecatedProperty> issues
+    )
     {
         var changes = new ComponentChanges();
         if (
@@ -271,7 +301,6 @@ internal sealed class DeprecatedLayoutPropertiesMigrator
             return changes;
         }
 
-        var componentId = ComponentId(component);
         if (component.ContainsKey("summaryBinding"))
         {
             component.Remove("bindingToShowInSummary");
@@ -283,12 +312,7 @@ internal sealed class DeprecatedLayoutPropertiesMigrator
         var bindingName = FindBindingName(component["dataModelBindings"] as JsonObject, field);
         if (bindingName is null)
         {
-            _warnings.Add(
-                $"{fileName}: List '{componentId}' shows '{field}' in the summary, but no key in `dataModelBindings` "
-                    + "points at that field. Set `summaryBinding` to the key you want to show and remove "
-                    + "`bindingToShowInSummary`."
-            );
-            changes.ManualActionRequired = true;
+            issues.Add(new DeprecatedProperty.MissingBinding(LayoutComponent.From(path, "List", component), field));
             return changes;
         }
 
@@ -332,9 +356,6 @@ internal sealed class DeprecatedLayoutPropertiesMigrator
     private static JsonArray DataModelExpression(string dataModelPath) =>
         new("dataModel", _rowIndexMarkerPattern.Replace(dataModelPath, string.Empty));
 
-    private static string ComponentId(JsonObject component) =>
-        component["id"] is JsonValue idValue && idValue.TryGetValue<string>(out var id) ? id : "<no id>";
-
     private static IEnumerable<JsonNode> GetChildren(JsonNode node) =>
         node switch
         {
@@ -353,14 +374,12 @@ internal sealed class DeprecatedLayoutPropertiesMigrator
         public int QueryParameters { get; set; }
         public int SummaryBindings { get; set; }
         public bool Changed { get; set; }
-        public bool ManualActionRequired { get; set; }
 
         public void Add(ComponentChanges other)
         {
             QueryParameters += other.QueryParameters;
             SummaryBindings += other.SummaryBindings;
             Changed |= other.Changed;
-            ManualActionRequired |= other.ManualActionRequired;
         }
     }
 }

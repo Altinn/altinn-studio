@@ -1,4 +1,5 @@
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
 
@@ -21,7 +22,13 @@ public sealed class LayoutRenderingTests
             Assert.NotNull(directory);
             var layouts = new LayoutFileManager(workspace, directory);
             var injector = new ComponentHiddenExpressionInjector(layouts);
-            injector.InjectHiddenExpression("a", new ConversionResult { Status = ConversionStatus.Failed }, "rule");
+            injector.InjectHiddenExpression(
+                "a",
+                ConversionResult.Failed(
+                    new ConditionalFailure.Expression(ConditionalExpressionIssue.FunctionMissing, "test")
+                ),
+                "rule"
+            );
             return OptionalIndicatorLayoutMigration.Apply(workspace);
         });
 

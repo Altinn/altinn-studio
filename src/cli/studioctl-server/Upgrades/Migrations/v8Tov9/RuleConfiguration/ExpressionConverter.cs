@@ -75,7 +75,9 @@ internal class ExpressionConverter
         var parseResult = _parser.ParseFunction(functionBody);
         if (!parseResult.Success || parseResult.ReturnExpression is not { } returnExpression)
         {
-            return new ConversionResult { Status = ConversionStatus.Failed, FailureReason = parseResult.ErrorMessage };
+            return ConversionResult.Failed(
+                parseResult.Failure ?? new ConditionalFailure.Expression(ConditionalExpressionIssue.ReturnExpression)
+            );
         }
 
         // Step 2: Convert the return expression
@@ -103,12 +105,9 @@ internal class ExpressionConverter
 
             if (expression == null)
             {
-                return new ConversionResult
-                {
-                    Status = ConversionStatus.Failed,
-                    FailureReason =
-                        context.FailureReason ?? "Could not convert return expression to expression language",
-                };
+                return ConversionResult.Failed(
+                    context.Failure ?? new ConditionalFailure.Expression(ConditionalExpressionIssue.ReturnExpression)
+                );
             }
 
             // Step 3: Handle Show/Hide inversion
@@ -124,19 +123,9 @@ internal class ExpressionConverter
         }
         catch (JsonException)
         {
-            return new ConversionResult
-            {
-                Status = ConversionStatus.Failed,
-                FailureReason = "Expanded conditional expression exceeds the JSON depth limit",
-            };
+            return ConversionResult.Failed(new ConditionalFailure.Expression(ConditionalExpressionIssue.JsonDepth));
         }
 
-        return new ConversionResult
-        {
-            Status = ConversionStatus.Success,
-            Expression = expression,
-            WasInverted = shouldInvert,
-            RequiresEnvironmentSettings = context.RequiresEnvironmentSettings,
-        };
+        return ConversionResult.Converted(expression, shouldInvert, context.RequiresEnvironmentSettings);
     }
 }

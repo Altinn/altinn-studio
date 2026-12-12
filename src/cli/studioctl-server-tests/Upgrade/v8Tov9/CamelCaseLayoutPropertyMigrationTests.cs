@@ -22,7 +22,7 @@ public sealed class CamelCaseLayoutPropertyMigrationTests : IDisposable
             """
         );
 
-        var result = await _app.ApplyLayouts(new DeprecatedLayoutPropertiesMigrator().Apply);
+        var result = await _app.ApplyLayouts(DeprecatedLayoutPropertiesMigrator.Apply);
         Assert.Equal(1, result.QueryParametersConverted);
         var converted = _app.Read(path);
 

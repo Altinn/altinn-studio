@@ -35,7 +35,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
 
         Assert.Equal(1, result.FilesChanged);
         Assert.Equal(3, result.PropertiesRemoved);
-        Assert.Contains("default", Assert.Single(result.Messages.Todos), StringComparison.Ordinal);
+        Assert.Contains("default", Assert.Single(result.Report.Todos), StringComparison.Ordinal);
         Assert.Null(components[0]?["required"]);
         Assert.Null(components[1]?["required"]);
         Assert.Null(components[3]?["required"]);
@@ -48,7 +48,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
         var secondResult = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
         Assert.Equal(0, secondResult.FilesChanged);
         Assert.Equal(0, secondResult.PropertiesRemoved);
-        Assert.Equal(result.Messages.Todos, secondResult.Messages.Todos);
+        Assert.Equal(result.Report.Todos, secondResult.Report.Todos);
     }
 
     [Theory]
@@ -82,8 +82,15 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
         Assert.Equal(0, first.FilesChanged);
         Assert.Equal(0, first.PropertiesRemoved);
         Assert.Equal(0, second.FilesChanged);
-        Assert.Equal(first.Messages.Todos, second.Messages.Todos);
-        var todo = Assert.Single(first.Messages.Todos);
+        Assert.Equal(first.Report.Todos, second.Report.Todos);
+        var finding = Assert.Single(first.Report.Findings);
+        Assert.Equal("layouts.minimum", finding.Code);
+        Assert.Equal("App/" + file, Assert.Single(finding.Evidence).Path);
+        var requirement = Assert.IsType<LayoutRequirement>(finding.Detail);
+        Assert.Equal(type, requirement.Component.Type);
+        Assert.Equal(property, requirement.Conflict.Property);
+        Assert.Equal(requirement, Assert.Single(second.Report.Findings).Detail);
+        var todo = Assert.Single(first.Report.Todos);
         Assert.Contains("form.json", todo, StringComparison.Ordinal);
         Assert.Contains("item", todo, StringComparison.Ordinal);
         Assert.Contains(property, todo, StringComparison.Ordinal);
@@ -118,9 +125,9 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
         var group = Assert.IsType<JsonObject>(components[1]);
         Assert.Equal(2, Assert.IsAssignableFrom<JsonValue>(attachment["minNumberOfAttachments"]).GetValue<int>());
         Assert.Equal(1, Assert.IsAssignableFrom<JsonValue>(group["minCount"]).GetValue<int>());
-        Assert.Equal(2, result.Messages.Todos.Count);
-        Assert.Contains("<missing id>", result.Messages.Todos[0], StringComparison.Ordinal);
-        Assert.Contains("group", result.Messages.Todos[1], StringComparison.Ordinal);
+        Assert.Equal(2, result.Report.Todos.Count);
+        Assert.Contains("<missing id>", result.Report.Todos[0], StringComparison.Ordinal);
+        Assert.Contains("group", result.Report.Todos[1], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -140,7 +147,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
 
         Assert.Equal(before, _app.Read("ui/Task_1/layouts/form.json"));
         Assert.Equal(0, result.FilesChanged);
-        Assert.Empty(result.Messages.Messages);
+        Assert.Empty(result.Report.Messages);
     }
 
     [Fact]
@@ -167,7 +174,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
         Assert.Null(requiredGroup["minCount"]);
         Assert.True(requiredGroup["required"]?.GetValue<bool>());
         Assert.Null(optionalGroup["required"]);
-        Assert.Single(result.Messages.Todos);
+        Assert.Single(result.Report.Todos);
     }
 
     [Fact]
@@ -203,8 +210,8 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
         Assert.Null(requiredAddToList["required"]);
         Assert.Null(requiredTable["required"]);
         Assert.Null(requiredSubform["required"]);
-        Assert.Empty(result.Messages.Warnings);
-        Assert.Empty(result.Messages.Todos);
+        Assert.Empty(result.Report.Warnings);
+        Assert.Empty(result.Report.Todos);
     }
 
     [Fact]
@@ -234,7 +241,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             "two",
             Assert.IsAssignableFrom<JsonValue>(invalidMinimum["minNumberOfAttachments"]).GetValue<string>()
         );
-        Assert.Contains("invalid-minimum", Assert.Single(result.Messages.Todos), StringComparison.Ordinal);
+        Assert.Contains("invalid-minimum", Assert.Single(result.Report.Todos), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -251,7 +258,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
 
         Assert.Equal(before, _app.Read("ui/Task_1/layouts/form.json"));
         Assert.Equal(0, result.FilesChanged);
-        Assert.Empty(result.Messages.Messages);
+        Assert.Empty(result.Report.Messages);
     }
 
     [Theory]
@@ -289,12 +296,12 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             Assert.True(Assert.IsAssignableFrom<JsonValue>(component["required"]).GetValue<bool>());
         else
             Assert.False(component.ContainsKey("required"));
-        Assert.Empty(result.Messages.Messages);
+        Assert.Empty(result.Report.Messages);
 
         var secondResult = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
         Assert.Equal(0, secondResult.FilesChanged);
         Assert.Equal(0, secondResult.PropertiesRemoved);
-        Assert.Empty(secondResult.Messages.Messages);
+        Assert.Empty(secondResult.Report.Messages);
     }
 
     [Theory]
@@ -326,10 +333,10 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
         Assert.Equal(hasConflict, component.ContainsKey("required"));
         Assert.Equal(metadataBefore, _app.Read("config/applicationmetadata.json"));
         Assert.Equal(settingsBefore, _app.Read("ui/moped-subform/Settings.json"));
-        Assert.Empty(result.Messages.Warnings);
+        Assert.Empty(result.Report.Warnings);
         if (hasConflict)
         {
-            var todo = Assert.Single(result.Messages.Todos);
+            var todo = Assert.Single(result.Report.Todos);
             Assert.Contains("form.json", todo, StringComparison.Ordinal);
             Assert.Contains("mopeds", todo, StringComparison.Ordinal);
             Assert.Contains("moped", todo, StringComparison.Ordinal);
@@ -337,11 +344,11 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             Assert.Contains("minCount", todo, StringComparison.Ordinal);
         }
         else
-            Assert.Empty(result.Messages.Todos);
+            Assert.Empty(result.Report.Todos);
 
         var secondResult = await _app.ApplyLayouts(ComponentFormPropertiesMigration.Apply);
         Assert.Equal(0, secondResult.FilesChanged);
-        Assert.Equal(result.Messages.Todos, secondResult.Messages.Todos);
+        Assert.Equal(result.Report.Todos, secondResult.Report.Todos);
     }
 
     [Theory]
@@ -380,7 +387,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
         Assert.True(components[0]?["required"]?.GetValue<bool>());
         Assert.False(Assert.IsType<JsonObject>(components[1]).ContainsKey("required"));
         Assert.False(Assert.IsType<JsonObject>(components[0]).ContainsKey("readOnly"));
-        var todo = Assert.Single(result.Messages.Todos);
+        var todo = Assert.Single(result.Report.Todos);
         Assert.Contains("mopeds", todo, StringComparison.Ordinal);
         Assert.Contains("could not resolve", todo, StringComparison.Ordinal);
         Assert.Contains("minCount", todo, StringComparison.Ordinal);
@@ -409,7 +416,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
         Assert.Equal(1, result.PropertiesRemoved);
         Assert.Contains("// Keep this explanation.", updated, StringComparison.Ordinal);
         Assert.DoesNotContain("required", updated, StringComparison.Ordinal);
-        Assert.Empty(result.Messages.Messages);
+        Assert.Empty(result.Report.Messages);
     }
 
     private void WriteSubformMinimum(int minimum)

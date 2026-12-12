@@ -47,11 +47,11 @@ internal static class CamelCaseLayoutPropertyMigration
         workspace.ApplyDocuments(document =>
             RenameLegacyProperties(
                 document.Root,
-                reason => workspace.Conflicts.Add(new LayoutFileIssue(document.FilePath, reason))
+                conflict => workspace.Conflicts.Add(conflict.Finding(document.RelativePath))
             )
         );
 
-    private static int RenameLegacyProperties(JsonNode node, Action<string> reportConflict)
+    private static int RenameLegacyProperties(JsonNode node, Action<BindingConflict> reportConflict)
     {
         var changes = 0;
         if (node is JsonObject obj)
@@ -91,14 +91,14 @@ internal static class CamelCaseLayoutPropertyMigration
         string oldName,
         string newName,
         string componentType,
-        Action<string> reportConflict
+        Action<BindingConflict> reportConflict
     )
     {
         if (!obj.TryGetPropertyValue(oldName, out var value))
             return 0;
         if (obj.ContainsKey(newName))
         {
-            reportConflict($"Cannot rename {oldName} to {newName}: both properties exist on {componentType}");
+            reportConflict(new BindingConflict(oldName, newName, componentType));
             return 0;
         }
 

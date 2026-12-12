@@ -77,7 +77,10 @@ public sealed class ConditionalExpressionConversionTests
         var assignments = string.Concat(Enumerable.Repeat("result = result || result;", 30));
         var result = Convert("function(values) { let result = values.answer; " + assignments + " return result; }");
         Assert.Equal(ConversionStatus.Failed, result.Status);
-        Assert.Contains("size limit", result.FailureReason);
+        Assert.Equal(
+            ConditionalSyntaxIssue.ExpansionLimit,
+            Assert.IsType<ConditionalFailure.Syntax>(result.Failure).Issue
+        );
     }
 
     [Theory]
@@ -517,7 +520,10 @@ public sealed class ConditionalExpressionConversionTests
             "Hide"
         );
         Assert.Equal(ConversionStatus.Failed, result.Status);
-        Assert.Contains("size limit", result.FailureReason);
+        Assert.Equal(
+            ConditionalExpressionIssue.ExpansionLimit,
+            Assert.IsType<ConditionalFailure.Expression>(result.Failure).Issue
+        );
     }
 
     [Fact]

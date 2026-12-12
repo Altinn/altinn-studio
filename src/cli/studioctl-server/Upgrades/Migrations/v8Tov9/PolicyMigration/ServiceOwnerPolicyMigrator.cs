@@ -1,8 +1,8 @@
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PolicyMigration;
@@ -42,11 +42,9 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// process end, so a migrated policy ends up with the same org rules a freshly generated v9 app
     /// has - and service owners generally want to confirm received instances anyway.
     /// </summary>
-    private static readonly string[] _requiredActions = ["read", "write", "complete"];
+    private static readonly ValueList<string> _requiredActions = ["read", "write", "complete"];
 
     private readonly string _projectFolder;
-    private readonly List<UpgradeMessage> _messages = new();
-    private bool _autoDeleteOnProcessEnd;
 
     public ServiceOwnerPolicyMigrator(string projectFolder)
     {
@@ -63,9 +61,10 @@ internal sealed class ServiceOwnerPolicyMigrator
         var policyFile = AppFiles.Find(_projectFolder, AppPaths.Policy);
         if (policyFile is null)
         {
-            // Nothing to inspect and nothing left half-done, so no manual follow-up is implied.
-            _messages.Warn("Could not find config/authorization/policy.xml; skipped service-owner policy migration.");
-            return Result();
+            // There is no policy edit to finish when the file is absent.
+            return new MigrationResult(
+                findings: [UpgradeFinding.Review("policy.missingOwnerPolicy", evidence: [PolicyEvidence.File()])]
+            );
         }
 
         string text;
@@ -74,102 +73,142 @@ internal sealed class ServiceOwnerPolicyMigrator
         {
             (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(policyFile));
         }
-        catch (DecoderFallbackException)
+        catch (DecoderFallbackException error)
         {
-            _messages.Todo(
-                $"{Path.GetFileName(policyFile)} is not valid UTF-8 (it may use a legacy encoding such as "
-                    + "ISO-8859-1); skipped service-owner policy migration. Convert the file to UTF-8 and re-run "
-                    + "the upgrade."
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Manual(
+                        "policy.ownerEncoding",
+                        ProcessReadFailure.From(error),
+                        evidence: [PolicyEvidence.File()]
+                    ),
+                ]
             );
-            return Result();
         }
 
         XElement root;
         try
         {
-            var doc = XDocument.Parse(text);
+            var doc = XDocument.Parse(text, LoadOptions.SetLineInfo);
             if (doc.Root is null || doc.Root.Name.LocalName != "Policy")
-            {
-                _messages.Todo(
-                    "policy.xml does not contain a <Policy> root element; skipped service-owner policy migration."
+                return new MigrationResult(
+                    findings:
+                    [
+                        UpgradeFinding.Manual("policy.ownerRoot", evidence: [PolicyEvidence.File(symbol: "Policy")]),
+                    ]
                 );
-                return Result();
-            }
             root = doc.Root;
         }
-        catch (XmlException ex)
+        catch (XmlException error)
         {
-            _messages.Todo(
-                $"Could not parse {Path.GetFileName(policyFile)} ({ex.Message}); skipped service-owner policy "
-                    + "migration. Please verify the org has read/write/complete rights manually."
-            );
-            return Result();
-        }
-
-        var (orgValue, appValue) = await ResolveOrgAndAppValues(root);
-
-        var processInfo = TryLoadProcessInfo();
-
-        // The grant check below only recognizes Permit rules; with Deny rules present (and a
-        // deny-overrides combining algorithm) a Permit we find may still be overridden, so any
-        // "already granted" conclusion would be unreliable. Hand the analysis to the developer.
-        if (HasDenyRules(root))
-        {
-            _messages.Todo(
-                "policy.xml contains one or more Deny rules, which this migration cannot evaluate "
-                    + "statically; the analysis of the app owner's rights is inconclusive and no rule was "
-                    + $"inserted. Please verify manually that the app owner '{orgValue}' is permitted (and "
-                    + $"not denied) the action(s) [{string.Join(", ", RequiredActions)}] on "
-                    + $"{orgValue}/{appValue}, as the v9 workflow engine requires."
-            );
-            return Result();
-        }
-
-        if (processInfo is null && PolicyScopesByEndEvent(root))
-        {
-            _messages.Todo(
-                "Could not read config/process/process.bpmn, so end-event-scoped grants in policy.xml "
-                    + "could not be verified against the process and were not counted when checking the "
-                    + "app owner's rights."
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Manual(
+                        "policy.ownerXml",
+                        ProcessReadFailure.From(error),
+                        evidence: [PolicyEvidence.File(error.LineNumber)]
+                    ),
+                ]
             );
         }
 
-        var missingActions = RequiredActions
-            .Where(action =>
-                !IsActionGrantedToOrg(root, orgValue, appValue, action, endEventIds: processInfo?.EndEventIds)
+        var required = await ResolveGrant(root);
+        // The grant check recognizes Permit rules. Deny rules can override them.
+        var denyRules = root.Elements()
+            .Where(element => element.Name.LocalName == "Rule")
+            .Select((rule, index) => (Rule: rule, Index: index))
+            .Where(entry =>
+                string.Equals(entry.Rule.Attribute("Effect")?.Value, "Deny", StringComparison.OrdinalIgnoreCase)
             )
+            .Select(entry => PolicyRule.From(entry.Rule, entry.Index))
             .ToList();
-
-        if (missingActions.Count > 0)
+        if (denyRules.Count > 0)
         {
-            var updatedText = InsertOrgRule(policyFile, text, root, orgValue, appValue, missingActions);
-            if (updatedText is not null)
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Manual(
+                        "policy.verifyOwnerGrant",
+                        new OwnerGrantReview(required, [.. denyRules]),
+                        evidence: [.. denyRules.Select(rule => rule.Evidence)]
+                    ),
+                ]
+            );
+        }
+
+        var findings = new List<UpgradeFinding>();
+        var endEventIds = EndEventIds(out var failure);
+        if (endEventIds is null)
+        {
+            var scoped = root.Descendants()
+                .Where(e => e.Name.LocalName == "Match" && MatchTargets(e, EndEventAttributeId, ResourceCategory))
+                .ToList();
+            if (scoped.Count > 0)
             {
-                Utf8TextFile.Write(policyFile, updatedText, withBom: hadBom, edits: edits);
-                _messages.Warn(
-                    $"Added a policy rule granting the app owner '{orgValue}' the action(s) "
-                        + $"[{string.Join(", ", missingActions)}] on {orgValue}/{appValue} in any process state. "
-                        + "The v9 workflow engine reads and writes the instance as the service owner while it moves "
-                        + "the process on, so these rights are required for the process to advance. Please review "
-                        + "the new rule."
+                var scope = new EndEventCheck([.. scoped.Select(MatchValue).OfType<string>()], failure);
+                findings.Add(
+                    UpgradeFinding.Manual(
+                        "policy.checkEndEvents",
+                        scope,
+                        evidence:
+                        [
+                            ProcessEvidence.Document,
+                            .. scoped.Select(match =>
+                                PolicyEvidence.File(((IXmlLineInfo)match).LineNumber, EndEventAttributeId)
+                            ),
+                        ]
+                    )
                 );
             }
-            else
-            {
-                _messages.Todo("Grant is still missing and must be added by hand. See warning above.");
-            }
         }
 
-        return Result();
+        var missing = required
+            .Actions.Where(action => !IsActionGrantedToOrg(root, required.Org, required.App, action, endEventIds))
+            .ToList();
+        if (missing.Count > 0)
+        {
+            var grant = required with { Actions = [.. missing] };
+            var edit = PolicyRuleInsertion.Propose(
+                text,
+                root,
+                1,
+                layout =>
+                    BuildRuleXml(
+                        layout.Prefix,
+                        layout.RuleIds[0],
+                        grant.Org,
+                        grant.App,
+                        grant.Actions,
+                        indent: "  ",
+                        layout.Newline
+                    )
+            );
+            if (edit is PolicyEdit.Proposed proposed)
+            {
+                Utf8TextFile.Write(policyFile, proposed.Text, withBom: hadBom, edits: edits);
+                findings.Add(
+                    UpgradeFinding.Review(
+                        "policy.addedOwnerGrant",
+                        new OwnerGrantAdded(grant, proposed.RuleIds[0]),
+                        evidence: [PolicyEvidence.File(symbol: "Rule")]
+                    )
+                );
+            }
+            else if (edit is PolicyEdit.Refused refused)
+            {
+                findings.Add(
+                    UpgradeFinding.Manual(
+                        "policy.addOwnerGrant",
+                        new OwnerGrantMissing(grant, refused),
+                        evidence: [PolicyEvidence.File(refused.Line, "Rule")]
+                    )
+                );
+            }
+        }
+        return new MigrationResult(findings: findings);
     }
-
-    private MigrationResult Result() => new(_messages);
-
-    /// <summary>
-    /// The baseline actions, plus <c>delete</c> when the app deletes its instances at process end.
-    /// Only valid once the application metadata has been read.
-    /// </summary>
-    private string[] RequiredActions => _autoDeleteOnProcessEnd ? [.. _requiredActions, "delete"] : _requiredActions;
 
     /// <summary>
     /// Determines the org/app values to check grants for and to use in the inserted rule.
@@ -179,11 +218,11 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// data-access rule), so scanning the policy for "the" org risks picking the wrong one. Only when
     /// neither is available do we fall back to the first value the policy uses, then the placeholders.
     /// </summary>
-    private async Task<(string Org, string App)> ResolveOrgAndAppValues(XElement root)
+    private async Task<OwnerGrant> ResolveGrant(XElement root)
     {
         // Read unconditionally: the metadata also tells us whether the app deletes its instances at
         // process end, which the placeholder shortcut below would otherwise skip.
-        var (metadataOrg, metadataApp) = await GetOrgAndAppFromApplicationMetadata();
+        var (metadataOrg, metadataApp, autoDelete) = await GetOrgAndAppFromApplicationMetadata();
 
         // Resolved per attribute rather than as a pair: a hand-edited policy can carry the org
         // placeholder next to a substituted app value (or the reverse), and assuming both follow the
@@ -197,14 +236,14 @@ internal sealed class ServiceOwnerPolicyMigrator
             ? "[APP]"
             : metadataApp ?? FindFirstMatchValue(root, AppAttributeId, ResourceCategory) ?? "[APP]";
 
-        return (org, app);
+        return new OwnerGrant(org, app, autoDelete ? [.. _requiredActions, "delete"] : _requiredActions);
     }
 
-    private async Task<(string? Org, string? App)> GetOrgAndAppFromApplicationMetadata()
+    private async Task<(string? Org, string? App, bool AutoDelete)> GetOrgAndAppFromApplicationMetadata()
     {
         var metadataFile = AppFiles.Find(_projectFolder, AppPaths.Metadata);
         if (metadataFile is null)
-            return (null, null);
+            return (null, null, false);
 
         try
         {
@@ -213,7 +252,7 @@ internal sealed class ServiceOwnerPolicyMigrator
 
             // An app that deletes its own instances at process end does so as the service owner, so
             // the org needs 'delete' too.
-            _autoDeleteOnProcessEnd =
+            var autoDelete =
                 doc.RootElement.TryGetProperty("autoDeleteOnProcessEnd", out var autoDeleteProp)
                 && autoDeleteProp.ValueKind == JsonValueKind.True;
 
@@ -230,11 +269,15 @@ internal sealed class ServiceOwnerPolicyMigrator
                 app = id[(slash + 1)..];
             }
 
-            return (string.IsNullOrWhiteSpace(org) ? null : org, string.IsNullOrWhiteSpace(app) ? null : app);
+            return (
+                string.IsNullOrWhiteSpace(org) ? null : org,
+                string.IsNullOrWhiteSpace(app) ? null : app,
+                autoDelete
+            );
         }
         catch (Exception ex) when (ex is JsonException or IOException)
         {
-            return (null, null);
+            return (null, null, false);
         }
     }
 
@@ -361,106 +404,6 @@ internal sealed class ServiceOwnerPolicyMigrator
     private static string? MatchValue(XElement match) =>
         match.Elements().FirstOrDefault(e => e.Name.LocalName == "AttributeValue")?.Value;
 
-    /// <summary>
-    /// Builds the new rule and inserts it textually (before ObligationExpressions, or before the
-    /// closing Policy tag) so the rest of the file keeps its exact formatting. Returns the updated
-    /// document text, or null (with a warning) if the rule could not be inserted safely.
-    /// </summary>
-    private string? InsertOrgRule(
-        string policyFile,
-        string originalText,
-        XElement root,
-        string orgValue,
-        string appValue,
-        IReadOnlyList<string> actions
-    )
-    {
-        var prefix = root.GetPrefixOfNamespace(root.Name.Namespace);
-        var p = string.IsNullOrEmpty(prefix) ? "" : prefix + ":";
-        var newline = originalText.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-
-        var lines = originalText.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
-        var insertIndex = lines.FindIndex(l =>
-        {
-            var t = l.TrimStart();
-            return t.StartsWith($"<{p}ObligationExpressions", StringComparison.Ordinal)
-                || t.StartsWith($"</{p}Policy", StringComparison.Ordinal);
-        });
-
-        if (insertIndex < 0)
-        {
-            _messages.Warn(
-                "Could not find an insertion point in policy.xml. Please grant the app owner the action(s) "
-                    + $"[{string.Join(", ", actions)}] manually."
-            );
-            return null;
-        }
-
-        var ruleId = NextRuleId(root);
-        var rule = BuildRuleXml(p, ruleId, orgValue, appValue, actions, indent: "  ", newline);
-        lines.Insert(insertIndex, rule);
-        var result = string.Join(newline, lines);
-
-        XDocument parsed;
-        try
-        {
-            parsed = XDocument.Parse(result);
-        }
-        catch (XmlException ex)
-        {
-            _messages.Warn(
-                $"Inserting the service-owner rule into {Path.GetFileName(policyFile)} would produce invalid XML "
-                    + $"({ex.Message}). Left the file unchanged - please grant the app owner the action(s) "
-                    + $"[{string.Join(", ", actions)}] manually."
-            );
-            return null;
-        }
-
-        // A parse check alone is not enough: the textual insertion point can land inside a comment
-        // or CDATA section (e.g. a commented-out <ObligationExpressions> block), where the rule text
-        // is valid XML but dead content. Only accept the result if the rule is really a Rule element.
-        var ruleWasInserted = parsed
-            .Root?.Elements()
-            .Any(e => e.Name.LocalName == "Rule" && e.Attribute("RuleId")?.Value == ruleId);
-        if (ruleWasInserted != true)
-        {
-            _messages.Warn(
-                $"Could not insert the service-owner rule into {Path.GetFileName(policyFile)} safely (the "
-                    + "insertion point appears to be inside a comment or other non-element content). Left the "
-                    + $"file unchanged - please grant the app owner the action(s) [{string.Join(", ", actions)}] "
-                    + "manually."
-            );
-            return null;
-        }
-
-        return result;
-    }
-
-    /// <summary>
-    /// Reuses the file's own rule id convention: one higher than the largest numeric
-    /// <c>...ruleid:N</c> suffix found.
-    /// </summary>
-    private static string NextRuleId(XElement root)
-    {
-        var max = 0;
-        var idPrefix = "urn:altinn:example:ruleid";
-        foreach (var rule in root.Elements().Where(e => e.Name.LocalName == "Rule"))
-        {
-            var id = rule.Attribute("RuleId")?.Value;
-            if (id is null)
-                continue;
-
-            var match = Regex.Match(id, @"^(?<prefix>.*ruleid):(?<num>\d+)$");
-            if (match.Success && int.TryParse(match.Groups["num"].Value, out var n) && n > max)
-            {
-                max = n;
-                idPrefix = match.Groups["prefix"].Value;
-            }
-        }
-
-        return $"{idPrefix}:{max + 1}";
-    }
-
     private static string BuildRuleXml(
         string p,
         string ruleId,
@@ -533,27 +476,14 @@ internal sealed class ServiceOwnerPolicyMigrator
         return sb.ToString();
     }
 
-    /// <summary>Whether the policy contains any rule with Effect="Deny".</summary>
-    private static bool HasDenyRules(XElement root) =>
-        root.Elements()
-            .Any(e =>
-                e.Name.LocalName == "Rule"
-                && string.Equals(e.Attribute("Effect")?.Value, "Deny", StringComparison.OrdinalIgnoreCase)
-            );
-
-    /// <summary>Whether any Match in the policy scopes by end event.</summary>
-    private static bool PolicyScopesByEndEvent(XElement root) =>
-        root.Descendants()
-            .Where(e => e.Name.LocalName == "Match")
-            .Any(m => MatchTargets(m, EndEventAttributeId, ResourceCategory));
-
     /// <summary>
     /// Loads the facts about the process that the grant evaluation needs: the end-event ids, to
     /// verify end-event-scoped 'complete' grants against real end events. Returns null when the
     /// process file is missing or unreadable.
     /// </summary>
-    private ProcessInfo? TryLoadProcessInfo()
+    private IReadOnlySet<string>? EndEventIds(out ProcessReadFailure? failure)
     {
+        failure = null;
         var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
             return null;
@@ -565,19 +495,15 @@ internal sealed class ServiceOwnerPolicyMigrator
         }
         catch (Exception ex) when (ex is XmlException or DecoderFallbackException)
         {
+            failure = ProcessReadFailure.From(ex);
             return null;
         }
 
-        var endEventIds = processDoc
+        return processDoc
             .Descendants()
             .Where(e => e.Name.LocalName == "endEvent")
             .Select(e => e.Attribute("id")?.Value)
             .OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
-
-        return new ProcessInfo(endEventIds);
     }
-
-    /// <summary>Facts from process.bpmn needed to evaluate end-event-scoped grants.</summary>
-    private sealed record ProcessInfo(IReadOnlySet<string> EndEventIds);
 }

@@ -5,10 +5,7 @@ using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
-internal sealed record LayoutMutationResult(int FilesChanged, int Changes)
-{
-    public IReadOnlyList<string> SkippedFiles { get; init; } = [];
-}
+internal sealed record LayoutMutationResult(int FilesChanged, int Changes);
 
 /// <summary>
 /// Owns the layout-file lifecycle for the v8-to-v9 upgrade. Layout migrations operate on the
@@ -24,13 +21,13 @@ internal sealed class LayoutMigrationWorkspace
 
     private readonly List<LayoutDocument> _documents;
     private readonly List<string> _manualConversionFiles;
-    private readonly List<LayoutFileIssue> _unreadableFiles;
+    private readonly List<LayoutReadFailure> _unreadableFiles;
 
     private LayoutMigrationWorkspace(
         string uiDirectory,
         List<LayoutDocument> documents,
         List<string> manualConversionFiles,
-        List<LayoutFileIssue> unreadableFiles
+        List<LayoutReadFailure> unreadableFiles
     )
     {
         UiDirectory = uiDirectory;
@@ -42,8 +39,8 @@ internal sealed class LayoutMigrationWorkspace
     public string UiDirectory { get; }
     public IReadOnlyList<LayoutDocument> Documents => _documents;
     public IReadOnlyList<string> ManualConversionFiles => _manualConversionFiles;
-    public IReadOnlyList<LayoutFileIssue> UnreadableFiles => _unreadableFiles;
-    public List<LayoutFileIssue> Conflicts { get; } = [];
+    public IReadOnlyList<LayoutReadFailure> UnreadableFiles => _unreadableFiles;
+    public List<UpgradeFinding> Conflicts { get; } = [];
 
     public static async Task<LayoutMigrationWorkspace?> Load(
         string projectFolder,
@@ -56,9 +53,10 @@ internal sealed class LayoutMigrationWorkspace
 
         var documents = new List<LayoutDocument>();
         var manualConversionFiles = new List<string>();
-        var unreadableFiles = new List<LayoutFileIssue>();
+        var unreadableFiles = new List<LayoutReadFailure>();
         foreach (var path in FindLayoutFiles(uiDirectory))
         {
+            var relative = $"{AppPaths.Ui}/{UpgradeEvidence.Relative(uiDirectory, path)}";
             var (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(path, cancellationToken));
             JsonNode? root;
             try
@@ -79,14 +77,20 @@ internal sealed class LayoutMigrationWorkspace
                 if (text.Contains("MANUAL CONVERSION REQUIRED", StringComparison.Ordinal))
                     manualConversionFiles.Add(path);
                 else
-                    unreadableFiles.Add(new LayoutFileIssue(path, exception.Message));
+                    unreadableFiles.Add(
+                        new LayoutReadFailure(
+                            path,
+                            LayoutJsonFailure.From(exception),
+                            LayoutJsonFailure.Site(relative, exception)
+                        )
+                    );
                 continue;
             }
 
             if (root is null)
                 throw new JsonException($"Layout file does not contain JSON: {path}");
 
-            documents.Add(new LayoutDocument(path, text, hadBom, root));
+            documents.Add(new LayoutDocument(path, relative, text, hadBom, root));
         }
 
         return new LayoutMigrationWorkspace(uiDirectory, documents, manualConversionFiles, unreadableFiles);
@@ -186,15 +190,17 @@ internal sealed class LayoutMigrationWorkspace
 
     internal sealed class LayoutDocument
     {
-        public LayoutDocument(string filePath, string originalText, bool hadBom, JsonNode root)
+        public LayoutDocument(string filePath, string relativePath, string originalText, bool hadBom, JsonNode root)
         {
             FilePath = filePath;
+            RelativePath = relativePath;
             OriginalText = originalText;
             HadBom = hadBom;
             Root = root;
         }
 
         public string FilePath { get; }
+        public string RelativePath { get; }
         public string OriginalText { get; }
         public bool HadBom { get; }
         public JsonNode Root { get; private set; }
@@ -259,4 +265,4 @@ internal sealed class LayoutMigrationWorkspace
     }
 }
 
-internal sealed record LayoutFileIssue(string FilePath, string Reason);
+internal sealed record LayoutReadFailure(string FilePath, LayoutJsonFailure Failure, UpgradeEvidence Site);

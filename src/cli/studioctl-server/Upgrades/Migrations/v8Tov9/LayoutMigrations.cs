@@ -57,141 +57,158 @@ internal sealed class LayoutMigrations(string projectFolder)
 
     private async ValueTask<MigrationResult> ConvertLayouts(MigrationContext context)
     {
-        var log = new MigrationLog();
         var workspace = await LayoutMigrationWorkspace.Load(projectFolder, context.CancellationToken);
         if (workspace is null)
-        {
-            log.Skip("No UI directory found");
-            return ReportLayouts(log.Result, new LayoutMutationResult(0, 0));
-        }
+            return ReportLayouts([UpgradeFinding.Skip("layouts.noUi")], new OptionalIndicatorUpdates(0, [], []), []);
 
         OrganizationLookupLayoutMigration.Apply(workspace);
         CamelCaseLayoutPropertyMigration.Apply(workspace);
         DatepickerTimeStampMigrator.Apply(workspace);
         HeadingLayoutMigration.Apply(workspace);
         FileUploadWithTagLayoutMigration.Apply(workspace);
-        var formPropertiesResult = ComponentFormPropertiesMigration.Apply(workspace);
+        var properties = ComponentFormPropertiesMigration.Apply(workspace);
         DatepickerFormatMigration.Apply(workspace);
         GridXlMigration.Apply(workspace);
-        var saveWhileTypingWarning = SaveWhileTypingMigration.Apply(workspace);
+        var saveDelay = SaveWhileTypingMigration.Apply(workspace);
         ShowBackButtonMigrator.Apply(workspace);
         InvalidValidationMaskMigration.Apply(workspace);
-        var messages = new List<UpgradeMessage>();
-        messages.AddRange(formPropertiesResult.Messages.LegacyMessages);
-        if (saveWhileTypingWarning is not null)
-            messages.Warn(saveWhileTypingWarning);
-        foreach (var issue in workspace.Conflicts)
-            messages.Todo($"{issue.FilePath}: {issue.Reason} Resolve the conflicting bindings before rerunning.");
-        var deprecatedResult = new DeprecatedLayoutPropertiesMigrator().Apply(workspace);
-        messages.WarnRange(deprecatedResult.Warnings);
-        if (deprecatedResult.ManualActionRequired)
-        {
-            messages.Todo(
-                "Some layout properties removed in v9 could not be converted automatically. Review the warnings above."
+        var deprecated = DeprecatedLayoutPropertiesMigrator.Apply(workspace);
+        var rules = new ConditionalRenderingConverter(projectFolder, workspace).ConvertAllLayoutSets(_inputs);
+        var indicators = OptionalIndicatorLayoutMigration.Apply(workspace);
+        var edits = workspace.PlanEdits(context.CancellationToken);
+
+        var pages = new List<UpgradeFinding>();
+        if (edits.Count > 0)
+            pages.Add(
+                UpgradeFinding.Changed(
+                    "layouts.updated",
+                    evidence:
+                    [
+                        .. edits.Select(edit =>
+                            UpgradeEvidence.File(UpgradeEvidence.Relative(projectFolder, edit.Path))
+                        ),
+                    ]
+                )
             );
+        if (rules.Counts.Count > 0)
+            pages.Add(
+                UpgradeFinding.Checked(
+                    "layouts.conditionalRules",
+                    new ConditionalRuleSummary([.. rules.Counts]),
+                    evidence: [.. rules.Counts.Select(rule => UpgradeEvidence.File(rule.File))]
+                )
+            );
+        pages.AddRange(properties.Report.Findings);
+        if (saveDelay is not null)
+            pages.Add(saveDelay);
+        foreach (var conflict in workspace.Conflicts)
+        {
+            layoutSetsToKeep.Add(LayoutSetNameFor(conflict.Subject));
+            pages.Add(conflict);
+        }
+        if (deprecated.ManualActionRequired)
+        {
+            foreach (var issue in deprecated.Issues)
+                layoutSetsToKeep.Add(LayoutSetNameFor(issue.Component.Path));
+            pages.Add(deprecated.ManualReview());
         }
 
-        var converter = new ConditionalRenderingConverter(projectFolder, workspace);
-        var stats = converter.ConvertAllLayoutSets(_inputs);
-        messages.AddRange(converter.MigrationResult.LegacyMessages);
-
-        layoutSetsToKeep.UnionWith(converter.LayoutSetsRequiringManualWork);
-        foreach (var issue in workspace.Conflicts)
-            layoutSetsToKeep.Add(LayoutSetNameFor(issue.FilePath));
-        foreach (var path in deprecatedResult.FilesRequiringManualWork)
-            layoutSetsToKeep.Add(LayoutSetNameFor(path));
-        foreach (var path in workspace.ManualConversionFiles)
+        layoutSetsToKeep.UnionWith(rules.RetainedSets);
+        pages.AddRange(rules.Findings);
+        foreach (var file in workspace.ManualConversionFiles)
         {
-            layoutSetsToKeep.Add(LayoutSetNameFor(path));
-            messages.Todo(
-                $"{path} still contains a MANUAL CONVERSION REQUIRED marker. Replace it with a valid hidden "
-                    + "expression and remove the corresponding rule from RuleConfiguration.json before rerunning."
-            );
+            layoutSetsToKeep.Add(LayoutSetNameFor(file));
+            var path = UpgradeEvidence.Relative(projectFolder, file);
+            pages.Add(UpgradeFinding.Manual("layouts.pending", subject: path, evidence: [UpgradeEvidence.File(path)]));
         }
-
         foreach (var issue in workspace.UnreadableFiles)
         {
             layoutSetsToKeep.Add(LayoutSetNameFor(issue.FilePath));
-            messages.Todo($"{issue.FilePath} was left untouched: {issue.Reason}");
+            pages.Add(UpgradeFinding.Manual("layouts.unreadable", issue.Failure, issue.Site.Path, [issue.Site]));
         }
 
-        var indicators = OptionalIndicatorLayoutMigration.Apply(workspace);
-        var edits = workspace.PlanEdits(context.CancellationToken);
-        var changedFiles = edits.Count;
-        if (changedFiles > 0)
-        {
-            log.Ok($"Applied v9 layout changes across {changedFiles} layout file(s)");
-        }
-        if (stats.TotalRules > 0)
-            log.Ok($"Converted {stats.SuccessfulConversions} of {stats.TotalRules} conditional rendering rule(s)");
-
-        foreach (var message in messages)
-            log.Message(message.Status, message.Text);
-
-        if (changedFiles == 0 && stats.TotalRules == 0 && messages.Count == 0)
-            log.Skip("No v9 layout changes found");
-
-        return ReportLayouts(log.Result.WithEdits(edits), indicators);
+        return ReportLayouts(pages, indicators, edits);
     }
 
-    // Both checks work on the same syntax tree and produce one edit per layout. The public
-    // command still reports the optional indicator check separately.
-    private static MigrationResult ReportLayouts(MigrationResult layouts, LayoutMutationResult indicators)
+    // Both checks work on the same syntax tree and produce one edit per layout.
+    private MigrationResult ReportLayouts(
+        IReadOnlyList<UpgradeFinding> pages,
+        OptionalIndicatorUpdates indicators,
+        IReadOnlyList<DocumentEdit> edits
+    )
     {
-        var markers = new MigrationLog();
+        var markers = new List<UpgradeFinding>();
         if (indicators.Changes > 0)
-            markers.Ok(
-                $"Removed {indicators.Changes} redundant labelSettings.optionalIndicator setting(s) from {indicators.FilesChanged} layout file(s)"
+            markers.Add(
+                UpgradeFinding.Changed(
+                    "layouts.markersRemoved",
+                    new MarkersRemoved(indicators.Changes),
+                    evidence:
+                    [
+                        .. indicators.UpdatedFiles.Select(path =>
+                            UpgradeEvidence.File(path, symbol: "labelSettings.optionalIndicator")
+                        ),
+                    ]
+                )
             );
         else
-            markers.Skip("No redundant labelSettings.optionalIndicator settings found");
-        foreach (var path in indicators.SkippedFiles)
-            markers.Warning($"{Path.GetFileName(path)}: left untouched pending manual rule conversion.");
-        markers.Info(
-            "Following Designsystemet, required fields are now marked with a 'Må fylles ut' tag instead of '*', "
-                + "and fields that are not required are marked 'Valgfritt' by default. Set "
-                + "labelSettings.optionalIndicator to false on a component to hide the optional marker, and "
-                + "\"requiredIndicatorStyle\": \"asterisk\" in App/ui/Settings.json to mark required fields with '*'."
-        );
-
-        var markerMessages = markers.Result.LegacyMessages;
-        return new MigrationResult([.. layouts.LegacyMessages, .. markerMessages], layouts.Findings, layouts.Edits)
+            markers.Add(UpgradeFinding.Skip("layouts.markersUnchanged"));
+        foreach (var file in indicators.SkippedFiles)
         {
-            Parts =
-            [
-                new UpgradeStep("Layout files", layouts.LegacyMessages),
-                new UpgradeStep("Required and optional field markers", markerMessages),
-            ],
-        };
+            var path = UpgradeEvidence.Relative(projectFolder, file);
+            markers.Add(
+                UpgradeFinding.Review("layouts.markerPending", subject: path, evidence: [UpgradeEvidence.File(path)])
+            );
+        }
+        markers.Add(UpgradeFinding.Info("layouts.markerDefaults"));
+
+        return MigrationResult.Grouped(
+            [UpgradeStep.Part("layouts.pages", pages), UpgradeStep.Part("layouts.markers", markers)],
+            edits
+        );
     }
 
-    private static string LayoutSetNameFor(string layoutFile)
-    {
-        var layoutsDirectory = Path.GetDirectoryName(layoutFile);
-        return layoutsDirectory is null ? "<unknown>" : Directory.GetParent(layoutsDirectory)?.Name ?? "<unknown>";
-    }
+    private static string LayoutSetNameFor(string layoutFile) =>
+        Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(layoutFile)))
+        ?? throw new InvalidDataException($"Missing layout set for {layoutFile}.");
 
     private MigrationResult Cleanup(MigrationContext context)
     {
         var log = new MigrationLog();
         var removals = new List<DocumentEdit>();
-        var kept = 0;
+        var kept = new List<LegacyRuleSet>();
         foreach (var set in _inputs.Sets)
         {
             context.CancellationToken.ThrowIfCancellationRequested();
             if (layoutSetsToKeep.Contains(set.Name))
-                kept++;
+                kept.Add(set);
             else
                 removals.AddRange(set.Retire());
         }
         if (removals.Count > 0)
         {
             var configurations = removals.Count(edit => Path.GetFileName(edit.Path) == LegacyRuleSet.ConfigurationName);
-            log.Ok($"Deleted {configurations} {LegacyRuleSet.ConfigurationName} files");
-            log.Ok($"Deleted {removals.Count - configurations} {LegacyRuleSet.HandlerName} files");
+            log.Add(
+                UpgradeFinding.Changed(
+                    "layouts.retiredRules",
+                    new LegacyRulesRetired(configurations, removals.Count - configurations),
+                    evidence:
+                    [
+                        .. removals.Select(edit =>
+                            UpgradeEvidence.File(UpgradeEvidence.Relative(projectFolder, edit.Path))
+                        ),
+                    ]
+                )
+            );
         }
-        if (kept > 0)
-            log.Todo($"Kept legacy rule files in {kept} layout set(s) that still need manual work.");
+        if (kept.Count > 0)
+            log.Add(
+                UpgradeFinding.Manual(
+                    "layouts.keptRules",
+                    new RetainedLayoutSets([.. kept.Select(set => set.Name)]),
+                    evidence: [.. kept.Select(set => UpgradeEvidence.File(set.RelativeFolder))]
+                )
+            );
         return log.Result.WithEdits(removals);
     }
 
@@ -201,37 +218,34 @@ internal sealed class LayoutMigrations(string projectFolder)
         var uiPath = AppFiles.UiDirectory(projectFolder);
         if (layoutSetsToKeep.Count > 0 && File.Exists(Path.Combine(uiPath, AppPaths.LayoutSetsFileName)))
         {
-            log.Todo(
-                "Kept layout-sets.json and its folders because layouts or legacy rules still need manual work in: "
-                    + string.Join(", ", layoutSetsToKeep.Order(StringComparer.Ordinal))
-                    + ". Resolve the reported TODOs before rerunning the upgrade."
+            log.Add(
+                UpgradeFinding.Manual(
+                    "layouts.keptFolders",
+                    new RetainedLayoutSets([.. layoutSetsToKeep.Order(StringComparer.Ordinal)]),
+                    evidence: [UpgradeEvidence.File(AppPaths.LayoutSets)]
+                )
             );
             return log.Result;
         }
 
-        var migrator = new LayoutSetsToTaskUiMigrator(context.Files, context.Edits);
-        var result = migrator.Migrate();
-
-        if (result.Findings.Count > 0)
-            log.DescribeStep(result.Findings);
-
-        if (!result.LayoutSetsDeleted)
-        {
-            if (result.Findings.Count > 0)
-                return log.Result;
-
-            log.Skip("No layout-sets.json found, skipping migration");
-            return log.Result;
-        }
-
-        log.Ok($"Migrated {result.MigratedFolderCount} UI folder(s)");
-        log.Ok(
-            $"Folder operations: {result.RenamedFolderCount} renamed, {result.CopiedFolderCount} copied, {result.DeletedSourceFolderCount} deleted source folder(s)"
-        );
-        if (result.MigratedGlobalSettings)
-        {
-            log.Ok("Migrated global uiSettings to App/ui/Settings.json");
-        }
+        var result = new LayoutSetsToTaskUiMigrator(context.Files, context.Edits).Migrate();
+        log.AddRange(result.Findings);
+        if (result.LayoutSetsDeleted)
+            log.Add(
+                UpgradeFinding.Changed(
+                    "layouts.movedFolders",
+                    new LayoutFolders(
+                        result.MigratedFolderCount,
+                        result.RenamedFolderCount,
+                        result.CopiedFolderCount,
+                        result.DeletedSourceFolderCount,
+                        result.MigratedGlobalSettings
+                    ),
+                    evidence: [.. result.Edits.Select(edit => UpgradeEvidence.File($"{AppPaths.Ui}/{edit.Path}"))]
+                )
+            );
+        else if (result.Findings.Count == 0)
+            log.Add(UpgradeFinding.Skip("layouts.noLayoutSets"));
 
         return log.Result;
     }

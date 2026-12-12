@@ -78,8 +78,7 @@ public sealed class CSharpSourceScannerTests
         var first = scanner.Update(original, original.Root.WithUsings(original.Root.Usings.RemoveAt(0)));
         var second = scanner.Update(first, first.Root.WithUsings(default));
         var declaration = Assert.Single(second.Root.DescendantNodes().OfType<ClassDeclarationSyntax>());
-        Assert.Equal(5, second.GetOriginalLine(declaration));
-        Assert.Equal(3, second.GetLine(declaration));
+        Assert.Equal(new CSharpLocation("Review.cs", 3, 5), second.At(declaration));
         var result = new RemovedTaskEventInterfaceDetector(scanner).Detect();
         var location = Assert.Single(result.Messages, message => message.Status == UpgradeMessageStatus.Warning);
         Assert.StartsWith("Review.cs:3:", location.Text, StringComparison.Ordinal);

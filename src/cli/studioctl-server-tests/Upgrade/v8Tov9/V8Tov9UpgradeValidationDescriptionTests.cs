@@ -61,7 +61,7 @@ public sealed class V8Tov9UpgradeValidationDescriptionTests : IDisposable
             "new ValidationIssue { CustomTextKey = \"date_picker.min_date_exceeded\" }",
             _app.Read("logic/Validator.cs")
         );
-        var step = Assert.Single(report.Steps, step => step.Name == "Validation issue text keys");
+        var step = Assert.Single(report.RenderedSteps, step => step.Name == "Validation issue text keys");
         Assert.Contains(step.Messages, message => message.Text.Contains("-> CustomTextKey"));
     }
 }

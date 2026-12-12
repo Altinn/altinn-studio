@@ -7,15 +7,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Injects hidden expressions into layout components
 /// </summary>
-internal sealed class ComponentHiddenExpressionInjector
+internal sealed class ComponentHiddenExpressionInjector(LayoutFileManager layoutManager)
 {
-    private readonly LayoutFileManager _layoutManager;
-
-    public ComponentHiddenExpressionInjector(LayoutFileManager layoutManager)
-    {
-        _layoutManager = layoutManager;
-    }
-
     /// <summary>
     /// Inject a hidden expression into a component
     /// </summary>
@@ -28,20 +21,14 @@ internal sealed class ComponentHiddenExpressionInjector
     )
     {
         // Find the component
-        var componentLocation = _layoutManager.FindComponentById(componentId);
+        var componentLocation = layoutManager.FindComponentById(componentId);
         if (componentLocation == null)
         {
-            return new InjectionResult
-            {
-                Success = false,
-                ComponentId = componentId,
-                Status = InjectionStatus.ComponentNotFound,
-                Message = $"Component '{componentId}' not found in any layout file",
-            };
+            return new InjectionResult(componentId, InjectionStatus.ComponentNotFound);
         }
 
         var (document, component) = componentLocation.Value;
-        var layoutFile = Path.GetFileName(document.FilePath);
+        var layoutFile = document.RelativePath;
 
         // Check for existing hidden property
         bool hasExistingHidden = component["hidden"] is not null;
@@ -57,16 +44,7 @@ internal sealed class ComponentHiddenExpressionInjector
             var placeholder = $"__MANUAL_CONVERSION_REQUIRED_{ruleId}__";
             if (ContainsExpression(existingHiddenExpression, JsonValue.Create(placeholder)))
             {
-                return new InjectionResult
-                {
-                    Success = true,
-                    ComponentId = componentId,
-                    LayoutFile = layoutFile,
-                    Status = InjectionStatus.ConversionFailed,
-                    Message = $"Conversion still requires manual work for component '{componentId}'",
-                    RuleId = ruleId,
-                    JsFunctionBody = jsFunctionBody,
-                };
+                return new InjectionResult(componentId, InjectionStatus.PendingConversion, layoutFile);
             }
 
             // Store the rule config and JS function in a comment property for developer reference
@@ -114,16 +92,7 @@ internal sealed class ComponentHiddenExpressionInjector
             component["hidden"] = finalExpression;
             document.MarkModified(requiresManualConversion: true);
 
-            return new InjectionResult
-            {
-                Success = true, // We still injected something (placeholder)
-                ComponentId = componentId,
-                LayoutFile = layoutFile,
-                Status = InjectionStatus.ConversionFailed,
-                Message = $"Conversion failed for component '{componentId}': {conversionResult.FailureReason}",
-                RuleId = ruleId,
-                JsFunctionBody = jsFunctionBody,
-            };
+            return new InjectionResult(componentId, InjectionStatus.ConversionFailed, layoutFile);
         }
 
         // Inject the successfully converted expression
@@ -135,14 +104,7 @@ internal sealed class ComponentHiddenExpressionInjector
 
         if (ContainsExpression(existingHiddenExpression, expressionNode))
         {
-            return new InjectionResult
-            {
-                Success = true,
-                ComponentId = componentId,
-                LayoutFile = layoutFile,
-                Status = InjectionStatus.AlreadyApplied,
-                Message = $"Hidden expression for component '{componentId}' was already migrated",
-            };
+            return new InjectionResult(componentId, InjectionStatus.AlreadyApplied, layoutFile);
         }
 
         // If there's an existing hidden expression, combine with 'or'
@@ -167,16 +129,7 @@ internal sealed class ComponentHiddenExpressionInjector
         document.MarkModified();
 
         var status = hasExistingHidden ? InjectionStatus.ExistingHiddenConflict : InjectionStatus.Success;
-        return new InjectionResult
-        {
-            Success = true,
-            ComponentId = componentId,
-            LayoutFile = layoutFile,
-            Status = status,
-            Message = hasExistingHidden
-                ? $"Component '{componentId}' already had 'hidden' property, combined with 'or' expression"
-                : $"Successfully injected hidden expression into component '{componentId}'",
-        };
+        return new InjectionResult(componentId, status, layoutFile);
     }
 
     private static bool ContainsExpression(JsonNode? existing, JsonNode expected)
@@ -194,23 +147,8 @@ internal sealed class ComponentHiddenExpressionInjector
     }
 }
 
-/// <summary>
-/// Result of injecting a hidden expression
-/// </summary>
-internal sealed class InjectionResult
-{
-    public bool Success { get; set; }
-    public string ComponentId { get; set; } = string.Empty;
-    public string? LayoutFile { get; set; }
-    public InjectionStatus Status { get; set; }
-    public string Message { get; set; } = string.Empty;
-    public string? RuleId { get; set; }
-    public string? JsFunctionBody { get; set; }
-}
+internal sealed record InjectionResult(string ComponentId, InjectionStatus Status, string? LayoutFile = null);
 
-/// <summary>
-/// Status of the injection operation
-/// </summary>
 internal enum InjectionStatus
 {
     Success,
@@ -218,4 +156,5 @@ internal enum InjectionStatus
     ExistingHiddenConflict,
     AlreadyApplied,
     ConversionFailed,
+    PendingConversion,
 }

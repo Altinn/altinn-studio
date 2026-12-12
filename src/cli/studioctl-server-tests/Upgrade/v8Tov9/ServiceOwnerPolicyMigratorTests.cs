@@ -259,13 +259,17 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
             )
         );
 
-        var firstWarnings = await Migrate(policy);
+        var first = await MigrateResult(policy);
         var afterFirst = PolicyAfter();
 
-        var secondWarnings = (await new ServiceOwnerPolicyMigrator(_app.Root).Migrate()).Warnings;
+        var second = await new ServiceOwnerPolicyMigrator(_app.Root).Migrate();
 
-        Assert.Contains(firstWarnings, w => w.Contains("Added a policy rule", StringComparison.Ordinal));
-        Assert.DoesNotContain(secondWarnings, w => w.Contains("Added a policy rule", StringComparison.Ordinal));
+        var added = Assert.Single(first.Findings).RequireDetail<OwnerGrantAdded>();
+        Assert.Equal("urn:altinn:example:ruleid:2", added.RuleId);
+        Assert.Equal(["read", "write", "complete"], added.Grant.Actions);
+        Assert.Contains(first.Warnings, w => w.Contains("Added a policy rule", StringComparison.Ordinal));
+        Assert.Empty(second.Findings);
+        Assert.DoesNotContain(second.Warnings, w => w.Contains("Added a policy rule", StringComparison.Ordinal));
         Assert.Equal(afterFirst, PolicyAfter());
     }
 
@@ -421,6 +425,15 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
 
         var result = await MigrateResult(policy);
 
+        var action = Assert.Single(result.Findings);
+        Assert.True(action.RequiresManualWork);
+        var missing = action.RequireDetail<OwnerGrantMissing>();
+        Assert.Equal(PolicyEditFailure.MissingInsertedRule, missing.Failure.Reason);
+        Assert.True(Assert.Single(action.Evidence).Line > 0);
+        Assert.Equal(
+            [UpgradeMessageStatus.Warning, UpgradeMessageStatus.Todo],
+            result.Messages.Select(message => message.Status)
+        );
         Assert.Contains(result.Warnings, w => w.Contains("inside a comment", StringComparison.Ordinal));
         Assert.Contains(result.Todos, t => t.Contains("Grant is still missing", StringComparison.Ordinal));
         Assert.DoesNotContain(result.Warnings, w => w.Contains("Added a policy rule", StringComparison.Ordinal));
@@ -450,6 +463,9 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
 
         var result = await MigrateResult(policy);
 
+        var review = Assert.Single(result.Findings).RequireDetail<OwnerGrantReview>();
+        Assert.Equal("urn:altinn:example:ruleid:2", Assert.Single(review.DeniedBy).Id);
+        Assert.Equal(["read", "write", "complete"], review.Required.Actions);
         Assert.Contains(
             result.Todos,
             t =>
@@ -459,6 +475,37 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         );
         Assert.DoesNotContain(result.Warnings, w => w.Contains("Added a policy rule", StringComparison.Ordinal));
         Assert.Equal(policy, PolicyAfter());
+    }
+
+    [Fact]
+    public async Task FailedProcessRead_RemainsActionableAfterTheMissingGrantIsAdded()
+    {
+        var policy = Policy(
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"), ResourceEndEvent("EndEvent_1"))),
+                AnyOf(AllOf(Action("complete")))
+            )
+        );
+        _app.Write("config/process/process.bpmn", "<invalid");
+
+        var first = await MigrateResult(policy);
+        var afterFirst = PolicyAfter();
+        var second = await new ServiceOwnerPolicyMigrator(_app.Root).Migrate();
+
+        Assert.Equal(
+            ["policy.checkEndEvents", "policy.addedOwnerGrant"],
+            first.Findings.Select(finding => finding.Code)
+        );
+        var repeated = Assert.Single(second.Findings);
+        Assert.True(repeated.RequiresManualWork);
+        var check = repeated.RequireDetail<EndEventCheck>();
+        Assert.Equal(["EndEvent_1"], check.EndEventIds);
+        Assert.Equal(ProcessReadError.InvalidXml, check.Error?.Error);
+        Assert.Equal(first.Findings[0].Detail, check);
+        Assert.Equal(first.Findings[0].Evidence, repeated.Evidence);
+        Assert.Equal(afterFirst, PolicyAfter());
     }
 
     [Fact]

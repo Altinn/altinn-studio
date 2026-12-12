@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -23,10 +24,17 @@ public sealed class OptionalIndicatorLayoutMigrationTests : IDisposable
             new MigrationContext(_app.Files, default, TestContext.Current.CancellationToken)
         );
 
-        Assert.Equal(["Layout files", "Required and optional field markers"], result.Parts.Select(p => p.Name));
+        Assert.Equal(["layouts.pages", "layouts.markers"], result.Parts.Select(p => p.RuleId));
+        Assert.True(result.Parts[0].IsUnchanged);
+        Assert.Equal(
+            ["layouts.markersUnchanged", "layouts.markerDefaults"],
+            result.Parts[1].Findings.Select(f => f.Code)
+        );
+        var rendered = result.Parts.Select(part => UpgradePresentation.RenderPart(part)).ToArray();
+        Assert.Equal(["Layout files", "Required and optional field markers"], rendered.Select(p => p.Name));
         Assert.Equal(
             [UpgradeMessageStatus.Skip, UpgradeMessageStatus.Info],
-            result.Parts[1].Messages.Select(m => m.Status)
+            rendered[1].Messages.Select(m => m.Status)
         );
     }
 
@@ -70,6 +78,7 @@ public sealed class OptionalIndicatorLayoutMigrationTests : IDisposable
 
         Assert.Equal(1, result.FilesChanged);
         Assert.Equal(2, result.Changes);
+        Assert.Equal("App/ui/Task_1/layouts/Side1.json", Assert.Single(result.UpdatedFiles));
 
         var content = _app.Read("ui/Task_1/layouts/Side1.json");
         var components = ReadComponents(content);

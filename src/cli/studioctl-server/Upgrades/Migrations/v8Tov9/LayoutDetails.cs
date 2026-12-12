@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -31,3 +32,45 @@ internal enum CalculationListIssue
 internal sealed record CalculationListProblem(CalculationListIssue Issue, string? Field = null);
 
 internal sealed record CalculationListProblems(ValueList<CalculationListProblem> Items) : UpgradeDetail;
+
+internal sealed record LayoutComponent(string Path, string Type, string? Id)
+{
+    internal static LayoutComponent From(string path, string type, JsonObject component) =>
+        new(path, type, component["id"] is JsonValue id && id.TryGetValue<string>(out var text) ? text : null);
+}
+
+internal sealed record BindingConflict(string OldName, string NewName, string? ComponentType = null) : UpgradeDetail
+{
+    internal UpgradeFinding Finding(string path) =>
+        UpgradeFinding.Manual(
+            "layouts.bindingConflict",
+            this,
+            path,
+            [UpgradeEvidence.File(path, symbol: OldName), UpgradeEvidence.File(path, symbol: NewName)]
+        );
+}
+
+internal sealed record SaveDelay(int Milliseconds, ValueList<LayoutComponent> Components) : UpgradeDetail;
+
+internal sealed record LayoutRequirement(LayoutComponent Component, RequirementConflict Conflict) : UpgradeDetail;
+
+internal abstract record RequirementConflict(string Property)
+{
+    internal sealed record Expression(string Property) : RequirementConflict(Property);
+
+    internal sealed record InvalidMinimum(string Property) : RequirementConflict(Property);
+
+    internal sealed record UnresolvedSubform(string Property) : RequirementConflict(Property);
+
+    internal sealed record Mismatch(string Property, bool Required, int Minimum, bool Defaulted, string? DataType)
+        : RequirementConflict(Property);
+}
+
+internal sealed record MarkersRemoved(int Count) : UpgradeDetail;
+
+internal sealed record LegacyRulesRetired(int Configurations, int Handlers) : UpgradeDetail;
+
+internal sealed record RetainedLayoutSets(ValueList<string> Names) : UpgradeDetail;
+
+internal sealed record LayoutFolders(int Migrated, int Renamed, int Copied, int DeletedSources, bool GlobalSettings)
+    : UpgradeDetail;
