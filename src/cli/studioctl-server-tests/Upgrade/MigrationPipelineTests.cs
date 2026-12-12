@@ -65,7 +65,7 @@ public sealed class MigrationPipelineTests
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
         var path = Path.Join(workspace.Root, "App", "value");
         var trace = new List<string>();
-        var report = new UpgradeReport { StepStarted = (name, _) => trace.Add(name) };
+        var report = new UpgradeReport { Trace = new UpgradeTrace(e => trace.Add($"{e.RuleId}-{e.State}")) };
         var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, report, CancellationToken.None);
         var manual = new UpgradeFinding(
             "v9.check",
@@ -96,7 +96,7 @@ public sealed class MigrationPipelineTests
 
         await pipeline.Run([Increment("one", true), Increment("two", false)]);
 
-        Assert.Equal(["Increment", "one", "Increment", "two"], trace);
+        Assert.Equal(["one-Started", "one", "one-Manual", "two-Started", "two", "two-Completed"], trace);
         Assert.Equal(MigrationStatus.Manual, pipeline.Status);
         Assert.Equal(manual with { RuleId = "one" }, Assert.Single(report.Findings));
         Assert.Equal(["one", "two"], report.Steps.Select(s => s.RuleId));
@@ -153,7 +153,8 @@ public sealed class MigrationPipelineTests
     [Fact]
     public async Task AGroupPrerequisiteCannotReplaceTheRulesOwnDependencies()
     {
-        var report = new UpgradeReport();
+        var events = new List<UpgradeProgress>();
+        var report = new UpgradeReport { Trace = new UpgradeTrace(events.Add) };
         var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
         static Migration Manual(string id) =>
             Migration.Define(id, id, "Unchanged", _ => new MigrationResult([new("Review", UpgradeMessageStatus.Todo)]));
@@ -178,6 +179,12 @@ public sealed class MigrationPipelineTests
         Assert.Equal(MigrationStatus.Manual, pipeline.Status);
         Assert.False(report.CanApply);
         Assert.Equal(1, checks);
+        var examined = events.Where(e => e.RuleId == "edit").ToList();
+        Assert.Equal([UpgradeActivityState.Started, UpgradeActivityState.Blocked], examined.Select(e => e.State));
+        Assert.Equal(["source", "package"], examined[1].BlockedBy);
+        var unexamined = Assert.Single(events, e => e.RuleId == "verify");
+        Assert.Equal(UpgradeActivityState.Blocked, unexamined.State);
+        Assert.Equal(examined[1].BlockedBy, unexamined.BlockedBy);
         Assert.Equal(["source", "package"], pipeline.Check("verify", verify).BlockedBy);
         Assert.Equal(["source", "package", "edit"], report.Steps.Select(s => s.RuleId));
         Assert.Collection(
@@ -198,7 +205,8 @@ public sealed class MigrationPipelineTests
     [Fact]
     public async Task AnUnexpectedFailureStopsEvenIndependentRules()
     {
-        var report = new UpgradeReport();
+        var events = new List<UpgradeProgress>();
+        var report = new UpgradeReport { Trace = new UpgradeTrace(events.Add) };
         var pipeline = new MigrationPipeline(".", null, report, CancellationToken.None);
         var convert = Migration.Define(
             "convert",
@@ -211,6 +219,11 @@ public sealed class MigrationPipelineTests
         await pipeline.Run([convert, cleanup]);
 
         Assert.Equal(MigrationStatus.Failed, pipeline.Status);
+        Assert.Equal(
+            [UpgradeActivityState.Started, UpgradeActivityState.Failed, UpgradeActivityState.NotRun],
+            events.Select(e => e.State)
+        );
+        Assert.Equal("cleanup", events[^1].RuleId);
         var failure = Assert.Single(Assert.Single(report.Steps).Messages);
         Assert.Equal(UpgradeMessageStatus.Failed, failure.Status);
         Assert.Contains("unreadable file", failure.Text);
@@ -219,7 +232,8 @@ public sealed class MigrationPipelineTests
     [Fact]
     public async Task UnavailableInputBlocksOnlyConsumersAndCarriesTheCauseThroughReadOnlyChecks()
     {
-        var report = new UpgradeReport();
+        var events = new List<UpgradeProgress>();
+        var report = new UpgradeReport { Trace = new UpgradeTrace(events.Add) };
         var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
         var target = Migration.Define(
             "target",
@@ -250,6 +264,16 @@ public sealed class MigrationPipelineTests
         Assert.Equal(MigrationStatus.Unavailable, pipeline.Status);
         Assert.False(report.CanApply);
         Assert.Equal(["target", "convert", "inspect"], report.Steps.Select(step => step.RuleId));
+        Assert.Equal(
+            [
+                UpgradeActivityState.Unavailable,
+                UpgradeActivityState.Blocked,
+                UpgradeActivityState.Blocked,
+                UpgradeActivityState.Blocked,
+                UpgradeActivityState.Skipped,
+            ],
+            events.Where(e => e.State != UpgradeActivityState.Started).Select(e => e.State)
+        );
         Assert.True(report.Steps[1].Structured);
         Assert.Empty(report.Steps[1].Messages);
         Assert.Equal(finding with { RuleId = "convert" }, Assert.Single(report.Findings));

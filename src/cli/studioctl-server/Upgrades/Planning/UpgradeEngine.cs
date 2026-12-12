@@ -20,9 +20,6 @@ internal sealed record UpgradeRequest(
     bool ConvertPackageReferences = false
 );
 
-/// <summary>A live observation. Only the completed plan describes the proposed changes.</summary>
-internal sealed record UpgradeProgress(string Phase, string Activity, string? RuleId = null);
-
 /// <summary>
 /// Plans against a private copy of the working files. No upgrade writes back to the source until
 /// the caller explicitly applies the returned plan. Dispose the plan after inspection or application.
@@ -46,10 +43,16 @@ internal sealed class UpgradeEngine
     /// Inspect the working files and compute a proposal without modifying the checkout. The caller
     /// owns the returned plan and must dispose it even if a prerequisite prevents application.
     /// </summary>
-    public async Task<UpgradePlan> Plan(
+    public Task<UpgradePlan> Plan(
         UpgradeRequest request,
         Action<UpgradeProgress>? progress = null,
         CancellationToken cancellationToken = default
+    ) => Plan(new UpgradeTrace(progress), request, cancellationToken);
+
+    internal async Task<UpgradePlan> Plan(
+        UpgradeTrace trace,
+        UpgradeRequest request,
+        CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -58,21 +61,28 @@ internal sealed class UpgradeEngine
             throw new ArgumentOutOfRangeException(nameof(request), request.Target, "Unsupported upgrade target.");
         cancellationToken.ThrowIfCancellationRequested();
         var source = Path.GetFullPath(request.ProjectFolder);
-        var phase = "Inspect";
-        void Activity(string name, string? ruleId = null) => progress?.Invoke(new UpgradeProgress(phase, name, ruleId));
-
-        var report = new UpgradeReport { PhaseStarted = value => phase = value, StepStarted = Activity };
+        var report = new UpgradeReport { Trace = trace };
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         UpgradeWorkspace? workspace = null;
         try
         {
-            Activity("Checking the app and SDK");
-            if (request.Target == UpgradeTarget.V9 && await CheckSdk(source, cancellationToken) is { } problem)
-                return new UpgradePlan(UpgradeOutcome.Refused, report, "", problem);
+            if (request.Target == UpgradeTarget.V9)
+            {
+                using var sdk = trace.Start(UpgradePhase.Inspect, UpgradeOperation.CheckSdk, cancellationToken);
+                if (await CheckSdk(source, cancellationToken) is { } problem)
+                {
+                    sdk.End(UpgradeActivityState.Unavailable);
+                    return new UpgradePlan(UpgradeOutcome.Refused, report, "", problem);
+                }
+                sdk.End();
+            }
 
-            Activity("Copying working files");
-            workspace = UpgradeWorkspace.Create(source, cancellationToken);
+            using (var copy = trace.Start(UpgradePhase.Inspect, UpgradeOperation.Copy, cancellationToken))
+            {
+                workspace = UpgradeWorkspace.Create(source, cancellationToken);
+                copy.End();
+            }
             var outcome = await UpgradeMigrations.Run(
                 request with
                 {
@@ -88,10 +98,12 @@ internal sealed class UpgradeEngine
             UpgradeCandidate? candidate = null;
             if (report.CanApply && outcome is UpgradeOutcome.Completed or UpgradeOutcome.Manual)
             {
-                phase = "Verify";
-                Activity("Checking proposed changes");
+                using var verify = trace.Start(UpgradePhase.Verify, UpgradeOperation.Verify, cancellationToken);
                 candidate = workspace.InspectCandidate(cancellationToken, request.Target == UpgradeTarget.V9);
+                verify.End();
             }
+            else
+                trace.Omit(UpgradePhase.Verify, UpgradeOperation.Verify, UpgradeActivityState.NotRun);
 
             var plan = new UpgradePlan(outcome, report, output.ToString(), error.ToString(), workspace, candidate);
             if (candidate is not null)

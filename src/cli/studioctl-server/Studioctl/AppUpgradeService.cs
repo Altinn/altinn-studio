@@ -33,10 +33,11 @@ internal sealed class AppUpgradeService : IDisposable
         if (!Directory.Exists(projectFolder))
             return run.Refuse("checkout.missing", $"projectFolder does not exist: {projectFolder}");
 
-        run.Activity(new("Inspect", "Waiting for the upgrade service"));
+        using var wait = run.Trace.Start(UpgradePhase.Inspect, UpgradeOperation.WaitForService, cancellationToken);
         await _upgradeLock.WaitAsync(cancellationToken);
         try
         {
+            wait.End();
             var upgrade = new UpgradeRequest(
                 projectFolder,
                 target,
@@ -62,15 +63,23 @@ internal sealed class AppUpgradeService : IDisposable
         var phase = "planning";
         try
         {
+            using var checkout = run.Trace.Start(
+                UpgradePhase.Inspect,
+                UpgradeOperation.CheckCheckout,
+                cancellationToken
+            );
             if (!allowDirty && !GitOperations.IsWorkingTreeClean(projectFolder, out var gitError))
+            {
+                checkout.End(UpgradeActivityState.Blocked);
                 return run.Refuse(
                     gitError is null ? "checkout.dirty" : "checkout.statusFailed",
                     gitError is null
                         ? "The git repository has local changes. Commit or stash them before upgrading or run with --allow-dirty to ignore the check."
                         : $"Could not determine whether the git repository has local changes: {gitError}. Fix the repository before upgrading."
                 );
-
-            using var plan = await _engine.Plan(request, run.Activity, cancellationToken);
+            }
+            checkout.End(allowDirty ? UpgradeActivityState.Skipped : UpgradeActivityState.Completed);
+            using var plan = await _engine.Plan(run.Trace, request, cancellationToken);
             if (plan.Outcome == UpgradeOutcome.Refused)
                 return run.Refuse("sdk.unavailable", plan.Error);
 
@@ -80,10 +89,13 @@ internal sealed class AppUpgradeService : IDisposable
                 if (publish)
                 {
                     phase = "apply";
-                    run.Activity(new("Apply", "Applying verified changes"));
+                    using var apply = run.Trace.Start(UpgradePhase.Apply, UpgradeOperation.Apply, cancellationToken);
                     // This host publishes immediately. Leave unrelated concurrent edits alone.
                     plan.Apply(UpgradeValidation.Destinations, cancellationToken: cancellationToken);
+                    apply.End();
                 }
+                else
+                    run.Trace.Omit(UpgradePhase.Apply, UpgradeOperation.Apply, UpgradeActivityState.NotRun);
             }
             finally
             {
@@ -93,8 +105,14 @@ internal sealed class AppUpgradeService : IDisposable
             if (publish && !allowDirty)
             {
                 phase = "staging";
-                run.Stage(projectFolder);
+                run.Stage(projectFolder, cancellationToken);
             }
+            else
+                run.Trace.Omit(
+                    UpgradePhase.Finish,
+                    UpgradeOperation.Stage,
+                    publish ? UpgradeActivityState.Skipped : UpgradeActivityState.NotRun
+                );
             return run.Finish(plan.Outcome);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -142,6 +160,7 @@ internal sealed record AppUpgradeResult(
     IReadOnlyList<UpgradeStep> Steps
 )
 {
+    internal CheckoutPaths? Paths { get; init; }
     public UpgradeSummary? Summary { get; init; }
 
     public static AppUpgradeResult Invalid(string message) => new(false, 1, message, "", "", []);

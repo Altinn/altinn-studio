@@ -22,11 +22,9 @@ internal static class ServiceTaskElementMigration
 
     public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
-        var messages = new List<UpgradeMessage>();
-
         var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
-            return new MigrationResult(messages);
+            return new MigrationResult();
 
         string text;
         bool hadBom;
@@ -38,11 +36,16 @@ internal static class ServiceTaskElementMigration
         }
         catch (Exception ex) when (ex is DecoderFallbackException or XmlException)
         {
-            messages.Todo(
-                $"Could not read {AppPaths.ProjectRelative(AppPaths.Process)} ({ex.Message}); skipped changing built-in service task types on "
-                    + "bpmn:task elements to bpmn:serviceTask. Fix the file and run the upgrade again."
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Manual(
+                        "process.unreadableServiceTasks",
+                        ProcessReadFailure.From(ex),
+                        evidence: [ProcessEvidence.Document]
+                    ),
+                ]
             );
-            return new MigrationResult(messages);
         }
 
         var tasks = document
@@ -51,12 +54,17 @@ internal static class ServiceTaskElementMigration
             .Where(task => task.Type is not null && BuiltInTaskTypes.ServiceTasks.Contains(task.Type))
             .ToList();
         if (tasks.Count == 0)
-            return new MigrationResult(messages);
+            return new MigrationResult();
 
-        var described = string.Join(
-            ", ",
-            tasks.Select(task => $"'{task.Element.Attribute("id")?.Value ?? "<no id>"}' ({task.Type})")
-        );
+        var sites = tasks
+            .Select(task =>
+                ProcessEvidence.Task(
+                    task.Element.Attribute("id")?.Value,
+                    task.Type ?? string.Empty,
+                    ((IXmlLineInfo)task.Element).LineNumber
+                )
+            )
+            .ToArray();
 
         var updated = RenameTags(text, tasks.Select(task => task.Element));
         foreach (var (element, _) in tasks)
@@ -64,20 +72,13 @@ internal static class ServiceTaskElementMigration
 
         if (updated is null || !XNode.DeepEquals(document, Reparse(updated)))
         {
-            messages.Todo(
-                $"Could not change task(s) {described} in {AppPaths.ProjectRelative(AppPaths.Process)} safely; left the file unchanged. Change "
-                    + "each from bpmn:task to bpmn:serviceTask by hand: v9 does not build or start while a built-in "
-                    + "service task type is on a bpmn:task element."
+            return new MigrationResult(
+                findings: [UpgradeFinding.Manual("process.renameServiceTasks", evidence: sites)]
             );
-            return new MigrationResult(messages);
         }
 
         Utf8TextFile.Write(processFile, updated, hadBom, edits);
-        messages.Warn(
-            $"Changed task(s) {described} in {AppPaths.ProjectRelative(AppPaths.Process)} from bpmn:task to bpmn:serviceTask, the element v9 "
-                + "requires for a built-in service task type."
-        );
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: [UpgradeFinding.Review("process.renamedServiceTasks", evidence: sites)]);
     }
 
     private static string? TaskType(XElement task) =>

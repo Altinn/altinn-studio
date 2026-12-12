@@ -24,9 +24,9 @@ public sealed class UpgradeEngineTests
         );
         Assert.Equal(UpgradeOutcome.Manual, plan.Outcome);
         Assert.True(plan.CanApply, plan.Error);
-        Assert.Contains(progress, p => p.Phase == "Analyze");
-        Assert.Contains(progress, p => p.Phase == "Plan");
-        Assert.Equal("Verify", progress[^1].Phase);
+        Assert.Contains(progress, p => p.Phase == UpgradePhase.Analyze);
+        Assert.Contains(progress, p => p.Phase == UpgradePhase.Plan);
+        Assert.Equal(UpgradePhase.Verify, progress[^1].Phase);
         Assert.NotEmpty(plan.Steps);
         Assert.Contains(plan.Checks, check => check.Name == "analysis");
         Assert.NotNull(plan.SourceDigest);

@@ -33,13 +33,14 @@ public sealed class V8Tov9UpgradeSubformPdfTests : IDisposable
     {
         var report = await Upgrade(GeneratedPage + ",\n" + Copy);
 
-        var step = Assert.Single(report.Steps, step => step.Name == "Subform PDF tasks");
+        var rendered = report.RenderedSteps;
+        var step = Assert.Single(rendered, step => step.Name == "Subform PDF tasks");
         Assert.DoesNotContain(step.Messages, message => message.Status == UpgradeMessageStatus.Todo);
         var process = _app.Read("config/process/process.bpmn");
         Assert.Contains("<altinn:subformUiFolder>subform</altinn:subformUiFolder>", process, StringComparison.Ordinal);
         Assert.DoesNotContain("subformComponentId", process, StringComparison.Ordinal);
         Assert.False(File.Exists(Path.Combine(_app.Root, "App", "ui", "layout-sets.json")));
-        var pagesStep = Assert.Single(report.Steps, step => step.Name == "Service task pages");
+        var pagesStep = Assert.Single(rendered, step => step.Name == "Service task pages");
         Assert.DoesNotContain(pagesStep.Messages, message => message.Status == UpgradeMessageStatus.Todo);
         Assert.Contains(
             pagesStep.Messages,
@@ -57,7 +58,7 @@ public sealed class V8Tov9UpgradeSubformPdfTests : IDisposable
         var report = await Upgrade(Copy + ",\n" + """{ "id": "custom-text", "type": "Paragraph" }""");
 
         var messages = report
-            .Steps.SelectMany(step => step.Messages.Select(message => (step.Name, message)))
+            .RenderedSteps.SelectMany(step => step.Messages.Select(message => (step.Name, message)))
             .Where(entry => entry.message.Text.Contains("SubformPdf", StringComparison.Ordinal))
             .ToList();
         Assert.DoesNotContain(messages, entry => entry.message.Status == UpgradeMessageStatus.Todo);

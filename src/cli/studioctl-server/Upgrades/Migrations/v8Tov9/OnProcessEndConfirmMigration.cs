@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -27,45 +28,44 @@ internal static class OnProcessEndConfirmMigration
 
     public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
-        var messages = new List<UpgradeMessage>();
-        var reasons = ReasonsToConfirm(projectFolder, messages);
-        if (reasons.Count == 0)
+        var log = new MigrationLog();
+        var origin = ConfirmationTasks(projectFolder, log);
+        if (origin is null)
         {
             // A rerun finds no reason once the Fiks Arkiv step has removed MarkInstanceComplete.
             if (await AlreadyConfirms(projectFolder))
-                messages.Ok(
-                    $"{AppPaths.ProjectRelative(AppPaths.Metadata)} already sets onProcessEnd.confirm, so the app keeps confirming instances."
+                log.Add(
+                    UpgradeFinding.Checked(
+                        "process.alreadyConfirms",
+                        evidence: [new(AppPaths.Metadata, 0, "onProcessEnd.confirm")]
+                    )
                 );
-            return new MigrationResult(messages);
+            return log.Result;
         }
 
-        var inV8 = $"in v8 {string.Join("; and ", reasons)}";
+        var evidence = origin.Evidence();
         var metadataFile = AppFiles.Find(projectFolder, AppPaths.Metadata);
         if (metadataFile is null)
         {
-            messages.Todo(
-                $"Could not find {AppPaths.ProjectRelative(AppPaths.Metadata)}; add \"onProcessEnd\": {{ \"confirm\": true }} to it: {inV8}."
-            );
-            return new MigrationResult(messages);
+            log.Add(UpgradeFinding.Manual("process.missingConfirmationMetadata", origin, evidence: evidence));
+            return log.Result;
         }
 
-        string text;
         bool hadBom;
         byte[] json;
-        MetadataObject root;
+        MetadataObject? root;
         try
         {
+            string text;
             (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(metadataFile));
             json = Encoding.UTF8.GetBytes(text);
-            root = ReadRoot(json);
+            root = ReadRoot(json, out var error);
+            if (root is null)
+                return Unreadable(new ProcessReadFailure(error));
         }
         catch (Exception ex) when (ex is DecoderFallbackException or JsonException or InvalidOperationException)
         {
-            messages.Todo(
-                $"Could not read {AppPaths.ProjectRelative(AppPaths.Metadata)} ({ex.Message}); add \"onProcessEnd\": {{ \"confirm\": true }} to it "
-                    + $"manually: {inV8}."
-            );
-            return new MigrationResult(messages);
+            return Unreadable(ProcessReadFailure.From(ex));
         }
 
         byte[] edited;
@@ -76,30 +76,28 @@ internal static class OnProcessEndConfirmMigration
         }
         else if (onProcessEnd.Object is not { } settings)
         {
-            messages.Todo(
-                $"{AppPaths.ProjectRelative(AppPaths.Metadata)} has an onProcessEnd that is not an object ({Raw(json, onProcessEnd)}). Left it as it "
-                    + $"is; make it {{ \"confirm\": true }}: {inV8}."
+            log.Add(
+                UpgradeFinding.Manual(
+                    "process.invalidEndSettings",
+                    new ConfirmationSetting(origin, Raw(json, onProcessEnd)),
+                    evidence: evidence
+                )
             );
-            return new MigrationResult(messages);
+            return log.Result;
         }
         else if (settings.Find(ConfirmName) is { } confirm)
         {
-            if (confirm.Kind == JsonTokenType.True)
-            {
-                messages.Ok(
-                    $"{AppPaths.ProjectRelative(AppPaths.Metadata)} already sets onProcessEnd.confirm, so the app keeps confirming instances: {inV8}."
-                );
-            }
-            else
-            {
-                // Only someone who has already upgraded the app writes onProcessEnd, so this is their choice.
-                messages.Warn(
-                    $"{AppPaths.ProjectRelative(AppPaths.Metadata)} sets onProcessEnd.confirm to {Raw(json, confirm)}, so the v9 app does not "
-                        + $"confirm instances as complete, while {inV8}. Left it as it is; set it to true if the "
-                        + "service owner relies on the confirmation."
-                );
-            }
-            return new MigrationResult(messages);
+            // Only someone who has already upgraded the app writes onProcessEnd, so this is their choice.
+            log.Add(
+                confirm.Kind == JsonTokenType.True
+                    ? UpgradeFinding.Checked("process.alreadyConfirms", origin, evidence: evidence)
+                    : UpgradeFinding.Review(
+                        "process.keptConfirmation",
+                        new ConfirmationSetting(origin, Raw(json, confirm)),
+                        evidence: evidence
+                    )
+            );
+            return log.Result;
         }
         else
         {
@@ -107,11 +105,20 @@ internal static class OnProcessEndConfirmMigration
         }
 
         Utf8TextFile.Write(metadataFile, Encoding.UTF8.GetString(edited), hadBom, edits);
-        messages.Ok(
-            $"Set onProcessEnd.confirm in {AppPaths.ProjectRelative(AppPaths.Metadata)}: {inV8}. The v9 tasks do not confirm, so the app confirms "
-                + "the instance as complete when the process ends instead."
-        );
-        return new MigrationResult(messages);
+        log.Add(UpgradeFinding.Changed("process.enabledConfirmation", origin, evidence: evidence));
+        return log.Result;
+
+        MigrationResult Unreadable(ProcessReadFailure failure)
+        {
+            log.Add(
+                UpgradeFinding.Manual(
+                    "process.unreadableConfirmationMetadata",
+                    new ConfirmationReadFailure(origin, failure),
+                    evidence: evidence
+                )
+            );
+            return log.Result;
+        }
     }
 
     private static async Task<bool> AlreadyConfirms(string projectFolder)
@@ -122,8 +129,8 @@ internal static class OnProcessEndConfirmMigration
         try
         {
             var (text, _) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(metadataFile));
-            var root = ReadRoot(Encoding.UTF8.GetBytes(text));
-            return root.Find(PropertyName)?.Object?.Find(ConfirmName)?.Kind == JsonTokenType.True;
+            var root = ReadRoot(Encoding.UTF8.GetBytes(text), out _);
+            return root?.Find(PropertyName)?.Object?.Find(ConfirmName)?.Kind == JsonTokenType.True;
         }
         catch (Exception ex) when (ex is DecoderFallbackException or JsonException or InvalidOperationException)
         {
@@ -131,12 +138,12 @@ internal static class OnProcessEndConfirmMigration
         }
     }
 
-    /// <summary>What confirmed the app's instances in v8, one phrase per task; empty when nothing did.</summary>
-    private static List<string> ReasonsToConfirm(string projectFolder, List<UpgradeMessage> messages)
+    /// <summary>The tasks and settings that confirmed instances in v8.</summary>
+    private static ProcessConfirmation? ConfirmationTasks(string projectFolder, MigrationLog log)
     {
         var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
-            return [];
+            return null;
 
         XDocument doc;
         try
@@ -145,14 +152,17 @@ internal static class OnProcessEndConfirmMigration
         }
         catch (Exception ex) when (ex is XmlException or DecoderFallbackException)
         {
-            messages.Warn(
-                $"Could not parse config/process/process.bpmn ({ex.Message}); skipped checking whether the app "
-                    + "confirmed instances in v8."
+            log.Add(
+                UpgradeFinding.Review(
+                    "process.unreadableConfirmationTasks",
+                    ProcessReadFailure.From(ex),
+                    evidence: [ProcessEvidence.Document]
+                )
             );
-            return [];
+            return null;
         }
 
-        var eFormidlingTasks = new List<XElement>();
+        var eFormidlingTasks = new List<(string Id, XElement Task)>();
         var fiksArkivTasks = new List<string>();
         foreach (
             var task in doc.Root?.Elements().Where(e => e.Name.LocalName == "process").SelectMany(p => p.Elements())
@@ -167,59 +177,52 @@ internal static class OnProcessEndConfirmMigration
                 continue;
 
             if (string.Equals(taskType, "eFormidling", StringComparison.OrdinalIgnoreCase))
-                eFormidlingTasks.Add(task);
+                eFormidlingTasks.Add((taskId, task));
             else if (string.Equals(taskType, "fiksArkiv", StringComparison.OrdinalIgnoreCase))
                 fiksArkivTasks.Add(taskId);
         }
 
-        var reasons = new List<string>();
-        var sending = eFormidlingTasks.Where(task => !IsDisabledEverywhere(task)).ToList();
-        foreach (var task in sending)
-        {
-            reasons.Add(
-                $"the eFormidling task '{task.Attribute("id")?.Value}' confirmed the instance as complete once the "
-                    + "shipment was delivered"
-            );
-        }
-
+        ValueList<string> sending = [.. eFormidlingTasks.Where(t => !IsDisabledEverywhere(t.Task)).Select(t => t.Id)];
         if (fiksArkivTasks.Count > 0)
         {
             var (on, off) = ReadMarkInstanceComplete(projectFolder);
             if (on.Count > 0)
             {
-                foreach (var taskId in fiksArkivTasks)
-                {
-                    reasons.Add(
-                        $"the Fiks Arkiv task '{taskId}' confirmed the instance as complete once the archive confirmed "
-                            + $"the record, with MarkInstanceComplete on in {string.Join(", ", on)}"
-                    );
-                }
                 // Where appsettings.json leaves it unset, v8's default (off) applied to every other environment.
-                if (!on.Contains(AppPaths.AppSettingsFileName) && !off.Contains(AppPaths.AppSettingsFileName))
-                    off.Insert(0, $"{AppPaths.AppSettingsFileName} (not set, off by default)");
-                if (off.Count > 0)
+                var defaultOff =
+                    !on.Contains(AppPaths.AppSettingsFileName) && !off.Contains(AppPaths.AppSettingsFileName);
+                if (defaultOff || off.Count > 0)
                 {
-                    messages.Warn(
-                        $"MarkInstanceComplete was off in {string.Join(", ", off)}, so the Fiks Arkiv task did not "
-                            + "confirm instances in those environments. onProcessEnd.confirm applies in every "
-                            + "environment."
+                    var affected = defaultOff ? off.Prepend(AppPaths.AppSettingsFileName) : off;
+                    log.Add(
+                        UpgradeFinding.Review(
+                            "process.confirmationOverrides",
+                            new ConfirmationOverrides(defaultOff, [.. off]),
+                            evidence:
+                            [
+                                .. affected.Select(file =>
+                                    UpgradeEvidence.InApp(file, 0, "SuccessHandling:MarkInstanceComplete")
+                                ),
+                            ]
+                        )
                     );
                 }
+                return new ProcessConfirmation(sending, [.. fiksArkivTasks], [.. on]);
             }
         }
 
-        if (reasons.Count == 0 && eFormidlingTasks.Count > 0)
+        if (sending.Count > 0)
+            return new ProcessConfirmation(sending, [], []);
+        if (eFormidlingTasks.Count > 0)
         {
-            var ids = string.Join(", ", eFormidlingTasks.Select(task => $"'{task.Attribute("id")?.Value}'"));
-            messages.Warn(
-                $"The eFormidling task(s) {ids} are disabled in every environment, so in v8 they sent nothing and "
-                    + "confirmed nothing, and onProcessEnd.confirm was not set. When you enable one, also set "
-                    + $"\"onProcessEnd\": {{ \"confirm\": true }} in {AppPaths.ProjectRelative(AppPaths.Metadata)} to confirm instances as complete, "
-                    + "as v8 did once a shipment was delivered."
+            log.Add(
+                UpgradeFinding.Review(
+                    "process.deliveryDisabled",
+                    evidence: [.. eFormidlingTasks.Select(t => ProcessEvidence.Task(t.Id, "eFormidling"))]
+                )
             );
         }
-
-        return reasons;
+        return null;
     }
 
     /// <summary>
@@ -352,15 +355,15 @@ internal static class OnProcessEndConfirmMigration
         Encoding.UTF8.GetString(json, property.ValueStart, property.ValueEnd - property.ValueStart);
 
     /// <summary>Reads the root object, and the <c>onProcessEnd</c> object in it.</summary>
-    private static MetadataObject ReadRoot(byte[] json)
+    private static MetadataObject? ReadRoot(byte[] json, out ProcessReadError error)
     {
         var reader = new Utf8JsonReader(json, AppFileJson.Reader);
+        error = ProcessReadError.NotAnObject;
         if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
-            throw new JsonException("The root is not an object.");
+            return null;
         var root = ReadObject(ref reader, descend: true);
-        if (reader.Read())
-            throw new JsonException("The file has content after the root object.");
-        return root;
+        error = ProcessReadError.TrailingContent;
+        return reader.Read() ? null : root;
     }
 
     /// <summary>Reads the object the reader is on, leaving the reader on its end.</summary>

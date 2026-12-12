@@ -38,11 +38,11 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
     /// </summary>
     public MigrationResult Analyze()
     {
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
 
         var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
-            return new MigrationResult(messages);
+            return new MigrationResult(findings: findings);
 
         // Strict decode, same as the process rewriters: refuse non-UTF-8 rather than misread it,
         // and strip the BOM XDocument.Parse rejects.
@@ -51,13 +51,13 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
 
         foreach (var process in doc.Root?.Elements().Where(e => e.Name.LocalName == "process") ?? [])
         {
-            AnalyzeProcess(process, messages);
+            AnalyzeProcess(process, findings);
         }
 
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: findings);
     }
 
-    private static void AnalyzeProcess(XElement process, List<UpgradeMessage> messages)
+    private static void AnalyzeProcess(XElement process, List<UpgradeFinding> findings)
     {
         var elementsById = new Dictionary<string, XElement>(StringComparer.Ordinal);
         foreach (var element in process.Elements())
@@ -89,7 +89,13 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
             var serviceTaskIds = FindUpstreamServiceTasks(feedbackTaskId, elementsById, flows);
             if (serviceTaskIds.Count == 0)
             {
-                messages.Warn(DeployWindowAdvice(feedbackTaskId));
+                findings.Add(
+                    UpgradeFinding.Review(
+                        "process.feedbackDeployWindow",
+                        subject: feedbackTaskId,
+                        evidence: [ProcessEvidence.Task(feedbackTaskId, "feedback")]
+                    )
+                );
                 continue;
             }
 
@@ -102,57 +108,28 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
                 // Not a "may be redundant" case: in v8 the feedback task held the instance until the
                 // receipt arrived, and v8 moved it on then. The v9 service task waits for the receipt
                 // itself and nothing moves the instance on afterwards, so the feedback task strands it.
-                var receiptSender = ReceiptSenderName(serviceTaskType);
-                if (receiptSender is not null)
-                {
-                    messages.Todo(
-                        $"Remove the feedback task '{feedbackTaskId}' after the {receiptSender} service task "
-                            + $"'{serviceTaskId}'. In v8 it held the instance until the receipt arrived. In v9 the "
-                            + "service task waits for the receipt itself, and nothing moves an instance on from the "
-                            + "feedback task, so instances would wait there for good. That includes instances already "
-                            + "waiting in it when the first v9 version is deployed, so deploy that version at a quiet "
-                            + "time, when none is waiting. "
-                            + WaitingInstancesQuery(feedbackTaskId)
-                            + " Keep the task only if it is a step of its own, such as a review by the service owner, "
-                            + "that your system ends with process/next."
-                    );
-                    continue;
-                }
-
-                messages.Todo(
-                    $"The feedback task '{feedbackTaskId}' follows the service task '{serviceTaskId}'. In v9 "
-                        + "the process stays on a service task until its work is done, and the app shows a waiting "
-                        + "page meanwhile, so the feedback task may only be v8's way of waiting, and now needs a "
-                        + "process/next of its own to end. Remove it if it only waits for the service task; keep "
-                        + "it if it is a step of its own, such as a review by the service owner. "
-                        + DeployWindowAdvice(feedbackTaskId)
+                var receipt = ReceiptFor(serviceTaskType);
+                findings.Add(
+                    UpgradeFinding.Manual(
+                        receipt is null ? "process.reviewFeedback" : "process.removeReceiptWait",
+                        new FeedbackPredecessor(serviceTaskId, receipt),
+                        feedbackTaskId,
+                        [
+                            ProcessEvidence.Task(feedbackTaskId, "feedback"),
+                            ProcessEvidence.Task(serviceTaskId, serviceTaskType ?? ""),
+                        ]
+                    )
                 );
             }
         }
     }
 
-    /// <summary>
-    /// The advice for instances waiting in a feedback task when the first v9 version is deployed.
-    /// </summary>
-    private static string DeployWindowAdvice(string feedbackTaskId) =>
-        "Deploy the first v9 version at a quiet time, when no instance is waiting in the feedback task "
-        + $"'{feedbackTaskId}' for an eFormidling or Fiks Arkiv receipt: v9 won't move such an instance on when "
-        + "its receipt arrives. "
-        + WaitingInstancesQuery(feedbackTaskId);
-
-    private static string WaitingInstancesQuery(string feedbackTaskId) =>
-        $"To see which are waiting, search the app's instances in Storage with process.currentTask={feedbackTaskId}.";
-
-    /// <summary>
-    /// The name of the service whose receipt a task of <paramref name="taskType"/> waits for, or null for
-    /// a task type that waits for no receipt.
-    /// </summary>
-    private static string? ReceiptSenderName(string? taskType)
+    private static ReceiptService? ReceiptFor(string? taskType)
     {
         if (string.Equals(taskType, "eFormidling", StringComparison.OrdinalIgnoreCase))
-            return "eFormidling";
+            return ReceiptService.EFormidling;
         if (string.Equals(taskType, "fiksArkiv", StringComparison.OrdinalIgnoreCase))
-            return "Fiks Arkiv";
+            return ReceiptService.FiksArkiv;
         return null;
     }
 

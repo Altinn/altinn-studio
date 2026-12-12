@@ -33,13 +33,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// </summary>
 internal static class ServiceTaskPageMigration
 {
-    private const string PdfTaskType = "pdf";
+    internal const string PdfTaskType = "pdf";
     private const string SubformPdfTaskType = "subformPdf";
     private static readonly XNamespace _altinnNs = "http://altinn.no/process";
-
-    private const string ShownWhileRunning =
-        "In v9 a service task shows the pages in its pages.order, read-only, from the moment the process reaches it "
-        + "until the next task shows.";
 
     private static readonly JsonDocumentOptions _documentOptions = new()
     {
@@ -82,11 +78,11 @@ internal static class ServiceTaskPageMigration
     /// </summary>
     public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
-        var messages = new List<UpgradeMessage>();
+        var log = new MigrationLog();
 
         var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
-            return new MigrationResult(messages);
+            return log.Result;
 
         List<(string TaskId, string? TaskType)> tasks;
         try
@@ -96,15 +92,18 @@ internal static class ServiceTaskPageMigration
         }
         catch (Exception ex) when (ex is DecoderFallbackException or XmlException)
         {
-            messages.Todo(
-                $"Could not read {AppPaths.ProjectRelative(AppPaths.Process)} ({ex.Message}); skipped the pages of service tasks. Fix the file and "
-                    + "run the upgrade again."
+            log.Add(
+                UpgradeFinding.Manual(
+                    "process.unreadableServicePages",
+                    ProcessReadFailure.From(ex),
+                    evidence: [ProcessEvidence.Document]
+                )
             );
-            return new MigrationResult(messages);
+            return log.Result;
         }
 
         if (tasks.Count == 0)
-            return new MigrationResult(messages);
+            return log.Result;
 
         var uiPath = AppFiles.UiDirectory(projectFolder);
         var mapping = Path.Combine(uiPath, AppPaths.LayoutSetsFileName);
@@ -113,19 +112,25 @@ internal static class ServiceTaskPageMigration
             // Automatic PDF tasks created by an earlier pass have no pages of their own. Do not
             // manufacture a new manual action on every retry of an unrelated layout conversion.
             if (!tasks.Any(task => HasPendingUi(uiPath, mapping, task.TaskId)))
-                return new MigrationResult(messages);
+                return log.Result;
 
-            messages.Todo(
-                $"Left the pages of service task(s) [{string.Join(", ", tasks.Select(task => task.TaskId))}] unchanged, "
-                    + "because layout-sets.json is still there. Resolve what kept it, then run the upgrade again."
+            log.Add(
+                UpgradeFinding.Manual(
+                    "process.pendingServiceLayouts",
+                    evidence:
+                    [
+                        new(AppPaths.LayoutSets, 0, "sets"),
+                        .. tasks.Select(t => ProcessEvidence.Task(t.TaskId, t.TaskType ?? "")),
+                    ]
+                )
             );
-            return new MigrationResult(messages);
+            return log.Result;
         }
 
         foreach (var (taskId, taskType) in tasks)
-            await MigrateTask(Path.Combine(uiPath, taskId), taskId, taskType, messages, edits);
+            await MigrateTask(Path.Combine(uiPath, taskId), taskId, taskType, log, edits);
 
-        return new MigrationResult(messages);
+        return log.Result;
     }
 
     private static bool HasPendingUi(string uiPath, string mapping, string taskId)
@@ -169,7 +174,7 @@ internal static class ServiceTaskPageMigration
         string folder,
         string taskId,
         string? taskType,
-        List<UpgradeMessage> messages,
+        MigrationLog log,
         CandidateWriter edits
     )
     {
@@ -177,27 +182,35 @@ internal static class ServiceTaskPageMigration
         if (!File.Exists(settingsFile))
             return;
 
-        var displaySettings = $"ui/{taskId}/Settings.json";
-
+        var site = ProcessEvidence.TaskSettings(taskId, "pages.order");
         string text;
         bool hadBom;
         JsonObject settings;
         try
         {
             (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(settingsFile));
-            settings =
-                JsonNode.Parse(text, documentOptions: _documentOptions) as JsonObject
-                ?? throw new JsonException("it is not a JSON object");
+            if (JsonNode.Parse(text, documentOptions: _documentOptions) is not JsonObject parsed)
+            {
+                Unreadable(new ProcessReadFailure(ProcessReadError.NotAnObject));
+                return;
+            }
+            settings = parsed;
         }
         catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
         {
-            messages.Todo(
-                $"Could not read {displaySettings} of service task '{taskId}' ({ex.Message}). {ShownWhileRunning} "
-                    + "Keep the pages it lists only if they are meant for users waiting on the task"
-                    + (taskType == PdfTaskType ? ", and keep pdfLayoutName." : ".")
-            );
+            Unreadable(ProcessReadFailure.From(ex));
             return;
         }
+
+        void Unreadable(ProcessReadFailure failure) =>
+            log.Add(
+                UpgradeFinding.Manual(
+                    "process.unreadableServiceSettings",
+                    new ServiceSettingsFailure(taskType == PdfTaskType, failure),
+                    taskId,
+                    [site]
+                )
+            );
 
         var pages = settings["pages"] as JsonObject;
         var groupPages = (pages?["groups"] as JsonArray)
@@ -255,38 +268,36 @@ internal static class ServiceTaskPageMigration
             foreach (var (page, components) in removable)
             {
                 edits.Delete(Path.Combine(folder, AppPaths.LayoutsFolderName, $"{page}.json"));
-                var description = components is { Count: 0 }
-                    ? $"the empty page '{page}'"
-                    : $"the page '{page}' Altinn Studio generated";
-                messages.Warn(
-                    $"Removed {description} in ui/{taskId}, from pages.order and layouts/{page}.json. In v9 a "
-                        + "service task shows the pages in its pages.order while it runs, so "
-                        + $"{TaskName(taskId, taskType)} would have shown it every time it runs. The app shows its "
-                        + "own waiting view instead"
-                        + (taskType == PdfTaskType ? ", and the PDF is unchanged." : ".")
+                log.Add(
+                    UpgradeFinding.Review(
+                        components is { Count: 0 } ? "process.removedEmptyPage" : "process.removedGeneratedPage",
+                        new ServiceTaskPages(taskType, [page]),
+                        taskId,
+                        [site]
+                    )
                 );
             }
 
             if (failurePages.Count > 0)
-                messages.Warn(
-                    $"Took the page(s) [{string.Join(", ", failurePages)}] out of pages.order in ui/{taskId} and "
-                        + $"kept their layout files. In v8 {TaskName(taskId, taskType)} showed them only when it "
-                        + "failed, but v9 shows the pages in pages.order while the task runs, and its own view when "
-                        + "it fails. List a page again only if it is meant for users waiting on the task"
-                        + (taskType == PdfTaskType ? ". The PDF is unchanged." : ".")
+                log.Add(
+                    UpgradeFinding.Review(
+                        "process.unlistedFailurePages",
+                        new ServiceTaskPages(taskType, [.. failurePages]),
+                        taskId,
+                        [site]
+                    )
                 );
         }
 
         if (listed.Count > 0)
         {
-            messages.Todo(
-                taskType == PdfTaskType
-                    ? $"PDF task '{taskId}' lists the page(s) [{string.Join(", ", listed)}] in {displaySettings}. "
-                        + $"{ShownWhileRunning} They are not part of the PDF. Remove them from pages.order (keep "
-                        + "pdfLayoutName) unless they are meant for users waiting for the PDF."
-                    : $"{TaskName(taskId, taskType)} lists the page(s) [{string.Join(", ", listed)}] in "
-                        + $"{displaySettings}. {ShownWhileRunning} Keep them only if they are meant for users waiting "
-                        + "on the task; otherwise empty pages.order."
+            log.Add(
+                UpgradeFinding.Manual(
+                    taskType == PdfTaskType ? "process.reviewPdfPages" : "process.reviewServicePages",
+                    new ServiceTaskPages(taskType, [.. listed]),
+                    taskId,
+                    [site]
+                )
             );
             return;
         }
@@ -294,18 +305,15 @@ internal static class ServiceTaskPageMigration
         if (retire)
         {
             edits.RetireDirectory(folder);
-            messages.Warn(
-                $"Removed ui/{taskId}, which held only its settings and listed no page, so the app read nothing from "
-                    + $"it. {TaskName(taskId, taskType)} shows the app's own waiting view while it runs."
+            log.Add(
+                UpgradeFinding.Review(
+                    "process.removedServiceFolder",
+                    new ServiceTaskPages(taskType, []),
+                    taskId,
+                    [site]
+                )
             );
         }
-    }
-
-    private static string TaskName(string taskId, string? taskType)
-    {
-        if (taskType == PdfTaskType)
-            return $"PDF task '{taskId}'";
-        return taskType is null ? $"Service task '{taskId}'" : $"Service task '{taskId}' ({taskType})";
     }
 
     /// <summary>Whether the folder will hold only its settings after removing the planned pages.</summary>

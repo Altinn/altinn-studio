@@ -19,11 +19,9 @@ internal static class CustomTaskTypeAdvisor
     /// </summary>
     public static async Task<MigrationResult> Analyze(string projectFolder)
     {
-        var messages = new List<UpgradeMessage>();
-
         var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
-            return new MigrationResult(messages);
+            return new MigrationResult();
 
         XDocument doc;
         try
@@ -33,11 +31,16 @@ internal static class CustomTaskTypeAdvisor
         }
         catch (Exception ex) when (ex is DecoderFallbackException or XmlException)
         {
-            messages.Todo(
-                $"Could not read {AppPaths.ProjectRelative(AppPaths.Process)} ({ex.Message}); skipped the check for custom task types. Fix the file "
-                    + "and run the upgrade again."
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Manual(
+                        "process.unreadableCustomTasks",
+                        ProcessReadFailure.From(ex),
+                        evidence: [ProcessEvidence.Document]
+                    ),
+                ]
             );
-            return new MigrationResult(messages);
         }
 
         var tasks = doc
@@ -46,10 +49,7 @@ internal static class CustomTaskTypeAdvisor
             .Elements()
             .Select(task => (Id: task.Attribute("id")?.Value, Type: TaskType(task)))
             .Where(task => !string.IsNullOrEmpty(task.Type) && !IsBuiltIn(task.Type))
-            .Select(task => new UpgradeEvidence(AppPaths.Process, 0, "")
-            {
-                Task = new ProcessTaskLocation(task.Id, task.Type ?? string.Empty),
-            })
+            .Select(task => ProcessEvidence.Task(task.Id, task.Type ?? string.Empty))
             .ToArray();
         if (tasks is null or { Length: 0 })
             return new MigrationResult();

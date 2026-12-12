@@ -32,6 +32,13 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
             )
         );
 
+        var decision = Assert.Single(result.Findings);
+        Assert.Equal("process.removeReceiptWait", decision.Code);
+        Assert.Equal("Task_Wait", decision.Subject);
+        Assert.Equal(new FeedbackPredecessor("Task_Send", ReceiptService.EFormidling), decision.Detail);
+        Assert.Equal(["Task_Wait", "Task_Send"], decision.Evidence.Select(site => site.Task?.Id));
+        Assert.True(decision.RequiresManualWork);
+
         var todo = Assert.Single(result.Todos);
         Assert.Contains("'Task_Wait'", todo, StringComparison.Ordinal);
         Assert.Contains("'Task_Send'", todo, StringComparison.Ordinal);

@@ -70,14 +70,17 @@ public sealed class WarnOnlyDetectorTests
         const string first = """services.ConfigureMaskinportenClient("private-z");""";
         const string second = """services.ConfigureMaskinportenClient("private-a");""";
         app.Write("Program.cs", first + second + first);
-        var starts = new List<string>();
-        var report = new UpgradeReport { StepStarted = (name, _) => starts.Add(name) };
+        var progress = new List<UpgradeProgress>();
+        var report = new UpgradeReport { Trace = new UpgradeTrace(progress.Add) };
 
         var pipeline = new MigrationPipeline(app.Root, null, report, CancellationToken.None);
         var result = await pipeline.Run(new CSharpMigrations(project, null).RemovedApiCheck());
 
         Assert.Equal(MigrationStatus.Manual, result);
-        Assert.Equal(["Removed v9 C# APIs"], starts);
+        Assert.Equal(
+            "csharp.removedApis",
+            Assert.Single(progress, p => p.State == UpgradeActivityState.Started).RuleId
+        );
         var step = Assert.Single(report.Steps);
         Assert.True(step.Structured);
         Assert.Empty(step.Messages);

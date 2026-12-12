@@ -31,14 +31,31 @@ public sealed class UpgradeExecutionTests
         Assert.False(Directory.Exists(Path.Combine(app.Root, "App", "obj")));
         Assert.Contains("net10.0", app.Read("App.csproj"));
 
+        var events = new List<UpgradeProgress>();
         void Observe(UpgradeProgress activity)
         {
-            if (activity.Phase == "Apply")
+            events.Add(activity);
+            if (activity is { Phase: UpgradePhase.Apply, State: UpgradeActivityState.Started })
                 app.Write("../Sibling.txt", "concurrent");
         }
         var result = await service.RunAsync(request, token, Observe);
         var applied = Assert.IsType<UpgradeSummary>(result.Summary);
         Assert.Equal(proposed.Outcome, applied.Outcome);
+        Assert.Single(events.Select(e => e.RunId).Distinct());
+        Assert.Equal(Enumerable.Range(1, events.Count), events.Select(e => e.Sequence));
+        Assert.Equal(UpgradeOperation.WaitForService, events[0].Operation);
+        Assert.Equal(UpgradeOperation.Stage, events[^1].Operation);
+        Assert.Equal(UpgradeActivityState.Completed, events[^1].State);
+        foreach (var group in events.GroupBy(e => (e.Operation, e.RuleId)))
+        {
+            var terminal = Assert.Single(group, e => e.State != UpgradeActivityState.Started);
+            if (group.Count() == 1)
+                Assert.True(terminal.State is UpgradeActivityState.Skipped or UpgradeActivityState.Blocked);
+            else
+                Assert.True(
+                    Assert.Single(group, e => e.State == UpgradeActivityState.Started).Sequence < terminal.Sequence
+                );
+        }
         Assert.Equal(proposed.SourceDigest, applied.SourceDigest);
         Assert.Equal(proposed.CandidateDigest, applied.CandidateDigest);
         Assert.All(applied.Changes, change => Assert.True(change.Applied && change.Staged, change.Path));
@@ -54,9 +71,11 @@ public sealed class UpgradeExecutionTests
         app.WriteSourceApp();
         app.CommitEverything();
         var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        var events = new List<UpgradeProgress>();
         void Observe(UpgradeProgress activity)
         {
-            if (activity.Phase == "Apply")
+            events.Add(activity);
+            if (activity is { Phase: UpgradePhase.Apply, State: UpgradeActivityState.Started })
                 app.Write("App.csproj", "concurrent edit");
         }
         using var service = new AppUpgradeService();
@@ -65,6 +84,8 @@ public sealed class UpgradeExecutionTests
         Assert.Equal(1, result.ExitCode);
         var summary = Assert.IsType<UpgradeSummary>(result.Summary);
         Assert.Contains(new UpgradeCheck("apply", "failed"), summary.Checks);
+        Assert.Equal(UpgradeOperation.Apply, events[^1].Operation);
+        Assert.Equal(UpgradeActivityState.Failed, events[^1].State);
         Assert.NotEmpty(summary.Changes);
         Assert.All(summary.Changes, c => Assert.False(c.Applied || c.Staged, c.Path));
         Assert.Equal("concurrent edit", app.Read("App.csproj"));
@@ -83,9 +104,11 @@ public sealed class UpgradeExecutionTests
         app.WriteSourceApp();
         app.CommitEverything();
         var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        var events = new List<UpgradeProgress>();
         void Observe(UpgradeProgress activity)
         {
-            if (activity.Phase == "Finish")
+            events.Add(activity);
+            if (activity is { Phase: UpgradePhase.Finish, State: UpgradeActivityState.Started })
                 app.Write("App.csproj", "concurrent edit");
         }
         using var service = new AppUpgradeService();
@@ -95,6 +118,8 @@ public sealed class UpgradeExecutionTests
         var summary = Assert.IsType<UpgradeSummary>(result.Summary);
         Assert.Equal(UpgradeOutcome.Failed, summary.Outcome);
         Assert.Contains(new UpgradeCheck("staging", "failed"), summary.Checks);
+        Assert.Equal(UpgradeOperation.Stage, events[^1].Operation);
+        Assert.Equal(UpgradeActivityState.Failed, events[^1].State);
         Assert.Contains(summary.Changes, c => c.Path == "App/App.csproj");
         Assert.All(summary.Changes, c => Assert.True(c.Applied && !c.Staged, c.Path));
         Assert.Equal("concurrent edit", app.Read("App.csproj"));
@@ -110,9 +135,11 @@ public sealed class UpgradeExecutionTests
         app.CommitEverything();
         var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var events = new List<UpgradeProgress>();
         void Observe(UpgradeProgress activity)
         {
-            if (activity.Phase == "Verify")
+            events.Add(activity);
+            if (activity is { Phase: UpgradePhase.Verify, State: UpgradeActivityState.Started })
                 cancellation.Cancel();
         }
         using var service = new AppUpgradeService();
@@ -120,6 +147,8 @@ public sealed class UpgradeExecutionTests
             service.RunAsync(request, cancellation.Token, Observe)
         );
         Assert.True(cancellation.IsCancellationRequested);
+        Assert.Equal(UpgradeOperation.Verify, events[^1].Operation);
+        Assert.Equal(UpgradeActivityState.Cancelled, events[^1].State);
         using var repo = new Repository(app.Root);
         Assert.False(repo.RetrieveStatus().IsDirty);
         Assert.False(Directory.Exists(Path.Combine(app.Root, "App", "obj")));
@@ -171,7 +200,7 @@ public sealed class UpgradeExecutionTests
             token,
             activity =>
             {
-                if (activity.RuleId is { } rule)
+                if (activity is { RuleId: { } rule, State: UpgradeActivityState.Started })
                     observed.Add(rule);
             }
         );

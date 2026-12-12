@@ -18,6 +18,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
     {
         _scratch = scratch;
         _sourceRoot = sourceRoot;
+        Paths = new CheckoutPaths(scratch.FullName, sourceRoot);
         _source = source;
         Journal = new ChangeJournal(scratch.FullName, source.Files);
     }
@@ -26,14 +27,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
     public IReadOnlyDictionary<string, string> SourceFiles => _source.Files;
     public string Root => _scratch.FullName;
 
-    // Raw local diagnostics may refer to absolute paths. Resolve them to the user's checkout
-    // while leaving repository-relative locations in structured evidence untouched.
-    public string CheckoutText(string text) =>
-        text.Replace(
-            Root + Path.DirectorySeparatorChar,
-            Path.TrimEndingDirectorySeparator(_sourceRoot) + Path.DirectorySeparatorChar,
-            StringComparison.Ordinal
-        );
+    internal CheckoutPaths Paths { get; }
 
     public string SourceDigest => _source.Digest;
     public AppDescription Description => _source.Description;
@@ -261,4 +255,15 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
 internal sealed record UpgradeCandidate(AppDescription Description, string Digest, IReadOnlyList<UpgradeChange> Changes)
 {
     internal IReadOnlyList<string> RetiredDirectories { get; init; } = [];
+}
+
+/// <summary>Translate tool diagnostics after rendering, without retaining the working copy or its contents.</summary>
+internal sealed record CheckoutPaths(string Workspace, string Source)
+{
+    internal string Local(string text) =>
+        text.Replace(
+            Workspace + Path.DirectorySeparatorChar,
+            Path.TrimEndingDirectorySeparator(Source) + Path.DirectorySeparatorChar,
+            StringComparison.Ordinal
+        );
 }

@@ -121,7 +121,7 @@ public sealed class BlockedUpgradeTests
         Assert.Contains("layouts.cleanup", migration.BlockedRules);
         Assert.DoesNotContain("app.customTaskTypes", migration.BlockedRules);
         Assert.DoesNotContain(
-            progress,
+            progress.Where(p => p.State == UpgradeActivityState.Started),
             p => p.RuleId is "project.dockerfile" or "layouts.cleanup" or "project.dependencies"
         );
 
@@ -230,7 +230,7 @@ public sealed class BlockedUpgradeTests
         Assert.Contains("project.assemblyName", migration.BlockedRules);
         Assert.Contains("project.framework", migration.BlockedRules);
         Assert.DoesNotContain(
-            progress,
+            progress.Where(p => p.State == UpgradeActivityState.Started),
             p => p.RuleId is "project.assemblyName" or "project.framework" or "project.dependencies"
         );
     }

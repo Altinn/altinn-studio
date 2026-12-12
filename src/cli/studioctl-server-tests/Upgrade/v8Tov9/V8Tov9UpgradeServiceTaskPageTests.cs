@@ -67,7 +67,7 @@ public sealed class V8Tov9UpgradeServiceTaskPageTests : IDisposable
         var report = new UpgradeReport();
         await OfflineUpgrade.Run(_app.Root, report);
 
-        var step = Assert.Single(report.Steps, step => step.Name == "Service task pages");
+        var step = Assert.Single(report.RenderedSteps, step => step.Name == "Service task pages");
         Assert.DoesNotContain(step.Messages, message => message.Status == UpgradeMessageStatus.Todo);
         Assert.Contains(
             step.Messages,

@@ -56,7 +56,7 @@ internal sealed class UpgradeReport
 
     private readonly HashSet<string> _applicationBlockers = new(StringComparer.Ordinal);
 
-    public Action<string>? PhaseStarted { get; init; }
+    public UpgradeTrace Trace { get; init; } = new();
     public UpgradeCheck Analysis { get; set; } = new("analysis", "not run");
     public UpgradeCheck Restore { get; set; } = new("restore", "not run");
     public bool CanApply => _applicationBlockers.Count == 0;
@@ -88,9 +88,6 @@ internal sealed class UpgradeReport
         }
     }
 
-    /// <summary>The observer sees each activity as soon as it begins, before it reports any messages.</summary>
-    public Action<string, string?>? StepStarted { get; init; }
-
     /// <summary>Structured decisions from migrated steps, in their original order.</summary>
     public IReadOnlyList<UpgradeFinding> Findings => [.. _steps.SelectMany(step => step.Findings)];
 
@@ -102,7 +99,6 @@ internal sealed class UpgradeReport
     {
         var step = new StepState(name, ruleId);
         _steps.Add(step);
-        StepStarted?.Invoke(name, ruleId);
         return step;
     }
 

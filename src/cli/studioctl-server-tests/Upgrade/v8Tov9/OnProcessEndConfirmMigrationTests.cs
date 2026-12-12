@@ -144,6 +144,23 @@ public sealed class OnProcessEndConfirmMigrationTests : IDisposable
         var result = await Migrate();
 
         Assert.Contains("\"onProcessEnd\"", _app.Read(MetadataPath), StringComparison.Ordinal);
+        Assert.Equal(
+            ["process.confirmationOverrides", "process.enabledConfirmation"],
+            result.Findings.Select(f => f.Code)
+        );
+        var overrides = Assert.IsType<ConfirmationOverrides>(result.Findings[0].Detail);
+        Assert.Equal(inBase is null, overrides.BaseUsesDefault);
+        if (inBase is null)
+            Assert.Empty(overrides.OffFiles);
+        else
+            Assert.Equal("appsettings.Staging.json", Assert.Single(overrides.OffFiles));
+        var origin = Assert.IsType<ProcessConfirmation>(result.Findings[1].Detail);
+        Assert.Equal("Task_Fiks", Assert.Single(origin.FiksArkivTasks));
+        Assert.Empty(origin.EFormidlingTasks);
+        Assert.Equal(
+            inBase is null ? "appsettings.Staging.json" : "appsettings.json",
+            Assert.Single(origin.SettingsFiles)
+        );
         var warning = Assert.Single(result.Warnings);
         Assert.Contains(offWhere, warning, StringComparison.Ordinal);
     }

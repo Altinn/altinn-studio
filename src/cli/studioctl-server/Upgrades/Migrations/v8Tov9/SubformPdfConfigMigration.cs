@@ -22,9 +22,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// </summary>
 internal static class SubformPdfConfigMigration
 {
-    private const string ComponentIdName = "subformComponentId";
-    private const string DataTypeIdName = "subformDataTypeId";
-    private const string UiFolderName = "subformUiFolder";
+    internal const string ComponentIdName = "subformComponentId";
+    internal const string DataTypeIdName = "subformDataTypeId";
+    internal const string UiFolderName = "subformUiFolder";
     private static readonly XNamespace _altinnNs = "http://altinn.no/process";
 
     /// <summary>Matches after each line ending: LF, CRLF or CR.</summary>
@@ -56,11 +56,11 @@ internal static class SubformPdfConfigMigration
     /// </summary>
     public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
-        var messages = new List<UpgradeMessage>();
+        var log = new MigrationLog();
 
         var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
-            return new MigrationResult(messages);
+            return log.Result;
 
         string text;
         bool hadBom;
@@ -72,36 +72,45 @@ internal static class SubformPdfConfigMigration
         }
         catch (Exception ex) when (ex is DecoderFallbackException or XmlException)
         {
-            messages.Todo(
-                $"Could not read {AppPaths.ProjectRelative(AppPaths.Process)} ({ex.Message}); skipped the subform PDF task migration. Fix the file "
-                    + "and run the upgrade again."
+            log.Add(
+                UpgradeFinding.Manual(
+                    "pdf.unreadableSubformTasks",
+                    ProcessReadFailure.From(ex),
+                    evidence: [ProcessEvidence.Document]
+                )
             );
-            return new MigrationResult(messages);
+            return log.Result;
         }
 
         var tasks = SubformPdfTasks(doc).ToList();
         if (tasks.Count == 0)
-            return new MigrationResult(messages);
+            return log.Result;
 
         var uiPath = AppFiles.UiDirectory(projectFolder);
         if (File.Exists(Path.Combine(uiPath, AppPaths.LayoutSetsFileName)))
         {
-            messages.Todo(
-                $"Left the subform PDF task(s) [{string.Join(", ", tasks.Select(t => t.TaskId))}] unchanged, because "
-                    + "layout-sets.json is still there. Resolve what kept it, then run the upgrade again."
+            log.Add(
+                UpgradeFinding.Manual(
+                    "pdf.pendingSubformLayouts",
+                    evidence:
+                    [
+                        new(AppPaths.LayoutSets, 0, "sets"),
+                        .. tasks.Select(t => SubformSite(t.TaskId, t.Config)),
+                    ]
+                )
             );
-            return new MigrationResult(messages);
+            return log.Result;
         }
 
         var plans = new List<Plan>();
         foreach (var (taskId, config) in tasks)
         {
-            if (PlanTask(uiPath, taskId, config, messages) is { } plan)
+            if (PlanTask(uiPath, taskId, config, log) is { } plan)
                 plans.Add(plan);
         }
 
         if (plans.Count == 0)
-            return new MigrationResult(messages);
+            return log.Result;
 
         // Each line keeps its own line ending, which the XML parser's line numbers count whether it is LF, CRLF
         // or CR.
@@ -109,12 +118,12 @@ internal static class SubformPdfConfigMigration
         var applied = new List<Plan>();
         foreach (var plan in plans)
         {
-            if (TryRewriteLines(lines, plan, messages))
+            if (TryRewriteLines(lines, plan, log))
                 applied.Add(plan);
         }
 
         if (applied.Count == 0)
-            return new MigrationResult(messages);
+            return log.Result;
 
         var rewritten = string.Concat(lines);
         try
@@ -123,12 +132,14 @@ internal static class SubformPdfConfigMigration
         }
         catch (XmlException ex)
         {
-            messages.Todo(
-                $"Rewriting the subform PDF tasks would make {AppPaths.ProjectRelative(AppPaths.Process)} invalid ({ex.Message}); left it unchanged. "
-                    + $"Replace {ComponentIdName} and {DataTypeIdName} in each subformPdfConfig with {UiFolderName}, "
-                    + "the UI folder of the subform."
+            log.Add(
+                UpgradeFinding.Manual(
+                    "pdf.invalidSubformRewrite",
+                    ProcessReadFailure.From(ex),
+                    evidence: [.. applied.Select(t => SubformSite(t.TaskId, t.ComponentIdElement))]
+                )
             );
-            return new MigrationResult(messages);
+            return log.Result;
         }
 
         // The process is written before any copy is removed, so a failure leaves the v8 setup working.
@@ -137,37 +148,35 @@ internal static class SubformPdfConfigMigration
         var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
         foreach (var plan in applied)
         {
-            var added = await CompleteSubformSettings(uiPath, plan, messages, edits);
+            var added = await CompleteSubformSettings(uiPath, plan, log, edits);
             var copiesRemoved = workspace is null ? 0 : RemoveCopy(workspace, plan);
-            messages.Warn(
-                $"Subform PDF task '{plan.TaskId}' now names the subform's UI folder '{plan.UiFolder}' in "
-                    + $"{UiFolderName}, instead of the Subform component '{plan.ComponentIdElement.Value.Trim()}' in "
-                    + $"{ComponentIdName} and the data type in {DataTypeIdName}. The data type is the folder's "
-                    + "defaultDataType."
-                    + (
-                        added.Count == 0
-                            ? ""
-                            : $" Added {string.Join(" and ", added)} to ui/{plan.UiFolder}/Settings.json."
-                    )
-                    + (
-                        copiesRemoved > 0
-                            ? $" Removed the Subform component from ui/{plan.TaskId}, which v9 does not use."
-                            : ""
-                    )
+            log.Add(
+                UpgradeFinding.Review(
+                    "pdf.updatedSubformTask",
+                    new SubformTaskChange(plan.UiFolder, plan.ComponentIdElement.Value.Trim(), added, copiesRemoved),
+                    plan.TaskId,
+                    [
+                        SubformSite(plan.TaskId, plan.ComponentIdElement),
+                        ProcessEvidence.TaskSettings(plan.UiFolder, "defaultDataType"),
+                    ]
+                )
             );
         }
 
         if (workspace is not null)
             edits.Apply(workspace.PlanEdits());
 
-        messages.Warn(
-            $"The PDFs that subform PDF task(s) [{string.Join(", ", applied.Select(p => p.TaskId))}] create carry the "
-                + $"metadata key {UiFolderName}, with the subform's UI folder, instead of {ComponentIdName}. Update "
-                + $"any system that receives these PDFs and reads {ComponentIdName}."
+        log.Add(
+            UpgradeFinding.Review(
+                "pdf.subformMetadataKey",
+                evidence: [.. applied.Select(t => SubformSite(t.TaskId, t.ComponentIdElement))]
+            )
         );
-
-        return new MigrationResult(messages);
+        return log.Result;
     }
+
+    private static UpgradeEvidence SubformSite(string taskId, XElement element) =>
+        ProcessEvidence.Task(taskId, "subformPdf", ((IXmlLineInfo)element).LineNumber);
 
     private static IEnumerable<(string TaskId, XElement Config)> SubformPdfTasks(XDocument doc)
     {
@@ -203,26 +212,22 @@ internal static class SubformPdfConfigMigration
     /// Finds the subform's UI folder through the component copy in the task's own folder, or reports why it
     /// cannot (as a to-do) and returns null.
     /// </summary>
-    private static Plan? PlanTask(string uiPath, string taskId, XElement config, List<UpgradeMessage> messages)
+    private static Plan? PlanTask(string uiPath, string taskId, XElement config, MigrationLog log)
     {
         var componentIds = config.Elements(_altinnNs + ComponentIdName).ToList();
         var dataTypeIds = config.Elements(_altinnNs + DataTypeIdName).ToList();
         var componentId = componentIds.Count == 1 ? componentIds[0].Value.Trim() : null;
-        var manualFix =
-            $"In its subformPdfConfig, replace {ComponentIdName} and {DataTypeIdName} with "
-            + $"<altinn:{UiFolderName}>, naming the UI folder of the subform, and remove the Subform component "
-            + $"from ui/{taskId}, which v9 does not use.";
-
-        if (
-            componentIds.Count != 1
-            || dataTypeIds.Count > 1
-            || config.Element(_altinnNs + UiFolderName) is not null
-            || string.IsNullOrEmpty(componentId)
-        )
+        var site = SubformSite(taskId, config);
+        var hasUiFolder = config.Element(_altinnNs + UiFolderName) is not null;
+        if (componentIds.Count != 1 || dataTypeIds.Count > 1 || hasUiFolder || string.IsNullOrEmpty(componentId))
         {
-            messages.Todo(
-                $"Left subform PDF task '{taskId}' unchanged, because its subformPdfConfig does not have exactly one "
-                    + $"{ComponentIdName}, at most one {DataTypeIdName} and no {UiFolderName}. {manualFix}"
+            log.Add(
+                UpgradeFinding.Manual(
+                    "pdf.invalidSubformConfig",
+                    new SubformDeclarations(componentIds.Count, dataTypeIds.Count, hasUiFolder, componentId),
+                    taskId,
+                    [site]
+                )
             );
             return null;
         }
@@ -238,14 +243,13 @@ internal static class SubformPdfConfigMigration
 
         if (copies.Count != 1)
         {
-            messages.Todo(
-                $"Left subform PDF task '{taskId}' unchanged, because ui/{taskId}/layouts has "
-                    + (
-                        copies.Count == 0
-                            ? "no"
-                            : copies.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    )
-                    + $" Subform component with id '{componentId}', so the subform's UI folder is unknown. {manualFix}"
+            log.Add(
+                UpgradeFinding.Manual(
+                    "pdf.unresolvedSubformComponent",
+                    new SubformCopies(componentId, copies.Count),
+                    taskId,
+                    [site]
+                )
             );
             return null;
         }
@@ -258,9 +262,13 @@ internal static class SubformPdfConfigMigration
             || !Directory.Exists(Path.Combine(uiPath, uiFolder))
         )
         {
-            messages.Todo(
-                $"Left subform PDF task '{taskId}' unchanged, because the Subform component '{componentId}' in "
-                    + $"ui/{taskId} has layoutSet '{uiFolder}', which is not a UI folder. {manualFix}"
+            log.Add(
+                UpgradeFinding.Manual(
+                    "pdf.invalidSubformFolder",
+                    new SubformFolder(uiFolder, componentId),
+                    taskId,
+                    [site]
+                )
             );
             return null;
         }
@@ -273,9 +281,13 @@ internal static class SubformPdfConfigMigration
             settings = TaskSettingsDocument.Parse(File.ReadAllBytes(settingsFile));
             if (settings is null)
             {
-                messages.Todo(
-                    $"Left subform PDF task '{taskId}' unchanged because ui/{uiFolder}/Settings.json is unreadable "
-                        + "or contains ambiguous declarations. Correct the settings and run the upgrade again."
+                log.Add(
+                    UpgradeFinding.Manual(
+                        "pdf.unreadableSubformSettings",
+                        new SubformFolder(uiFolder, componentId),
+                        taskId,
+                        [site, ProcessEvidence.TaskSettings(uiFolder, "defaultDataType")]
+                    )
                 );
                 return null;
             }
@@ -288,18 +300,23 @@ internal static class SubformPdfConfigMigration
             dataTypeToAdd is null
             && (defaultDataType is null || (dataTypeId is not null && defaultDataType != dataTypeId))
         )
-            messages.Todo(DataTypeTodo(taskId, dataTypeId, uiFolder, defaultDataType));
+            log.Add(DataTypeConflict(taskId, dataTypeId, uiFolder, defaultDataType));
 
         return new Plan(taskId, componentIds[0], dataTypeIds.FirstOrDefault(), uiFolder, taskFolder, dataTypeToAdd);
     }
 
-    private static string DataTypeTodo(string taskId, string? dataTypeId, string uiFolder, string? defaultDataType) =>
-        $"Subform PDF task '{taskId}' had "
-        + (string.IsNullOrEmpty(dataTypeId) ? $"no {DataTypeIdName}, and" : $"{DataTypeIdName} '{dataTypeId}', but")
-        + $" ui/{uiFolder}/Settings.json has "
-        + (defaultDataType is null ? "no defaultDataType" : $"defaultDataType '{defaultDataType}'")
-        + ". In v9 the task creates a PDF for each data element of the folder's defaultDataType, so set it to the "
-        + "subform's data type.";
+    private static UpgradeFinding DataTypeConflict(
+        string taskId,
+        string? dataTypeId,
+        string uiFolder,
+        string? defaultDataType
+    ) =>
+        UpgradeFinding.Manual(
+            "pdf.reviewSubformDataType",
+            new SubformDataType(uiFolder, dataTypeId, defaultDataType),
+            taskId,
+            [ProcessEvidence.Task(taskId, "subformPdf"), ProcessEvidence.TaskSettings(uiFolder, "defaultDataType")]
+        );
 
     /// <summary>
     /// Replaces the <c>subformComponentId</c> line with a <c>subformUiFolder</c> line and removes the
@@ -307,7 +324,7 @@ internal static class SubformPdfConfigMigration
     /// line; otherwise the task is left unchanged with a to-do. Removed lines, with their line endings, are set
     /// to null.
     /// </summary>
-    private static bool TryRewriteLines(string?[] lines, Plan plan, List<UpgradeMessage> messages)
+    private static bool TryRewriteLines(string?[] lines, Plan plan, MigrationLog log)
     {
         var componentLine = LineIndex(plan.ComponentIdElement);
         var dataTypeLine = plan.DataTypeIdElement is { } dataType ? LineIndex(dataType) : (int?)null;
@@ -317,11 +334,13 @@ internal static class SubformPdfConfigMigration
             dataTypeLine is not { } index || WholeLineElement(lines[index], DataTypeIdName) is not null;
         if (componentMatch is null || !dataTypeMatches || componentLine == dataTypeLine)
         {
-            messages.Todo(
-                $"Left subform PDF task '{plan.TaskId}' unchanged, because its {ComponentIdName} or {DataTypeIdName} "
-                    + $"does not sit alone on a line of {AppPaths.ProjectRelative(AppPaths.Process)}. Replace both with "
-                    + $"<altinn:{UiFolderName}>{SecurityElement.Escape(plan.UiFolder)}</altinn:{UiFolderName}>, and "
-                    + $"remove ui/{plan.TaskId} unless its pages are wanted while the task runs."
+            log.Add(
+                UpgradeFinding.Manual(
+                    "pdf.rewriteSubformLines",
+                    new SubformFolder(plan.UiFolder, plan.ComponentIdElement.Value.Trim()),
+                    plan.TaskId,
+                    [SubformSite(plan.TaskId, plan.ComponentIdElement)]
+                )
             );
             return false;
         }
@@ -378,35 +397,33 @@ internal static class SubformPdfConfigMigration
     /// Keeps the file's comments, byte order mark, line endings and final line ending. Returns what it added;
     /// settings that are missing or cannot be read are left alone.
     /// </summary>
-    private static async Task<List<string>> CompleteSubformSettings(
+    private static async Task<SubformSettingsChange> CompleteSubformSettings(
         string uiPath,
         Plan plan,
-        List<UpgradeMessage> messages,
+        MigrationLog log,
         CandidateWriter edits
     )
     {
         var settingsFile = Path.Combine(uiPath, plan.UiFolder, AppPaths.TaskSettingsFileName);
         if (!File.Exists(settingsFile))
-            return [];
+            return default;
 
         // A previous task may already have completed this folder with a different binding.
         var original = await File.ReadAllBytesAsync(settingsFile);
         var settings = TaskSettingsDocument.Parse(original);
         if (settings is null)
-            return [];
+            return default;
         if (plan.DataTypeToAdd is { } dataType && settings.HasDefaultDataType && settings.DefaultDataType != dataType)
-            messages.Todo(DataTypeTodo(plan.TaskId, dataType, plan.UiFolder, settings.DefaultDataType));
+            log.Add(DataTypeConflict(plan.TaskId, dataType, plan.UiFolder, settings.DefaultDataType));
 
         if (settings.CompleteSubform(plan.DataTypeToAdd) is not TaskSettings.Changed changed)
-            return [];
+            return default;
 
         edits.Apply([new DocumentEdit(settingsFile, original, changed.Content.ToArray())]);
-        var added = new List<string>();
-        if (!settings.HasLayoutType)
-            added.Add("\"type\": \"subform\"");
-        if (plan.DataTypeToAdd is { } model && !settings.HasDefaultDataType)
-            added.Add($"\"defaultDataType\": \"{model}\"");
-        return added;
+        return new SubformSettingsChange(
+            !settings.HasLayoutType,
+            settings.HasDefaultDataType ? null : plan.DataTypeToAdd
+        );
     }
 
     /// <summary>The components of a layout file, or null when it is not a readable layout.</summary>

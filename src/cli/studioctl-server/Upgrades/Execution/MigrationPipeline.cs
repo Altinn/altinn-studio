@@ -25,7 +25,10 @@ internal sealed class MigrationPipeline(
         foreach (var rule in rules)
         {
             if (Status == MigrationStatus.Failed)
-                break;
+            {
+                report.Trace.Omit(UpgradePhase.Plan, UpgradeOperation.RunRule, UpgradeActivityState.NotRun, rule.Id);
+                continue;
+            }
 
             cancellationToken.ThrowIfCancellationRequested();
             var blockers = Blockers(rule);
@@ -41,6 +44,14 @@ internal sealed class MigrationPipeline(
                     report.Withhold(blocker);
             if (rule.AnalyzeIfBlocked is { } inspect)
                 await Execute(rule, inspect);
+            else
+                report.Trace.Omit(
+                    UpgradePhase.Plan,
+                    UpgradeOperation.RunRule,
+                    UpgradeActivityState.Blocked,
+                    rule.Id,
+                    [.. blockers]
+                );
         }
     }
 
@@ -96,6 +107,12 @@ internal sealed class MigrationPipeline(
 
     private async Task Execute(Migration rule, InspectSource? inspect)
     {
+        using var activity = report.Trace.Start(
+            UpgradePhase.Plan,
+            UpgradeOperation.RunRule,
+            cancellationToken,
+            rule.Id
+        );
         var step = report.BeginStep(rule.Name, rule.Id);
         var writer = journal?.For(rule.Id) ?? default;
         var pending = new PendingEdits();
@@ -142,6 +159,19 @@ internal sealed class MigrationPipeline(
         }
 
         Record(rule, step, result);
+        if (inspect is not null && !result.Findings.Any(f => f.IsFailure))
+            activity.End(UpgradeActivityState.Blocked, [.. report.Blocked[rule.Id]]);
+        else
+            activity.End(
+                result.Status switch
+                {
+                    MigrationStatus.Failed => UpgradeActivityState.Failed,
+                    MigrationStatus.Unavailable => UpgradeActivityState.Unavailable,
+                    MigrationStatus.Manual => UpgradeActivityState.Manual,
+                    _ when step.IsUnchanged => UpgradeActivityState.Skipped,
+                    _ => UpgradeActivityState.Completed,
+                }
+            );
     }
 
     private void Record(Migration rule, UpgradeReport.StepState step, MigrationResult result)

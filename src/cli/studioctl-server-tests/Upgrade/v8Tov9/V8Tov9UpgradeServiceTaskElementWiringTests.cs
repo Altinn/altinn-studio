@@ -46,10 +46,11 @@ public sealed class V8Tov9UpgradeServiceTaskElementWiringTests : IDisposable
         var report = new UpgradeReport();
         await OfflineUpgrade.Run(_app.Root, report);
 
+        var rendered = report.RenderedSteps;
         string MessagesOf(string step) =>
             string.Join(
                 Environment.NewLine,
-                Assert.Single(report.Steps, s => s.Name == step).Messages.Select(message => message.Text)
+                Assert.Single(rendered, s => s.Name == step).Messages.Select(message => message.Text)
             );
 
         Assert.Contains("'Task_Arkiv' (fiksArkiv)", MessagesOf("Service task elements"), StringComparison.Ordinal);

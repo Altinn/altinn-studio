@@ -35,7 +35,7 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
     private UpgradeReceipt[] _receipts = [];
     private UpgradeStep? _staging;
 
-    public void Activity(UpgradeProgress activity) => progress?.Invoke(activity);
+    public UpgradeTrace Trace { get; } = new(progress);
 
     public AppUpgradeResult Refuse(string code, string message) =>
         AppUpgradeResult.Invalid(message) with
@@ -50,11 +50,17 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
         _receipts = [.. plan.Changes.Select(c => new UpgradeReceipt(c, applied.Contains(c.Path)))];
     }
 
-    public void Stage(string projectFolder)
+    public void Stage(string projectFolder, CancellationToken token)
     {
         const string name = "Staging changes";
-        Activity(new("Finish", name));
+        using var activity = Trace.Start(UpgradePhase.Finish, UpgradeOperation.Stage, token);
+        token.ThrowIfCancellationRequested();
         _staging = new UpgradeStep(name, [GitOperations.StageChanges(projectFolder, _receipts)]);
+        activity.End(
+            _staging.Messages[0].Status == UpgradeMessageStatus.Skip
+                ? UpgradeActivityState.Skipped
+                : UpgradeActivityState.Completed
+        );
     }
 
     public AppUpgradeResult Finish(UpgradeOutcome outcome, string? failure = null, UpgradeCheck? failureCheck = null)
@@ -85,6 +91,7 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
             message = "Upgrade stopped before application";
         return new AppUpgradeResult(true, code, message, output, error, steps)
         {
+            Paths = _plan?.Paths,
             Summary = Summary(outcome, failureCheck),
         };
     }

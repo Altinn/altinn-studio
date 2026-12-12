@@ -45,6 +45,11 @@ public sealed class ServiceTaskElementMigrationTests : IDisposable
             ),
             _app.Read(ProcessPath)
         );
+        var decision = Assert.Single(result.Findings);
+        Assert.Equal("process.renamedServiceTasks", decision.Code);
+        var site = Assert.Single(decision.Evidence);
+        Assert.Equal(new ProcessTaskLocation("Task_Send", taskType), site.Task);
+        Assert.True(site.Line > 0);
         var warning = Assert.Single(result.Warnings);
         Assert.Equal(
             $"Changed task(s) 'Task_Send' ({taskType}) in config/process/process.bpmn from bpmn:task to "

@@ -69,6 +69,11 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
 
         var result = await Migrate();
 
+        var decision = Assert.Single(result.Findings);
+        Assert.Equal("process.removedGeneratedPage", decision.Code);
+        Assert.Equal("PdfTask", decision.Subject);
+        Assert.Equal("App/ui/PdfTask/Settings.json", Assert.Single(decision.Evidence).Path);
+        Assert.Equal("ServiceTask", Assert.Single(Assert.IsType<ServiceTaskPages>(decision.Detail).Pages));
         Assert.False(result.RequiresManualFollowUp);
         Assert.Equal(Settings(order: ""), _app.Read("ui/PdfTask/Settings.json"));
         Assert.False(File.Exists(LayoutFile("PdfTask", "ServiceTask")));

@@ -39,6 +39,12 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
 
         var result = await Migrate();
 
+        Assert.Equal(["pdf.updatedSubformTask", "pdf.subformMetadataKey"], result.Findings.Select(f => f.Code));
+        var change = Assert.IsType<SubformTaskChange>(result.Findings[0].Detail);
+        Assert.Equal("SubformFolder", change.Folder);
+        Assert.Equal("Subform", change.ComponentId);
+        Assert.Equal(1, change.CopiesRemoved);
+        Assert.Equal("SubformPdf", Assert.Single(result.Findings[1].Evidence).Task?.Id);
         Assert.False(result.RequiresManualFollowUp);
         Assert.Equal(
             Process(Task("Task_1", "data"), SubformPdfTask("SubformPdf", uiFolder: "SubformFolder")),

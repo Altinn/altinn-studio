@@ -76,18 +76,33 @@ internal static class V8Tov9Upgrade
         // The original references are needed for semantic analysis. A resumed v9 project no longer
         // has a v8 compilation and uses syntax-only detection.
         token.ThrowIfCancellationRequested();
-        report.PhaseStarted?.Invoke("Analyze");
         SemanticAnalysis? analysis = null;
         if (sourceBlocker is null && !alreadyTargetsV9 && !options.SkipSemanticAnalysis)
         {
+            using var compile = report.Trace.Start(
+                UpgradePhase.Analyze,
+                UpgradeOperation.CompileSource,
+                token,
+                "csharp.analysis"
+            );
             analysis = await V8CompilationLoader.LoadAsync(report, projectFolder, projectFile, token);
             report.Analysis = analysis.Compilation is null
                 ? new UpgradeCheck("analysis", "unavailable", "Used syntax-only detection")
                 : new UpgradeCheck("analysis", "passed");
+            compile.End(
+                analysis.Compilation is null ? UpgradeActivityState.Unavailable : UpgradeActivityState.Completed
+            );
         }
+        else
+            report.Trace.Omit(
+                UpgradePhase.Analyze,
+                UpgradeOperation.CompileSource,
+                sourceBlocker is null ? UpgradeActivityState.Skipped : UpgradeActivityState.Blocked,
+                "csharp.analysis",
+                sourceBlocker is null ? [] : [sourceBlocker.Id]
+            );
         var source = new CSharpMigrations(projectFile, analysis?.Compilation);
 
-        report.PhaseStarted?.Invoke("Plan");
         var app = new AppMigrations(projectFolder, projectFile, source);
         var framework = options.SkipCsprojUpgrade ? null : project.Framework().Requires(sourceBlocker);
         var restore =

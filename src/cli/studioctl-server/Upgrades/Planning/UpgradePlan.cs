@@ -55,7 +55,8 @@ internal sealed class UpgradePlan : IDisposable
         Changes = (candidate?.Changes ?? [])
             .Select(change => change with { Owners = change.Owners.ToImmutableArray() })
             .ToImmutableArray();
-        string Local(string text) => workspace?.CheckoutText(text) ?? text;
+        Paths = workspace?.Paths;
+        string Local(string text) => Paths?.Local(text) ?? text;
         Output = Local(output);
         Error = Local(error);
         UpgradeStep Snapshot(UpgradeStep step) =>
@@ -83,6 +84,7 @@ internal sealed class UpgradePlan : IDisposable
         Checks = checks.ToImmutableArray();
     }
 
+    internal CheckoutPaths? Paths { get; }
     public UpgradeOutcome Outcome { get; }
     public string? SourceDigest { get; }
     public string? CandidateDigest { get; }
