@@ -77,7 +77,9 @@ internal static class CamelCaseLayoutPropertyMigration
         var changes = 0;
         if (node is JsonObject obj)
         {
-            if (obj["type"]?.GetValue<string>() is { } type)
+            // Nested dictionaries can also have a "type" key, for instance a query parameter
+            // converted to a data model expression by a previous upgrade.
+            if (obj["type"] is JsonValue typeValue && typeValue.TryGetValue<string>(out var type))
             {
                 var (container, properties) = type switch
                 {

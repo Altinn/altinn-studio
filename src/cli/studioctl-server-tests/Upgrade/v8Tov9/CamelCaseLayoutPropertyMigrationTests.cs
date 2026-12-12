@@ -1,5 +1,6 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.DeprecatedLayoutPropertiesMigration;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -8,6 +9,28 @@ public sealed class CamelCaseLayoutPropertyMigrationTests : IDisposable
     private readonly TempAppFolder _app = new();
 
     public void Dispose() => _app.Dispose();
+
+    [Fact]
+    public async Task RerunLeavesConvertedQueryParameterNamedTypeUntouched()
+    {
+        const string path = "ui/Task_1/layouts/Options.json";
+        _app.Write(
+            path,
+            """
+            { "data": { "layout": [
+              { "id": "options", "type": "Dropdown", "mapping": { "Model.Kind": "type" } }
+            ] } }
+            """
+        );
+
+        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
+        var result = await new DeprecatedLayoutPropertiesMigrator(_app.Root).Migrate();
+        Assert.Equal(1, result.QueryParametersConverted);
+        var converted = _app.Read(path);
+
+        Assert.Equal(0, await CamelCaseLayoutPropertyMigration.Migrate(_app.Root));
+        Assert.Equal(converted, _app.Read(path));
+    }
 
     [Fact]
     public async Task RewritesOnlyPropertiesOwnedByTheAffectedComponents()
