@@ -200,7 +200,7 @@ func prepare(t *testing.T, work, source string) checkout {
 	c.git(t, "config", "user.email", "test@localhost")
 	c.git(t, "config", "core.autocrlf", "false")
 	c.git(t, "add", "-f", "--", ".")
-	c.commit(t)
+	c.commit(t, c.git(t, "write-tree"))
 	return c
 }
 
@@ -233,9 +233,18 @@ func (c checkout) git(t *testing.T, args ...string) string {
 	return result.stdout
 }
 
-func (c checkout) commit(t *testing.T) {
+func (c checkout) commit(t *testing.T, staged string) {
 	t.Helper()
 	c.git(t, "commit", "-q", "--allow-empty", "-m", "snapshot")
+	// A hook can stage files during commit. Only the tree we measured is evidence for this run.
+	if !c.committed(t, staged) {
+		t.Fatal("commit or index differs from the staged snapshot")
+	}
+}
+
+func (c checkout) committed(t *testing.T, staged string) bool {
+	t.Helper()
+	return c.git(t, "rev-parse", "HEAD^{tree}") == staged && c.git(t, "write-tree") == staged
 }
 
 func (c checkout) snapshot(t *testing.T, input snapshot) snapshot {
@@ -415,12 +424,15 @@ func (w worker) measure(t *testing.T, work, source string, buildApps bool) run {
 		r.first.outcome != studioctlserver.AppUpgradeExitManualRequired {
 		return r
 	}
-	c.commit(t)
+	c.commit(t, r.first.state.index)
 	if buildApps {
 		// Build exactly the staged content. No generated files from the build may affect the rerun.
 		clone := filepath.Join(work, "build")
 		c.git(t, "clone", "-q", "--no-local", ".", clone)
 		builder := checkout{root: clone, env: c.env}
+		if !builder.committed(t, r.first.state.index) {
+			t.Fatal("build checkout differs from the staged snapshot")
+		}
 		r.build = builder.compile(t)
 	}
 	second := upgrade()
@@ -448,6 +460,13 @@ func TestStagingIsIndependentOfFileContent(t *testing.T) {
 	}
 	if maps.Equal(initial.files, unstaged.files) || !maps.Equal(unstaged.files, staged.files) {
 		t.Error("working tree must change only on write")
+	}
+	if c.committed(t, staged.index) || c.committed(t, initial.index) {
+		t.Fatal("a commit and its index must both match the observed tree")
+	}
+	c.commit(t, staged.index)
+	if c.committed(t, initial.index) {
+		t.Fatal("a different committed tree cannot supply build evidence")
 	}
 	data, err := os.ReadFile(filepath.Join(source, "sibling.txt"))
 	if err != nil || string(data) != "original" {

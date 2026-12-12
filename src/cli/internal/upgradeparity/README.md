@@ -41,11 +41,11 @@ empty directories and the Git index. It excludes the semantic analysis timer and
 products under each project's `bin` and `obj`. A command that stops before returning JSON leaves a gap
 in coverage, even if both commands stopped.
 
-After a completed or manual upgrade the test builds a clean clone of the staged commit and repeats
-the upgrade on the working copy. It compares compiler diagnostics and the package versions and hashes
-available in `App/obj/project.assets.json`. A change to the selected target, a missing restore result
-or a difference in rerun coverage warrants investigation. Apps that place their build output elsewhere
-need a separate package check.
+After a completed or manual upgrade the test checks that the commit, index and build clone all match
+the measured tree. It builds the clone and repeats the upgrade on the working copy. It compares compiler
+diagnostics and the package versions and hashes in `App/obj/project.assets.json`. Investigate changes to
+the selected target, missing restore results and differences in rerun coverage. Apps that place their
+build output elsewhere need a separate package check.
 
 Read the passing build counts for the original, baseline and candidate separately. A lost passing build
 needs investigation even if other builds improved. Matching failures establish how the commands handled
