@@ -17,9 +17,19 @@ Run `studioctl app upgrade v9` in an app checkout. By default the command requir
 | [AppUpgradeService](studioctl-server/Studioctl/AppUpgradeService.cs) | Check the checkout, request a plan, apply it once and stage verified paths. |
 | [UpgradePresentation](studioctl-server/Studioctl/UpgradePresentation.cs) | Project internal decisions onto the existing [CLI](internal/cmd/app.go) response. |
 
-Version-specific behavior and SDK dependencies stay in studioctl-server. The [v9 entry point](studioctl-server/Upgrades/Migrations/v8Tov9/V8Tov9Upgrade.cs) orders the rules. The older frontend and backend importers still provide their own exit codes and use a tree comparison behind [an adapter](studioctl-server/Upgrades/Migrations/UpgradeMigrations.cs).
+A forms app has several independent versions. Its backend library determines how the app interprets metadata. Its frontend and deployment contract answer different questions. Common owns the rules for each supported library major. The server owns the transition between majors and the SDK dependencies. The [v9 entry point](studioctl-server/Upgrades/Migrations/v8Tov9/V8Tov9Upgrade.cs) orders the rules. The older frontend and backend importers still provide their own exit codes and use a tree comparison behind [an adapter](studioctl-server/Upgrades/Migrations/UpgradeMigrations.cs).
 
 [AppPaths](../common/dotnet/Altinn.Studio.Common/src/Domain/App/AppPaths.cs) defines where a file belongs. [AppFilePath](../common/dotnet/Altinn.Studio.Common/src/Domain/App/AppFilePath.cs) describes an observed file. Use the latter for edits and evidence. A missing file under `App/` must never redirect an edit to a similarly named file at the repository root.
+
+## Read a forms app before changing it
+
+A project reference, its possible versions, the version restored by the SDK and a place that can safely be edited are separate facts. A reference to `8.*` establishes a major but leaves the patch open. The range `[8.0,10.0)` admits two majors. Its lower bound alone cannot tell us which rules apply. A frontend from an older app can tell Fleet about the generation even when the repository has no readable package reference.
+
+The domain distinguishes v7, v8 and v9 when the evidence establishes a major. Preserve uncertainty, contradictory evidence and unsupported versions. A later library may change an existing property again. A v9 project can still contain v8 configuration after an interrupted upgrade.
+
+Read each forms document once per revision. Keep the declaration, its location and any repetitions. Share that representation across versions. Give each major its own interpretation where the meaning changes. The migration can then check that the target preserves what the source meant. This works for a single document supplied by an analyzer and for a full app checkout.
+
+A reusable check describes a fact with typed evidence. The migration decides whether to propose an edit, request manual work or wait for another check. The renderer chooses the words. External tools can supply diagnostics as text. A future client can group the decisions by rule, action and subject without interpreting those diagnostics.
 
 ## Follow a change
 
@@ -96,3 +106,7 @@ STUDIOCTL_UPGRADE_CORPUS=/private/roots.txt dotnet test studioctl-server-upgrade
 ```
 
 The [offline test](studioctl-server-upgrades-tests/OfflineUpgradeCorpusTests.cs) checks ownership, input integrity and repeatability. It skips project targeting and semantic analysis. For staging, diagnostics, package resolution and build comparisons, run the [paired CLI test](internal/upgradeparity/README.md) on disposable copies. Keep source, identities, logs and diffs private. Matching failures establish equivalent handling only.
+
+Start with a short manifest that includes apps known to build, additional dependencies, an interrupted upgrade and known manual work. Use normal package sources and a warm cache. Check the actual target, package resolution and coverage of semantic analysis before expanding the run. A restricted feed can force both commands down the same fallback path and conceal differences.
+
+Count the original build, the command outcome and the build of the staged commit separately. Investigate every lost passing build, lost manual action, new fallback or edit on a rerun. An upgrade can complete its checks while the app still fails to compile. Keep those cases visible even when both versions behave alike.
