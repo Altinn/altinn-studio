@@ -47,7 +47,7 @@ internal static class GitOperations
             return new UpgradeMessage("Not a git repository - leaving changes unstaged", UpgradeMessageStatus.Skip);
         }
 
-        var staged = new List<UpgradeReceipt>();
+        var staged = new Dictionary<string, UpgradeReceipt>(StringComparer.Ordinal);
         foreach (var change in changes.Where(change => change.Applied))
         {
             var file = Path.Combine(root, change.Path);
@@ -69,15 +69,20 @@ internal static class GitOperations
                 repo.Index.Remove(path);
             else
                 repo.Index.Add(path);
-            staged.Add(change);
+            staged.Add(path, change);
         }
 
         if (staged.Count != 0)
             repo.Index.Write();
-        foreach (var change in staged)
+        foreach (var change in staged.Values)
             change.Staged = true;
+
+        // Git can report a delete plus an addition as one rename. Keep per-path receipts
+        // while counting the same changes the developer sees in the index.
+        using var diff = repo.Diff.Compare<TreeChanges>(repo.Head.Tip?.Tree, DiffTargets.Index);
+        var count = diff.Count(change => staged.ContainsKey(change.Path) || staged.ContainsKey(change.OldPath));
         return new UpgradeMessage(
-            $"Staged the {staged.Count} updated file(s) - run 'git status' for overview and 'git diff --cached' to review them",
+            $"Staged the {count} updated file(s) - run 'git status' for overview and 'git diff --cached' to review them",
             UpgradeMessageStatus.Ok
         );
     }

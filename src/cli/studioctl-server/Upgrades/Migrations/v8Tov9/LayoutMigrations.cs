@@ -44,7 +44,7 @@ internal sealed class LayoutMigrations(string projectFolder)
         yield return Migration.Define(
             "layouts.cleanup",
             "Legacy rule files",
-            "No legacy rule files found to clean up",
+            "No legacy rule files found to cleanup",
             Cleanup
         );
         yield return Migration.Define(
@@ -62,7 +62,7 @@ internal sealed class LayoutMigrations(string projectFolder)
         if (workspace is null)
         {
             log.Skip("No UI directory found");
-            return log.Result;
+            return ReportLayouts(log.Result, new LayoutMutationResult(0, 0));
         }
 
         OrganizationLookupLayoutMigration.Apply(workspace);
@@ -76,18 +76,6 @@ internal sealed class LayoutMigrations(string projectFolder)
         var saveWhileTypingWarning = SaveWhileTypingMigration.Apply(workspace);
         ShowBackButtonMigrator.Apply(workspace);
         InvalidValidationMaskMigration.Apply(workspace);
-        var indicators = OptionalIndicatorLayoutMigration.Apply(workspace);
-        if (indicators.Changes > 0)
-            log.Ok(
-                $"Removed {indicators.Changes} redundant labelSettings.optionalIndicator setting(s) from {indicators.FilesChanged} layout file(s)"
-            );
-        log.Info(
-            "Following Designsystemet, required fields are now marked with a 'Må fylles ut' tag instead of '*', "
-                + "and fields that are not required are marked 'Valgfritt' by default. Set "
-                + "labelSettings.optionalIndicator to false on a component to hide the optional marker, and "
-                + "\"requiredIndicatorStyle\": \"asterisk\" in App/ui/Settings.json to mark required fields with '*'."
-        );
-
         var messages = new List<UpgradeMessage>();
         messages.AddRange(formPropertiesResult.Messages.Messages);
         if (saveWhileTypingWarning is not null)
@@ -127,6 +115,7 @@ internal sealed class LayoutMigrations(string projectFolder)
             messages.Todo($"{issue.FilePath} was left untouched: {issue.Reason}");
         }
 
+        var indicators = OptionalIndicatorLayoutMigration.Apply(workspace);
         var edits = workspace.PlanEdits(context.CancellationToken);
         var changedFiles = edits.Count;
         if (changedFiles > 0)
@@ -142,7 +131,38 @@ internal sealed class LayoutMigrations(string projectFolder)
         if (changedFiles == 0 && stats.TotalRules == 0 && messages.Count == 0)
             log.Skip("No v9 layout changes found");
 
-        return log.Result.WithEdits(edits);
+        return ReportLayouts(log.Result.WithEdits(edits), indicators);
+    }
+
+    // Both checks work on the same syntax tree and produce one edit per layout. The public
+    // command still reports the optional indicator check separately.
+    private static MigrationResult ReportLayouts(MigrationResult layouts, LayoutMutationResult indicators)
+    {
+        var markers = new MigrationLog();
+        if (indicators.Changes > 0)
+            markers.Ok(
+                $"Removed {indicators.Changes} redundant labelSettings.optionalIndicator setting(s) from {indicators.FilesChanged} layout file(s)"
+            );
+        else
+            markers.Skip("No redundant labelSettings.optionalIndicator settings found");
+        foreach (var path in indicators.SkippedFiles)
+            markers.Warning($"{Path.GetFileName(path)}: left untouched pending manual rule conversion.");
+        markers.Info(
+            "Following Designsystemet, required fields are now marked with a 'Må fylles ut' tag instead of '*', "
+                + "and fields that are not required are marked 'Valgfritt' by default. Set "
+                + "labelSettings.optionalIndicator to false on a component to hide the optional marker, and "
+                + "\"requiredIndicatorStyle\": \"asterisk\" in App/ui/Settings.json to mark required fields with '*'."
+        );
+
+        var markerMessages = markers.Result.Messages;
+        return new MigrationResult([.. layouts.Messages, .. markerMessages], layouts.Findings, layouts.Edits)
+        {
+            Parts =
+            [
+                new UpgradeStep("Layout files", layouts.Messages),
+                new UpgradeStep("Required and optional field markers", markerMessages),
+            ],
+        };
     }
 
     private static string LayoutSetNameFor(string layoutFile)
@@ -165,7 +185,11 @@ internal sealed class LayoutMigrations(string projectFolder)
                 removals.AddRange(set.Retire());
         }
         if (removals.Count > 0)
-            log.Ok($"Retired {removals.Count} legacy rule file(s)");
+        {
+            var configurations = removals.Count(edit => Path.GetFileName(edit.Path) == LegacyRuleSet.ConfigurationName);
+            log.Ok($"Deleted {configurations} {LegacyRuleSet.ConfigurationName} files");
+            log.Ok($"Deleted {removals.Count - configurations} {LegacyRuleSet.HandlerName} files");
+        }
         if (kept > 0)
             log.Todo($"Kept legacy rule files in {kept} layout set(s) that still need manual work.");
         return log.Result.WithEdits(removals);

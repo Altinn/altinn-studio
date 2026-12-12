@@ -20,7 +20,11 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
             new MigrationContext(_app.Files, default, TestContext.Current.CancellationToken)
         );
         Assert.Equal(MigrationStatus.Completed, result.Status);
-        Assert.Equal(UpgradeMessageStatus.Skip, Assert.Single(result.Messages).Status);
+        Assert.Equal(UpgradeMessageStatus.Skip, Assert.Single(result.Parts[0].Messages).Status);
+        Assert.All(
+            result.Parts[1].Messages,
+            m => Assert.True(m.Status is UpgradeMessageStatus.Info or UpgradeMessageStatus.Skip)
+        );
         Assert.Empty(result.Edits);
     }
 

@@ -49,6 +49,9 @@ internal sealed class LegacyRuleInputs(string projectFolder)
 
 internal sealed class LegacyRuleSet
 {
+    internal const string ConfigurationName = "RuleConfiguration.json";
+    internal const string HandlerName = "RuleHandler.js";
+
     private static readonly JsonSerializerOptions _json = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -65,8 +68,8 @@ internal sealed class LegacyRuleSet
     {
         Folder = folder;
         Name = Path.GetFileName(folder);
-        _configuration = Document.Read(Path.Combine(folder, "RuleConfiguration.json"));
-        _handler = Document.Read(Path.Combine(folder, "RuleHandler.js"));
+        _configuration = Document.Read(Path.Combine(folder, ConfigurationName));
+        _handler = Document.Read(Path.Combine(folder, HandlerName));
         try
         {
             Rules = ParseConfiguration();

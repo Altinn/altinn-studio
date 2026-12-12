@@ -14,6 +14,22 @@ public sealed class OptionalIndicatorLayoutMigrationTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     [Fact]
+    public async Task SharedLayoutPassKeepsTheTwoChecksSeparate()
+    {
+        _app.Write("ui/form/layouts/Page.json", """{"data":{"layout":[{"id":"a","type":"Input"}]}}""");
+        var rule = new LayoutMigrations(_app.Root).Rules().First();
+        var result = await rule.Execute(
+            new MigrationContext(_app.Files, default, TestContext.Current.CancellationToken)
+        );
+
+        Assert.Equal(["Layout files", "Required and optional field markers"], result.Parts.Select(p => p.Name));
+        Assert.Equal(
+            [UpgradeMessageStatus.Skip, UpgradeMessageStatus.Info],
+            result.Parts[1].Messages.Select(m => m.Status)
+        );
+    }
+
+    [Fact]
     public async Task RemovesEnabledOptionalIndicatorAndEmptyLabelSettings()
     {
         _app.Write(
