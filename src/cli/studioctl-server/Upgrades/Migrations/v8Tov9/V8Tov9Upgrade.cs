@@ -41,7 +41,7 @@ internal static class V8Tov9Upgrade
         if (!File.Exists(projectFile))
             return Reject("checkout.missingProject", projectFile);
 
-        var projectChecks = new ProjectChecks.ProjectChecks(workspace.Description);
+        var projectChecks = new ProjectChecks(workspace.Description);
         var project = new ProjectMigrations(workspace.Paths, projectChecks, mode);
         var alreadyTargetsV9 = projectChecks.IsTargetVersion();
         var filesOnly = mode is V9UpgradeMode.FilesOnly;

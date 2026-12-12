@@ -1,7 +1,9 @@
 using System.Text;
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.ProjectChecks;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -75,7 +77,13 @@ public sealed class ProjectFileRewriterTests : IDisposable
             </Project>
             """
         );
-        var source = new ProjectChecks(OfflineUpgrade.Describe(_app.Root));
+        ProjectChecks InspectProject()
+        {
+            var fixture = TestApp.Empty().WithFile(AppPaths.Project, _app.ReadBytes(AppPaths.ProjectFileName));
+            return new ProjectChecks(TestAppSource.Describe(fixture));
+        }
+
+        var source = InspectProject();
         Assert.True(source.SupportedSourceVersion());
         Assert.Equal("8.11.3", source.DeclaredLibrary?.SemanticVersion?.Value);
 
@@ -90,7 +98,7 @@ public sealed class ProjectFileRewriterTests : IDisposable
         Assert.Equal("9.0.5", VersionOf(project, api));
         Assert.Equal("9.0.5", VersionOf(project, core));
         Assert.Equal("2.0.0", VersionOf(project, "Altinn.App.Core.Extra"));
-        var resumed = new ProjectChecks(OfflineUpgrade.Describe(_app.Root));
+        var resumed = InspectProject();
         Assert.True(resumed.IsTargetVersion());
         Assert.Equal("9.0.5", resumed.DeclaredLibrary?.SemanticVersion?.Value);
     }

@@ -94,7 +94,7 @@ internal static class AppTargetFrameworkMigration
     {
         // Only inspect the two standard directory imports. Custom imports require manual action;
         // interpreting their paths and conditions would amount to evaluating MSBuild again.
-        foreach (var fileName in new[] { "Directory.Build.props", "Directory.Build.targets" })
+        foreach (var fileName in new[] { AppPaths.BuildPropsName, AppPaths.BuildTargetsName })
         {
             for (
                 var directory = Path.GetDirectoryName(Path.GetFullPath(projectFile));

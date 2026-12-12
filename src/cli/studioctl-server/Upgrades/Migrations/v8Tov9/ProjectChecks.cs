@@ -2,7 +2,7 @@ using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProjectChecks;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
 /// Common describes the source, including versions obtained from properties and central management.

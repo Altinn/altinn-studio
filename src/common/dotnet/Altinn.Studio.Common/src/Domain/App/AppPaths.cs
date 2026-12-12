@@ -28,6 +28,15 @@ static class AppPaths
     /// <summary>The project created by the template. An app may rename it.</summary>
     public const string Project = App + "/" + ProjectFileName;
 
+    /// <summary>The MSBuild properties file imported before the project.</summary>
+    public const string BuildPropsName = "Directory.Build.props";
+
+    /// <summary>The MSBuild targets file imported after the project.</summary>
+    public const string BuildTargetsName = "Directory.Build.targets";
+
+    /// <summary>The central NuGet package version declarations.</summary>
+    public const string PackagesPropsName = "Directory.Packages.props";
+
     /// <summary>The default NuGet dependency lock file next to a project.</summary>
     public const string PackagesLockFileName = "packages.lock.json";
 

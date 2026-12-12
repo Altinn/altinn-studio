@@ -4,11 +4,7 @@ using Altinn.Studio.Common.Domain.App;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>Dependency and framework prerequisites for the remainder of the upgrade.</summary>
-internal sealed class ProjectMigrations(
-    CheckoutPaths paths,
-    ProjectChecks.ProjectChecks projectChecks,
-    V9UpgradeMode mode
-)
+internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks projectChecks, V9UpgradeMode mode)
 {
     // Namespace the v9 app template imports globally. It holds the interfaces app code implements.
     private const string FeaturesNamespace = "Altinn.App.Core.Features";
@@ -61,6 +57,26 @@ internal sealed class ProjectMigrations(
             RequiredForApplication = true,
         };
 
+    private MigrationResult? ValidateReferences()
+    {
+        if (mode is V9UpgradeMode.UseStudioProjects)
+            return projectChecks.HasInheritedAltinnPackageReferences()
+                ? MigrationResult.Unavailable(
+                    UpgradeFinding.Failed("project.inheritedReferences", subject: _project.Path, evidence: [_project])
+                )
+                : null;
+
+        if (projectChecks.HasMixedAltinnReferences())
+            return Manual("project.mixedReferences");
+        if (projectChecks.HasConditionalAltinnProjectReferences())
+            return Manual("project.conditionalReferences");
+        if (projectChecks.IsTargetVersion() && projectChecks.HasAmbiguousPackageVersions())
+            return Manual("project.ambiguousVersions", constraint: PackageConstraint());
+        if (projectChecks.HasUnsupportedInheritedPackageVersions(MinimumPackageVersion))
+            return Manual("project.inheritedVersions", constraint: PackageConstraint());
+        return null;
+    }
+
     private async Task<MigrationResult> UpgradeProject(MigrationContext context)
     {
         AppTargetFrameworkMigration.Inspection inspection;
@@ -78,25 +94,8 @@ internal sealed class ProjectMigrations(
         if (inspection.Plan is not { } framework)
             return inspection.Result;
 
-        if (mode is not V9UpgradeMode.UseStudioProjects && projectChecks.HasMixedAltinnReferences())
-            return Manual("project.mixedReferences");
-        if (mode is not V9UpgradeMode.UseStudioProjects && projectChecks.HasConditionalAltinnProjectReferences())
-            return Manual("project.conditionalReferences");
-        if (
-            mode is not V9UpgradeMode.UseStudioProjects
-            && projectChecks.IsTargetVersion()
-            && projectChecks.HasAmbiguousPackageVersions()
-        )
-            return Manual("project.ambiguousVersions", constraint: PackageConstraint());
-        if (
-            mode is not V9UpgradeMode.UseStudioProjects
-            && projectChecks.HasUnsupportedInheritedPackageVersions(MinimumPackageVersion)
-        )
-            return Manual("project.inheritedVersions", constraint: PackageConstraint());
-        if (mode is V9UpgradeMode.UseStudioProjects && projectChecks.HasInheritedAltinnPackageReferences())
-            return MigrationResult.Unavailable(
-                UpgradeFinding.Failed("project.inheritedReferences", subject: _project.Path, evidence: [_project])
-            );
+        if (ValidateReferences() is { } problem)
+            return problem;
 
         // Finish preparation before mutating the in-memory project. Each operation then changes
         // both framework and dependencies together and writes the project once.

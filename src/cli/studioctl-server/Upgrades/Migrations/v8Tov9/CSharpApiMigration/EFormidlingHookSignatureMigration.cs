@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -97,7 +98,7 @@ internal sealed class EFormidlingHookSignatureMigration
             directory = Path.GetDirectoryName(directory)
         )
         {
-            var propsFile = Path.Combine(directory, "Directory.Build.props");
+            var propsFile = Path.Combine(directory, AppPaths.BuildPropsName);
             if (File.Exists(propsFile))
             {
                 // MSBuild auto-imports only the nearest Directory.Build.props; stop at the first hit.

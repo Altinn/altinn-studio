@@ -29,9 +29,6 @@ internal
 #endif
 sealed class AppDescriptionReader : IAppSourceReader
 {
-    private const string BuildPropsName = "Directory.Build.props";
-    private const string PackagesPropsName = "Directory.Packages.props";
-
     // What describing one app may cost: an element applied to a project costs one, and so does each character of a
     // property's value and of the names an item lists. The project files of an app need a few thousand. Projects
     // past the limit are not read, so that a repository made to cost more does not.
@@ -235,12 +232,12 @@ sealed class AppDescriptionReader : IAppSourceReader
         }
 
         // MSBuild looks for these names exactly, and the build runs on Linux, where the case of a name matters.
-        if (string.Equals(path.FileName, BuildPropsName, StringComparison.Ordinal))
+        if (string.Equals(path.FileName, AppPaths.BuildPropsName, StringComparison.Ordinal))
         {
             return FileKind.BuildProps;
         }
 
-        return string.Equals(path.FileName, PackagesPropsName, StringComparison.Ordinal)
+        return string.Equals(path.FileName, AppPaths.PackagesPropsName, StringComparison.Ordinal)
             ? FileKind.PackagesProps
             : FileKind.Other;
     }
