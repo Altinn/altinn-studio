@@ -8,6 +8,10 @@ namespace Altinn.App.Analyzers.Tests.Process;
 
 public class ProcessDataTypeUtilsTests
 {
+    private const string AppRoot = "/repo/App/";
+    private const string ProcessPath = AppRoot + "config/process/process.bpmn";
+    private const string MetadataPath = AppRoot + "config/applicationmetadata.json";
+
     private const string UnknownDataType = "ALTINNAPP1013";
     private const string PdfDataTypeMissing = "ALTINNAPP1014";
     private const string CannotHold = "ALTINNAPP1015";
@@ -1166,7 +1170,7 @@ public class ProcessDataTypeUtilsTests
                 + "minCount and validation never apply. Correct the entry, or remove it from taskIds.",
             diagnostic.GetMessage()
         );
-        Assert.Equal(AnalyzerApp.Metadata, diagnostic.Location.GetLineSpan().Path);
+        Assert.Equal(MetadataPath, diagnostic.Location.GetLineSpan().Path);
         Assert.Equal(
             "\"Task_2\"",
             metadata.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)
@@ -1408,8 +1412,8 @@ public class ProcessDataTypeUtilsTests
     {
         var process = Process(Task("Task_Pdf", "pdf", element: "bpmn:serviceTask"));
         var metadata = Metadata(Model);
-        AdditionalText processFile = new InMemoryAdditionalText(AnalyzerApp.Process, process);
-        AdditionalText metadataFile = new InMemoryAdditionalText(AnalyzerApp.Metadata, metadata);
+        AdditionalText processFile = new InMemoryAdditionalText(ProcessPath, process);
+        AdditionalText metadataFile = new InMemoryAdditionalText(MetadataPath, metadata);
 
         Assert.Single(Run(processFile, metadataFile));
         Assert.Empty(Run(processFile));
@@ -1445,10 +1449,7 @@ public class ProcessDataTypeUtilsTests
     }
 
     private static List<Diagnostic> Collect(string process, string metadata) =>
-        Run(
-            new InMemoryAdditionalText(AnalyzerApp.Process, process),
-            new InMemoryAdditionalText(AnalyzerApp.Metadata, metadata)
-        );
+        Run(new InMemoryAdditionalText(ProcessPath, process), new InMemoryAdditionalText(MetadataPath, metadata));
 
     private static List<Diagnostic> Run(params AdditionalText[] files)
     {

@@ -24,8 +24,7 @@ internal static class PdfContentAccessUtils
     internal const string PdfDataType = "ref-data-as-pdf";
     private const string IncludeAllAttachments = "include-all";
     private const string FromTaskAttachments = "from-task";
-    private static readonly string _globalSettingsPath = AppPaths.ProjectRelative(AppPaths.UiSettings);
-    private static readonly string _resourcePrefix = AppPaths.ProjectRelative(AppPaths.Texts) + "/resource.";
+    private const string GlobalSettingsPath = "ui/Settings.json";
 
     // The properties of a subform that it evaluates for each entry, against the entry's data.
     private static readonly HashSet<string> _subformEntryProperties = new(StringComparer.Ordinal)
@@ -53,7 +52,7 @@ internal static class PdfContentAccessUtils
             return;
         }
 
-        var appRoot = ProcessFile.AppRoot(processFile);
+        var appRoot = PdfServiceTaskUtils.AppRoot(processFile);
         var folders = UiFolder.LoadAll(additionalFiles, appRoot, token);
         if (folders.Count == 0)
         {
@@ -61,7 +60,7 @@ internal static class PdfContentAccessUtils
         }
 
         var globalSettingsFile = additionalFiles.FirstOrDefault(file =>
-            AdditionalFiles.NormalizedPath(file) == appRoot + _globalSettingsPath
+            ProcessFile.NormalizedPath(file) == appRoot + GlobalSettingsPath
         );
         var globalHideAppName =
             globalSettingsFile is not null
@@ -160,7 +159,7 @@ internal static class PdfContentAccessUtils
                         reported,
                         pdfTaskId,
                         settingsFile,
-                        $"{AdditionalFiles.UiPrefix}{folder.Name}/{AppPaths.TaskSettingsFileName}",
+                        $"ui/{folder.Name}/Settings.json",
                         "hideAppNameInPdf",
                         hideAppName
                     );
@@ -179,7 +178,7 @@ internal static class PdfContentAccessUtils
                     reported,
                     pdfTaskId,
                     globalSettingsFile,
-                    _globalSettingsPath,
+                    GlobalSettingsPath,
                     "hideAppNameInPdf",
                     globalHideAppName
                 );
@@ -457,7 +456,7 @@ internal static class PdfContentAccessUtils
             if (
                 includeAll
                 || selectors.Contains(dataType.Id)
-                || (fromTask && dataType.TaskIds?.Any(taskId => taskId.Value == pdfTaskId) == true)
+                || (fromTask && dataType.TaskIds?.Exists(taskId => taskId.Value == pdfTaskId) == true)
             )
             {
                 yield return dataType.Id;
@@ -565,10 +564,10 @@ internal static class PdfContentAccessUtils
         )
         {
             var result = new TextResources();
-            var textsRoot = appRoot + _resourcePrefix;
+            var textsRoot = appRoot + "config/texts/resource.";
             foreach (var file in additionalFiles)
             {
-                var path = AdditionalFiles.NormalizedPath(file);
+                var path = ProcessFile.NormalizedPath(file);
                 if (
                     !path.StartsWith(textsRoot, StringComparison.Ordinal)
                     || !path.EndsWith(".json", StringComparison.Ordinal)
@@ -1217,7 +1216,7 @@ internal static class PdfContentAccessUtils
             Folder = folder;
             Name = name;
             File = file;
-            RelativePath = AdditionalFiles.LayoutPath(folder.Name, name);
+            RelativePath = $"ui/{folder.Name}/layouts/{name}.json";
 
             var components = new List<UiComponent>();
             var pageProperties = new List<NanoJsonValue>();
@@ -1402,7 +1401,7 @@ internal static class PdfContentAccessUtils
     /// <summary>A UI folder: <c>ui/{name}/Settings.json</c> and the layouts in <c>ui/{name}/layouts/</c>.</summary>
     private sealed class UiFolder
     {
-        private const string LayoutsFolder = "/" + AppPaths.LayoutsFolderName + "/";
+        private const string LayoutsFolder = "/layouts/";
         private const string JsonSuffix = ".json";
 
         private UiFolder(string name, AdditionalText? settingsFile, NanoJsonValue settings)
@@ -1460,15 +1459,15 @@ internal static class PdfContentAccessUtils
         )
         {
             var folders = new Dictionary<string, UiFolder>(StringComparer.Ordinal);
-            foreach (var entry in AdditionalFiles.FindUiFolders(additionalFiles, appRoot))
+            foreach (var entry in PdfServiceTaskUtils.FindUiFolders(additionalFiles, appRoot))
             {
                 folders[entry.Key] = new UiFolder(entry.Key, entry.Value, TryParse(entry.Value, token));
             }
 
-            var uiRoot = appRoot + AdditionalFiles.UiPrefix;
+            var uiRoot = appRoot + "ui/";
             foreach (var file in additionalFiles)
             {
-                var path = AdditionalFiles.NormalizedPath(file);
+                var path = ProcessFile.NormalizedPath(file);
                 if (
                     !path.StartsWith(uiRoot, StringComparison.Ordinal)
                     || !path.EndsWith(JsonSuffix, StringComparison.Ordinal)

@@ -1,4 +1,5 @@
 using Altinn.App.Analyzers.Metadata;
+using Altinn.App.Analyzers.Utils;
 
 namespace Altinn.App.Analyzers.Deprecations;
 
@@ -10,21 +11,30 @@ internal static class TaskIdDeprecationUtils
     /// <summary>
     /// Appends a diagnostic on every non-empty <c>taskId</c> in the given applicationmetadata.json.
     /// </summary>
-    internal static void CollectDiagnostics(MetadataDocument document, List<Diagnostic> diagnostics)
+    internal static void CollectDiagnostics(AdditionalText text, CancellationToken token, List<Diagnostic> diagnostics)
     {
-        foreach (var dataType in document.Bindings.DataTypes)
+        // Unreadable files are reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
+        if (MetadataFile.TryRead(text, token) is not { } metadata)
         {
-            if (dataType.CheckV9() is not { } finding)
+            return;
+        }
+
+        foreach (var dataType in metadata.DataTypes.All)
+        {
+            // An empty taskId binds the data type to no task in v8 too.
+            if (dataType.TaskId is not { Value.Length: > 0 } taskId)
             {
                 continue;
             }
 
             diagnostics.Add(
                 Diagnostic.Create(
-                    finding.HasTaskIds ? Diagnostics.Deprecations.TaskIdNextToTaskIds : Diagnostics.Deprecations.TaskId,
-                    document.LocationOf(finding.Start, finding.End),
-                    finding.DataTypeId,
-                    finding.TaskId
+                    dataType.TaskIds is null
+                        ? Diagnostics.Deprecations.TaskId
+                        : Diagnostics.Deprecations.TaskIdNextToTaskIds,
+                    FileLocationHelper.GetLocation(text, taskId.Start, taskId.End),
+                    dataType.Id,
+                    taskId.Value
                 )
             );
         }

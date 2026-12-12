@@ -1,5 +1,4 @@
 using System.Text;
-using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
@@ -10,7 +9,7 @@ public sealed partial class AltinnTestAppFixture : BaseFixture
 {
     internal async Task Initialize()
     {
-        await base.Init(TestAppPath(AppPaths.Project));
+        await base.Init(Path.Join(Directory.GetCurrentDirectory(), "testapp", "App", "App.csproj"));
     }
 
     public IDisposable WithRemovedModelClass()

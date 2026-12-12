@@ -9,10 +9,10 @@ public static class FormDataWrapperUtils
     // System.Text.Json reads and writes no deeper than this by default
     private const int MaxDepth = 64;
 
-    private static readonly string _metadataPath = AppPaths.ProjectRelative(AppPaths.Metadata);
-
-    public static bool IsApplicationMetadataFile(AdditionalText text) =>
-        AdditionalFiles.NormalizedPath(text).EndsWith(_metadataPath);
+    public static bool IsApplicationMetadataFile(AdditionalText text)
+    {
+        return text.Path.Replace('\\', '/').EndsWith("config/applicationmetadata.json");
+    }
 
     public static IEnumerable<(string classFullName, Location classLocation)> ParseModelClassOrDiagnostic(
         AdditionalText text,

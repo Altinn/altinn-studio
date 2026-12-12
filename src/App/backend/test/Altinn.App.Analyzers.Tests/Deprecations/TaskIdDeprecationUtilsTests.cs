@@ -1,13 +1,24 @@
+using Altinn.App.Analyzers.Deprecations;
 using Altinn.App.Analyzers.Tests.Fixtures;
-using Altinn.Studio.Common.AppTesting;
-using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
-using static Altinn.App.Analyzers.Tests.Fixtures.MetadataDiagnostics;
 
 namespace Altinn.App.Analyzers.Tests.Deprecations;
 
 public class TaskIdDeprecationUtilsTests
 {
+    private const string Path = "/repo/App/config/applicationmetadata.json";
+
+    private static List<Diagnostic> Collect(string json)
+    {
+        var diagnostics = new List<Diagnostic>();
+        TaskIdDeprecationUtils.CollectDiagnostics(
+            new InMemoryAdditionalText(Path, json),
+            CancellationToken.None,
+            diagnostics
+        );
+        return diagnostics;
+    }
+
     private static string Metadata(params string[] dataTypes) =>
         $$"""
             {
@@ -17,33 +28,6 @@ public class TaskIdDeprecationUtilsTests
               ]
             }
             """;
-
-    public static TheoryData<string, string?, string?> UpgradeInputs =>
-        new()
-        {
-            { TaskBindingApps.Legacy.ReadText(AppPaths.Metadata), "ALTINNAPP0603", "\"Task_1\"" },
-            { TaskBindingApps.Commented.ReadText(AppPaths.Metadata), "ALTINNAPP0603", "\"Task_1\"" },
-            { TaskBindingApps.Duplicate.ReadText(AppPaths.Metadata), "ALTINNAPP0603", "\"Task_2\"" },
-            { TaskBindingApps.Conflicting.ReadText(AppPaths.Metadata), "ALTINNAPP0604", "\"Task_1\"" },
-            { TaskBindingApps.EmptyTaskId.ReadText(AppPaths.Metadata), null, null },
-        };
-
-    [Theory]
-    [MemberData(nameof(UpgradeInputs))]
-    public void Reports_The_Effective_Binding_On_The_Upgrade_Inputs(string json, string? code, string? value)
-    {
-        var diagnostics = Collect(json);
-        if (code is null)
-        {
-            Assert.Empty(diagnostics);
-            return;
-        }
-
-        var diagnostic = Assert.Single(diagnostics);
-        Assert.Equal(code, diagnostic.Id);
-        var span = diagnostic.Location.SourceSpan;
-        Assert.Equal(value, json.Substring(span.Start, span.Length));
-    }
 
     [Fact]
     public void A_Task_Id_Without_Task_Ids_Is_An_Error_On_The_Task_Id()
@@ -60,7 +44,7 @@ public class TaskIdDeprecationUtilsTests
                 + "in every task. Replace it with \"taskIds\": [\"Task_1\"]; studioctl app upgrade v9 does this.",
             diagnostic.GetMessage()
         );
-        Assert.Equal(AnalyzerApp.Metadata, diagnostic.Location.GetLineSpan().Path);
+        Assert.Equal(Path, diagnostic.Location.GetLineSpan().Path);
         Assert.Equal(
             "\"Task_1\"",
             json.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)

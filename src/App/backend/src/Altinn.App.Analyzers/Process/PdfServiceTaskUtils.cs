@@ -19,6 +19,8 @@ namespace Altinn.App.Analyzers.Process;
 /// </summary>
 internal static class PdfServiceTaskUtils
 {
+    private const string UiFolder = "ui/";
+    private const string UiFolderSettingsSuffix = "/Settings.json";
     private const string PdfTaskType = "pdf";
     internal const string SubformPdfTaskType = "subformPdf";
 
@@ -43,8 +45,8 @@ internal static class PdfServiceTaskUtils
 
         // The package props that expose config/** to the analysis expose ui/**/*.json as well, so no UI folders
         // here means the app has none.
-        var appRoot = ProcessFile.AppRoot(processFile);
-        var uiFolders = AdditionalFiles.FindUiFolders(additionalFiles, appRoot);
+        var appRoot = AppRoot(processFile);
+        var uiFolders = FindUiFolders(additionalFiles, appRoot);
 
         foreach (var pdfTask in FindPdfServiceTasks(document))
         {
@@ -215,6 +217,49 @@ internal static class PdfServiceTaskUtils
         }
     }
 
+    /// <summary>The app folder (with a trailing slash) that the process file sits in.</summary>
+    internal static string AppRoot(AdditionalText processFile)
+    {
+        var path = ProcessFile.NormalizedPath(processFile);
+        return path.Substring(0, path.Length - ProcessFile.RelativePath.Length);
+    }
+
+    /// <summary>
+    /// The app's UI folders by name, mapped to their <c>Settings.json</c>. Like the app backend, only direct
+    /// subfolders of <c>ui/</c> with a <c>Settings.json</c> count; <c>ui/Settings.json</c> itself holds the
+    /// global settings.
+    /// </summary>
+    internal static Dictionary<string, AdditionalText> FindUiFolders(
+        ImmutableArray<AdditionalText> additionalFiles,
+        string appRoot
+    )
+    {
+        var uiRoot = appRoot + UiFolder;
+        var folders = new Dictionary<string, AdditionalText>(StringComparer.Ordinal);
+        foreach (var file in additionalFiles)
+        {
+            var path = ProcessFile.NormalizedPath(file);
+            if (!path.StartsWith(uiRoot, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var relative = path.Substring(uiRoot.Length);
+            if (!relative.EndsWith(UiFolderSettingsSuffix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var folder = relative.Substring(0, relative.Length - UiFolderSettingsSuffix.Length);
+            if (folder.Length > 0 && folder.IndexOf('/') < 0)
+            {
+                folders[folder] = file;
+            }
+        }
+
+        return folders;
+    }
+
     internal static IEnumerable<PdfServiceTask> FindPdfServiceTasks(XDocument document)
     {
         foreach (var taskType in document.Descendants(ProcessFile.Altinn + "taskType"))
@@ -259,9 +304,9 @@ internal static class PdfServiceTaskUtils
         string page
     )
     {
-        var layoutPath = appRoot + AdditionalFiles.LayoutPath(folder, page);
+        var layoutPath = $"{appRoot}{UiFolder}{folder}/layouts/{page}.json";
         return additionalFiles.Any(file =>
-            string.Equals(AdditionalFiles.NormalizedPath(file), layoutPath, StringComparison.Ordinal)
+            string.Equals(ProcessFile.NormalizedPath(file), layoutPath, StringComparison.Ordinal)
         );
     }
 

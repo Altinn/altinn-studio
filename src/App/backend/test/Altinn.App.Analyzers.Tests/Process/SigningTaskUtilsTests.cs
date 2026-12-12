@@ -10,6 +10,10 @@ namespace Altinn.App.Analyzers.Tests.Process;
 
 public class SigningTaskUtilsTests
 {
+    private const string AppRoot = "/repo/App/";
+    private const string ProcessPath = AppRoot + "config/process/process.bpmn";
+    private const string MetadataPath = AppRoot + "config/applicationmetadata.json";
+
     private const string RequiresNoSignature = "ALTINNAPP1031";
     private const string NotRestricted = "ALTINNAPP1032";
     private const string SignedShadowFields = "ALTINNAPP1033";
@@ -106,7 +110,7 @@ public class SigningTaskUtilsTests
                 + "every signing task.",
             diagnostic.GetMessage()
         );
-        Assert.Equal(AnalyzerApp.Process, diagnostic.Location.GetLineSpan().Path);
+        Assert.Equal(ProcessPath, diagnostic.Location.GetLineSpan().Path);
         Assert.Equal("<altinn:signatureConfig", Text(process, diagnostic));
     }
 
@@ -560,10 +564,7 @@ public class SigningTaskUtilsTests
         }
 
         var analyzerOptions = new AnalyzerOptions(
-            [
-                new InMemoryAdditionalText(AnalyzerApp.Process, process),
-                new InMemoryAdditionalText(AnalyzerApp.Metadata, metadata),
-            ],
+            [new InMemoryAdditionalText(ProcessPath, process), new InMemoryAdditionalText(MetadataPath, metadata)],
             new AltinnAppOptionsProvider(isAltinnApp: true)
         );
         return await CSharpCompilation
@@ -658,8 +659,8 @@ public class SigningTaskUtilsTests
         var diagnostics = new List<Diagnostic>();
         SigningTaskUtils.CollectDiagnostics(
             ImmutableArray.Create<AdditionalText>(
-                new InMemoryAdditionalText(AnalyzerApp.Process, process),
-                new InMemoryAdditionalText(AnalyzerApp.Metadata, metadata)
+                new InMemoryAdditionalText(ProcessPath, process),
+                new InMemoryAdditionalText(MetadataPath, metadata)
             ),
             CancellationToken.None,
             diagnostics

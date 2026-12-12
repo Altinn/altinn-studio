@@ -162,7 +162,7 @@ internal static class SigningTaskUtils
             if (
                 dataType.HasClassRef
                 && dataType.HasShadowFields
-                && dataType.TaskIds?.Any(t => t.Value == taskId) is true
+                && dataType.TaskIds?.Exists(t => t.Value == taskId) is true
                 && entries.Find(e => string.Equals(e.Value, dataType.Id, StringComparison.OrdinalIgnoreCase))
                     is { } entry
             )
@@ -223,7 +223,7 @@ internal static class SigningTaskUtils
         var minCountAppliesInTask = dataTypes.All.Exists(dataType =>
             dataType.Id == signatureDataTypeId
             && dataType.MinCount > 0
-            && dataType.TaskIds?.Any(t => t.Value == taskId) is true
+            && dataType.TaskIds?.Exists(t => t.Value == taskId) is true
         );
         if (minCountAppliesInTask || (runDefaultValidator && minCount > 0))
         {
@@ -294,7 +294,7 @@ internal static class SigningTaskUtils
                     dataType.Id == signatureDataType.Value
                     && (
                         dataType.TaskIds is not { Count: > 0 } taskIds
-                        || taskIds.Any(allowed => allowed.Value == otherId)
+                        || taskIds.Exists(allowed => allowed.Value == otherId)
                     )
                 )
             )

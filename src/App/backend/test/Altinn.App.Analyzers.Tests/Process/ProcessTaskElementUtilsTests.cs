@@ -7,6 +7,7 @@ namespace Altinn.App.Analyzers.Tests.Process;
 
 public class ProcessTaskElementUtilsTests
 {
+    private const string ProcessPath = "/repo/App/config/process/process.bpmn";
     private const string DiagnosticId = "ALTINNAPP1003";
 
     [Theory]
@@ -160,7 +161,7 @@ public class ProcessTaskElementUtilsTests
 
         var location = Assert.Single(Collect(process)).Location;
 
-        Assert.Equal(AnalyzerApp.Process, location.GetLineSpan().Path);
+        Assert.Equal(ProcessPath, location.GetLineSpan().Path);
         Assert.Equal("<bpmn:task", process.Substring(location.SourceSpan.Start, location.SourceSpan.Length));
     }
 
@@ -223,7 +224,7 @@ public class ProcessTaskElementUtilsTests
     {
         var process = Process(Task("Task_2", "pdf"));
         var files = ImmutableArray.Create<AdditionalText>(
-            new InMemoryAdditionalText(AnalyzerApp.Process, process),
+            new InMemoryAdditionalText(ProcessPath, process),
             new InMemoryAdditionalText("/other/App/config/process/process.bpmn", process)
         );
         var diagnostics = new List<Diagnostic>();
@@ -241,7 +242,7 @@ public class ProcessTaskElementUtilsTests
     {
         var diagnostics = new List<Diagnostic>();
         ProcessTaskElementUtils.CollectDiagnostics(
-            [new InMemoryAdditionalText(AnalyzerApp.Process, process)],
+            [new InMemoryAdditionalText(ProcessPath, process)],
             appServiceTaskTypes ?? [],
             appProcessTaskTypes ?? [],
             CancellationToken.None,

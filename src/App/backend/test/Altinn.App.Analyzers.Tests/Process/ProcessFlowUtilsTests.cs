@@ -6,6 +6,8 @@ namespace Altinn.App.Analyzers.Tests.Process;
 
 public class ProcessFlowUtilsTests
 {
+    private const string ProcessPath = "/repo/App/config/process/process.bpmn";
+
     private const string Tail =
         " An instance can move only to the tasks, service tasks, exclusive gateways and end events of the process. "
         + "Point the flow at one of them, or remove it.";
@@ -1147,7 +1149,7 @@ public class ProcessFlowUtilsTests
 
         var span = diagnostic.Location.SourceSpan;
         Assert.Equal("<bpmn:exclusiveGateway", process.Substring(span.Start, span.Length));
-        Assert.Equal(AnalyzerApp.Process, diagnostic.Location.GetLineSpan().Path);
+        Assert.Equal(ProcessPath, diagnostic.Location.GetLineSpan().Path);
     }
 
     [Fact]
@@ -1188,7 +1190,7 @@ public class ProcessFlowUtilsTests
     {
         var diagnostics = new List<Diagnostic>();
         ProcessFlowUtils.CollectDiagnostics(
-            [new InMemoryAdditionalText(AnalyzerApp.Process, process)],
+            [new InMemoryAdditionalText(ProcessPath, process)],
             CancellationToken.None,
             diagnostics
         );

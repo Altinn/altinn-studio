@@ -6,6 +6,10 @@ namespace Altinn.App.Analyzers.Tests.Authorization;
 
 public class ServiceOwnerPolicyUtilsTests
 {
+    private const string PolicyPath = "/repo/App/config/authorization/policy.xml";
+    private const string ProcessPath = "/repo/App/config/process/process.bpmn";
+    private const string MetadataPath = "/repo/App/config/applicationmetadata.json";
+
     private const string MissingGrant = "ALTINNAPP0800";
     private const string NotVerifiable = "ALTINNAPP0801";
 
@@ -384,7 +388,7 @@ public class ServiceOwnerPolicyUtilsTests
         var diagnostics = new List<Diagnostic>();
         ServiceOwnerPolicyUtils.CollectPolicyDiagnostics(
             policyFile: null,
-            processFile: new InMemoryAdditionalText(AnalyzerApp.Process, ProcessFixtures.Process()),
+            processFile: new InMemoryAdditionalText(ProcessPath, ProcessFixtures.Process()),
             metadataFile: null,
             CancellationToken.None,
             diagnostics
@@ -418,7 +422,7 @@ public class ServiceOwnerPolicyUtilsTests
 
         var policy = PolicyFixtures.Policy(PolicyFixtures.RoleRule("read"));
         var location = diagnostics[0].Location;
-        Assert.Equal(AnalyzerApp.Policy, location.GetLineSpan().Path);
+        Assert.Equal(PolicyPath, location.GetLineSpan().Path);
         // The span covers the document element's opening tag, so an editor squiggles the policy
         // itself rather than an arbitrary offset.
         Assert.Equal("<xacml:Policy", policy.Substring(location.SourceSpan.Start, location.SourceSpan.Length));
@@ -461,9 +465,9 @@ public class ServiceOwnerPolicyUtilsTests
     {
         var diagnostics = new List<Diagnostic>();
         ServiceOwnerPolicyUtils.CollectPolicyDiagnostics(
-            new InMemoryAdditionalText(AnalyzerApp.Policy, policy),
-            process is null ? null : new InMemoryAdditionalText(AnalyzerApp.Process, process),
-            new InMemoryAdditionalText(AnalyzerApp.Metadata, metadata ?? Metadata()),
+            new InMemoryAdditionalText(PolicyPath, policy),
+            process is null ? null : new InMemoryAdditionalText(ProcessPath, process),
+            new InMemoryAdditionalText(MetadataPath, metadata ?? Metadata()),
             CancellationToken.None,
             diagnostics
         );

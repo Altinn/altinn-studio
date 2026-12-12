@@ -9,11 +9,6 @@
     <AltinnStudioCommonNanoYaml>true</AltinnStudioCommonNanoYaml>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(AltinnStudioCommonAppAnalysis)' == 'true'">
-    <AltinnStudioCommonAppPaths>true</AltinnStudioCommonAppPaths>
-    <AltinnStudioCommonNanoJson>true</AltinnStudioCommonNanoJson>
-  </PropertyGroup>
-
   <ItemGroup Condition="'$(AltinnStudioCommonNanoJson)' == 'true' or '$(AltinnStudioCommonNanoYaml)' == 'true'">
     <Compile
       Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/SerializationCompat.cs;$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/NanoBuffers.cs;$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/NanoKeys.cs;$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/NanoNumbers.cs;$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/NanoReadError.cs"
@@ -46,14 +41,6 @@
     <Compile
       Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Domain/App/AppPaths.cs"
       LinkBase="AltinnStudioCommon/Domain/App"
-    />
-  </ItemGroup>
-
-  <!-- An analyzer needs the app file grammar, binding rules and built-in tasks without the rest of the domain model. -->
-  <ItemGroup Condition="'$(AltinnStudioCommonAppAnalysis)' == 'true' and '$(AltinnStudioCommonDomain)' != 'true'">
-    <Compile
-      Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Domain/ValueList*.cs;$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Domain/App/Metadata/*.cs;$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Domain/App/BuiltInTaskTypes.cs"
-      LinkBase="AltinnStudioCommon/Domain"
     />
   </ItemGroup>
 

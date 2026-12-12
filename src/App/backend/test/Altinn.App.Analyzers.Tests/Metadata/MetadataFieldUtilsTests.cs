@@ -1,10 +1,24 @@
+using Altinn.App.Analyzers.Metadata;
+using Altinn.App.Analyzers.Tests.Fixtures;
 using Microsoft.CodeAnalysis;
-using static Altinn.App.Analyzers.Tests.Fixtures.MetadataDiagnostics;
 
 namespace Altinn.App.Analyzers.Tests.Metadata;
 
 public class MetadataFieldUtilsTests
 {
+    private const string Path = "/repo/App/config/applicationmetadata.json";
+
+    private static List<Diagnostic> Collect(string json)
+    {
+        var diagnostics = new List<Diagnostic>();
+        MetadataFieldUtils.CollectFieldDiagnostics(
+            new InMemoryAdditionalText(Path, json),
+            CancellationToken.None,
+            diagnostics
+        );
+        return diagnostics;
+    }
+
     [Fact]
     public async Task Duplicate_PresentationField_Id_Emits_Error()
     {
