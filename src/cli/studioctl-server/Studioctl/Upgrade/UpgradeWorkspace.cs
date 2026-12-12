@@ -30,6 +30,12 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
         var scratch = Directory.CreateTempSubdirectory("studioctl-upgrade-");
         try
         {
+            var relative = Path.GetRelativePath(root, scratch.FullName);
+            if (
+                !Path.IsPathRooted(relative)
+                && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            )
+                throw new IOException("Choose a temporary directory outside the app before upgrading.");
             var source = Capture(root, scratch.FullName, cancellationToken);
             return new UpgradeWorkspace(scratch, root, source);
         }
@@ -43,6 +49,11 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
     public UpgradeCandidate InspectCandidate(CancellationToken cancellationToken)
     {
         var proposed = Capture(Root, null, cancellationToken);
+        if (
+            Description.AppProject is ProjectDescription.WellFormed
+            && proposed.Description.AppProject is not ProjectDescription.WellFormed
+        )
+            throw new InvalidDataException("The upgrade removed the app project or made it unreadable.");
         var changes = new List<UpgradeChange>();
         foreach (var path in _source.Files.Keys.Union(proposed.Files.Keys).Order(StringComparer.Ordinal))
         {
@@ -85,9 +96,9 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
     {
         var directory = Directory.CreateDirectory(Path.GetDirectoryName(path) ?? throw new InvalidDataException());
         var temporary = Path.Combine(directory.FullName, Path.GetRandomFileName());
-        File.Copy(Path.Combine(Root, change.Path), temporary);
         try
         {
+            File.Copy(Path.Combine(Root, change.Path), temporary);
             if (Hash(temporary) != change.AfterHash)
                 throw new IOException($"The proposed content changed for {change.Path}.");
             EnsureExpected(change);
@@ -119,7 +130,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
     {
         var reader = new AppDescriptionReader();
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (var file in Enumerate(root, cancellationToken))
+        foreach (var file in Enumerate(root, destination, cancellationToken))
         {
             var relative = Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/');
             if (!TryCreatePath(relative, out var path))
@@ -128,7 +139,6 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
             if (destination is not null)
             {
                 readFrom = Path.Combine(destination, relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(readFrom) ?? throw new InvalidDataException());
                 File.Copy(file, readFrom);
             }
 
@@ -147,7 +157,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
         return new Snapshot(reader.Build(), Convert.ToHexStringLower(digest.GetHashAndReset()), files);
     }
 
-    private static IEnumerable<string> Enumerate(string directory, CancellationToken cancellationToken)
+    private static IEnumerable<string> Enumerate(string directory, string? copyTo, CancellationToken cancellationToken)
     {
         foreach (var item in new DirectoryInfo(directory).EnumerateFileSystemInfos())
         {
@@ -161,7 +171,10 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
                 throw new IOException($"App upgrades do not follow symbolic links: {item.Name}");
             if (item is DirectoryInfo)
             {
-                foreach (var child in Enumerate(item.FullName, cancellationToken))
+                var target = copyTo is null
+                    ? null
+                    : Directory.CreateDirectory(Path.Combine(copyTo, item.Name)).FullName;
+                foreach (var child in Enumerate(item.FullName, target, cancellationToken))
                     yield return child;
             }
             else

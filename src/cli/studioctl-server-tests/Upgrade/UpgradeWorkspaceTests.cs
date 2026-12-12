@@ -41,6 +41,23 @@ public sealed class UpgradeWorkspaceTests
         Assert.Equal("original artifact", app.Read("obj/source.txt"));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("<Project>")]
+    public void RejectsLossOfAPreviouslyReadableProject(string? invalid)
+    {
+        using var app = new TempAppFolder();
+        app.Write("App.csproj", "<Project/>");
+        using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
+        var file = Path.Join(workspace.Root, "App", "App.csproj");
+        if (invalid is null)
+            File.Delete(file);
+        else
+            File.WriteAllText(file, invalid);
+        Assert.Throws<InvalidDataException>(() => workspace.InspectCandidate(CancellationToken.None));
+        Assert.Equal("<Project/>", app.Read("App.csproj"));
+    }
+
     [Fact]
     public void ConcurrentEditsRejectTheWholePlanBeforeWriting()
     {
