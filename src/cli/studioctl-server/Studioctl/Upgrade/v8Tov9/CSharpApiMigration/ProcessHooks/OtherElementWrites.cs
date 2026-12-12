@@ -153,14 +153,7 @@ internal static class OtherElementWrites
     private static (IParameterSymbol Model, IParameterSymbol DataType)? WriteParameters(MethodRewrite helper)
     {
         if (
-            helper
-                .Body.Operation.DescendantsAndSelf()
-                .OfType<IInvocationOperation>()
-                .Select(StorageClientCall.From)
-                .OfType<StorageClientCall>()
-                .Where(IsFormWrite)
-                .ToList()
-                is [var write]
+            helper.MovedWrites.Where(IsFormWrite).ToList() is [var write]
             && ReadSemantics.Model(write) is { } model
             && ReadSemantics.Unwrapped(model) is IParameterReferenceOperation written
             && DataTypeOperand(write) is IParameterReferenceOperation dataType

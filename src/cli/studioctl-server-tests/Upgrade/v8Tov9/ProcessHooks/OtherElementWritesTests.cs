@@ -195,7 +195,7 @@ public sealed class OtherElementWritesTests : IDisposable
     }
 
     [Fact]
-    public void AFormWriteThatStays_IsATodo_ThatSaysWhenToRemoveIt()
+    public void AFormWriteThatStays_SaysThatLaterChangesAreSaved()
     {
         var source = Hook(
             """
@@ -211,8 +211,8 @@ public sealed class OtherElementWritesTests : IDisposable
             At(
                 source,
                 "await dataClient.UpdateFormData(instance, schema, main);",
-                UpgradeMessageStatus.Todo,
-                "IDataClient.UpdateFormData still writes to Storage directly in ProcessTaskEnd.End, which v9 refuses while the process is transitioning: the mutator has no member that replaces a form. If schema is the object dataMutator.GetFormData returned for this element, remove the call, since the transition saves its changes; otherwise copy the values into that object."
+                UpgradeMessageStatus.Warning,
+                "IDataClient.UpdateFormData now makes schema the element's form with dataMutator.ReplaceFormData. v8 saved schema as it was here; v9 saves it as it is when the step ends, so later changes to it are saved too."
             ),
             result.Messages
         );
