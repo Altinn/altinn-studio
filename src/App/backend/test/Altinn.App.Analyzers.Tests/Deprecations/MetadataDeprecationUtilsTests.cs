@@ -1,24 +1,10 @@
-using Altinn.App.Analyzers.Deprecations;
-using Altinn.App.Analyzers.Tests.Fixtures;
 using Microsoft.CodeAnalysis;
+using static Altinn.App.Analyzers.Tests.Fixtures.MetadataDiagnostics;
 
 namespace Altinn.App.Analyzers.Tests.Deprecations;
 
 public class MetadataDeprecationUtilsTests
 {
-    private const string Path = "/repo/App/config/applicationmetadata.json";
-
-    private static List<Diagnostic> Collect(string json)
-    {
-        var diagnostics = new List<Diagnostic>();
-        MetadataDeprecationUtils.CollectDeprecationDiagnostics(
-            new InMemoryAdditionalText(Path, json),
-            CancellationToken.None,
-            diagnostics
-        );
-        return diagnostics;
-    }
-
     [Fact]
     public async Task EnablePdfCreation_True_Emits_Error()
     {

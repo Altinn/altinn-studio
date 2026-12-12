@@ -1,4 +1,3 @@
-using Altinn.App.Analyzers.Utils;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.App.Analyzers.Metadata;
@@ -26,35 +25,23 @@ internal static class MetadataFieldUtils
     /// Inspects the field collections in the given applicationmetadata.json file and appends a
     /// diagnostic for each unusable duplicate id and each reference to an undeclared data type.
     /// </summary>
-    internal static void CollectFieldDiagnostics(
-        AdditionalText text,
-        CancellationToken token,
-        List<Diagnostic> diagnostics
-    )
+    internal static void CollectFieldDiagnostics(MetadataDocument document, List<Diagnostic> diagnostics)
     {
-        string? textContent = text.GetText(token)?.ToString();
-        if (textContent is null)
+        var declaredDataTypeIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var dataType in document.Bindings.DataTypes)
         {
-            return;
+            if (dataType.Id is { } id)
+                declaredDataTypeIds.Add(id);
         }
 
-        using var reader = AppFileJson.CreateReader();
-        if (!reader.TryRead(textContent, out var appMetadata, out _) || appMetadata.Type != NanoJsonType.Object)
-        {
-            // Malformed JSON and structural errors are reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
-            return;
-        }
-
-        var declaredDataTypeIds = GetDeclaredDataTypeIds(appMetadata);
-        CollectForCollection(text, appMetadata, PresentationFields, declaredDataTypeIds, diagnostics);
-        CollectForCollection(text, appMetadata, DataFields, declaredDataTypeIds, diagnostics);
+        CollectForCollection(document, PresentationFields, declaredDataTypeIds, diagnostics);
+        CollectForCollection(document, DataFields, declaredDataTypeIds, diagnostics);
     }
 
     private static void CollectForCollection(
-        AdditionalText text,
-        NanoJsonValue appMetadata,
+        MetadataDocument document,
         string collectionName,
-        List<string> declaredDataTypeIds,
+        HashSet<string> declaredDataTypeIds,
         List<Diagnostic> diagnostics
     )
     {
@@ -63,7 +50,7 @@ internal static class MetadataFieldUtils
         // compare case-sensitively, as the instance dictionaries do.
         var firstPathByKey = new Dictionary<(string Id, string DataTypeId), string>();
 
-        foreach (var entry in appMetadata.GetPropertyIgnoreCase(collectionName).EnumerateArray())
+        foreach (var entry in document.Root.GetPropertyIgnoreCase(collectionName).EnumerateArray())
         {
             var id = entry.GetPropertyIgnoreCase("id");
             if (!id.TryGetString(out var idText))
@@ -88,7 +75,7 @@ internal static class MetadataFieldUtils
                 diagnostics.Add(
                     Diagnostic.Create(
                         Diagnostics.Metadata.DuplicateFieldId,
-                        FileLocationHelper.GetLocation(text, id.Start, id.End),
+                        document.LocationOf(id),
                         collectionName,
                         idText,
                         dataTypeIdText,
@@ -102,12 +89,12 @@ internal static class MetadataFieldUtils
                 firstPathByKey.Add((idText, dataTypeIdText), pathText);
             }
 
-            if (!declaredDataTypeIds.Contains(dataTypeIdText, StringComparer.Ordinal))
+            if (!declaredDataTypeIds.Contains(dataTypeIdText))
             {
                 diagnostics.Add(
                     Diagnostic.Create(
                         Diagnostics.Metadata.UnknownFieldDataType,
-                        FileLocationHelper.GetLocation(text, dataTypeId.Start, dataTypeId.End),
+                        document.LocationOf(dataTypeId),
                         collectionName,
                         idText,
                         dataTypeIdText
@@ -115,20 +102,6 @@ internal static class MetadataFieldUtils
                 );
             }
         }
-    }
-
-    private static List<string> GetDeclaredDataTypeIds(NanoJsonValue appMetadata)
-    {
-        var ids = new List<string>();
-        foreach (var dataType in appMetadata.GetPropertyIgnoreCase("dataTypes").EnumerateArray())
-        {
-            if (dataType.GetPropertyIgnoreCase("id").TryGetString(out var id))
-            {
-                ids.Add(id);
-            }
-        }
-
-        return ids;
     }
 
     private static string GetStringOrDefault(NanoJsonValue entry, string propertyName, string fallback) =>

@@ -36,40 +36,33 @@ public sealed class ApplicationMetadataAnalyzer : DiagnosticAnalyzer
         if (!compilationContext.Options.AnalyzerConfigOptionsProvider.IsAltinnApp())
             return;
 
-        var appMetadataFiles = compilationContext
-            .Options.AdditionalFiles.Where(FormDataWrapperUtils.IsApplicationMetadataFile)
-            .ToList();
-
-        // The FormDataWrapperAnalyzer owns reporting of missing/duplicate applicationmetadata.json,
-        // so we only act when there's exactly one file to inspect.
-        if (appMetadataFiles.Count != 1)
+        // FormDataWrapperAnalyzer owns missing, duplicate and unreadable files (ALTINNAPP0002).
+        if (MetadataFile.FindSingle(compilationContext.Options.AdditionalFiles) is not { } file)
             return;
 
-        var diagnostics = new List<Diagnostic>();
-        MetadataDeprecationUtils.CollectDeprecationDiagnostics(
-            appMetadataFiles[0],
-            compilationContext.CancellationToken,
-            diagnostics
-        );
-        MetadataFieldUtils.CollectFieldDiagnostics(
-            appMetadataFiles[0],
-            compilationContext.CancellationToken,
-            diagnostics
-        );
-        ProcessEndDeletionUtils.CollectDiagnostics(
-            appMetadataFiles[0],
-            compilationContext.CancellationToken,
-            diagnostics
-        );
-        TaskIdDeprecationUtils.CollectDiagnostics(
-            appMetadataFiles[0],
-            compilationContext.CancellationToken,
-            diagnostics
-        );
-
-        foreach (var diagnostic in diagnostics)
+        foreach (var diagnostic in CollectDiagnostics(file, compilationContext.CancellationToken))
         {
             compilationContext.ReportDiagnostic(diagnostic);
         }
+    }
+
+    internal static List<Diagnostic> CollectDiagnostics(AdditionalText file, CancellationToken token)
+    {
+        using var reader = AppFileJson.CreateReader();
+        if (
+            file.GetText(token) is not { } source
+            || MetadataBindings.Parse(source.ToString(), reader, out var root) is not { } bindings
+        )
+        {
+            return [];
+        }
+
+        var document = new MetadataDocument(file.Path, source, root, bindings);
+        var diagnostics = new List<Diagnostic>();
+        MetadataDeprecationUtils.CollectDeprecationDiagnostics(document, diagnostics);
+        MetadataFieldUtils.CollectFieldDiagnostics(document, diagnostics);
+        ProcessEndDeletionUtils.CollectDiagnostics(document, diagnostics);
+        TaskIdDeprecationUtils.CollectDiagnostics(document, diagnostics);
+        return diagnostics;
     }
 }

@@ -1,24 +1,10 @@
-using Altinn.App.Analyzers.Metadata;
-using Altinn.App.Analyzers.Tests.Fixtures;
 using Microsoft.CodeAnalysis;
+using static Altinn.App.Analyzers.Tests.Fixtures.MetadataDiagnostics;
 
 namespace Altinn.App.Analyzers.Tests.Metadata;
 
 public class ProcessEndDeletionUtilsTests
 {
-    private const string Path = "/repo/App/config/applicationmetadata.json";
-
-    private static List<Diagnostic> Collect(string json)
-    {
-        var diagnostics = new List<Diagnostic>();
-        ProcessEndDeletionUtils.CollectDiagnostics(
-            new InMemoryAdditionalText(Path, json),
-            CancellationToken.None,
-            diagnostics
-        );
-        return diagnostics;
-    }
-
     [Fact]
     public void AutoDelete_With_DeletionPrevention_Emits_Error_On_PreventInstanceDeletionForDays()
     {

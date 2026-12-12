@@ -1,10 +1,10 @@
-using Altinn.App.Analyzers.Utils;
+using Altinn.App.Analyzers.Metadata;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.App.Analyzers.Deprecations;
 
 /// <summary>
-/// Parses <c>applicationmetadata.json</c> and reports use of configuration that is no longer
+/// Reports configuration in <c>applicationmetadata.json</c> that is no longer
 /// supported by this version of the app backend (see <see cref="Diagnostics.Deprecations"/>).
 /// </summary>
 internal static class MetadataDeprecationUtils
@@ -13,36 +13,15 @@ internal static class MetadataDeprecationUtils
     /// Inspects the given applicationmetadata.json file and appends a diagnostic for each
     /// deprecated property found.
     /// </summary>
-    internal static void CollectDeprecationDiagnostics(
-        AdditionalText text,
-        CancellationToken token,
-        List<Diagnostic> diagnostics
-    )
+    internal static void CollectDeprecationDiagnostics(MetadataDocument document, List<Diagnostic> diagnostics)
     {
-        string? textContent = text.GetText(token)?.ToString();
-        if (textContent is null)
-        {
-            return;
-        }
-
-        using var reader = AppFileJson.CreateReader();
-        if (!reader.TryRead(textContent, out var appMetadata, out _) || appMetadata.Type != NanoJsonType.Object)
-        {
-            // Malformed JSON and structural errors are reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
-            return;
-        }
-
-        CollectEnablePdfCreation(text, appMetadata, diagnostics);
-        CollectLegacyEFormidling(text, appMetadata, diagnostics);
+        CollectEnablePdfCreation(document, diagnostics);
+        CollectLegacyEFormidling(document, diagnostics);
     }
 
-    private static void CollectEnablePdfCreation(
-        AdditionalText text,
-        NanoJsonValue appMetadata,
-        List<Diagnostic> diagnostics
-    )
+    private static void CollectEnablePdfCreation(MetadataDocument document, List<Diagnostic> diagnostics)
     {
-        foreach (var dataType in appMetadata.GetProperty("dataTypes").EnumerateArray())
+        foreach (var dataType in document.Root.GetProperty("dataTypes").EnumerateArray())
         {
             var enablePdfCreation = dataType.GetProperty("enablePdfCreation");
             if (!enablePdfCreation.TryGetBool(out var enabled) || !enabled)
@@ -55,30 +34,23 @@ internal static class MetadataDeprecationUtils
             diagnostics.Add(
                 Diagnostic.Create(
                     Diagnostics.Deprecations.EnablePdfCreation,
-                    FileLocationHelper.GetLocation(text, enablePdfCreation.Start, enablePdfCreation.End),
+                    document.LocationOf(enablePdfCreation),
                     idText
                 )
             );
         }
     }
 
-    private static void CollectLegacyEFormidling(
-        AdditionalText text,
-        NanoJsonValue appMetadata,
-        List<Diagnostic> diagnostics
-    )
+    private static void CollectLegacyEFormidling(MetadataDocument document, List<Diagnostic> diagnostics)
     {
-        var eFormidling = appMetadata.GetProperty("eFormidling");
+        var eFormidling = document.Root.GetProperty("eFormidling");
         if (eFormidling.Type is NanoJsonType.Undefined or NanoJsonType.Null)
         {
             return;
         }
 
         diagnostics.Add(
-            Diagnostic.Create(
-                Diagnostics.Deprecations.LegacyEFormidling,
-                FileLocationHelper.GetLocation(text, eFormidling.Start, eFormidling.End)
-            )
+            Diagnostic.Create(Diagnostics.Deprecations.LegacyEFormidling, document.LocationOf(eFormidling))
         );
     }
 }

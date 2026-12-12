@@ -1,6 +1,3 @@
-using Altinn.App.Analyzers.Utils;
-using Altinn.Studio.Common.Serialization;
-
 namespace Altinn.App.Analyzers.Metadata;
 
 /// <summary>
@@ -14,28 +11,15 @@ internal static class ProcessEndDeletionUtils
     /// <summary>
     /// Appends a diagnostic when the given applicationmetadata.json combines the two settings.
     /// </summary>
-    internal static void CollectDiagnostics(AdditionalText text, CancellationToken token, List<Diagnostic> diagnostics)
+    internal static void CollectDiagnostics(MetadataDocument document, List<Diagnostic> diagnostics)
     {
-        string? textContent = text.GetText(token)?.ToString();
-        if (textContent is null)
-        {
-            return;
-        }
-
-        using var reader = AppFileJson.CreateReader();
-        if (!reader.TryRead(textContent, out var appMetadata, out _) || appMetadata.Type != NanoJsonType.Object)
-        {
-            // Malformed JSON and structural errors are reported by the FormDataWrapperAnalyzer (ALTINNAPP0002).
-            return;
-        }
-
-        var autoDelete = appMetadata.GetPropertyIgnoreCase("autoDeleteOnProcessEnd");
+        var autoDelete = document.Root.GetPropertyIgnoreCase("autoDeleteOnProcessEnd");
         if (!autoDelete.TryGetBool(out var deletes) || !deletes)
         {
             return;
         }
 
-        var preventDays = appMetadata.GetPropertyIgnoreCase("preventInstanceDeletionForDays");
+        var preventDays = document.Root.GetPropertyIgnoreCase("preventInstanceDeletionForDays");
         if (!preventDays.TryGetDouble(out var days) || days <= 0)
         {
             return;
@@ -44,7 +28,7 @@ internal static class ProcessEndDeletionUtils
         diagnostics.Add(
             Diagnostic.Create(
                 Diagnostics.Metadata.AutoDeleteWithDeletionPrevention,
-                FileLocationHelper.GetLocation(text, preventDays.Start, preventDays.End),
+                document.LocationOf(preventDays),
                 days
             )
         );

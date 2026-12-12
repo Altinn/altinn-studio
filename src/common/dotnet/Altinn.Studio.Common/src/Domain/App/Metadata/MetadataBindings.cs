@@ -64,8 +64,12 @@ sealed class MetadataBindings
     public static MetadataBindings? Parse(string text)
     {
         using var reader = AppFileJson.CreateReader();
-        return reader.TryRead(text, out var root, out _) && root.Type == NanoJsonType.Object
+        return Parse(text, reader, out _);
+    }
+
+    // A caller checking more than the bindings can use the same document until it disposes its reader.
+    internal static MetadataBindings? Parse(string text, NanoJsonReader reader, out NanoJsonValue root) =>
+        reader.TryRead(text, out root, out _) && root.Type == NanoJsonType.Object
             ? new MetadataBindings(text, root)
             : null;
-    }
 }
