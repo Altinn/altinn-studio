@@ -79,7 +79,7 @@ internal static class V8CompilationLoader
         var finding = result.Compilation is null
             ? UpgradeFinding.Review("analysis.syntax", analysis)
             : UpgradeFinding.Checked("analysis.semantic", analysis);
-        var step = report.Record(id, new MigrationResult([finding]));
+        var step = new UpgradeStep(id, new MigrationResult([finding]));
         report.Analysis = result.Compilation is null
             ? new UpgradeCheck("analysis", UpgradeCheckStatus.Unavailable) { Code = finding.Code }
             : new UpgradeCheck("analysis", UpgradeCheckStatus.Passed);

@@ -240,7 +240,8 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
             async context => await new IndexCshtmlMigrator(context.Root).Plan(context.CancellationToken)
         );
 
-        Assert.Equal(MigrationStatus.Completed, await pipeline.Run(rule));
+        await pipeline.Run(rule);
+        Assert.Equal(MigrationStatus.Completed, pipeline.Status);
         Assert.True(File.Exists(Path.Join(_app.Root, "App", Index)));
         workspace.Apply(workspace.InspectCandidate(token), token);
 

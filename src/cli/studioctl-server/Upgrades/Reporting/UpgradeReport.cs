@@ -1,16 +1,11 @@
-using System.Collections.Immutable;
-
 namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
-/// The observations in this run, in completion order. The writer records a whole immutable
-/// step at a time. A consumer can observe it live or read the same step from the plan later.
+/// The checks and publication constraints for one proposed upgrade. The trace holds the
+/// terminal observation for every operation. Only operations with a result contribute findings.
 /// </summary>
 internal sealed class UpgradeReport
 {
-    private readonly List<UpgradeStep> _steps = [];
-    private readonly Dictionary<string, ImmutableArray<string>> _blocked = new(StringComparer.Ordinal);
-
     private readonly HashSet<string> _applicationBlockers = new(StringComparer.Ordinal);
 
     public UpgradeTrace Trace { get; init; } = new();
@@ -23,17 +18,11 @@ internal sealed class UpgradeReport
 
     internal void Withhold(string rule) => _applicationBlockers.Add(rule);
 
-    internal IReadOnlyDictionary<string, ImmutableArray<string>> Blocked => _blocked;
-
-    internal void Block(string rule, ImmutableArray<string> causes) => _blocked.Add(rule, causes);
-
     internal IEnumerable<UpgradeCheck> BlockedChecks
     {
         get
         {
-            var groups = _blocked
-                .SelectMany(pair => pair.Value.Select(cause => (Cause: cause, Rule: pair.Key)))
-                .ToLookup(pair => pair.Cause, pair => pair.Rule, StringComparer.Ordinal);
+            var groups = BlockedRules().ToLookup(pair => pair.Cause, pair => pair.Rule, StringComparer.Ordinal);
             foreach (
                 var blocker in _applicationBlockers.Union(groups.Select(group => group.Key), StringComparer.Ordinal)
             )
@@ -48,14 +37,19 @@ internal sealed class UpgradeReport
         }
     }
 
-    public IEnumerable<UpgradeFinding> Findings => _steps.SelectMany(step => step.Findings);
-
-    public IReadOnlyList<UpgradeStep> Steps => _steps.AsReadOnly();
-
-    internal UpgradeStep Record(string ruleId, MigrationResult result)
+    private IEnumerable<(string Cause, string Rule)> BlockedRules()
     {
-        var step = new UpgradeStep(ruleId, result);
-        _steps.Add(step);
-        return step;
+        foreach (var operation in Trace.Outcomes)
+        {
+            if (operation is not { Operation: UpgradeOperation.RunRule, RuleId: { } rule })
+                continue;
+            foreach (var cause in operation.BlockedBy)
+                yield return (cause, rule);
+        }
     }
+
+    public IEnumerable<UpgradeFinding> Findings => Steps.SelectMany(step => step.Findings);
+
+    public IReadOnlyList<UpgradeStep> Steps =>
+        [.. Trace.Outcomes.Select(operation => operation.Step).OfType<UpgradeStep>()];
 }

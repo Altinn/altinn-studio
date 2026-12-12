@@ -50,7 +50,8 @@ public sealed class MigrationPipelineTests
             "source",
             _ => new MigrationResult(edits: [new DocumentEdit(path, null, [1])])
         );
-        Assert.Equal(MigrationStatus.Failed, await pipeline.Run(rule));
+        await pipeline.Run(rule);
+        Assert.Equal(MigrationStatus.Failed, pipeline.Status);
         Assert.False(File.Exists(path));
     }
 
@@ -167,6 +168,12 @@ public sealed class MigrationPipelineTests
         Assert.Equal(examined[1].BlockedBy, unexamined.BlockedBy);
         Assert.Equal(["source", "package"], pipeline.Check("verify", verify).BlockedBy);
         Assert.Equal(["source", "package", "edit"], report.Steps.Select(s => s.RuleId));
+        using var plan = new UpgradePlan(UpgradeOutcome.Manual, report, "", "");
+        Assert.Equal(["source", "package", "model", "edit", "verify"], plan.Operations.Select(o => o.RuleId));
+        Assert.Same(examined[1], plan.Operations[3]);
+        Assert.Same(plan.Steps[2], plan.Operations[3].Step);
+        Assert.Same(unexamined, plan.Operations[4]);
+        Assert.Null(plan.Operations[4].Step);
         Assert.Collection(
             report.BlockedChecks,
             sourceCheck =>
@@ -180,6 +187,29 @@ public sealed class MigrationPipelineTests
                 Assert.Equal(["edit", "verify"], packageCheck.BlockedRules);
             }
         );
+    }
+
+    [Fact]
+    public async Task APlanKeepsUnexaminedRulesAcrossBatchesWithoutASubscriber()
+    {
+        var report = new UpgradeReport();
+        var pipeline = new MigrationPipeline(".", null, report, TestContext.Current.CancellationToken);
+        var broken = Migration.Define("parse", MigrationResult (_) => throw new IOException("unreadable"));
+        var convert = Migration.Define("convert", _ => new MigrationResult());
+        var cleanup = Migration.Define("cleanup", _ => new MigrationResult()).Requires(convert);
+
+        await pipeline.Run([broken, convert]);
+        await pipeline.Run(cleanup);
+        using var plan = new UpgradePlan(UpgradeOutcome.Failed, report, "", "");
+        Assert.Equal(["parse", "convert", "cleanup"], plan.Operations.Select(o => o.RuleId));
+        Assert.Equal(
+            [UpgradeActivityState.Failed, UpgradeActivityState.NotRun, UpgradeActivityState.NotRun],
+            plan.Operations.Select(o => o.State)
+        );
+        Assert.Same(Assert.Single(plan.Steps), plan.Operations[0].Step);
+        Assert.All(plan.Operations.Skip(1), operation => Assert.Null(operation.Step));
+        Assert.Equal("migration.failed", Assert.Single(plan.Findings).Code);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.Run(convert));
     }
 
     [Fact]
@@ -250,6 +280,7 @@ public sealed class MigrationPipelineTests
         var blocked = Assert.Single(report.BlockedChecks);
         Assert.Equal(["target"], blocked.BlockedBy);
         Assert.Equal(["restore", "convert", "cleanup"], blocked.BlockedRules);
+        Assert.Equal(UpgradeCheckStatus.Unavailable, pipeline.Check("target", target).Status);
         Assert.Equal(UpgradeCheckStatus.Blocked, pipeline.Check("convert", convert).Status);
         Assert.Equal(UpgradeCheckStatus.Passed, pipeline.Check("inspect", independent).Status);
     }

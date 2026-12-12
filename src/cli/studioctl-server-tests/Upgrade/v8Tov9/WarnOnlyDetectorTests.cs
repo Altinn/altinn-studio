@@ -75,9 +75,9 @@ public sealed class WarnOnlyDetectorTests
         var report = new UpgradeReport { Trace = new UpgradeTrace(progress.Add) };
 
         var pipeline = new MigrationPipeline(app.Root, null, report, CancellationToken.None);
-        var result = await pipeline.Run(new CSharpMigrations(project, null).RemovedApiCheck());
+        await pipeline.Run(new CSharpMigrations(project, null).RemovedApiCheck());
 
-        Assert.Equal(MigrationStatus.Manual, result);
+        Assert.Equal(MigrationStatus.Manual, pipeline.Status);
         Assert.Equal(
             "csharp.removedApis",
             Assert.Single(progress, p => p.State == UpgradeActivityState.Started).RuleId

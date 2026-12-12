@@ -1,4 +1,4 @@
-using System.Collections.Immutable;
+using Altinn.Studio.Common.Domain;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
@@ -14,7 +14,7 @@ internal sealed class MigrationPipeline(
 )
 {
     private readonly AppFiles _files = new(root);
-    private readonly Dictionary<string, MigrationStatus> _executed = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, UpgradeProgress> _rules = new(StringComparer.Ordinal);
 
     public MigrationStatus Status { get; private set; }
 
@@ -24,56 +24,52 @@ internal sealed class MigrationPipeline(
         Validate(rules);
         foreach (var rule in rules)
         {
-            if (Status == MigrationStatus.Failed)
-            {
-                report.Trace.Omit(UpgradePhase.Plan, UpgradeOperation.RunRule, UpgradeActivityState.NotRun, rule.Id);
-                continue;
-            }
-
             cancellationToken.ThrowIfCancellationRequested();
-            var blockers = Blockers(rule);
-            if (blockers.IsEmpty)
-            {
-                await Execute(rule, null);
-                continue;
-            }
-
-            report.Block(rule.Id, blockers);
-            if (rule.RequiredForApplication)
-                foreach (var blocker in blockers)
-                    report.Withhold(blocker);
-            if (rule.AnalyzeIfBlocked is { } inspect)
-                await Execute(rule, inspect);
-            else
-                report.Trace.Omit(
-                    UpgradePhase.Plan,
-                    UpgradeOperation.RunRule,
-                    UpgradeActivityState.Blocked,
-                    rule.Id,
-                    [.. blockers]
-                );
+            _rules.Add(rule.Id, await RunRule(rule));
         }
     }
 
-    public async Task<MigrationStatus> Run(Migration migration)
+    public Task Run(Migration migration) => Run([migration]);
+
+    private async Task<UpgradeProgress> RunRule(Migration rule)
     {
-        await Run([migration]);
-        return report.Blocked.ContainsKey(migration.Id) ? Status : _executed.GetValueOrDefault(migration.Id, Status);
+        if (Status == MigrationStatus.Failed)
+            return report.Trace.Omit(UpgradePhase.Plan, UpgradeOperation.RunRule, UpgradeActivityState.NotRun, rule.Id);
+
+        var blockers = Blockers(rule);
+        if (blockers.Count == 0)
+            return await Execute(rule, blockers);
+
+        if (rule.RequiredForApplication)
+            foreach (var blocker in blockers)
+                report.Withhold(blocker);
+        return rule.AnalyzeIfBlocked is not null
+            ? await Execute(rule, blockers)
+            : report.Trace.Omit(
+                UpgradePhase.Plan,
+                UpgradeOperation.RunRule,
+                UpgradeActivityState.Blocked,
+                rule.Id,
+                blockers
+            );
     }
 
     internal UpgradeCheck Check(string name, Migration rule)
     {
-        if (report.Blocked.TryGetValue(rule.Id, out var blocker))
-            return new UpgradeCheck(name, UpgradeCheckStatus.Blocked) { BlockedBy = [.. blocker] };
-        if (!_executed.TryGetValue(rule.Id, out var result))
+        if (!_rules.TryGetValue(rule.Id, out var result))
             return new UpgradeCheck(name, UpgradeCheckStatus.NotRun);
-        return new UpgradeCheck(
-            name,
-            result == MigrationStatus.Completed ? UpgradeCheckStatus.Passed : UpgradeCheckStatus.Failed
-        );
+        var status = result.State switch
+        {
+            UpgradeActivityState.Blocked => UpgradeCheckStatus.Blocked,
+            UpgradeActivityState.NotRun => UpgradeCheckStatus.NotRun,
+            UpgradeActivityState.Unavailable => UpgradeCheckStatus.Unavailable,
+            UpgradeActivityState.Completed or UpgradeActivityState.Skipped => UpgradeCheckStatus.Passed,
+            _ => UpgradeCheckStatus.Failed,
+        };
+        return new UpgradeCheck(name, status) { BlockedBy = result.BlockedBy };
     }
 
-    private ImmutableArray<string> Blockers(Migration rule)
+    private ValueList<string> Blockers(Migration rule)
     {
         if (rule.Prerequisites.IsEmpty)
             return [];
@@ -84,16 +80,16 @@ internal sealed class MigrationPipeline(
 
         IEnumerable<string> Causes(string prerequisite)
         {
-            if (report.Blocked.TryGetValue(prerequisite, out var causes))
-                return causes;
-            return _executed[prerequisite] == MigrationStatus.Completed ? [] : [prerequisite];
+            var previous = _rules[prerequisite];
+            if (previous.BlockedBy.Count > 0)
+                return previous.BlockedBy;
+            return previous.Step?.Status == MigrationStatus.Completed ? [] : [prerequisite];
         }
     }
 
     private void Validate(Migration[] rules)
     {
-        var registered = new HashSet<string>(_executed.Keys, StringComparer.Ordinal);
-        registered.UnionWith(report.Blocked.Keys);
+        var registered = new HashSet<string>(_rules.Keys, StringComparer.Ordinal);
         foreach (var rule in rules)
         {
             foreach (var prerequisite in rule.Prerequisites)
@@ -108,8 +104,9 @@ internal sealed class MigrationPipeline(
         }
     }
 
-    private async Task Execute(Migration rule, InspectSource? inspect)
+    private async Task<UpgradeProgress> Execute(Migration rule, ValueList<string> blockers)
     {
+        var inspect = blockers.Count > 0 ? rule.AnalyzeIfBlocked : null;
         using var activity = report.Trace.Start(
             UpgradePhase.Plan,
             UpgradeOperation.RunRule,
@@ -163,30 +160,15 @@ internal sealed class MigrationPipeline(
         if (result.Status is MigrationStatus.Failed or MigrationStatus.Unavailable && rule.FailureAction is { } action)
             result = result.WithFailureAction(action);
 
-        var step = report.Record(rule.Id, result);
-        RecordStatus(rule.Id, result.Status);
-
-        if (inspect is not null && !result.Findings.Any(f => f.IsFailure))
-        {
-            activity.End(UpgradeActivityState.Blocked, [.. report.Blocked[rule.Id]], step);
-            return;
-        }
-
-        var state = result.Status switch
-        {
-            MigrationStatus.Failed => UpgradeActivityState.Failed,
-            MigrationStatus.Unavailable => UpgradeActivityState.Unavailable,
-            MigrationStatus.Manual => UpgradeActivityState.Manual,
-            _ when step.IsUnchanged => UpgradeActivityState.Skipped,
-            _ => UpgradeActivityState.Completed,
-        };
-        activity.End(state, step: step);
+        var step = new UpgradeStep(rule.Id, result);
+        RecordStatus(result.Status);
+        var state =
+            inspect is not null && result.Status != MigrationStatus.Failed ? UpgradeActivityState.Blocked : step.State;
+        return activity.End(state, blockers, step);
     }
 
-    private void RecordStatus(string ruleId, MigrationStatus status)
+    private void RecordStatus(MigrationStatus status)
     {
-        _executed.Add(ruleId, status);
-
         // A later clean or manual step never hides an earlier failure.
         Status = (Status, status) switch
         {

@@ -68,14 +68,19 @@ internal static class V8Tov9Upgrade
         }
 
         await pipeline.Run(project.AssemblyName().Requires(sourceBlocker));
-        if (pipeline.Status == MigrationStatus.Failed)
-            return UpgradeOutcome.Failed;
 
         // The original references are needed for semantic analysis. A resumed v9 project no longer
         // has a v8 compilation and uses syntax-only detection.
         token.ThrowIfCancellationRequested();
         SemanticAnalysis? analysis = null;
-        if (sourceBlocker is null && !alreadyTargetsV9 && !options.SkipSemanticAnalysis)
+        if (pipeline.Status == MigrationStatus.Failed)
+            report.Trace.Omit(
+                UpgradePhase.Analyze,
+                UpgradeOperation.CompileSource,
+                UpgradeActivityState.NotRun,
+                "csharp.analysis"
+            );
+        else if (sourceBlocker is null && !alreadyTargetsV9 && !options.SkipSemanticAnalysis)
         {
             analysis = await V8CompilationLoader.LoadAsync(report, projectFolder, projectFile, token);
         }

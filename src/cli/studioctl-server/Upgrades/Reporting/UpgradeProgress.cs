@@ -60,12 +60,15 @@ internal sealed record UpgradeProgress(
 }
 
 /// <summary>
-/// All activity in one run is sequential, including publications by the host. No progress
-/// needs to be retained by the runner. The plan and the host receipts stand on their own.
+/// Activity in one run is sequential. Keep one terminal observation per operation, even with
+/// no subscriber. Starting an operation is transient. Omitted work remains visible in the result.
 /// </summary>
 internal sealed class UpgradeTrace(Action<UpgradeProgress>? observe = null)
 {
     private int _sequence;
+    private readonly List<UpgradeProgress> _outcomes = [];
+
+    internal IReadOnlyList<UpgradeProgress> Outcomes => _outcomes.AsReadOnly();
     internal Guid RunId { get; } = Guid.NewGuid();
 
     internal Activity Start(
@@ -80,7 +83,7 @@ internal sealed class UpgradeTrace(Action<UpgradeProgress>? observe = null)
     }
 
     /// <summary>An operation that never started has just one observation.</summary>
-    internal void Omit(
+    internal UpgradeProgress Omit(
         UpgradePhase phase,
         UpgradeOperation operation,
         UpgradeActivityState state,
@@ -90,20 +93,27 @@ internal sealed class UpgradeTrace(Action<UpgradeProgress>? observe = null)
     {
         if (state is not (UpgradeActivityState.Skipped or UpgradeActivityState.Blocked or UpgradeActivityState.NotRun))
             throw new ArgumentOutOfRangeException(nameof(state));
-        Publish(phase, operation, state, ruleId, blockedBy);
+        return Publish(phase, operation, state, ruleId, blockedBy);
     }
 
-    private void Publish(
+    private UpgradeProgress Publish(
         UpgradePhase phase,
         UpgradeOperation operation,
         UpgradeActivityState state,
         string? ruleId,
         ValueList<string> blockedBy = default,
         UpgradeStep? step = null
-    ) =>
-        observe?.Invoke(
-            new UpgradeProgress(RunId, ++_sequence, phase, operation, ruleId, state, blockedBy) { Step = step }
-        );
+    )
+    {
+        var observation = new UpgradeProgress(RunId, ++_sequence, phase, operation, ruleId, state, blockedBy)
+        {
+            Step = step,
+        };
+        if (state != UpgradeActivityState.Started)
+            _outcomes.Add(observation);
+        observe?.Invoke(observation);
+        return observation;
+    }
 
     internal sealed class Activity(
         UpgradeTrace trace,
@@ -115,7 +125,7 @@ internal sealed class UpgradeTrace(Action<UpgradeProgress>? observe = null)
     {
         private bool _finished;
 
-        internal void End(
+        internal UpgradeProgress End(
             UpgradeActivityState state = UpgradeActivityState.Completed,
             ValueList<string> blockedBy = default,
             UpgradeStep? step = null
@@ -126,7 +136,7 @@ internal sealed class UpgradeTrace(Action<UpgradeProgress>? observe = null)
             if (step is not null && ruleId != step.RuleId)
                 throw new InvalidOperationException("An activity cannot publish another rule's result.");
             _finished = true;
-            trace.Publish(phase, operation, state, ruleId, blockedBy, step);
+            return trace.Publish(phase, operation, state, ruleId, blockedBy, step);
         }
 
         public void Dispose()

@@ -24,7 +24,7 @@ public sealed class UpgradeReportTests
             {
                 evidence.Clear();
                 beforeSecond = [.. events];
-                return new MigrationResult();
+                return new MigrationResult([UpgradeFinding.Skip("test.current")]);
             }
         );
 
@@ -46,6 +46,8 @@ public sealed class UpgradeReportTests
         Assert.Same(action, Assert.Single(step.Parts[0].Findings));
         Assert.True(step.Parts[1].IsUnchanged);
         Assert.Same(report.Steps[1], events[^1].Step);
+        Assert.Equal(UpgradeActivityState.Skipped, events[^1].State);
+        Assert.Equal("test.current", Assert.Single(report.Steps[1].Findings).Code);
     }
 
     [Fact]

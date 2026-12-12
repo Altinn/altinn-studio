@@ -61,7 +61,8 @@ internal sealed class UpgradePlan : IDisposable
         string Local(string text) => Paths?.Local(text) ?? text;
         Output = Local(output);
         Error = Local(error);
-        Steps = report.Steps.ToImmutableArray();
+        Operations = report.Trace.Outcomes.ToImmutableArray();
+        Steps = Operations.Select(operation => operation.Step).OfType<UpgradeStep>().ToImmutableArray();
         Findings = Steps.SelectMany(step => step.Findings).ToImmutableArray();
         var source = workspace?.SourceFiles ?? FrozenDictionary<string, string>.Empty;
         EvidenceHashes = Findings
@@ -87,9 +88,11 @@ internal sealed class UpgradePlan : IDisposable
     public UpgradeFinding? Problem { get; }
     public string? SourceDigest { get; }
     public string? CandidateDigest { get; }
+
     /// <summary>The candidate project declaration, if unambiguous. Resolution is separate.</summary>
     public string? TargetVersion { get; }
     public UpgradeLibrary Library { get; }
+    public IReadOnlyList<UpgradeProgress> Operations { get; }
     public IReadOnlyList<UpgradeChange> Changes { get; }
     public IReadOnlyList<UpgradeStep> Steps { get; }
     public IReadOnlyList<UpgradeFinding> Findings { get; }

@@ -29,7 +29,7 @@ internal static partial class UpgradePresentation
                 yield return RenderPart(markers, result.Paths);
                 continue;
             }
-            if (step.IsUnchanged && step.RuleId is "csharp.encoding" or "csharp.names")
+            if (step.Findings.Count == 0 && step.RuleId is "csharp.encoding" or "csharp.names")
                 continue;
 
             // Batch edits share a single rule but keep their original check results.

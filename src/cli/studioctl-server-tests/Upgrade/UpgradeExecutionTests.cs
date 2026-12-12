@@ -57,6 +57,10 @@ public sealed class UpgradeExecutionTests
                     Assert.Single(group, e => e.State == UpgradeActivityState.Started).Sequence < terminal.Sequence
                 );
         }
+        var finished = events.Where(o => o.State != UpgradeActivityState.Started).ToList();
+        Assert.Equal(finished.Count, applied.Operations.Count);
+        for (int i = 0; i < finished.Count; i++)
+            Assert.Same(finished[i], applied.Operations[i]);
         Assert.Equal(proposed.SourceDigest, applied.SourceDigest);
         Assert.Equal(proposed.CandidateDigest, applied.CandidateDigest);
         var staged = Assert.IsType<UpgradeFinding>(applied.Staging);

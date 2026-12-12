@@ -14,7 +14,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationStatus> Run(
+    private Task Run(
         UpgradeReport report,
         CSharpSourceScanner scanner,
         bool skipSemanticAnalysis,

@@ -17,7 +17,7 @@ internal sealed class UpgradePart
 
     internal string Id { get; }
     internal IReadOnlyList<UpgradeFinding> Findings { get; }
-    internal bool IsUnchanged => Findings.Count == 0;
+    internal bool IsUnchanged => Findings.All(f => f.Disposition == UpgradeDisposition.Unchanged);
 }
 
 /// <summary>
@@ -49,5 +49,15 @@ internal sealed class UpgradeStep
     public IReadOnlyList<UpgradeFinding> Findings { get; }
     public IReadOnlyList<UpgradePart> Parts { get; } = [];
     public int EditCount { get; }
-    public bool IsUnchanged => Findings.Count == 0 && EditCount == 0;
+    public bool IsUnchanged => EditCount == 0 && Findings.All(f => f.Disposition == UpgradeDisposition.Unchanged);
+
+    internal UpgradeActivityState State =>
+        Status switch
+        {
+            MigrationStatus.Failed => UpgradeActivityState.Failed,
+            MigrationStatus.Unavailable => UpgradeActivityState.Unavailable,
+            MigrationStatus.Manual => UpgradeActivityState.Manual,
+            _ when IsUnchanged => UpgradeActivityState.Skipped,
+            _ => UpgradeActivityState.Completed,
+        };
 }

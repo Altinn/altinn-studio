@@ -8,6 +8,18 @@ internal static class UpgradeResponseAssertions
 {
     extension(UpgradeReport report)
     {
+        internal void Record(string id, MigrationResult result)
+        {
+            using var activity = report.Trace.Start(
+                UpgradePhase.Plan,
+                UpgradeOperation.RunRule,
+                TestContext.Current.CancellationToken,
+                id
+            );
+            var step = new UpgradeStep(id, result);
+            activity.End(step.State, step: step);
+        }
+
         internal IReadOnlyList<RenderedUpgradeStep> RenderedSteps
         {
             get

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Altinn.Studio.Cli.Upgrade;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
@@ -12,7 +13,9 @@ internal sealed record UpgradeSummary(
     IReadOnlyList<UpgradeReceipt> Changes,
     IReadOnlyList<UpgradeFinding> Findings,
     IReadOnlyDictionary<string, string> EvidenceHashes,
-    IReadOnlyList<UpgradeCheck> Checks
+    IReadOnlyList<UpgradeCheck> Checks,
+    UpgradeLibrary Library,
+    IReadOnlyList<UpgradeProgress> Operations
 )
 {
     public UpgradeFinding? Problem { get; init; }
@@ -147,7 +150,9 @@ internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
             _receipts,
             _plan?.Findings ?? [],
             _plan?.EvidenceHashes ?? new Dictionary<string, string>(),
-            failureCheck is null ? checks : [.. checks, failureCheck]
+            failureCheck is null ? checks : [.. checks, failureCheck],
+            _plan?.Library ?? new UpgradeLibrary(),
+            Trace.Outcomes.ToImmutableArray()
         );
     }
 }
