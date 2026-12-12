@@ -103,10 +103,6 @@ internal sealed class AppSettingsRemovedKeysDetector
                 )
             );
         var result = new MigrationResult(_messages) { Findings = findings };
-        return new SettingsStep(
-            "Removed AppSettings keys",
-            "No removed AppSettings keys in the appsettings files",
-            result
-        );
+        return new SettingsStep("Removed AppSettings keys", result);
     }
 }

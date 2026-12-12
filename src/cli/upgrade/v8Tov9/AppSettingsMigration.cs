@@ -2,7 +2,7 @@ using System.Collections.Frozen;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
-internal sealed record SettingsStep(string Name, string CleanText, MigrationResult Result);
+internal sealed record SettingsStep(string Name, MigrationResult Result);
 
 internal sealed record SettingsPlan(IReadOnlyList<DocumentEdit> Edits, IReadOnlyList<SettingsStep> Steps);
 
@@ -131,7 +131,7 @@ internal static class AppSettingsMigration
                 ),
             ],
         };
-        return new SettingsStep("Unchecked settings", "", result);
+        return new SettingsStep("Unchecked settings", result);
     }
 
     private static SettingsStep Describe(Rule rule, IEnumerable<(string File, SettingDecision Decision)> matches)
@@ -160,7 +160,7 @@ internal static class AppSettingsMigration
         {
             Findings = [.. groups.Select(group => DescribeAction(rule, group.Key, group.Value))],
         };
-        return new SettingsStep(rule.Name, $"No {rule.Key} in the appsettings files", result);
+        return new SettingsStep(rule.Name, result);
     }
 
     private static UpgradeFinding DescribeAction(

@@ -114,30 +114,23 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
         }
     }
 
-    private void Install(UpgradeChange change, string path)
-    {
-        var directory = Directory.CreateDirectory(Path.GetDirectoryName(path) ?? throw new InvalidDataException());
-        var temporary = Path.Combine(directory.FullName, Path.GetRandomFileName());
-        try
-        {
-            File.Copy(Path.Combine(Root, change.Path), temporary);
-            if (Hash(temporary) != change.AfterHash)
-                throw new IOException($"The proposed content changed for {change.Path}.");
-            EnsureExpected(change);
-            if (!OperatingSystem.IsWindows() && change.BeforeHash is not null)
-                File.SetUnixFileMode(temporary, File.GetUnixFileMode(path));
-            File.Move(temporary, path, overwrite: change.BeforeHash is not null);
-        }
-        finally
-        {
-            File.Delete(temporary);
-        }
-    }
+    private void Install(UpgradeChange change, string path) =>
+        FileInstallation.Install(
+            path,
+            change.BeforeHash is not null,
+            temporary =>
+            {
+                File.Copy(Path.Combine(Root, change.Path), temporary);
+                if (Hash(temporary) != change.AfterHash)
+                    throw new IOException($"The proposed content changed for {change.Path}.");
+            },
+            () => EnsureExpected(change)
+        );
 
     private string EnsureExpected(UpgradeChange change)
     {
         var path = SafePath.Resolve(_sourceRoot, change.Path);
-        DocumentEdit.EnsureWritable(path);
+        FileInstallation.EnsureWritable(path);
         if (Hash(path) != change.BeforeHash || Directory.Exists(path))
             throw new IOException($"The file changed during the upgrade: {change.Path}. Review it before retrying.");
         return path;
@@ -160,8 +153,13 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
             }
 
             if (reader.Needs(path))
-                reader.Read(path, File.ReadAllBytes(readFrom));
-            files.Add(relative, Hash(readFrom) ?? throw new IOException($"App file disappeared: {relative}"));
+            {
+                var bytes = File.ReadAllBytes(readFrom);
+                reader.Read(path, bytes);
+                files.Add(relative, Convert.ToHexStringLower(SHA256.HashData(bytes)));
+            }
+            else
+                files.Add(relative, Hash(readFrom) ?? throw new IOException($"App file disappeared: {relative}"));
         }
 
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -217,22 +215,3 @@ internal sealed record UpgradeCandidate(
     string Digest,
     IReadOnlyList<UpgradeChange> Changes
 );
-
-public sealed record UpgradeChange(string Path, string? BeforeHash, string? AfterHash)
-{
-    /// <summary>Verify the resulting file or deletion before acting on it, for example before staging it.</summary>
-    public bool MatchesProposedContent(string projectFolder)
-    {
-        var file = SafePath.Resolve(projectFolder, Path);
-        return !Directory.Exists(file) && UpgradeWorkspace.Hash(file) == AfterHash;
-    }
-
-    public IReadOnlyList<string> Owners { get; init; } = [];
-    public string Operation =>
-        (BeforeHash, AfterHash) switch
-        {
-            (null, _) => "create",
-            (_, null) => "delete",
-            _ => "replace",
-        };
-}
