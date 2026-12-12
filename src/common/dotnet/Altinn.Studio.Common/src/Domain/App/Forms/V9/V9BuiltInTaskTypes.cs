@@ -4,14 +4,14 @@ namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
 /// The task types shipped by the v9 app libraries. The runtime compares each type exactly as written.
-/// The app backend tests check these names and categories against the task classes in the shipped assemblies.
+/// Keep the names and categories aligned with the v9 runtime, including exact case.
 /// </summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
 #else
 internal
 #endif
-static class BuiltInTaskTypes
+static class V9BuiltInTaskTypes
 {
     /// <summary>The runtime fallback for a task without a type.</summary>
     public const string NullType = "NullType";
@@ -26,6 +26,10 @@ static class BuiltInTaskTypes
 
     /// <summary>Types that require an ordinary BPMN task.</summary>
     public static ValueList<string> ProcessTasks { get; } = [.. TasksWithDefaultDataType, "confirmation", "feedback"];
+
+    /// <summary>Whether v9 supplies an implementation, including the fallback task.</summary>
+    public static bool IsBuiltIn(string taskType) =>
+        taskType == NullType || ProcessTasks.Contains(taskType) || ServiceTasks.Contains(taskType);
 
     /// <summary>
     /// Whether the task's UI needs a default data type. Returns <c>null</c> for an unknown type, whose behavior

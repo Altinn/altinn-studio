@@ -8,7 +8,7 @@ namespace Studioctl.Tests.Upgrade.v8Tov9;
 
 public sealed class LayoutSetMigrationTests
 {
-    private static readonly TaskBindings _bindings = new TaskBindingReader().Build();
+    private static readonly V9UiBindings _bindings = new V9UiBindingReader().Build();
 
     private static Dictionary<string, byte[]> Documents() =>
         new(StringComparer.Ordinal)
@@ -95,8 +95,8 @@ public sealed class LayoutSetMigrationTests
             Assert.Equal(files["form/assets/file.bin"], result[$"{task}/assets/file.bin"]);
             Assert.Equal(files["form/layouts/Page.json"], result[$"{task}/layouts/Page.json"]);
             var settings = result[$"{task}/Settings.json"];
-            Assert.IsType<TaskSettings.Unchanged>(
-                TaskSettings.EnsureDefaultDataType(_bindings, task, "model", settings)
+            Assert.IsType<V9TaskSettingsEdit.Unchanged>(
+                V9TaskSettingsEdit.EnsureDefaultDataType(_bindings, task, "model", settings)
             );
             Assert.Contains("\"unknown\" : \"A B\",\r\n", Encoding.UTF8.GetString(settings), StringComparison.Ordinal);
         }

@@ -63,7 +63,7 @@ public sealed class AppFilesTests
         var current = Assert.IsType<MetadataRevision>(await app.Files.ReadMetadata(token));
         Assert.Same(current.Path, after.Metadata);
         Assert.NotSame(before, current);
-        Assert.Equal(TaskBindingIssue.UndeclaredDataType, after.CheckDefaultDataType(null, "first"));
+        Assert.Equal(V9UiBindingIssue.UndeclaredDataType, after.CheckDefaultDataType(null, "first"));
         Assert.Null(after.CheckDefaultDataType(null, "other"));
         Assert.Null(bindings.CheckDefaultDataType(null, "first"));
         var result = DataTypeTaskIdsMigration.Plan(current);
@@ -77,7 +77,7 @@ public sealed class AppFilesTests
         Assert.Null(app.Files.ReadBindings().Metadata);
         app.WriteBytes(path, [0xFF]);
         Assert.Equal(
-            TaskBindingIssue.MetadataUnavailable,
+            V9UiBindingIssue.MetadataUnavailable,
             app.Files.ReadBindings().CheckDefaultDataType(null, "other")
         );
     }

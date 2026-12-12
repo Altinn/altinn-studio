@@ -19,9 +19,9 @@ internal sealed class AppFiles(string root) : AppSource
         return file is null ? null : ObserveMetadata(file, await File.ReadAllBytesAsync(file, token));
     }
 
-    internal TaskBindings ReadBindings()
+    internal V9UiBindings ReadBindings()
     {
-        var reader = new TaskBindingReader();
+        var reader = new V9UiBindingReader();
         if (Find(root, AppPaths.Metadata) is { } file)
         {
             var revision = ObserveMetadata(file, File.ReadAllBytes(file));

@@ -17,8 +17,8 @@ internal static class ServiceTaskElementMigration
     private const string TaskName = "task";
     private const string ServiceTaskName = "serviceTask";
 
-    private static readonly XNamespace _bpmnNs = "http://www.omg.org/spec/BPMN/20100524/MODEL";
-    private static readonly XNamespace _altinnNs = "http://altinn.no/process";
+    private static readonly XNamespace _bpmnNs = FormsProcess.BpmnNamespace;
+    private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
     public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits = default)
     {
@@ -51,7 +51,7 @@ internal static class ServiceTaskElementMigration
         var tasks = document
             .Descendants(_bpmnNs + TaskName)
             .Select(task => (Element: task, Type: TaskType(task)))
-            .Where(task => task.Type is not null && BuiltInTaskTypes.ServiceTasks.Contains(task.Type))
+            .Where(task => task.Type is not null && V9BuiltInTaskTypes.ServiceTasks.Contains(task.Type))
             .ToList();
         if (tasks.Count == 0)
             return new MigrationResult();

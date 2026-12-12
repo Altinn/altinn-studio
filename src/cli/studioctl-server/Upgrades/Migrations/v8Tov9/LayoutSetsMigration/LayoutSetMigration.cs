@@ -17,7 +17,7 @@ internal sealed class LayoutSetMigration
     private const string Settings = AppPaths.TaskSettingsFileName;
     private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
 
-    private readonly TaskBindings _bindings;
+    private readonly V9UiBindings _bindings;
     private readonly Dictionary<string, Dictionary<string, byte[]>> _folders = new(StringComparer.Ordinal);
     private readonly List<DocumentEdit> _edits = [];
     private readonly List<UpgradeFinding> _issues = [];
@@ -26,7 +26,7 @@ internal sealed class LayoutSetMigration
     private int _copies;
     private int _renames;
 
-    private LayoutSetMigration(UiFiles files, TaskBindings bindings)
+    private LayoutSetMigration(UiFiles files, V9UiBindings bindings)
     {
         _bindings = bindings;
         foreach (var (file, bytes) in files)
@@ -44,7 +44,7 @@ internal sealed class LayoutSetMigration
         }
     }
 
-    internal static LayoutSetPlan Plan(UiFiles files, TaskBindings bindings)
+    internal static LayoutSetPlan Plan(UiFiles files, V9UiBindings bindings)
     {
         if (!files.TryGetValue(Mapping, out var mapping))
             return new LayoutSetPlan();
@@ -246,8 +246,8 @@ internal sealed class LayoutSetMigration
     private bool PlanSettings(LayoutSet set, string id, byte[]? source, byte[]? target)
     {
         var taskId = set.IsSubform || (set.Tasks.Count == 0 && set.Type == "receipt") ? null : id;
-        TaskSettings Bind(byte[]? bytes) =>
-            TaskSettings.CarryForwardDefaultDataType(
+        V9TaskSettingsEdit Bind(byte[]? bytes) =>
+            V9TaskSettingsEdit.CarryForwardDefaultDataType(
                 _bindings,
                 taskId,
                 set.DataType,
@@ -257,7 +257,7 @@ internal sealed class LayoutSetMigration
 
         var current = target ?? source;
         var edit = Bind(current);
-        if (edit is TaskSettings.InvalidBinding { Issue: TaskBindingIssue.MissingDataType } missing)
+        if (edit is V9TaskSettingsEdit.InvalidBinding { Issue: V9UiBindingIssue.MissingDataType } missing)
         {
             // A missing binding is not permission to invent one. Only copy the original settings
             // verbatim, and never overwrite a destination that has already diverged.
@@ -268,25 +268,25 @@ internal sealed class LayoutSetMigration
                 _issues.Add(LayoutFindings.SettingsConflict(id, set, id));
             return true;
         }
-        if (edit is TaskSettings.InvalidBinding binding)
+        if (edit is V9TaskSettingsEdit.InvalidBinding binding)
         {
             _issues.Add(LayoutFindings.Binding(_bindings, id, set, binding.Issue));
             return false;
         }
-        if (edit is TaskSettings.Conflict)
+        if (edit is V9TaskSettingsEdit.Conflict)
         {
             _issues.Add(LayoutFindings.SettingsConflict(id, set, target is null ? set.Id : id));
             return false;
         }
-        var proposed = edit is TaskSettings.Changed replacement ? FormatSettings(replacement) : current;
+        var proposed = edit is V9TaskSettingsEdit.Changed replacement ? FormatSettings(replacement) : current;
         // A resumed destination must still contain all unrelated source settings. Otherwise deleting
         // the old folder would silently discard the developer's changes.
         if (source is not null && target is not null && !ReferenceEquals(source, target))
         {
             var fromSource = Bind(source);
-            var expected = fromSource is TaskSettings.Changed changed ? FormatSettings(changed) : source;
+            var expected = fromSource is V9TaskSettingsEdit.Changed changed ? FormatSettings(changed) : source;
             if (
-                fromSource is TaskSettings.Conflict or TaskSettings.InvalidBinding
+                fromSource is V9TaskSettingsEdit.Conflict or V9TaskSettingsEdit.InvalidBinding
                 || !expected.AsSpan().SequenceEqual(proposed)
             )
             {
@@ -301,7 +301,7 @@ internal sealed class LayoutSetMigration
 
     // The v9 upgrader emits indented UTF-8 without a preamble for ordinary JSON.
     // Keep the lossless domain edit for comments and trailing commas.
-    private static byte[] FormatSettings(TaskSettings.Changed replacement)
+    private static byte[] FormatSettings(V9TaskSettingsEdit.Changed replacement)
     {
         try
         {

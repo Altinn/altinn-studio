@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 
@@ -29,10 +30,10 @@ internal sealed class PdfProcessRewriter
 {
     private readonly XDocument _doc;
     private readonly string _processFile;
-    private readonly XNamespace _altinnNs = "http://altinn.no/process";
-    private readonly XNamespace _bpmndiNs = "http://www.omg.org/spec/BPMN/20100524/DI";
-    private readonly XNamespace _dcNs = "http://www.omg.org/spec/DD/20100524/DC";
-    private readonly XNamespace _diNs = "http://www.omg.org/spec/DD/20100524/DI";
+    private readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
+    private readonly XNamespace _bpmndiNs = FormsProcess.BpmnDiagramNamespace;
+    private readonly XNamespace _dcNs = FormsProcess.DiagramCoordinatesNamespace;
+    private readonly XNamespace _diNs = FormsProcess.DiagramNamespace;
     private readonly List<UpgradeFinding> _findings = [];
     private readonly List<string> _skippedTasks = new();
     private readonly List<string> _insertedTasks = new();

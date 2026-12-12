@@ -27,7 +27,7 @@ internal sealed class FiksArkivSettingsMigrator
     private const string MoveToNextTask = nameof(FiksSetting.MoveToNextTask);
     private const string MarkInstanceComplete = nameof(FiksSetting.MarkInstanceComplete);
     private static readonly string[] _settingNames = [MoveToNextTask, MarkInstanceComplete];
-    private static readonly XNamespace _altinnNs = "http://altinn.no/process";
+    private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
     private readonly string _projectFolder;
 

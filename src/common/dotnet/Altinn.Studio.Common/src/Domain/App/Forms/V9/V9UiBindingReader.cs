@@ -6,7 +6,7 @@ using System.Xml;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// Reads the process and metadata needed to check a UI binding. These documents can be read alongside
+/// Reads the process and metadata needed to check a v9 UI binding. These documents can be read alongside
 /// <see cref="AppDescriptionReader"/> even when the app is partway through a change of library version.
 /// </summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
@@ -14,7 +14,7 @@ public
 #else
 internal
 #endif
-sealed class TaskBindingReader : IAppSourceReader
+sealed class V9UiBindingReader : IAppSourceReader
 {
     private AppFilePath? _metadataPath;
     private AppFilePath? _processPath;
@@ -68,7 +68,7 @@ sealed class TaskBindingReader : IAppSourceReader
     }
 
     /// <summary>Returns an immutable snapshot. Later reads cannot change a previous decision.</summary>
-    public TaskBindings Build() => new(_metadataPath, _dataTypes, _processPath, _tasks);
+    public V9UiBindings Build() => new(_metadataPath, _dataTypes, _processPath, _tasks);
 
     private static Dictionary<string, string?>? ReadTasks(string content)
     {

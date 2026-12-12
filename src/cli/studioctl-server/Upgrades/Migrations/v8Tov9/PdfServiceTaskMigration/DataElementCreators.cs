@@ -29,7 +29,7 @@ internal enum DataElementCreation
 /// </summary>
 internal sealed class DataElementCreators
 {
-    private static readonly XNamespace _altinnNs = "http://altinn.no/process";
+    private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
     private readonly HashSet<string> _created;
     private readonly CodeCreatedDataTypes _code;

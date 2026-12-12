@@ -212,7 +212,7 @@ internal static class PdfTaskUiPlanner
             var blockers = PdfLayoutRetargeting.Retarget(proposed, name, taskId).Blockers;
             if (blockers.Count > 0)
                 return (name, blockers);
-            if (TaskSettingsDocument.Parse(settingsText) is not { } binding)
+            if (V9TaskSettingsDocument.Parse(settingsText) is not { } binding)
                 return (name, [new PdfLayoutBlocker.Document(PdfLayoutIssue.AmbiguousSettings)]);
             if (binding.DefaultDataType is null)
                 return (name, [new PdfLayoutBlocker.Document(PdfLayoutIssue.MissingDefaultDataType)]);

@@ -8,41 +8,41 @@ internal static class LayoutFindings
     private const string Ambiguous = "task.defaultDataType.ambiguous";
 
     internal static UpgradeFinding Binding(
-        TaskBindings bindings,
+        V9UiBindings bindings,
         string id,
         LayoutSet source,
-        TaskBindingIssue issue
+        V9UiBindingIssue issue
     ) =>
         issue switch
         {
-            TaskBindingIssue.MissingDataType => Manual(
+            V9UiBindingIssue.MissingDataType => Manual(
                 "task.defaultDataType.missing",
                 "connectDataModel",
                 id,
                 Mapping(source)
             ),
-            TaskBindingIssue.MetadataUnavailable => Manual(
+            V9UiBindingIssue.MetadataUnavailable => Manual(
                 "task.defaultDataType.unavailable",
                 "connectDataModel",
                 id,
                 Mapping(source),
                 new UpgradeEvidence(bindings.Metadata?.Value ?? AppPaths.Metadata, 0, "dataTypes")
             ),
-            TaskBindingIssue.UndeclaredDataType => Manual(
+            V9UiBindingIssue.UndeclaredDataType => Manual(
                 "task.defaultDataType.notFound",
                 "connectDataModel",
                 id,
                 Mapping(source),
                 new UpgradeEvidence(bindings.Metadata?.Value ?? AppPaths.Metadata, 0, "dataTypes")
             ),
-            TaskBindingIssue.ProcessUnavailable => Manual(
+            V9UiBindingIssue.ProcessUnavailable => Manual(
                 "task.defaultDataType.process",
                 "connectDataModel",
                 id,
                 Mapping(source),
                 new UpgradeEvidence(bindings.Process?.Value ?? AppPaths.Process, 0, id)
             ),
-            TaskBindingIssue.UnknownTaskType => Manual(
+            V9UiBindingIssue.UnknownTaskType => Manual(
                 "task.defaultDataType.unknownTaskType",
                 "checkTaskType",
                 id,

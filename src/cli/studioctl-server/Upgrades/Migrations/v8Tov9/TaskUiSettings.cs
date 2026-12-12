@@ -71,7 +71,7 @@ internal sealed class TaskUiSettings
         var settingsFile = Path.Combine(uiFolder, folderName, AppPaths.TaskSettingsFileName);
         if (IsPlainFolderName(folderName) && File.Exists(settingsFile))
         {
-            var settings = TaskSettingsDocument.Parse(File.ReadAllBytes(settingsFile));
+            var settings = V9TaskSettingsDocument.Parse(File.ReadAllBytes(settingsFile));
             if (settings is null)
             {
                 findings?.Add(

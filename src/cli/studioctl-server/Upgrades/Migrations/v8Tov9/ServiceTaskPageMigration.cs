@@ -35,7 +35,7 @@ internal static class ServiceTaskPageMigration
 {
     internal const string PdfTaskType = "pdf";
     private const string SubformPdfTaskType = "subformPdf";
-    private static readonly XNamespace _altinnNs = "http://altinn.no/process";
+    private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
     private static readonly JsonDocumentOptions _documentOptions = new()
     {
@@ -162,7 +162,7 @@ internal static class ServiceTaskPageMigration
                 if (
                     (
                         task.Name.LocalName == "serviceTask"
-                        || (taskType is not null && BuiltInTaskTypes.ServiceTasks.Contains(taskType))
+                        || (taskType is not null && V9BuiltInTaskTypes.ServiceTasks.Contains(taskType))
                     ) && task.Attribute("id")?.Value is { } taskId
                 )
                     yield return (taskId, taskType);

@@ -207,7 +207,7 @@ internal static class ComponentFormPropertiesMigration
         string? defaultDataType;
         try
         {
-            defaultDataType = TaskSettingsDocument.Parse(File.ReadAllBytes(settingsPath))?.DefaultDataType;
+            defaultDataType = V9TaskSettingsDocument.Parse(File.ReadAllBytes(settingsPath))?.DefaultDataType;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

@@ -12,7 +12,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
 /// </summary>
 internal static class CustomTaskTypeAdvisor
 {
-    private static readonly XNamespace _altinnNs = "http://altinn.no/process";
+    private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
     /// <summary>
     /// Returns one warning naming every custom task type and the tasks that have it, or nothing when there are none.
@@ -48,7 +48,7 @@ internal static class CustomTaskTypeAdvisor
             .Where(e => e.Name.LocalName == "process")
             .Elements()
             .Select(task => (Id: task.Attribute("id")?.Value, Type: TaskType(task)))
-            .Where(task => !string.IsNullOrEmpty(task.Type) && !IsBuiltIn(task.Type))
+            .Where(task => !string.IsNullOrEmpty(task.Type) && !V9BuiltInTaskTypes.IsBuiltIn(task.Type))
             .Select(task => ProcessEvidence.Task(task.Id, task.Type ?? string.Empty))
             .ToArray();
         if (tasks is null or { Length: 0 })
@@ -64,11 +64,6 @@ internal static class CustomTaskTypeAdvisor
         );
         return new MigrationResult(findings: [decision]);
     }
-
-    private static bool IsBuiltIn(string taskType) =>
-        BuiltInTaskTypes.ServiceTasks.Contains(taskType)
-        || BuiltInTaskTypes.ProcessTasks.Contains(taskType)
-        || taskType == BuiltInTaskTypes.NullType;
 
     private static string? TaskType(XElement task) =>
         task.Element(XName.Get("extensionElements", task.Name.NamespaceName))

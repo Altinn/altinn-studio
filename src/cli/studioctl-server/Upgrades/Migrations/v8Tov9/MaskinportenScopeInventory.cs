@@ -90,8 +90,8 @@ internal static class MaskinportenScopeInventory
         "MaskinportenTokenRequest",
     };
 
-    private static readonly XNamespace _bpmnNs = "http://www.omg.org/spec/BPMN/20100524/MODEL";
-    private static readonly XNamespace _altinnNs = "http://altinn.no/process";
+    private static readonly XNamespace _bpmnNs = FormsProcess.BpmnNamespace;
+    private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
     public static MigrationResult Inspect(CSharpSourceScanner scanner, string projectFolder)
     {

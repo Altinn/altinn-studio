@@ -11,7 +11,7 @@ public
 #else
 internal
 #endif
-enum TaskSettingsIssue
+enum V9TaskSettingsIssue
 {
     /// <summary>The settings are malformed or ambiguous.</summary>
     InvalidSettings,
@@ -21,25 +21,25 @@ enum TaskSettingsIssue
 }
 
 /// <summary>
-/// The result of a lossless task settings edit. The caller owns the input and decides where to publish a replacement.
+/// The result of a lossless edit to a v9 task settings file. The caller owns the input and decides where to publish a replacement.
 /// </summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
 #else
 internal
 #endif
-abstract record TaskSettings
+abstract record V9TaskSettingsEdit
 {
-    private TaskSettings() { }
+    private V9TaskSettingsEdit() { }
 
     /// <summary>The requested settings already hold, including an absent file with no required values.</summary>
-    public sealed record Unchanged : TaskSettings
+    public sealed record Unchanged : V9TaskSettingsEdit
     {
         internal Unchanged() { }
     }
 
     /// <summary>The task settings need an update.</summary>
-    public sealed record Changed : TaskSettings
+    public sealed record Changed : V9TaskSettingsEdit
     {
         internal Changed(ReadOnlyMemory<byte> content) => Content = content;
 
@@ -48,25 +48,25 @@ abstract record TaskSettings
     }
 
     /// <summary>The process or metadata rules reject the requested binding before any edit.</summary>
-    public sealed record InvalidBinding : TaskSettings
+    public sealed record InvalidBinding : V9TaskSettingsEdit
     {
-        internal InvalidBinding(TaskBindingIssue issue) => Issue = issue;
+        internal InvalidBinding(V9UiBindingIssue issue) => Issue = issue;
 
         /// <summary>The binding rule that prevented the edit.</summary>
-        public TaskBindingIssue Issue { get; }
+        public V9UiBindingIssue Issue { get; }
     }
 
     /// <summary>The document cannot accommodate the requested change.</summary>
-    public sealed record Conflict : TaskSettings
+    public sealed record Conflict : V9TaskSettingsEdit
     {
-        internal Conflict(TaskSettingsIssue issue) => Issue = issue;
+        internal Conflict(V9TaskSettingsIssue issue) => Issue = issue;
 
         /// <summary>Why the existing document could not be updated.</summary>
-        public TaskSettingsIssue Issue { get; }
+        public V9TaskSettingsIssue Issue { get; }
     }
 
     /// <summary>Set only the folder type, preserving any existing model binding.</summary>
-    public static TaskSettings EnsureLayoutType(ReadOnlyMemory<byte>? document, string layoutType)
+    public static V9TaskSettingsEdit EnsureLayoutType(ReadOnlyMemory<byte>? document, string layoutType)
     {
         if (string.IsNullOrWhiteSpace(layoutType))
         {
@@ -82,8 +82,8 @@ abstract record TaskSettings
     /// Ensure the task's binding and, where supplied, layout type. Both are checked before proposing a change.
     /// A null document means there is no file yet. A null task is a standalone folder such as a subform.
     /// </summary>
-    public static TaskSettings EnsureDefaultDataType(
-        TaskBindings bindings,
+    public static V9TaskSettingsEdit EnsureDefaultDataType(
+        V9UiBindings bindings,
         string? taskId,
         string? dataType,
         ReadOnlyMemory<byte>? document,
@@ -102,8 +102,8 @@ abstract record TaskSettings
     /// Move a reference already present in the app to a settings document. Copying the same ID
     /// requires that it exists, but does not select a declaration or create a new relationship.
     /// </summary>
-    public static TaskSettings CarryForwardDefaultDataType(
-        TaskBindings bindings,
+    public static V9TaskSettingsEdit CarryForwardDefaultDataType(
+        V9UiBindings bindings,
         string? taskId,
         string? dataType,
         ReadOnlyMemory<byte>? document,
@@ -113,15 +113,15 @@ abstract record TaskSettings
             ? new InvalidBinding(issue)
             : Edit(document, dataType, layoutType);
 
-    private static TaskSettings Edit(ReadOnlyMemory<byte>? document, string? dataType, string? layoutType)
+    private static V9TaskSettingsEdit Edit(ReadOnlyMemory<byte>? document, string? dataType, string? layoutType)
     {
-        var settings = document is { } content ? TaskSettingsDocument.Parse(content) : TaskSettingsDocument.Empty;
-        return settings?.Ensure(dataType, layoutType) ?? new Conflict(TaskSettingsIssue.InvalidSettings);
+        var settings = document is { } content ? V9TaskSettingsDocument.Parse(content) : V9TaskSettingsDocument.Empty;
+        return settings?.Ensure(dataType, layoutType) ?? new Conflict(V9TaskSettingsIssue.InvalidSettings);
     }
 }
 
 /// <summary>
-/// The root declarations that bind a task or subform folder. Property names match the runtime ignoring case,
+/// The v9 declarations that bind a task or subform folder. Property names match the runtime ignoring case,
 /// while data type IDs keep their exact spelling. Only missing properties may be inserted.
 /// </summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
@@ -129,7 +129,7 @@ public
 #else
 internal
 #endif
-sealed class TaskSettingsDocument
+sealed class V9TaskSettingsDocument
 {
     private const string DataTypeKey = "defaultDataType";
     private const string LayoutTypeKey = "type";
@@ -139,7 +139,7 @@ sealed class TaskSettingsDocument
     private readonly string _separatorBefore = "";
     private readonly string _separatorAfter = "";
 
-    private TaskSettingsDocument(string text, NanoJsonValue root, NanoJsonValue dataType, NanoJsonValue layoutType)
+    private V9TaskSettingsDocument(string text, NanoJsonValue root, NanoJsonValue dataType, NanoJsonValue layoutType)
     {
         _text = text;
         _insertAt = root.Start + 1;
@@ -169,7 +169,7 @@ sealed class TaskSettingsDocument
         LayoutType = layoutType.TryGetString(out var type) ? type : null;
     }
 
-    internal static TaskSettingsDocument Empty { get; } =
+    internal static V9TaskSettingsDocument Empty { get; } =
         Parse("{\n}") ?? throw new InvalidOperationException("Empty settings must be a JSON object.");
 
     /// <summary>Whether the folder has a declaration, even if its value cannot name a data type.</summary>
@@ -185,7 +185,7 @@ sealed class TaskSettingsDocument
     public string? LayoutType { get; }
 
     /// <summary>Reads UTF-8 settings, preserving a byte order mark for subsequent edits.</summary>
-    public static TaskSettingsDocument? Parse(ReadOnlyMemory<byte> content)
+    public static V9TaskSettingsDocument? Parse(ReadOnlyMemory<byte> content)
     {
         try
         {
@@ -198,7 +198,7 @@ sealed class TaskSettingsDocument
     }
 
     /// <summary>Returns null for malformed documents or duplicate declarations, including different spellings by case.</summary>
-    public static TaskSettingsDocument? Parse(string text)
+    public static V9TaskSettingsDocument? Parse(string text)
     {
         using var reader = AppFileJson.CreateReader(allowDuplicateKeys: false);
         if (!reader.TryRead(text, out var root, out _) || root.Type != NanoJsonType.Object)
@@ -208,17 +208,17 @@ sealed class TaskSettingsDocument
 
         var (model, repeatedModel) = AppFileJson.ReadProperty(root, DataTypeKey);
         var (type, repeatedType) = AppFileJson.ReadProperty(root, LayoutTypeKey);
-        return repeatedModel || repeatedType ? null : new TaskSettingsDocument(text, root, model, type);
+        return repeatedModel || repeatedType ? null : new V9TaskSettingsDocument(text, root, model, type);
     }
 
     /// <summary>
     /// Fill in the missing declarations of a standalone subform with its known data type.
     /// A folder can already be used by other tasks, so existing declarations take precedence.
     /// </summary>
-    public TaskSettings CompleteSubform(string? dataType) =>
+    public V9TaskSettingsEdit CompleteSubform(string? dataType) =>
         Ensure(HasDefaultDataType ? null : dataType, HasLayoutType ? null : "subform");
 
-    internal TaskSettings Ensure(string? dataType, string? layoutType)
+    internal V9TaskSettingsEdit Ensure(string? dataType, string? layoutType)
     {
         List<string>? additions = null;
         if (
@@ -226,12 +226,12 @@ sealed class TaskSettingsDocument
             || !EnsureField(LayoutTypeKey, layoutType, HasLayoutType, LayoutType)
         )
         {
-            return new TaskSettings.Conflict(TaskSettingsIssue.ConflictingValue);
+            return new V9TaskSettingsEdit.Conflict(V9TaskSettingsIssue.ConflictingValue);
         }
 
         if (additions is null)
         {
-            return new TaskSettings.Unchanged();
+            return new V9TaskSettingsEdit.Unchanged();
         }
 
         // Strict UTF-8 round-trips the BOM and every byte outside the insertion.
@@ -239,11 +239,11 @@ sealed class TaskSettingsDocument
         string insertion = _separatorBefore + indent + string.Join("," + indent, additions) + _separatorAfter;
         try
         {
-            return new TaskSettings.Changed(AppFileText.Encode(_text.Insert(_insertAt, insertion)));
+            return new V9TaskSettingsEdit.Changed(AppFileText.Encode(_text.Insert(_insertAt, insertion)));
         }
         catch (EncoderFallbackException)
         {
-            return new TaskSettings.Conflict(TaskSettingsIssue.InvalidSettings);
+            return new V9TaskSettingsEdit.Conflict(V9TaskSettingsIssue.InvalidSettings);
         }
 
         bool EnsureField(string name, string? value, bool present, string? existing)

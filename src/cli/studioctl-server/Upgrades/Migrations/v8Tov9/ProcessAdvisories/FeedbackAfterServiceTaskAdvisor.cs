@@ -24,7 +24,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
 internal sealed class FeedbackAfterServiceTaskAdvisor
 {
     private readonly string _projectFolder;
-    private static readonly XNamespace _altinnNs = "http://altinn.no/process";
+    private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
     public FeedbackAfterServiceTaskAdvisor(string projectFolder)
     {

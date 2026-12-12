@@ -119,7 +119,7 @@ internal sealed class SourceTaskPdfLayoutResolver
         {
             var text = Utf8TextFile.Decode(File.ReadAllBytes(settingsFile)).Text;
             using var settings = JsonDocument.Parse(text, TaskUiSettings.JsonOptions);
-            if (TaskSettingsDocument.Parse(text) is not { } binding)
+            if (V9TaskSettingsDocument.Parse(text) is not { } binding)
             {
                 return new SourceTaskPdfLayout.Unresolved(
                     UpgradeFinding.Review(

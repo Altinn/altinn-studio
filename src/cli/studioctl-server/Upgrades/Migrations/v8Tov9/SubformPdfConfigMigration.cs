@@ -25,7 +25,7 @@ internal static class SubformPdfConfigMigration
     internal const string ComponentIdName = "subformComponentId";
     internal const string DataTypeIdName = "subformDataTypeId";
     internal const string UiFolderName = "subformUiFolder";
-    private static readonly XNamespace _altinnNs = "http://altinn.no/process";
+    private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
     /// <summary>Matches after each line ending: LF, CRLF or CR.</summary>
     private static readonly Regex _lineEnd = new(@"(?<=\r\n|\r(?!\n)|\n)", RegexOptions.CultureInvariant);
@@ -275,10 +275,10 @@ internal static class SubformPdfConfigMigration
 
         var dataTypeId = dataTypeIds.Count == 1 ? dataTypeIds[0].Value.Trim() : null;
         var settingsFile = Path.Combine(uiPath, uiFolder, AppPaths.TaskSettingsFileName);
-        TaskSettingsDocument? settings = null;
+        V9TaskSettingsDocument? settings = null;
         if (File.Exists(settingsFile))
         {
-            settings = TaskSettingsDocument.Parse(File.ReadAllBytes(settingsFile));
+            settings = V9TaskSettingsDocument.Parse(File.ReadAllBytes(settingsFile));
             if (settings is null)
             {
                 log.Add(
@@ -410,13 +410,13 @@ internal static class SubformPdfConfigMigration
 
         // A previous task may already have completed this folder with a different binding.
         var original = await File.ReadAllBytesAsync(settingsFile);
-        var settings = TaskSettingsDocument.Parse(original);
+        var settings = V9TaskSettingsDocument.Parse(original);
         if (settings is null)
             return default;
         if (plan.DataTypeToAdd is { } dataType && settings.HasDefaultDataType && settings.DefaultDataType != dataType)
             log.Add(DataTypeConflict(plan.TaskId, dataType, plan.UiFolder, settings.DefaultDataType));
 
-        if (settings.CompleteSubform(plan.DataTypeToAdd) is not TaskSettings.Changed changed)
+        if (settings.CompleteSubform(plan.DataTypeToAdd) is not V9TaskSettingsEdit.Changed changed)
             return default;
 
         edits.Apply([new DocumentEdit(settingsFile, original, changed.Content.ToArray())]);

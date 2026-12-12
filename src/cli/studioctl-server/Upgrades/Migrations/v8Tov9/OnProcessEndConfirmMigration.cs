@@ -18,7 +18,7 @@ internal static class OnProcessEndConfirmMigration
 {
     private const string PropertyName = "onProcessEnd";
     private const string ConfirmName = "confirm";
-    private static readonly XNamespace _altinnNs = "http://altinn.no/process";
+    private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
     private static readonly JsonDocumentOptions _settingsOptions = new()
     {

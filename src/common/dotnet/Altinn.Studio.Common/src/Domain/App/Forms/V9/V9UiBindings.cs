@@ -8,7 +8,7 @@ public
 #else
 internal
 #endif
-enum TaskBindingIssue
+enum V9UiBindingIssue
 {
     /// <summary>The task needs a binding or there is no declaration to check.</summary>
     MissingDataType,
@@ -35,12 +35,12 @@ public
 #else
 internal
 #endif
-sealed class TaskBindings
+sealed class V9UiBindings
 {
     private readonly DataTypeDeclarations? _dataTypes;
     private readonly Dictionary<string, string?>? _tasks;
 
-    internal TaskBindings(
+    internal V9UiBindings(
         AppFilePath? metadata,
         DataTypeDeclarations? dataTypes,
         AppFilePath? process,
@@ -70,18 +70,18 @@ sealed class TaskBindings
     /// Checks a v9 UI binding against the available declarations. A null task represents a standalone
     /// UI folder such as a subform. Only a known task type can establish that a binding is optional.
     /// </summary>
-    public TaskBindingIssue? CheckDefaultDataType(string? taskId, string? dataType) =>
+    public V9UiBindingIssue? CheckDefaultDataType(string? taskId, string? dataType) =>
         CheckDefaultDataType(taskId, dataType, requireUniqueIds: true);
 
-    internal TaskBindingIssue? CheckDefaultDataType(string? taskId, string? dataType, bool requireUniqueIds)
+    internal V9UiBindingIssue? CheckDefaultDataType(string? taskId, string? dataType, bool requireUniqueIds)
     {
         if (taskId is not null && Process is not null && _tasks is null)
         {
-            return TaskBindingIssue.ProcessUnavailable;
+            return V9UiBindingIssue.ProcessUnavailable;
         }
 
         var type = taskId is null ? null : TaskType(taskId);
-        bool? required = type is null ? null : BuiltInTaskTypes.RequiresDefaultDataType(type);
+        bool? required = type is null ? null : V9BuiltInTaskTypes.RequiresDefaultDataType(type);
         if (dataType is null || string.IsNullOrWhiteSpace(dataType))
         {
             if (taskId is null || required is false)
@@ -90,8 +90,8 @@ sealed class TaskBindings
             }
 
             return type is not null && required is null
-                ? TaskBindingIssue.UnknownTaskType
-                : TaskBindingIssue.MissingDataType;
+                ? V9UiBindingIssue.UnknownTaskType
+                : V9UiBindingIssue.MissingDataType;
         }
 
         // Standalone UI files can be checked without an app. A malformed metadata file or a task that
@@ -99,20 +99,20 @@ sealed class TaskBindings
         if (_dataTypes is null)
         {
             return Metadata is not null || (type is not null && required is not false)
-                ? TaskBindingIssue.MetadataUnavailable
+                ? V9UiBindingIssue.MetadataUnavailable
                 : null;
         }
 
         if (!_dataTypes.IsComplete)
         {
-            return TaskBindingIssue.MetadataUnavailable;
+            return V9UiBindingIssue.MetadataUnavailable;
         }
 
         if (requireUniqueIds && _dataTypes.Duplicates.Count != 0)
         {
-            return TaskBindingIssue.DuplicateDataTypeId;
+            return V9UiBindingIssue.DuplicateDataTypeId;
         }
 
-        return _dataTypes.Contains(dataType) ? null : TaskBindingIssue.UndeclaredDataType;
+        return _dataTypes.Contains(dataType) ? null : V9UiBindingIssue.UndeclaredDataType;
     }
 }

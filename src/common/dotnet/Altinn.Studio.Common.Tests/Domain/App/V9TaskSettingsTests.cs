@@ -9,30 +9,36 @@ namespace Altinn.Studio.Common.Tests.Domain.App;
 
 using Assert = Xunit.Assert;
 
-public sealed class TaskSettingsTests
+public sealed class V9TaskSettingsTests
 {
-    private static TaskBindings ReadBindings(string type = "data")
+    private static V9UiBindings ReadBindings(string type = "data")
     {
-        var reader = new TaskBindingReader();
+        var reader = new V9UiBindingReader();
         TestAppSource.Read(TaskBindingApps.SingleTask(type), reader);
         return reader.Build();
     }
 
-    private static TaskSettings BindSubform(string json) =>
-        TaskSettings.EnsureDefaultDataType(ReadBindings(), null, "model", Encoding.UTF8.GetBytes(json), "subform");
+    private static V9TaskSettingsEdit BindSubform(string json) =>
+        V9TaskSettingsEdit.EnsureDefaultDataType(
+            ReadBindings(),
+            null,
+            "model",
+            Encoding.UTF8.GetBytes(json),
+            "subform"
+        );
 
     [Fact]
     public void DomainIssuePreventsAnEditEvenWhenTheDocumentCouldBeWritten()
     {
-        var edit = TaskSettings.EnsureDefaultDataType(ReadBindings(), "Task_1", "Model", null);
-        Assert.Equal(new TaskSettings.InvalidBinding(TaskBindingIssue.UndeclaredDataType), edit);
+        var edit = V9TaskSettingsEdit.EnsureDefaultDataType(ReadBindings(), "Task_1", "Model", null);
+        Assert.Equal(new V9TaskSettingsEdit.InvalidBinding(V9UiBindingIssue.UndeclaredDataType), edit);
     }
 
     [Fact]
     public void OptionalBindingDoesNotCreateASettingsFile()
     {
-        var edit = TaskSettings.EnsureDefaultDataType(ReadBindings("feedback"), "Task_1", null, null);
-        Assert.IsType<TaskSettings.Unchanged>(edit);
+        var edit = V9TaskSettingsEdit.EnsureDefaultDataType(ReadBindings("feedback"), "Task_1", null, null);
+        Assert.IsType<V9TaskSettingsEdit.Unchanged>(edit);
     }
 
     [Fact]
@@ -41,12 +47,12 @@ public sealed class TaskSettingsTests
         var facts = ReadBindings();
         const string original = "// før {\r\n{\r\n  \"custom\": \"A B\", // comment\r\n}\r\n";
         byte[] bytes = [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(original)];
-        var first = Assert.IsType<TaskSettings.Changed>(TaskSettings.EnsureLayoutType(bytes, "subform"));
-        var second = Assert.IsType<TaskSettings.Changed>(
-            TaskSettings.EnsureDefaultDataType(facts, null, "model", first.Content)
+        var first = Assert.IsType<V9TaskSettingsEdit.Changed>(V9TaskSettingsEdit.EnsureLayoutType(bytes, "subform"));
+        var second = Assert.IsType<V9TaskSettingsEdit.Changed>(
+            V9TaskSettingsEdit.EnsureDefaultDataType(facts, null, "model", first.Content)
         );
-        var repeated = TaskSettings.EnsureDefaultDataType(facts, null, "model", second.Content, "subform");
-        Assert.IsType<TaskSettings.Unchanged>(repeated);
+        var repeated = V9TaskSettingsEdit.EnsureDefaultDataType(facts, null, "model", second.Content, "subform");
+        Assert.IsType<V9TaskSettingsEdit.Unchanged>(repeated);
         const string expected =
             "// før {\r\n{\r\n  \"defaultDataType\": \"model\",\r\n  \"type\": \"subform\",\r\n  \"custom\": \"A B\", // comment\r\n}\r\n";
         Assert.Equal("\uFEFF" + expected, Encoding.UTF8.GetString(second.Content.Span));
@@ -59,24 +65,29 @@ public sealed class TaskSettingsTests
     [InlineData("""{"default\u0044ataType":"mo\u0064el"}""")]
     public void MatchingDocumentNeedsNoRewrite(string json)
     {
-        Assert.Equal("model", TaskSettingsDocument.Parse(json)?.DefaultDataType);
-        var edit = TaskSettings.EnsureDefaultDataType(ReadBindings(), "Task_1", "model", Encoding.UTF8.GetBytes(json));
-        Assert.IsType<TaskSettings.Unchanged>(edit);
+        Assert.Equal("model", V9TaskSettingsDocument.Parse(json)?.DefaultDataType);
+        var edit = V9TaskSettingsEdit.EnsureDefaultDataType(
+            ReadBindings(),
+            "Task_1",
+            "model",
+            Encoding.UTF8.GetBytes(json)
+        );
+        Assert.IsType<V9TaskSettingsEdit.Unchanged>(edit);
     }
 
     [Fact]
     public void SubformCompletionRespectsTheOriginalDeclarationAndItsSpelling()
     {
         const string json = """{/* binding */"DefaultDataType":"Model","custom":{"Type":"other"},}""";
-        var settings = Assert.IsType<TaskSettingsDocument>(TaskSettingsDocument.Parse(json));
+        var settings = Assert.IsType<V9TaskSettingsDocument>(V9TaskSettingsDocument.Parse(json));
         Assert.Equal("Model", settings.DefaultDataType);
         Assert.False(settings.HasLayoutType);
 
-        var changed = Assert.IsType<TaskSettings.Changed>(settings.CompleteSubform("different"));
+        var changed = Assert.IsType<V9TaskSettingsEdit.Changed>(settings.CompleteSubform("different"));
         Assert.Equal(json.Insert(1, "\n  \"type\": \"subform\","), Encoding.UTF8.GetString(changed.Content.Span));
-        var updated = Assert.IsType<TaskSettingsDocument>(TaskSettingsDocument.Parse(changed.Content));
+        var updated = Assert.IsType<V9TaskSettingsDocument>(V9TaskSettingsDocument.Parse(changed.Content));
         Assert.Equal("subform", updated.LayoutType);
-        Assert.IsType<TaskSettings.Unchanged>(updated.CompleteSubform("Model"));
+        Assert.IsType<V9TaskSettingsEdit.Unchanged>(updated.CompleteSubform("Model"));
     }
 
     [Theory]
@@ -84,11 +95,11 @@ public sealed class TaskSettingsTests
     [InlineData("""{"DEFAULTDATATYPE":"  ","TYPE":42}""")]
     public void ADeclarationWithoutAUsableValueIsNeverOverwritten(string json)
     {
-        var settings = Assert.IsType<TaskSettingsDocument>(TaskSettingsDocument.Parse(json));
+        var settings = Assert.IsType<V9TaskSettingsDocument>(V9TaskSettingsDocument.Parse(json));
         Assert.True(settings.HasDefaultDataType);
         Assert.True(settings.HasLayoutType);
         Assert.Null(settings.DefaultDataType);
-        Assert.IsType<TaskSettings.Unchanged>(settings.CompleteSubform("model"));
+        Assert.IsType<V9TaskSettingsEdit.Unchanged>(settings.CompleteSubform("model"));
     }
 
     [Fact]
@@ -96,7 +107,7 @@ public sealed class TaskSettingsTests
     {
         const string json = """{"Type":"subform","custom":{"defaultDataType":"other","x":1.0e0}}""";
         var edit = BindSubform(json);
-        var changed = Assert.IsType<TaskSettings.Changed>(edit);
+        var changed = Assert.IsType<V9TaskSettingsEdit.Changed>(edit);
         Assert.Equal(
             json.Insert(json.Length - 1, ",\n  \"defaultDataType\": \"model\""),
             Encoding.UTF8.GetString(changed.Content.Span)
@@ -107,22 +118,22 @@ public sealed class TaskSettingsTests
     public void AnAbsentDocumentCanBeCreatedButAnEmptyFileIsInvalid()
     {
         var facts = ReadBindings();
-        var created = TaskSettings.EnsureDefaultDataType(facts, null, "model", null, "subform");
-        var changed = Assert.IsType<TaskSettings.Changed>(created);
+        var created = V9TaskSettingsEdit.EnsureDefaultDataType(facts, null, "model", null, "subform");
+        var changed = Assert.IsType<V9TaskSettingsEdit.Changed>(created);
         Assert.Equal(
             "{\n  \"defaultDataType\": \"model\",\n  \"type\": \"subform\"\n}",
             Encoding.UTF8.GetString(changed.Content.Span)
         );
-        var empty = TaskSettings.EnsureDefaultDataType(facts, "Task_1", "model", ReadOnlyMemory<byte>.Empty);
-        Assert.Equal(new TaskSettings.Conflict(TaskSettingsIssue.InvalidSettings), empty);
+        var empty = V9TaskSettingsEdit.EnsureDefaultDataType(facts, "Task_1", "model", ReadOnlyMemory<byte>.Empty);
+        Assert.Equal(new V9TaskSettingsEdit.Conflict(V9TaskSettingsIssue.InvalidSettings), empty);
     }
 
     [Fact]
     public void ACommentAloneDoesNotRequireASeparator()
     {
         byte[] bytes = [0xff, .. "{/* keep */}"u8, 0xff];
-        var edit = TaskSettings.EnsureLayoutType(bytes.AsMemory(1, bytes.Length - 2), "subform");
-        var changed = Assert.IsType<TaskSettings.Changed>(edit);
+        var edit = V9TaskSettingsEdit.EnsureLayoutType(bytes.AsMemory(1, bytes.Length - 2), "subform");
+        var changed = Assert.IsType<V9TaskSettingsEdit.Changed>(edit);
         Assert.Equal("{\n  \"type\": \"subform\"/* keep */}", Encoding.UTF8.GetString(changed.Content.Span));
     }
 
@@ -130,11 +141,11 @@ public sealed class TaskSettingsTests
     public void InsertedValuesAreEscapedAsJsonStrings()
     {
         const string type = "ø\"\\\n\t\u0001";
-        var edit = TaskSettings.EnsureLayoutType(null, type);
-        var changed = Assert.IsType<TaskSettings.Changed>(edit);
+        var edit = V9TaskSettingsEdit.EnsureLayoutType(null, type);
+        var changed = Assert.IsType<V9TaskSettingsEdit.Changed>(edit);
         using var document = JsonDocument.Parse(changed.Content);
         Assert.Equal(type, document.RootElement.GetProperty("type").GetString());
-        Assert.IsType<TaskSettings.Unchanged>(TaskSettings.EnsureLayoutType(changed.Content, type));
+        Assert.IsType<V9TaskSettingsEdit.Unchanged>(V9TaskSettingsEdit.EnsureLayoutType(changed.Content, type));
     }
 
     [Theory]
@@ -146,7 +157,7 @@ public sealed class TaskSettingsTests
     public void AConflictCannotExposeAPartialEdit(string json)
     {
         var edit = BindSubform(json);
-        Assert.Equal(new TaskSettings.Conflict(TaskSettingsIssue.ConflictingValue), edit);
+        Assert.Equal(new V9TaskSettingsEdit.Conflict(V9TaskSettingsIssue.ConflictingValue), edit);
     }
 
     [Theory]
@@ -160,23 +171,23 @@ public sealed class TaskSettingsTests
     [InlineData("[]")]
     public void MalformedOrAmbiguousDocumentsCannotBeEdited(string json)
     {
-        Assert.Null(TaskSettingsDocument.Parse(json));
+        Assert.Null(V9TaskSettingsDocument.Parse(json));
         var edit = BindSubform(json);
-        Assert.Equal(new TaskSettings.Conflict(TaskSettingsIssue.InvalidSettings), edit);
+        Assert.Equal(new V9TaskSettingsEdit.Conflict(V9TaskSettingsIssue.InvalidSettings), edit);
     }
 
     [Fact]
     public void AnUnpairedSurrogateCannotBeWrittenAsAReplacementCharacter()
     {
-        var edit = TaskSettings.EnsureLayoutType(null, "\uD800");
-        Assert.Equal(new TaskSettings.Conflict(TaskSettingsIssue.InvalidSettings), edit);
+        var edit = V9TaskSettingsEdit.EnsureLayoutType(null, "\uD800");
+        Assert.Equal(new V9TaskSettingsEdit.Conflict(V9TaskSettingsIssue.InvalidSettings), edit);
     }
 
     [Fact]
     public void InvalidUtf8IsNeverReplacedEvenInsideAComment()
     {
         byte[] bytes = [.. "{/*"u8, 0xff, .. "*/}"u8];
-        var edit = TaskSettings.EnsureLayoutType(bytes, "subform");
-        Assert.Equal(new TaskSettings.Conflict(TaskSettingsIssue.InvalidSettings), edit);
+        var edit = V9TaskSettingsEdit.EnsureLayoutType(bytes, "subform");
+        Assert.Equal(new V9TaskSettingsEdit.Conflict(V9TaskSettingsIssue.InvalidSettings), edit);
     }
 }
