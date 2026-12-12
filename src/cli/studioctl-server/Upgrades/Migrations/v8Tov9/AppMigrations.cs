@@ -73,7 +73,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         };
         yield return Migration.Define(
             "app.serviceTaskPages",
-            context => ServiceTaskPageMigration.Migrate(projectFolder, context.Edits)
+            context => ServiceTaskPageMigration.Migrate(context.Files, context.Edits)
         );
         yield return Migration.Define(
             "app.navigationValidation",
@@ -105,7 +105,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         yield return Migration.Define(
             "app.eFormidlingServiceTasks",
             context =>
-                new EFormidlingServiceTaskMigration.EFormidlingServiceTaskMigrator(projectFolder).Migrate(context.Edits)
+                new EFormidlingServiceTaskMigration.EFormidlingServiceTaskMigrator(context.Files).Migrate(context.Edits)
         );
         yield return Migration.Define(
             "app.insertedServiceTaskPolicy",

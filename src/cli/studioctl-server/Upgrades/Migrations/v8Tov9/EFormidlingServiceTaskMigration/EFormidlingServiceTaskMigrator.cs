@@ -10,15 +10,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.EFormidlingServiceTaskMigration;
 /// strips the legacy block and setting. See <see cref="ApplicationMetadataEFormidlingRewriter"/> for
 /// the legacy semantics.
 /// </summary>
-internal sealed class EFormidlingServiceTaskMigrator
+internal sealed class EFormidlingServiceTaskMigrator(AppFiles files)
 {
-    private readonly string _projectFolder;
-
-    public EFormidlingServiceTaskMigrator(string projectFolder)
-    {
-        _projectFolder = projectFolder;
-    }
-
     /// <summary>
     /// Runs the migration. The result carries any warnings, plus a to-do when manual follow-up is
     /// required (e.g. a task that could not be migrated left the legacy block in place). No warnings and
@@ -28,7 +21,7 @@ internal sealed class EFormidlingServiceTaskMigrator
     public async Task<MigrationResult> Migrate(CandidateWriter edits)
     {
         var findings = new List<UpgradeFinding>();
-        var metadataFile = AppFiles.Find(_projectFolder, AppPaths.Metadata);
+        var metadataFile = AppFiles.Find(files.Root, AppPaths.Metadata);
         if (metadataFile is null)
         {
             // Nothing to migrate and no block left behind, so no manual follow-up is implied.
@@ -54,7 +47,7 @@ internal sealed class EFormidlingServiceTaskMigrator
                     ),
                 ]
             );
-        var appFolder = Path.Combine(_projectFolder, AppPaths.App);
+        var appFolder = Path.Combine(files.Root, AppPaths.App);
         if (config is null || config.IsEmpty)
         {
             // An empty block never configured a shipment. A previous migration may also have
@@ -83,7 +76,7 @@ internal sealed class EFormidlingServiceTaskMigrator
             return new MigrationResult(findings: findings);
         }
 
-        var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
+        var processFile = AppFiles.Find(files.Root, AppPaths.Process);
         if (processFile is null)
         {
             findings.Add(
@@ -102,7 +95,7 @@ internal sealed class EFormidlingServiceTaskMigrator
         var processRewriter = new EFormidlingProcessRewriter(processFile, findings);
         var result = processRewriter.InsertEFormidlingServiceTask(
             config.SendAfterTaskId,
-            new TaskUiSettings(_projectFolder).FindDataTypeForTask(config.SendAfterTaskId, findings),
+            new TaskUiSettings(files).FindDataTypeForTask(config.SendAfterTaskId, findings),
             config,
             gate
         );

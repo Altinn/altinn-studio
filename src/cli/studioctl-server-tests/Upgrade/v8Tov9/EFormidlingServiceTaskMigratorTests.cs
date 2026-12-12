@@ -13,7 +13,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> MigrateResult() =>
-        await new EFormidlingServiceTaskMigrator(_app.Root).Migrate(TempAppFolder.DirectEdits);
+        await new EFormidlingServiceTaskMigrator(_app.Files).Migrate(TempAppFolder.DirectEdits);
 
     private async Task<IReadOnlyList<string>> Migrate() => (await MigrateResult()).Warnings;
 
@@ -514,7 +514,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
                 WriteEnableEFormidling(enabled: false);
         });
 
-        await new EFormidlingServiceTaskMigrator(_app.Root).Migrate(writer);
+        await new EFormidlingServiceTaskMigrator(_app.Files).Migrate(writer);
 
         Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(proposed));
         Assert.Equal(metadata, _app.Read("config/applicationmetadata.json"));

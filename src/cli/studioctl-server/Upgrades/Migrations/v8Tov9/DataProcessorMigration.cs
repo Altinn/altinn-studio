@@ -41,7 +41,7 @@ internal static class DataProcessorMigration
             return new MigrationResult(findings: [UpgradeFinding.Skip("layouts.processorNone")]);
 
         var log = new MigrationLog();
-        var expressions = CalculationMigration.Migrate(context.Root, context.Edits, log.Add, inputs);
+        var expressions = CalculationMigration.Migrate(inputs, context.Edits, log.Add);
         var plans = inputs.Sets.Select(set => ProcessorPlan.Create(set, expressions)).ToArray();
         ReportExpressions(expressions, plans, log);
 

@@ -16,13 +16,12 @@ internal sealed class ConditionalRuleInputMetadata
     private readonly Dictionary<string, IReadOnlyList<string>> _options = new(StringComparer.Ordinal);
 
     public ConditionalRuleInputMetadata(
-        string projectFolder,
+        LegacyRuleInputs inputs,
         string layoutFolder,
-        Action<UpgradeFinding>? warn = null,
-        LegacyRuleInputs? inputs = null
+        Action<UpgradeFinding>? warn = null
     )
     {
-        inputs ??= new LegacyRuleInputs(projectFolder);
+        var projectFolder = inputs.Root;
         string? modelDataType = null;
         if (inputs.Model(Path.GetFileName(layoutFolder)) is { } model)
         {

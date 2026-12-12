@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -23,7 +24,7 @@ public sealed class CalculationSelectionTests
     public void FiniteCheckboxSum_ConvertsDirectAndStoredSelections(string body)
     {
         using var app = CreateApp(body);
-        var result = CalculationMigration.Migrate(app.Root, TempAppFolder.DirectEdits);
+        var result = CalculationMigration.Migrate(new LegacyRuleInputs(app.Files), TempAppFolder.DirectEdits);
         Assert.Contains("calculate", result.ConvertedRules["form"]);
         Assert.Empty(result.Fallbacks);
     }
@@ -51,7 +52,7 @@ public sealed class CalculationSelectionTests
     public void UnsafeCallbackOrMissingNullGuard_StaysOnFallback(string body)
     {
         using var app = CreateApp(body);
-        var result = CalculationMigration.Migrate(app.Root, TempAppFolder.DirectEdits);
+        var result = CalculationMigration.Migrate(new LegacyRuleInputs(app.Files), TempAppFolder.DirectEdits);
         Assert.Empty(result.ConvertedRules);
         Assert.Single(result.Fallbacks);
     }
@@ -61,7 +62,7 @@ public sealed class CalculationSelectionTests
     {
         using var app = CreateApp("if (obj.checkbox == null) return 0; " + Sum);
         app.Write("options/choices.json", "[{\"value\":\"0\"},{\"value\":\"1\"},{\"value\":\"2\"}]");
-        var result = CalculationMigration.Migrate(app.Root, TempAppFolder.DirectEdits);
+        var result = CalculationMigration.Migrate(new LegacyRuleInputs(app.Files), TempAppFolder.DirectEdits);
         Assert.Empty(result.ConvertedRules);
         var problem = Assert.IsType<CalculationProblem.Unsupported>(Assert.Single(result.Fallbacks).Problem);
         Assert.Equal(CalculationIssue.UnconfiguredInput, problem.Issue);

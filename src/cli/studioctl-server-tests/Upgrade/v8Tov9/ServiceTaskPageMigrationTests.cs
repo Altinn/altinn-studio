@@ -44,7 +44,7 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => ServiceTaskPageMigration.Migrate(_app.Root, TempAppFolder.DirectEdits);
+    private Task<MigrationResult> Migrate() => ServiceTaskPageMigration.Migrate(_app.Files, TempAppFolder.DirectEdits);
 
     [Theory]
     [InlineData("PDF")]
@@ -389,7 +389,7 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
         var edits = new List<DocumentEdit>();
         var folders = new List<string>();
 
-        await ServiceTaskPageMigration.Migrate(_app.Root, new CandidateWriter(edits.AddRange, folders.Add));
+        await ServiceTaskPageMigration.Migrate(_app.Files, new CandidateWriter(edits.AddRange, folders.Add));
 
         Assert.Equal([settings, page], edits.Select(edit => edit.Path));
         Assert.All(edits, edit => Assert.Null(edit.Proposed));

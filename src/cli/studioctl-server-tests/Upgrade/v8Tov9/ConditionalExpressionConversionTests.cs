@@ -283,7 +283,10 @@ public sealed class ConditionalExpressionConversionTests
             ] } }
             """
         );
-        var metadata = new ConditionalRuleInputMetadata(app.Root, Path.Combine(app.Root, "App", "ui", "form"));
+        var metadata = new ConditionalRuleInputMetadata(
+            new LegacyRuleInputs(app.Files),
+            Path.Combine(app.Root, "App", "ui", "form")
+        );
         var options = metadata.GetOptions(
             new Dictionary<string, string> { ["answer"] = "choice", ["text"] = "freeText" }
         );
@@ -308,7 +311,10 @@ public sealed class ConditionalExpressionConversionTests
                 + configuration
                 + "}]}}"
         );
-        var metadata = new ConditionalRuleInputMetadata(app.Root, Path.Combine(app.Root, "App", "ui", "form"));
+        var metadata = new ConditionalRuleInputMetadata(
+            new LegacyRuleInputs(app.Files),
+            Path.Combine(app.Root, "App", "ui", "form")
+        );
         var options = metadata.GetOptions(new Dictionary<string, string> { ["answer"] = "choice" });
         Assert.Equal(hasDomain, options.ContainsKey("answer"));
         if (hasDomain)
@@ -332,7 +338,10 @@ public sealed class ConditionalExpressionConversionTests
             "models/model.schema.json",
             """{"type":"object","properties":{"status":{"type":"integer"},"text":{"type":"number"}}}"""
         );
-        var metadata = new ConditionalRuleInputMetadata(app.Root, Path.Combine(app.Root, "App", "ui", "form"));
+        var metadata = new ConditionalRuleInputMetadata(
+            new LegacyRuleInputs(app.Files),
+            Path.Combine(app.Root, "App", "ui", "form")
+        );
         var types = metadata.GetTypes(new Dictionary<string, string> { ["state"] = "status", ["value"] = "text" });
         Assert.Equal("number", types["state"]);
         Assert.Equal("string", types["value"]);

@@ -784,7 +784,7 @@ public sealed class CalculationExpressionMigrationTests
         app.Write("ui/clean/RuleConfiguration.json", "{}");
         var retained = new HashSet<string>(StringComparer.Ordinal);
 
-        var result = DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.Root), retained);
+        var result = DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.Files), retained);
 
         Assert.Equal(MigrationStatus.Manual, result.Status);
         var decision = Assert.Single(result.Findings);
@@ -812,7 +812,7 @@ public sealed class CalculationExpressionMigrationTests
         );
         var result = DataProcessorMigration.Convert(
             app.Context,
-            new LegacyRuleInputs(app.Root),
+            new LegacyRuleInputs(app.Files),
             new HashSet<string>(StringComparer.Ordinal)
         );
 
@@ -1473,7 +1473,7 @@ public sealed class CalculationExpressionMigrationTests
         OfflineUpgrade.Run(app.Root, report);
 
     private static CalculationMigrationResult Migrate(TempAppFolder app) =>
-        CalculationMigration.Migrate(app.Root, TempAppFolder.DirectEdits);
+        CalculationMigration.Migrate(new LegacyRuleInputs(app.Files), TempAppFolder.DirectEdits);
 
     internal static TempAppFolder CreateApp(bool integerInputs = false)
     {

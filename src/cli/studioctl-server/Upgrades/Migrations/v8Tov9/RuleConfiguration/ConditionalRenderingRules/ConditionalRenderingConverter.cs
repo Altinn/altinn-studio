@@ -6,13 +6,12 @@ using Altinn.Studio.Common.Domain.App;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 
 /// <summary>Converts legacy rules to hidden expressions on the shared layout documents.</summary>
-internal sealed class ConditionalRenderingConverter(string projectFolder, LayoutMigrationWorkspace workspace)
+internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace workspace)
 {
     private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
 
-    internal ConditionalConversions ConvertAllLayoutSets(LegacyRuleInputs? inputs = null)
+    internal ConditionalConversions ConvertAllLayoutSets(LegacyRuleInputs inputs)
     {
-        inputs ??= new LegacyRuleInputs(projectFolder);
         var findings = new List<UpgradeFinding>();
         var retained = new HashSet<string>(StringComparer.Ordinal);
         var counts = new List<ConditionalRuleCount>();
@@ -81,7 +80,7 @@ internal sealed class ConditionalRenderingConverter(string projectFolder, Layout
             return Block("layouts.conditionalUnreadable");
 
         var injector = new ComponentHiddenExpressionInjector(new LayoutFileManager(workspace, layouts));
-        var metadata = new ConditionalRuleInputMetadata(projectFolder, set.Folder, findings.Add, inputs);
+        var metadata = new ConditionalRuleInputMetadata(inputs, set.Folder, findings.Add);
         var converter = new ExpressionConverter(handler.GetGlobalConstants(), handler.GetAllConditionalFunctions());
         var converted = 0;
         foreach (var (ruleId, rule) in rules)

@@ -37,13 +37,12 @@ internal static partial class CalculationMigration
     // Plan all layout sets together: the calculation file belongs to the data model, and two
     // processors must not independently own the same field or a connected chain of fields.
     public static CalculationMigrationResult Migrate(
-        string projectFolder,
+        LegacyRuleInputs inputs,
         CandidateWriter edits,
-        Action<UpgradeFinding>? warn = null,
-        LegacyRuleInputs? inputs = null
+        Action<UpgradeFinding>? warn = null
     )
     {
-        inputs ??= new LegacyRuleInputs(projectFolder);
+        var projectFolder = inputs.Root;
         var candidates = new List<Candidate>();
         foreach (var set in inputs.Sets)
         {

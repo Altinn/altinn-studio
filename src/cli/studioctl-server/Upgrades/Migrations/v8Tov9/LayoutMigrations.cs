@@ -58,7 +58,7 @@ internal sealed class LayoutMigrations(string projectFolder)
         ShowBackButtonMigrator.Apply(workspace);
         InvalidValidationMaskMigration.Apply(workspace);
         var deprecated = DeprecatedLayoutPropertiesMigrator.Apply(workspace);
-        var rules = new ConditionalRenderingConverter(projectFolder, workspace).ConvertAllLayoutSets(Inputs(context));
+        var rules = new ConditionalRenderingConverter(workspace).ConvertAllLayoutSets(Inputs(context));
         var indicators = OptionalIndicatorLayoutMigration.Apply(workspace);
         var edits = workspace.PlanEdits(context.CancellationToken);
 

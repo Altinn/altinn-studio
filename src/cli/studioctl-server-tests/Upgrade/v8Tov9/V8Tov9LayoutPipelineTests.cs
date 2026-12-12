@@ -493,8 +493,8 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         var workspace = await LayoutMigrationWorkspace.Load(_app.Root, TestContext.Current.CancellationToken);
         Assert.NotNull(workspace);
 
-        new ConditionalRenderingConverter(_app.Root, workspace).ConvertAllLayoutSets();
-        new ConditionalRenderingConverter(_app.Root, workspace).ConvertAllLayoutSets();
+        new ConditionalRenderingConverter(workspace).ConvertAllLayoutSets(new LegacyRuleInputs(_app.Files));
+        new ConditionalRenderingConverter(workspace).ConvertAllLayoutSets(new LegacyRuleInputs(_app.Files));
         DocumentEdit.ApplyAll(workspace.PlanEdits(TestContext.Current.CancellationToken));
 
         var root = JsonNode.Parse(_app.Read(LayoutPath));

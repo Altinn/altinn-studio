@@ -28,7 +28,7 @@ public sealed class AppFilesTests
         Assert.Null(await app.Files.ReadMetadata(token));
         Assert.Null(AppFiles.Find(app.Root, AppPaths.Policy));
         Assert.Null(AppTextResources.ResolveTextsDirectory(app.Root));
-        Assert.Null(new TaskUiSettings(app.Root).UiFolder);
+        Assert.Null(new TaskUiSettings(app.Files).UiFolder);
 
         var report = new UpgradeReport();
         using var workspace = UpgradeWorkspace.Create(app.Root, token);

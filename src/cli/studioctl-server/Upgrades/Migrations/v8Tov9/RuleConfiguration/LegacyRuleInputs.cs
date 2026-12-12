@@ -11,8 +11,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 /// </summary>
 internal sealed class LegacyRuleInputs(AppFiles files)
 {
-    internal LegacyRuleInputs(string projectFolder)
-        : this(new AppFiles(projectFolder)) { }
+    internal string Root => files.Root;
 
     private readonly Lazy<IReadOnlyList<LegacyRuleSet>> _sets = new(() => ReadSets(files.Root));
     private readonly Lazy<DataModelResolver> _models = new(() =>

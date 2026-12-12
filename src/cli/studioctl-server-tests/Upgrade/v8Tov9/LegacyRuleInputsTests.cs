@@ -50,7 +50,7 @@ public sealed class LegacyRuleInputsTests
     {
         using var app = new TempAppFolder();
         app.Write("ui/form/RuleConfiguration.json", """{"data":{},"data":{}}""");
-        var form = Assert.Single(new LegacyRuleInputs(app.Root).Sets);
+        var form = Assert.Single(new LegacyRuleInputs(app.Files).Sets);
         Assert.Null(form.Rules);
         Assert.Throws<InvalidOperationException>(() => form.Retire().ToArray());
     }
@@ -61,7 +61,7 @@ public sealed class LegacyRuleInputsTests
         using var app = new TempAppFolder();
         app.Write("ui/form/RuleConfiguration.json", """{"data":{"ruleConnection":{"sum":{}}}}""");
         app.Write("ui/form/RuleHandler.js", "// original");
-        var inputs = new LegacyRuleInputs(app.Root);
+        var inputs = new LegacyRuleInputs(app.Files);
         var form = Assert.Single(inputs.Sets);
         app.Write("ui/form/RuleHandler.js", "// edited");
         app.Write("ui/form/RuleConfiguration.json", "{}");
@@ -90,7 +90,7 @@ public sealed class LegacyRuleInputsTests
             """;
         app.Write(config, "{}");
         app.Write(handler, original);
-        var form = Assert.Single(new LegacyRuleInputs(app.Root).Sets);
+        var form = Assert.Single(new LegacyRuleInputs(app.Files).Sets);
 
         // Equal lengths let a stale offset look valid against the newer source.
         var changed = original.Replace("10", "99", StringComparison.Ordinal);

@@ -76,11 +76,11 @@ internal static class ServiceTaskPageMigration
     /// Runs the migration. A warning names each page and folder removed; a to-do names the pages a service task's
     /// folder still lists, or settings that could not be read. No messages means no service task lists a page.
     /// </summary>
-    public static async Task<MigrationResult> Migrate(string projectFolder, CandidateWriter edits)
+    public static async Task<MigrationResult> Migrate(AppFiles files, CandidateWriter edits)
     {
         var log = new MigrationLog();
 
-        var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
+        var processFile = AppFiles.Find(files.Root, AppPaths.Process);
         if (processFile is null)
             return log.Result;
 
@@ -105,8 +105,8 @@ internal static class ServiceTaskPageMigration
         if (tasks.Count == 0)
             return log.Result;
 
-        var uiPath = AppFiles.UiDirectory(projectFolder);
-        if (new AppFiles(projectFolder).ReadLayoutSets() is { } mapping)
+        var uiPath = AppFiles.UiDirectory(files.Root);
+        if (files.ReadLayoutSets() is { } mapping)
         {
             // Automatic PDF tasks created by an earlier pass have no pages of their own. Do not
             // manufacture a new manual action on every retry of an unrelated layout conversion.

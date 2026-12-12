@@ -19,9 +19,6 @@ internal sealed class TaskUiSettings
     private readonly string _projectFolder;
     private readonly Lazy<LayoutSetRevision?> _layoutSets;
 
-    public TaskUiSettings(string projectFolder)
-        : this(new AppFiles(projectFolder)) { }
-
     internal TaskUiSettings(AppFiles files)
     {
         _projectFolder = files.Root;
