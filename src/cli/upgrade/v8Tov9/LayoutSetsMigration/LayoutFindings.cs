@@ -1,0 +1,102 @@
+using Altinn.Studio.AppEditing;
+
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
+
+/// <summary>The upgrade's decisions about what to retain and how to fix a blocked conversion.</summary>
+internal static class LayoutFindings
+{
+    internal static UpgradeFinding Binding(string id, string source, string folder, TaskSettingsIssue issue) =>
+        issue switch
+        {
+            TaskSettingsIssue.MissingDataType => Blocked(
+                id,
+                "missing",
+                $"Layout set '{source}' had no dataType in layout-sets.json. Connect a data model to '{id}' and rerun the upgrade."
+            ),
+            TaskSettingsIssue.MetadataUnavailable => Blocked(
+                id,
+                "unavailable",
+                $"Cannot check the data type mapped to '{id}'. Restore a valid applicationmetadata.json and rerun the upgrade.",
+                new UpgradeEvidence(TaskBindingReader.Metadata, 0, "dataTypes")
+            ),
+            TaskSettingsIssue.UndeclaredDataType => Blocked(
+                id,
+                "notFound",
+                $"The data type mapped to '{id}' is not declared in applicationmetadata.json. Correct the mapping and rerun the upgrade.",
+                new UpgradeEvidence(TaskBindingReader.Metadata, 0, "dataTypes")
+            ),
+            TaskSettingsIssue.ProcessUnavailable => Blocked(
+                id,
+                "process",
+                $"The process definition is invalid or ambiguous. Check the declaration of '{id}' before rerunning the upgrade.",
+                new UpgradeEvidence(TaskBindingReader.Process, 0, id)
+            ),
+            _ => Blocked(
+                id,
+                "conflict",
+                $"Settings.json for '{folder}' is invalid or conflicts with the layout mapping for '{id}'. Reconcile the files and rerun the upgrade.",
+                UpgradeEvidence.InApp($"ui/{folder}/Settings.json", 0, "defaultDataType")
+            ),
+        };
+
+    internal static UpgradeFinding Ambiguous(string id, string message) => Blocked(id, "ambiguous", message);
+
+    private static UpgradeFinding Blocked(
+        string id,
+        string reason,
+        string guidance,
+        params UpgradeEvidence[] evidence
+    ) =>
+        new(
+            $"task.defaultDataType.{reason}",
+            "Task settings",
+            reason == "ambiguous" ? "resolveLayoutMapping" : "connectDataModel",
+            id,
+            "manual",
+            reason == "ambiguous" ? $"Resolve the layout mapping for {id}" : $"Connect a data model to {id}",
+            guidance,
+            [UpgradeEvidence.InApp("ui/layout-sets.json", 0, id), .. evidence]
+        );
+
+    internal static UpgradeFinding InvalidMapping() =>
+        new(
+            "layout.mapping.invalid",
+            "Task settings",
+            "resolveLayoutMapping",
+            "layout-sets.json",
+            "manual",
+            "Repair the layout mapping",
+            "Check layout-sets.json. Each layout set and task ID must name a single UI folder.",
+            [UpgradeEvidence.InApp("ui/layout-sets.json", 0, "sets")]
+        );
+
+    internal static UpgradeFinding GlobalSettings() =>
+        new(
+            "layout.settings.conflict",
+            "Task settings",
+            "reconcileGlobalSettings",
+            "Settings.json",
+            "manual",
+            "Reconcile global UI settings",
+            "The existing UI settings differ from uiSettings in layout-sets.json. Reconcile the files and rerun the upgrade.",
+            [
+                UpgradeEvidence.InApp("ui/layout-sets.json", 0, "uiSettings"),
+                UpgradeEvidence.InApp("ui/Settings.json", 0, ""),
+            ]
+        );
+
+    internal static UpgradeFinding Subform(string taskId, LayoutSet set) =>
+        new(
+            "layout.subform.task",
+            "Task settings",
+            "reviewSubform",
+            taskId,
+            "manual",
+            $"Check the UI for {taskId}",
+            $"Layout set '{set.Id}' is a subform, so it kept its folder instead of moving to task folder "
+                + $"'{taskId}', which it also lists. Task '{taskId}' has no UI folder now. If it should show the "
+                + $"subform's pages, copy folder '{set.Id}' to '{taskId}'"
+                + (set.Type is null ? "." : " and remove \"type\" from the copy's Settings.json."),
+            [UpgradeEvidence.InApp($"ui/{set.Id}", 0, taskId)]
+        );
+}

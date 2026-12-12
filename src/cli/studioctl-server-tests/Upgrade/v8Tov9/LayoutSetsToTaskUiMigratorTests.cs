@@ -114,16 +114,20 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
     public void ASettingsChangeAfterPreflightStopsTheEdit()
     {
         WriteBinding("data");
-        var folder = Path.Combine(_app.Root, "App", "ui", "form");
-        var plan = TaskBindingPlan.Prepare(
-            _app.Root,
-            Path.Combine(_app.Root, "App", "ui"),
-            [new LayoutSetMigrationPlan("form", folder, ["form"], "model", null, false, [])]
-        );
         const string edit = """{"pages":{"order":["Second"]}}""";
-        _app.Write("ui/form/Settings.json", edit);
+        _app.Write("ui/form/Settings.json", "{}");
+        var migrator = new LayoutSetsToTaskUiMigrator(
+            _app.Root,
+            edits =>
+            {
+                _app.Write("ui/form/Settings.json", edit);
+                DocumentEdit.ApplyAll(edits);
+            }
+        );
 
-        Assert.Throws<IOException>(() => plan.Apply("form", folder));
+        Assert.Throws<IOException>(() => migrator.Migrate());
+        Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "layout-sets.json")));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "Task_1")));
         Assert.Equal(edit, _app.Read("ui/form/Settings.json"));
     }
 
