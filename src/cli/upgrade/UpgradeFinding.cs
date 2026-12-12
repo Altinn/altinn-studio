@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>How a finding affects an upgrade, independent of how a client renders it.</summary>
@@ -26,11 +28,52 @@ public sealed record UpgradeFinding(
 {
     /// <summary>The producing rule, shared with progress, steps and changed file owners.</summary>
     public string? RuleId { get; init; }
+
+    /// <summary>The outcome of a structured decision, independent of its diagnostic severity.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UpgradeDisposition? Disposition { get; init; }
+
+    // Structured rules supply codes and typed evidence. The legacy title and guidance
+    // remain for rules whose text still originates in the server.
+    internal static UpgradeFinding Decision(
+        string code,
+        string topic,
+        string actionId,
+        UpgradeSeverity severity,
+        UpgradeDisposition disposition,
+        IReadOnlyList<UpgradeEvidence> evidence
+    ) => new(code, topic, actionId, "", severity, "", "", evidence) { Disposition = disposition };
 }
 
 /// <summary>A repository-relative location. Line is one-based, or zero for a whole file.</summary>
 public sealed record UpgradeEvidence(string Path, int Line, string Symbol)
 {
+    /// <summary>The declaration and corresponding v9 check, when the evidence is a task binding.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TaskBindingLocation? Binding { get; init; }
+
     internal static UpgradeEvidence InApp(string relativePath, int line, string symbol) =>
         new("App/" + relativePath.Replace(System.IO.Path.DirectorySeparatorChar, '/'), line, symbol);
 }
+
+/// <summary>Whether this decision has been checked on a candidate. Publication is recorded separately.</summary>
+public enum UpgradeDisposition
+{
+    Verified,
+    Manual,
+    Blocked,
+    Failed,
+}
+
+/// <summary>
+/// A declaration in the metadata's dataTypes array. Offsets are zero-based, half-open UTF-16 positions
+/// in decoded text excluding the BOM. Only the effective declaration can carry an analyzer diagnostic.
+/// </summary>
+public sealed record TaskBindingLocation(
+    int DataTypeIndex,
+    string? DataTypeId,
+    string? TaskId,
+    string? DiagnosticId,
+    int Start,
+    int End
+);

@@ -172,7 +172,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
             "app.dataTypeTaskIds",
             "Data type taskIds",
             "No data type has a taskId",
-            async context => await DataTypeTaskIdsMigration.Migrate(projectFolder, context.Edits)
+            async context => await DataTypeTaskIdsMigration.Plan(projectFolder, context.CancellationToken)
         );
         yield return new Migration(
             "app.pdfServiceTasks",

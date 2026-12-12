@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
 
@@ -12,7 +13,7 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
 /// produced per task-end regardless of how many datamodels qualified. The flag on attachment dataTypes (no
 /// classRef) or without a taskId (e.g. stateless) was a no-op. We therefore group qualifying datamodels by
 /// taskId; each distinct task gets one pdf task. The task binding is read with
-/// <see cref="DataTypeTaskIdsMigration.BoundTasks"/>, so a dataType already moved to <c>taskIds</c> counts for
+/// <see cref="DataTypeBinding.BoundTasks"/>, so a dataType already moved to <c>taskIds</c> counts for
 /// each task it lists.
 ///
 /// v8 also counted a missing flag as true, but this migration deliberately does not: only an explicit
@@ -88,10 +89,8 @@ internal sealed class ApplicationMetadataPdfRewriter
                 continue;
             }
 
-            var boundTasks = DataTypeTaskIdsMigration
-                .BoundTasks(dataType)
-                .Where(task => !string.IsNullOrWhiteSpace(task))
-                .ToList();
+            var binding = DataTypeBinding.Parse(dataType.GetRawText()) ?? throw new JsonException();
+            var boundTasks = binding.BoundTasks.Where(task => !string.IsNullOrWhiteSpace(task)).ToList();
             if (boundTasks.Count == 0)
             {
                 // Legacy no-op: without a taskId (e.g. stateless data) there is no task-end to trigger on.

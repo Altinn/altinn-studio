@@ -213,7 +213,11 @@ internal static class Endpoints
 
     private static readonly JsonSerializerOptions _frameOptions = new(JsonSerializerDefaults.Web)
     {
-        Converters = { new JsonStringEnumConverter<UpgradeSeverity>(JsonNamingPolicy.CamelCase) },
+        Converters =
+        {
+            new JsonStringEnumConverter<UpgradeSeverity>(JsonNamingPolicy.CamelCase),
+            new JsonStringEnumConverter<UpgradeDisposition>(JsonNamingPolicy.CamelCase),
+        },
     };
 
     private static async Task WriteFrame<T>(HttpResponse response, T frame, CancellationToken cancellationToken)
