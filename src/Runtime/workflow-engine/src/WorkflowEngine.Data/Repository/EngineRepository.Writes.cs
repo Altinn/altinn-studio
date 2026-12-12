@@ -1690,7 +1690,8 @@ internal sealed partial class EngineRepository
                             execution_started_at = v.execution_started_at,
                             heartbeat_at         = CASE WHEN v.status = @processing THEN @now ELSE NULL END,
                             lease_token          = CASE WHEN v.status = @processing THEN w.lease_token ELSE NULL END,
-                            engine_trace_context = v.engine_trace_context
+                            engine_trace_context = v.engine_trace_context,
+                            deadline             = CASE WHEN v.status = @waiting THEN NULL ELSE w.deadline END
                         FROM (
                             SELECT *
                             FROM unnest(@ids, @statuses, @backoff_deadlines, @throttle_deadlines, @execution_started_ats, @engine_trace_contexts, @lease_tokens)
@@ -1732,6 +1733,7 @@ internal sealed partial class EngineRepository
                         );
                         cmd.Parameters.Add(new NpgsqlParameter<Guid[]>("lease_tokens", leaseTokens));
                         cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("now", now));
+                        cmd.Parameters.Add(new NpgsqlParameter<int>("waiting", (int)PersistentItemStatus.Waiting));
                         cmd.Parameters.Add(
                             new NpgsqlParameter<int>("processing", (int)PersistentItemStatus.Processing)
                         );
@@ -1967,13 +1969,15 @@ internal sealed partial class EngineRepository
 
                     // Reset from terminal + Requeued/Waiting (both skip the backoff wait). Clearing
                     // LeaseToken preserves the "NOT NULL iff Processing" invariant. throttled_until
-                    // is cleared too: an explicit resume wins over the namespace circuit breaker.
+                    // is cleared too: an explicit resume wins over the namespace circuit breaker, and
+                    // over the workflow's deadline, which would otherwise fail it again at once.
                     const string resetPrimarySql = """
                         UPDATE engine.workflows
                         SET status = @enqueued,
                             cancellation_requested_at = NULL,
                             backoff_until = NULL,
                             throttled_until = NULL,
+                            deadline = NULL,
                             execution_started_at = NULL,
                             heartbeat_at = NULL,
                             lease_token = NULL,
@@ -2036,6 +2040,7 @@ internal sealed partial class EngineRepository
                                 cancellation_requested_at = NULL,
                                 backoff_until = NULL,
                                 throttled_until = NULL,
+                                deadline = NULL,
                                 execution_started_at = NULL,
                                 heartbeat_at = NULL,
                                 lease_token = NULL,

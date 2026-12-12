@@ -34,6 +34,7 @@ Content-Type: application/json; charset=utf-8
         }
       ],
       "startAt": null,
+      "deadline": null,
       "state": null,
       "dependsOn": null,
       "links": null,
@@ -62,6 +63,7 @@ Content-Type: application/json; charset=utf-8
         }
       ],
       "startAt": null,
+      "deadline": null,
       "state": null,
       "dependsOn": null,
       "links": null,
@@ -90,6 +92,7 @@ Content-Type: application/json; charset=utf-8
         }
       ],
       "startAt": null,
+      "deadline": null,
       "state": null,
       "dependsOn": [
         "wf-up",
@@ -124,6 +127,7 @@ Content-Type: application/json; charset=utf-8
         }
       ],
       "startAt": null,
+      "deadline": null,
       "state": null,
       "dependsOn": [
         "wf-mid"

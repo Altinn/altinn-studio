@@ -188,7 +188,7 @@ public class WorkflowEnqueueRequestTests
 
     [Theory]
     [InlineData(typeof(WorkflowEnqueueRequest), typeof(WorkflowEnqueueRequest.Fingerprint), "Labels", "Context")]
-    [InlineData(typeof(WorkflowRequest), typeof(WorkflowEnqueueRequest.WorkflowFingerprint), "State")]
+    [InlineData(typeof(WorkflowRequest), typeof(WorkflowEnqueueRequest.WorkflowFingerprint), "State", "Deadline")]
     [InlineData(typeof(StepRequest), typeof(WorkflowEnqueueRequest.StepFingerprint), "Labels")]
     public void Fingerprint_EveryRequestField_IsSelectedOrListedAsLeftOut(
         Type request,

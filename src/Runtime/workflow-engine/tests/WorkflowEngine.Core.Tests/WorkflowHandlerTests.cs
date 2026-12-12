@@ -1015,6 +1015,201 @@ public class WorkflowHandlerTests
         Assert.Contains("Wait budget", Assert.Single(step.ErrorHistory).Message, StringComparison.Ordinal);
     }
 
+    private static Workflow CreateWorkflowWithDeadline(DateTimeOffset deadline, params Step[] steps) =>
+        new()
+        {
+            OperationId = "test-op",
+            IdempotencyKey = "test-key",
+            Namespace = "test-ns",
+            Context = JsonSerializer.SerializeToElement(new { }),
+            Status = PersistentItemStatus.Processing,
+            Deadline = deadline,
+            Steps = [.. steps],
+        };
+
+    [Fact]
+    public async Task Handle_WorkflowDeadlinePassed_FailsTheStepWithoutRunningIt()
+    {
+        var executor = MockExecutor();
+        var handler = CreateHandler(executor.Object, timeProvider: new FakeTimeProvider(_t0));
+        var step = CreateStep();
+        var workflow = CreateWorkflowWithDeadline(_t0, step);
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        executor.Verify(
+            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+        Assert.Equal(PersistentItemStatus.Failed, workflow.Status);
+        Assert.Equal(PersistentItemStatus.Failed, step.Status);
+        var error = Assert.Single(step.ErrorHistory);
+        Assert.False(error.WasRetryable);
+        Assert.Contains("deadline", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Handle_WorkflowDeadlinePassedBeforeARetry_KeepsTheStepsLastErrorInItsOwn()
+    {
+        var executor = MockExecutor();
+        var handler = CreateHandler(executor.Object, timeProvider: new FakeTimeProvider(_t0));
+        var step = CreateStep();
+        step.ErrorHistory.Add(new ErrorEntry(_t0.AddSeconds(-10), "Scenario task start keeps failing.", 500, true));
+        var workflow = CreateWorkflowWithDeadline(_t0, step);
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        Assert.Equal(PersistentItemStatus.Failed, step.Status);
+        Assert.Contains("deadline", step.ErrorHistory[^1].Message, StringComparison.Ordinal);
+        Assert.Contains("Scenario task start keeps failing.", step.ErrorHistory[^1].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Handle_RetryStoppedByTheDeadline_LeavesTheCallbacksProblemDetailsAtTheEndOfTheError()
+    {
+        const string callbackError =
+            "AppCommand execution failed with status code InternalServerError: "
+            + "{\"title\":\"Internal Server Error\",\"status\":500,\"detail\":\"Scenario task start keeps failing.\"}";
+        var executor = MockExecutor(ExecutionResult.RetryableError(callbackError, httpStatusCode: 500));
+        var settings = _defaultSettings with
+        {
+            DefaultStepRetryStrategy = RetryStrategy.Constant(TimeSpan.FromSeconds(10), maxRetries: 3),
+        };
+        var handler = CreateHandler(executor.Object, settings, timeProvider: new FakeTimeProvider(_t0));
+        var step = CreateStep();
+        var workflow = CreateWorkflowWithDeadline(_t0.AddSeconds(5), step);
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        var message = Assert.Single(step.ErrorHistory).Message;
+        Assert.StartsWith("The workflow's deadline", message, StringComparison.Ordinal);
+        using var problem = JsonDocument.Parse(message[message.IndexOf('{', StringComparison.Ordinal)..]);
+        Assert.Equal("Scenario task start keeps failing.", problem.RootElement.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task Handle_AttemptCutOffByTheDeadline_NamesTheDeadlineEvenOnItsLastRetry()
+    {
+        var time = new FakeTimeProvider(_t0);
+        var executor = new Mock<IWorkflowExecutor>();
+        executor
+            .Setup(e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                time.Advance(TimeSpan.FromSeconds(10));
+                return ExecutionResult.RetryableError("A task was canceled.");
+            });
+        var settings = _defaultSettings with
+        {
+            DefaultStepRetryStrategy = RetryStrategy.Constant(TimeSpan.FromSeconds(1), maxRetries: 0),
+        };
+        var handler = CreateHandler(executor.Object, settings, timeProvider: time);
+        var step = CreateStep();
+        var workflow = CreateWorkflowWithDeadline(_t0.AddSeconds(5), step);
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        Assert.Equal("deadline", workflow.FailureReason);
+        Assert.Equal(
+            $"The workflow's deadline {workflow.Deadline:O} passed during the attempt. A task was canceled.",
+            Assert.Single(step.ErrorHistory).Message
+        );
+    }
+
+    [Fact]
+    public async Task Handle_RetriesUsedUpBeforeTheDeadline_FailsAsExhaustedRetries()
+    {
+        var executor = MockExecutor(ExecutionResult.RetryableError("transient"));
+        var settings = _defaultSettings with
+        {
+            DefaultStepRetryStrategy = RetryStrategy.Constant(TimeSpan.FromSeconds(10), maxRetries: 0),
+        };
+        var handler = CreateHandler(executor.Object, settings, timeProvider: new FakeTimeProvider(_t0));
+        var step = CreateStep();
+        var workflow = CreateWorkflowWithDeadline(_t0.AddSeconds(5), step);
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        Assert.Equal(PersistentItemStatus.Failed, step.Status);
+        Assert.NotEqual("deadline", workflow.FailureReason);
+        Assert.Equal("transient", Assert.Single(step.ErrorHistory).Message);
+    }
+
+    [Fact]
+    public async Task Handle_WorkflowDeadlinePassedDuringAStep_DoesNotStartTheNext()
+    {
+        var time = new FakeTimeProvider(_t0);
+        var executor = new Mock<IWorkflowExecutor>();
+        executor
+            .Setup(e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                time.Advance(TimeSpan.FromSeconds(10));
+                return ExecutionResult.Success();
+            });
+        var handler = CreateHandler(executor.Object, timeProvider: time);
+        var first = CreateStep("first", 0);
+        var second = CreateStep("second", 1);
+        var workflow = CreateWorkflowWithDeadline(_t0.AddSeconds(5), first, second);
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        executor.Verify(
+            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()),
+            Times.Once
+        );
+        Assert.Equal(PersistentItemStatus.Completed, first.Status);
+        Assert.Equal(PersistentItemStatus.Failed, second.Status);
+        Assert.Equal(PersistentItemStatus.Failed, workflow.Status);
+    }
+
+    [Theory]
+    [InlineData(5, PersistentItemStatus.Failed)]
+    [InlineData(60, PersistentItemStatus.Requeued)]
+    public async Task Handle_RetryableError_RetriesOnlyWhenTheRetryStartsBeforeTheWorkflowDeadline(
+        int deadlineSeconds,
+        PersistentItemStatus expected
+    )
+    {
+        var executor = MockExecutor(ExecutionResult.RetryableError("transient"));
+        var settings = _defaultSettings with
+        {
+            DefaultStepRetryStrategy = RetryStrategy.Constant(TimeSpan.FromSeconds(10), maxRetries: 3),
+        };
+        var handler = CreateHandler(executor.Object, settings, timeProvider: new FakeTimeProvider(_t0));
+        var step = CreateStep();
+        var workflow = CreateWorkflowWithDeadline(_t0.AddSeconds(deadlineSeconds), step);
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, workflow.Status);
+        Assert.Equal(expected, step.Status);
+        var error = Assert.Single(step.ErrorHistory);
+        Assert.Equal(expected == PersistentItemStatus.Requeued, error.WasRetryable);
+        Assert.Equal(
+            expected == PersistentItemStatus.Failed
+                ? $"The workflow's deadline {workflow.Deadline:O} comes before the next attempt. transient"
+                : "transient",
+            error.Message
+        );
+        Assert.Equal(expected == PersistentItemStatus.Failed ? "deadline" : null, workflow.FailureReason);
+    }
+
+    [Fact]
+    public async Task Handle_StepDefersPastTheWorkflowDeadline_WaitsAndTheDeadlineEnds()
+    {
+        var executor = MockExecutor(ExecutionResult.Defer(TimeSpan.FromMinutes(2), "not delivered yet"));
+        var handler = CreateHandler(executor.Object, timeProvider: new FakeTimeProvider(_t0));
+        var step = CreateStep();
+        var workflow = CreateWorkflowWithDeadline(_t0.AddSeconds(60), step);
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        Assert.Equal(PersistentItemStatus.Waiting, workflow.Status);
+        Assert.Equal(PersistentItemStatus.Waiting, step.Status);
+        Assert.Null(workflow.Deadline);
+    }
+
     [Fact]
     public async Task Handle_AttemptThatOverranTheDeadline_IsDueAtOnce_AndItsReRunIsTheFinalCheck()
     {

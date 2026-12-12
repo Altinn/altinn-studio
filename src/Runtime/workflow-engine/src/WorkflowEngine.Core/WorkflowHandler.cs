@@ -222,6 +222,12 @@ internal sealed class WorkflowHandler(
                 continue;
             }
 
+            if (IsAtOrPastDeadline(workflow, timeProvider.GetUtcNow()))
+            {
+                await FailStepAtDeadline(workflow, step, ct);
+                break;
+            }
+
             await ProcessStep(workflow, step, previous, queueAnchor, ct);
 
             queueAnchor = step.UpdatedAt ?? throw new UnreachableException();
@@ -389,7 +395,12 @@ internal sealed class WorkflowHandler(
         // The rule is shared with the throttle sweep's deadline clamp via ResolveRetryAnchor.
         var initialStartTime = currentStep.ResolveRetryAnchor(previousStep, workflow.ResumedAt);
 
-        if (retryStrategy.CanRetry(currentStep.RequeueCount + 1, initialStartTime, timeProvider))
+        var retryBackoff = timeProvider.GetUtcNow().Add(retryStrategy.CalculateDelay(currentStep.RequeueCount + 1));
+        var canRetry = retryStrategy.CanRetry(currentStep.RequeueCount + 1, initialStartTime, timeProvider);
+        var deadlinePassed = IsAtOrPastDeadline(workflow, timeProvider.GetUtcNow());
+        var retryMissesDeadline = deadlinePassed || (canRetry && IsAtOrPastDeadline(workflow, retryBackoff));
+
+        if (canRetry && !retryMissesDeadline)
         {
             // PostgreSQL keeps FirstFailedAt to the microsecond, while the error history's JSON keeps every
             // tick. Cut to the microsecond here, so the two read as the same instant after a round trip.
@@ -403,7 +414,7 @@ internal sealed class WorkflowHandler(
             currentStep.ErrorHistory.Add(
                 new ErrorEntry(failedAt, result.Message ?? "Unknown error", result.HttpStatusCode, WasRetryable: true)
             );
-            workflow.BackoffUntil = GetExecutionRetryBackoff(currentStep, retryStrategy);
+            workflow.BackoffUntil = retryBackoff;
             ParkIfNamespaceThrottled(workflow, retryStrategy, initialStartTime);
 
             Metrics.StepsRequeued.Add(1);
@@ -413,16 +424,31 @@ internal sealed class WorkflowHandler(
         }
 
         // No more retries
+        var now = timeProvider.GetUtcNow();
+        var message = result.Message ?? "Unknown error";
+        // In front: a callback's error ends with its problem details, which the app reads from the first '{' to the end.
+        if (retryMissesDeadline)
+        {
+            message = deadlinePassed
+                ? $"The workflow's deadline {workflow.Deadline:O} passed during the attempt. {message}"
+                : $"The workflow's deadline {workflow.Deadline:O} comes before the next attempt. {message}";
+        }
+
         currentStep.Status = PersistentItemStatus.Failed;
-        currentStep.ErrorHistory.Add(
-            new ErrorEntry(
-                timeProvider.GetUtcNow(),
-                result.Message ?? "Unknown error",
-                result.HttpStatusCode,
-                WasRetryable: false
-            )
-        );
+        currentStep.ErrorHistory.Add(new ErrorEntry(now, message, result.HttpStatusCode, WasRetryable: false));
         workflow.BackoffUntil = null;
+
+        if (retryMissesDeadline)
+        {
+            workflow.FailureReason = "deadline";
+            Metrics.StepsFailed.Add(
+                1,
+                (TelemetryAttributes.Reason, "deadline"),
+                (TelemetryAttributes.Namespace, workflow.Namespace)
+            );
+            logger.FailingStepDeadline(currentStep, workflow.Deadline);
+            return;
+        }
 
         Metrics.StepsFailed.Add(1, (TelemetryAttributes.Namespace, workflow.Namespace));
         logger.FailingStepRetries(currentStep, currentStep.RequeueCount);
@@ -508,6 +534,10 @@ internal sealed class WorkflowHandler(
         currentStep.Status = PersistentItemStatus.Waiting;
         workflow.BackoffUntil = now.Add(scheduledDelay);
 
+        // A caller that waits for the workflow has its answer once the workflow parks, and the step may wait as long
+        // as its wait budget allows.
+        workflow.Deadline = null;
+
         Metrics.StepsDeferred.Add(1);
         logger.DeferringStep(currentStep, currentStep.DeferCount, scheduledDelay);
     }
@@ -556,8 +586,49 @@ internal sealed class WorkflowHandler(
 
     private RetryStrategy GetRetryStrategy(Step step) => step.RetryStrategy ?? _settings.DefaultStepRetryStrategy;
 
-    private DateTimeOffset GetExecutionRetryBackoff(Step step, RetryStrategy retryStrategy) =>
-        timeProvider.GetUtcNow().Add(retryStrategy.CalculateDelay(step.RequeueCount));
+    /// <summary>
+    /// The message with the step's last recorded error after it, so that a failure at the deadline still names what
+    /// went wrong before.
+    /// </summary>
+    internal static string WithLastAttemptError(string message, Step step) =>
+        step.ErrorHistory.Count > 0
+            ? $"{message} The step's last attempt failed: {step.ErrorHistory[^1].Message}"
+            : message;
+
+    private static bool IsAtOrPastDeadline(Workflow workflow, DateTimeOffset instant) =>
+        workflow.Deadline is { } deadline && instant >= deadline;
+
+    /// <summary>
+    /// Fails a step that would start at or after the workflow's deadline, without running it.
+    /// </summary>
+    private async Task FailStepAtDeadline(Workflow workflow, Step step, CancellationToken ct)
+    {
+        var now = timeProvider.GetUtcNow();
+        step.Status = PersistentItemStatus.Failed;
+        step.UpdatedAt = now;
+        step.ErrorHistory.Add(
+            new ErrorEntry(
+                now,
+                WithLastAttemptError(
+                    $"The workflow's deadline {workflow.Deadline:O} passed before the step could run.",
+                    step
+                ),
+                null,
+                WasRetryable: false
+            )
+        );
+        workflow.BackoffUntil = null;
+        workflow.FailureReason = "deadline";
+
+        Metrics.StepsFailed.Add(
+            1,
+            (TelemetryAttributes.Reason, "deadline"),
+            (TelemetryAttributes.Namespace, workflow.Namespace)
+        );
+        logger.FailingStepDeadline(step, workflow.Deadline);
+
+        await statusWriteBuffer.Submit(workflow, ct, dirtySteps: [step], reason: "step_completed");
+    }
 
     /// <summary>
     /// Starts the workflow's entry span and makes it the current activity for the rest of <see cref="Handle"/>, so
@@ -753,6 +824,13 @@ internal static partial class WorkflowHandlerLogs
         Step step,
         int deferrals,
         TimeSpan waitBudget
+    );
+
+    [LoggerMessage(LogLevel.Error, "Failing step {Step}. The workflow's deadline {Deadline} is reached")]
+    internal static partial void FailingStepDeadline(
+        this ILogger<WorkflowHandler> logger,
+        Step step,
+        DateTimeOffset? deadline
     );
 
     [LoggerMessage(

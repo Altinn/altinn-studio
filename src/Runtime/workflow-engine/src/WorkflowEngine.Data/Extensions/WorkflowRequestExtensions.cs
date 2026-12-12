@@ -28,6 +28,8 @@ internal static class WorkflowRequestExtensions
             CreatedAt = metadata.CreatedAt,
             StartAt = workflowRequest.StartAt,
             BackoffUntil = workflowRequest.StartAt,
+            // Npgsql writes only UTC offsets to a timestamp with time zone column.
+            Deadline = workflowRequest.Deadline?.ToUniversalTime(),
             Status = PersistentItemStatus.Enqueued,
             Labels = enqueueRequest.Labels,
             Context = enqueueRequest.Context,
