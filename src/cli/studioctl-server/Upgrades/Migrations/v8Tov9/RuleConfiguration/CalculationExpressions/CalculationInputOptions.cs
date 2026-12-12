@@ -51,10 +51,7 @@ internal sealed partial class CalculationInputOptions
         return binding.ComponentType switch
         {
             "RadioButtons" or "Dropdown" => new Input(IsNumeric(reader.ReadOptions(binding.Options)), []),
-            "Checkboxes" when binding.Options is not LayoutOptionSource.ById("" or "." or "..") => new Input(
-                false,
-                CheckboxValues(reader.ReadOptions(binding.Options))
-            ),
+            "Checkboxes" => new Input(false, CheckboxValues(reader.ReadOptions(binding.Options))),
             _ => default,
         };
     }

@@ -103,10 +103,7 @@ internal sealed class ConditionalRuleInputMetadata
     // fetch a different response if the query contains any parameters.
     private static LayoutOptionValues? ReadOptions(RuleLayoutReader reader, LayoutBinding binding)
     {
-        if (
-            binding.Options is LayoutOptionSource.ById(var id)
-            && (id is "" or "." or ".." || binding.QueryParameters == LayoutQueryParameters.Supplied)
-        )
+        if (binding.Options is LayoutOptionSource.ById && binding.QueryParameters == LayoutQueryParameters.Supplied)
             return null;
         return reader.ReadOptions(binding.Options);
     }

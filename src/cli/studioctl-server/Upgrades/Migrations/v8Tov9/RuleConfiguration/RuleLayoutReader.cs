@@ -38,7 +38,12 @@ internal sealed class RuleLayoutReader : IDisposable
     {
         if (source is LayoutOptionSource.Inline inline)
             return inline.Options;
-        if (source is not LayoutOptionSource.ById(var id) || id.Contains('/') || id.Contains('\\'))
+        if (
+            source is not LayoutOptionSource.ById(var id)
+            || id is "" or "." or ".."
+            || id.Contains('/')
+            || id.Contains('\\')
+        )
             return null;
 
         if (!_files.TryGetValue(id, out var file))

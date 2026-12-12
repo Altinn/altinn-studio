@@ -114,6 +114,23 @@ public sealed class RuleLayoutReaderTests
         Assert.Same(first, calculations.ReadOptions(id));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData("nested/list")]
+    [InlineData(@"nested\list")]
+    public void OnlyStandaloneOptionNamesIdentifyFiles(string id)
+    {
+        using var app = new TempAppFolder();
+        app.Write($"options/{id}.json", """[{"value":"1"}]""");
+        var source = new LayoutOptionSource.ById(id);
+        using var conditions = RuleLayoutReader.ForConditions(app.Root, _ => Assert.Fail());
+        using var calculations = RuleLayoutReader.ForCalculations(app.Root);
+        Assert.Null(conditions.ReadOptions(source));
+        Assert.Null(calculations.ReadOptions(source));
+    }
+
     [Fact]
     public void EachPhaseUsesItsOwnJsonGrammarForBothPagesAndLists()
     {
