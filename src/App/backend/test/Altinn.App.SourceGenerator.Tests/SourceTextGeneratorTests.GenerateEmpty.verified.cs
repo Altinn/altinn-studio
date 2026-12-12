@@ -152,10 +152,7 @@ public sealed class Altinn_App_SourceGenerator_Tests_EmptyFormDataWrapper
     #region Remove
 
     /// <inheritdoc />
-    public void RemoveField(
-        global::System.ReadOnlySpan<char> path,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
-    ) { }
+    public void RemoveField(global::System.ReadOnlySpan<char> path) { }
 
     #endregion Remove
     #region AltinnRowIds

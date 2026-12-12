@@ -1,6 +1,5 @@
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
-using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Models;
@@ -81,7 +80,7 @@ internal sealed class TaskFormDataCleaner(
             {
                 if (leaveUnchanged?.Contains(field.DataElementIdentifier) is not true)
                 {
-                    await evaluationState.RemoveDataField(field, RowRemovalOption.DeleteRow);
+                    await evaluationState.RemoveDataField(field);
                 }
             }
         }

@@ -207,14 +207,13 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     }
 
     /// <inheritdoc />
-    public IInstanceDataAccessor GetCleanAccessor(RowRemovalOption rowRemovalOption = RowRemovalOption.SetToNull)
+    public ICleanInstanceDataAccessor GetCleanAccessor()
     {
         return new CleanInstanceDataAccessor(
             this,
             _appResources,
             _translationService,
             _frontEndSettings.Value,
-            rowRemovalOption,
             _telemetry
         );
     }

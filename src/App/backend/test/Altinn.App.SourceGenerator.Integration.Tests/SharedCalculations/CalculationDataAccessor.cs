@@ -72,8 +72,7 @@ internal sealed class CalculationDataAccessor(
         Instance.Data.Find(dataElement => dataElement.Id == dataElementIdentifier.Id)
         ?? throw new InvalidOperationException($"Data element {dataElementIdentifier.Id} is not on the instance");
 
-    public IInstanceDataAccessor GetCleanAccessor(RowRemovalOption rowRemovalOption = RowRemovalOption.SetToNull) =>
-        throw new NotSupportedException();
+    public ICleanInstanceDataAccessor GetCleanAccessor() => throw new NotSupportedException();
 
     public IInstanceDataAccessor GetPreviousDataAccessor() => throw new NotSupportedException();
 

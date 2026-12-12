@@ -1,6 +1,5 @@
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
-using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
@@ -239,10 +238,10 @@ public class LayoutEvaluatorState
     /// <summary>
     /// Set the value of a field to null.
     /// </summary>
-    public async Task RemoveDataField(DataReference key, RowRemovalOption rowRemovalOption)
+    public async Task RemoveDataField(DataReference key)
     {
         var dataWrapper = await DataAccessor.GetFormDataWrapper(key.DataElementIdentifier);
-        dataWrapper.RemoveField(key.Field, rowRemovalOption);
+        dataWrapper.RemoveField(key.Field);
     }
 
     /// <summary>
