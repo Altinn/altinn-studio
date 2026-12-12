@@ -179,7 +179,7 @@ public sealed class OptionalIndicatorLayoutMigrationTests : IDisposable
         var result = await Assert.IsType<Migration.Rule>(rule).Plan(_app.Context);
         Assert.Equal(MigrationStatus.Manual, result.Status);
         Assert.Contains(result.Todos, message => message.Contains("Broken.json", StringComparison.Ordinal));
-        DocumentEdit.ApplyAll(result.Edits);
+        FileInstallation.ApplyAll(result.Edits);
         Assert.Equal(malformed, _app.Read("ui/Task_1/layouts/Broken.json"));
         Assert.DoesNotContain("optionalIndicator", _app.Read("ui/Task_1/layouts/Side1.json"), StringComparison.Ordinal);
     }

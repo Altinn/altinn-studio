@@ -299,7 +299,7 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
             "class Creator { void Add(string id) => mutator.AddFormDataElement(id, data); }"
         );
         var revision = await _app.Files.ReadMetadata(TestContext.Current.CancellationToken);
-        DocumentEdit.ApplyAll(DataTypeTaskIdsMigration.Plan(revision).Edits);
+        FileInstallation.ApplyAll(DataTypeTaskIdsMigration.Plan(revision).Edits);
 
         var first = await Migrate();
         var review = Assert.Single(first.Findings, decision => decision.RequiresManualWork);

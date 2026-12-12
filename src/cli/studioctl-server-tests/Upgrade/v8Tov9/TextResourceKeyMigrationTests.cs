@@ -18,7 +18,7 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
     private async Task<MigrationResult> Migrate()
     {
         var plan = await TextResourceKeyMigration.Plan(_app.Root, TestContext.Current.CancellationToken);
-        DocumentEdit.ApplyAll(plan.Edits);
+        FileInstallation.ApplyAll(plan.Edits);
         return plan;
     }
 

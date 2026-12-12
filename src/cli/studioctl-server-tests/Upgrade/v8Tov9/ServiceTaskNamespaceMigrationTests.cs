@@ -24,7 +24,7 @@ public sealed class ServiceTaskNamespaceMigrationTests : IDisposable
         var projectFile = Path.Combine(_app.Root, "App", "App.csproj");
         var scanner = CSharpSourceScanner.ForProject(projectFile);
         new UsingNamespaceMigration(scanner, new MigrationResultBuilder()).Migrate(OldNamespace, NewNamespace, AllCs);
-        DocumentEdit.ApplyAll(scanner.Complete().Edits);
+        FileInstallation.ApplyAll(scanner.Complete().Edits);
     }
 
     [Fact]

@@ -27,7 +27,7 @@ public sealed class ProjectFileRewriterTests : IDisposable
     {
         var rewriter = new ProjectFileRewriter(path);
         rewriter.Upgrade("9.0.5", targetFramework);
-        DocumentEdit.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        FileInstallation.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public sealed class ProjectFileRewriterTests : IDisposable
         var edits = rewriter.PlanEdits(TestContext.Current.CancellationToken);
 
         Assert.Equal(original, Assert.Single(edits).Expected);
-        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(edits));
+        Assert.Throws<IOException>(() => FileInstallation.ApplyAll(edits));
         Assert.Equal("<Project />", _app.Read("App.csproj"));
     }
 
@@ -209,7 +209,7 @@ public sealed class ProjectFileRewriterTests : IDisposable
 
         var rewriter = new ProjectFileRewriter(path);
         rewriter.SetTargetFramework("net11.0");
-        DocumentEdit.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        FileInstallation.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
         Assert.Equal("net11.0", XDocument.Load(path).Descendants("TargetFramework").Single().Value);
 
         var rewritten = _app.ReadBytes("App.csproj");
@@ -231,7 +231,7 @@ public sealed class ProjectFileRewriterTests : IDisposable
 
         var rewriter = new ProjectFileRewriter(path);
         rewriter.SetTargetFramework("net11.0");
-        DocumentEdit.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        FileInstallation.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
 
         var rewritten = _app.ReadBytes("App.csproj");
         Assert.False(rewritten.AsSpan().StartsWith(Encoding.UTF8.Preamble));
@@ -263,7 +263,7 @@ public sealed class ProjectFileRewriterTests : IDisposable
 
         var rewriter = new ProjectFileRewriter(path);
         var changes = rewriter.Upgrade("9.0.0-preview.8", "net11.0", preserveNewerPackageVersions: true);
-        DocumentEdit.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        FileInstallation.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
 
         var edit = Assert.Single(changes);
         Assert.Equal(apiVersion == expectedApi ? "Altinn.App.Core" : "Altinn.App.Api", edit.PackageId);
@@ -293,7 +293,7 @@ public sealed class ProjectFileRewriterTests : IDisposable
 
         var rewriter = new ProjectFileRewriter(path);
         Assert.Null(rewriter.ConvertToProjectReferences(_app.Root, "net11.0"));
-        DocumentEdit.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        FileInstallation.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
 
         var doc = XDocument.Load(path);
         Assert.Equal("net11.0", doc.Descendants("TargetFramework").Single().Value);
@@ -397,7 +397,7 @@ public sealed class ProjectFileRewriterTests : IDisposable
         );
         var rewriter = new ProjectFileRewriter(path);
         Assert.True(rewriter.RemovePackageReference(requested));
-        DocumentEdit.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        FileInstallation.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
         Assert.Empty(XDocument.Load(path).Descendants("PackageReference"));
     }
 }

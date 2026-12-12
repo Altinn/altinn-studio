@@ -11,7 +11,7 @@ internal static class LayoutTestExtensions
         var workspace = await LayoutMigrationWorkspace.Load(app.Root, token);
         Assert.NotNull(workspace);
         var result = transform(workspace);
-        DocumentEdit.ApplyAll(workspace.PlanEdits(token));
+        FileInstallation.ApplyAll(workspace.PlanEdits(token));
         return result;
     }
 }

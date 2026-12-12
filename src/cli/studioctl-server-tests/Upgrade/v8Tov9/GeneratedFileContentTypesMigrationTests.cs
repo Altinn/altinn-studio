@@ -19,7 +19,7 @@ public sealed class GeneratedFileContentTypesMigrationTests : IDisposable
     private async Task<MigrationResult> Migrate()
     {
         var plan = await GeneratedFileContentTypesMigration.Plan(_app.Files, TestContext.Current.CancellationToken);
-        DocumentEdit.ApplyAll(plan.Edits);
+        FileInstallation.ApplyAll(plan.Edits);
         return plan;
     }
 

@@ -32,7 +32,7 @@ public sealed class DockerfileMigrationTests
             "FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine AS build\n\nFROM mcr.microsoft.com/dotnet/aspnet:11.0-alpine\n";
         Assert.Equal(expected.ReplaceLineEndings(), Encoding.UTF8.GetString(edit.Proposed));
 
-        DocumentEdit.ApplyAll(result.Edits);
+        FileInstallation.ApplyAll(result.Edits);
         Assert.Empty((await DockerfileMigration.Plan(app.Root, "net11.0", token)).Edits);
     }
 }

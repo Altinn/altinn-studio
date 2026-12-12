@@ -18,7 +18,7 @@ public sealed class AllowedContributorsMigrationTests : IDisposable
         var plan = AllowedContributorsMigration.Plan(
             await _app.Files.ReadMetadata(TestContext.Current.CancellationToken)
         );
-        DocumentEdit.ApplyAll(plan.Edits);
+        FileInstallation.ApplyAll(plan.Edits);
         return plan;
     }
 

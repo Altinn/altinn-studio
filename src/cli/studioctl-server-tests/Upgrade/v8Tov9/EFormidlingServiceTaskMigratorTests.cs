@@ -509,7 +509,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         Assert.Contains(plan.Edits, edit => edit.Path == processFile);
         WriteEnableEFormidling(enabled: false);
 
-        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(plan.Edits));
+        Assert.Throws<IOException>(() => FileInstallation.ApplyAll(plan.Edits));
         Assert.Equal(metadata, _app.Read("config/applicationmetadata.json"));
         Assert.Equal(process, _app.Read("config/process/process.bpmn"));
         Assert.Contains("\"EnableEFormidling\": false", _app.Read("appsettings.json"), StringComparison.Ordinal);

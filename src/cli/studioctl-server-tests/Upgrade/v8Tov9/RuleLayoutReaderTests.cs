@@ -43,7 +43,7 @@ public sealed class RuleLayoutReaderTests
         var options = metadata.GetOptions(new Dictionary<string, string> { ["x"] = "amount", ["y"] = "other" });
         Assert.Equal("y", Assert.Single(options).Key);
 
-        DocumentEdit.ApplyAll(workspace.PlanEdits(TestContext.Current.CancellationToken));
+        FileInstallation.ApplyAll(workspace.PlanEdits(TestContext.Current.CancellationToken));
         using var calculations = RuleLayoutReader.ForCalculations(app.Root);
         var fields = CalculationInputOptions.Load(calculations, set.Folder, "model");
         Assert.True(fields.ForField("amount").Numeric);

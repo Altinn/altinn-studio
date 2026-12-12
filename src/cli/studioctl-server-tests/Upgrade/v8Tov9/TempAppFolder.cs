@@ -17,7 +17,7 @@ internal sealed class TempAppFolder : IDisposable
     public AppFiles Files { get; }
 
     // Only SDK operations install intermediate revisions while they run.
-    internal static CandidateWriter DirectEdits { get; } = new(DocumentEdit.ApplyAll);
+    internal static CandidateWriter DirectEdits { get; } = new(FileInstallation.ApplyAll);
 
     internal MigrationContext Context => new(Files, TestContext.Current.CancellationToken);
 
@@ -25,7 +25,7 @@ internal sealed class TempAppFolder : IDisposable
 
     internal static MigrationResult Apply(MigrationResult proposal)
     {
-        DocumentEdit.ApplyAll(proposal.Edits);
+        FileInstallation.ApplyAll(proposal.Edits);
         foreach (var folder in proposal.Retirements)
             FileInstallation.Retire(folder);
         return proposal;

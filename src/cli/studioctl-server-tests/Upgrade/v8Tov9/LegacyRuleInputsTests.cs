@@ -41,7 +41,7 @@ public sealed class LegacyRuleInputsTests
         Assert.Equal("model", settings.FindDataTypeForTask("Task_1"));
         Assert.Equal("TestModels.Root", inputs.Model("form")?.FullClassRef);
         var retirement = original.Retire() with { Path = file };
-        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll([retirement]));
+        Assert.Throws<IOException>(() => FileInstallation.ApplyAll([retirement]));
         Assert.Equal(updated, app.Read("ui/layout-sets.json"));
     }
 
@@ -72,7 +72,7 @@ public sealed class LegacyRuleInputsTests
         Assert.Same(form.Rules, form.Rules);
         Assert.Same(form.Handler(null), form.Handler(null));
         Assert.Single(inputs.Sets);
-        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(form.Retire().ToArray()));
+        Assert.Throws<IOException>(() => FileInstallation.ApplyAll(form.Retire().ToArray()));
         Assert.Equal("{}", app.Read("ui/form/RuleConfiguration.json"));
         Assert.Equal("// edited", app.Read("ui/form/RuleHandler.js"));
         Assert.Equal("// added later", app.Read("ui/new/RuleHandler.js"));
@@ -100,7 +100,7 @@ public sealed class LegacyRuleInputsTests
         Assert.Equal("(function(obj) { return 10; })", parsed.GetDataProcessingFunction("amount")?.Implementation);
         Assert.Equal("obj => obj.a > 10", parsed.GetConditionalFunction("hidden")?.Implementation);
 
-        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(form.Retire().ToArray()));
+        Assert.Throws<IOException>(() => FileInstallation.ApplyAll(form.Retire().ToArray()));
         Assert.Equal("{}", app.Read(config));
         Assert.Equal(changed, app.Read(handler));
     }

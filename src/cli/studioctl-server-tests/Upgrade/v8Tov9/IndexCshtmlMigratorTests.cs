@@ -201,7 +201,7 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
             result.Findings[1].Evidence.Select(site => site.Path)
         );
         Assert.Equal("Extracted 3 inline JS block(s) to /App/wwwroot/custom-js/", result.Messages[1].Text);
-        DocumentEdit.ApplyAll(result.Edits);
+        FileInstallation.ApplyAll(result.Edits);
         Assert.Equal(".custom { color: green; }", _app.Read(Styles));
         Assert.Equal("window.extra = 3;", _app.Read("wwwroot/custom-js/script-0.js"));
         Assert.Equal(
@@ -310,7 +310,7 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
         Assert.Equal(MigrationStatus.Completed, plan.Status);
         Assert.DoesNotContain(plan.Edits, edit => edit.Path == config);
         Assert.Equal(Markup, _app.Read(Index));
-        DocumentEdit.ApplyAll(plan.Edits);
+        FileInstallation.ApplyAll(plan.Edits);
 
         Assert.Equal("assets.matchingConfig", plan.Findings[0].Code);
         Assert.Equal(existing, _app.ReadBytes(Config));
@@ -328,7 +328,7 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
         var first = await Plan();
         Assert.Equal(new ExternalAssets(1, 0), first.Findings[0].RequireDetail<ExternalAssets>());
         Assert.Equal("App/wwwroot/custom-css/styles-1.css", Assert.Single(first.Findings[1].Evidence).Path);
-        DocumentEdit.ApplyAll([.. first.Edits.Where(edit => edit.Proposed is not null)]);
+        FileInstallation.ApplyAll([.. first.Edits.Where(edit => edit.Proposed is not null)]);
 
         var resumed = await Plan();
 
@@ -348,7 +348,7 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
         Assert.Equal(MigrationStatus.Completed, plan.Status);
         Assert.Equal(3, plan.Edits.Count);
         _app.Write(Config, "local changes");
-        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(plan.Edits));
+        Assert.Throws<IOException>(() => FileInstallation.ApplyAll(plan.Edits));
 
         Assert.Equal(Markup, _app.Read(Index));
         Assert.Equal("local changes", _app.Read(Config));
@@ -360,7 +360,7 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
     {
         var plan = await Plan();
         _app.Write(Index, "new markup");
-        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(plan.Edits));
+        Assert.Throws<IOException>(() => FileInstallation.ApplyAll(plan.Edits));
 
         Assert.Equal("new markup", _app.Read(Index));
         Assert.False(File.Exists(Path.Join(_app.Root, "App", Config)));

@@ -58,7 +58,7 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
             new Dictionary<string, string> { ["Azure.Identity"] = "1.21.0", ["Not.Referenced"] = "9.9.9" }
         );
 
-        DocumentEdit.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        FileInstallation.ApplyAll(rewriter.PlanEdits(TestContext.Current.CancellationToken));
         Assert.Contains("Azure.Identity", updated);
         Assert.DoesNotContain("Not.Referenced", updated);
 

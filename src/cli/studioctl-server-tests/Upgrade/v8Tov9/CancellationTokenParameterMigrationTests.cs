@@ -461,7 +461,7 @@ public sealed class CancellationTokenParameterMigrationTests : IDisposable
                 Microsoft.CodeAnalysis.CSharp.SyntaxFactory.LineFeed
             )
         );
-        DocumentEdit.ApplyAll(scanner.Complete().Edits);
+        FileInstallation.ApplyAll(scanner.Complete().Edits);
         var result = scanner.RunAndApply(scan =>
             new CancellationTokenParameterMigration(scan).Migrate(TestContext.Current.CancellationToken)
         );

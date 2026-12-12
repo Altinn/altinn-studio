@@ -98,7 +98,7 @@ internal sealed class BackendUpgrade(BackendUpgradeOptions options)
         await options.Output.WriteLineAsync("Trying to upgrade nuget versions in project file");
         var rewriter = new ProjectFileRewriter(projectFile);
         rewriter.Upgrade(targetVersion, targetFramework);
-        DocumentEdit.ApplyAll(rewriter.PlanEdits(options.CancellationToken));
+        FileInstallation.ApplyAll(rewriter.PlanEdits(options.CancellationToken));
         await options.Output.WriteLineAsync("Nuget versions upgraded");
         return 0;
     }

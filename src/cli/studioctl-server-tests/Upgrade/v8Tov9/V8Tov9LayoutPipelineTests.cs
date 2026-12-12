@@ -86,7 +86,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         );
         Assert.All(result.Parts[1].Findings, finding => Assert.Equal("layouts.markers", finding.PartId));
         Assert.Equal(2, result.Edits.Count);
-        DocumentEdit.ApplyAll(result.Edits);
+        FileInstallation.ApplyAll(result.Edits);
 
         var repeat = await CheckLayouts();
 
@@ -147,7 +147,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
             """
         );
         var first = await CheckLayouts();
-        DocumentEdit.ApplyAll(first.Edits);
+        FileInstallation.ApplyAll(first.Edits);
 
         var repeat = await CheckLayouts();
 
@@ -189,7 +189,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         _app.Write(config, """{"data":{"conditionalRendering":{"before":{"selectedFields":{"first":"a"}}}}}""");
         _app.Write("ui/Task_1/RuleHandler.js", "var conditionalRuleHandlerObject = {};");
         var first = await CheckLayouts();
-        DocumentEdit.ApplyAll(first.Edits);
+        FileInstallation.ApplyAll(first.Edits);
         _app.Write(config, """{"data":{"conditionalRendering":{"after":{"selectedFields":{"first":"a"}}}}}""");
 
         var repeat = await CheckLayouts();
@@ -220,7 +220,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         Assert.Equal(["App/" + LayoutPath, "App/" + other], changed.Evidence.Select(site => site.Path));
         Assert.Equal(original, _app.Read(LayoutPath));
         _app.Write(other, "{}");
-        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(result.Edits));
+        Assert.Throws<IOException>(() => FileInstallation.ApplyAll(result.Edits));
         Assert.Equal(original, _app.Read(LayoutPath));
         Assert.Equal("{}", _app.Read(other));
     }
@@ -495,7 +495,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
 
         new ConditionalRenderingConverter(workspace).ConvertAllLayoutSets(new LegacyRuleInputs(_app.Files));
         new ConditionalRenderingConverter(workspace).ConvertAllLayoutSets(new LegacyRuleInputs(_app.Files));
-        DocumentEdit.ApplyAll(workspace.PlanEdits(TestContext.Current.CancellationToken));
+        FileInstallation.ApplyAll(workspace.PlanEdits(TestContext.Current.CancellationToken));
 
         var root = JsonNode.Parse(_app.Read(LayoutPath));
         var hidden = root?["data"]?["layout"]?[0]?["hidden"]?.AsArray();

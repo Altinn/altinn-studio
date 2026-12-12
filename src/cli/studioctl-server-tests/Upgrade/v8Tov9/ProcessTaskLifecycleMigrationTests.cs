@@ -358,7 +358,7 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
         );
 
         Assert.Single(finalized.Edits);
-        DocumentEdit.ApplyAll(finalized.Edits);
+        FileInstallation.ApplyAll(finalized.Edits);
         var migrated = await File.ReadAllTextAsync(task, TestContext.Current.CancellationToken);
         Assert.Contains("using Altinn.App.Core.Features.Process;\n", migrated);
         Assert.Contains("    public void DefineAbandon(PipelineBuilder.Lifecycle pipeline)\n", migrated);

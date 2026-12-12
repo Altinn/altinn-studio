@@ -11,7 +11,7 @@ public sealed class AppSettingsMigrationTests
     internal static async Task<MigrationResult> Apply(TempAppFolder app, string step)
     {
         var plan = await AppSettingsMigration.Plan(Path.Join(app.Root, "App"), TestContext.Current.CancellationToken);
-        DocumentEdit.ApplyAll(plan.Edits);
+        FileInstallation.ApplyAll(plan.Edits);
         var check = Assert.Single(plan.Parts, part => UpgradePresentation.RenderPart(part).Name == step);
         return new MigrationResult(findings: check.Findings);
     }
@@ -266,7 +266,7 @@ public sealed class AppSettingsMigrationTests
         Assert.Equal(content, app.Read("appsettings.A.json"));
 
         app.Write("appsettings.Z.json", "{}");
-        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(plan.Edits));
+        Assert.Throws<IOException>(() => FileInstallation.ApplyAll(plan.Edits));
         Assert.Equal(content, app.Read("appsettings.A.json"));
         Assert.Equal("{}", app.Read("appsettings.Z.json"));
     }

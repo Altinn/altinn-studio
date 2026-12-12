@@ -82,7 +82,7 @@ internal sealed class ChangeJournal(string root, IReadOnlyDictionary<string, str
             pending.Add((relative, next, guard));
         }
 
-        DocumentEdit.ApplyAll(edits);
+        FileInstallation.ApplyAll(edits);
         foreach (var (path, hash, guard) in pending)
         {
             if (!_written.TryGetValue(path, out var revision))

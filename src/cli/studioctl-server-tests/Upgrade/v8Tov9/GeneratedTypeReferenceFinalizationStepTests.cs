@@ -40,7 +40,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
                 )
             );
         }
-        DocumentEdit.ApplyAll(scanner.Complete().Edits);
+        FileInstallation.ApplyAll(scanner.Complete().Edits);
         return scanner;
     }
 

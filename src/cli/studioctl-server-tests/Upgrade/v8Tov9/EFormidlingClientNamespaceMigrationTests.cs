@@ -26,7 +26,7 @@ public sealed class EFormidlingClientNamespaceMigrationTests : IDisposable
         {
             migration.Migrate(oldNamespace, newNamespace, AllCs);
         }
-        DocumentEdit.ApplyAll(scanner.Complete().Edits);
+        FileInstallation.ApplyAll(scanner.Complete().Edits);
     }
 
     [Theory]

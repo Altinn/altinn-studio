@@ -61,7 +61,7 @@ public sealed class CSharpSourceScannerTests
         var edit = Assert.Single(scanner.Complete().Edits);
         Assert.Equal(original.Content, edit.Expected);
         Assert.Equal(remove, edit.Proposed is null);
-        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll([edit]));
+        Assert.Throws<IOException>(() => FileInstallation.ApplyAll([edit]));
         Assert.Equal("class Changed {}", app.Read("Model.cs"));
     }
 
@@ -97,7 +97,7 @@ public sealed class CSharpSourceScannerTests
         Assert.Equal(original.Content, File.ReadAllBytes(file));
         Assert.Equal(original.Content, edit.Expected);
         Assert.Equal(second.Content, edit.Proposed);
-        DocumentEdit.ApplyAll([edit]);
+        FileInstallation.ApplyAll([edit]);
         Assert.Equal(second.Content, File.ReadAllBytes(file));
         Assert.False(File.ReadAllBytes(file).AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble));
     }
@@ -125,7 +125,7 @@ public sealed class CSharpSourceScannerTests
         var removal = Assert.Single(scanner.Complete().Edits);
         Assert.Equal(changed.Content, removal.Expected);
         Assert.Null(removal.Proposed);
-        DocumentEdit.ApplyAll([removal]);
+        FileInstallation.ApplyAll([removal]);
         Assert.False(File.Exists(path));
     }
 
@@ -147,7 +147,7 @@ public sealed class CSharpSourceScannerTests
             Microsoft.CodeAnalysis.CSharp.SyntaxFactory.Identifier("ReadAsync")
         );
         var updated = scanner.Update(file, root);
-        DocumentEdit.ApplyAll(scanner.Complete().Edits);
+        FileInstallation.ApplyAll(scanner.Complete().Edits);
 
         Assert.Equal(
             encoding.GetBytes(code.Replace("Example", "ReadAsync", StringComparison.Ordinal)),

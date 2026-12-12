@@ -23,7 +23,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
         var change = rewriter.EnableImplicitUsings(Features);
         var edits = rewriter.PlanEdits(TestContext.Current.CancellationToken);
         Assert.Equal(change.Any, edits.Count > 0);
-        DocumentEdit.ApplyAll(edits);
+        FileInstallation.ApplyAll(edits);
         return change;
     }
 

@@ -41,7 +41,7 @@ internal sealed class NuGetLockFile
 
         // Roll back the SDK write in the private copy. Only the dependency repair may submit
         // this transition through the usual input, ownership and publication checks.
-        DocumentEdit.ApplyAll([new DocumentEdit(path, after, _before)]);
+        FileInstallation.ApplyAll([new DocumentEdit(path, after, _before)]);
         edits?.Apply([new DocumentEdit(path, _before, after)]);
     }
 

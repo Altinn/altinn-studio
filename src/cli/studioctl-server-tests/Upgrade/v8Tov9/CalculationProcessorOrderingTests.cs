@@ -184,7 +184,7 @@ public sealed class CalculationProcessorOrderingTests
         if (!processors.All(updater.TryRegister))
             return false;
         if (updater.PlanEdit() is { } edit)
-            DocumentEdit.ApplyAll([edit]);
+            FileInstallation.ApplyAll([edit]);
         return true;
     }
 

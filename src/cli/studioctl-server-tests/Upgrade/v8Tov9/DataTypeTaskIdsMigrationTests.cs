@@ -279,7 +279,7 @@ public sealed class DataTypeTaskIdsMigrationTests : AppSource
         var path = AppPaths.ProjectRelative(AppPaths.Metadata);
         Assert.Equal(TaskBindingApps.Commented.ReadText(AppPaths.Metadata), app.Read(path));
         app.Write(path, "{}");
-        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(result.Edits));
+        Assert.Throws<IOException>(() => FileInstallation.ApplyAll(result.Edits));
         Assert.Equal("{}", app.Read(path));
     }
 }

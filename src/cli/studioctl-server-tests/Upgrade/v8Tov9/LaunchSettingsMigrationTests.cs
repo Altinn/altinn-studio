@@ -23,7 +23,7 @@ public sealed class LaunchSettingsMigrationTests : IDisposable
     private async Task<bool> Migrate()
     {
         var plan = await Plan();
-        DocumentEdit.ApplyAll(plan.Edits);
+        FileInstallation.ApplyAll(plan.Edits);
         return plan.Edits.Count > 0;
     }
 
@@ -35,7 +35,7 @@ public sealed class LaunchSettingsMigrationTests : IDisposable
         _app.Write(LaunchSettingsPath, input);
         var first = await Plan();
         Assert.Equal(input, _app.Read(LaunchSettingsPath));
-        DocumentEdit.ApplyAll(first.Edits);
+        FileInstallation.ApplyAll(first.Edits);
         var second = await Plan();
 
         Assert.Contains(reason, Assert.Single(first.Warnings), StringComparison.Ordinal);

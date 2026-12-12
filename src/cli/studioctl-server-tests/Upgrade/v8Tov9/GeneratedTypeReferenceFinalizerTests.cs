@@ -25,7 +25,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
     )
     {
         var plan = await GeneratedTypeReferenceFinalizer.PlanAsync(scanner, projects, cancellationToken);
-        DocumentEdit.ApplyAll(plan.Edits);
+        FileInstallation.ApplyAll(plan.Edits);
         return plan;
     }
 
@@ -58,7 +58,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
             }
         }
 
-        DocumentEdit.ApplyAll(scanner.Complete().Edits);
+        FileInstallation.ApplyAll(scanner.Complete().Edits);
         return scanner;
     }
 
@@ -214,7 +214,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
 
         Assert.Equal(2, result.Edits.Count);
         Assert.Equal(before, _app.Read("First.cs"));
-        DocumentEdit.ApplyAll(result.Edits);
+        FileInstallation.ApplyAll(result.Edits);
         foreach (var file in new[] { "First.cs", "Second.cs" })
         {
             var text = _app.Read(file);

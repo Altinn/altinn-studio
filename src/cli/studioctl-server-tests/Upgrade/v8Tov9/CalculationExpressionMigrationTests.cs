@@ -951,7 +951,7 @@ public sealed class CalculationExpressionMigrationTests
         var created = processor.Plan("FormDataProcessor", source);
         Assert.Equal(ProcessorWrite.Created, created.Outcome);
         Assert.NotNull(created.Creation);
-        DocumentEdit.ApplyAll([created.Creation]);
+        FileInstallation.ApplyAll([created.Creation]);
         var path = Path.Combine(app.Root, created.RelativePath);
         File.SetLastWriteTimeUtc(path, DateTime.UnixEpoch);
         var before = File.GetLastWriteTimeUtc(path);
@@ -1519,7 +1519,7 @@ public sealed class CalculationExpressionMigrationTests
     private static CalculationMigrationResult Migrate(TempAppFolder app)
     {
         var plan = CalculationMigration.Plan(new LegacyRuleInputs(app.Files));
-        DocumentEdit.ApplyAll(plan.Edits);
+        FileInstallation.ApplyAll(plan.Edits);
         return plan;
     }
 

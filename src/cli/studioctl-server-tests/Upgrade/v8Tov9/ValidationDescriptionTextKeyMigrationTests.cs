@@ -72,7 +72,7 @@ public sealed class ValidationDescriptionTextKeyMigrationTests : IDisposable
             _app.Root,
             TestContext.Current.CancellationToken
         );
-        DocumentEdit.ApplyAll(resolved.Edits);
+        FileInstallation.ApplyAll(resolved.Edits);
         Assert.Contains(
             "CustomTextKey = \"date_picker.min_date_exeeded\"",
             _app.Read("logic/Validator.cs"),

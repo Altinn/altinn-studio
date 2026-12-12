@@ -430,7 +430,7 @@ public sealed class SemanticDetectionTests : IDisposable
             "Altinn.App.Core.Features.Process",
             new System.Text.RegularExpressions.Regex(@"\.cs$")
         );
-        DocumentEdit.ApplyAll(scanner.Complete().Edits);
+        FileInstallation.ApplyAll(scanner.Complete().Edits);
         var correspondence = scanner.ApplyCorrespondence();
         Assert.Contains(correspondence.Warnings, static w => w.Contains("WithSender"));
 

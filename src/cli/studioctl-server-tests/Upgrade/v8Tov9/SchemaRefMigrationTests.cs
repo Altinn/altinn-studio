@@ -37,7 +37,7 @@ public sealed class SchemaRefMigrationTests : IDisposable
     private async Task<MigrationResult> Migrate()
     {
         var plan = await SchemaRefMigration.Plan(_app.Root, _api, TestContext.Current.CancellationToken);
-        DocumentEdit.ApplyAll(plan.Edits);
+        FileInstallation.ApplyAll(plan.Edits);
         return plan;
     }
 
@@ -59,7 +59,7 @@ public sealed class SchemaRefMigrationTests : IDisposable
         Assert.Equal(AppPaths.App + "/" + path, Assert.Single(change.Evidence).Path);
         Assert.Equal(json, _app.Read(path));
         _app.Write(path, "{}");
-        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(plan.Edits));
+        Assert.Throws<IOException>(() => FileInstallation.ApplyAll(plan.Edits));
         Assert.Equal("{}", _app.Read(path));
     }
 

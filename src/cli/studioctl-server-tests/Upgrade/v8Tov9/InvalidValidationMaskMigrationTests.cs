@@ -18,7 +18,7 @@ public sealed class InvalidValidationMaskMigrationTests : IDisposable
             TestContext.Current.CancellationToken
         );
         Assert.Equal(MigrationStatus.Completed, result.Status);
-        DocumentEdit.ApplyAll(result.Edits);
+        FileInstallation.ApplyAll(result.Edits);
     }
 
     [Theory]
@@ -55,7 +55,7 @@ public sealed class InvalidValidationMaskMigrationTests : IDisposable
         Assert.NotNull(workspace);
         Assert.Equal(1, InvalidValidationMaskMigration.Apply(workspace).Changes);
         Assert.Equal(0, InvalidValidationMaskMigration.Apply(workspace).Changes);
-        DocumentEdit.ApplyAll(workspace.PlanEdits(TestContext.Current.CancellationToken));
+        FileInstallation.ApplyAll(workspace.PlanEdits(TestContext.Current.CancellationToken));
         Assert.True(
             JsonNode.DeepEquals(JsonNode.Parse(migrated), JsonNode.Parse(_app.Read("ui/book/layouts/page.json")))
         );

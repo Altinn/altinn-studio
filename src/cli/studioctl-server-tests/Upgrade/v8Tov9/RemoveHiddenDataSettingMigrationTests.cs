@@ -37,7 +37,7 @@ public sealed class RemoveHiddenDataSettingMigrationTests : IDisposable
             Path.Combine(_app.Root, AppPaths.App),
             TestContext.Current.CancellationToken
         );
-        DocumentEdit.ApplyAll(result.Edits);
+        FileInstallation.ApplyAll(result.Edits);
         return result;
     }
 
