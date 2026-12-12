@@ -534,7 +534,6 @@ public class CommitProcessStateTests
             new StorageVersionMetadata(InstanceVersion: 12, ProcessStateVersion: 8),
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             applicationMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),

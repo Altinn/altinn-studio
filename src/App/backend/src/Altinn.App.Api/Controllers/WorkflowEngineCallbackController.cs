@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using Altinn.App.Api.Infrastructure.Authentication;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
@@ -55,7 +56,6 @@ public class WorkflowEngineCallbackController : ControllerBase
     /// </summary>
     [HttpPost("{commandKey}")]
     [ProducesResponseType(typeof(AppCallbackResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
@@ -307,12 +307,6 @@ public class WorkflowEngineCallbackController : ControllerBase
                 );
 
             case FailedWorkflowEngineCommandResult failed:
-                if (failed.Exception is DataElementContentConflictException contentConflict)
-                {
-                    activity?.SetStatus(ActivityStatusCode.Error, "Data element content conflict");
-                    return Conflict(InstanceStateConflictResult.Create(contentConflict));
-                }
-
                 _logger.LogError(
                     "Callback handler failed. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}, Error: {ErrorMessage}, ExceptionType: {ExceptionType}",
                     run.CommandKey,
@@ -359,6 +353,25 @@ public class WorkflowEngineCallbackController : ControllerBase
     {
         switch (outcome)
         {
+            case StepOutcome.UnresolvedRead { Failure: var readFailure }:
+                if (readFailure.StatusCode == HttpStatusCode.NotFound)
+                {
+                    activity?.SetStatus(ActivityStatusCode.Error, "Data element unavailable");
+                    return Problem(
+                        title: "Data element unavailable",
+                        detail: $"Storage could not return data element {readFailure.Element.Id} and has no matching save for this step.",
+                        statusCode: StatusCodes.Status500InternalServerError
+                    );
+                }
+
+                activity?.SetStatus(ActivityStatusCode.Error, "Stale read");
+                activity?.SetTag("error.type", "stale_read");
+                return NonRetryableProblem(
+                    "Stale Read",
+                    $"Data element {readFailure.Element.Id} changed after the callback state was captured and Storage has no matching save for this step.",
+                    StatusCodes.Status422UnprocessableEntity
+                );
+
             case StepOutcome.ServiceTaskResultTooLong:
                 _logger.LogError(
                     "Service task result exceeds {Limit} characters. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
@@ -646,7 +659,20 @@ public class WorkflowEngineCallbackController : ControllerBase
         if (run.Payload.EarlierAttemptUnsettled && await TryFollow(run) is { } previous)
             return previous;
 
-        var result = await run.Command.Execute(run.CommandContext());
+        WorkflowEngineCommandResult result;
+        try
+        {
+            result = await run.Command.Execute(run.CommandContext());
+        }
+        catch (Exception ex) when (run.UnitOfWork.ReadFailure is { } escapedReadFailure)
+        {
+            return await TryFollow(run, escaped: ex) ?? new StepOutcome.UnresolvedRead(escapedReadFailure);
+        }
+
+        // A handler can catch the read error and return any result.
+        if (run.UnitOfWork.ReadFailure is { } readFailure)
+            return await TryFollow(run, result) ?? new StepOutcome.UnresolvedRead(readFailure);
+
         if (result is not (DecidedWorkflowEngineCommandResult or SuccessfulWorkflowEngineCommandResult))
             return new StepOutcome.Done(result);
 
@@ -656,8 +682,13 @@ public class WorkflowEngineCallbackController : ControllerBase
         return await Save(run, result);
     }
 
-    private async Task<StepOutcome?> TryFollow(StepRun run, WorkflowEngineCommandResult? executed = null)
+    private async Task<StepOutcome?> TryFollow(
+        StepRun run,
+        WorkflowEngineCommandResult? executed = null,
+        Exception? escaped = null
+    )
     {
+        var settlement = ReadFailureOutcome.LookupFailed;
         WorkflowAggregateSaveOutcome? committed;
         try
         {
@@ -665,10 +696,21 @@ public class WorkflowEngineCallbackController : ControllerBase
                 run.Payload.StepId.ToString(),
                 run.CancellationToken
             );
+            settlement = committed is null
+                ? ReadFailureOutcome.NoMatchingSave
+                : ReadFailureOutcome.FollowsCommittedSave;
         }
         catch (PlatformHttpException ex) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(ex))
         {
             return new StepOutcome.StorageForbidden(LookupRejection);
+        }
+        finally
+        {
+            if (run.UnitOfWork.ReadFailure is { } readFailure)
+            {
+                var handlerFailure = escaped ?? (executed as FailedWorkflowEngineCommandResult)?.Exception;
+                LogReadFailureSettled(settlement, readFailure, handlerFailure, run);
+            }
         }
 
         if (committed is null)
@@ -785,6 +827,32 @@ public class WorkflowEngineCallbackController : ControllerBase
         return new StepOutcome.Done(result);
     }
 
+    private enum ReadFailureOutcome
+    {
+        FollowsCommittedSave,
+        NoMatchingSave,
+        LookupFailed,
+    }
+
+    private void LogReadFailureSettled(
+        ReadFailureOutcome outcome,
+        DataElementReadFailure readFailure,
+        Exception? handlerFailure,
+        StepRun run
+    ) =>
+        _logger.Log(
+            outcome == ReadFailureOutcome.NoMatchingSave ? LogLevel.Error : LogLevel.Warning,
+            "Storage returned {ReadStatus} for data element {DataElementId}. Outcome: {ReadFailureOutcome}. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}. Handler exception: {HandlerExceptionType} {HandlerStackTrace}",
+            readFailure.StatusCode,
+            readFailure.Element.Id,
+            outcome,
+            run.CommandKey,
+            run.InstanceId,
+            run.TaskId,
+            handlerFailure?.GetType().Name,
+            handlerFailure is null ? null : new StackTrace(handlerFailure, fNeedFileInfo: false).ToString()
+        );
+
     private static FailedWorkflowEngineCommandResult CommittedVerdictFailure(
         string commandKey,
         WorkflowAggregateSaveOutcome saved
@@ -853,6 +921,8 @@ public class WorkflowEngineCallbackController : ControllerBase
         private StepOutcome() { }
 
         internal sealed record Done(WorkflowEngineCommandResult Result) : StepOutcome;
+
+        internal sealed record UnresolvedRead(DataElementReadFailure Failure) : StepOutcome;
 
         internal sealed record ServiceTaskResultTooLong : StepOutcome;
 

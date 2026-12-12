@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Extensions;
@@ -10,7 +11,6 @@ using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Expressions;
-using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
@@ -23,6 +23,8 @@ using Microsoft.Extensions.Options;
 using KeyValueEntry = Altinn.Platform.Storage.Interface.Models.KeyValueEntry;
 
 namespace Altinn.App.Core.Internal.Data;
+
+internal sealed record DataElementReadFailure(DataElementIdentifier Element, HttpStatusCode StatusCode);
 
 internal enum WorkflowAggregateSaveKind
 {
@@ -55,7 +57,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     // Services from DI
     private readonly IDataClientWithStorageMetadata _dataClient;
     private readonly IInstanceMutationClient _mutationClient;
-    private readonly IInstanceClientWithStorageMetadata _instanceClient;
     private readonly Instance _instance;
     private readonly IReadOnlyCollection<DataType> _dataTypes;
     private readonly string? _taskId;
@@ -74,10 +75,9 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     // Cache for the binary content of the file as currently in storage before changes in this unit of work.
     private readonly DataElementCache<ReadOnlyMemory<byte>> _binaryCache = new();
 
-    // True for the unit of work of a workflow callback. A binary element is then read by the blob version this unit of
-    // work lists for it, which Storage serves to the service owner also after it has deleted or replaced the element.
-    // A data model read from Storage is then held as the app serializes it; see NormalizeFormDataBytes.
-    private readonly bool _readsCapturedBlobVersions;
+    // True for the unit of work of a workflow callback. A data model read from Storage is then held as the app
+    // serializes it; see NormalizeFormDataBytes.
+    private readonly bool _isWorkflowCallback;
 
     // The model each normalized data model's bytes were serialized from, for the first read of the data model. Reading
     // it from the bytes again could give another model, since not every model survives a round trip unchanged.
@@ -116,7 +116,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         StorageVersionMetadata storageVersionMetadata,
         IDataClientWithStorageMetadata dataClient,
         IInstanceMutationClient mutationClient,
-        IInstanceClientWithStorageMetadata instanceClient,
         ApplicationMetadata appMetadata,
         ITranslationService translationService,
         ModelSerializationService modelSerializationService,
@@ -125,7 +124,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         string? taskId,
         string? language,
         Telemetry? telemetry = null,
-        bool readsCapturedBlobVersions = false
+        bool isWorkflowCallback = false
     )
     {
         if (instance.Id is not null)
@@ -149,9 +148,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         _language = language;
         _frontEndSettings = frontEndSettings;
         _appResources = appResources;
-        _instanceClient = instanceClient;
         _telemetry = telemetry;
-        _readsCapturedBlobVersions = readsCapturedBlobVersions;
+        _isWorkflowCallback = isWorkflowCallback;
     }
 
     public Instance Instance => _instance;
@@ -604,13 +602,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
     internal bool StagedCompleteConfirmation => _stagedCompleteConfirmation;
 
-    /// <summary>
-    /// Captures form data from the cache for state transport.
-    /// Iterates Instance.Data, finds form data elements (via DataTypes where AppLogic.ClassRef is set),
-    /// ensures each is loaded, and serializes to JSON.
-    /// </summary>
-    /// <param name="modelSerializationService">Serializes each data model to JSON.</param>
-    /// <param name="include">Which form data elements to capture. All of them when <c>null</c>.</param>
     internal async Task<List<(string Id, string DataType, System.Text.Json.JsonElement Data)>> CaptureFormData(
         ModelSerializationService modelSerializationService,
         Func<DataElement, bool>? include = null
@@ -627,6 +618,15 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                 continue;
 
             DataElementIdentifier identifier = dataElement;
+            // A successor may already have replaced an uncached form. Its version suffices for a lazy read.
+            // After release no remaining step needs form data.
+            if (
+                _isWorkflowCallback
+                && (Instance.Process?.Status == ProcessStatus.Idle || !string.IsNullOrEmpty(dataElement.BlobVersionId))
+                && !_formDataCache.TryGetCachedValue(identifier, out _)
+            )
+                continue;
+
             var wrapper = await GetFormDataWrapper(identifier);
             var jsonBytes = modelSerializationService.SerializeToJson(wrapper.BackingData<object>());
             var jsonElement = System.Text.Json.JsonDocument.Parse(jsonBytes).RootElement.Clone();
@@ -637,6 +637,10 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     }
 
     private readonly List<ValidationIssue> _abandonIssues = [];
+
+    private DataElementReadFailure? _readFailure;
+
+    internal DataElementReadFailure? ReadFailure => _readFailure;
 
     internal IReadOnlyList<ValidationIssue> AbandonIssues
     {
@@ -854,7 +858,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         }
         // A read-only step can still finish. Storage checks versions again on any write.
         catch (PlatformHttpException exception)
-            when (exception.Response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed)
+            when (exception.Response.StatusCode == HttpStatusCode.PreconditionFailed)
         {
             return null;
         }
@@ -864,7 +868,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             return null;
         }
 
-        await RebuildFromStorageAfterReplay(cancellationToken);
+        ApplyReplay(committed);
         return new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.Replayed, committed.CallerResult);
     }
 
@@ -931,13 +935,13 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             );
         }
         catch (PlatformHttpException exception)
-            when (exception.Response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed)
+            when (exception.Response.StatusCode == HttpStatusCode.PreconditionFailed)
         {
             throw new InstanceDataStaleException(exception);
         }
         // AuthenticationTokenResolver uses the service owner for callbacks authenticated as the current user.
         catch (PlatformHttpException exception)
-            when (exception.Response.StatusCode == System.Net.HttpStatusCode.Forbidden
+            when (exception.Response.StatusCode == HttpStatusCode.Forbidden
                 && callerResult is not null
                 && authenticationMethod.Request
                     is not (AuthenticationMethod.AltinnToken or AuthenticationMethod.UserToken)
@@ -949,7 +953,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         // Replay can only occur for preconditions carrying an idempotency key (workflow-owned saves).
         if (result.Replayed)
         {
-            await RebuildFromStorageAfterReplay(cancellationToken);
+            ApplyReplay(result);
             return new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.Replayed, result.CallerResult);
         }
 
@@ -1224,27 +1228,11 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         }
     }
 
-    private async Task RebuildFromStorageAfterReplay(CancellationToken cancellationToken)
+    private void ApplyReplay(InstanceMutationWithStorageMetadata replay)
     {
-        var appIdentifier = GetAppIdentifierForStorageLookup();
-        InstanceWithStorageMetadata freshInstance = await _instanceClient.GetInstanceWithStorageMetadata(
-            appIdentifier.App,
-            appIdentifier.Org,
-            _instanceOwnerPartyId,
-            _instanceGuid,
-            StorageAuthenticationMethod.ServiceOwner(),
-            cancellationToken
-        );
-
-        ApplyInstanceSnapshot(freshInstance.Instance);
-        _storageVersions = freshInstance.Metadata;
+        ApplyInstanceSnapshot(replay.Instance);
+        _storageVersions = replay.Metadata;
         ClearAttemptLocalState();
-    }
-
-    private AppIdentifier GetAppIdentifierForStorageLookup()
-    {
-        string appId = !string.IsNullOrWhiteSpace(_instance.AppId) ? _instance.AppId : _appMetadata.Id;
-        return new AppIdentifier(appId);
     }
 
     private void ClearStagedInstanceMutations()
@@ -1670,7 +1658,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     private ReadOnlyMemory<byte> NormalizeFormDataBytes(DataElementIdentifier dataElementIdentifier, byte[] bytes)
     {
         DataType dataType = this.GetDataType(dataElementIdentifier);
-        if (!_readsCapturedBlobVersions || dataType.AppLogic?.ClassRef is null)
+        if (!_isWorkflowCallback || dataType.AppLogic?.ClassRef is null)
         {
             return bytes;
         }
@@ -1710,60 +1698,29 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     private async Task<byte[]> GetDataBytes(DataElementIdentifier dataElementIdentifier)
     {
         string? expectedBlobVersionId = GetDataElementBlobVersionId(dataElementIdentifier);
-        StorageAuthenticationMethod authenticationMethod = GetAuthenticationMethod(dataElementIdentifier);
-        if (
-            _readsCapturedBlobVersions
-            && expectedBlobVersionId is not null
-            && await TryGetBlobVersionBytes(dataElementIdentifier, expectedBlobVersionId, authenticationMethod)
-                is { } capturedBytes
-        )
-        {
-            return capturedBytes;
-        }
-
         try
         {
             return await _dataClient.GetDataBytesWithExpectedBlobVersionId(
                 _instanceOwnerPartyId,
                 _instanceGuid,
                 dataElementIdentifier.Guid,
-                authenticationMethod: authenticationMethod,
+                authenticationMethod: GetAuthenticationMethod(dataElementIdentifier),
                 expectedBlobVersionId: expectedBlobVersionId
             );
         }
+        // A handler can catch the exception. A missing blob may recover, but a version mismatch cannot.
+        catch (PlatformHttpException exception) when (exception.Response.StatusCode == HttpStatusCode.NotFound)
+        {
+            Interlocked.CompareExchange(ref _readFailure, new(dataElementIdentifier, HttpStatusCode.NotFound), null);
+            throw;
+        }
         catch (PlatformHttpException exception)
             when (expectedBlobVersionId is not null
-                && exception.Response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed
+                && exception.Response.StatusCode == HttpStatusCode.PreconditionFailed
             )
         {
+            _readFailure = new(dataElementIdentifier, HttpStatusCode.PreconditionFailed);
             throw new DataElementContentConflictException(Instance.Id, dataElementIdentifier.Guid, exception);
-        }
-    }
-
-    /// <summary>
-    /// The captured version is a way to read the element as the state lists it, not the only one. When Storage refuses
-    /// to serve it, the element is read as it is now, which works for an element that has not changed and fails as
-    /// before for one that has.
-    /// </summary>
-    private async Task<byte[]?> TryGetBlobVersionBytes(
-        DataElementIdentifier dataElementIdentifier,
-        string blobVersionId,
-        StorageAuthenticationMethod authenticationMethod
-    )
-    {
-        try
-        {
-            return await _dataClient.GetBlobVersionBytes(
-                _instanceOwnerPartyId,
-                _instanceGuid,
-                dataElementIdentifier.Guid,
-                blobVersionId,
-                authenticationMethod
-            );
-        }
-        catch (PlatformHttpException)
-        {
-            return null;
         }
     }
 

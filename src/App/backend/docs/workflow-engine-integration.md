@@ -50,15 +50,14 @@ these rules:
 A callback checks the callback token, restores the callback state, runs the command, saves what it staged in one save,
 and returns the re-signed state.
 
-| Response                | Meaning                                                                                       |
-| ----------------------- | --------------------------------------------------------------------------------------------- |
-| 200                     | The step succeeded. The engine passes the returned state to the next step.                    |
-| 200 with a `defer` part | The step waits. The engine parks the workflow and runs the step again later.                  |
-| 401                     | The callback token is missing, invalid or expired, or does not cover the instance or command. |
-| 404                     | No command has the key. The problem details carry the `nonRetryable` marker.                  |
-| 409                     | A binary element changed and its captured version is gone. See [known gaps](#known-gaps).     |
-| 422                     | A permanent failure, such as invalid state or a stale save.                                   |
-| 500                     | A retryable failure, including an exception that a command throws.                            |
+| Response                | Meaning                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------ |
+| 200                     | The step succeeded. The engine passes the returned state to the next step.                       |
+| 200 with a `defer` part | The step waits. The engine parks the workflow and runs the step again later.                     |
+| 401                     | The callback token is missing, invalid or expired, or does not cover the instance or command.    |
+| 404                     | No command has the key. The problem details carry the `nonRetryable` marker.                     |
+| 422                     | A permanent failure, such as invalid state, a stale save or a stale read with no save to follow. |
+| 500                     | A retryable failure, including an exception that a command throws.                               |
 
 - The 404 and 422 answers set `nonRetryable: true` in their problem details. The engine fails the step on a 4xx other
   than 408, 418 and 429, but retries a 404 without the marker, since that means no route matched: a pod on an app
@@ -66,8 +65,8 @@ and returns the re-signed state.
   one with callbacks within the step's retry budget, a day by default, lets the workflow continue. A wrong callback URL
   is retried for that budget too, where it used to fail at once.
 - Every command is idempotent, because the engine retries steps.
-- A command reports a failure as a result. The callback does not catch a command's exception, so the engine gets a 500
-  and retries it as transient.
+- An exception escaping a command normally gives the engine a retryable 500. After a missing or replaced
+  element, the callback first [looks up the committed save](#saving-to-storage).
 - Commands and app hooks stage changes on the instance data unit of work and never write to Storage. While the
   instance is processing, Storage rejects data and process writes that do not come from the workflow's own save.
 - A deferral saves nothing and returns the incoming state, so the next attempt starts where this one did. A deferring
@@ -96,8 +95,8 @@ acquiring.
 
 Each callback saves through Storage's aggregate mutation endpoint, with the engine's step ID as the `Idempotency-Key`.
 Storage replays a save with the same key and previous instance version without comparing the body, since a retry can
-produce different bytes. On a replay the app drops what the attempt staged and rebuilds its state from Storage, so the
-first committed attempt wins.
+produce different bytes. On replay the callback discards its staged changes and uses the instance and versions
+returned with the committed save. A separate instance read could pick up a later write.
 
 The engine sets `earlierAttemptUnsettled` when a previous attempt failed, timed out or was interrupted. That
 attempt may have committed before the engine lost contact. The flag stays set across deferrals. Without it,
@@ -128,21 +127,32 @@ defines the stored format.
 
 Other commands skip the save when they have no changes.
 
-A callback reads a binary element by the blob version its state lists, which Storage serves to the service owner. A
-step that runs again after its save was committed gets the state its first attempt got. That state lists the data
-elements as they were before the save, so an element the step deleted or replaced is no longer in Storage as the state
-lists it. The step still reads what its first attempt read, and its save reaches the replay.
-
 The state carries the instance's data models unless `AppSettings.CacheFormDataInWorkflowState` is off. When not set, it
 is on only in development, where the engine's dashboard can then show what each step did to the data models. Staging
-environments such as TT02 leave them out, as production does. Without them, a callback reads each data model it needs the same way,
-by the blob version the state lists, which keeps the data models out of the engine's database. A data model without a
-blob version stays in the state, since a step that runs again after its save was committed would otherwise read what
-that save wrote.
+environments such as TT02 leave them out, as production does. Without them, a callback reads each data model it needs
+from Storage, which keeps the data models out of the engine's database. A data model without a blob version stays in
+the state, since without a version to read by, a step that runs again after its save was committed would read what
+that save wrote without noticing.
 
-Every callback reads this way, not only a step that runs again. If something else replaced the element, the callback's
-save is refused as stale, so it cannot overwrite that change. When Storage does not have the version or refuses to
-serve it, the callback reads the element as it is now and fails if its content has changed.
+When a callback reads a file or an uncached model, it asks Storage for the current content with the captured
+blob version as a precondition, if present. If Storage cannot find the content (404) or the version no longer
+matches (412), the callback discards this attempt's changes and result, even if the handler caught the exception.
+It looks up the step's save before responding.
+
+- If Storage returns a matching save, the callback follows it.
+- If there is no matching save, including when the instance has advanced beyond it, the original read determines
+  the outcome. A version mismatch fails permanently with 422. A missing element fails retryably with 500 because
+  Storage also returns 404 when the element still exists but its blob is unavailable.
+- If the lookup itself fails, the engine retries. A 403 includes the service-owner diagnosis.
+
+The callback logs the lookup outcome and the handler exception's type and stack trace, even if the command returned
+the exception in a failure result or the lookup threw. Exception messages can contain Storage response bodies, so
+the callback omits them.
+
+While the instance is processing, only workflow saves can replace data elements. When a callback captures state,
+a successor of an earlier attempt may already have replaced a form. The callback keeps the version reference for
+uncached forms so the next step can read them on demand. It only fetches missing forms that have no version.
+After release, users can edit or delete forms again and no remaining step needs them, so capture reads none.
 
 Storage retains a save's idempotency record for 48 hours by default. Retention must cover the period in which
 a step can be retried or resumed. See [known gaps](#known-gaps) for what happens after expiry.
@@ -413,13 +423,8 @@ app does not guard against it. Names would not help either, since a redeploy can
 
 ## Known gaps
 
-- A retried step that reads a binary data element again, after the lost attempt deleted or replaced it, depends on
-  Storage still having the version the state lists. So does one that reads a data model the lost attempt changed or
-  deleted, when the state does not carry the data models. See [saving to Storage](#saving-to-storage). Once Storage has
-  cleaned the version up, the read fails: a 409 for replaced content, and a 500 that the engine retries for a deleted
-  element. A workflow resumed more than seven days after the lost attempt meets this. One resumed more than 48 hours
-  after it reads the version, but Storage no longer replays the committed save and refuses the new one as stale, which
-  the callback answers with a 422.
+- After the save's idempotency record expires, a step that reads a replaced element can no longer recover the
+  committed save and fails with a 422. A deleted element leads to retries until the engine gives up.
 - An ended process reports `idle` without asking the engine, and `process/resume` refuses it with a 409. A failure
   after the commit of the final transition therefore shows only in the failure alert, and an operator resumes the
   workflow with the engine's [resume API](../../../Runtime/workflow-engine/docs/technical-guide.md#resume).

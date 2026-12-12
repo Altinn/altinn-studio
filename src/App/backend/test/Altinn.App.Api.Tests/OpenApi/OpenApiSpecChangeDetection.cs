@@ -62,15 +62,6 @@ public class OpenApiSpecChangeDetection : ApiTestBase
             "#/components/schemas/DataPostResponse",
             "application/problem+json"
         );
-        AssertSuccessAndConflictResponses(
-            paths
-                .GetProperty(
-                    "/{org}/{app}/instances/{instanceOwnerPartyId}/{instanceGuid}/workflow-engine-callbacks/{commandKey}"
-                )
-                .GetProperty("post")
-                .GetProperty("responses"),
-            "#/components/schemas/AppCallbackResponse"
-        );
         AssertActionsConflictResponse(
             paths
                 .GetProperty("/{org}/{app}/instances/{instanceOwnerPartyId}/{instanceGuid}/actions")

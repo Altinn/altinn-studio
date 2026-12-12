@@ -113,6 +113,9 @@ at the failed step. Give a send its own stage so a retry of a later polling step
 - Two attempts can overlap if the engine times out while the first is still running. Both can call external
   systems. The first save to commit determines the data and the next step. A concurrent attempt can still
   fail the step or defer it. Deferring on the final wait check fails the step.
+- If Storage reports a missing file or model, or a version mismatch, the callback looks up and follows the
+  committed save even if the handler caught the exception. Without a matching save, a missing file or model
+  leads to a retry and a version mismatch fails permanently. External effects already performed still stand.
 - If you use `OverrideAuthenticationMethod` with a custom token to save a service task result, the token must
   identify the organization that owns the instance. Any 403 on that save fails the step permanently.
 
