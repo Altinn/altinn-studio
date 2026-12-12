@@ -115,7 +115,7 @@ internal sealed class MigrationPipeline(
                 result = pending.Complete(result);
                 if (result.Edits.Count > 0)
                     writer.Apply(result.Edits);
-                pending.RetireDirectories(root, writer);
+                pending.RetireDirectories(root, writer, result.RetireIfEmpty);
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)

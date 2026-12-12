@@ -117,7 +117,10 @@ internal sealed class IndexCshtmlMigrator
         edits.AddRange(scripts);
         edits.Add(new DocumentEdit(_indexCshtmlPath, source, null));
         log.Ok("Deleted Index.cshtml");
-        return log.Result.WithEdits(edits);
+        var home = Directory.GetParent(_indexCshtmlPath);
+        return home?.Parent is { } views
+            ? log.Result.WithEdits(edits, retireIfEmpty: [home.FullName, views.FullName])
+            : log.Result.WithEdits(edits);
     }
 
     private static MigrationResult ConflictingAssets()

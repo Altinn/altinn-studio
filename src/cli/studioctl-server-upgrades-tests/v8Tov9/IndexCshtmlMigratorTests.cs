@@ -29,6 +29,33 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
         new IndexCshtmlMigrator(_app.Root).Plan(TestContext.Current.CancellationToken);
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PublicationRetiresOnlyTheEmptyParentsOfTheDeletedIndex(bool hasSibling)
+    {
+        var views = Path.Join(_app.Root, "App/views");
+        if (hasSibling)
+            Directory.CreateDirectory(Path.Join(views, "Shared"));
+        var token = TestContext.Current.CancellationToken;
+        using var workspace = UpgradeWorkspace.Create(_app.Root, token);
+        var pipeline = new MigrationPipeline(workspace.Root, workspace.Journal, new UpgradeReport(), token);
+        var rule = Migration.Define(
+            "index",
+            "Index",
+            "No changes",
+            async context => await new IndexCshtmlMigrator(context.Root).Plan(context.CancellationToken)
+        );
+
+        Assert.Equal(MigrationStatus.Completed, await pipeline.Run(rule));
+        Assert.True(File.Exists(Path.Join(_app.Root, "App", Index)));
+        workspace.Apply(workspace.InspectCandidate(token), token);
+
+        Assert.False(Directory.Exists(Path.Join(views, "Home")));
+        Assert.Equal(hasSibling, Directory.Exists(views));
+        Assert.Equal(hasSibling, Directory.Exists(Path.Join(views, "Shared")));
+    }
+
+    [Theory]
     [InlineData("""{"stylesheets":[{"url":"https://example.org/other.css"}],"scripts":[]}""")]
     [InlineData("""{"stylesheets":[{"url":"https://example.org/app.css"}],"scripts":[],"custom":true}""")]
     [InlineData("""{"stylesheets":[{"url":"https://example.org/app.css"}],"scripts":[],"scripts":[]}""")]

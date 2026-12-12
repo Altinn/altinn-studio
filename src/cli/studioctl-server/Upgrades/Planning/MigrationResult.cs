@@ -44,13 +44,21 @@ internal sealed class MigrationResult
     public IReadOnlyList<UpgradeFinding> Findings { get; }
     public IReadOnlyList<DocumentEdit> Edits { get; }
 
-    internal MigrationResult WithEdits(IReadOnlyList<DocumentEdit> edits)
+    // Some deleted documents leave a now-unused parent folder. Do not prune siblings, even
+    // when empty. The journal records which of the proposed folders actually disappeared.
+    internal IReadOnlyList<string> RetireIfEmpty { get; private init; } = [];
+
+    internal MigrationResult WithEdits(IReadOnlyList<DocumentEdit> edits, IReadOnlyList<string>? retireIfEmpty = null)
     {
         if (edits.Count == 0)
             return this;
         if (Edits.Count != 0 || Status is MigrationStatus.Unavailable or MigrationStatus.Failed)
             throw new InvalidOperationException("Only a successful plan without an edit batch can accept edits.");
-        return new MigrationResult(Messages, Findings, edits) { Parts = Parts };
+        return new MigrationResult(Messages, Findings, edits)
+        {
+            Parts = Parts,
+            RetireIfEmpty = retireIfEmpty?.ToImmutableArray() ?? [],
+        };
     }
 
     // Keep the compatibility mapping for older text-producing rules at their boundary.

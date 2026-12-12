@@ -13,12 +13,19 @@ internal sealed class PendingEdits
 
     internal MigrationResult Complete(MigrationResult result) => result.WithEdits(_edits);
 
-    internal void RetireDirectories(string root, CandidateWriter writer)
+    internal void RetireDirectories(string root, CandidateWriter writer, IReadOnlyList<string> ifEmpty)
     {
+        string Resolve(string folder) =>
+            SafePath.Resolve(root, Path.GetRelativePath(root, folder).Replace(Path.DirectorySeparatorChar, '/'));
+
         foreach (var folder in _retired)
+            writer.RetireDirectory(Resolve(folder));
+
+        foreach (var folder in ifEmpty)
         {
-            var relative = Path.GetRelativePath(root, folder).Replace(Path.DirectorySeparatorChar, '/');
-            writer.RetireDirectory(SafePath.Resolve(root, relative));
+            var path = Resolve(folder);
+            if (Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path).Any())
+                writer.RetireDirectory(path);
         }
     }
 }
