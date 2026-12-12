@@ -46,6 +46,7 @@ public class AppWireContractTests
             typeof(PaginatedResponse<WorkflowStatusResponse>),
             typeof(WorkflowCollectionDetailResponse),
             typeof(CancelWorkflowResponse),
+            typeof(AbandonWorkflowResponse),
             typeof(ResumeWorkflowResponse),
             typeof(MailboxCreateRequest),
             typeof(MailboxResponse),

@@ -1137,10 +1137,10 @@ public class ProcessNextRequestFactoryTests
             OnTaskStartingHook.Key,
             CommonTaskInitialization.Key,
             StartTask.Key,
-            // Enqueues the auxiliary workflows once the task has started
-            EnqueueAuxiliaryWorkflows.Key,
-            // Releases the instance as the workflow's last step
+            // Releases the instance, which creates it
             ReleaseProcessingStatus.Key,
+            // Enqueues the auxiliary workflows only for an instance that is created
+            EnqueueAuxiliaryWorkflows.Key,
         };
         Assert.Equal(expected, keys);
 
@@ -1834,6 +1834,37 @@ public class ProcessNextRequestFactoryTests
         WorkflowRequest workflow = Assert.Single(bundle.Request.Workflows);
         Assert.Equal(deadline, workflow.Deadline);
         Assert.All(workflow.Steps, step => Assert.Null(step.RetryStrategy));
+    }
+
+    [Fact]
+    public async Task Create_InstantiationIntoAServiceTask_EnqueuesTheAuxiliaryWorkflowsBeforeTheServiceTaskStep()
+    {
+        var factory = CreateFactory(serviceTasks: new FakeServiceTask("signing"));
+
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            CreateInitialTaskStart(altinnTaskType: "signing"),
+            "test-process-next-idempotency-key",
+            SignedTestState,
+            isInstantiation: true
+        );
+
+        Assert.Equal([EnqueueAuxiliaryWorkflows.Key, ExecuteServiceTask.Key], ExtractCommandKeys(bundle)[^2..]);
+    }
+
+    [Fact]
+    public async Task Create_InitialTaskStartOutsideInstantiation_EnqueuesTheAuxiliaryWorkflowsBeforeTheRelease()
+    {
+        var factory = CreateFactory();
+
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            CreateInitialTaskStart(),
+            "test-process-next-idempotency-key",
+            SignedTestState
+        );
+
+        Assert.Equal([EnqueueAuxiliaryWorkflows.Key, ReleaseProcessingStatus.Key], ExtractCommandKeys(bundle)[^2..]);
     }
 
     [Fact]

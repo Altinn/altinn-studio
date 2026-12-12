@@ -2198,6 +2198,345 @@ public partial class WorkflowEngineServiceTests
     private const string ServiceTaskWithoutWorkflowType = "service-without-workflow";
 
     // Idle in its service task, as v8 left it.
+    [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_CreationWorkflowFails_NamesTheUnfinishedCreation()
+    {
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Failed,
+            [
+                CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+                CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+                CreateStep(CommonTaskInitialization.Key, PersistentItemStatus.Failed),
+            ],
+            out Guid workflowId
+        );
+
+        Assert.Equal(WorkflowFailureKind.StepFailed, result.Failure?.WorkflowFailure.Kind);
+        Assert.Equal(workflowId, result.UnfinishedCreationWorkflowId);
+    }
+
+    [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_FirstTaskIsAServiceTaskThatFails_TheInstanceIsCreated()
+    {
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Failed,
+            [
+                CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+                CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+                CreateStep(CommonTaskInitialization.Key, PersistentItemStatus.Completed),
+                CreateStep($"{ExecuteServiceTask.Key}: 0", PersistentItemStatus.Failed),
+            ],
+            out _
+        );
+
+        Assert.Equal(WorkflowFailureKind.StepFailed, result.Failure?.WorkflowFailure.Kind);
+        Assert.Null(result.UnfinishedCreationWorkflowId);
+    }
+
+    [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_ReleaseFails_NamesTheUnfinishedCreation()
+    {
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Failed,
+            [
+                CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+                CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+                CreateStep(CommonTaskInitialization.Key, PersistentItemStatus.Completed),
+                CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Failed),
+                CreateStep(EnqueueAuxiliaryWorkflows.Key, PersistentItemStatus.Enqueued),
+            ],
+            out Guid workflowId
+        );
+
+        Assert.Equal(ReleaseProcessingStatus.Key, result.Failure?.WorkflowFailure.StepOperationId);
+        Assert.Equal(workflowId, result.UnfinishedCreationWorkflowId);
+    }
+
+    [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_AuxiliaryEnqueueFailsAfterTheRelease_TheInstanceIsCreated()
+    {
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Failed,
+            [
+                CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+                CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+                CreateStep(CommonTaskInitialization.Key, PersistentItemStatus.Completed),
+                CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Completed),
+                CreateStep(EnqueueAuxiliaryWorkflows.Key, PersistentItemStatus.Failed),
+            ],
+            out _
+        );
+
+        Assert.Equal(EnqueueAuxiliaryWorkflows.Key, result.Failure?.WorkflowFailure.StepOperationId);
+        Assert.Null(result.UnfinishedCreationWorkflowId);
+    }
+
+    [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_AuxiliaryEnqueueFailsBeforeAFirstServiceTask_TheInstanceIsCreated()
+    {
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Failed,
+            [
+                CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+                CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+                CreateStep(CommonTaskInitialization.Key, PersistentItemStatus.Completed),
+                CreateStep(EnqueueAuxiliaryWorkflows.Key, PersistentItemStatus.Failed),
+                CreateStep($"{ExecuteServiceTask.Key}: 0", PersistentItemStatus.Enqueued),
+            ],
+            out _
+        );
+
+        Assert.Equal(EnqueueAuxiliaryWorkflows.Key, result.Failure?.WorkflowFailure.StepOperationId);
+        Assert.Null(result.UnfinishedCreationWorkflowId);
+    }
+
+    [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_CreationNotFinishedInTime_TimesOutWithTheStepItReached()
+    {
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Requeued,
+            [
+                CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+                CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+                CreateStep(CommonTaskInitialization.Key, PersistentItemStatus.Requeued) with
+                {
+                    RetryCount = 4,
+                    ErrorHistory = [new ErrorEntry(DateTimeOffset.UtcNow, "Register is down.", 503, true)],
+                },
+                CreateStep(ReleaseProcessingStatus.Key, PersistentItemStatus.Enqueued),
+            ],
+            out Guid workflowId
+        );
+
+        Assert.Equal(workflowId, result.UnfinishedCreationWorkflowId);
+        WorkflowFailure failure = Assert.IsType<WorkflowFailure>(result.Failure?.WorkflowFailure);
+        Assert.Equal(WorkflowFailureKind.Timeout, failure.Kind);
+        Assert.Equal(workflowId, failure.WorkflowId);
+        Assert.Equal(CommonTaskInitialization.Key, failure.StepOperationId);
+        Assert.Equal(4, failure.RetryCount);
+        Assert.Equal("Register is down.", failure.LastError?.Message);
+    }
+
+    [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_FirstTaskIsAServiceTaskStillRunning_WaitsOnPastTheCreationDeadline()
+    {
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Processing,
+            [
+                CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+                CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed),
+                CreateStep(CommonTaskInitialization.Key, PersistentItemStatus.Completed),
+                CreateStep($"{ExecuteServiceTask.Key}: 0", PersistentItemStatus.Processing),
+            ],
+            out _
+        );
+
+        WorkflowFailure failure = Assert.IsType<WorkflowFailure>(result.Failure?.WorkflowFailure);
+        Assert.Equal(WorkflowFailureKind.Timeout, failure.Kind);
+        Assert.Null(failure.StepOperationId);
+        Assert.Null(result.UnfinishedCreationWorkflowId);
+    }
+
+    [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_StreamFallsSilentBeforeTheInstanceIsCreated_GivesUpTheCreation()
+    {
+        var time = new FakeTimeProvider();
+        DateTimeOffset startedAt = time.GetUtcNow();
+
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Processing,
+            [
+                CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+                CreateStep(CommitProcessState.Key, PersistentItemStatus.Processing),
+            ],
+            out Guid workflowId,
+            silentStreamOn: time
+        );
+
+        Assert.Equal(workflowId, result.UnfinishedCreationWorkflowId);
+        Assert.Equal(WorkflowFailureKind.Timeout, result.Failure?.WorkflowFailure.Kind);
+        Assert.Equal(CommitProcessState.Key, result.Failure?.WorkflowFailure.StepOperationId);
+        Assert.True(time.GetUtcNow() - startedAt < TimeSpan.FromSeconds(60));
+    }
+
+    [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_CreationFailsAfterTheLastSnapshot_ReportsTheFailureNotATimeout()
+    {
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Failed,
+            [
+                CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed),
+                CreateStep(CommitProcessState.Key, PersistentItemStatus.Failed),
+            ],
+            out Guid workflowId,
+            silentStreamOn: new FakeTimeProvider()
+        );
+
+        Assert.Equal(workflowId, result.UnfinishedCreationWorkflowId);
+        WorkflowFailure failure = Assert.IsType<WorkflowFailure>(result.Failure?.WorkflowFailure);
+        Assert.Equal(WorkflowFailureKind.StepFailed, failure.Kind);
+        Assert.Equal(CommitProcessState.Key, failure.StepOperationId);
+    }
+
+    [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_ReadsFailWhenTheCreationRunsOutOfTime_GivesUpTheCreation()
+    {
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Requeued,
+            [CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Requeued)],
+            out Guid workflowId,
+            readsFailWhenTheCreationRunsOutOfTime: true
+        );
+
+        Assert.Equal(workflowId, result.UnfinishedCreationWorkflowId);
+        WorkflowFailure failure = Assert.IsType<WorkflowFailure>(result.Failure?.WorkflowFailure);
+        Assert.Equal(WorkflowFailureKind.Timeout, failure.Kind);
+        Assert.Equal(workflowId, failure.WorkflowId);
+        Assert.Null(failure.StepOperationId);
+        Assert.NotNull(result.Instance);
+    }
+
+    [Fact]
+    public async Task EnqueueAndWaitForInitialProcessState_AReadFailsBeforeTheCreationRunsOutOfTime_GoesOnWaiting()
+    {
+        int reads = 0;
+
+        ProcessNextWorkflowResult result = await WaitForInstanceCreation(
+            PersistentItemStatus.Completed,
+            [CreateStep(ProcessingStatusAcquirer.Key, PersistentItemStatus.Completed)],
+            out _,
+            instanceReadFails: () => ++reads == 1,
+            creationTimeoutMs: 20_000
+        );
+
+        Assert.Null(result.Failure);
+        Assert.Null(result.UnfinishedCreationWorkflowId);
+        Assert.Equal(2, reads);
+    }
+
+    /// <summary>
+    /// Enqueues the workflow that creates an instance and waits for it, with the engine reporting the workflow in
+    /// <paramref name="status"/> with <paramref name="steps"/>. The instance has
+    /// <paramref name="creationTimeoutMs"/> to be created and the wait lasts 700 ms longer, unless
+    /// <paramref name="silentStreamOn"/> gives a clock: the event stream then sends nothing and the wait keeps its
+    /// default times.
+    /// </summary>
+    private static Task<ProcessNextWorkflowResult> WaitForInstanceCreation(
+        PersistentItemStatus status,
+        IReadOnlyList<StepStatusResponse> steps,
+        out Guid workflowId,
+        bool readsFailWhenTheCreationRunsOutOfTime = false,
+        FakeTimeProvider? silentStreamOn = null,
+        Func<bool>? instanceReadFails = null,
+        int creationTimeoutMs = 300
+    )
+    {
+        Guid creationWorkflowId = workflowId = Guid.NewGuid();
+        var instance = CreateInstance(Guid.NewGuid());
+        var versions = new StorageVersionMetadata(InstanceVersion: 3, ProcessStateVersion: 2);
+        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
+        FakeTimeProvider time = silentStreamOn ?? new FakeTimeProvider();
+        DateTimeOffset creationDeadline = time.GetUtcNow().AddMilliseconds(creationTimeoutMs);
+        bool ReadFails() => readsFailWhenTheCreationRunsOutOfTime && time.GetUtcNow() >= creationDeadline;
+
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c =>
+                c.EnqueueWorkflows(
+                    Namespace,
+                    It.IsAny<string>(),
+                    collectionKey,
+                    It.IsAny<WorkflowEnqueueRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(
+                new WorkflowEnqueueResponse.Accepted
+                {
+                    Workflows = [new WorkflowResult { DatabaseId = creationWorkflowId, Namespace = Namespace }],
+                }
+            );
+        if (silentStreamOn is null)
+        {
+            ServeEventStream(
+                client,
+                collectionKey,
+                () => CreateCollection(collectionKey, creationWorkflowId, status),
+                time
+            );
+        }
+        else
+        {
+            client
+                .Setup(c => c.StreamCollectionEvents(Namespace, collectionKey, It.IsAny<CancellationToken>()))
+                .Returns((string _, string _, CancellationToken cancellationToken) => Silence(cancellationToken));
+        }
+
+        client
+            .Setup(c =>
+                c.ListWorkflows(
+                    Namespace,
+                    collectionKey,
+                    It.IsAny<Dictionary<string, string>?>(),
+                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(() =>
+                ReadFails()
+                    ? throw new HttpRequestException("Bad gateway", null, HttpStatusCode.BadGateway)
+                    :
+                    [
+                        CreateWorkflowStatus(
+                            DateTimeOffset.UtcNow,
+                            status,
+                            databaseId: creationWorkflowId,
+                            steps: [.. steps.Select((step, index) => step with { ProcessingOrder = index })]
+                        ),
+                    ]
+            );
+        var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
+        instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    instance,
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(() =>
+                ReadFails() || instanceReadFails?.Invoke() == true
+                    ? throw new HttpRequestException("Bad gateway", null, HttpStatusCode.BadGateway)
+                    : new InstanceWithStorageMetadata(instance, versions)
+            );
+
+        var service = CreateService(client, instanceClient.Object, timeProvider: time);
+        if (silentStreamOn is null)
+        {
+            service.InstanceCreationTimeoutMs = creationTimeoutMs;
+            service.WorkflowWaitTimeoutMs = creationTimeoutMs + 700;
+        }
+
+        return RunOnFakeClock(
+            time,
+            () =>
+                service.EnqueueAndWaitForInitialProcessState(
+                    instance,
+                    versions,
+                    CreateProcessStateChange(instance),
+                    isInstantiation: true
+                )
+        );
+
+        async IAsyncEnumerable<WorkflowCollectionDetailResponse> Silence(
+            [EnumeratorCancellation] CancellationToken cancellationToken
+        )
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, time, cancellationToken);
+            yield break;
+        }
+    }
+
     private static Instance CreateServiceTaskInstance(Guid instanceGuid)
     {
         Instance instance = CreateInstance(instanceGuid);

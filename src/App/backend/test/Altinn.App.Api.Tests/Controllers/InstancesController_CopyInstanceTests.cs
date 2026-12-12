@@ -24,6 +24,7 @@ namespace Altinn.App.Api.Tests.Controllers;
 public class InstancesController_CopyInstanceTests
 {
     private static readonly StorageVersionMetadata SourceVersions = new(InstanceVersion: 12, ProcessStateVersion: 6);
+    private static readonly StorageVersionMetadata CreatedVersions = new(InstanceVersion: 1, ProcessStateVersion: 1);
     private static readonly StorageVersionMetadata TargetVersions = new(InstanceVersion: 3, ProcessStateVersion: 1);
 
     [Fact]
@@ -711,9 +712,9 @@ public class InstancesController_CopyInstanceTests
             )
             .ReturnsAsync(new InstanceWithStorageMetadata(instance, SourceVersions));
         fixture
-            .Mock<IInstanceClient>()
+            .Mock<IInstanceClientWithStorageMetadata>()
             .Setup(i =>
-                i.CreateInstance(
+                i.CreateInstanceWithStorageMetadata(
                     Org,
                     AppName,
                     It.Is<Instance>(candidate =>
@@ -724,7 +725,7 @@ public class InstancesController_CopyInstanceTests
                     CancellationToken.None
                 )
             )
-            .ReturnsAsync(targetInstance);
+            .ReturnsAsync(new InstanceWithStorageMetadata(targetInstance, CreatedVersions));
         fixture
             .Mock<IInstanceClientWithStorageMetadata>()
             .Setup(i =>
@@ -900,9 +901,9 @@ public class InstancesController_CopyInstanceTests
             )
             .ReturnsAsync(new InstanceWithStorageMetadata(instance, SourceVersions));
         fixture
-            .Mock<IInstanceClient>()
+            .Mock<IInstanceClientWithStorageMetadata>()
             .Setup(i =>
-                i.CreateInstance(
+                i.CreateInstanceWithStorageMetadata(
                     It.IsAny<string>(),
                     It.IsAny<string>(),
                     It.IsAny<Instance>(),
@@ -910,7 +911,7 @@ public class InstancesController_CopyInstanceTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(instance);
+            .ReturnsAsync(new InstanceWithStorageMetadata(instance, CreatedVersions));
         fixture
             .Mock<IInstanceClientWithStorageMetadata>()
             .Setup(i =>
@@ -1122,9 +1123,9 @@ public class InstancesController_CopyInstanceTests
             )
             .ReturnsAsync(new InstanceWithStorageMetadata(instance, SourceVersions));
         fixture
-            .Mock<IInstanceClient>()
+            .Mock<IInstanceClientWithStorageMetadata>()
             .Setup(i =>
-                i.CreateInstance(
+                i.CreateInstanceWithStorageMetadata(
                     It.IsAny<string>(),
                     It.IsAny<string>(),
                     It.IsAny<Instance>(),
@@ -1132,7 +1133,7 @@ public class InstancesController_CopyInstanceTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(instance);
+            .ReturnsAsync(new InstanceWithStorageMetadata(instance, CreatedVersions));
         fixture
             .Mock<IInstanceClientWithStorageMetadata>()
             .Setup(i =>
@@ -1343,9 +1344,9 @@ public class InstancesController_CopyInstanceTests
             )
             .ReturnsAsync(new InstanceWithStorageMetadata(instance, SourceVersions));
         fixture
-            .Mock<IInstanceClient>()
+            .Mock<IInstanceClientWithStorageMetadata>()
             .Setup(i =>
-                i.CreateInstance(
+                i.CreateInstanceWithStorageMetadata(
                     It.IsAny<string>(),
                     It.IsAny<string>(),
                     It.IsAny<Instance>(),
@@ -1353,7 +1354,7 @@ public class InstancesController_CopyInstanceTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(instance);
+            .ReturnsAsync(new InstanceWithStorageMetadata(instance, CreatedVersions));
         fixture
             .Mock<IInstanceClientWithStorageMetadata>()
             .Setup(i =>
@@ -1571,9 +1572,9 @@ public class InstancesController_CopyInstanceTests
             )
             .ReturnsAsync(new InstanceWithStorageMetadata(instance, SourceVersions));
         fixture
-            .Mock<IInstanceClient>()
+            .Mock<IInstanceClientWithStorageMetadata>()
             .Setup(i =>
-                i.CreateInstance(
+                i.CreateInstanceWithStorageMetadata(
                     It.IsAny<string>(),
                     It.IsAny<string>(),
                     It.IsAny<Instance>(),
@@ -1581,7 +1582,7 @@ public class InstancesController_CopyInstanceTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(instance);
+            .ReturnsAsync(new InstanceWithStorageMetadata(instance, CreatedVersions));
         fixture
             .Mock<IInstanceClientWithStorageMetadata>()
             .Setup(i =>
@@ -1966,9 +1967,9 @@ public class InstancesController_CopyInstanceTests
             )
             .ReturnsAsync(new InstanceWithStorageMetadata(instance, SourceVersions));
         fixture
-            .Mock<IInstanceClient>()
+            .Mock<IInstanceClientWithStorageMetadata>()
             .Setup(i =>
-                i.CreateInstance(
+                i.CreateInstanceWithStorageMetadata(
                     It.IsAny<string>(),
                     It.IsAny<string>(),
                     It.IsAny<Instance>(),
@@ -1979,7 +1980,7 @@ public class InstancesController_CopyInstanceTests
             .Callback<string, string, Instance, StorageAuthenticationMethod?, CancellationToken>(
                 (_, _, template, _, _) => instanceTemplate = template
             )
-            .ReturnsAsync(instance);
+            .ReturnsAsync(new InstanceWithStorageMetadata(instance, CreatedVersions));
         fixture
             .Mock<IInstanceClientWithStorageMetadata>()
             .Setup(i =>

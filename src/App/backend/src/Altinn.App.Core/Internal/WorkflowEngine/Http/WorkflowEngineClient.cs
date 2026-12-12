@@ -238,6 +238,25 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
     }
 
     /// <inheritdoc />
+    public async Task<AbandonWorkflowResponse> AbandonWorkflow(
+        string ns,
+        Guid workflowId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var url = $"{GetWorkflowEngineEndpoint()}/{Uri.EscapeDataString(ns)}/workflows/{workflowId}/abandon";
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, url);
+
+        using HttpResponseMessage response = await _httpClient.SendAsync(httpRequest, cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        return await response.Content.ReadFromJsonAsync<AbandonWorkflowResponse>(cancellationToken)
+            ?? throw new InvalidOperationException(
+                "The expected abandon workflow response was not found in the response content."
+            );
+    }
+
+    /// <inheritdoc />
     public async Task<MailboxMintResult> MintMailbox(
         string ns,
         MailboxCreateRequest request,

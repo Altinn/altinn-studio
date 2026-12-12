@@ -37,14 +37,15 @@ public class WorkflowEngineInstantiationDataCreationFailureTests(
 
         Assert.Equal(HttpStatusCode.InternalServerError, readProblem.Response.StatusCode);
 
-        // The wait gives up after 100 seconds, so an answer well inside that came from a step that failed for good.
+        // The creation has a minute, so an answer well inside that came from a step that failed for good.
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(30), $"Instantiation answered after {stopwatch.Elapsed}");
 
         using JsonDocument document = JsonDocument.Parse(readProblem.Data.Body!);
         JsonElement root = document.RootElement;
 
         Assert.Equal("workflowFailed", root.GetProperty("initializationState").GetString());
-        Assert.Equal("resumeCurrentTask", root.GetProperty("recommendedAction").GetString());
+        Assert.Equal("retryInstanceCreation", root.GetProperty("recommendedAction").GetString());
+        Assert.True(root.GetProperty("instanceDeleted").GetBoolean());
 
         JsonElement workflowFailure = root.GetProperty("workflowFailure");
         Assert.Equal("stepFailed", workflowFailure.GetProperty("kind").GetString());

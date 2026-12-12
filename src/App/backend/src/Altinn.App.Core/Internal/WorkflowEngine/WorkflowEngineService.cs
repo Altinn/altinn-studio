@@ -30,6 +30,14 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     /// </summary>
     internal static readonly TimeSpan InstantiationDeadline = TimeSpan.FromSeconds(60);
 
+    /// <summary>
+    /// How long the request that creates an instance waits for the instance to be created. A creation that has not
+    /// finished by then is aborted. It is a margin longer than <see cref="InstantiationDeadline"/>, so that the engine
+    /// fails the workflow first and the request answers with the workflow's own failure. It is what stops a creation
+    /// that has no deadline, or that the engine has not failed in time.
+    /// </summary>
+    internal int InstanceCreationTimeoutMs = 75_000;
+
     private readonly ProcessNextRequestFactory _processNextRequestFactory;
     private readonly IWorkflowEngineClient _workflowEngineClient;
     private readonly IInstanceClientWithStorageMetadata _instanceClient;
@@ -95,7 +103,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                     language: language,
                     deadline: isInstantiation ? _timeProvider.GetUtcNow().Add(InstantiationDeadline) : null
                 ),
-            cancellationToken
+            cancellationToken,
+            creatingInstance: isInstantiation
         );
 
     public Task<ProcessNextWorkflowResult> EnqueueAndWaitForProcessNext(
@@ -122,10 +131,12 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     /// <param name="instance">The instance the workflow is enqueued for.</param>
     /// <param name="createEnvelope">Builds the enqueue request.</param>
     /// <param name="cancellationToken">Cancels the enqueue and the wait.</param>
+    /// <param name="creatingInstance">Whether the workflow creates the instance.</param>
     internal async Task<ProcessNextWorkflowResult> EnqueueAndWaitForWorkflow(
         Instance instance,
         Func<Task<WorkflowEnqueueEnvelope>> createEnvelope,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool creatingInstance = false
     )
     {
         WorkflowEnqueueEnvelope bundle;
@@ -182,7 +193,8 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             instance,
             collectionKey,
             sinceWorkflowId: enqueuedWorkflowId,
-            cancellationToken
+            cancellationToken,
+            creatingInstance
         );
     }
 
@@ -439,12 +451,16 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     /// workflow is waiting for its message — is released as a committed, parked success on the first snapshot that
     /// shows it, and a chain that is neither settled nor parked when <see cref="WorkflowWaitTimeoutMs"/> runs out or
     /// the stream falls silent a second time is reported as a <see cref="WorkflowFailureKind.Timeout"/>.
+    /// A workflow that creates an instance has <see cref="InstanceCreationTimeoutMs"/> to create it. When it fails,
+    /// or the wait for it ends before the instance is created, the result names it in
+    /// <see cref="ProcessNextWorkflowResult.UnfinishedCreationWorkflowId"/>.
     /// </summary>
     private async Task<ProcessNextWorkflowResult> WaitForWorkflowCollectionAndRefetchInstance(
         Instance instance,
         string collectionKey,
         Guid sinceWorkflowId,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool creatingInstance = false
     )
     {
         var events = new CollectionEventFollower(
@@ -460,22 +476,112 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         );
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
 
-        await foreach (WorkflowCollectionDetailResponse collection in events.Follow(waiting.Token))
+        bool streamFellSilent = false;
+        if (creatingInstance)
         {
-            // Deciding runs on the caller's token: a snapshot that arrived within the budget is decided in full
+            using var creationDeadline = new CancellationTokenSource(
+                TimeSpan.FromMilliseconds(InstanceCreationTimeoutMs),
+                _timeProvider
+            );
+            using var creating = CancellationTokenSource.CreateLinkedTokenSource(waiting.Token, creationDeadline.Token);
             if (
-                await TryCompleteWait(instance, collectionKey, sinceWorkflowId, collection, cancellationToken) is
-                { } result
+                await FollowUntilDecided(
+                    events,
+                    instance,
+                    collectionKey,
+                    sinceWorkflowId,
+                    creatingInstance,
+                    creating.Token,
+                    cancellationToken
+                ) is
+                { } created
             )
             {
-                LogFailedStreamAttempts(collectionKey, events, decided: true);
-                return result;
+                return created;
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await TryGiveUpCreation(instance, collectionKey, sinceWorkflowId, cancellationToken) is { } givenUp)
+            {
+                LogFailedStreamAttempts(collectionKey, events, decided: false);
+                return givenUp;
+            }
+
+            streamFellSilent = !creating.IsCancellationRequested;
+        }
+
+        // An instance that is created leaves the rest of the wait to what its workflow has left: the enqueue of the
+        // auxiliary workflows, or a service task that is its first task
+        if (
+            !streamFellSilent
+            && await FollowUntilDecided(
+                events,
+                instance,
+                collectionKey,
+                sinceWorkflowId,
+                creatingInstance,
+                waiting.Token,
+                cancellationToken
+            )
+                is { } result
+        )
+        {
+            return result;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
         LogFailedStreamAttempts(collectionKey, events, decided: false);
         return await CreateTimeoutResult(instance, collectionKey, sinceWorkflowId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Follows the event stream until a snapshot decides the wait, or until <paramref name="following"/> is canceled
+    /// or the stream gives up, which both return <see langword="null"/>.
+    /// </summary>
+    private async Task<ProcessNextWorkflowResult?> FollowUntilDecided(
+        CollectionEventFollower events,
+        Instance instance,
+        string collectionKey,
+        Guid sinceWorkflowId,
+        bool creatingInstance,
+        CancellationToken following,
+        CancellationToken cancellationToken
+    )
+    {
+        await foreach (WorkflowCollectionDetailResponse collection in events.Follow(following))
+        {
+            try
+            {
+                // Deciding runs on the caller's token: a snapshot that arrived within the budget is decided in full
+                if (
+                    await TryCompleteWait(
+                        instance,
+                        collectionKey,
+                        sinceWorkflowId,
+                        collection,
+                        creatingInstance,
+                        cancellationToken
+                    ) is
+                    { } result
+                )
+                {
+                    LogFailedStreamAttempts(collectionKey, events, decided: true);
+                    return result;
+                }
+            }
+            catch (Exception exception) when (creatingInstance && IsTransientReadFailure(exception, cancellationToken))
+            {
+                // A read that failed says nothing about the workflow. Failing the request on it would leave an
+                // instance that the caller was never told about, so the next snapshot is decided afresh.
+                _logger.LogDebug(
+                    exception,
+                    "A read failed while deciding a snapshot of workflow collection {CollectionKey}.",
+                    collectionKey
+                );
+            }
+        }
+
+        return null;
     }
 
     private void LogFailedStreamAttempts(string collectionKey, CollectionEventFollower events, bool decided)
@@ -506,6 +612,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         string collectionKey,
         Guid sinceWorkflowId,
         WorkflowCollectionDetailResponse collection,
+        bool creatingInstance,
         CancellationToken cancellationToken
     )
     {
@@ -535,14 +642,22 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                 return null;
             }
 
-            return await RefetchInstance(
+            WorkflowFailure? workflowFailure = BuildWorkflowFailure(currentChain);
+            ProcessNextWorkflowResult settled = await RefetchInstance(
                 instance,
-                BuildWorkflowFailure(currentChain) is { } workflowFailure
-                    ? new ProcessNextWorkflowFailure(workflowFailure, HasCommittedProcessState(currentChain))
-                    : null,
+                workflowFailure is null
+                    ? null
+                    : new ProcessNextWorkflowFailure(workflowFailure, HasCommittedProcessState(currentChain)),
                 parked: false,
                 cancellationToken
             );
+            return
+                creatingInstance && workflowFailure is not null && IsCreationUnfinished(currentChain, sinceWorkflowId)
+                ? settled with
+                {
+                    UnfinishedCreationWorkflowId = sinceWorkflowId,
+                }
+                : settled;
         }
 
         if (collection.Heads.Where(IsActiveCollectionHeadStatus).All(IsParkedCollectionHeadStatus))
@@ -633,6 +748,146 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             )
         );
     }
+
+    /// <summary>
+    /// Gives up a creation that the wait for it ended on: the timeout result, or <see langword="null"/> when the
+    /// instance is created. A chain that cannot be read counts as unfinished, since the abort that follows reads the
+    /// workflow again and keeps an instance that turns out to be created.
+    /// </summary>
+    private async Task<ProcessNextWorkflowResult?> TryGiveUpCreation(
+        Instance instance,
+        string collectionKey,
+        Guid creationWorkflowId,
+        CancellationToken cancellationToken
+    )
+    {
+        IReadOnlyList<WorkflowStatusResponse> currentChain;
+        try
+        {
+            currentChain = ScopeToCurrentChain(
+                await _workflowEngineClient.ListWorkflows(
+                    GetNamespace(),
+                    collectionKey: collectionKey,
+                    cancellationToken: cancellationToken
+                ),
+                creationWorkflowId
+            );
+        }
+        catch (Exception exception) when (IsTransientReadFailure(exception, cancellationToken))
+        {
+            _logger.LogWarning(
+                exception,
+                "The workflows of collection {CollectionKey} could not be read when the wait for the instance to be "
+                    + "created ended.",
+                collectionKey
+            );
+            currentChain = [];
+        }
+
+        if (!IsCreationUnfinished(currentChain, creationWorkflowId))
+        {
+            return null;
+        }
+
+        WorkflowStatusResponse? creationWorkflow = currentChain.FirstOrDefault(workflow =>
+            workflow.DatabaseId == creationWorkflowId
+        );
+        StepStatusResponse? reachedStep = FirstUnfinishedStep(creationWorkflow);
+        // A chain that failed after the last snapshot is reported as failed. Otherwise the failure names the step
+        // the workflow had reached and that step's last error, since a step that is still being retried is the
+        // usual reason
+        WorkflowFailure workflowFailure =
+            currentChain.Count > 0
+            && !currentChain.Any(IsActiveWorkflowStatus)
+            && BuildWorkflowFailure(currentChain) is { } settledFailure
+                ? settledFailure
+                : new WorkflowFailure
+                {
+                    Kind = WorkflowFailureKind.Timeout,
+                    WorkflowId = creationWorkflowId,
+                    WorkflowOperationId = creationWorkflow?.OperationId,
+                    StepOperationId = reachedStep?.OperationId,
+                    CommandType = reachedStep?.Command.Type,
+                    RetryCount = reachedStep?.RetryCount,
+                    LastError = ToWorkflowFailureError(reachedStep?.ErrorHistory?.LastOrDefault()),
+                };
+        var failure = new ProcessNextWorkflowFailure(workflowFailure, HasCommittedProcessState(currentChain));
+
+        ProcessNextWorkflowResult result;
+        try
+        {
+            result = await RefetchInstance(instance, failure, parked: false, cancellationToken);
+        }
+        catch (Exception exception) when (IsTransientReadFailure(exception, cancellationToken))
+        {
+            // The abort reads the instance itself, so the one the wait started with is enough to name it
+            result = new ProcessNextWorkflowResult(instance, StorageVersionMetadata.Empty, failure);
+        }
+
+        return result with
+        {
+            UnfinishedCreationWorkflowId = creationWorkflowId,
+        };
+    }
+
+    /// <summary>
+    /// Whether the workflow that creates an instance has not created it yet.
+    /// </summary>
+    internal static bool IsCreationUnfinished(
+        IReadOnlyList<WorkflowStatusResponse> currentChain,
+        Guid creationWorkflowId
+    )
+    {
+        WorkflowStatusResponse? creationWorkflow = currentChain.FirstOrDefault(workflow =>
+            workflow.DatabaseId == creationWorkflowId
+        );
+        return creationWorkflow is null || !HasCreatedInstance(creationWorkflow);
+    }
+
+    /// <summary>
+    /// Whether the workflow that creates an instance has created it. The instance exists once the workflow has
+    /// released it, which leaves only the step that enqueues the auxiliary workflows. When a service task is the
+    /// first task, the instance exists once that task has started. What is left then is the enqueue of the auxiliary
+    /// workflows and the task's own steps. The enqueue counts as left also when it has failed or was cut off, since
+    /// the engine may have taken the auxiliary workflows without the step getting the answer.
+    /// </summary>
+    internal static bool HasCreatedInstance(WorkflowStatusResponse creationWorkflow)
+    {
+        if (
+            creationWorkflow.OverallStatus == PersistentItemStatus.Completed
+            || creationWorkflow.Steps.Any(step =>
+                step.OperationId == ReleaseProcessingStatus.Key && step.Status == PersistentItemStatus.Completed
+            )
+        )
+        {
+            return true;
+        }
+
+        return FirstUnfinishedStep(creationWorkflow) is { } reachedStep
+            && (reachedStep.OperationId == EnqueueAuxiliaryWorkflows.Key || IsServiceTaskStep(reachedStep));
+    }
+
+    private static bool IsTransientReadFailure(Exception exception, CancellationToken cancellationToken) =>
+        !cancellationToken.IsCancellationRequested
+        && exception
+            is HttpRequestException
+                {
+                    StatusCode: null
+                        or >= HttpStatusCode.InternalServerError
+                        or HttpStatusCode.RequestTimeout
+                        or HttpStatusCode.TooManyRequests
+                }
+                or PlatformHttpException { StatusCode: >= HttpStatusCode.InternalServerError }
+                or OperationCanceledException;
+
+    private static StepStatusResponse? FirstUnfinishedStep(WorkflowStatusResponse? workflow) =>
+        workflow
+            ?.Steps.OrderBy(step => step.ProcessingOrder)
+            .FirstOrDefault(step => step.Status != PersistentItemStatus.Completed);
+
+    private static bool IsServiceTaskStep(StepStatusResponse step) =>
+        step.OperationId.StartsWith($"{ExecuteServiceTask.Key}:", StringComparison.Ordinal)
+        || step.OperationId.StartsWith($"{MintMailbox.Key}:", StringComparison.Ordinal);
 
     /// <summary>
     /// Scopes collection workflows to the chain started by <paramref name="sinceWorkflowId"/>: that

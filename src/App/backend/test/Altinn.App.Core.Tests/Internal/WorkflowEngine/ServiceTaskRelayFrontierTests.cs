@@ -184,6 +184,12 @@ public class ServiceTaskRelayFrontierTests
             CancellationToken cancellationToken = default
         ) => throw new NotSupportedException();
 
+        public Task<AbandonWorkflowResponse> AbandonWorkflow(
+            string ns,
+            Guid workflowId,
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
+
         public Task<ResumeWorkflowResponse> ResumeWorkflow(
             string ns,
             Guid workflowId,

@@ -253,7 +253,10 @@ command. The engine's technical guide defines
 and the [ADR](../../../../docs/adr/2026-07-10-workflow-engine-noncritical-side-effects.md) records why.
 
 - They are enqueued in one atomic batch: right after the task-start steps for a task transition, and after the
-  release for a process end, so `completed` is announced only for a finished process.
+  release for a process end, so `completed` is announced only for a finished process. The workflow that creates an
+  instance also enqueues them after the release, so an [aborted creation](#creating-an-instance) has announced
+  nothing. When the first task is a service task, they are enqueued before that task's first step, since the instance
+  exists from there and the step must stay last in its workflow.
 - They exist only once the transition has committed and its task has started; a failure before that schedules nothing
   until a resume gets past it. They carry their own state, and run independently of the primary workflow. The
   `process/next` wait, the next transition and status reads ignore them.
@@ -282,8 +285,11 @@ keeps the wait going.
   and the step waits within its wait budget. An instance that starts in a service task gets no deadline: the task's
   first item runs in that workflow and may take longer than a minute, and the deadline would fail it for nothing.
 - When an instantiation's wait ends without an outcome, when the engine is behind or the event stream fails, the
-  answer is a 500 with `initializationState: workflowNotFinished`, since the engine runs none of the workflow after its
-  deadline, if it has one. The read shows a failure only after the first task has started. See [known gaps](#known-gaps).
+  request gives the creation up, as [creating an instance](#creating-an-instance) says. An instance that is created
+  by then is not given up: the request goes on waiting for what its workflow has left. When that wait ends too, or
+  the request cannot stop the workflow, the answer is a 500 with `initializationState: workflowNotFinished`. A
+  created instance whose workflow has stopped and does not go on is answered `workflowFailed` with a resume
+  endpoint. The read shows a failure only after the first task has started. See [known gaps](#known-gaps).
 - When every active workflow in the chain is parked, on a deferring service task or as a receive workflow, the wait
   returns on the first snapshot that shows it. The transition has committed by then, and the task goes on without the
   request: process/next and process/resume answer 202 with the process state, and instantiation answers 201 as usual.
@@ -313,10 +319,113 @@ Reads report the current task's transition: idle, processing or failed, the targ
 and the workflow ID as a support reference. A deferred step also reports the task's reason for waiting. A read fails
 with a 500 when the engine does not answer within a few seconds, since an app cannot work without it.
 
+## Creating an instance
+
+The request that creates an instance answers with the instance, or aborts the creation so that the caller can create
+the instance again. v8 created the instance within the request and deleted it when that failed, and callers rely on it.
+
+- The instance is created when its first task has started and the workflow has released it. When the first task is a
+  service task, the instance is created when that task has started, and the task goes on as after any other
+  transition.
+- The workflow enqueues the [auxiliary workflows](#auxiliary-workflows) once the instance is created: after the
+  release, as its last step, or before the first step of a service task that is the first task. A failure there leaves
+  the instance created with a failed workflow, like a service task that failed. The instance counts as created also
+  when the enqueue failed or was cut off, since the engine may have taken the auxiliary workflows without the step
+  getting the answer.
+- The workflow has one [deadline](#waiting-and-failures) in the engine, a minute after it is built. A step that
+  keeps failing or hangs, and steps that fail one after the other, then fail the workflow while the request waits,
+  and the answer names the step and its last error.
+- The request gives the creation 75 seconds itself, a margin past the deadline, and aborts one that is not done by
+  then. The abort's own reads and writes come on top of the 75 seconds. That covers an engine that is behind, and a first service task that has not started, whose workflow has no
+  deadline. When the event stream falls silent a second time first, the request aborts the creation then.
+- Every answer to a creation that was given up is a 500. A creation never answers 504.
+- A read of the engine or of Storage that fails while the request waits for the creation does not fail the request,
+  which would leave an instance the caller was never told about. The next snapshot is decided afresh. When the
+  workflows cannot be read as the time runs out, the creation counts as unfinished, since the abort reads the workflow
+  again.
+- To abort, the request cancels the workflow if it is still active and gives the cancellation five seconds to land.
+  It then hard-deletes the instance, and abandons the workflow so that it no longer counts as a failure.
+- Storage deletes only an instance that is `idle`. The request therefore releases an instance the workflow holds, as
+  the service owner and with the save the workflow's own release step sends, and then deletes it as its caller. An
+  instance the workflow never claimed is still `idle`, and the request deletes it as its caller right away, as v8
+  did.
+- The caller needs the `delete` right, and the `write` right that Storage asks for on every save. The default policy
+  gives both to end users, but `delete` neither to the service owner nor to system users. The request asks for the
+  rights before it releases the instance. When the caller lacks one, the instance is kept as it is, `processing`
+  with its failed workflow.
+- The request does not wait longer for the workflow to stop, since a queued workflow is canceled only when the engine
+  reaches it. The engine guarantees a cancellation it has accepted, and the release states the instance and process
+  state versions the request read. Storage refuses it when the workflow has written or released the instance since.
+  The release raises both versions, so the workflow cannot go on writing to the instance, and the delete states the
+  versions the release gave, so it deletes nothing that someone else has written to since.
+- The release and the delete are two writes. When the delete does not follow the release, because Storage refuses
+  it, someone else wrote to the instance in between or the app stopped, the instance is left `idle` and
+  half-created, and its workflow cannot go on. The request then answers `inspectInstance`, and tries to abandon the
+  workflow, which stays as a failed workflow when the engine refuses. An app that stops between the two writes answers nothing, see [known gaps](#known-gaps).
+- The request deletes only an instance it can show is the creation's to delete. An instance that is `idle` at the
+  versions its workflow was enqueued with has not been claimed. An instance that is `processing` is the workflow's
+  when the workflow's acquire step has completed. Anything else is kept: someone else has written to the instance or
+  holds it, or the engine never got the answer to the acquire.
+- The workflow is enqueued with the process state version Storage gave the instance when it was created, and the
+  instance version as it is after the request's own data writes. The instance can be read from the moment it is
+  created, so another request could move its process before the workflow is enqueued. The workflow then fails to
+  claim the instance, and the request keeps it. It answers `inspectInstance`, since a resume would fail to claim the
+  instance again.
+- The request reads the workflow again before each attempt, until it has released the instance. After the release
+  it reads only the instance, and the delete states the versions the release gave. A workflow that someone resumed
+  after it failed is canceled again, and one that has created the instance makes the instance created after all.
+  That includes a release that is in Storage though the engine never got the answer to it: the instance is then
+  `idle` at newer versions, and its workflow had claimed it.
+- A workflow that was stopped after it created the instance must go on, to enqueue the auxiliary workflows or run
+  the service task. The request waits for a cancellation that has not landed, again for five seconds, and resumes the
+  workflow. When the workflow has not stopped by then, cannot be resumed or has failed, the request answers with the
+  failure and the resume endpoint.
+- When a service task is the first task, the workflow enqueues the auxiliary workflows while it holds the instance,
+  and the enqueue writes nothing to the instance. The versions on the delete cannot show it, and anyone who may
+  resume the stopped workflow can make it happen. The request therefore deletes such an instance only while it is
+  unclaimed, and keeps one that its workflow holds. A workflow with nothing to enqueue, because the app registers no
+  events and sends no notification, has no such step, and its instance is deleted as any other.
+- The request resumes a stopped workflow at the same time as anyone else may. When the engine refuses the resume
+  because the workflow is no longer stopped, the request reads the workflow again and goes by what it is now.
+- Each read of the workflow while the cancellation lands gets the time that is left of the five seconds, and at
+  least a polling interval of 200 ms. The read that starts as the wait ends shows whether the cancellation landed.
+- A read of the workflow that the engine does not answer while the cancellation lands is tried again.
+- A cancel that the engine does not answer may have been taken. The request reads the workflow, and goes on when
+  the workflow has stopped or shows the cancellation. Otherwise it leaves the instance alone.
+- A delete that Storage does not answer may have been applied. The request reads the instance again and reports it
+  as deleted when it is gone. It does the same when Storage answers a write with 404, which it also gives when it
+  is not the instance it does not find.
+- A release that Storage does not answer is sent again under the same idempotency key, which Storage answers with
+  the first one's result. When it never answers, or refuses the release that is sent again, the first one may have
+  been applied, and someone may have written to the instance since. The same holds when Storage took the release but
+  its answer could not be read. The request then reads the instance and the workflow. An instance that is `idle` is
+  the workflow's own creation only when the workflow's release step has completed. Otherwise it is answered as
+  released but not deleted, and the workflow is not abandoned, since the release may have been its own.
+
+| What happened                                    | Status | `initializationState`                  | `recommendedAction`     | `instanceDeleted` |
+| ------------------------------------------------ | ------ | -------------------------------------- | ----------------------- | ----------------- |
+| A step failed for good, or the deadline passed   | 500    | `workflowFailed`                       | `retryInstanceCreation` | `true`            |
+| The request gave the creation up after its wait  | 500    | `workflowTimedOut`                     | `retryInstanceCreation` | `true`            |
+| The workflow created the instance after all      | 201    |                                        |                         |                   |
+| It did, but has stopped and does not go on       | 500    | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
+| The request did not delete the instance          | 500    | `workflowFailed` or `workflowTimedOut` | `resumeCurrentTask`     | `false`           |
+| It released the instance, but did not delete it  | 500    | `workflowFailed` or `workflowTimedOut` | `inspectInstance`       | `false`           |
+| Someone else wrote to it before it was claimed   | 500    | `workflowFailed` or `workflowTimedOut` | `inspectInstance`       | `false`           |
+| The engine did not answer, after a timeout       | 500    | `workflowNotFinished`                  | `inspectInstance`       | `false`           |
+| The engine did not answer, after a failed step   | 500    | `workflowFailed`                       | `resumeCurrentTask`     | `false`           |
+| The first task is a service task that failed     | 500    | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
+| The first task is a service task that still runs | 500    | `workflowNotFinished`                  | `inspectInstance`       | absent            |
+| The enqueue of the auxiliary workflows failed    | 500    | `workflowFailed`                       | `resumeCurrentTask`     | absent            |
+
+An abort does not undo what the completed steps did outside Storage, such as a call from a task-start hook. See
+[known gaps](#known-gaps) for what it does not reach.
+
 ## Recovering from failures
 
-Every failure after the acquire step stays resumable, and the app never abandons a workflow. If an operator abandoned
-the newest one, the request reports that the action never ran. The engine deletes terminal workflows after its
+Every failure after the acquire step stays resumable, except a creation that was given up after the request released
+the instance. The app abandons a workflow only when it has deleted the instance the workflow was creating, or has
+released it and not got it deleted. If an operator abandoned the newest one, the request reports that the action never
+ran. The engine deletes terminal workflows after its
 retention period, which bounds how long a resume is possible.
 
 - A failed primary workflow leaves the instance stuck until someone calls `process/resume`. It resumes the failed
@@ -410,9 +519,13 @@ app does not guard against it. Names would not help either, since a redeploy can
 - An ended process reports `idle` without asking the engine, and `process/resume` refuses it with a 409. A failure
   after the commit of the final transition therefore shows only in the failure alert, and an operator resumes the
   workflow with the engine's [resume API](../../../Runtime/workflow-engine/docs/technical-guide.md#resume).
-- An instance whose first task has not started reports `idle` without asking the engine too. When the workflow that
-  creates an instance fails before it commits the first task, and the request has stopped waiting, the failure shows
-  only in the failure alert.
+- An instance whose first task has not started reports `idle` without asking the engine too. When the app stops
+  while a request waits for the workflow that creates an instance, nothing aborts the creation. If that workflow then
+  fails before it commits the first task, the failure shows only in the failure alert.
+- A workflow whose cancellation had not landed when the request deleted the instance cannot be abandoned yet. It
+  counts as a failed workflow until an operator abandons it.
+- Giving up a creation releases the instance and deletes it in two writes. An app that stops between them leaves
+  the instance `idle` and half-created, with a stopped workflow that cannot go on, and nothing reports it.
 - The recovery from a 409 on a retried enqueue does not cover the receive and continuation workflows of a mailbox
   exchange.
 - If a service task's type is missing from dependency injection, its mint and service task steps fail as retryable

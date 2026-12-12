@@ -40,6 +40,12 @@ internal enum WorkflowInitializationState
     /// runs none of it after its deadline, unless the instance starts in a service task.
     /// </summary>
     WorkflowNotFinished,
+
+    /// <summary>
+    /// The workflow engine accepted the workflow, but it did not create the instance in time and Runtime gave the
+    /// creation up.
+    /// </summary>
+    WorkflowTimedOut,
 }
 
 /// <summary>

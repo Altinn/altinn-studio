@@ -35,7 +35,7 @@ public class WorkflowEngineInstantiationRetriedFailureTests(
         stopwatch.Stop();
         using var readProblem = await instantiationResponse.Read<ProblemDetails>();
 
-        // A wait that gave up would answer 504 after 100 seconds, with the workflow still retrying.
+        // A creation that the request gave up itself would answer workflowTimedOut, without the step's error.
         Assert.Equal(HttpStatusCode.InternalServerError, readProblem.Response.StatusCode);
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(90), $"Instantiation answered after {stopwatch.Elapsed}");
 
@@ -43,7 +43,8 @@ public class WorkflowEngineInstantiationRetriedFailureTests(
         JsonElement root = document.RootElement;
 
         Assert.Equal("workflowFailed", root.GetProperty("initializationState").GetString());
-        Assert.Equal("resumeCurrentTask", root.GetProperty("recommendedAction").GetString());
+        Assert.Equal("retryInstanceCreation", root.GetProperty("recommendedAction").GetString());
+        Assert.True(root.GetProperty("instanceDeleted").GetBoolean());
 
         JsonElement workflowFailure = root.GetProperty("workflowFailure");
         Assert.Equal("stepFailed", workflowFailure.GetProperty("kind").GetString());

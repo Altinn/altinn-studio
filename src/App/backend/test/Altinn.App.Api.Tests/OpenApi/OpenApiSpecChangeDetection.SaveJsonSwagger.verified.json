@@ -12511,7 +12511,8 @@
           "workflowNotAccepted",
           "workflowAcceptanceUnknown",
           "workflowFailed",
-          "workflowNotFinished"
+          "workflowNotFinished",
+          "workflowTimedOut"
         ],
         "type": "string",
         "description": "The stage an instance/process reached when workflow initialization failed. Part of the wire contract."

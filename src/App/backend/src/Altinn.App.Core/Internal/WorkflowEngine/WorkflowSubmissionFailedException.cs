@@ -47,13 +47,15 @@ internal sealed class WorkflowExecutionFailedException : Exception
         Instance instance,
         WorkflowFailure workflowFailure,
         bool processStateChanged,
-        string message
+        string message,
+        InstanceCreationAbortOutcome? creationAbort = null
     )
         : base(message)
     {
         Instance = instance;
         WorkflowFailure = workflowFailure;
         ProcessStateChanged = processStateChanged;
+        CreationAbort = creationAbort;
     }
 
     public Instance Instance { get; }
@@ -61,4 +63,10 @@ internal sealed class WorkflowExecutionFailedException : Exception
     public WorkflowFailure WorkflowFailure { get; }
 
     public bool ProcessStateChanged { get; }
+
+    /// <summary>
+    /// What became of the instance when its creation was aborted, or <see langword="null"/> when the failure did not
+    /// abort a creation.
+    /// </summary>
+    public InstanceCreationAbortOutcome? CreationAbort { get; }
 }

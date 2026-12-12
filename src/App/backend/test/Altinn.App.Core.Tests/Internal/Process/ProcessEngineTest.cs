@@ -10,6 +10,7 @@ using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
+using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Instances;
@@ -20,7 +21,9 @@ using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
+using Altinn.App.Core.Internal.WorkflowEngine.Http;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.UserAction;
@@ -30,6 +33,7 @@ using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using AltinnCore.Authentication.Constants;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -1251,6 +1255,108 @@ public sealed partial class ProcessEngineTest
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task SubmitInitialProcessState_WhenTheInstanceWasNotCreated_AbortsTheCreation(
+        bool workflowCompletedAfterAll
+    )
+    {
+        PersistentItemStatus workflowStatus = workflowCompletedAfterAll
+            ? PersistentItemStatus.Completed
+            : PersistentItemStatus.Failed;
+        Instance instance = CreateTask1Instance();
+        Guid workflowId = Guid.NewGuid();
+        Mock<IWorkflowEngineService> workflowEngineService = new(MockBehavior.Strict);
+        workflowEngineService
+            .Setup(service =>
+                service.EnqueueAndWaitForInitialProcessState(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageVersionMetadata>(),
+                    It.IsAny<ProcessStateChange>(),
+                    It.IsAny<string>(),
+                    true,
+                    null,
+                    null,
+                    null,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(
+                new ProcessNextWorkflowResult(
+                    instance,
+                    StorageVersionMetadata.Empty,
+                    new ProcessNextWorkflowFailure(
+                        new WorkflowFailure { Kind = WorkflowFailureKind.StepFailed, WorkflowId = workflowId },
+                        ProcessStateCommitted: true
+                    ),
+                    UnfinishedCreationWorkflowId: workflowId
+                )
+            );
+        Mock<IWorkflowEngineClient> workflowEngineClient = new(MockBehavior.Strict);
+        workflowEngineClient
+            .Setup(client => client.GetWorkflow("org/app", workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                new WorkflowStatusResponse
+                {
+                    DatabaseId = workflowId,
+                    OperationId = "Process next: StartEvent_1 -> Task_1",
+                    IdempotencyKey = "creation",
+                    Namespace = "org/app",
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    OverallStatus = workflowStatus,
+                    Role = WorkflowRole.Primary,
+                    Steps = [],
+                }
+            );
+        workflowEngineClient
+            .Setup(client => client.AbandonWorkflow("org/app", workflowId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AbandonWorkflowResponse(workflowId, DateTimeOffset.UtcNow));
+        Mock<IInstanceMutationClient> mutationClient = new(MockBehavior.Strict);
+        mutationClient
+            .Setup(client =>
+                client.CommitInstanceMutationWithStorageMetadata(
+                    It.IsAny<int>(),
+                    It.IsAny<Guid>(),
+                    It.Is<StorageInstanceMutationRequest>(mutation => mutation.DeleteInstance != null),
+                    It.IsAny<IReadOnlyDictionary<string, StorageInstanceMutationContent>>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<StorageWritePreconditions?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new InstanceMutationWithStorageMetadata(instance, StorageVersionMetadata.Empty));
+
+        var services = new ServiceCollection();
+        services.AddSingleton(workflowEngineService.Object);
+        services.AddSingleton(workflowEngineClient.Object);
+        services.AddSingleton(mutationClient.Object);
+        await using var fixture = Fixture.Create(services);
+
+        Task<Instance> Submit() =>
+            fixture.ProcessEngine.SubmitInitialProcessState(
+                instance,
+                new StorageVersionMetadata(InstanceVersion: 1, ProcessStateVersion: 1),
+                new ProcessStateChange
+                {
+                    OldProcessState = null,
+                    NewProcessState = instance.Process,
+                    Events = [],
+                },
+                isInstantiation: true
+            );
+
+        if (workflowCompletedAfterAll)
+        {
+            (await Submit()).Should().BeSameAs(instance);
+            mutationClient.VerifyNoOtherCalls();
+            return;
+        }
+
+        WorkflowExecutionFailedException exception = await Assert.ThrowsAsync<WorkflowExecutionFailedException>(Submit);
+        exception.CreationAbort.Should().Be(InstanceCreationAbortOutcome.Deleted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ResumeCurrentTask_resumes_failed_workflow_and_returns_updated_instance(bool parked)
     {
         Guid workflowId = Guid.NewGuid();
@@ -1884,6 +1990,11 @@ public sealed partial class ProcessEngineTest
             services.TryAddTransient<IAppResources>(_ => appResourcesMock.Object);
             services.TryAddTransient<ITranslationService>(_ => translationServiceMock.Object);
             services.TryAddTransient<InstanceDataUnitOfWorkInitializer>();
+            services.TryAddSingleton(new AppIdentifier("org", "app"));
+            services.TryAddTransient(_ => new Mock<IWorkflowEngineClient>(MockBehavior.Strict).Object);
+            services.TryAddTransient(_ => new Mock<IAuthorizationService>(MockBehavior.Strict).Object);
+            services.TryAddSingleton<IHttpContextAccessor>(new HttpContextAccessor());
+            services.TryAddTransient<InstanceCreationAborter>();
             services.TryAddTransient<TaskFormDataCleaner>();
             services.TryAddTransient<ILayoutEvaluatorStateInitializer>(_ =>
                 Moq.Mock.Of<ILayoutEvaluatorStateInitializer>(MockBehavior.Strict)

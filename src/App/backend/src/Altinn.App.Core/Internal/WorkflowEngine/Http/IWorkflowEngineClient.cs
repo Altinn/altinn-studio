@@ -98,6 +98,19 @@ internal interface IWorkflowEngineClient
     );
 
     /// <summary>
+    /// Writes off an unsuccessful terminal workflow (failed, canceled or dependency-failed), so that it no longer
+    /// counts as a failure. Idempotent: a repeat returns the original result.
+    /// </summary>
+    /// <param name="ns">Namespace (URL path segment)</param>
+    /// <param name="workflowId">The workflow database ID</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    Task<AbandonWorkflowResponse> AbandonWorkflow(
+        string ns,
+        Guid workflowId,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Mints a mailbox, idempotent on <see cref="MailboxCreateRequest.IdempotencyKey"/> within the namespace —
     /// a retried step is handed the address it already published.
     /// </summary>

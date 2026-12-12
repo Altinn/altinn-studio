@@ -538,7 +538,7 @@ public class InstancesController : ControllerBase
                 CancellationToken.None
             );
             instance = fetchedInstance.Instance;
-            versions = fetchedInstance.Metadata;
+            versions = VersionsToEnqueueWith(created: versions, fetchedInstance.Metadata);
 
             // An instance must never exist without a process to enqueue in the workflow engine.
             if (processStateChange is null)
@@ -888,13 +888,14 @@ public class InstancesController : ControllerBase
             processStateChange = processResult.ProcessStateChange;
 
             // Create instance WITH process state
-            instance = await _instanceClient.CreateInstance(
+            var createdInstance = await _instanceClientWithStorageMetadata.CreateInstanceWithStorageMetadata(
                 org,
                 app,
                 instanceTemplate,
                 authenticationMethod: null,
                 CancellationToken.None
             );
+            instance = createdInstance.Instance;
 
             if (source is not null)
             {
@@ -918,7 +919,7 @@ public class InstancesController : ControllerBase
             // Dispatch process state change to async engine
             instance = await _processEngine.SubmitInitialProcessState(
                 instance,
-                fetchedInstance.Metadata,
+                VersionsToEnqueueWith(created: createdInstance.Metadata, fetchedInstance.Metadata),
                 processStateChange,
                 isInstantiation: true,
                 prefill: instantiationInstance.Prefill,
@@ -1129,13 +1130,14 @@ public class InstancesController : ControllerBase
         try
         {
             // Create instance WITH process state
-            targetInstance = await _instanceClient.CreateInstance(
+            var createdTargetInstance = await _instanceClientWithStorageMetadata.CreateInstanceWithStorageMetadata(
                 org,
                 app,
                 targetInstance,
                 authenticationMethod: null,
                 CancellationToken.None
             );
+            targetInstance = createdTargetInstance.Instance;
 
             await CopyDataFromSourceInstance(application, targetInstance, sourceInstance);
 
@@ -1151,7 +1153,7 @@ public class InstancesController : ControllerBase
             {
                 targetInstance = await _processEngine.SubmitInitialProcessState(
                     targetInstance,
-                    fetchedTargetInstance.Metadata,
+                    VersionsToEnqueueWith(created: createdTargetInstance.Metadata, fetchedTargetInstance.Metadata),
                     startResult.ProcessStateChange,
                     isInstantiation: true,
                     language: language,
@@ -1179,7 +1181,7 @@ public class InstancesController : ControllerBase
         }
         catch (WorkflowExecutionFailedException exception)
         {
-            // Workflow was accepted but execution failed; the instance is intentionally retained for resume.
+            // The workflow was accepted but failed. The instance is deleted unless it was already created.
             return HandleInitialWorkflowExecutionFailure(
                 exception,
                 $"Initial process workflow execution failed for appId {org}/{app} for party {targetInstance.InstanceOwner?.PartyId}",
@@ -1832,7 +1834,58 @@ public class InstancesController : ControllerBase
         string app
     )
     {
-        if (exception.WorkflowFailure.Kind == WorkflowFailureKind.Timeout)
+        // A created instance whose workflow has stopped is answered as a workflow that failed after the instance was
+        // created, whatever the wait for it ended on.
+        bool createdButStopped = exception.CreationAbort is InstanceCreationAbortOutcome.CreatedButStopped;
+        bool timedOut = !createdButStopped && exception.WorkflowFailure.Kind == WorkflowFailureKind.Timeout;
+        bool? instanceDeleted =
+            exception.CreationAbort is { } abort && !createdButStopped
+                ? abort == InstanceCreationAbortOutcome.Deleted
+                : null;
+
+        if (instanceDeleted is true)
+        {
+            return WorkflowInitializationProblem.Create(
+                _logger,
+                exception,
+                message,
+                state: timedOut
+                    ? WorkflowInitializationState.WorkflowTimedOut
+                    : WorkflowInitializationState.WorkflowFailed,
+                instance: exception.Instance,
+                recommendedAction: WorkflowRecommendedAction.RetryInstanceCreation,
+                instanceDeleted: true,
+                workflowFailure: exception.WorkflowFailure,
+                workflowAccepted: true
+            );
+        }
+
+        if (
+            exception.CreationAbort
+            is InstanceCreationAbortOutcome.ReleasedButNotDeleted
+                or InstanceCreationAbortOutcome.ChangedByOthers
+        )
+        {
+            // A resume would not finish the instance: it is released and half-created, or someone else has moved it
+            // on, and the workflow can no longer claim it.
+            return WorkflowInitializationProblem.Create(
+                _logger,
+                exception,
+                message,
+                state: timedOut
+                    ? WorkflowInitializationState.WorkflowTimedOut
+                    : WorkflowInitializationState.WorkflowFailed,
+                instance: exception.Instance,
+                recommendedAction: WorkflowRecommendedAction.InspectInstance,
+                instanceDeleted: false,
+                workflowFailure: exception.WorkflowFailure,
+                workflowAccepted: true,
+                processStateChanged: exception.ProcessStateChanged
+            );
+        }
+
+        // The workflow goes on when the request only stopped waiting for it, or could not stop it.
+        if (timedOut && exception.CreationAbort is not InstanceCreationAbortOutcome.NotDeleted)
         {
             return WorkflowInitializationProblem.Create(
                 _logger,
@@ -1841,6 +1894,7 @@ public class InstancesController : ControllerBase
                 state: WorkflowInitializationState.WorkflowNotFinished,
                 instance: exception.Instance,
                 recommendedAction: WorkflowRecommendedAction.InspectInstance,
+                instanceDeleted: instanceDeleted,
                 workflowFailure: exception.WorkflowFailure,
                 workflowAccepted: true,
                 processStateChanged: exception.ProcessStateChanged
@@ -1851,15 +1905,28 @@ public class InstancesController : ControllerBase
             _logger,
             exception,
             message,
-            state: WorkflowInitializationState.WorkflowFailed,
+            state: timedOut ? WorkflowInitializationState.WorkflowTimedOut : WorkflowInitializationState.WorkflowFailed,
             instance: exception.Instance,
             recommendedAction: WorkflowRecommendedAction.ResumeCurrentTask,
+            instanceDeleted: instanceDeleted,
             resumeEndpoint: WorkflowInitializationProblem.CreateProcessResumeEndpoint(org, app, exception.Instance),
             workflowFailure: exception.WorkflowFailure,
             workflowAccepted: true,
             processStateChanged: exception.ProcessStateChanged
         );
     }
+
+    /// <summary>
+    /// The versions the workflow that creates an instance is enqueued with: the instance version as it is after the
+    /// request's own data writes, and the process state version Storage gave the instance when it was created. The
+    /// instance is readable from then on, so another request could have moved its process before the workflow is
+    /// enqueued. The workflow then fails to claim the instance, and a creation that is given up leaves it alone and
+    /// points to no resume, which would fail to claim it again.
+    /// </summary>
+    private static StorageVersionMetadata VersionsToEnqueueWith(
+        StorageVersionMetadata created,
+        StorageVersionMetadata afterDataWrites
+    ) => afterDataWrites with { ProcessStateVersion = created.ProcessStateVersion };
 
     private async Task<bool> TryHardDeleteCreatedInstance(Instance instance, string reason)
     {

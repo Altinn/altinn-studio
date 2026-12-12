@@ -49,6 +49,7 @@ internal class ProcessEngine : IProcessEngine
     private readonly WorkflowCallbackStateService _workflowCallbackStateService;
     private readonly IWorkflowEngineService _workflowEngineService;
     private readonly IInstanceClientWithStorageMetadata _instanceClient;
+    private readonly InstanceCreationAborter _instanceCreationAborter;
     private readonly IAppMetadata _appMetadata;
     private readonly TaskFormDataCleaner _taskFormDataCleaner;
 
@@ -81,6 +82,7 @@ internal class ProcessEngine : IProcessEngine
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
         _instanceDataUnitOfWorkInitializer = serviceProvider.GetRequiredService<InstanceDataUnitOfWorkInitializer>();
         _instanceClient = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
+        _instanceCreationAborter = serviceProvider.GetRequiredService<InstanceCreationAborter>();
         _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
         _taskFormDataCleaner = serviceProvider.GetRequiredService<TaskFormDataCleaner>();
     }
@@ -215,11 +217,39 @@ internal class ProcessEngine : IProcessEngine
             return result.Instance;
         }
 
+        InstanceCreationAbortOutcome? creationAbort = null;
+        if (result.UnfinishedCreationWorkflowId is { } creationWorkflowId)
+        {
+            InstanceCreationAbortResult abort = await _instanceCreationAborter.Abort(
+                result.Instance,
+                versions,
+                creationWorkflowId,
+                cancellationToken
+            );
+            if (abort is { Outcome: InstanceCreationAbortOutcome.Created, CreatedInstance: { } createdInstance })
+            {
+                return createdInstance;
+            }
+
+            creationAbort = abort.Outcome;
+            if (abort is { Outcome: InstanceCreationAbortOutcome.CreatedButStopped, CreatedInstance: { } stopped })
+            {
+                throw new WorkflowExecutionFailedException(
+                    stopped,
+                    failure.WorkflowFailure,
+                    processStateChanged: true,
+                    CreateWorkflowFailureMessage(failure.WorkflowFailure),
+                    creationAbort
+                );
+            }
+        }
+
         throw new WorkflowExecutionFailedException(
             result.Instance,
             failure.WorkflowFailure,
             failure.ProcessStateCommitted,
-            CreateWorkflowFailureMessage(failure.WorkflowFailure)
+            CreateWorkflowFailureMessage(failure.WorkflowFailure),
+            creationAbort
         );
     }
 
