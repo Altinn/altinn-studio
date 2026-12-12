@@ -1,8 +1,8 @@
 using System.Text;
 using System.Xml.Linq;
-using Altinn.Studio.AppUpgrade.ProjectFile;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.ProjectFile;
 
-namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
 /// <summary>
 /// Covers project-file edits, package-version preservation, and repeat upgrades.

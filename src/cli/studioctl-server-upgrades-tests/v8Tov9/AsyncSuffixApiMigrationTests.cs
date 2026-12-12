@@ -1,7 +1,7 @@
-using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
 
-namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
 /// <summary>
 /// Covers dropping the Async suffix from app code using the SDK methods v9 renamed: with a compilation,

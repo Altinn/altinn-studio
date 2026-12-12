@@ -1,8 +1,8 @@
 using System.Text.Json.Nodes;
-using Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.LayoutRewriter;
-using Altinn.Studio.AppUpgrade.Frontend.Fev3Tov4.LayoutRewriter.Mutators;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.Frontend.Fev3Tov4.LayoutRewriter;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.Frontend.Fev3Tov4.LayoutRewriter.Mutators;
 
-namespace Altinn.Studio.AppUpgrade.Tests.Frontend.Fev3Tov4.LayoutRewriter.Mutators;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.Frontend.Fev3Tov4.LayoutRewriter.Mutators;
 
 public sealed class SaveWhileTypingMutatorTests
 {

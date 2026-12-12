@@ -1,10 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration;
-using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
-using Altinn.Studio.AppUpgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.RuleConfiguration;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.RuleConfiguration.Models;
 
-namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
 public sealed class ConditionalExpressionConversionTests
 {

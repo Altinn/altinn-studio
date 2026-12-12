@@ -296,7 +296,7 @@ Gir
 # so the old spellings are its working data: the rename map, the rewrite
 # reporting, the orchestration step, and the user-facing changelog entry
 # all must name the misspellings they remove.
-@paths src/cli/studioctl-server/Upgrades/v8Tov9/CSharpApiMigration/MisspelledApiMigration.cs src/cli/studioctl-server/Upgrades/v8Tov9/TextResourceKeyMigration.cs src/cli/studioctl-server/Upgrades/v8Tov9/CSharpMigrations.cs src/cli/CHANGELOG.md
+@paths src/cli/studioctl-server/Upgrades/Migrations/v8Tov9/CSharpApiMigration/MisspelledApiMigration.cs src/cli/studioctl-server/Upgrades/Migrations/v8Tov9/TextResourceKeyMigration.cs src/cli/studioctl-server/Upgrades/Migrations/v8Tov9/CSharpMigrations.cs src/cli/CHANGELOG.md
 Analyse
 analyser
 Analyser

@@ -1,4 +1,4 @@
-namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
 /// <summary>
 /// Composable builders for XACML policy fixtures, mirroring the shapes Studio and hand-edited

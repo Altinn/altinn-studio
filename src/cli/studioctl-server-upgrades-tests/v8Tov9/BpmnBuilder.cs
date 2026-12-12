@@ -1,4 +1,4 @@
-namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
 /// <summary>
 /// Composable builders for process.bpmn fixtures matching the structure Altinn Studio generates.

@@ -1,10 +1,10 @@
 using System.Text.RegularExpressions;
-using Altinn.Studio.AppUpgrade.v8Tov9;
-using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
-namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
 /// <summary>
 /// Covers moving pipelines written for an earlier v9 preview to the current API. Each fixture is scanned without a

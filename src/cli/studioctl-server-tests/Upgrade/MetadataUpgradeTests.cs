@@ -1,10 +1,10 @@
 using System.Text.Json;
-using Altinn.Studio.AppUpgrade;
-using Altinn.Studio.AppUpgrade.Tests;
-using Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Studioctl;
+using Altinn.Studio.StudioctlServer.Upgrades;
+using Altinn.Studio.StudioctlServer.Upgrades.Tests;
+using Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 using Microsoft.AspNetCore.Http;
 
 namespace Studioctl.Tests.Upgrade;

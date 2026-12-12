@@ -1,9 +1,9 @@
 using System.Text;
 using System.Text.Json;
-using Altinn.Studio.AppUpgrade.v8Tov9;
-using Altinn.Studio.AppUpgrade.v8Tov9.DatepickerMigration;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.DatepickerMigration;
 
-namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
 public sealed class DatepickerTimeStampMigratorTests : IDisposable
 {

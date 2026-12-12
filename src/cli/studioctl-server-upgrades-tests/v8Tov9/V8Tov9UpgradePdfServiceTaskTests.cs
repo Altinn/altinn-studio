@@ -1,9 +1,9 @@
 using System.Xml.Linq;
-using Altinn.Studio.AppUpgrade.v8Tov9;
-using static Altinn.Studio.AppUpgrade.Tests.v8Tov9.BpmnBuilder;
-using static Altinn.Studio.AppUpgrade.Tests.v8Tov9.PolicyXmlBuilder;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+using static Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9.BpmnBuilder;
+using static Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9.PolicyXmlBuilder;
 
-namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
 /// <summary>
 /// End-to-end check of the PDF service task step's inputs and consumers: it reads the app's code and the layouts

@@ -1,10 +1,10 @@
 using System.Xml.Linq;
-using Altinn.Studio.AppUpgrade.v8Tov9;
-using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
-using Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
-using static Altinn.Studio.AppUpgrade.Tests.v8Tov9.BpmnBuilder;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.PdfServiceTaskMigration;
+using static Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9.BpmnBuilder;
 
-namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
 /// <summary>
 /// After a service task, a gateway sees the service task's action instead of the user's, so a PDF service task

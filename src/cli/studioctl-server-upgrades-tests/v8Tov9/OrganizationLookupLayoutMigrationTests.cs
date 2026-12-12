@@ -1,7 +1,7 @@
 using System.Text.Json;
-using Altinn.Studio.AppUpgrade.v8Tov9;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
 
-namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
 /// <summary>
 /// Pins the v8 OrganisationLookup layout contract this migration rewrites: the component type AND

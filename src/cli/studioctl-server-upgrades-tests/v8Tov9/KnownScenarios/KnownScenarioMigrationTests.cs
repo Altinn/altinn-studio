@@ -1,8 +1,8 @@
 using System.Reflection;
-using Altinn.Studio.AppUpgrade.v8Tov9;
-using Altinn.Studio.AppUpgrade.v8Tov9.KnownScenarios;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.KnownScenarios;
 
-namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9.KnownScenarios;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9.KnownScenarios;
 
 /// <summary>
 /// The registry of known scenarios and its step in the upgrade pipeline. The scenarios themselves are tested on their

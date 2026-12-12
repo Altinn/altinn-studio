@@ -1,7 +1,7 @@
-using Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
-namespace Altinn.Studio.AppUpgrade.Tests;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests;
 
 /// <summary>Self-contained source references, with package feeds disabled. Git is optional.</summary>
 internal static class UpgradeTestApp

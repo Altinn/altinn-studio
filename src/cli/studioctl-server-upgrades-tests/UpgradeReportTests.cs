@@ -1,4 +1,4 @@
-namespace Altinn.Studio.AppUpgrade.Tests;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests;
 
 public sealed class UpgradeReportTests
 {

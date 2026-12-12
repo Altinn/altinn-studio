@@ -1,13 +1,13 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using Altinn.Studio.AppUpgrade.v8Tov9;
-using Altinn.Studio.AppUpgrade.v8Tov9.CSharpApiMigration;
-using Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
-using static Altinn.Studio.AppUpgrade.Tests.v8Tov9.BpmnBuilder;
-using LayoutSetsToTaskUiMigrator = Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration.LayoutSetsToTaskUiMigrator;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.PdfServiceTaskMigration;
+using static Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9.BpmnBuilder;
+using LayoutSetsToTaskUiMigrator = Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.LayoutSetsMigration.LayoutSetsToTaskUiMigrator;
 
-namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
 public sealed class PdfServiceTaskMigratorTests : IDisposable
 {

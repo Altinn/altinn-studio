@@ -1,6 +1,6 @@
-using Altinn.Studio.AppUpgrade.v8Tov9;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
 
-namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
 /// <summary>
 /// End-to-end wiring checks for the Logging.Debug package removal step: an explicit
