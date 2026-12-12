@@ -1,4 +1,3 @@
-using System;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -13,17 +12,21 @@ sealed class DataTypeAppLogic
 {
     internal DataTypeAppLogic(NanoJsonValue logic, bool repeated)
     {
-        bool invalid = repeated || logic.Type is not (NanoJsonType.Object or NanoJsonType.Null);
-        var model = Read(logic, "classRef", ref invalid);
-        var create = Read(logic, "autoCreate", ref invalid);
-        var shadow = Read(logic, "shadowFields", ref invalid);
-        var target = Read(shadow, "saveToDataType", ref invalid);
+        var (model, repeatedModel) = AppFileJson.ReadProperty(logic, "classRef");
+        var (create, repeatedCreate) = AppFileJson.ReadProperty(logic, "autoCreate");
+        var (shadow, repeatedShadow) = AppFileJson.ReadProperty(logic, "shadowFields");
+        var (target, repeatedTarget) = AppFileJson.ReadProperty(shadow, "saveToDataType");
 
         ClassRef = model.TryGetString(out var name) ? name : null;
         AutoCreate = create.TryGetBool(out var enabled) && enabled;
         SaveShadowFieldsTo = target.TryGetString(out var id) ? id : null;
         IsInvalid =
-            invalid
+            repeated
+            || repeatedModel
+            || repeatedCreate
+            || repeatedShadow
+            || repeatedTarget
+            || logic.Type is not (NanoJsonType.Object or NanoJsonType.Null)
             || model.Type is not (NanoJsonType.Undefined or NanoJsonType.Null or NanoJsonType.String)
             || create.Type is not (NanoJsonType.Undefined or NanoJsonType.Boolean)
             || shadow.Type is not (NanoJsonType.Undefined or NanoJsonType.Null or NanoJsonType.Object)
@@ -41,18 +44,4 @@ sealed class DataTypeAppLogic
 
     /// <summary>Whether one of these settings has multiple declarations or an unexpected shape.</summary>
     public bool IsInvalid { get; }
-
-    private static NanoJsonValue Read(NanoJsonValue parent, string name, ref bool invalid)
-    {
-        NanoJsonValue value = default;
-        foreach (var property in parent.EnumerateObject())
-        {
-            if (property.IsPropertyNameIgnoreCase(name.AsSpan()))
-            {
-                invalid |= value.Type != NanoJsonType.Undefined;
-                value = property.Value;
-            }
-        }
-        return value;
-    }
 }

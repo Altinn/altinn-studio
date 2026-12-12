@@ -1,3 +1,4 @@
+using System;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -8,6 +9,25 @@ namespace Altinn.Studio.Common.Domain.App;
 /// </summary>
 internal static class AppFileJson
 {
-    internal static NanoJsonReader CreateReader() =>
-        new(allowTrailingCommas: true, allowComments: true, allowDuplicateKeys: true);
+    // An edit can reject duplicate keys where accepting the last value would hide an ambiguity.
+    internal static NanoJsonReader CreateReader(bool allowDuplicateKeys = true) =>
+        new(allowTrailingCommas: true, allowComments: true, allowDuplicateKeys: allowDuplicateKeys);
+
+    // A reader may use the runtime's effective value. An edit or a diagnostic also needs to know
+    // whether another declaration (including a differently cased spelling) would be hidden.
+    internal static (NanoJsonValue Value, bool IsRepeated) ReadProperty(NanoJsonValue parent, string name)
+    {
+        NanoJsonValue value = default;
+        bool repeated = false;
+        foreach (var property in parent.EnumerateObject())
+        {
+            if (property.IsPropertyNameIgnoreCase(name.AsSpan()))
+            {
+                repeated = value.Type != NanoJsonType.Undefined;
+                value = property.Value;
+            }
+        }
+
+        return (value, repeated);
+    }
 }

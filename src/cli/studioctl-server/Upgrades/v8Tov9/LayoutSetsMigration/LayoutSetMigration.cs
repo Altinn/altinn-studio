@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Altinn.Studio.Common.AppEditing;
 using Altinn.Studio.Common.Domain.App;
 using UiFiles = System.Collections.Generic.IReadOnlyDictionary<string, byte[]>;
 
