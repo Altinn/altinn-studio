@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.PdfServiceTaskMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 
 /// <summary>
 /// Removes a data task's own PDF layout once the task's PDF service task renders the PDF from a folder of

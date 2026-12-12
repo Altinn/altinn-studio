@@ -1,12 +1,12 @@
+using Altinn.Studio.Cli.Upgrade.v8Tov9.DatepickerMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.DeprecatedLayoutPropertiesMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.NavigationButtonsMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 using Altinn.Studio.Common.Domain.App;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.DatepickerMigration;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.DeprecatedLayoutPropertiesMigration;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.LayoutSetsMigration;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.NavigationButtonsMigration;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.RuleConfiguration;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
 /// Conversions contribute to one retention set. A legacy input may be retired only when every

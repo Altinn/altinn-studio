@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 internal static class OrganizationLookupLayoutMigration
 {

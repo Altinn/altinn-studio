@@ -3,7 +3,7 @@ using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
 /// Changes every <c>bpmn:task</c> element in process.bpmn whose <c>altinn:taskType</c> is a built-in service task

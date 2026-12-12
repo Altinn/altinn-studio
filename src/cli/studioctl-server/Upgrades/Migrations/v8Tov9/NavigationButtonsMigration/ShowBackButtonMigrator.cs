@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.NavigationButtonsMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.NavigationButtonsMigration;
 
 internal static class ShowBackButtonMigrator
 {

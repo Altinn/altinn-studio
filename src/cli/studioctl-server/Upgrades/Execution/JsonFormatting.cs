@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades;
+namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
 /// Preserve compact sections of the supplied document when a serializer reformats the whole file.

@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
 /// Removes <c>labelSettings.optionalIndicator: true</c> from layout components. In v9 the app frontend

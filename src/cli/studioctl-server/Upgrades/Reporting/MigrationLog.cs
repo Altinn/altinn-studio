@@ -1,4 +1,4 @@
-namespace Altinn.Studio.StudioctlServer.Upgrades;
+namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>Accumulates a result for transformations which discover messages as they work.</summary>
 internal sealed class MigrationLog

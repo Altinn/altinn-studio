@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades;
+namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
 /// Strict UTF-8 decoding/encoding for app files the upgrade rewrites in place, preserving the

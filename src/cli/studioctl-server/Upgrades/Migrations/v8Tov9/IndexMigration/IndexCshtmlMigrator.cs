@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.IndexMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 
 /// <summary>
 /// Main class for Index.cshtml migration

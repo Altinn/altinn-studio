@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.PdfServiceTaskMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 
 /// <summary>What the UI folder of a PDF service task will hold.</summary>
 internal abstract record PdfTaskUi

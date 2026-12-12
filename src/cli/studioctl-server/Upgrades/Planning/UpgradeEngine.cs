@@ -1,8 +1,8 @@
 using System.Globalization;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Common.Domain.App;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades;
+namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>The migration family selected by the caller.</summary>
 public enum UpgradeTarget

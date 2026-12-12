@@ -1,6 +1,6 @@
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.LayoutSetsMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 
 /// <summary>Decisions about a layout conversion. Each affected mapping is evidence for one action.</summary>
 internal static class LayoutFindings

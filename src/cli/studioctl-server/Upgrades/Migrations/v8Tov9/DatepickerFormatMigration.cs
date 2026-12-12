@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
 /// Rewrites legacy (moment.js style) Datepicker <c>format</c> values to the Unicode tokens v9

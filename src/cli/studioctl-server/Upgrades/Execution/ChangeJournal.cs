@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades;
+namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
 /// Only an explicit transition from a known revision can contribute to a plan. A tool writing to

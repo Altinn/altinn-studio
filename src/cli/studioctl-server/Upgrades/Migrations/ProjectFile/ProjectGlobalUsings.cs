@@ -1,6 +1,6 @@
 using System.Xml.Linq;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.ProjectFile;
+namespace Altinn.Studio.Cli.Upgrade.ProjectFile;
 
 /// <summary>
 /// The namespaces a project imports in every source file: the SDK's implicit usings when the project

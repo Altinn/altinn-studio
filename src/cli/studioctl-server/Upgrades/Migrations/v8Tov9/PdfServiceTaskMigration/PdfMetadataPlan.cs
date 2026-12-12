@@ -1,6 +1,6 @@
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.PdfServiceTaskMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 
 /// <summary>
 /// v8 generated one PDF at task end when an instance contained any of the task's PDF-enabled models.

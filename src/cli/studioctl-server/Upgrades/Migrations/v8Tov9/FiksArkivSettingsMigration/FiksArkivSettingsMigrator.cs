@@ -3,7 +3,7 @@ using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.FiksArkivSettingsMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.FiksArkivSettingsMigration;
 
 /// <summary>
 /// Removes the <c>moveToNextTask</c> setting from the Fiks Arkiv <c>successHandling</c> and

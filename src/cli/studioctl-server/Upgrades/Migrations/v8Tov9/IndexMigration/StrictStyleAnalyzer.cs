@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.IndexMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 
 /// <summary>
 /// Result of analyzing an inline style

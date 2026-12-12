@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.LayoutSetsMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 
 internal sealed record LayoutSet(string Id, string? DataType, string? Type, bool IsSubform, IReadOnlyList<string> Tasks)
 {

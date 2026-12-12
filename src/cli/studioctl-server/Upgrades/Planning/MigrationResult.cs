@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades;
+namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
 /// An unavailable input rules out publication but permits independent checks on an intact

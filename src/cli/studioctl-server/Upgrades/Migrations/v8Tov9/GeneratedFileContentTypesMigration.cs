@@ -4,7 +4,7 @@ using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
 /// Adds the content type of each file the v9 app generates to the <c>allowedContentTypes</c> of the data type it

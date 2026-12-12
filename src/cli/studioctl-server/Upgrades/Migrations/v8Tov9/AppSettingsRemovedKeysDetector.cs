@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
 /// Warns about keys in the <c>AppSettings</c> section of the app's <c>appsettings*.json</c> files that v9 no

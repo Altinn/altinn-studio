@@ -1,6 +1,6 @@
 using Acornima.Ast;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.RuleConfiguration.ConditionalRenderingMatchers;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingMatchers;
 
 internal partial class ConversionContext
 {

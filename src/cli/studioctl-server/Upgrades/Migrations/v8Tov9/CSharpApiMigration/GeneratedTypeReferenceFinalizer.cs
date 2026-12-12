@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.Options;
 using Microsoft.CodeAnalysis.Simplification;
 using Microsoft.CodeAnalysis.Text;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.CSharpApiMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 internal sealed record TypeReferenceFinalizationResult(IReadOnlyList<DocumentEdit> Edits, string? SkipReason = null);
 

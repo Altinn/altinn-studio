@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades;
+namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>How a finding affects an upgrade, independent of how a client renders it.</summary>
 internal enum UpgradeSeverity

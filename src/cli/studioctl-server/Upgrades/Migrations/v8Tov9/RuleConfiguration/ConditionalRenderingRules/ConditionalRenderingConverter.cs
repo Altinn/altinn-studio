@@ -1,8 +1,8 @@
 using System.Text.Json;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
 using Altinn.Studio.Common.Domain.App;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.RuleConfiguration.Models;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 
 /// <summary>
 /// Main orchestrator for converting conditional rendering rules to layout hidden expressions

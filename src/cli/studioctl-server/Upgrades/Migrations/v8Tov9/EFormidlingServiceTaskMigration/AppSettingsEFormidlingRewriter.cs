@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.EFormidlingServiceTaskMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.EFormidlingServiceTaskMigration;
 
 /// <summary>
 /// Effective legacy eFormidling enablement per hosting environment, computed from the

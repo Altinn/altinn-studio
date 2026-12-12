@@ -1,4 +1,4 @@
-namespace Altinn.Studio.StudioctlServer.Upgrades;
+namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
 /// Input to one migration. A rule returns its edits directly or proposes them through the edit collector.

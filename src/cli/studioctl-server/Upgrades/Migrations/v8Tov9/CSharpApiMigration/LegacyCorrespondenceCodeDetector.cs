@@ -1,4 +1,4 @@
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.CSharpApiMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>
 /// Warn-only detector for the deprecated Correspondence surfaces removed in v9. Three groups, each

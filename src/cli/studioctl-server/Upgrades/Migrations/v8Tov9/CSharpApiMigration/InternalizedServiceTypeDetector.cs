@@ -1,9 +1,9 @@
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.ProjectFile;
+using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.CSharpApiMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>
 /// Warn-only detector for the Altinn.App service classes that are internal in v9. Each of them implements

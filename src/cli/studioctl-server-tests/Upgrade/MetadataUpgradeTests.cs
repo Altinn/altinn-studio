@@ -1,9 +1,8 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Studioctl;
-using Altinn.Studio.StudioctlServer.Upgrades;
-using Altinn.Studio.StudioctlServer.Upgrades.Tests;
-using Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
+using Studioctl.Tests.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade;
 

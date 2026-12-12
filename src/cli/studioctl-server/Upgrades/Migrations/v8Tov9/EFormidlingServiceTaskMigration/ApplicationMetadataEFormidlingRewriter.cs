@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.EFormidlingServiceTaskMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.EFormidlingServiceTaskMigration;
 
 /// <summary>
 /// Reads the deprecated top-level <c>eFormidling</c> block from applicationmetadata.json and removes

@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
 /// Converts <c>calculations</c> in <c>models/*.calculation.json</c> from an object keyed by field to the list of

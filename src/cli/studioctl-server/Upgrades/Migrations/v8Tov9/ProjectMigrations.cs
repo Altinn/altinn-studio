@@ -1,6 +1,6 @@
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.ProjectFile;
+using Altinn.Studio.Cli.Upgrade.ProjectFile;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>Dependency and framework prerequisites for the remainder of the upgrade.</summary>
 internal sealed class ProjectMigrations(

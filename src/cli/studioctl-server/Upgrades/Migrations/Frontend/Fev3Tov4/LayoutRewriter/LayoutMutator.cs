@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.Frontend.Fev3Tov4.LayoutRewriter;
+namespace Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.LayoutRewriter;
 
 /// <summary>
 /// Reads all layout files and applies a set of mutators to them before writing them back

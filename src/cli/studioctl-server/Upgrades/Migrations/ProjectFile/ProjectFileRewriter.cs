@@ -3,7 +3,7 @@ using System.Xml;
 using System.Xml.Linq;
 using NuGet.Versioning;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.ProjectFile;
+namespace Altinn.Studio.Cli.Upgrade.ProjectFile;
 
 /// <summary>
 /// Upgrade the csproj file

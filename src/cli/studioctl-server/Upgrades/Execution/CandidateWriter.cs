@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades;
+namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
 /// File transformations propose changes through this adapter. The pipeline collects them until

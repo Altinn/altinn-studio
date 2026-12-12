@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using NuGet.Versioning;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>Package discovery may complete successfully without producing a usable target.</summary>
 internal abstract record PackageTarget

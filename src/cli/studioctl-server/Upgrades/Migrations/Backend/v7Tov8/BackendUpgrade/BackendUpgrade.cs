@@ -1,14 +1,14 @@
 using System.Diagnostics.CodeAnalysis;
+using Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.CodeRewriters;
+using Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.DockerfileRewriters;
+using Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.ProcessRewriter;
+using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Altinn.Studio.Common.Domain.App;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.Backend.v7Tov8.CodeRewriters;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.Backend.v7Tov8.DockerfileRewriters;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.Backend.v7Tov8.ProcessRewriter;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.ProjectFile;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.MSBuild;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.Backend.v7Tov8.BackendUpgrade;
+namespace Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.BackendUpgrade;
 
 internal sealed record BackendUpgradeOptions(
     string ProjectFolder,

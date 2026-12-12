@@ -1,6 +1,6 @@
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.LayoutSetsMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 
 /// <summary>
 /// Captures the documents at the time of the layout conversion. Earlier steps may have edited both

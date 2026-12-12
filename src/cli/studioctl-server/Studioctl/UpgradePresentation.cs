@@ -1,5 +1,5 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Common.Domain.App;
-using Altinn.Studio.StudioctlServer.Upgrades;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
 

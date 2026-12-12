@@ -1,4 +1,4 @@
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.CSharpApiMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>
 /// Warn-only detector for app code that used the <c>Microsoft.FeatureManagement</c> package through the app

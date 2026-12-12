@@ -1,9 +1,9 @@
 using System.Xml.Linq;
+using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Altinn.Studio.Common.Domain.App;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.ProjectFile;
 using NuGet.Versioning;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.ProjectChecks;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProjectChecks;
 
 /// <summary>
 /// Checks the project file for unsupported versions for the 'v8Tov9' upgrade

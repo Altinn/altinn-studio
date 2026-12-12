@@ -5,7 +5,7 @@ using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.PolicyMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PolicyMigration;
 
 /// <summary>
 /// Ensures the app's authorization policy lets the service owner (org) perform the process

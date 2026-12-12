@@ -1,4 +1,4 @@
-namespace Altinn.Studio.StudioctlServer.Upgrades;
+namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
 /// Both candidate edits and publication to the user's checkout use the same replacement protocol.

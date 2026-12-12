@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades;
+namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
 /// Why a message is being shown. Rendering - color, label, layout - is the CLI's job; this only says

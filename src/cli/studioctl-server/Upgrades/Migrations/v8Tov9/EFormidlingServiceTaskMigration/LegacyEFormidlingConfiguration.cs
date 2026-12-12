@@ -1,4 +1,4 @@
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.EFormidlingServiceTaskMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.EFormidlingServiceTaskMigration;
 
 /// <summary>
 /// The legacy eFormidling configuration from the <c>eFormidling</c> block in applicationmetadata.json

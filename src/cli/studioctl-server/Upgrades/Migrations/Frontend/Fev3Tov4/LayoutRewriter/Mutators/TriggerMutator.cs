@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.Frontend.Fev3Tov4.LayoutRewriter.Mutators;
+namespace Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.LayoutRewriter.Mutators;
 
 /// <summary>
 /// Upgrades trigger property

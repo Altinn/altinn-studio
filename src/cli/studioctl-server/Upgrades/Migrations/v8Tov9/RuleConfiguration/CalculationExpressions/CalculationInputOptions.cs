@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.RuleConfiguration.CalculationExpressions;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 
 // Expand only static checkbox domains. Existing persisted values containing unknown or duplicate
 // IDs need manual cleanup; normal checkbox UI values contain unique IDs from this option list.

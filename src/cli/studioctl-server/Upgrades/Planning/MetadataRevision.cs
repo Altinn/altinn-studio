@@ -1,7 +1,7 @@
 using System.Text;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades;
+namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>One observed file. Evidence and replacements both refer to this exact input.</summary>
 internal sealed class MetadataRevision

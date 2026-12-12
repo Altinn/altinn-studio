@@ -1,6 +1,6 @@
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
 /// Reports app files and folders whose names differ only in case from the names v9 reads. v9 matches every name

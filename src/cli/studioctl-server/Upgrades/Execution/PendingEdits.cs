@@ -1,4 +1,4 @@
-namespace Altinn.Studio.StudioctlServer.Upgrades;
+namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
 /// One rule sees a stable input revision. Its proposed edits are checked together before any

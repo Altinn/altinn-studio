@@ -1,4 +1,4 @@
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.CSharpApiMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>Pairs scanned files with compiler inputs without merging distinct or ambiguous paths.</summary>
 internal static class SourceFilePaths

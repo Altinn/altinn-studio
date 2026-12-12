@@ -1,6 +1,6 @@
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.EFormidlingServiceTaskMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.EFormidlingServiceTaskMigration;
 
 /// <summary>
 /// Coordinates the migration away from the deprecated <c>eFormidling</c> block in

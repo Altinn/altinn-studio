@@ -1,5 +1,4 @@
 using Altinn.Studio.StudioctlServer.Studioctl;
-using Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 

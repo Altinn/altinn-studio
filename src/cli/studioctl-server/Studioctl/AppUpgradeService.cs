@@ -1,4 +1,4 @@
-using Altinn.Studio.StudioctlServer.Upgrades;
+using Altinn.Studio.Cli.Upgrade;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
 

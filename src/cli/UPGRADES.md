@@ -72,7 +72,7 @@ yield return Migration.Define(
 - A transform may also collect proposals through `context.Edits`. [PendingEdits](studioctl-server/Upgrades/Execution/PendingEdits.cs) holds them until the rule succeeds. Use `Migration.CheckSource` for an independent inspection. Reserve `Migration.RunTool` for SDK operations that must observe intermediate file revisions, such as retrying restore after a package repair.
 - Emit a stable [decision](studioctl-server/Upgrades/Reporting/UpgradeFinding.cs) with a code, action, severity, disposition and typed evidence. Add wording in the presentation adapter. Test the decision independently of its wording. Existing message-based rules can still supply local text. For those rules the plan indexes each outstanding action separately. Free-form diagnostics may contain application data.
 - Declare the prerequisite that actually supplies the input. A missing target version prevents application. Independent checks can continue if the journal is intact. A failed dependency restore after selecting a target leaves a manual action. Other verified edits can proceed, but schema URLs require a confirmed package version. Unexpected failures stop execution.
-- Test the proposed bytes, a conflicting destination, a second run and the existing JSON projection. See the [pipeline tests](studioctl-server-upgrades-tests/MigrationPipelineTests.cs) and [journal tests](studioctl-server-upgrades-tests/ChangeJournalTests.cs).
+- Test the proposed bytes, a conflicting destination, a second run and the existing JSON projection. See the [pipeline tests](studioctl-server-tests/Upgrade/MigrationPipelineTests.cs) and [journal tests](studioctl-server-tests/Upgrade/ChangeJournalTests.cs).
 
 ## Publication
 
@@ -100,12 +100,12 @@ Choose the smallest check that exercises the change. Keep a synthetic regression
 Run `make test`, `make lint`, `make dev-install` and both Common test projects before review. For private snapshots, put one absolute repository root per line in a UTF-8 file outside the checkout.
 
 ```sh
-STUDIOCTL_UPGRADE_CORPUS=/private/roots.txt dotnet test studioctl-server-upgrades-tests \
+STUDIOCTL_UPGRADE_CORPUS=/private/roots.txt dotnet test studioctl-server-tests \
   --filter FullyQualifiedName~OfflineUpgradeCorpusTests.LocalSnapshots \
   --logger 'console;verbosity=detailed'
 ```
 
-The [offline test](studioctl-server-upgrades-tests/OfflineUpgradeCorpusTests.cs) checks ownership, input integrity and repeatability. It skips project targeting and semantic analysis. For staging, diagnostics, package resolution and build comparisons, run the [paired CLI test](internal/upgradeparity/README.md) on disposable copies. Keep source, identities, logs and diffs private. Matching failures establish equivalent handling only.
+The [offline test](studioctl-server-tests/Upgrade/OfflineUpgradeCorpusTests.cs) checks ownership, input integrity and repeatability. It skips project targeting and semantic analysis. For staging, diagnostics, package resolution and build comparisons, run the [paired CLI test](internal/upgradeparity/README.md) on disposable copies. Keep source, identities, logs and diffs private. Matching failures establish equivalent handling only.
 
 Start with a short manifest that includes apps known to build, additional dependencies, an interrupted upgrade and known manual work. Use normal package sources and a warm cache. Check the actual target, package resolution and coverage of semantic analysis before expanding the run. A restricted feed can force both commands down the same fallback path and conceal differences.
 

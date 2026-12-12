@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
 /// Adapts the app file grammar to System.Text.Json for rules still using its document or token APIs.

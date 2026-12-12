@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.ProjectFile;
+using Altinn.Studio.Cli.Upgrade.ProjectFile;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
 /// Auto-migration for the explicit package version floors a v9 app requires. Bumping Altinn.App.* to

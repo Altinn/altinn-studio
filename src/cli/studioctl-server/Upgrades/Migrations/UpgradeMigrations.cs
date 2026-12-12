@@ -1,9 +1,9 @@
+using Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.BackendUpgrade;
+using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.FrontendUpgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Common.Domain.App;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.Backend.v7Tov8.BackendUpgrade;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.Frontend.Fev3Tov4.FrontendUpgrade;
-using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades;
+namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
 /// Adapts the version-specific entry points, including their legacy return codes, to the planning API.

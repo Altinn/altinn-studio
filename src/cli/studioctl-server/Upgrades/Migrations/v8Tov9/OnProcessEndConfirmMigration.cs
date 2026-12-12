@@ -4,7 +4,7 @@ using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
 /// Sets <c>"onProcessEnd": { "confirm": true }</c> in applicationmetadata.json for an app that confirmed its instances

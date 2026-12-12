@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain.App;
 using UiFiles = System.Collections.Generic.IReadOnlyDictionary<string, byte[]>;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.LayoutSetsMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 
 /// <summary>
 /// Plans a transition from paths relative to App/ui. A missing model on one task does not prevent a

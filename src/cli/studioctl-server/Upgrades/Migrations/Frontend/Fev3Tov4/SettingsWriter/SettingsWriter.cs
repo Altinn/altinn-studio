@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.Frontend.Fev3Tov4.SettingsWriter;
+namespace Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.SettingsWriter;
 
 /// <summary>
 /// Creates basic Settings.json file for all layout sets that are missing one

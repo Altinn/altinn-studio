@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.Frontend.Fev3Tov4.IndexFileRewriter;
+namespace Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.IndexFileRewriter;
 
 internal sealed class IndexFileUpgrader
 {

@@ -1,7 +1,7 @@
 using System.Text;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.IndexMigration;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 
 /// <summary>Proposes new asset files without writing anything before the whole index has been checked.</summary>
 internal sealed class InlineContentExtractor(string projectFolder, CategorizationResult result)

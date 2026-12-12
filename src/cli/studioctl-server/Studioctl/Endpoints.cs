@@ -1,8 +1,8 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.EnvTopology;
 using Altinn.Studio.StudioctlServer.Discovery;
 using Altinn.Studio.StudioctlServer.HostBridge;
 using Altinn.Studio.StudioctlServer.Platform;
-using Altinn.Studio.StudioctlServer.Upgrades;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
 

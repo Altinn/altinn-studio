@@ -1,6 +1,6 @@
 using Acornima.Ast;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.RuleConfiguration.Models;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
 
 /// <summary>
 /// Represents a JavaScript function extracted from RuleHandler.js

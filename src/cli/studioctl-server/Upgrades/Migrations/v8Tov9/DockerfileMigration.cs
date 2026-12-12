@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
 /// Updates the .NET base image tags in the app Dockerfile to match the target framework
