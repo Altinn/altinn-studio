@@ -8,7 +8,7 @@ public
 #else
 internal
 #endif
-sealed partial class MetadataBindings
+sealed partial class FormsMetadata
 {
     // Only the owning document can supply properties. Visit them in source order and copy the untouched
     // ranges between edits once, including the original escapes and line endings.

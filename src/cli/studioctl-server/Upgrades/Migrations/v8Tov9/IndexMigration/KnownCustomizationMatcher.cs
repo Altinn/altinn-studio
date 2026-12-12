@@ -2,166 +2,56 @@ using AngleSharp.Dom;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 
-/// <summary>
-/// Matches known customization patterns that can be migrated
-/// </summary>
-internal sealed class KnownCustomizationMatcher
+/// <summary>Classifies content left after template elements and framework URLs have been matched.</summary>
+internal static class KnownCustomizationMatcher
 {
-    private readonly StandardElementMatcher _standardMatcher = new();
-    private readonly StrictScriptAnalyzer _scriptAnalyzer = new();
-    private readonly StrictStyleAnalyzer _styleAnalyzer = new();
-
-    /// <summary>
-    /// Checks if an element is a known customization
-    /// </summary>
-    /// <param name="element">The element to check</param>
-    /// <param name="customization">Output: The customization details (if matched)</param>
-    /// <returns>True if this is a known customization</returns>
-    public bool IsKnownCustomization(IElement element, out KnownCustomization? customization)
+    internal static bool TryAdd(IElement element, CategorizationResult result)
     {
-        customization = null;
-
-        var tagName = element.TagName.ToLowerInvariant();
-
-        return tagName switch
+        switch (element.TagName.ToLowerInvariant())
         {
-            "link" => IsCustomStylesheet(element, out customization),
-            "script" => IsCustomScript(element, out customization),
-            "style" => IsCustomInlineStyle(element, out customization),
-            _ => false,
-        };
-    }
+            case "link":
+                var href = element.GetAttribute("href");
+                if (
+                    element.GetAttribute("rel")?.Equals("stylesheet", StringComparison.OrdinalIgnoreCase) != true
+                    || string.IsNullOrWhiteSpace(href)
+                )
+                    return false;
+                result.Stylesheets.Add(ExtractStylesheetAsset(element, href));
+                return true;
 
-    private bool IsCustomStylesheet(IElement element, out KnownCustomization? customization)
-    {
-        customization = null;
+            case "script":
+                var src = element.GetAttribute("src");
+                if (!string.IsNullOrWhiteSpace(src))
+                {
+                    result.Scripts.Add(ExtractScriptAsset(element, src));
+                    return true;
+                }
 
-        var rel = element.GetAttribute("rel");
-        var href = element.GetAttribute("href");
+                var script = element.TextContent.Trim();
+                if (script.Length == 0)
+                    return false;
+                var analysis = StrictScriptAnalyzer.Analyze(script);
+                if (!analysis.IsStandard)
+                    result.InlineScripts.Add(
+                        new InlineBlock(analysis.Classification, analysis.CleanedContent ?? script)
+                    );
+                return true;
 
-        if (rel?.Equals("stylesheet", StringComparison.OrdinalIgnoreCase) != true || string.IsNullOrWhiteSpace(href))
-        {
-            return false;
-        }
+            case "style":
+                var css = element.TextContent.Trim();
+                if (css.Length == 0)
+                    return false;
+                var style = StrictStyleAnalyzer.Analyze(css);
+                // The exact template was already recognized. If no custom rule is left in a
+                // different style block we cannot show that deleting it is safe.
+                if (style.IsStandard)
+                    return false;
+                result.InlineStyles.Add(new InlineBlock(style.Classification, style.CleanedContent ?? css));
+                return true;
 
-        if (_standardMatcher.IsStandardElement(element, out _))
-        {
-            return false;
-        }
-
-        var asset = ExtractStylesheetAsset(element, href);
-
-        customization = new KnownCustomization
-        {
-            TagName = element.TagName,
-            OuterHtml = element.OuterHtml,
-            Category = ElementCategory.KnownCustomization,
-            CustomizationType = CustomizationType.ExternalStylesheet,
-            ExtractionHint = href,
-            Description = $"External stylesheet: {href}",
-            Asset = asset,
-        };
-
-        return true;
-    }
-
-    private bool IsCustomScript(IElement element, out KnownCustomization? customization)
-    {
-        customization = null;
-
-        var src = element.GetAttribute("src");
-
-        if (!string.IsNullOrWhiteSpace(src))
-        {
-            if (_standardMatcher.IsStandardElement(element, out _))
-            {
+            default:
                 return false;
-            }
-
-            var asset = ExtractScriptAsset(element, src);
-
-            customization = new KnownCustomization
-            {
-                TagName = element.TagName,
-                OuterHtml = element.OuterHtml,
-                Category = ElementCategory.KnownCustomization,
-                CustomizationType = CustomizationType.ExternalScript,
-                ExtractionHint = src,
-                Description = $"External script: {src}",
-                Asset = asset,
-            };
-
-            return true;
         }
-
-        var content = element.TextContent?.Trim();
-        if (string.IsNullOrWhiteSpace(content))
-        {
-            return false;
-        }
-
-        var analysis = _scriptAnalyzer.Analyze(content);
-        if (analysis.IsStandard)
-        {
-            return false;
-        }
-
-        var extractionContent = analysis.CleanedContent ?? content;
-
-        if (string.IsNullOrWhiteSpace(extractionContent))
-        {
-            return false;
-        }
-
-        customization = new KnownCustomization
-        {
-            TagName = element.TagName,
-            OuterHtml = element.OuterHtml,
-            Category = ElementCategory.KnownCustomization,
-            CustomizationType = CustomizationType.InlineScript,
-            ExtractionHint = extractionContent,
-            Description = $"Inline script ({extractionContent.Length} characters, boilerplate stripped)",
-            Asset = null,
-        };
-
-        return true;
-    }
-
-    private bool IsCustomInlineStyle(IElement element, out KnownCustomization? customization)
-    {
-        customization = null;
-
-        var content = element.TextContent?.Trim();
-        if (string.IsNullOrWhiteSpace(content))
-        {
-            return false;
-        }
-
-        var analysis = _styleAnalyzer.Analyze(content);
-        if (analysis.IsStandard)
-        {
-            return false;
-        }
-
-        var extractionContent = analysis.CleanedContent ?? content;
-
-        if (string.IsNullOrWhiteSpace(extractionContent))
-        {
-            return false;
-        }
-
-        customization = new KnownCustomization
-        {
-            TagName = element.TagName,
-            OuterHtml = element.OuterHtml,
-            Category = ElementCategory.KnownCustomization,
-            CustomizationType = CustomizationType.InlineStylesheet,
-            ExtractionHint = extractionContent,
-            Description = $"Inline style ({extractionContent.Length} characters, boilerplate stripped)",
-            Asset = null,
-        };
-
-        return true;
     }
 
     /// <summary>

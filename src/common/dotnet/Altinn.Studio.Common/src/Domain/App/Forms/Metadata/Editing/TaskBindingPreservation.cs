@@ -7,12 +7,12 @@ public
 #else
 internal
 #endif
-sealed partial class MetadataBindings
+sealed partial class FormsMetadata
 {
     /// <summary>
     /// Checks an unrelated change. Every data type must keep its task declarations, including conflicts.
     /// </summary>
-    public bool PreservesTaskBindings(MetadataBindings? candidate)
+    public bool PreservesTaskBindings(FormsMetadata? candidate)
     {
         if (candidate is null || !HasSameDataTypeEntries(candidate))
         {
@@ -32,7 +32,7 @@ sealed partial class MetadataBindings
     /// Whether both documents have unambiguous arrays with the same data type identities in file order.
     /// Two entries can have the same ID and still have separate task assignments.
     /// </summary>
-    public bool HasSameDataTypeEntries(MetadataBindings candidate)
+    public bool HasSameDataTypeEntries(FormsMetadata candidate)
     {
         if (
             HasInvalidDataTypes
@@ -65,7 +65,7 @@ sealed partial class MetadataBindings
     }
 
     /// <summary>Compares both task properties at one position, including invalid and repeated declarations.</summary>
-    public bool HasSameTaskDeclarations(MetadataBindings candidate, int index)
+    public bool HasSameTaskDeclarations(FormsMetadata candidate, int index)
     {
         var before = DataTypes[index];
         var after = candidate.DataTypes[index];

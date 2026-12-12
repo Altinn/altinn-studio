@@ -54,7 +54,7 @@ public sealed class TaskBindingReaderTests
         var app = TaskBindingApps.SingleTask("data");
         var reader = new TaskBindingReader();
         var path = TestAppSource.Path("App/Config/ApplicationMetadata.json");
-        var metadata = MetadataBindings.Parse(app.ReadText(AppPaths.Metadata));
+        var metadata = FormsMetadata.Parse(app.ReadText(AppPaths.Metadata));
         reader.Read(TestAppSource.Path(AppPaths.Process), app.ReadText(AppPaths.Process));
         reader.ReadMetadata(path, metadata);
         var valid = reader.Build();

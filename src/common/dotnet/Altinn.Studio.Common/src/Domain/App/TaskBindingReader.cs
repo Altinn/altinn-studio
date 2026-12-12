@@ -48,7 +48,7 @@ sealed class TaskBindingReader : IAppSourceReader
         content = content.TrimStart('\uFEFF');
         if (path.Is(AppPaths.Metadata))
         {
-            ReadMetadata(path, _metadataPath is null ? MetadataBindings.Parse(content) : null);
+            ReadMetadata(path, _metadataPath is null ? FormsMetadata.Parse(content) : null);
         }
         else if (path.Is(AppPaths.Process))
         {
@@ -61,7 +61,7 @@ sealed class TaskBindingReader : IAppSourceReader
     /// Supplies the metadata already parsed for another operation. Use null when the file could not be read.
     /// Multiple matches, even if their contents agree, leave no unambiguous source of data type declarations.
     /// </summary>
-    public void ReadMetadata(AppFilePath path, MetadataBindings? metadata)
+    public void ReadMetadata(AppFilePath path, FormsMetadata? metadata)
     {
         if (!path.Is(AppPaths.Metadata))
         {

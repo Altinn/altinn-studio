@@ -5,7 +5,7 @@ public
 #else
 internal
 #endif
-sealed partial class MetadataBindings
+sealed partial class FormsMetadata
 {
     /// <summary>
     /// Removes all explicit <c>enablePdfCreation</c> flags, preserving comments and other properties.

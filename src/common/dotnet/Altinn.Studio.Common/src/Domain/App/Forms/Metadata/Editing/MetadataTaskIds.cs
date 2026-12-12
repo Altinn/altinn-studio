@@ -26,7 +26,7 @@ public
 #else
 internal
 #endif
-sealed partial class MetadataBindings
+sealed partial class FormsMetadata
 {
     /// <summary>
     /// Applies one instruction per data type in document order, including entries without IDs.
@@ -77,7 +77,7 @@ sealed partial class MetadataBindings
 
     // The caller selects the operation. The writer only accepts a single, well-formed value and
     // cannot remove its text unless that text is empty or already present in the surviving list.
-    private static bool CanApply(DataTypeBinding binding, TaskIdDeclaration property, TaskIdEdit edit)
+    private static bool CanApply(DataTypeDeclaration binding, TaskIdDeclaration property, TaskIdEdit edit)
     {
         if (
             binding.TaskIdDeclarations.Count != 1

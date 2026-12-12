@@ -21,7 +21,7 @@ public sealed class MetadataTaskIdsTests
         var document = Read(original);
         var text = document.ApplyTaskIdEdits([TaskIdEdit.Remove]);
         Assert.Equal(Read(expected).Source, text);
-        Assert.Null(Assert.Single(Assert.IsType<MetadataBindings>(MetadataBindings.Parse(text)).DataTypes).TaskId);
+        Assert.Null(Assert.Single(Assert.IsType<FormsMetadata>(FormsMetadata.Parse(text)).DataTypes).TaskId);
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed class MetadataTaskIdsTests
     [InlineData("""{"dataTypes":null}""")]
     public void InvalidArraysCannotBeEditedOrVerified(string source)
     {
-        var original = Assert.IsType<MetadataBindings>(MetadataBindings.Parse(source));
+        var original = Assert.IsType<FormsMetadata>(FormsMetadata.Parse(source));
         Assert.Throws<ArgumentException>(() => original.ApplyTaskIdEdits([]));
         Assert.False(original.PreservesTaskBindings(original));
         Assert.False(Read("").PreservesTaskBindings(original));
@@ -167,14 +167,14 @@ public sealed class MetadataTaskIdsTests
             """
         );
         TaskIdEdit[] edits = [TaskIdEdit.ReplaceWithList, TaskIdEdit.Remove, TaskIdEdit.Keep];
-        var tasksFirst = Assert.IsType<MetadataBindings>(MetadataBindings.Parse(original.ApplyTaskIdEdits(edits)));
-        var pdfFirst = Assert.IsType<MetadataBindings>(
-            MetadataBindings.Parse(Assert.IsType<string>(original.RemovePdfCreation()))
+        var tasksFirst = Assert.IsType<FormsMetadata>(FormsMetadata.Parse(original.ApplyTaskIdEdits(edits)));
+        var pdfFirst = Assert.IsType<FormsMetadata>(
+            FormsMetadata.Parse(Assert.IsType<string>(original.RemovePdfCreation()))
         );
         Assert.True(original.PreservesTaskBindings(pdfFirst));
         var combined = pdfFirst.ApplyTaskIdEdits(edits);
         Assert.Equal(combined, tasksFirst.RemovePdfCreation());
-        var updated = Assert.IsType<MetadataBindings>(MetadataBindings.Parse(combined));
+        var updated = Assert.IsType<FormsMetadata>(FormsMetadata.Parse(combined));
         Assert.True(original.HasSameDataTypeEntries(updated));
         Assert.True(tasksFirst.PreservesTaskBindings(updated));
         Assert.Equal(["T"], updated.DataTypes[1].ListedTasks);
@@ -182,6 +182,6 @@ public sealed class MetadataTaskIdsTests
         Assert.Same(combined, updated.RemovePdfCreation());
     }
 
-    private static MetadataBindings Read(string items) =>
-        Assert.IsType<MetadataBindings>(MetadataBindings.Parse($$"""{"dataTypes":[{{items}}]}"""));
+    private static FormsMetadata Read(string items) =>
+        Assert.IsType<FormsMetadata>(FormsMetadata.Parse($$"""{"dataTypes":[{{items}}]}"""));
 }

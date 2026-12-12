@@ -44,7 +44,7 @@ internal static class DataTypeTaskIdsMigration
         foreach (var action in actions)
             edits[action.Index] = action.Edit;
         var text = document.ApplyTaskIdEdits(edits);
-        if (!TaskBindingPolicy.Preserves(document, MetadataBindings.Parse(text), edits))
+        if (!TaskBindingPolicy.Preserves(document, FormsMetadata.Parse(text), edits))
             return DocumentIssue(source.Path, "metadata.verificationFailed", failed: true);
 
         var updated = source.Replace(text) with
@@ -57,7 +57,7 @@ internal static class DataTypeTaskIdsMigration
 
     private static List<UpgradeFinding> Describe(
         AppFilePath path,
-        MetadataBindings document,
+        FormsMetadata document,
         List<TaskBindingPolicy.Decision> actions,
         bool canEdit
     )

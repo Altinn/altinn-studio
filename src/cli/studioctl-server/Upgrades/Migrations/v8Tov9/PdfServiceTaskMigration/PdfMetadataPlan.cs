@@ -16,7 +16,7 @@ internal sealed record PdfMetadataPlan(
 {
     // Decide on the process and metadata together. Never add a service task or retire any flag
     // before all affected bindings are understood and the revised metadata has been verified.
-    internal static PdfMetadataPlan? Create(MetadataBindings metadata)
+    internal static PdfMetadataPlan? Create(FormsMetadata metadata)
     {
         var updated = metadata.RemovePdfCreation();
         if (updated is null)
@@ -65,7 +65,7 @@ internal sealed record PdfMetadataPlan(
         )
             return null;
 
-        if (!AcceptsRevision(metadata, MetadataBindings.Parse(updated)))
+        if (!AcceptsRevision(metadata, FormsMetadata.Parse(updated)))
             return null;
 
         var tasks = models
@@ -76,7 +76,7 @@ internal sealed record PdfMetadataPlan(
 
     // A resumed upgrade can retire PDF flags without a preceding taskId edit. The PDF plan must
     // protect the assignments it used, even when no other migration registered a requirement.
-    internal static bool AcceptsRevision(MetadataBindings source, MetadataBindings? candidate) =>
+    internal static bool AcceptsRevision(FormsMetadata source, FormsMetadata? candidate) =>
         candidate is { PdfCreation: null }
         && candidate.DataTypes.All(t => t.PdfCreation is null)
         && source.PreservesTaskBindings(candidate);

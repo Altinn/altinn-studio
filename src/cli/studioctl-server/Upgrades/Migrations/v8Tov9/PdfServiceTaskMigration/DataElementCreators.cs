@@ -47,7 +47,7 @@ internal sealed class DataElementCreators
     public static DataElementCreators Find(
         string projectFolder,
         CSharpSourceScanner code,
-        MetadataBindings metadata,
+        FormsMetadata metadata,
         XDocument process
     )
     {
@@ -80,7 +80,7 @@ internal sealed class DataElementCreators
     /// task starts, and those another data type saves its shadow fields to when its task ends. Property names match
     /// in any case, as v8 reads the file with Newtonsoft.
     /// </summary>
-    private static IEnumerable<string> CreatedByBackend(MetadataBindings metadata)
+    private static IEnumerable<string> CreatedByBackend(FormsMetadata metadata)
     {
         foreach (var dataType in metadata.DataTypes)
         {

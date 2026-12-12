@@ -7,19 +7,19 @@ namespace Altinn.Studio.Common.Tests.Domain.App;
 
 using Assert = Xunit.Assert;
 
-public sealed class MetadataBindingsTests
+public sealed class FormsMetadataTests
 {
     [Fact]
     public void AbsentInvalidAndEmptyCollectionsHaveDifferentMeanings()
     {
-        Assert.Null(MetadataBindings.Parse("[]"));
-        Assert.Null(MetadataBindings.Parse("""{"dataTypes":["""));
-        Assert.True(MetadataBindings.Parse("{}") is { HasDataTypes: false, HasInvalidDataTypes: false });
+        Assert.Null(FormsMetadata.Parse("[]"));
+        Assert.Null(FormsMetadata.Parse("""{"dataTypes":["""));
+        Assert.True(FormsMetadata.Parse("{}") is { HasDataTypes: false, HasInvalidDataTypes: false });
         Assert.True(
-            MetadataBindings.Parse("""{"dataTypes":{}}""") is { HasDataTypes: false, HasInvalidDataTypes: true }
+            FormsMetadata.Parse("""{"dataTypes":{}}""") is { HasDataTypes: false, HasInvalidDataTypes: true }
         );
         Assert.True(
-            MetadataBindings.Parse("""{"dataTypes":[]}""")
+            FormsMetadata.Parse("""{"dataTypes":[]}""")
                 is { HasDataTypes: true, HasInvalidDataTypes: false, DataTypes.Count: 0 }
         );
     }
@@ -27,7 +27,7 @@ public sealed class MetadataBindingsTests
     [Fact]
     public void ReadsPdfFlagsAndBackendCreationSettingsUsingTheAppsPropertyMatching()
     {
-        var metadata = MetadataBindings.Parse(
+        var metadata = FormsMetadata.Parse(
             """
             {
               "enablePdfCreation": false,
@@ -60,7 +60,7 @@ public sealed class MetadataBindingsTests
     [InlineData("""{"appLogic":{"shadowFields":{"saveToDataType":"a", "saveToDataType":"b"}}}""")]
     public void RetainsAmbiguousBackendCreationSettings(string item)
     {
-        var metadata = MetadataBindings.Parse($$"""{"dataTypes":[{{item}}]}""");
+        var metadata = FormsMetadata.Parse($$"""{"dataTypes":[{{item}}]}""");
         Assert.NotNull(metadata);
         Assert.True(Assert.Single(metadata.DataTypes).AppLogic?.IsInvalid);
     }
@@ -68,7 +68,7 @@ public sealed class MetadataBindingsTests
     [Fact]
     public void KeepsEachPositionAndReportsTheLastDeclaration()
     {
-        var metadata = MetadataBindings.Parse(
+        var metadata = FormsMetadata.Parse(
             """
             {
               "dataTypes": [{ "id": "shadowed" }],
@@ -106,7 +106,7 @@ public sealed class MetadataBindingsTests
         const string source = """
             { "dataTypes": [{ "id": "blå🌐", /* before */ "t\u0061skId" : /* after */ "T\u0061sk" }] }
             """;
-        var metadata = MetadataBindings.Parse(source);
+        var metadata = FormsMetadata.Parse(source);
         Assert.NotNull(metadata);
         Assert.Same(source, metadata.Source);
         var entry = Assert.Single(metadata.DataTypes);
@@ -183,9 +183,9 @@ public sealed class MetadataBindingsTests
         Assert.False(target.IsBoundTo("Task_1"));
         Assert.False(target.IsBoundTo(null));
 
-        static DataTypeBinding Binding(TestApp app)
+        static DataTypeDeclaration Binding(TestApp app)
         {
-            var metadata = MetadataBindings.Parse(app.ReadText(AppPaths.Metadata));
+            var metadata = FormsMetadata.Parse(app.ReadText(AppPaths.Metadata));
             Assert.NotNull(metadata);
             return Assert.Single(metadata.DataTypes);
         }
@@ -217,6 +217,6 @@ public sealed class MetadataBindingsTests
         Assert.False(taskList.IsBoundTo("A"));
     }
 
-    private static DataTypeBinding ParseSingle(string text) =>
-        Assert.Single(Assert.IsType<MetadataBindings>(MetadataBindings.Parse(text)).DataTypes);
+    private static DataTypeDeclaration ParseSingle(string text) =>
+        Assert.Single(Assert.IsType<FormsMetadata>(FormsMetadata.Parse(text)).DataTypes);
 }

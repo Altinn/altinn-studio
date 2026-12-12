@@ -30,26 +30,12 @@ internal sealed class AssetsConfigGenerator
     /// Generates FrontendConfiguration containing external assets with their attributes
     /// </summary>
     /// <returns>Frontend configuration object</returns>
-    public BrowserAssetsConfiguration Generate()
-    {
-        var externalStylesheets = _categorizationResult
-            .KnownCustomizations.Where(c =>
-                c.CustomizationType == CustomizationType.ExternalStylesheet && c.Asset != null
-            )
-            .Select(c => c.Asset)
-            .OfType<BrowserStylesheet>()
-            .Select(ReplaceViewBagPlaceholders)
-            .ToList();
-
-        var externalScripts = _categorizationResult
-            .KnownCustomizations.Where(c => c.CustomizationType == CustomizationType.ExternalScript && c.Asset != null)
-            .Select(c => c.Asset)
-            .OfType<BrowserScript>()
-            .Select(ReplaceViewBagPlaceholders)
-            .ToList();
-
-        return new BrowserAssetsConfiguration { Stylesheets = externalStylesheets, Scripts = externalScripts };
-    }
+    public BrowserAssetsConfiguration Generate() =>
+        new()
+        {
+            Stylesheets = [.. _categorizationResult.Stylesheets.Select(ReplaceViewBagPlaceholders)],
+            Scripts = [.. _categorizationResult.Scripts.Select(ReplaceViewBagPlaceholders)],
+        };
 
     /// <summary>
     /// Replaces @ViewBag.Org and @ViewBag.App placeholders in stylesheet URLs with actual values
@@ -113,7 +99,7 @@ internal sealed class AssetsConfigGenerator
         JsonSerializer.SerializeToUtf8Bytes(config, _jsonOptions);
 
     /// <summary>Compare the whole object. Deserializing to the generated type would drop unknown properties.</summary>
-    public static bool Matches(byte[] existing, BrowserAssetsConfiguration generated)
+    public static AssetsConflict? CheckExisting(byte[] existing, BrowserAssetsConfiguration generated)
     {
         try
         {
@@ -124,11 +110,17 @@ internal sealed class AssetsConfigGenerator
                 CommentHandling = JsonCommentHandling.Skip,
             };
             var document = JsonNode.Parse(Utf8TextFile.Decode(existing).Text, documentOptions: options);
-            return JsonNode.DeepEquals(document, JsonSerializer.SerializeToNode(generated, _jsonOptions));
+            return JsonNode.DeepEquals(document, JsonSerializer.SerializeToNode(generated, _jsonOptions))
+                ? null
+                : new AssetsConflict(AssetsConflictKind.DifferentContent);
         }
-        catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
+        catch (JsonException)
         {
-            return false;
+            return new AssetsConflict(AssetsConflictKind.InvalidJson);
+        }
+        catch (DecoderFallbackException)
+        {
+            return new AssetsConflict(AssetsConflictKind.InvalidEncoding);
         }
     }
 }

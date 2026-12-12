@@ -12,7 +12,7 @@ internal
 readonly record struct V9TaskBinding
 {
     /// <summary>Interprets a declaration without reading the document again.</summary>
-    public V9TaskBinding(DataTypeBinding dataType)
+    public V9TaskBinding(DataTypeDeclaration dataType)
     {
         IsReadable = dataType.IsObject && dataType.TaskIdsKind is not (TaskIdsKind.Invalid or TaskIdsKind.InvalidArray);
         if (IsReadable)

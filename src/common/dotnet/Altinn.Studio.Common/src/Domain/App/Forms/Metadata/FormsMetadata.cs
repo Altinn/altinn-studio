@@ -4,7 +4,7 @@ using Altinn.Studio.Common.Serialization;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// The task bindings declared in application metadata. Each position refers to the
+/// The declarations shared by forms app versions. Each position refers to the
 /// text that was parsed, so an editor can keep the spelling of values and the formatting around them.
 /// </summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
@@ -12,9 +12,9 @@ public
 #else
 internal
 #endif
-sealed partial class MetadataBindings
+sealed partial class FormsMetadata
 {
-    private MetadataBindings(string source, NanoJsonValue root)
+    private FormsMetadata(string source, NanoJsonValue root)
     {
         Source = source;
         NanoJsonValue dataTypes = default;
@@ -38,14 +38,14 @@ sealed partial class MetadataBindings
         HasInvalidDataTypes = !HasDataTypes && dataTypes.Type != NanoJsonType.Undefined;
         if (HasDataTypes)
         {
-            var bindings = new DataTypeBinding[dataTypes.Count];
+            var bindings = new DataTypeDeclaration[dataTypes.Count];
             var index = 0;
             foreach (var dataType in dataTypes.EnumerateArray())
             {
-                bindings[index++] = new DataTypeBinding(dataType);
+                bindings[index++] = new DataTypeDeclaration(dataType);
             }
 
-            DataTypes = new ValueList<DataTypeBinding>(bindings);
+            DataTypes = new ValueList<DataTypeDeclaration>(bindings);
         }
     }
 
@@ -65,21 +65,21 @@ sealed partial class MetadataBindings
     public bool HasDuplicateDataTypes { get; }
 
     /// <summary>Every item of the effective array in order, including invalid entries and repeated IDs.</summary>
-    public ValueList<DataTypeBinding> DataTypes { get; }
+    public ValueList<DataTypeDeclaration> DataTypes { get; }
 
     /// <summary>
     /// Reads decoded text without an encoding preamble. Returns <c>null</c> for invalid JSON or a root other
     /// than an object. An object without <c>dataTypes</c> can still be inspected.
     /// </summary>
-    public static MetadataBindings? Parse(string text)
+    public static FormsMetadata? Parse(string text)
     {
         using var reader = AppFileJson.CreateReader();
         return Parse(text, reader, out _);
     }
 
-    // A caller checking more than the bindings can use the same document until it disposes its reader.
-    internal static MetadataBindings? Parse(string text, NanoJsonReader reader, out NanoJsonValue root) =>
+    // A caller checking other fields can use the same document until it disposes its reader.
+    internal static FormsMetadata? Parse(string text, NanoJsonReader reader, out NanoJsonValue root) =>
         reader.TryRead(text, out root, out _) && root.Type == NanoJsonType.Object
-            ? new MetadataBindings(text, root)
+            ? new FormsMetadata(text, root)
             : null;
 }

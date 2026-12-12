@@ -36,7 +36,7 @@ public sealed class DataTypeTaskIdsMigrationTests : AppSource
         Assert.Equal(UpgradeSeverity.Review, warning.Severity);
         Assert.Equal(["dataTypes[0].id", "dataTypes[1].id"], warning.Evidence.Select(e => e.Symbol));
         var proposed = Assert.IsType<byte[]>(Assert.Single(result.Edits).Proposed);
-        var updated = Assert.IsType<MetadataBindings>(Metadata(proposed).Bindings);
+        var updated = Assert.IsType<FormsMetadata>(Metadata(proposed).Bindings);
         Assert.Equal(["Task_1", "Task_2"], updated.DataTypes.Select(t => Assert.Single(t.ListedTasks)));
         Assert.All(updated.DataTypes, t => Assert.Null(t.TaskId));
         var pdf = PdfMetadataPlan.Create(updated);
@@ -52,7 +52,7 @@ public sealed class DataTypeTaskIdsMigrationTests : AppSource
     {
         var result = Plan("""{"dataTypes":[{"id":"a","taskId":"x"},{"id":"a"}]}""");
         var proposed = Assert.IsType<byte[]>(Assert.Single(result.Edits).Proposed);
-        var updated = Assert.IsType<MetadataBindings>(Metadata(proposed).Bindings);
+        var updated = Assert.IsType<FormsMetadata>(Metadata(proposed).Bindings);
         Assert.Equal("x", Assert.Single(updated.DataTypes[0].ListedTasks));
         Assert.False(new V9TaskBinding(updated.DataTypes[1]).IsTaskBound);
     }
@@ -66,7 +66,7 @@ public sealed class DataTypeTaskIdsMigrationTests : AppSource
         var result = Plan(source);
         Assert.Equal(MigrationStatus.Manual, result.Status);
         var proposed = Assert.IsType<byte[]>(Assert.Single(result.Edits).Proposed);
-        var updated = Assert.IsType<MetadataBindings>(Metadata(proposed).Bindings);
+        var updated = Assert.IsType<FormsMetadata>(Metadata(proposed).Bindings);
         Assert.Equal("X", updated.DataTypes[0].TaskId?.Value);
         Assert.Equal("Y", Assert.Single(updated.DataTypes[0].ListedTasks));
         Assert.Equal("Z", Assert.Single(updated.DataTypes[1].ListedTasks));

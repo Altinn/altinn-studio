@@ -5,7 +5,7 @@ using Altinn.Studio.Common.Serialization;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// A data type's task bindings as written, including declarations that a later property overrides.
+/// A forms app data type as written, including declarations that a later property overrides.
 /// The app matches property names ignoring case, but uses task and data type IDs exactly as written.
 /// </summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
@@ -13,9 +13,9 @@ public
 #else
 internal
 #endif
-sealed class DataTypeBinding
+sealed class DataTypeDeclaration
 {
-    internal DataTypeBinding(NanoJsonValue dataType)
+    internal DataTypeDeclaration(NanoJsonValue dataType)
     {
         IsObject = dataType.Type == NanoJsonType.Object;
         if (!IsObject)

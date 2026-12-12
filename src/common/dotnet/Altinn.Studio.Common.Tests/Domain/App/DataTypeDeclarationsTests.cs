@@ -50,5 +50,5 @@ public sealed class DataTypeDeclarationsTests
     }
 
     private static DataTypeDeclarations Read(string text) =>
-        new(Assert.IsType<MetadataBindings>(MetadataBindings.Parse(text)));
+        new(Assert.IsType<FormsMetadata>(FormsMetadata.Parse(text)));
 }

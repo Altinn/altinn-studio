@@ -8,7 +8,7 @@ internal static class TaskBindingPolicy
 {
     internal readonly record struct Decision(int Index, string Code, TaskIdEdit Edit = TaskIdEdit.Keep);
 
-    internal static List<Decision> Decide(MetadataBindings document)
+    internal static List<Decision> Decide(FormsMetadata document)
     {
         var actions = new List<Decision>();
         for (var i = 0; i < document.DataTypes.Count; i++)
@@ -19,7 +19,7 @@ internal static class TaskBindingPolicy
         return actions;
     }
 
-    private static Decision? Decide(int index, DataTypeBinding binding)
+    private static Decision? Decide(int index, DataTypeDeclaration binding)
     {
         if (binding.TaskId is null)
             return null;
@@ -46,7 +46,7 @@ internal static class TaskBindingPolicy
 
     // The PDF migration can run before conversion, after it, or on a partially upgraded app. It must
     // never erase a flag when the two versions disagree about which task needs the PDF.
-    internal static ValueList<string>? TasksForPdf(int index, DataTypeBinding binding)
+    internal static ValueList<string>? TasksForPdf(int index, DataTypeDeclaration binding)
     {
         if (
             binding.HasDuplicateTaskIds
@@ -58,14 +58,14 @@ internal static class TaskBindingPolicy
         return TargetTasks(binding);
     }
 
-    private static ValueList<string> TargetTasks(DataTypeBinding binding) =>
+    private static ValueList<string> TargetTasks(DataTypeDeclaration binding) =>
         binding.TaskIdsKind == TaskIdsKind.Missing && new V8TaskBinding(binding).TaskId is { } task
             ? [task]
             : new V9TaskBinding(binding).TaskIds;
 
     // A diagnostic can disappear because a model was deleted or a conflicting declaration was lost.
     // Check the full set of entries and prove the selected transition at each position.
-    internal static bool Preserves(MetadataBindings source, MetadataBindings? candidate, ReadOnlySpan<TaskIdEdit> edits)
+    internal static bool Preserves(FormsMetadata source, FormsMetadata? candidate, ReadOnlySpan<TaskIdEdit> edits)
     {
         if (candidate is null || edits.Length != source.DataTypes.Count || !source.HasSameDataTypeEntries(candidate))
             return false;

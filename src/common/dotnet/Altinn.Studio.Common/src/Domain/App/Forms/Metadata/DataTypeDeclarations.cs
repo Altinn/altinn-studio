@@ -27,7 +27,7 @@ sealed class DataTypeDeclarations
     private readonly HashSet<string>? _repeated;
 
     /// <summary>Indexes the effective data type array. IDs are case-sensitive.</summary>
-    public DataTypeDeclarations(MetadataBindings metadata)
+    public DataTypeDeclarations(FormsMetadata metadata)
     {
         IsComplete = metadata.HasDataTypes && !metadata.HasDuplicateDataTypes;
         Dictionary<string, List<int>>? duplicates = null;

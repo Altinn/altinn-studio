@@ -16,11 +16,11 @@ public sealed class TaskBindingPolicyTests
     [InlineData("""{"dataTypes":[{"id":"model","taskIds":["Task_1",null]}]}""")]
     public void DisappearanceOfADiagnosticIsNotProofOfPreservation(string candidate)
     {
-        var original = Assert.IsType<MetadataBindings>(
-            MetadataBindings.Parse(TaskBindingApps.Legacy.ReadText(AppPaths.Metadata))
+        var original = Assert.IsType<FormsMetadata>(
+            FormsMetadata.Parse(TaskBindingApps.Legacy.ReadText(AppPaths.Metadata))
         );
         Assert.False(
-            TaskBindingPolicy.Preserves(original, MetadataBindings.Parse(candidate), [TaskIdEdit.ReplaceWithList])
+            TaskBindingPolicy.Preserves(original, FormsMetadata.Parse(candidate), [TaskIdEdit.ReplaceWithList])
         );
     }
 
@@ -67,6 +67,6 @@ public sealed class TaskBindingPolicyTests
         Assert.False(TaskBindingPolicy.Preserves(original, changed, edits));
     }
 
-    private static MetadataBindings Read(string items) =>
-        Assert.IsType<MetadataBindings>(MetadataBindings.Parse($$"""{"dataTypes":[{{items}}]}"""));
+    private static FormsMetadata Read(string items) =>
+        Assert.IsType<FormsMetadata>(FormsMetadata.Parse($$"""{"dataTypes":[{{items}}]}"""));
 }

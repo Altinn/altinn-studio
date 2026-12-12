@@ -22,21 +22,21 @@ internal sealed class MetadataRevision
     }
 
     internal AppFilePath Path { get; }
-    internal MetadataBindings? Bindings { get; }
+    internal FormsMetadata? Bindings { get; }
     internal bool InvalidEncoding { get; }
 
     internal bool Matches(ReadOnlySpan<byte> content) => content.SequenceEqual(_content);
 
     internal DocumentEdit Replace(string text) => Utf8TextFile.ReplaceSource(_file, [.. _content], text);
 
-    internal static MetadataBindings? Parse(ReadOnlySpan<byte> bytes) => Parse(bytes, out _);
+    internal static FormsMetadata? Parse(ReadOnlySpan<byte> bytes) => Parse(bytes, out _);
 
-    private static MetadataBindings? Parse(ReadOnlySpan<byte> bytes, out bool invalidEncoding)
+    private static FormsMetadata? Parse(ReadOnlySpan<byte> bytes, out bool invalidEncoding)
     {
         try
         {
             invalidEncoding = false;
-            return MetadataBindings.Parse(Utf8TextFile.Decode(bytes).Text);
+            return FormsMetadata.Parse(Utf8TextFile.Decode(bytes).Text);
         }
         catch (DecoderFallbackException)
         {

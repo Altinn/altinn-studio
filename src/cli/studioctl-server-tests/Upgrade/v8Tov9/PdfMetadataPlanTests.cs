@@ -58,7 +58,7 @@ public sealed class PdfMetadataPlanTests
                 {"id":"model","taskId":"A","taskIds":["B"],"enablePdfCreation":true,"appLogic":{"classRef":"Model"}}
             ]}
             """;
-        var document = Assert.IsType<MetadataBindings>(MetadataBindings.Parse(source));
+        var document = Assert.IsType<FormsMetadata>(FormsMetadata.Parse(source));
 
         Assert.Null(PdfMetadataPlan.Create(document));
     }
@@ -80,12 +80,12 @@ public sealed class PdfMetadataPlanTests
     public void AnUnresolvedListBlocksPdfRetirementWithOrWithoutAScalar(string properties) =>
         Assert.Null(PdfMetadataPlan.Create(PdfModel(properties)));
 
-    private static MetadataBindings PdfModel(string properties)
+    private static FormsMetadata PdfModel(string properties)
     {
         var source = BpmnBuilder.Metadata(
             $$"""{"id":"model","appLogic":{"classRef":"Model"},"enablePdfCreation":true,{{properties}} }"""
         );
-        return Assert.IsType<MetadataBindings>(MetadataBindings.Parse(source));
+        return Assert.IsType<FormsMetadata>(FormsMetadata.Parse(source));
     }
 
     [Fact]
@@ -125,6 +125,6 @@ public sealed class PdfMetadataPlanTests
 
     private static PdfMetadataPlan Create(string text) =>
         Assert.IsType<PdfMetadataPlan>(
-            PdfMetadataPlan.Create(Assert.IsType<MetadataBindings>(MetadataBindings.Parse(text)))
+            PdfMetadataPlan.Create(Assert.IsType<FormsMetadata>(FormsMetadata.Parse(text)))
         );
 }

@@ -7,17 +7,15 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 /// Matches standard framework elements that are expected in Index.cshtml.
 /// Uses strict whitelist matching - only exact known patterns are recognized.
 /// </summary>
-internal sealed partial class StandardElementMatcher
+internal static partial class StandardElementMatcher
 {
-    private readonly StrictScriptAnalyzer _scriptAnalyzer = new();
-
     /// <summary>
     /// Checks if an element is a standard framework element
     /// </summary>
     /// <param name="element">The element to check</param>
     /// <param name="asset">The frontend file matched, or None for other elements.</param>
     /// <returns>True if this is a standard framework element</returns>
-    public bool IsStandardElement(IElement element, out FrameworkAssets asset)
+    public static bool IsStandardElement(IElement element, out FrameworkAssets asset)
     {
         asset = FrameworkAssets.None;
 
@@ -130,7 +128,7 @@ internal sealed partial class StandardElementMatcher
         return false;
     }
 
-    private bool IsStandardScript(IElement element, out FrameworkAssets asset)
+    private static bool IsStandardScript(IElement element, out FrameworkAssets asset)
     {
         asset = FrameworkAssets.None;
 
@@ -150,47 +148,15 @@ internal sealed partial class StandardElementMatcher
                 asset = FrameworkAssets.LocalScript;
                 return true;
             }
-
-            return false;
         }
 
-        var content = element.TextContent?.Trim();
-        if (string.IsNullOrWhiteSpace(content))
-        {
-            return false;
-        }
-
-        return _scriptAnalyzer.Analyze(content).IsStandard;
+        // Inline script analysis also identifies the content to extract. Run it once
+        // in KnownCustomizationMatcher after checking for hosted and local references.
+        return false;
     }
 
-    private static bool IsStandardStyle(IElement element)
-    {
-        var content = element.TextContent?.Trim();
-        if (string.IsNullOrWhiteSpace(content))
-        {
-            return false;
-        }
-
-        // STRICT: Only exact match for html, body { height: 100%; }
-        return IsExactHeightStyle(content);
-    }
-
-    private static bool IsExactHeightStyle(string content)
-    {
-        // Normalize: remove all whitespace, lowercase
-        var normalized = Regex.Replace(content, @"\s+", "").ToLowerInvariant();
-
-        // Accept only these exact normalized forms
-        var exactPatterns = new[]
-        {
-            "html,body{height:100%;}",
-            "html,body{height:100%}",
-            "body,html{height:100%;}",
-            "body,html{height:100%}",
-        };
-
-        return exactPatterns.Contains(normalized);
-    }
+    private static bool IsStandardStyle(IElement element) =>
+        !string.IsNullOrWhiteSpace(element.TextContent) && StrictStyleAnalyzer.IsExactTemplate(element.TextContent);
 
     private static bool IsStandardDiv(IElement element)
     {

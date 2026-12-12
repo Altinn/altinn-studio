@@ -12,7 +12,7 @@ internal
 readonly record struct V8TaskBinding
 {
     /// <summary>Interprets a declaration without reading the document again.</summary>
-    public V8TaskBinding(DataTypeBinding dataType)
+    public V8TaskBinding(DataTypeDeclaration dataType)
     {
         IsReadable = dataType.IsObject && dataType.TaskId?.Kind != TaskIdKind.Invalid;
         TaskId = dataType.TaskId?.Value is { Length: > 0 } task ? task : null;

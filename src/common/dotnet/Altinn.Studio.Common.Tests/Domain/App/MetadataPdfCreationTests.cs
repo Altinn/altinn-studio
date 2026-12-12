@@ -58,6 +58,6 @@ public sealed class MetadataPdfCreationTests
     public void DeclinesTheWholeEditWhenAnyDeclarationIsAmbiguous(string source) =>
         Assert.Null(Read(source).RemovePdfCreation());
 
-    private static MetadataBindings Read(string source) =>
-        Assert.IsType<MetadataBindings>(MetadataBindings.Parse(source));
+    private static FormsMetadata Read(string source) =>
+        Assert.IsType<FormsMetadata>(FormsMetadata.Parse(source));
 }
