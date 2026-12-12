@@ -95,25 +95,33 @@ internal static class V8Tov9Upgrade
                 ? project.ResolveDependencies().Requires(framework)
                 : null;
 
-        await pipeline.Run(Rules());
+        await pipeline.Run(ProjectRules());
+
+        // A known target is sufficient for the remaining conversions. Only the schema URL
+        // depends on a successful restore, which can itself raise the selected version.
+        string? restoredVersion = null;
         if (restore is not null)
+        {
+            if (await pipeline.Run(restore) == MigrationStatus.Completed)
+                restoredVersion = new ProjectChecks.ProjectChecks(projectFile).AppPackageVersion();
             report.Restore = pipeline.Check("restore", restore);
+        }
+        await pipeline.Run(
+            TargetRules()
+                .Select(rule =>
+                    rule.Kind == MigrationKind.SourceCheck ? rule : rule.Requires(framework ?? sourceBlocker)
+                )
+        );
         return sourceBlocker is not null && pipeline.Status is MigrationStatus.Completed or MigrationStatus.Manual
             ? UpgradeOutcome.Unsupported
             : Outcome(pipeline.Status);
 
-        IEnumerable<Migration> Rules()
+        IEnumerable<Migration> ProjectRules()
         {
             if (framework is not null)
                 yield return framework;
             foreach (var rule in project.References().Concat(source.BeforeRestore()))
                 yield return rule.Requires(framework ?? sourceBlocker);
-
-            if (restore is not null)
-                yield return restore;
-            var target = restore ?? framework ?? sourceBlocker;
-            foreach (var rule in TargetRules())
-                yield return rule.Kind == MigrationKind.SourceCheck ? rule : rule.Requires(target);
         }
 
         IEnumerable<Migration> TargetRules()
@@ -124,7 +132,7 @@ internal static class V8Tov9Upgrade
                 yield return rule;
             foreach (var rule in new LayoutMigrations(projectFolder).Rules())
                 yield return rule;
-            foreach (var rule in app.AfterLayouts(usePackageVersion: restore is not null))
+            foreach (var rule in app.AfterLayouts(restoredVersion))
                 yield return rule;
             yield return GeneratedTypeReferenceFinalizer.Rule(
                 source.Scanner,

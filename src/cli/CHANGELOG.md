@@ -19,7 +19,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
-- If `studioctl app upgrade v9` cannot resolve the app’s packages, it still runs independent checks and identifies blocked migrations. It makes no changes to the app. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- If `studioctl app upgrade v9` cannot select a target version, it reports independent checks and leaves the app unchanged. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` removes every override of `form_filler.required_label`, with a warning that names the removed text, and keeps overrides of `form_filler.required_description`. ([#22356](https://github.com/Altinn/altinn-studio/issues/22356))
 
 ### Fixed

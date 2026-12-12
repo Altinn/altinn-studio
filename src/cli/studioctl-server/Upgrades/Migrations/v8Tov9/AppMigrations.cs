@@ -126,7 +126,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         );
     }
 
-    public IEnumerable<Migration> AfterLayouts(bool usePackageVersion)
+    public IEnumerable<Migration> AfterLayouts(string? appPackageVersion)
     {
         var scanner = source.Scanner;
         yield return Migration.Define(
@@ -264,10 +264,6 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
             async context =>
             {
                 var log = new MigrationLog();
-                // Restore can raise the selected version while repairing a downgrade.
-                var appPackageVersion = usePackageVersion
-                    ? new ProjectChecks.ProjectChecks(projectFile).AppPackageVersion()
-                    : null;
                 if (appPackageVersion is null)
                 {
                     log.Warning(

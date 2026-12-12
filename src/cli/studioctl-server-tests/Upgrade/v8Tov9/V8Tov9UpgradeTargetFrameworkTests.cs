@@ -295,6 +295,39 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
     }
 
     [Fact]
+    public async Task UnresolvedDependencyKeepsManualWorkAndIndependentEditsButDoesNotPinSchemas()
+    {
+        WritePackageApp("net10.0", "9.0.0-preview.11");
+        var file = Path.Join(_app.Root, "App/App.csproj");
+        var project = XDocument.Load(file);
+        project
+            .Descendants("ItemGroup")
+            .Single()
+            .Add(
+                new XElement(
+                    "PackageReference",
+                    new XAttribute("Include", "Missing.Library"),
+                    new XAttribute("Version", "1.0.0")
+                )
+            );
+        project.Save(file);
+        const string schema = """{"$schema":"https://altinncdn.no/schemas/json/layout/layout.schema.v1.json"}""";
+        _app.Write("schema.json", schema);
+        _app.Write("config/applicationmetadata.json", """{"dataTypes":[{"id":"model","taskId":"one"}]}""");
+
+        var result = await RunDefault();
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Equal("net11.0", Framework());
+        Assert.Contains("\"taskIds\"", _app.Read("config/applicationmetadata.json"), StringComparison.Ordinal);
+        Assert.Equal(schema, _app.Read("schema.json"));
+        var restore = Assert.Single(result.Steps, step => step.RuleId == "project.dependencies");
+        Assert.Contains(restore.Messages, message => message.Status == UpgradeMessageStatus.Todo);
+        Assert.Contains(result.Steps, step => step.RuleId == "app.dataTypeTaskIds");
+        Assert.Contains("Kept schema references", Report(result), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task DefaultUpgrade_PreservesAnExactPinOfTheLatestVersionAndUsesItsSchemaVersionOnRerun()
     {
         const string version = "[9.0.0-preview.11]";

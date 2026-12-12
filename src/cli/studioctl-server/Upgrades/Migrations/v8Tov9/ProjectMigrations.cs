@@ -313,10 +313,7 @@ internal sealed class ProjectMigrations(
                     context.Edits
                 ),
             UpgradeMessageStatus.Ok
-        ) with
-        {
-            RequiredForApplication = true,
-        };
+        );
 
     private static string ValidateConversionRoot(string projectFolder, string? studioRoot)
     {
