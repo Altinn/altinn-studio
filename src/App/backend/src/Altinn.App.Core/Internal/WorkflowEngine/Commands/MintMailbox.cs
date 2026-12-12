@@ -53,16 +53,6 @@ internal sealed class MintMailbox(
                 );
             }
 
-            if (context.Payload.StepId == Guid.Empty)
-            {
-                return FailedWorkflowEngineCommandResult.Permanent(
-                    $"The external stage at index {payload.StageIndex} opens a mailbox, but the workflow engine supplied no "
-                        + "step id to key it on. A mailbox keyed on an empty id would be shared by every task in "
-                        + "this application. Upgrade the workflow engine to a version that sends stepId.",
-                    "MailboxStepIdMissing"
-                );
-            }
-
             MailboxMintResult result = await workflowEngineClient.MintMailbox(
                 $"{context.AppId.Org}/{context.AppId.App}",
                 new MailboxCreateRequest

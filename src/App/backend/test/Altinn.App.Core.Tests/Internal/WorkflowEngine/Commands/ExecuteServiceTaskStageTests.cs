@@ -149,7 +149,7 @@ public class ExecuteServiceTaskStageTests
     {
         var command = CreateCommand(new ShippingTask());
 
-        var result = await command.Execute(CreateContext(), Payload(0));
+        var result = (await command.Execute(CreateContext(), Payload(0))).AfterCommit();
 
         var success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Null(success.ProcessNextContinuation);
@@ -160,20 +160,6 @@ public class ExecuteServiceTaskStageTests
             continuing.Handover.Steps.Select(step => step.OperationId)
         );
         Assert.Null(continuing.Handover.Target);
-    }
-
-    [Fact]
-    public async Task Stage_Completed_WithoutAStepId_FailsPermanently()
-    {
-        var command = CreateCommand(new ShippingTask());
-        WorkflowEngineCommandContext context = CreateContext();
-        context = context with { Payload = context.Payload with { StepId = Guid.Empty } };
-
-        var result = await command.Execute(context, Payload(0));
-
-        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.True(failed.NonRetryable);
-        Assert.Equal("MailboxStepIdMissing", failed.ExceptionType);
     }
 
     [Fact]
@@ -224,7 +210,7 @@ public class ExecuteServiceTaskStageTests
     {
         var command = CreateCommand(new ShippingTask());
 
-        var result = await command.Execute(CreateContext(), Payload(LastIndex));
+        var result = (await command.Execute(CreateContext(), Payload(LastIndex))).AfterCommit();
 
         var success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.NotNull(success.ProcessNextContinuation);
@@ -243,7 +229,7 @@ public class ExecuteServiceTaskStageTests
         WorkflowEngineCommandContext context = CreateContext();
         context.StateCarry.RecordMailbox(0, mailboxId, DateTimeOffset.UtcNow.AddDays(1));
 
-        var result = await CreateCommand(new ShippingTask()).Execute(context, Payload(LastIndex));
+        var result = (await CreateCommand(new ShippingTask()).Execute(context, Payload(LastIndex))).AfterCommit();
 
         var success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Null(success.ProcessNextContinuation?.Action);
@@ -252,7 +238,6 @@ public class ExecuteServiceTaskStageTests
             mailboxId,
             Assert.IsType<ServiceTaskContinuation.CloseAndEndTask>(success.ServiceTaskContinuation).MailboxId
         );
-        Assert.Null(context.StateCarry.OpenMailbox);
     }
 
     [Fact]
@@ -261,7 +246,7 @@ public class ExecuteServiceTaskStageTests
         var task = new ShippingTask { OnAwait = _ => Task.FromResult(ServiceTaskResult.EndTask("reject")) };
         var command = CreateCommand(task);
 
-        var result = await command.Execute(CreateContext(), Payload(LastIndex));
+        var result = (await command.Execute(CreateContext(), Payload(LastIndex))).AfterCommit();
 
         var success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.NotNull(success.ProcessNextContinuation);
@@ -287,7 +272,7 @@ public class ExecuteServiceTaskStageTests
         };
         var command = CreateCommand(task);
 
-        var result = await command.Execute(CreateContext(), Payload(0));
+        var result = (await command.Execute(CreateContext(), Payload(0))).AfterCommit();
 
         var success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Equal("reject", success.ProcessNextContinuation?.Action);

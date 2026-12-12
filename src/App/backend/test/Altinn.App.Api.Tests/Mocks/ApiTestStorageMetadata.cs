@@ -17,10 +17,125 @@ internal sealed class ApiTestStorageMetadata
         TaskCreationOptions.RunContinuationsAsynchronously
     );
     private int _aggregateMutationRequestCount;
+    private readonly ConcurrentQueue<string?> _sentCallerResults = new();
+    private CountdownEvent? _gatheredMutations;
+
+    public void ExpireMutation(Guid stepId) => _mutationRecords.TryRemove(stepId.ToString(), out _);
+
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _instanceLocks = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, MutationRecord> _mutationRecords = new(StringComparer.Ordinal);
+
+    public sealed record MutationRecord(
+        string InstanceId,
+        int PreviousInstanceVersion,
+        int ProducedInstanceVersion,
+        IReadOnlyList<Guid> CreatedDataElementIds,
+        string? CallerResult
+    );
+
+    /// <summary>Serializes the mutations of one instance, as Storage's aggregate lock does.</summary>
+    public async Task<IDisposable> LockInstance(InstanceIdentifier instanceIdentifier)
+    {
+        SemaphoreSlim gate = _instanceLocks.GetOrAdd(instanceIdentifier.GetInstanceId(), _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        return new Release(gate);
+    }
+
+    // Storage checks both the expected version and the version produced by the first save.
+    public MutationRecord? FindReplay(InstanceIdentifier instanceIdentifier, StorageWritePreconditions? preconditions)
+    {
+        if (
+            preconditions?.IdempotencyKey is not { } idempotencyKey
+            || preconditions.InstanceVersion is not { } expectedInstanceVersion
+            || !_mutationRecords.TryGetValue(idempotencyKey, out MutationRecord? record)
+        )
+        {
+            return null;
+        }
+
+        if (record.InstanceId != instanceIdentifier.GetInstanceId())
+        {
+            throw new PlatformHttpException(
+                HttpStatusCode.Conflict,
+                "Idempotency key was already used for another instance."
+            );
+        }
+
+        if (
+            record.PreviousInstanceVersion != expectedInstanceVersion
+            || GetVersions(instanceIdentifier).InstanceVersion != record.ProducedInstanceVersion
+        )
+        {
+            ThrowPreconditionFailed("Instance version mismatch");
+        }
+
+        return record;
+    }
+
+    public void RecordMutation(
+        InstanceIdentifier instanceIdentifier,
+        StorageWritePreconditions? preconditions,
+        int previousInstanceVersion,
+        IReadOnlyList<Guid> createdDataElementIds,
+        string? callerResult
+    )
+    {
+        if (preconditions?.IdempotencyKey is not { } idempotencyKey || preconditions.InstanceVersion is null)
+        {
+            return;
+        }
+
+        _mutationRecords[idempotencyKey] = new MutationRecord(
+            instanceIdentifier.GetInstanceId(),
+            previousInstanceVersion,
+            GetVersions(instanceIdentifier).InstanceVersion!.Value,
+            createdDataElementIds,
+            callerResult
+        );
+    }
+
+    private sealed class Release(SemaphoreSlim gate) : IDisposable
+    {
+        public void Dispose() => gate.Release();
+    }
 
     public int AggregateMutationRequestCount => Volatile.Read(ref _aggregateMutationRequestCount);
 
-    public void RegisterAggregateMutationRequest() => Interlocked.Increment(ref _aggregateMutationRequestCount);
+    /// <summary>
+    /// False to act as a Storage that predates <c>callerResult</c>: it ignores the field and answers without one.
+    /// </summary>
+    public bool KeepsCallerResults { get; set; } = true;
+
+    public IReadOnlyList<string?> SentCallerResults => [.. _sentCallerResults];
+
+    public void RegisterAggregateMutationRequest(StorageInstanceMutationRequest mutation)
+    {
+        Interlocked.Increment(ref _aggregateMutationRequestCount);
+        _sentCallerResults.Enqueue(mutation.CallerResult);
+    }
+
+    // Wait outside the instance lock so both attempts reach Storage before either can commit.
+    public void GatherMutations(int count)
+    {
+        _gatheredMutations = new CountdownEvent(count);
+    }
+
+    public async Task WaitForGatheredMutations(CancellationToken cancellationToken)
+    {
+        if (_gatheredMutations is not { } gathered)
+        {
+            return;
+        }
+
+        gathered.Signal();
+        if (!await Task.Run(() => gathered.Wait(TimeSpan.FromSeconds(10), cancellationToken), cancellationToken))
+        {
+            throw new TimeoutException(
+                $"Only {gathered.InitialCount - gathered.CurrentCount} of {gathered.InitialCount} gathered mutations "
+                    + "arrived, so they did not race."
+            );
+        }
+    }
 
     public void BumpDataElementBeforeNextContentRead(InstanceIdentifier instanceIdentifier, Guid dataGuid)
     {

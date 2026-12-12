@@ -164,6 +164,7 @@ internal sealed class ProcessingStatusAcquirer
                     ?? throw new InvalidOperationException("A process-next continuation requires a collection key."),
                 acquiredState,
                 actor,
+                payload.StepId.ToString(),
                 cancellationToken: cancellationToken
             );
         }

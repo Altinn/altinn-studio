@@ -625,7 +625,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         );
 
         using HttpContent content = CreateInstanceMutationContent(mutation, contentParts);
-        HttpResponseMessage response = await SendStorageRequest(
+        using HttpResponseMessage response = await SendStorageRequest(
             HttpMethod.Post,
             token,
             apiUrl,
@@ -648,7 +648,8 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
                 instance,
                 StorageResponseMetadata.ReadVersionMetadata(response),
                 mutationResponse.CreatedDataElementIds,
-                mutationResponse.Replayed
+                mutationResponse.Replayed,
+                mutationResponse.CallerResult
             );
         }
 
