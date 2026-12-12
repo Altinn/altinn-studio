@@ -1953,11 +1953,21 @@ internal static class V8Tov9Upgrade
 
                 // Write the file
                 var fileWriter = new DataProcessorFileWriter(projectFolder);
-                var filePath = fileWriter.WriteDataProcessor(
+                var (outcome, filePath) = fileWriter.WriteDataProcessor(
                     generationResult.ClassName,
                     generationResult.GeneratedCode
                 );
-                UpgradeConsole.Ok($"Generated data processor: {filePath}");
+                if (outcome == ProcessorWrite.Conflict)
+                {
+                    layoutSetsToKeep.Add(layoutSetName);
+                    messages.Todo(
+                        $"Kept the existing processor '{filePath}' and the rules for layout set '{layoutSetName}'. "
+                            + "Reconcile the rules with the existing implementation before removing the legacy files."
+                    );
+                    continue;
+                }
+                if (outcome == ProcessorWrite.Created)
+                    UpgradeConsole.Ok($"Generated data processor: {filePath}");
 
                 // Register in Program.cs
                 var programUpdater = new ProgramCsUpdater(projectFolder);
@@ -1982,7 +1992,7 @@ internal static class V8Tov9Upgrade
                 totalProcessed++;
             }
 
-            if (totalProcessed == 0 && !generationFailed)
+            if (totalProcessed == 0 && !generationFailed && messages.Count == 0)
             {
                 UpgradeConsole.Skip("No data processing rules found to convert");
             }

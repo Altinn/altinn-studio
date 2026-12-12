@@ -1,44 +1,49 @@
+using System.Text;
+
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 
-/// <summary>
-/// Writes generated IDataProcessor files to disk
-/// </summary>
-internal sealed class DataProcessorFileWriter
+internal enum ProcessorWrite
 {
-    private readonly string _appBasePath;
+    Created,
+    Unchanged,
+    Conflict,
+}
 
-    public DataProcessorFileWriter(string appBasePath)
+/// <summary>
+/// An earlier run may have asked the developer to finish a rule in this file. A clean Git
+/// checkout can contain that work too. Only create a missing file or accept an identical one.
+/// </summary>
+internal sealed class DataProcessorFileWriter(string appBasePath)
+{
+    public (ProcessorWrite Outcome, string RelativePath) WriteDataProcessor(string className, string code)
     {
-        _appBasePath = appBasePath;
-    }
-
-    /// <summary>
-    /// Write a generated data processor class to the logic/ConvertedLegacyRules folder
-    /// </summary>
-    /// <param name="className">The class name (e.g., "ChangenameDataProcessor")</param>
-    /// <param name="code">The generated C# code</param>
-    /// <returns>The full path to the written file</returns>
-    public string WriteDataProcessor(string className, string code)
-    {
-        // Try with App folder first, then without
-        var logicDir = Path.Combine(_appBasePath, "App", "logic", "ConvertedLegacyRules");
-        if (!Directory.Exists(Path.Combine(_appBasePath, "App")))
+        var app = Path.Combine(appBasePath, "App");
+        var directory = Path.Combine(Directory.Exists(app) ? app : appBasePath, "logic", "ConvertedLegacyRules");
+        var path = Path.Combine(directory, $"{className}.cs");
+        var relativePath = Path.GetRelativePath(appBasePath, path);
+        var content = Encoding.UTF8.GetBytes(code);
+        if (File.Exists(path))
         {
-            logicDir = Path.Combine(_appBasePath, "logic", "ConvertedLegacyRules");
+            var same = File.ReadAllBytes(path).AsSpan().SequenceEqual(content);
+            return (same ? ProcessorWrite.Unchanged : ProcessorWrite.Conflict, relativePath);
         }
 
-        // Create logic/ConvertedLegacyRules directory if it doesn't exist
-        if (!Directory.Exists(logicDir))
+        Directory.CreateDirectory(directory);
+        var temporary = Path.Combine(directory, Path.GetRandomFileName());
+        try
         {
-            Directory.CreateDirectory(logicDir);
+            File.WriteAllBytes(temporary, content);
+            // A file created after the check above belongs to someone else.
+            File.Move(temporary, path, overwrite: false);
+            return (ProcessorWrite.Created, relativePath);
         }
-
-        var fileName = $"{className}.cs";
-        var filePath = Path.Combine(logicDir, fileName);
-
-        // Write the file
-        File.WriteAllText(filePath, code);
-
-        return filePath;
+        catch (IOException) when (File.Exists(path))
+        {
+            return (ProcessorWrite.Conflict, relativePath);
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
     }
 }

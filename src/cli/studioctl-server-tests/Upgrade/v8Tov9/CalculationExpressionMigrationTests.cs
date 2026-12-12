@@ -823,6 +823,72 @@ public sealed class CalculationExpressionMigrationTests
     }
 
     [Fact]
+    public void ProcessorWriter_ReusesIdenticalBytesWithoutWriting()
+    {
+        using var app = CreateApp();
+        var writer = new DataProcessorFileWriter(app.Root);
+        const string source = "class FormDataProcessor { }";
+        var created = writer.WriteDataProcessor("FormDataProcessor", source);
+        Assert.Equal(ProcessorWrite.Created, created.Outcome);
+        var path = Path.Combine(app.Root, created.RelativePath);
+        File.SetLastWriteTimeUtc(path, DateTime.UnixEpoch);
+        var before = File.GetLastWriteTimeUtc(path);
+
+        var repeated = writer.WriteDataProcessor("FormDataProcessor", source);
+
+        Assert.Equal(ProcessorWrite.Unchanged, repeated.Outcome);
+        Assert.Equal(before, File.GetLastWriteTimeUtc(path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Rerun_PreservesCommittedProcessorAndInputs(bool edit)
+    {
+        using var app = CreateApp();
+        WriteRules(
+            app,
+            new() { ["manual"] = Rule("manual", "result") },
+            "manual: function(obj) { return new Date(); }"
+        );
+        app.CommitEverything();
+        Assert.Equal(3, await RunUpgrade(app));
+        const string path = "logic/ConvertedLegacyRules/FormDataProcessor.cs";
+        var generated = app.Read(path);
+        Assert.Contains("TODO: Manual conversion required", generated);
+        if (edit)
+        {
+            var body = generated.IndexOf('{', generated.IndexOf("private void Calculate(", StringComparison.Ordinal));
+            app.Write(path, generated.Insert(body + 1, "\n        model.result = model.a;"));
+        }
+        app.CommitEverything();
+
+        var processor = app.ReadBytes(path);
+        var program = app.ReadBytes("Program.cs");
+        var rules = app.ReadBytes("ui/form/RuleConfiguration.json");
+        var handler = app.ReadBytes("ui/form/RuleHandler.js");
+        var report = new UpgradeReport();
+        Assert.Equal(3, await RunUpgrade(app, report));
+
+        Assert.Equal(processor, app.ReadBytes(path));
+        Assert.Equal(program, app.ReadBytes("Program.cs"));
+        Assert.Equal(rules, app.ReadBytes("ui/form/RuleConfiguration.json"));
+        Assert.Equal(handler, app.ReadBytes("ui/form/RuleHandler.js"));
+        var messages = report.Steps.SelectMany(step => step.Messages);
+        Assert.Equal(
+            edit,
+            messages.Any(m =>
+                m.Status == UpgradeMessageStatus.Todo
+                && m.Text.Contains("FormDataProcessor.cs", StringComparison.Ordinal)
+            )
+        );
+        Assert.DoesNotContain(
+            messages,
+            m => m.Text.Contains("No data processing rules found", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
     public async Task AmbiguousExistingProcessor_IsNotOverwrittenWhenTheOtherLayoutHasNoRules()
     {
         using var app = CreateApp();
