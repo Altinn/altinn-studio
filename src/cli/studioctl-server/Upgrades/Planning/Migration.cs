@@ -14,6 +14,14 @@ internal delegate Task<IReadOnlyList<UpgradeFinding>> InspectSource(
     CancellationToken cancellationToken
 );
 
+/// <summary>Which revisions the rule needs to see while it runs.</summary>
+internal enum MigrationKind
+{
+    Transform,
+    SourceCheck,
+    Tool,
+}
+
 /// <summary>One independently executable rule. Its identity is independent of display text.</summary>
 internal sealed record Migration
 {
@@ -40,18 +48,28 @@ internal sealed record Migration
     public UpgradeMessageStatus CleanStatus { get; }
     public string? FailureGuidance { get; init; }
 
-    /// <summary>A read-only check which needs no restored target.</summary>
-    internal bool SourceOnly { get; private init; }
+    internal MigrationKind Kind { get; private init; }
 
+    /// <summary>A read-only check which needs no restored target.</summary>
     public static Migration CheckSource(
         string id,
         string name,
         string unchanged,
         Func<AppFiles, ValueTask<MigrationResult>> inspect
-    ) => new(id, name, unchanged, context => inspect(context.Files), UpgradeMessageStatus.Skip) { SourceOnly = true };
+    ) =>
+        new(id, name, unchanged, context => inspect(context.Files), UpgradeMessageStatus.Skip)
+        {
+            Kind = MigrationKind.SourceCheck,
+        };
 
-    /// <summary>Each restore attempt must see the dependency edits from the preceding attempt.</summary>
-    internal bool RequiresIntermediateRestore { get; init; }
+    /// <summary>MSBuild and NuGet must observe each intermediate revision in the private tree.</summary>
+    internal static Migration RunTool(
+        string id,
+        string name,
+        string unchanged,
+        Func<MigrationContext, ValueTask<MigrationResult>> execute,
+        UpgradeMessageStatus cleanStatus = UpgradeMessageStatus.Skip
+    ) => new(id, name, unchanged, execute, cleanStatus) { Kind = MigrationKind.Tool };
 
     /// <summary>Manual work here must withhold the entire proposal, including independent changes.</summary>
     public bool RequiredForApplication { get; init; }

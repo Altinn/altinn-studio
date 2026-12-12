@@ -83,7 +83,7 @@ internal sealed class MigrationPipeline(
         var pending = new PendingEdits();
         var context = new MigrationContext(
             _files,
-            rule.RequiresIntermediateRestore ? writer : pending.Collector,
+            rule.Kind == MigrationKind.Tool ? writer : pending.Collector,
             cancellationToken
         );
         MigrationResult result;
@@ -97,7 +97,7 @@ internal sealed class MigrationPipeline(
                 result = await rule.Execute(context);
             cancellationToken.ThrowIfCancellationRequested();
             if (
-                (inspect is not null || rule.SourceOnly)
+                (inspect is not null || rule.Kind == MigrationKind.SourceCheck)
                 && (result.Edits.Count > 0 || result.Findings.Any(f => f.Disposition == UpgradeDisposition.Verified))
             )
                 throw new InvalidOperationException($"The read-only check for '{rule.Id}' claimed a verified edit.");

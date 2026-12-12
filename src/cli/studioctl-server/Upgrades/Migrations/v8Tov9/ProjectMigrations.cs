@@ -242,7 +242,7 @@ internal sealed class ProjectMigrations(
                     return log.Result;
                 }
             );
-            yield return Migration.Define(
+            yield return Migration.RunTool(
                 "project.dependentProjects",
                 "Dependent projects",
                 "No changes",
@@ -301,7 +301,7 @@ internal sealed class ProjectMigrations(
         );
 
     internal Migration ResolveDependencies() =>
-        Migration.Define(
+        Migration.RunTool(
             "project.dependencies",
             "NuGet downgrades",
             "No package downgrades against the v9 dependency floors",
@@ -315,7 +315,6 @@ internal sealed class ProjectMigrations(
             UpgradeMessageStatus.Ok
         ) with
         {
-            RequiresIntermediateRestore = true,
             RequiredForApplication = true,
         };
 

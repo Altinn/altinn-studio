@@ -113,7 +113,7 @@ internal static class V8Tov9Upgrade
                 yield return restore;
             var target = restore ?? framework ?? sourceBlocker;
             foreach (var rule in TargetRules())
-                yield return rule.SourceOnly ? rule : rule.Requires(target);
+                yield return rule.Kind == MigrationKind.SourceCheck ? rule : rule.Requires(target);
         }
 
         IEnumerable<Migration> TargetRules()
