@@ -383,9 +383,17 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         _app.Write("ui/main/layouts/Page.json", PageWithSubform);
         _app.Write("ui/subform/layouts/Page.json", "{ \"data\": { \"layout\": [] } }");
 
-        var result = new LayoutSetsToTaskUiMigrator(_app.Root).Migrate();
+        var original = _app.ReadBytes("ui/layout-sets.json");
+        var migrator = new LayoutSetsToTaskUiMigrator(_app.Root);
+        var result = migrator.Migrate();
+        var repeated = migrator.Migrate();
 
-        Assert.True(result.LayoutSetsDeleted);
+        Assert.False(result.LayoutSetsDeleted);
+        Assert.False(repeated.LayoutSetsDeleted);
+        Assert.Equal(original, _app.ReadBytes("ui/layout-sets.json"));
+        Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "main", "layouts", "Page.json")));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "Task_1")));
+        Assert.Equivalent(result.Findings, repeated.Findings);
         Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "subform", "layouts", "Page.json")));
         Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "Task_2")));
         var action = Assert.Single(result.Findings);

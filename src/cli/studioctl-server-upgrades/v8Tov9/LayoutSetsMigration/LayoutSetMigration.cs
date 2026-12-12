@@ -104,20 +104,21 @@ internal sealed class LayoutSetMigration
         if (_duplicateDataTypesBlockBinding)
             _issues.AddRange(_bindings.DuplicateDataTypes.Select(LayoutFindings.DuplicateId));
 
-        if (_issues.Count > 0)
-            return LayoutSetPlan.Blocked(_issues);
-
         var destinations = layouts.SelectMany(layout => layout.Destinations).ToHashSet(StringComparer.Ordinal);
         var remaining = _folders
             .Keys.Except(retired, StringComparer.Ordinal)
             .Concat(destinations)
             .ToHashSet(StringComparer.Ordinal);
-        var followUp = layouts
-            .Where(set => set.IsSubform)
-            .SelectMany(set =>
-                set.Tasks.Where(task => !remaining.Contains(task)).Select(task => LayoutFindings.Subform(task, set))
-            )
-            .ToList();
+        // A subform retains its own folder. If it was the only UI for a task, deleting
+        // the mapping would erase the evidence a later run needs to flag the missing UI.
+        foreach (var set in layouts.Where(set => set.IsSubform))
+        {
+            foreach (var task in set.Tasks.Where(task => !remaining.Contains(task)))
+                _issues.Add(LayoutFindings.Subform(task, set));
+        }
+
+        if (_issues.Count > 0)
+            return LayoutSetPlan.Blocked(_issues);
 
         // Retire source documents last. If interrupted before this point, a compatible partial
         // destination is safe to complete on the next run.
@@ -131,7 +132,6 @@ internal sealed class LayoutSetMigration
         {
             Edits = _edits,
             RetiredFolders = retired,
-            Findings = followUp,
             MigratedFolderCount = destinations.Count,
             CopiedFolderCount = _copies,
             RenamedFolderCount = _renames,

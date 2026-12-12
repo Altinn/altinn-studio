@@ -81,12 +81,12 @@ func subformText(f studioctlserver.UpgradeFinding) (string, string) {
 	if set != nil && set.LayoutSetID != "" {
 		source = strconv.Quote("App/ui/" + set.LayoutSetID)
 	}
-	guidance := "The subform kept its folder, leaving this task without a UI. "
+	guidance := "Only a subform supplies this task’s UI. The original layout mapping was kept. "
 	guidance += fmt.Sprintf("To show the same pages, copy %s to %q.", source, "App/ui/"+f.Subject)
 	if set != nil && set.Type != "" {
 		guidance += " Remove \"type\" from the copy's Settings.json."
 	}
-	return "Check the task UI", guidance
+	return "Check the task UI", guidance + " Check the data model for this task, then rerun the upgrade."
 }
 
 func layoutSetName(f studioctlserver.UpgradeFinding) string {
