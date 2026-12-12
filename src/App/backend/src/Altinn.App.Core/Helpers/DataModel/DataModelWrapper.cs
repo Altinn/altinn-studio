@@ -408,7 +408,7 @@ internal class DataModelWrapper
     /// <summary>
     /// Set the value of a field in the model to default (null)
     /// </summary>
-    public void RemoveField(string field, RowRemovalOption rowRemovalOption)
+    public void RemoveField(string field)
     {
         var fieldSplit = field.Split('.');
         var keys = fieldSplit[0..^1];
@@ -443,19 +443,7 @@ internal class DataModelWrapper
                 );
             }
 
-            switch (rowRemovalOption)
-            {
-                case RowRemovalOption.DeleteRow:
-                    listValue.RemoveAt(lastGroupIndex.Value);
-                    break;
-                case RowRemovalOption.SetToNull:
-                    var genericType = listValue.GetType().GetGenericArguments().FirstOrDefault();
-                    var nullValue = genericType?.IsValueType == true ? Activator.CreateInstance(genericType) : null;
-                    listValue[lastGroupIndex.Value] = nullValue;
-                    break;
-                case RowRemovalOption.Ignore:
-                    return;
-            }
+            listValue.RemoveAt(lastGroupIndex.Value);
         }
         else
         {

@@ -114,7 +114,7 @@ public class TestCleanDataAccessor
         // ReSharper disable PossibleNullReferenceException
 #nullable disable
         expectedModel.MainComponentGroup[0].Name = null;
-        expectedModel.MainComponentGroup[1] = null;
+        expectedModel.MainComponentGroup.RemoveAt(1);
 #nullable restore
 
         Assert.Equivalent(expectedModel, cleanModel);
@@ -228,7 +228,7 @@ public class TestCleanDataAccessor
         expectedSub1.SubPageTitle = null;
         expectedSub1.SubComponentGroup = null;
         expectedSub2.SubComponentGroup[0].Name = null;
-        expectedSub2.SubComponentGroup[1] = null;
+        expectedSub2.SubComponentGroup.RemoveAt(1);
 #nullable restore
 
         Assert.Equivalent(expectedModel, cleanModel);

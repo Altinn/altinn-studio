@@ -197,7 +197,7 @@ public class TestGeneratedSetter
                     Assert.True(wrapper.Set(path, ExpressionValue.Undefined), wrapperKind);
                     break;
                 default:
-                    wrapper.RemoveField(path, Altinn.App.Core.Helpers.RowRemovalOption.SetToNull);
+                    wrapper.RemoveField(path);
                     break;
             }
             Assert.Equal(expected, wrapper.Get(path));

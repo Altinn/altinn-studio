@@ -823,6 +823,270 @@ namespace Altinn.App.Core.Features.Bootstrap.Models
         public required System.Collections.Generic.List<Altinn.App.Core.Models.AppOption> Options { get; init; }
     }
 }
+namespace Altinn.App.Core.Features
+{
+    public static class CleanInstanceDataAccessorExtensions
+    {
+        public static System.Threading.Tasks.Task<string?> ToCleanField(this Altinn.App.Core.Features.ICleanInstanceDataAccessor accessor, Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier, string originalField) { }
+        public static System.Threading.Tasks.Task<string> ToOriginalField(this Altinn.App.Core.Features.ICleanInstanceDataAccessor accessor, Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier, string cleanField) { }
+    }
+    public sealed class CorrespondenceAuthenticationMethod : System.IEquatable<Altinn.App.Core.Features.CorrespondenceAuthenticationMethod>
+    {
+        public static Altinn.App.Core.Features.CorrespondenceAuthenticationMethod Custom(System.Func<System.Threading.Tasks.Task<Altinn.App.Core.Models.JwtToken>> tokenProvider) { }
+        public static Altinn.App.Core.Features.CorrespondenceAuthenticationMethod Default() { }
+    }
+    public static class FeatureFlags
+    {
+        public const string AddInstanceIdentifierToLayoutRequests = "addInstanceIdentifierToLayoutRequests";
+        public const string SimpleTableEnabled = "SimpleTableEnabled";
+    }
+    public interface IAppOptionsProvider
+    {
+        string Id { get; }
+        System.Threading.Tasks.Task<Altinn.App.Core.Models.AppOptions> GetAppOptions(string? language, System.Collections.Generic.Dictionary<string, string> keyValuePairs);
+    }
+    public interface ICleanInstanceDataAccessor : Altinn.App.Core.Features.IInstanceDataAccessor
+    {
+        System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlySet<Altinn.App.Core.Models.Layout.DataReference>> GetDeletedRows();
+    }
+    public interface ICopyInstanceValidator
+    {
+        System.Threading.Tasks.Task<Altinn.App.Core.Models.Validation.InstantiationValidationResult?> Validate(Altinn.App.Core.Features.IInstanceDataAccessor sourceInstanceDataAccessor);
+    }
+    public interface IDataElementValidator
+    {
+        string DataType { get; }
+        bool NoIncrementalValidation { get; }
+        string ValidationSource { get; }
+        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssue>> ValidateDataElement(Altinn.Platform.Storage.Interface.Models.Instance instance, Altinn.Platform.Storage.Interface.Models.DataElement dataElement, Altinn.Platform.Storage.Interface.Models.DataType dataType, string? language);
+    }
+    public interface IDataListProvider
+    {
+        string Id { get; }
+        System.Threading.Tasks.Task<Altinn.App.Core.Models.DataList> GetDataList(string? language, System.Collections.Generic.Dictionary<string, string> keyValuePairs);
+    }
+    public interface IDataProcessor
+    {
+        System.Threading.Tasks.Task ProcessDataRead(Altinn.Platform.Storage.Interface.Models.Instance instance, System.Guid? dataId, object data, string? language);
+        System.Threading.Tasks.Task ProcessDataWrite(Altinn.Platform.Storage.Interface.Models.Instance instance, System.Guid? dataId, object data, object? previousData, string? language);
+    }
+    public interface IDataWriteProcessor
+    {
+        System.Threading.Tasks.Task ProcessDataWrite(Altinn.App.Core.Features.IInstanceDataMutator instanceDataMutator, string taskId, Altinn.App.Core.Models.DataElementChanges changes, string? language);
+    }
+    public interface IFormDataValidator
+    {
+        string DataType { get; }
+        bool NoIncrementalValidation { get; }
+        bool ShouldRunAfterRemovingHiddenData { get; }
+        string ValidationSource { get; }
+        bool HasRelevantChanges(object current, object previous);
+        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssue>> ValidateFormData(Altinn.Platform.Storage.Interface.Models.Instance instance, Altinn.Platform.Storage.Interface.Models.DataElement dataElement, object data, string? language);
+    }
+    public interface IInstanceAppOptionsProvider
+    {
+        string Id { get; }
+        System.Threading.Tasks.Task<Altinn.App.Core.Models.AppOptions> GetInstanceAppOptions(Altinn.App.Core.Models.InstanceIdentifier instanceIdentifier, string? language, System.Collections.Generic.Dictionary<string, string> keyValuePairs);
+    }
+    public interface IInstanceDataAccessor
+    {
+        System.Collections.Generic.IReadOnlyDictionary<Altinn.Platform.Storage.Interface.Models.DataType, Altinn.App.Core.Features.StorageAuthenticationMethod> AuthenticationMethodOverrides { get; }
+        System.Collections.Generic.IReadOnlyCollection<Altinn.Platform.Storage.Interface.Models.DataType> DataTypes { get; }
+        Altinn.Platform.Storage.Interface.Models.Instance Instance { get; }
+        string? Language { get; }
+        string? TaskId { get; }
+        System.Threading.Tasks.Task<System.ReadOnlyMemory<byte>> GetBinaryData(Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier);
+        Altinn.App.Core.Features.ICleanInstanceDataAccessor GetCleanAccessor();
+        Altinn.Platform.Storage.Interface.Models.DataElement GetDataElement(Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier);
+        System.Threading.Tasks.Task<object> GetFormData(Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier);
+        System.Threading.Tasks.Task<Altinn.App.Core.Internal.Data.IFormDataWrapper> GetFormDataWrapper(Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier);
+        void OverrideAuthenticationMethod(Altinn.Platform.Storage.Interface.Models.DataType dataType, Altinn.App.Core.Features.StorageAuthenticationMethod method);
+    }
+    public static class IInstanceDataAccessorExtensions
+    {
+        public static System.Threading.Tasks.Task<T[]> GetAllFormData<T>(this Altinn.App.Core.Features.IInstanceDataAccessor accessor)
+            where T :  class { }
+        public static System.Threading.Tasks.Task<T[]> GetAllFormData<T>(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, Altinn.Platform.Storage.Interface.Models.DataType dataType)
+            where T :  class { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "dataType",
+                "dataElement"})]
+        public static System.Collections.Generic.IEnumerable<System.ValueTuple<Altinn.Platform.Storage.Interface.Models.DataType, Altinn.Platform.Storage.Interface.Models.DataElement>> GetDataElements(this Altinn.App.Core.Features.IInstanceDataAccessor accessor) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "dataType",
+                "dataElement"})]
+        public static System.Collections.Generic.IEnumerable<System.ValueTuple<Altinn.Platform.Storage.Interface.Models.DataType, Altinn.Platform.Storage.Interface.Models.DataElement>> GetDataElementsForTask(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, string taskId) { }
+        public static System.Collections.Generic.IEnumerable<Altinn.Platform.Storage.Interface.Models.DataElement> GetDataElementsForType(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, Altinn.Platform.Storage.Interface.Models.DataType dataType) { }
+        public static System.Collections.Generic.IEnumerable<Altinn.Platform.Storage.Interface.Models.DataElement> GetDataElementsForType(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, string dataTypeId) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "dataType",
+                "dataElement"})]
+        public static System.Collections.Generic.IEnumerable<System.ValueTuple<Altinn.Platform.Storage.Interface.Models.DataType, Altinn.Platform.Storage.Interface.Models.DataElement>> GetDataElementsWithFormData(this Altinn.App.Core.Features.IInstanceDataAccessor accessor) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "dataType",
+                "dataElement"})]
+        public static System.Collections.Generic.IEnumerable<System.ValueTuple<Altinn.Platform.Storage.Interface.Models.DataType, Altinn.Platform.Storage.Interface.Models.DataElement>> GetDataElementsWithFormDataForTask(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, string taskId) { }
+        public static Altinn.Platform.Storage.Interface.Models.DataType GetDataType(this Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier) { }
+        public static Altinn.Platform.Storage.Interface.Models.DataType GetDataType(this Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, string dataTypeId) { }
+        public static Altinn.Platform.Storage.Interface.Models.DataType GetDataType<T>(this Altinn.App.Core.Features.IInstanceDataAccessor accessor) { }
+        public static System.Threading.Tasks.Task<T?> GetFormData<T>(this Altinn.App.Core.Features.IInstanceDataAccessor accessor)
+            where T :  class { }
+        public static System.Threading.Tasks.Task<T> GetFormData<T>(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier)
+            where T :  class { }
+        public static System.Threading.Tasks.Task<T?> GetFormData<T>(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, Altinn.Platform.Storage.Interface.Models.DataType dataType)
+            where T :  class { }
+        public static System.Threading.Tasks.Task<Altinn.App.Core.Internal.Data.IFormDataWrapper?> GetFormDataWrapper(this Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, Altinn.App.Core.Models.Layout.ModelBinding modelBinding, Altinn.App.Core.Models.DataElementIdentifier? defaultDataElementIdentifier) { }
+    }
+    public interface IInstanceDataListProvider
+    {
+        string Id { get; }
+        System.Threading.Tasks.Task<Altinn.App.Core.Models.DataList> GetInstanceDataList(Altinn.App.Core.Models.InstanceIdentifier instanceIdentifier, string? language, System.Collections.Generic.Dictionary<string, string> keyValuePairs);
+    }
+    public interface IInstanceDataMutator : Altinn.App.Core.Features.IInstanceDataAccessor
+    {
+        void AbandonAllChanges(System.Collections.Generic.IEnumerable<Altinn.App.Core.Models.Validation.ValidationIssue> validationIssues);
+        Altinn.App.Core.Models.BinaryDataChange AddBinaryDataElement(Altinn.Platform.Storage.Interface.Models.DataType dataType, string contentType, string? filename, System.ReadOnlyMemory<byte> bytes, string? generatedFromTask = null, System.Collections.Generic.List<Altinn.Platform.Storage.Interface.Models.KeyValueEntry>? metadata = null);
+        Altinn.App.Core.Models.BinaryDataChange AddBinaryDataElement(string dataTypeId, string contentType, string? filename, System.ReadOnlyMemory<byte> bytes, string? generatedFromTask = null, System.Collections.Generic.List<Altinn.Platform.Storage.Interface.Models.KeyValueEntry>? metadata = null);
+        Altinn.App.Core.Models.FormDataChange AddFormDataElement(Altinn.Platform.Storage.Interface.Models.DataType dataType, object model);
+        Altinn.App.Core.Models.FormDataChange AddFormDataElement(string dataTypeId, object model);
+        void RemoveDataElement(Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier);
+        Altinn.App.Core.Models.BinaryDataChange UpdateBinaryDataElement(Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier, string contentType, System.ReadOnlyMemory<byte> bytes);
+    }
+    public static class IInstanceDataMutatorExtensions
+    {
+        public static System.Threading.Tasks.Task ReplaceFormData(this Altinn.App.Core.Features.IInstanceDataMutator dataMutator, Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier, object model) { }
+    }
+    [System.Obsolete("Use ITaskValidator, IDataElementValidator or IFormDataValidator instead")]
+    public interface IInstanceValidator
+    {
+        System.Threading.Tasks.Task ValidateData(object data, Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary validationResults);
+        System.Threading.Tasks.Task ValidateTask(Altinn.Platform.Storage.Interface.Models.Instance instance, string taskId, Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary validationResults);
+    }
+    public interface IInstantiationProcessor
+    {
+        System.Threading.Tasks.Task DataCreation(Altinn.App.Core.Features.IInstanceDataMutator instanceDataMutator, object data, System.Collections.Generic.Dictionary<string, string>? prefill);
+        System.Threading.Tasks.Task DataCreation(Altinn.Platform.Storage.Interface.Models.Instance instance, object data, System.Collections.Generic.Dictionary<string, string>? prefill);
+    }
+    public interface IInstantiationValidator
+    {
+        System.Threading.Tasks.Task<Altinn.App.Core.Models.Validation.InstantiationValidationResult?> Validate(Altinn.Platform.Storage.Interface.Models.Instance instance);
+    }
+    public interface INotificationCancelClient
+    {
+        System.Threading.Tasks.Task Cancel(System.Guid notificationOrderId, System.Threading.CancellationToken cancellationToken);
+    }
+    public interface INotificationOrderClient
+    {
+        System.Threading.Tasks.Task<Altinn.App.Core.Models.Notifications.Future.NotificationOrderResponse> Order(Altinn.App.Core.Models.Notifications.Future.NotificationOrderRequest request, System.Threading.CancellationToken cancellationToken);
+    }
+    public interface IProcessExclusiveGateway
+    {
+        string GatewayId { get; }
+        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Internal.Process.Elements.SequenceFlow>> Filter(System.Collections.Generic.List<Altinn.App.Core.Internal.Process.Elements.SequenceFlow> outgoingFlows, Altinn.Platform.Storage.Interface.Models.Instance instance, Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, Altinn.App.Core.Models.Process.ProcessGatewayInformation processGatewayInformation);
+    }
+    public interface ITaskValidator
+    {
+        bool NoIncrementalValidation { get; }
+        string TaskId { get; }
+        string ValidationSource { get; }
+        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssue>> ValidateTask(Altinn.Platform.Storage.Interface.Models.Instance instance, string taskId, string? language);
+    }
+    public interface IUserAction
+    {
+        string Id { get; }
+        System.Threading.Tasks.Task<Altinn.App.Core.Models.UserAction.UserActionResult> HandleAction(Altinn.App.Core.Models.UserAction.UserActionContext context);
+    }
+    public interface IUserActionAuthorizer
+    {
+        System.Threading.Tasks.Task<bool> AuthorizeAction(Altinn.App.Core.Features.Action.UserActionAuthorizerContext context);
+    }
+    public interface IValidateQueryParamPrefill
+    {
+        System.Threading.Tasks.Task<Altinn.App.Core.Models.Validation.ValidationIssue?> PrefillFromQueryParamsIsValid(System.Collections.Generic.Dictionary<string, string> prefill);
+    }
+    public interface IValidator
+    {
+        bool NoIncrementalValidation { get; }
+        bool ShouldRunAfterRemovingHiddenData { get; }
+        string TaskId { get; }
+        string ValidationSource { get; }
+        System.Threading.Tasks.Task<bool> HasRelevantChanges(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, string taskId, Altinn.App.Core.Models.DataElementChanges changes);
+        bool ShouldRunForTask(string taskId);
+        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssue>> Validate(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, string taskId, string? language);
+    }
+    public static class InstanceDataAccessorAuthenticationExtensions
+    {
+        public static void UseAuthenticationForAllDataTypes(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, Altinn.App.Core.Features.StorageAuthenticationMethod authenticationMethod) { }
+    }
+    public sealed class StorageAuthenticationMethod : System.IEquatable<Altinn.App.Core.Features.StorageAuthenticationMethod>
+    {
+        public static Altinn.App.Core.Features.StorageAuthenticationMethod CurrentUser() { }
+        public static Altinn.App.Core.Features.StorageAuthenticationMethod Custom(System.Func<System.Threading.Tasks.Task<Altinn.App.Core.Models.JwtToken>> tokenProvider) { }
+        public static Altinn.App.Core.Features.StorageAuthenticationMethod ServiceOwner() { }
+        public static Altinn.App.Core.Features.StorageAuthenticationMethod ServiceOwner(params string[] additionalScopes) { }
+    }
+    public sealed class Telemetry : System.IDisposable
+    {
+        public Telemetry(Altinn.App.Core.Models.AppIdentifier appIdentifier, Microsoft.Extensions.Options.IOptions<Altinn.App.Core.Configuration.AppSettings> appSettings) { }
+        public System.Diagnostics.ActivitySource ActivitySource { get; }
+        public System.Diagnostics.Metrics.Meter Meter { get; }
+        public void Dispose() { }
+        public static class Labels
+        {
+            public const string CorrespondenceId = "correspondence.id";
+            public const string FiksInReplyToMessage = "fiks.message.inReplyTo";
+            public const string FiksMessageCorrelationId = "fiks.message.correlationId";
+            public const string FiksMessageId = "fiks.message.id";
+            public const string FiksMessageRecipient = "fiks.message.recipient";
+            public const string FiksMessageSender = "fiks.message.sender";
+            public const string FiksMessageType = "fiks.message.type";
+            public const string FiksSendersReference = "fiks.message.sendersReference";
+            public const string NotificationSendersReference = "notification.sendersReference";
+            public const string OrganizationName = "organization.name";
+            public const string OrganizationNumber = "organization.number";
+            public const string OrganizationSystemUserId = "organization.systemuser.id";
+            public const string UserAuthenticationInAltinnPortal = "user.authentication.inAltinnPortal";
+            public const string UserAuthenticationLevel = "user.authentication.level";
+            public const string UserAuthenticationMethod = "user.authentication.method";
+            public const string UserAuthenticationTokenClientId = "user.authentication.token.clientId";
+            public const string UserAuthenticationTokenIsExchanged = "user.authentication.token.isExchanged";
+            public const string UserAuthenticationTokenIssuer = "user.authentication.token.issuer";
+            public const string UserAuthenticationType = "user.authentication.type";
+            public const string UserId = "user.id";
+            public const string UserName = "user.name";
+            public const string UserPartyId = "user.party.id";
+            public static readonly string DataGuid;
+            public static readonly string DataType;
+            public static readonly string InstanceEventsCount;
+            public static readonly string InstanceGuid;
+            public static readonly string InstanceOwnerPartyId;
+            public static readonly string TaskId;
+        }
+        public static class Metrics
+        {
+            public static string CreateName(string name) { }
+        }
+    }
+    public static class TelemetryActivityExtensions
+    {
+        public static System.Diagnostics.Activity SetAuthenticationLevel(this System.Diagnostics.Activity activity, int? authenticationLevel) { }
+        public static System.Diagnostics.Activity SetAuthenticationMethod(this System.Diagnostics.Activity activity, string? authenticationMethod) { }
+        public static System.Diagnostics.Activity SetDataElementId(this System.Diagnostics.Activity activity, Altinn.Platform.Storage.Interface.Models.DataElement? dataElement) { }
+        public static System.Diagnostics.Activity SetDataElementId(this System.Diagnostics.Activity activity, System.Guid? dataElementId) { }
+        public static System.Diagnostics.Activity SetDataElementId(this System.Diagnostics.Activity activity, string? dataElementId) { }
+        public static System.Diagnostics.Activity SetInstanceId(this System.Diagnostics.Activity activity, Altinn.Platform.Storage.Interface.Models.Instance? instance) { }
+        public static System.Diagnostics.Activity SetInstanceId(this System.Diagnostics.Activity activity, System.Guid? instanceGuid) { }
+        public static System.Diagnostics.Activity SetInstanceId(this System.Diagnostics.Activity activity, string? instanceId) { }
+        public static System.Diagnostics.Activity SetInstanceOwnerPartyId(this System.Diagnostics.Activity activity, int? instanceOwnerPartyId) { }
+        public static System.Diagnostics.Activity SetInstanceOwnerPartyId(this System.Diagnostics.Activity activity, string? instanceOwnerPartyId) { }
+        public static System.Diagnostics.Activity SetOrganizationName(this System.Diagnostics.Activity activity, string? organizationName) { }
+        public static System.Diagnostics.Activity SetOrganizationNumber(this System.Diagnostics.Activity activity, string? organizationNumber) { }
+        public static System.Diagnostics.Activity SetTaskId(this System.Diagnostics.Activity activity, string? taskId) { }
+        public static System.Diagnostics.Activity SetUserId(this System.Diagnostics.Activity activity, int? userId) { }
+        public static System.Diagnostics.Activity SetUserPartyId(this System.Diagnostics.Activity activity, int? userPartyId) { }
+        public static System.Diagnostics.Activity SetUsername(this System.Diagnostics.Activity activity, string? username) { }
+    }
+}
 namespace Altinn.App.Core.Features.Correspondence.Builder
 {
     public class CorrespondenceAttachmentBuilder : Altinn.App.Core.Features.Correspondence.Builder.ICorrespondenceAttachmentBuilder, Altinn.App.Core.Features.Correspondence.Builder.ICorrespondenceAttachmentBuilderData, Altinn.App.Core.Features.Correspondence.Builder.ICorrespondenceAttachmentBuilderFilename, Altinn.App.Core.Features.Correspondence.Builder.ICorrespondenceAttachmentBuilderSendersReference
@@ -1440,261 +1704,6 @@ namespace Altinn.App.Core.Features.Correspondence.Models
         public System.Collections.Generic.IReadOnlyList<System.Guid>? AttachmentIds { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("correspondences")]
         public required System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Features.Correspondence.Models.CorrespondenceDetailsResponse> Correspondences { get; init; }
-    }
-}
-namespace Altinn.App.Core.Features
-{
-    public sealed class CorrespondenceAuthenticationMethod : System.IEquatable<Altinn.App.Core.Features.CorrespondenceAuthenticationMethod>
-    {
-        public static Altinn.App.Core.Features.CorrespondenceAuthenticationMethod Custom(System.Func<System.Threading.Tasks.Task<Altinn.App.Core.Models.JwtToken>> tokenProvider) { }
-        public static Altinn.App.Core.Features.CorrespondenceAuthenticationMethod Default() { }
-    }
-    public static class FeatureFlags
-    {
-        public const string AddInstanceIdentifierToLayoutRequests = "addInstanceIdentifierToLayoutRequests";
-        public const string SimpleTableEnabled = "SimpleTableEnabled";
-    }
-    public interface IAppOptionsProvider
-    {
-        string Id { get; }
-        System.Threading.Tasks.Task<Altinn.App.Core.Models.AppOptions> GetAppOptions(string? language, System.Collections.Generic.Dictionary<string, string> keyValuePairs);
-    }
-    public interface ICopyInstanceValidator
-    {
-        System.Threading.Tasks.Task<Altinn.App.Core.Models.Validation.InstantiationValidationResult?> Validate(Altinn.App.Core.Features.IInstanceDataAccessor sourceInstanceDataAccessor);
-    }
-    public interface IDataElementValidator
-    {
-        string DataType { get; }
-        bool NoIncrementalValidation { get; }
-        string ValidationSource { get; }
-        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssue>> ValidateDataElement(Altinn.Platform.Storage.Interface.Models.Instance instance, Altinn.Platform.Storage.Interface.Models.DataElement dataElement, Altinn.Platform.Storage.Interface.Models.DataType dataType, string? language);
-    }
-    public interface IDataListProvider
-    {
-        string Id { get; }
-        System.Threading.Tasks.Task<Altinn.App.Core.Models.DataList> GetDataList(string? language, System.Collections.Generic.Dictionary<string, string> keyValuePairs);
-    }
-    public interface IDataProcessor
-    {
-        System.Threading.Tasks.Task ProcessDataRead(Altinn.Platform.Storage.Interface.Models.Instance instance, System.Guid? dataId, object data, string? language);
-        System.Threading.Tasks.Task ProcessDataWrite(Altinn.Platform.Storage.Interface.Models.Instance instance, System.Guid? dataId, object data, object? previousData, string? language);
-    }
-    public interface IDataWriteProcessor
-    {
-        System.Threading.Tasks.Task ProcessDataWrite(Altinn.App.Core.Features.IInstanceDataMutator instanceDataMutator, string taskId, Altinn.App.Core.Models.DataElementChanges changes, string? language);
-    }
-    public interface IFormDataValidator
-    {
-        string DataType { get; }
-        bool NoIncrementalValidation { get; }
-        bool ShouldRunAfterRemovingHiddenData { get; }
-        string ValidationSource { get; }
-        bool HasRelevantChanges(object current, object previous);
-        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssue>> ValidateFormData(Altinn.Platform.Storage.Interface.Models.Instance instance, Altinn.Platform.Storage.Interface.Models.DataElement dataElement, object data, string? language);
-    }
-    public interface IInstanceAppOptionsProvider
-    {
-        string Id { get; }
-        System.Threading.Tasks.Task<Altinn.App.Core.Models.AppOptions> GetInstanceAppOptions(Altinn.App.Core.Models.InstanceIdentifier instanceIdentifier, string? language, System.Collections.Generic.Dictionary<string, string> keyValuePairs);
-    }
-    public interface IInstanceDataAccessor
-    {
-        System.Collections.Generic.IReadOnlyDictionary<Altinn.Platform.Storage.Interface.Models.DataType, Altinn.App.Core.Features.StorageAuthenticationMethod> AuthenticationMethodOverrides { get; }
-        System.Collections.Generic.IReadOnlyCollection<Altinn.Platform.Storage.Interface.Models.DataType> DataTypes { get; }
-        Altinn.Platform.Storage.Interface.Models.Instance Instance { get; }
-        string? Language { get; }
-        string? TaskId { get; }
-        System.Threading.Tasks.Task<System.ReadOnlyMemory<byte>> GetBinaryData(Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier);
-        Altinn.App.Core.Features.IInstanceDataAccessor GetCleanAccessor(Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption = 1);
-        Altinn.Platform.Storage.Interface.Models.DataElement GetDataElement(Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier);
-        System.Threading.Tasks.Task<object> GetFormData(Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier);
-        System.Threading.Tasks.Task<Altinn.App.Core.Internal.Data.IFormDataWrapper> GetFormDataWrapper(Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier);
-        void OverrideAuthenticationMethod(Altinn.Platform.Storage.Interface.Models.DataType dataType, Altinn.App.Core.Features.StorageAuthenticationMethod method);
-    }
-    public static class IInstanceDataAccessorExtensions
-    {
-        public static System.Threading.Tasks.Task<T[]> GetAllFormData<T>(this Altinn.App.Core.Features.IInstanceDataAccessor accessor)
-            where T :  class { }
-        public static System.Threading.Tasks.Task<T[]> GetAllFormData<T>(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, Altinn.Platform.Storage.Interface.Models.DataType dataType)
-            where T :  class { }
-        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
-                "dataType",
-                "dataElement"})]
-        public static System.Collections.Generic.IEnumerable<System.ValueTuple<Altinn.Platform.Storage.Interface.Models.DataType, Altinn.Platform.Storage.Interface.Models.DataElement>> GetDataElements(this Altinn.App.Core.Features.IInstanceDataAccessor accessor) { }
-        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
-                "dataType",
-                "dataElement"})]
-        public static System.Collections.Generic.IEnumerable<System.ValueTuple<Altinn.Platform.Storage.Interface.Models.DataType, Altinn.Platform.Storage.Interface.Models.DataElement>> GetDataElementsForTask(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, string taskId) { }
-        public static System.Collections.Generic.IEnumerable<Altinn.Platform.Storage.Interface.Models.DataElement> GetDataElementsForType(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, Altinn.Platform.Storage.Interface.Models.DataType dataType) { }
-        public static System.Collections.Generic.IEnumerable<Altinn.Platform.Storage.Interface.Models.DataElement> GetDataElementsForType(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, string dataTypeId) { }
-        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
-                "dataType",
-                "dataElement"})]
-        public static System.Collections.Generic.IEnumerable<System.ValueTuple<Altinn.Platform.Storage.Interface.Models.DataType, Altinn.Platform.Storage.Interface.Models.DataElement>> GetDataElementsWithFormData(this Altinn.App.Core.Features.IInstanceDataAccessor accessor) { }
-        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
-                "dataType",
-                "dataElement"})]
-        public static System.Collections.Generic.IEnumerable<System.ValueTuple<Altinn.Platform.Storage.Interface.Models.DataType, Altinn.Platform.Storage.Interface.Models.DataElement>> GetDataElementsWithFormDataForTask(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, string taskId) { }
-        public static Altinn.Platform.Storage.Interface.Models.DataType GetDataType(this Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier) { }
-        public static Altinn.Platform.Storage.Interface.Models.DataType GetDataType(this Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, string dataTypeId) { }
-        public static Altinn.Platform.Storage.Interface.Models.DataType GetDataType<T>(this Altinn.App.Core.Features.IInstanceDataAccessor accessor) { }
-        public static System.Threading.Tasks.Task<T?> GetFormData<T>(this Altinn.App.Core.Features.IInstanceDataAccessor accessor)
-            where T :  class { }
-        public static System.Threading.Tasks.Task<T> GetFormData<T>(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier)
-            where T :  class { }
-        public static System.Threading.Tasks.Task<T?> GetFormData<T>(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, Altinn.Platform.Storage.Interface.Models.DataType dataType)
-            where T :  class { }
-        public static System.Threading.Tasks.Task<Altinn.App.Core.Internal.Data.IFormDataWrapper?> GetFormDataWrapper(this Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, Altinn.App.Core.Models.Layout.ModelBinding modelBinding, Altinn.App.Core.Models.DataElementIdentifier? defaultDataElementIdentifier) { }
-    }
-    public interface IInstanceDataListProvider
-    {
-        string Id { get; }
-        System.Threading.Tasks.Task<Altinn.App.Core.Models.DataList> GetInstanceDataList(Altinn.App.Core.Models.InstanceIdentifier instanceIdentifier, string? language, System.Collections.Generic.Dictionary<string, string> keyValuePairs);
-    }
-    public interface IInstanceDataMutator : Altinn.App.Core.Features.IInstanceDataAccessor
-    {
-        void AbandonAllChanges(System.Collections.Generic.IEnumerable<Altinn.App.Core.Models.Validation.ValidationIssue> validationIssues);
-        Altinn.App.Core.Models.BinaryDataChange AddBinaryDataElement(Altinn.Platform.Storage.Interface.Models.DataType dataType, string contentType, string? filename, System.ReadOnlyMemory<byte> bytes, string? generatedFromTask = null, System.Collections.Generic.List<Altinn.Platform.Storage.Interface.Models.KeyValueEntry>? metadata = null);
-        Altinn.App.Core.Models.BinaryDataChange AddBinaryDataElement(string dataTypeId, string contentType, string? filename, System.ReadOnlyMemory<byte> bytes, string? generatedFromTask = null, System.Collections.Generic.List<Altinn.Platform.Storage.Interface.Models.KeyValueEntry>? metadata = null);
-        Altinn.App.Core.Models.FormDataChange AddFormDataElement(Altinn.Platform.Storage.Interface.Models.DataType dataType, object model);
-        Altinn.App.Core.Models.FormDataChange AddFormDataElement(string dataTypeId, object model);
-        void RemoveDataElement(Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier);
-        Altinn.App.Core.Models.BinaryDataChange UpdateBinaryDataElement(Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier, string contentType, System.ReadOnlyMemory<byte> bytes);
-    }
-    public static class IInstanceDataMutatorExtensions
-    {
-        public static System.Threading.Tasks.Task ReplaceFormData(this Altinn.App.Core.Features.IInstanceDataMutator dataMutator, Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier, object model) { }
-    }
-    [System.Obsolete("Use ITaskValidator, IDataElementValidator or IFormDataValidator instead")]
-    public interface IInstanceValidator
-    {
-        System.Threading.Tasks.Task ValidateData(object data, Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary validationResults);
-        System.Threading.Tasks.Task ValidateTask(Altinn.Platform.Storage.Interface.Models.Instance instance, string taskId, Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary validationResults);
-    }
-    public interface IInstantiationProcessor
-    {
-        System.Threading.Tasks.Task DataCreation(Altinn.App.Core.Features.IInstanceDataMutator instanceDataMutator, object data, System.Collections.Generic.Dictionary<string, string>? prefill);
-        System.Threading.Tasks.Task DataCreation(Altinn.Platform.Storage.Interface.Models.Instance instance, object data, System.Collections.Generic.Dictionary<string, string>? prefill);
-    }
-    public interface IInstantiationValidator
-    {
-        System.Threading.Tasks.Task<Altinn.App.Core.Models.Validation.InstantiationValidationResult?> Validate(Altinn.Platform.Storage.Interface.Models.Instance instance);
-    }
-    public interface INotificationCancelClient
-    {
-        System.Threading.Tasks.Task Cancel(System.Guid notificationOrderId, System.Threading.CancellationToken cancellationToken);
-    }
-    public interface INotificationOrderClient
-    {
-        System.Threading.Tasks.Task<Altinn.App.Core.Models.Notifications.Future.NotificationOrderResponse> Order(Altinn.App.Core.Models.Notifications.Future.NotificationOrderRequest request, System.Threading.CancellationToken cancellationToken);
-    }
-    public interface IProcessExclusiveGateway
-    {
-        string GatewayId { get; }
-        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Internal.Process.Elements.SequenceFlow>> Filter(System.Collections.Generic.List<Altinn.App.Core.Internal.Process.Elements.SequenceFlow> outgoingFlows, Altinn.Platform.Storage.Interface.Models.Instance instance, Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, Altinn.App.Core.Models.Process.ProcessGatewayInformation processGatewayInformation);
-    }
-    public interface ITaskValidator
-    {
-        bool NoIncrementalValidation { get; }
-        string TaskId { get; }
-        string ValidationSource { get; }
-        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssue>> ValidateTask(Altinn.Platform.Storage.Interface.Models.Instance instance, string taskId, string? language);
-    }
-    public interface IUserAction
-    {
-        string Id { get; }
-        System.Threading.Tasks.Task<Altinn.App.Core.Models.UserAction.UserActionResult> HandleAction(Altinn.App.Core.Models.UserAction.UserActionContext context);
-    }
-    public interface IUserActionAuthorizer
-    {
-        System.Threading.Tasks.Task<bool> AuthorizeAction(Altinn.App.Core.Features.Action.UserActionAuthorizerContext context);
-    }
-    public interface IValidateQueryParamPrefill
-    {
-        System.Threading.Tasks.Task<Altinn.App.Core.Models.Validation.ValidationIssue?> PrefillFromQueryParamsIsValid(System.Collections.Generic.Dictionary<string, string> prefill);
-    }
-    public interface IValidator
-    {
-        bool NoIncrementalValidation { get; }
-        bool ShouldRunAfterRemovingHiddenData { get; }
-        string TaskId { get; }
-        string ValidationSource { get; }
-        System.Threading.Tasks.Task<bool> HasRelevantChanges(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, string taskId, Altinn.App.Core.Models.DataElementChanges changes);
-        bool ShouldRunForTask(string taskId);
-        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssue>> Validate(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, string taskId, string? language);
-    }
-    public static class InstanceDataAccessorAuthenticationExtensions
-    {
-        public static void UseAuthenticationForAllDataTypes(this Altinn.App.Core.Features.IInstanceDataAccessor accessor, Altinn.App.Core.Features.StorageAuthenticationMethod authenticationMethod) { }
-    }
-    public sealed class StorageAuthenticationMethod : System.IEquatable<Altinn.App.Core.Features.StorageAuthenticationMethod>
-    {
-        public static Altinn.App.Core.Features.StorageAuthenticationMethod CurrentUser() { }
-        public static Altinn.App.Core.Features.StorageAuthenticationMethod Custom(System.Func<System.Threading.Tasks.Task<Altinn.App.Core.Models.JwtToken>> tokenProvider) { }
-        public static Altinn.App.Core.Features.StorageAuthenticationMethod ServiceOwner() { }
-        public static Altinn.App.Core.Features.StorageAuthenticationMethod ServiceOwner(params string[] additionalScopes) { }
-    }
-    public sealed class Telemetry : System.IDisposable
-    {
-        public Telemetry(Altinn.App.Core.Models.AppIdentifier appIdentifier, Microsoft.Extensions.Options.IOptions<Altinn.App.Core.Configuration.AppSettings> appSettings) { }
-        public System.Diagnostics.ActivitySource ActivitySource { get; }
-        public System.Diagnostics.Metrics.Meter Meter { get; }
-        public void Dispose() { }
-        public static class Labels
-        {
-            public const string CorrespondenceId = "correspondence.id";
-            public const string FiksInReplyToMessage = "fiks.message.inReplyTo";
-            public const string FiksMessageCorrelationId = "fiks.message.correlationId";
-            public const string FiksMessageId = "fiks.message.id";
-            public const string FiksMessageRecipient = "fiks.message.recipient";
-            public const string FiksMessageSender = "fiks.message.sender";
-            public const string FiksMessageType = "fiks.message.type";
-            public const string FiksSendersReference = "fiks.message.sendersReference";
-            public const string NotificationSendersReference = "notification.sendersReference";
-            public const string OrganizationName = "organization.name";
-            public const string OrganizationNumber = "organization.number";
-            public const string OrganizationSystemUserId = "organization.systemuser.id";
-            public const string UserAuthenticationInAltinnPortal = "user.authentication.inAltinnPortal";
-            public const string UserAuthenticationLevel = "user.authentication.level";
-            public const string UserAuthenticationMethod = "user.authentication.method";
-            public const string UserAuthenticationTokenClientId = "user.authentication.token.clientId";
-            public const string UserAuthenticationTokenIsExchanged = "user.authentication.token.isExchanged";
-            public const string UserAuthenticationTokenIssuer = "user.authentication.token.issuer";
-            public const string UserAuthenticationType = "user.authentication.type";
-            public const string UserId = "user.id";
-            public const string UserName = "user.name";
-            public const string UserPartyId = "user.party.id";
-            public static readonly string DataGuid;
-            public static readonly string DataType;
-            public static readonly string InstanceEventsCount;
-            public static readonly string InstanceGuid;
-            public static readonly string InstanceOwnerPartyId;
-            public static readonly string TaskId;
-        }
-        public static class Metrics
-        {
-            public static string CreateName(string name) { }
-        }
-    }
-    public static class TelemetryActivityExtensions
-    {
-        public static System.Diagnostics.Activity SetAuthenticationLevel(this System.Diagnostics.Activity activity, int? authenticationLevel) { }
-        public static System.Diagnostics.Activity SetAuthenticationMethod(this System.Diagnostics.Activity activity, string? authenticationMethod) { }
-        public static System.Diagnostics.Activity SetDataElementId(this System.Diagnostics.Activity activity, Altinn.Platform.Storage.Interface.Models.DataElement? dataElement) { }
-        public static System.Diagnostics.Activity SetDataElementId(this System.Diagnostics.Activity activity, System.Guid? dataElementId) { }
-        public static System.Diagnostics.Activity SetDataElementId(this System.Diagnostics.Activity activity, string? dataElementId) { }
-        public static System.Diagnostics.Activity SetInstanceId(this System.Diagnostics.Activity activity, Altinn.Platform.Storage.Interface.Models.Instance? instance) { }
-        public static System.Diagnostics.Activity SetInstanceId(this System.Diagnostics.Activity activity, System.Guid? instanceGuid) { }
-        public static System.Diagnostics.Activity SetInstanceId(this System.Diagnostics.Activity activity, string? instanceId) { }
-        public static System.Diagnostics.Activity SetInstanceOwnerPartyId(this System.Diagnostics.Activity activity, int? instanceOwnerPartyId) { }
-        public static System.Diagnostics.Activity SetInstanceOwnerPartyId(this System.Diagnostics.Activity activity, string? instanceOwnerPartyId) { }
-        public static System.Diagnostics.Activity SetOrganizationName(this System.Diagnostics.Activity activity, string? organizationName) { }
-        public static System.Diagnostics.Activity SetOrganizationNumber(this System.Diagnostics.Activity activity, string? organizationNumber) { }
-        public static System.Diagnostics.Activity SetTaskId(this System.Diagnostics.Activity activity, string? taskId) { }
-        public static System.Diagnostics.Activity SetUserId(this System.Diagnostics.Activity activity, int? userId) { }
-        public static System.Diagnostics.Activity SetUserPartyId(this System.Diagnostics.Activity activity, int? userPartyId) { }
-        public static System.Diagnostics.Activity SetUsername(this System.Diagnostics.Activity activity, string? username) { }
     }
 }
 namespace Altinn.App.Core.Features.DataLists
@@ -2660,12 +2669,6 @@ namespace Altinn.App.Core.Helpers
         public static string? GetValidNextElementOrError(string? proposedElementId, System.Collections.Generic.List<string> possibleNextElements, out Altinn.App.Core.Helpers.ProcessError? nextElementError) { }
         public static string GetValidStartEventOrError(string? proposedStartEvent, System.Collections.Generic.List<string> possibleStartEvents) { }
     }
-    public enum RowRemovalOption
-    {
-        DeleteRow = 0,
-        SetToNull = 1,
-        Ignore = 2,
-    }
     public static class SelfLinkHelper
     {
         public static string BuildFrontendSelfLink(Altinn.Platform.Storage.Interface.Models.Instance instance, Microsoft.AspNetCore.Http.HttpRequest request) { }
@@ -3061,7 +3064,7 @@ namespace Altinn.App.Core.Internal.Data
         object? Get(System.ReadOnlySpan<char> path);
         void InitializeAltinnRowIds();
         void RemoveAltinnRowIds();
-        void RemoveField(System.ReadOnlySpan<char> path, Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption);
+        void RemoveField(System.ReadOnlySpan<char> path);
         void ReplaceBackingData(object dataModel);
         bool Set(System.ReadOnlySpan<char> path, Altinn.App.Core.Internal.Expressions.ExpressionValue value);
     }
@@ -3130,7 +3133,7 @@ namespace Altinn.App.Core.Internal.Expressions
         [System.Obsolete("Use the overload with evaluateRemoveWhenHidden parameter")]
         public static System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Layout.DataReference>> GetHiddenFieldsForRemoval(Altinn.App.Core.Internal.Expressions.LayoutEvaluatorState state) { }
         public static System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Layout.DataReference>> GetHiddenFieldsForRemoval(Altinn.App.Core.Internal.Expressions.LayoutEvaluatorState state, bool evaluateRemoveWhenHidden) { }
-        public static System.Threading.Tasks.Task RemoveHiddenData(Altinn.App.Core.Internal.Expressions.LayoutEvaluatorState state, Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption, bool evaluateRemoveWhenHidden) { }
+        public static System.Threading.Tasks.Task RemoveHiddenData(Altinn.App.Core.Internal.Expressions.LayoutEvaluatorState state, bool evaluateRemoveWhenHidden) { }
         public static System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssue>> RunLayoutValidationsForRequired(Altinn.App.Core.Internal.Expressions.LayoutEvaluatorState state) { }
     }
     public class LayoutEvaluatorState
@@ -3157,7 +3160,7 @@ namespace Altinn.App.Core.Internal.Expressions
         public System.Threading.Tasks.Task<object?> GetModelData(Altinn.App.Core.Models.Layout.ModelBinding key, Altinn.App.Core.Models.DataElementIdentifier? defaultDataElementIdentifier, int[]? indexes) { }
         public System.Threading.Tasks.Task<Altinn.App.Core.Models.Layout.DataReference[]> GetResolvedKeys(Altinn.App.Core.Models.Layout.DataReference reference) { }
         public System.TimeZoneInfo? GetTimeZone() { }
-        public System.Threading.Tasks.Task RemoveDataField(Altinn.App.Core.Models.Layout.DataReference key, Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption) { }
+        public System.Threading.Tasks.Task RemoveDataField(Altinn.App.Core.Models.Layout.DataReference key) { }
         public System.Threading.Tasks.Task<string> TranslateText(string textKey, Altinn.App.Core.Models.Expressions.ComponentContext context) { }
     }
 }

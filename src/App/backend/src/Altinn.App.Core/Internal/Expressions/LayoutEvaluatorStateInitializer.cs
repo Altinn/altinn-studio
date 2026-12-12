@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
-using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Texts;
@@ -105,7 +104,7 @@ internal sealed class LayoutEvaluatorStateInitializer : ILayoutEvaluatorStateIni
             return Task.FromResult(_data);
         }
 
-        public IInstanceDataAccessor GetCleanAccessor(RowRemovalOption rowRemovalOption = RowRemovalOption.SetToNull)
+        public ICleanInstanceDataAccessor GetCleanAccessor()
         {
             throw new NotSupportedException("Legacy single data accessor does not implement GetCleanAccessor");
         }

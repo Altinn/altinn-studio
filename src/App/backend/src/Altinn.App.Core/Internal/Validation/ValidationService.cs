@@ -1,4 +1,5 @@
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
@@ -84,13 +85,15 @@ internal sealed class ValidationService : IValidationService
                 var issues = await v.Validate(accessor, taskId, language);
                 EnsureIssuesReferenceDataElements(issues, accessor.Instance, v);
                 validatorActivity?.SetTag(Telemetry.InternalLabels.ValidatorIssueCount, issues.Count);
-                await _translationService.TranslateValidationIssues(issues, language);
-                return KeyValuePair.Create(
-                    v.ValidationSource,
-                    issues.Select(issue =>
+                // Change copies of the issues, so that the issues the validator returned stay as it made them
+                var issuesWithSource = issues
+                    .Select(issue =>
                         ValidationIssueWithSource.FromIssue(issue, v.ValidationSource, v.NoIncrementalValidation)
                     )
-                );
+                    .ToList();
+                await MapIssuesToOriginalRows(issuesWithSource, accessor);
+                await _translationService.TranslateValidationIssues(issuesWithSource, language);
+                return KeyValuePair.Create(v.ValidationSource, issuesWithSource);
             }
             catch (Exception e)
             {
@@ -140,13 +143,18 @@ internal sealed class ValidationService : IValidationService
 
         DataElementChanges cleanChanges = changes;
         IInstanceDataAccessor cleanAccessor = dataAccessor;
+        var deletedRowsChanged = false;
         if (validators.Any(p => p.ShouldRunAfterRemovingHiddenData))
         {
             // Run validations on clean
-            cleanAccessor = dataAccessor.GetCleanAccessor();
+            var currentCleanAccessor = dataAccessor.GetCleanAccessor();
             var previousCleanAccessor = dataAccessor.GetPreviousDataAccessor().GetCleanAccessor();
+            cleanAccessor = currentCleanAccessor;
 
-            cleanChanges = await CleanFormDataChanges(changes, previousCleanAccessor, cleanAccessor);
+            cleanChanges = await CleanFormDataChanges(changes, previousCleanAccessor, currentCleanAccessor);
+            // An expression in one data element can hide rows in another, so compare the rows of the whole task
+            var deletedRows = await currentCleanAccessor.GetDeletedRows();
+            deletedRowsChanged = !deletedRows.SetEquals(await previousCleanAccessor.GetDeletedRows());
         }
 
         // Start the validation tasks (but don't await yet, so that they can run in parallel)
@@ -155,16 +163,21 @@ internal sealed class ValidationService : IValidationService
             using var validatorActivity = _telemetry?.StartRunValidatorActivity(validator);
             try
             {
-                var localAccessor = validator.ShouldRunAfterRemovingHiddenData ? cleanAccessor : dataAccessor;
-                var localChanges = validator.ShouldRunAfterRemovingHiddenData ? cleanChanges : changes;
-                var hasRelevantChanges = await validator.HasRelevantChanges(localAccessor, taskId, localChanges);
+                var runsOnCleanData = validator.ShouldRunAfterRemovingHiddenData;
+                var localAccessor = runsOnCleanData ? cleanAccessor : dataAccessor;
+                var localChanges = runsOnCleanData ? cleanChanges : changes;
+                // The issues a validator found in the cleaned data were mapped past the rows deleted then. When other
+                // rows are deleted now, the same issues belong to other rows, so the validator must run again.
+                var hasRelevantChanges =
+                    (runsOnCleanData && deletedRowsChanged)
+                    || await validator.HasRelevantChanges(localAccessor, taskId, localChanges);
                 validatorActivity?.SetTag(Telemetry.InternalLabels.ValidatorHasRelevantChanges, hasRelevantChanges);
                 if (hasRelevantChanges)
                 {
                     var issues = await validator.Validate(localAccessor, taskId, language);
                     EnsureIssuesReferenceDataElements(issues, localAccessor.Instance, validator);
                     validatorActivity?.SetTag(Telemetry.InternalLabels.ValidatorIssueCount, issues.Count);
-                    await _translationService.TranslateValidationIssues(issues, language);
+                    // Change copies of the issues, so that the issues the validator returned stay as it made them
                     var issuesWithSource = issues
                         .Select(i =>
                             ValidationIssueWithSource.FromIssue(
@@ -174,6 +187,8 @@ internal sealed class ValidationService : IValidationService
                             )
                         )
                         .ToList();
+                    await MapIssuesToOriginalRows(issuesWithSource, localAccessor);
+                    await _translationService.TranslateValidationIssues(issuesWithSource, language);
                     return new ValidationSourcePair(validator.ValidationSource, issuesWithSource);
                 }
 
@@ -200,6 +215,21 @@ internal sealed class ValidationService : IValidationService
         var errorCount = lists.Sum(k => k?.Issues.Count ?? 0);
         activity?.SetTag(Telemetry.InternalLabels.ValidationTotalIssueCount, errorCount);
         return lists.OfType<ValidationSourcePair>().ToList();
+    }
+
+    /// <summary>
+    /// The cleaned data has no rows for hidden repeating group rows, so an index in the field of an issue found in the
+    /// cleaned data can point to another row in the data the user sees. Map it back to the same row.
+    /// </summary>
+    private static async Task MapIssuesToOriginalRows(
+        List<ValidationIssueWithSource> issues,
+        IInstanceDataAccessor accessor
+    )
+    {
+        if (accessor is CleanInstanceDataAccessor cleanAccessor)
+        {
+            await cleanAccessor.MapIssuesToOriginalRows(issues);
+        }
     }
 
     /// <summary>
