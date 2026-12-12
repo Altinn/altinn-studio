@@ -21,7 +21,16 @@ internal abstract class WorkflowEngineCommandBase<TRequestPayload> : IWorkflowEn
     /// </summary>
     public virtual ProcessStepOptions? DefaultStepOptions => null;
 
-    Task<WorkflowEngineCommandResult> IWorkflowEngineCommand.Execute(WorkflowEngineCommandContext context)
+    Task<WorkflowEngineCommandResult> IWorkflowEngineCommand.Execute(WorkflowEngineCommandContext context) =>
+        WithPayload(context, Execute);
+
+    Task<WorkflowEngineCommandResult> IWorkflowEngineCommand.FollowCommittedRun(WorkflowEngineCommandContext context) =>
+        WithPayload(context, FollowCommittedRun);
+
+    private Task<WorkflowEngineCommandResult> WithPayload(
+        WorkflowEngineCommandContext context,
+        Func<WorkflowEngineCommandContext, TRequestPayload, Task<WorkflowEngineCommandResult>> run
+    )
     {
         TRequestPayload? payload;
         try
@@ -48,7 +57,7 @@ internal abstract class WorkflowEngineCommandBase<TRequestPayload> : IWorkflowEn
             );
         }
 
-        return Execute(context, payload);
+        return run(context, payload);
     }
 
     protected virtual TRequestPayload? ResolvePayload(WorkflowEngineCommandContext context) =>
@@ -60,4 +69,10 @@ internal abstract class WorkflowEngineCommandBase<TRequestPayload> : IWorkflowEn
         WorkflowEngineCommandContext context,
         TRequestPayload payload
     );
+
+    /// <inheritdoc cref="IWorkflowEngineCommand.FollowCommittedRun"/>
+    public virtual Task<WorkflowEngineCommandResult> FollowCommittedRun(
+        WorkflowEngineCommandContext context,
+        TRequestPayload payload
+    ) => Task.FromResult<WorkflowEngineCommandResult>(new SuccessfulWorkflowEngineCommandResult());
 }

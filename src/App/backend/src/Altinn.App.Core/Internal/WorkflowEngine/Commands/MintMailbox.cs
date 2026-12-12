@@ -13,13 +13,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 /// </summary>
 internal sealed record MintMailboxPayload(string ServiceTaskType, int StageIndex) : CommandRequestPayload;
 
-/// <summary>
-/// Opens the mailbox an external stage's send publishes as its reply address, as its own engine step immediately
-/// before the send. A step of its own because the mint's outcome is durable and the send's is not: a send that
-/// fails or defers re-runs against the mailbox this step published, and this step never runs again. Its
-/// position is load-bearing in both directions — the deadline clock starts here, so nothing may mint before
-/// the stages that precede the send, and the send must never go without an address.
-/// </summary>
+// A separate step starts the deadline just before the send and keeps the address stable across send retries.
 internal sealed class MintMailbox(
     AppImplementationFactory appImplementationFactory,
     IWorkflowEngineClient workflowEngineClient
@@ -28,6 +22,12 @@ internal sealed class MintMailbox(
     public static string Key => "MintMailbox";
 
     public override string GetKey() => Key;
+
+    // Storage can commit derived fields during a mint, but only the engine remembers the address.
+    public override Task<WorkflowEngineCommandResult> FollowCommittedRun(
+        WorkflowEngineCommandContext context,
+        MintMailboxPayload payload
+    ) => Execute(context, payload);
 
     public override async Task<WorkflowEngineCommandResult> Execute(
         WorkflowEngineCommandContext context,

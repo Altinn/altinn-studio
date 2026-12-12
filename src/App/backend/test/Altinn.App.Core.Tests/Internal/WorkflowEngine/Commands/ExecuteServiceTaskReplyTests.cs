@@ -149,14 +149,14 @@ public class ExecuteServiceTaskReplyTests
 
 #nullable restore
 
-    private static ExecuteServiceTask CreateCommand(IServiceTask serviceTask)
+    private static ExecuteServiceTask CreateCommand(IServiceTask serviceTask, MailboxDeliveryEnvelope? envelope = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<AppImplementationFactory>();
         services.AddSingleton(serviceTask);
         ServiceProvider sp = services.BuildServiceProvider();
 
-        return new ExecuteServiceTask(sp.GetRequiredService<AppImplementationFactory>(), _envelope);
+        return new ExecuteServiceTask(sp.GetRequiredService<AppImplementationFactory>(), envelope ?? _envelope);
     }
 
     /// <summary>The carry as the stage's send published it: the stage's address, still open.</summary>
@@ -341,6 +341,45 @@ public class ExecuteServiceTaskReplyTests
         Assert.NotNull(task.Reply);
         Assert.Equal(forwardedBody, task.Reply.Payload);
         Assert.Equal(sourceMessageId, task.Reply.IdempotencyKey);
+    }
+
+    [Fact]
+    public async Task CommittedReply_AfterDeliveryCodeRotation_ContinuesWithoutOpeningTheMessageAgain()
+    {
+        var task = new ArchivingTask();
+        var context = CreateContext(Delivered(seq: 4));
+        var command = CreateCommand(
+            task,
+            TestMailboxDeliveryEnvelope.Create("rotated", "replacement-code-long-enough-for-hmac")
+        );
+
+        var committed = Assert.IsType<CommittedRunWorkflowEngineCommandResult>(
+            await command.FollowCommittedRun(context, Step())
+        );
+        var result = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(
+            committed.Derive(new ServiceTaskVerdict.AwaitNextReply())
+        );
+
+        var next = Assert.IsType<ServiceTaskContinuation.AwaitNextMessage>(result.ServiceTaskContinuation);
+        Assert.Equal(_mailboxId, next.MailboxId);
+        Assert.Equal(4, next.Position);
+        Assert.Empty(task.Ran);
+    }
+
+    [Fact]
+    public async Task CommittedReply_ForADifferentMailbox_FailsPermanently()
+    {
+        var task = new ArchivingTask();
+        var carry = new WorkflowCallbackStateCarry();
+        carry.RecordMailbox(StageIndex, Guid.NewGuid(), _deadline);
+        var context = CreateContext(Delivered(), carry);
+
+        var result = await CreateCommand(task).FollowCommittedRun(context, Step());
+
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
+        Assert.True(failed.NonRetryable);
+        Assert.Equal("MailboxReceiptMismatch", failed.ExceptionType);
+        Assert.Empty(task.Ran);
     }
 
     [Fact]

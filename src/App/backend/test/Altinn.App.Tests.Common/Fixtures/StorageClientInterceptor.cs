@@ -692,6 +692,12 @@ public class StorageClientInterceptor : HttpMessageHandler
             return CreateErrorResponse(HttpStatusCode.Forbidden, string.Empty);
         }
 
+        if (!HasMutationOperations(mutation))
+        {
+            return ValidateWritePreconditions(instanceOwnerPartyId, instanceGuid, request)
+                ?? new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+
         if (ForcedMutationFailureMessage is { } forcedFailureMessage)
         {
             return CreateErrorResponse(
@@ -925,7 +931,11 @@ public class StorageClientInterceptor : HttpMessageHandler
             );
         }
 
-        if (!HasMutationOperations(mutation))
+        // With an idempotency key, a request with no operations is a lookup of the mutation committed under it.
+        if (
+            !HasMutationOperations(mutation)
+            && !request.Headers.Contains(StoragePreconditionHeaders.IdempotencyKeyHeaderName)
+        )
         {
             return CreateErrorResponse(
                 HttpStatusCode.BadRequest,

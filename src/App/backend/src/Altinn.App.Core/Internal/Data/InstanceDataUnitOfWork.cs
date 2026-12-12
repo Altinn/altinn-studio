@@ -836,6 +836,38 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         return outcome;
     }
 
+    internal async Task<WorkflowAggregateSaveOutcome?> LookUpCommittedWorkflowOwnedAggregate(
+        string idempotencyKey,
+        CancellationToken cancellationToken
+    )
+    {
+        InstanceMutationWithStorageMetadata? committed;
+        try
+        {
+            committed = await _mutationClient.LookUpCommittedInstanceMutation(
+                _instanceOwnerPartyId,
+                _instanceGuid,
+                StorageAuthenticationMethod.ServiceOwner(),
+                GetWorkflowOwnedWritePreconditions(_storageVersions, idempotencyKey),
+                cancellationToken
+            );
+        }
+        // A read-only step can still finish. Storage checks versions again on any write.
+        catch (PlatformHttpException exception)
+            when (exception.Response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed)
+        {
+            return null;
+        }
+
+        if (committed is null)
+        {
+            return null;
+        }
+
+        await RebuildFromStorageAfterReplay(cancellationToken);
+        return new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.Replayed, committed.CallerResult);
+    }
+
     private async Task<WorkflowAggregateSaveOutcome> SaveAggregate(
         DataElementChanges changes,
         bool workflowOwned,

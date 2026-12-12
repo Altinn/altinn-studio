@@ -15,6 +15,7 @@ using Altinn.App.Api.Tests.Mocks;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Helpers;
+using Altinn.App.Core.Infrastructure.Clients.Secrets;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Process;
@@ -32,6 +33,7 @@ using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Options;
 using Moq;
 using Xunit;
 using Xunit.Abstractions;
@@ -226,6 +228,37 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
         await AssertAgreement(storedRun: "2", AfterWorkflow("confirm"), mailboxClosed: false, resumed);
     }
 
+    [Fact]
+    public async Task Replay_OversizedReply_FollowsTheCommittedSaveWithoutReopeningTheDelivery()
+    {
+        var task = new ScriptedTask();
+        task.Reply.Enqueue(_ =>
+        {
+            // The delivery was valid when the handler started, but its signing code has since rotated out.
+            var settings = Services.GetRequiredService<IOptionsMonitor<AppCodesSettings>>().CurrentValue;
+            settings.WorkflowEngineCallback =
+            [
+                new AppCode
+                {
+                    Id = "rotated",
+                    Code = "another-signing-secret-long-enough",
+                    IssuedAt = DateTimeOffset.UnixEpoch,
+                    ExpiresAt = DateTimeOffset.MaxValue.AddDays(-1),
+                },
+            ];
+            return Task.FromResult(ServiceTaskReplyResult.EndTask(new string('a', ServiceTaskVerdictFormat.MaxLength)));
+        });
+        await Start(task);
+        await CommitAsAnotherRun("""{"kind":"awaitNextReply"}""");
+
+        RunOutcome run = await RunStep(SendIndex);
+
+        var storage = Services.GetRequiredService<ApiTestStorageMetadata>();
+        Assert.Equal(1, storage.AggregateMutationRequestCount);
+        Assert.Equal(1, storage.CommittedMutationLookupCount);
+        await AssertAgreement("other", Receiver(), mailboxClosed: false, run);
+    }
+
     [Theory]
     [InlineData(4096, HttpStatusCode.OK)]
     [InlineData(4097, HttpStatusCode.UnprocessableEntity)]
@@ -282,7 +315,7 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
     }
 
     [Fact]
-    public async Task EmptyStepId_IsRejectedBeforeHandlerExecution()
+    public async Task EmptyStepId_IsRejectedBeforeLookupOrHandlerExecution()
     {
         var task = new ScriptedTask();
         task.Sends(null, ServiceTaskResult.Completed());
@@ -294,6 +327,7 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
         Assert.Equal("StepIdMissing", ProblemTitle(run));
         Assert.Single(task.Send);
         var storage = Services.GetRequiredService<ApiTestStorageMetadata>();
+        Assert.Equal(0, storage.CommittedMutationLookupCount);
         Assert.Equal(0, storage.AggregateMutationRequestCount);
     }
 
@@ -367,6 +401,179 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
                 record.Exception is InstanceMutationCallerResultForbiddenException
                 || record.Message.Contains(denial, StringComparison.Ordinal)
         );
+    }
+
+    [Fact]
+    public async Task RunTheEngineDoesNotFlag_DoesNotAskStorageForACommittedSave()
+    {
+        var task = new ScriptedTask();
+        task.Replies("1", ServiceTaskReplyResult.AwaitNextReply());
+        task.Replies("2", ServiceTaskReplyResult.EndTask("confirm"));
+        await Start(task);
+
+        RunOutcome first = await RunStep(SendIndex);
+        RunOutcome second = await RunStep(SendIndex);
+
+        Assert.Equal(0, Services.GetRequiredService<ApiTestStorageMetadata>().CommittedMutationLookupCount);
+        await AssertAgreement(storedRun: "1", Receiver(), mailboxClosed: false, first, second);
+    }
+
+    [Fact]
+    public async Task FlaggedRunWithNothingCommitted_RunsItsHandlerAndSaves()
+    {
+        var task = new ScriptedTask();
+        task.Replies("1", ServiceTaskReplyResult.EndTask("confirm"));
+        await Start(task);
+
+        RunOutcome run = await RunStep(SendIndex, earlierAttemptUnsettled: true);
+
+        var storage = Services.GetRequiredService<ApiTestStorageMetadata>();
+        Assert.Equal(1, storage.CommittedMutationLookupCount);
+        Assert.Equal(["""{"kind":"endTask","action":"confirm"}"""], storage.SentCallerResults);
+        await AssertAgreement(storedRun: "1", AfterWorkflow("confirm"), mailboxClosed: true, run);
+    }
+
+    public static TheoryData<string> StepsWhoseAnswerIsLost =>
+        [
+            "reply handler that waits",
+            "reply handler that ends the task",
+            "timeout handler",
+            "send",
+            "stage",
+            "stage that ends the task without a mailbox",
+        ];
+
+    // A second invocation would exhaust the scripted handler.
+    [Theory]
+    [MemberData(nameof(StepsWhoseAnswerIsLost))]
+    public async Task FlaggedRunAfterALostAnswer_GoesOnAsTheCommittedRunDidWithoutRunningItsHandler(string step)
+    {
+        (ScriptedTask task, int itemIndex, bool delivered, bool closed, EngineEntry expected, bool mailboxClosed) =
+            step switch
+            {
+                "reply handler that waits" => (
+                    Scripted(task => task.Replies("1", ServiceTaskReplyResult.AwaitNextReply())),
+                    SendIndex,
+                    true,
+                    false,
+                    Receiver(),
+                    false
+                ),
+                "reply handler that ends the task" => (
+                    Scripted(task => task.Replies("1", ServiceTaskReplyResult.EndTask("confirm"))),
+                    SendIndex,
+                    true,
+                    false,
+                    AfterWorkflow("confirm"),
+                    true
+                ),
+                "timeout handler" => (
+                    Scripted(task => task.Timeout.Enqueue(Decides("1", ServiceTaskResult.Completed()))),
+                    SendIndex,
+                    false,
+                    true,
+                    Continuation(1),
+                    true
+                ),
+                "send" => (
+                    Scripted(task => task.Sends("1", ServiceTaskResult.Completed())),
+                    SendIndex,
+                    false,
+                    false,
+                    FirstReceiver(),
+                    false
+                ),
+                "stage" => (
+                    Scripted(task => task.Stages("1", ServiceTaskResult.Completed()), Shape.TwoStages),
+                    FirstStageIndex,
+                    false,
+                    false,
+                    Continuation(SecondStageIndex),
+                    false
+                ),
+                "stage that ends the task without a mailbox" => (
+                    Scripted(task => task.Stages("1", ServiceTaskResult.EndTask("confirm")), Shape.SingleStage),
+                    FirstStageIndex,
+                    false,
+                    false,
+                    AfterWorkflow("confirm"),
+                    false
+                ),
+                _ => throw new ArgumentOutOfRangeException(nameof(step), step, null),
+            };
+        await Start(task);
+        var storage = Services.GetRequiredService<ApiTestStorageMetadata>();
+
+        RunOutcome first = await RunStep(itemIndex, delivered, closed: closed);
+        RunOutcome flagged = await RunStep(itemIndex, delivered, closed: closed, earlierAttemptUnsettled: true);
+
+        Assert.Equal(1, storage.AggregateMutationRequestCount);
+        Assert.Equal(1, storage.CommittedMutationLookupCount);
+        await AssertAgreement(storedRun: "1", expected, mailboxClosed, first, flagged);
+
+        static ScriptedTask Scripted(Action<ScriptedTask> script, Shape shape = Shape.External)
+        {
+            var task = new ScriptedTask(shape);
+            script(task);
+            return task;
+        }
+    }
+
+    [Fact]
+    public async Task FlaggedRunAfterTheEnqueueFailed_EnqueuesWhatTheCommittedRunDecidedWithoutRunningItsHandler()
+    {
+        var task = new ScriptedTask();
+        task.Replies("1", ServiceTaskReplyResult.AwaitNextReply());
+        await Start(task);
+        _engine.FailNextEnqueue = true;
+
+        // The test server hands the relay's exception to the client, where real hosting answers the engine a 500.
+        await Assert.ThrowsAsync<HttpRequestException>(() => RunStep(SendIndex));
+        RunOutcome flagged = await RunStep(SendIndex, earlierAttemptUnsettled: true);
+
+        await AssertAgreement(storedRun: "1", Receiver(), mailboxClosed: false, flagged);
+    }
+
+    [Theory]
+    [InlineData(null, HttpStatusCode.UnprocessableEntity, "ServiceTaskCommittedResultMissing")]
+    [InlineData("""{"kind":"release"}""", HttpStatusCode.InternalServerError, "ServiceTaskCommittedResultUnreadable")]
+    [InlineData("""{"kind":"awaitNextReply"}""", HttpStatusCode.UnprocessableEntity, "ServiceTaskResultMismatch")]
+    public async Task FlaggedRun_WhenTheCommittedResultCannotBeFollowed_AnswersAsTheSaveDoesWithoutRunningItsHandler(
+        string? committedResult,
+        HttpStatusCode expectedStatus,
+        string expectedTitle
+    )
+    {
+        await Start(new ScriptedTask(Shape.SingleStage));
+        await CommitAsAnotherRun(committedResult);
+
+        RunOutcome run = await RunStep(FirstStageIndex, delivered: false, earlierAttemptUnsettled: true);
+
+        Assert.Equal(expectedStatus, run.Status);
+        Assert.Equal(expectedTitle, ProblemTitle(run));
+        Assert.Equal(1, Services.GetRequiredService<ApiTestStorageMetadata>().AggregateMutationRequestCount);
+        Assert.Empty(_engine.Entries);
+        Assert.Empty(_engine.Closed);
+    }
+
+    [Fact]
+    public async Task FlaggedRunAfterTheInstanceMovedOn_RunsItsHandlerAndIsRefusedAsStaleAtItsSave()
+    {
+        var task = new ScriptedTask();
+        task.Replies("1", ServiceTaskReplyResult.AwaitNextReply());
+        task.Replies("2", ServiceTaskReplyResult.EndTask("confirm"));
+        await Start(task);
+        RunOutcome first = await RunStep(SendIndex);
+        await CommitAsTheNextStep(first.Returned!);
+        IReadOnlyList<EngineEntry> beforeTheLateRun = _engine.Entries;
+
+        RunOutcome late = await RunStep(SendIndex, earlierAttemptUnsettled: true);
+
+        Assert.Empty(task.Reply);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, late.Status);
+        Assert.Equal("StoragePreconditionFailedException", ProblemTitle(late));
+        Assert.Equal(beforeTheLateRun, _engine.Entries);
+        Assert.Equal("next", (await ReadStoredInstance()).DataValues?.GetValueOrDefault(RunKey));
     }
 
     private static void WriteTheFileThroughACustomToken(StageContext context)
