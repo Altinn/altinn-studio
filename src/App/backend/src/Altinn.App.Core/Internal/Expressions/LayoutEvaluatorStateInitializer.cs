@@ -5,6 +5,7 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Options;
@@ -81,6 +82,14 @@ internal sealed class LayoutEvaluatorStateInitializer : ILayoutEvaluatorStateIni
         public Instance Instance { get; }
 
         public string? TaskId { get; }
+
+        LayoutModel? IInstanceDataAccessor.Layout => _layouts;
+
+        public Task<string?> TranslateTextKey(
+            string key,
+            ComponentContext? context = null,
+            Dictionary<string, string>? customTextParameters = null
+        ) => _translationService.TranslateTextKey(key, this, context, customTextParameters);
 
         public string? Language { get; }
 

@@ -169,6 +169,32 @@ internal sealed class RemovedRowsIndexMap
         return cleanField.ToString();
     }
 
+    /// <summary>
+    /// The indexes in a field path, such as <c>[1, 2]</c> for <c>group[1].nested[2].value</c>
+    /// </summary>
+    public static int[] Indexes(string field)
+    {
+        List<int> indexes = [];
+        var position = 0;
+        while (field.IndexOf('[', position) is var open and >= 0 && field.IndexOf(']', open) is var close and >= 0)
+        {
+            if (
+                int.TryParse(
+                    field.AsSpan(open + 1, close - open - 1),
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out var index
+                )
+            )
+            {
+                indexes.Add(index);
+            }
+            position = close + 1;
+        }
+
+        return [.. indexes];
+    }
+
     private static int ToOriginalIndex(int cleanIndex, SortedSet<int> removedIndexes)
     {
         // Each deleted row at or before the current position moved the following rows one step down
