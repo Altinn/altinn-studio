@@ -112,7 +112,7 @@ internal sealed class LayoutSetMigration
             .Keys.Except(retired, StringComparer.Ordinal)
             .Concat(destinations)
             .ToHashSet(StringComparer.Ordinal);
-        var todos = layouts
+        var followUp = layouts
             .Where(set => set.IsSubform)
             .SelectMany(set =>
                 set.Tasks.Where(task => !remaining.Contains(task)).Select(task => LayoutFindings.Subform(task, set))
@@ -131,7 +131,7 @@ internal sealed class LayoutSetMigration
         {
             Edits = _edits,
             RetiredFolders = retired,
-            Findings = todos,
+            Findings = followUp,
             MigratedFolderCount = destinations.Count,
             CopiedFolderCount = _copies,
             RenamedFolderCount = _renames,
@@ -141,8 +141,8 @@ internal sealed class LayoutSetMigration
 
     private List<UpgradeFinding> FindCollisions(UiFiles files, List<LayoutSet> layouts)
     {
-        var sources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var destinations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var sources = new Dictionary<string, LayoutSet>(StringComparer.OrdinalIgnoreCase);
+        var destinations = new Dictionary<string, LayoutSet>(StringComparer.OrdinalIgnoreCase);
         var existing = _folders
             .Keys.Concat(files.Keys.Where(path => !path.Contains('/')))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -152,45 +152,26 @@ internal sealed class LayoutSetMigration
         foreach (var (id, folder) in _folders)
         {
             if (HasSettingsCollision(folder))
-                issues.Add(
-                    LayoutFindings.Ambiguous(id, $"Resolve the spelling or folder collision at '{id}/{Settings}'.")
-                );
+                issues.Add(LayoutFindings.SettingsCollision(id));
         }
         foreach (var set in layouts)
         {
             if (existing.Contains(set.Id) && !_folders.ContainsKey(set.Id))
-                issues.Add(
-                    LayoutFindings.Ambiguous(set.Id, $"Check the spelling and casing of layout folder '{set.Id}'.")
-                );
-            if (!sources.Add(set.Id))
-                issues.Add(LayoutFindings.Ambiguous(set.Id, $"Layout set '{set.Id}' is declared more than once."));
+                issues.Add(LayoutFindings.FolderNameCollision(set));
+            if (!sources.TryAdd(set.Id, set))
+                issues.Add(LayoutFindings.DuplicateSource(sources[set.Id], set));
         }
 
         foreach (var set in layouts)
         {
             foreach (var id in set.Destinations)
             {
-                if (!destinations.TryAdd(id, set.Id))
-                    issues.Add(
-                        LayoutFindings.Ambiguous(
-                            id,
-                            $"Layout sets '{destinations[id]}' and '{set.Id}' both map to task folder '{id}'. Consolidate or rename them and rerun the upgrade."
-                        )
-                    );
-                else if (set.Id != id && sources.Contains(id))
-                    issues.Add(
-                        LayoutFindings.Ambiguous(
-                            id,
-                            $"Layout set '{set.Id}' would overwrite the source of another layout set. Rename one of the folders."
-                        )
-                    );
+                if (!destinations.TryAdd(id, set))
+                    issues.Add(LayoutFindings.DuplicateDestination(id, destinations[id], set));
+                else if (set.Id != id && sources.TryGetValue(id, out var other))
+                    issues.Add(LayoutFindings.SourceOverwrite(id, set, other));
                 else if (set.Id != id && existing.Contains(id) && !_folders.ContainsKey(id))
-                    issues.Add(
-                        LayoutFindings.Ambiguous(
-                            id,
-                            $"A file or a differently spelled folder already occupies '{id}'. Resolve the collision and rerun the upgrade."
-                        )
-                    );
+                    issues.Add(LayoutFindings.DestinationCollision(id, set));
             }
         }
         return issues;
@@ -206,24 +187,14 @@ internal sealed class LayoutSetMigration
     {
         if (source is null && target is null)
         {
-            _issues.Add(
-                LayoutFindings.Ambiguous(
-                    id,
-                    $"Restore layout folder '{set.Id}' or task folder '{id}' before rerunning the upgrade."
-                )
-            );
+            _issues.Add(LayoutFindings.MissingFolder(id, set));
             return;
         }
         if (set.Id != id && source is not null)
         {
             if (target is not null && !CanResumeCopy(source, target))
             {
-                _issues.Add(
-                    LayoutFindings.Ambiguous(
-                        id,
-                        $"Layout set '{set.Id}' maps to task folder '{id}', but that folder already exists with different content. Reconcile the folders and rerun the upgrade."
-                    )
-                );
+                _issues.Add(LayoutFindings.ConflictingContents(id, set));
                 return;
             }
             foreach (var (path, bytes) in source)
@@ -265,12 +236,12 @@ internal sealed class LayoutSetMigration
             if (binding.Issue == TaskBindingIssue.DuplicateDataTypeId)
                 _duplicateDataTypesBlockBinding = true;
             else
-                _issues.Add(LayoutFindings.Binding(id, set.Id, binding.Issue));
+                _issues.Add(LayoutFindings.Binding(id, set, binding.Issue));
             return;
         }
         if (edit is TaskSettings.Conflict)
         {
-            _issues.Add(LayoutFindings.SettingsConflict(id, target is null ? set.Id : id));
+            _issues.Add(LayoutFindings.SettingsConflict(id, set, target is null ? set.Id : id));
             return;
         }
         var proposed = edit is TaskSettings.Changed replacement ? replacement.Content.ToArray() : current;
@@ -282,7 +253,7 @@ internal sealed class LayoutSetMigration
             var expected = fromSource is TaskSettings.Changed changed ? changed.Content.Span : source.AsSpan();
             if (fromSource is TaskSettings.Conflict or TaskSettings.InvalidBinding || !expected.SequenceEqual(proposed))
             {
-                _issues.Add(LayoutFindings.SettingsConflict(id, id));
+                _issues.Add(LayoutFindings.SettingsConflict(id, set, id));
                 return;
             }
         }
@@ -318,7 +289,6 @@ internal sealed class LayoutSetPlan
     public IReadOnlyList<DocumentEdit> Edits { get; init; } = [];
     public IReadOnlyList<string> RetiredFolders { get; init; } = [];
     public IReadOnlyList<UpgradeFinding> Findings { get; init; } = [];
-    public IReadOnlyList<string> Todos => [.. Findings.Where(f => f.Disposition is null).Select(f => f.Guidance)];
     public bool LayoutSetsDeleted => Edits.Count > 0;
     public int MigratedFolderCount { get; init; }
     public int RenamedFolderCount { get; init; }

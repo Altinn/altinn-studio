@@ -192,8 +192,6 @@ internal sealed class LayoutMigrations(string projectFolder)
         var migrator = new LayoutSetsToTaskUiMigrator(projectFolder, context.Edits.Apply);
         var result = migrator.Migrate();
 
-        foreach (var todo in result.Todos)
-            log.Todo(todo);
         if (result.Findings.Count > 0)
             log.DescribeStep(result.Findings);
 

@@ -44,8 +44,13 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         Assert.Equal("connectDataModel", action.ActionId);
         Assert.Equal(UpgradeSeverity.Manual, action.Severity);
         Assert.Equal("Task_1", action.Subject);
-        Assert.Equal("App/ui/layout-sets.json", Assert.Single(action.Evidence).Path);
-        Assert.Contains("no dataType", action.Guidance, StringComparison.Ordinal);
+        Assert.Equal(UpgradeDisposition.Manual, action.Disposition);
+        Assert.Empty(action.Title);
+        Assert.Empty(action.Guidance);
+        Assert.Empty(Assert.Single(report.Steps, s => s.RuleId == "layouts.tasks").Messages);
+        var evidence = Assert.Single(action.Evidence);
+        Assert.Equal("App/ui/layout-sets.json", evidence.Path);
+        Assert.Equal(new LayoutSetLocation("form", null, null), evidence.Layout);
         Assert.Equal(mapping, app.Read("ui/layout-sets.json"));
         Assert.Equal(action.Code, Assert.Single(new LayoutSetsToTaskUiMigrator(app.Root).Migrate().Findings).Code);
     }
@@ -168,7 +173,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         Assert.Equal("resolveDuplicateDataType", action.ActionId);
         Assert.Equal(UpgradeSeverity.Manual, action.Severity);
         Assert.Equal("extra", action.Subject);
-        Assert.Contains("'extra'", Assert.Single(result.Todos), StringComparison.Ordinal);
+        Assert.Equal(UpgradeDisposition.Manual, action.Disposition);
         Assert.All(action.Evidence, evidence => Assert.Equal("App/config/applicationmetadata.json", evidence.Path));
         Assert.Equal(["dataTypes[0].id", "dataTypes[2].id"], action.Evidence.Select(e => e.Symbol));
         Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
@@ -228,7 +233,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         var result = new LayoutSetsToTaskUiMigrator(_app.Root).Migrate();
 
         Assert.True(result.LayoutSetsDeleted);
-        Assert.Empty(result.Todos);
+        Assert.Empty(result.Findings);
     }
 
     private void WriteBinding(string taskType)
@@ -255,7 +260,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
 
         var result = new LayoutSetsToTaskUiMigrator(_app.Root).Migrate();
 
-        Assert.Single(result.Todos);
+        Assert.Equal("resolveDestination", Assert.Single(result.Findings).ActionId);
         Assert.False(result.LayoutSetsDeleted);
         Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
         Assert.Equal("Keep this file", _app.Read("ui/Task_2"));
@@ -282,9 +287,15 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         var second = migrator.Migrate();
 
         Assert.False(first.LayoutSetsDeleted);
-        Assert.Single(first.Todos);
-        Assert.Equal("task.defaultDataType.ambiguous", Assert.Single(first.Findings).Code);
-        Assert.Equal(first.Todos, second.Todos);
+        var action = Assert.Single(first.Findings);
+        Assert.Equal("task.defaultDataType.ambiguous", action.Code);
+        Assert.Equal("resolveLayoutMapping", action.ActionId);
+        Assert.Equal("Task_1", action.Subject);
+        Assert.Equal(
+            [new LayoutSetLocation("main", "Main", null), new LayoutSetLocation("subform", "Subform", null)],
+            action.Evidence.Select(e => e.Layout)
+        );
+        Assert.Equal(action.Evidence, Assert.Single(second.Findings).Evidence);
         Assert.Equal(layoutSets, _app.Read("ui/layout-sets.json"));
         Assert.True(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "main")));
         Assert.True(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "subform")));
@@ -307,7 +318,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
 
         var result = new LayoutSetsToTaskUiMigrator(_app.Root).Migrate();
 
-        Assert.Empty(result.Todos);
+        Assert.Empty(result.Findings);
         Assert.True(result.LayoutSetsDeleted);
         Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "Task_1", "layouts", "Page.json")));
         Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "subform", "layouts", "Page.json")));
@@ -326,7 +337,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
 
         var result = new LayoutSetsToTaskUiMigrator(_app.Root).Migrate();
 
-        Assert.Empty(result.Todos);
+        Assert.Empty(result.Findings);
         Assert.True(result.LayoutSetsDeleted);
         Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "subform", "layouts", "Page.json")));
     }
@@ -351,7 +362,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
 
         var result = new LayoutSetsToTaskUiMigrator(_app.Root).Migrate();
 
-        Assert.Empty(result.Todos);
+        Assert.Empty(result.Findings);
         Assert.True(result.LayoutSetsDeleted);
         Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "Task_1", "layouts", "Page.json")));
         Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "subform", "layouts", "Page.json")));
@@ -362,7 +373,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
     [Theory]
     [InlineData("""{ "id": "subform", "dataType": "Subform", "type": "subform", "tasks": ["Task_2"] }""", true)]
     [InlineData("""{ "id": "subform", "dataType": "Subform", "tasks": ["Task_2"] }""", false)]
-    public void TaskOnlyASubformSetListsGetsATodo(string subformSet, bool marked)
+    public void TaskOnlyASubformSetListsNeedsManualReview(string subformSet, bool marked)
     {
         // The v8 app showed the subform's pages for Task_2, which the subform's folder is not moved to.
         _app.Write(
@@ -377,9 +388,14 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         Assert.True(result.LayoutSetsDeleted);
         Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "subform", "layouts", "Page.json")));
         Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "Task_2")));
-        var todo = Assert.Single(result.Todos);
-        Assert.Contains("copy folder 'subform' to 'Task_2'", todo, StringComparison.Ordinal);
-        Assert.Equal(marked, todo.Contains("remove \"type\"", StringComparison.Ordinal));
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("layout.subform.task", action.Code);
+        Assert.Equal(UpgradeDisposition.Manual, action.Disposition);
+        Assert.Equal("Task_2", action.Subject);
+        Assert.Equal(
+            new LayoutSetLocation("subform", "Subform", marked ? "subform" : null),
+            Assert.Single(action.Evidence).Layout
+        );
     }
 
     [Fact]

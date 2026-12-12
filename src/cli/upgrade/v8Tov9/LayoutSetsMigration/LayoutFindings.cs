@@ -2,70 +2,65 @@ using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration;
 
-/// <summary>The upgrade's decisions about what to retain and how to fix a blocked conversion.</summary>
+/// <summary>Decisions about a layout conversion. Each affected mapping is evidence for one action.</summary>
 internal static class LayoutFindings
 {
-    internal static UpgradeFinding Binding(string id, string source, TaskBindingIssue issue) =>
+    private const string Ambiguous = "task.defaultDataType.ambiguous";
+
+    internal static UpgradeFinding Binding(string id, LayoutSet source, TaskBindingIssue issue) =>
         issue switch
         {
-            TaskBindingIssue.MissingDataType => Blocked(
+            TaskBindingIssue.MissingDataType => Manual(
+                "task.defaultDataType.missing",
+                "connectDataModel",
                 id,
-                "missing",
-                $"Layout set '{source}' had no dataType in layout-sets.json. Connect a data model to '{id}' and rerun the upgrade."
+                Mapping(source)
             ),
-            TaskBindingIssue.MetadataUnavailable => Blocked(
+            TaskBindingIssue.MetadataUnavailable => Manual(
+                "task.defaultDataType.unavailable",
+                "connectDataModel",
                 id,
-                "unavailable",
-                $"Cannot check the data type mapped to '{id}'. Restore a valid applicationmetadata.json and rerun the upgrade.",
+                Mapping(source),
                 new UpgradeEvidence(TaskBindingReader.Metadata, 0, "dataTypes")
             ),
-            TaskBindingIssue.UndeclaredDataType => Blocked(
+            TaskBindingIssue.UndeclaredDataType => Manual(
+                "task.defaultDataType.notFound",
+                "connectDataModel",
                 id,
-                "notFound",
-                $"The data type mapped to '{id}' is not declared in applicationmetadata.json. Correct the mapping and rerun the upgrade.",
+                Mapping(source),
                 new UpgradeEvidence(TaskBindingReader.Metadata, 0, "dataTypes")
             ),
-            TaskBindingIssue.ProcessUnavailable => Blocked(
+            TaskBindingIssue.ProcessUnavailable => Manual(
+                "task.defaultDataType.process",
+                "connectDataModel",
                 id,
-                "process",
-                $"The process definition is invalid or ambiguous. Check the declaration of '{id}' before rerunning the upgrade.",
+                Mapping(source),
                 new UpgradeEvidence(TaskBindingReader.Process, 0, id)
             ),
-            TaskBindingIssue.UnknownTaskType => UpgradeFinding.Decision(
+            TaskBindingIssue.UnknownTaskType => Manual(
                 "task.defaultDataType.unknownTaskType",
-                "Task settings",
                 "checkTaskType",
-                UpgradeSeverity.Manual,
-                UpgradeDisposition.Manual,
-                [
-                    new UpgradeEvidence(TaskBindingReader.Process, 0, id),
-                    UpgradeEvidence.InApp("ui/layout-sets.json", 0, id),
-                ]
-            ) with
-            {
-                Subject = id,
-            },
+                id,
+                new UpgradeEvidence(TaskBindingReader.Process, 0, id),
+                Mapping(source)
+            ),
             _ => throw new ArgumentOutOfRangeException(nameof(issue)),
         };
 
-    internal static UpgradeFinding SettingsConflict(string id, string folder) =>
-        Blocked(
+    internal static UpgradeFinding SettingsConflict(string id, LayoutSet source, string folder) =>
+        Manual(
+            "task.defaultDataType.conflict",
+            "connectDataModel",
             id,
-            "conflict",
-            $"Settings.json for '{folder}' is invalid or conflicts with the layout mapping for '{id}'. Reconcile the files and rerun the upgrade.",
+            Mapping(source),
             UpgradeEvidence.InApp($"ui/{folder}/Settings.json", 0, "defaultDataType")
         );
 
     internal static UpgradeFinding DuplicateId(DuplicateDataType duplicate) =>
-        new(
+        Manual(
             "task.defaultDataType.duplicateId",
-            "Task settings",
             "resolveDuplicateDataType",
             duplicate.Id,
-            UpgradeSeverity.Manual,
-            $"Resolve duplicate data type ID '{duplicate.Id}'",
-            $"applicationmetadata.json declares the data type ID '{duplicate.Id}' more than once. "
-                + "Give each data type a unique ID, update references to any renamed IDs and rerun the upgrade.",
             [
                 .. duplicate.Indices.Select(index => new UpgradeEvidence(
                     TaskBindingReader.Metadata,
@@ -75,64 +70,71 @@ internal static class LayoutFindings
             ]
         );
 
-    internal static UpgradeFinding Ambiguous(string id, string message) => Blocked(id, "ambiguous", message);
+    internal static UpgradeFinding SettingsCollision(string folder) =>
+        Manual(Ambiguous, "resolveSettingsPath", folder, UpgradeEvidence.InApp($"ui/{folder}/Settings.json", 0, ""));
 
-    private static UpgradeFinding Blocked(
-        string id,
-        string reason,
-        string guidance,
-        params UpgradeEvidence[] evidence
-    ) =>
-        new(
-            $"task.defaultDataType.{reason}",
-            "Task settings",
-            reason == "ambiguous" ? "resolveLayoutMapping" : "connectDataModel",
-            id,
-            UpgradeSeverity.Manual,
-            reason == "ambiguous" ? $"Resolve the layout mapping for {id}" : $"Connect a data model to {id}",
-            guidance,
-            [UpgradeEvidence.InApp("ui/layout-sets.json", 0, id), .. evidence]
-        );
+    internal static UpgradeFinding FolderNameCollision(LayoutSet set) =>
+        Manual(Ambiguous, "checkLayoutFolderName", set.Id, Mapping(set));
+
+    internal static UpgradeFinding DuplicateSource(LayoutSet first, LayoutSet second) =>
+        Manual(Ambiguous, "deduplicateLayoutSet", second.Id, Mapping(first), Mapping(second));
+
+    internal static UpgradeFinding DuplicateDestination(string id, LayoutSet first, LayoutSet second) =>
+        Manual(Ambiguous, "resolveLayoutMapping", id, Mapping(first), Mapping(second));
+
+    internal static UpgradeFinding SourceOverwrite(string id, LayoutSet source, LayoutSet other) =>
+        Manual(Ambiguous, "avoidSourceOverwrite", id, Mapping(source), Mapping(other));
+
+    internal static UpgradeFinding DestinationCollision(string id, LayoutSet source) =>
+        Manual(Ambiguous, "resolveDestination", id, Mapping(source));
+
+    internal static UpgradeFinding MissingFolder(string id, LayoutSet source) =>
+        Manual(Ambiguous, "restoreLayoutFolder", id, Mapping(source));
+
+    internal static UpgradeFinding ConflictingContents(string id, LayoutSet source) =>
+        Manual(Ambiguous, "reconcileFolders", id, Mapping(source));
 
     internal static UpgradeFinding InvalidMapping() =>
-        new(
+        Manual(
             "layout.mapping.invalid",
-            "Task settings",
             "resolveLayoutMapping",
             "layout-sets.json",
-            UpgradeSeverity.Manual,
-            "Repair the layout mapping",
-            "Check layout-sets.json. Each layout set and task ID must name a single UI folder.",
-            [UpgradeEvidence.InApp("ui/layout-sets.json", 0, "sets")]
+            UpgradeEvidence.InApp("ui/layout-sets.json", 0, "sets")
         );
 
     internal static UpgradeFinding GlobalSettings() =>
-        new(
+        Manual(
             "layout.settings.conflict",
-            "Task settings",
             "reconcileGlobalSettings",
             "Settings.json",
-            UpgradeSeverity.Manual,
-            "Reconcile global UI settings",
-            "The existing UI settings differ from uiSettings in layout-sets.json. Reconcile the files and rerun the upgrade.",
-            [
-                UpgradeEvidence.InApp("ui/layout-sets.json", 0, "uiSettings"),
-                UpgradeEvidence.InApp("ui/Settings.json", 0, ""),
-            ]
+            UpgradeEvidence.InApp("ui/layout-sets.json", 0, "uiSettings"),
+            UpgradeEvidence.InApp("ui/Settings.json", 0, "")
         );
 
     internal static UpgradeFinding Subform(string taskId, LayoutSet set) =>
-        new(
-            "layout.subform.task",
+        Manual("layout.subform.task", "reviewSubform", taskId, Mapping(set));
+
+    private static UpgradeEvidence Mapping(LayoutSet set) =>
+        UpgradeEvidence.InApp("ui/layout-sets.json", 0, set.Id) with
+        {
+            Layout = new LayoutSetLocation(set.Id, set.DataType, set.Type),
+        };
+
+    private static UpgradeFinding Manual(
+        string code,
+        string action,
+        string subject,
+        params UpgradeEvidence[] evidence
+    ) =>
+        UpgradeFinding.Decision(
+            code,
             "Task settings",
-            "reviewSubform",
-            taskId,
+            action,
             UpgradeSeverity.Manual,
-            $"Check the UI for {taskId}",
-            $"Layout set '{set.Id}' is a subform, so it kept its folder instead of moving to task folder "
-                + $"'{taskId}', which it also lists. Task '{taskId}' has no UI folder now. If it should show the "
-                + $"subform's pages, copy folder '{set.Id}' to '{taskId}'"
-                + (set.Type is null ? "." : " and remove \"type\" from the copy's Settings.json."),
-            [UpgradeEvidence.InApp($"ui/{set.Id}", 0, taskId)]
-        );
+            UpgradeDisposition.Manual,
+            evidence
+        ) with
+        {
+            Subject = subject,
+        };
 }

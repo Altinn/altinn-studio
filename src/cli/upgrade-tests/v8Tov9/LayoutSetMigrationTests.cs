@@ -120,18 +120,24 @@ public sealed class LayoutSetMigrationTests
     }
 
     [Theory]
-    [InlineData("""{"sets":[{"id":"missing","tasks":["A"]}]}""")]
-    [InlineData("""{"sets":[{"id":"form","tasks":["A","a"]}]}""")]
-    [InlineData("""{"sets":[{"id":"form","tasks":["A"]},{"id":"form","tasks":["B"]}]}""")]
-    [InlineData("""{"sets":[{"id":"form","tasks":["A"]},{"id":"A","tasks":["B"]}]}""")]
-    public void UnresolvedMappingsCannotRetireTheOriginalDocuments(string mapping)
+    [InlineData("""{"sets":[{"id":"missing","tasks":["A"]}]}""", "restoreLayoutFolder")]
+    [InlineData("""{"sets":[{"id":"form","tasks":["A","a"]}]}""", "resolveLayoutMapping")]
+    [InlineData("""{"sets":[{"id":"form","tasks":["A"]},{"id":"form","tasks":["B"]}]}""", "deduplicateLayoutSet")]
+    [InlineData("""{"sets":[{"id":"form","tasks":["A"]},{"id":"A","tasks":["B"]}]}""", "avoidSourceOverwrite")]
+    public void UnresolvedMappingsCannotRetireTheOriginalDocuments(string mapping, string action)
     {
         var files = Documents();
         files["layout-sets.json"] = Encoding.UTF8.GetBytes(mapping);
         var plan = LayoutSetMigration.Plan(files, _bindings);
         Assert.Empty(plan.Edits);
         Assert.Empty(plan.RetiredFolders);
-        Assert.Equal("task.defaultDataType.ambiguous", Assert.Single(plan.Findings).Code);
+        var finding = Assert.Single(plan.Findings);
+        Assert.Equal("task.defaultDataType.ambiguous", finding.Code);
+        Assert.Equal(action, finding.ActionId);
+        Assert.Equal(UpgradeDisposition.Manual, finding.Disposition);
+        Assert.Empty(finding.Title);
+        Assert.Empty(finding.Guidance);
+        Assert.All(finding.Evidence, e => Assert.NotNull(e.Layout));
     }
 
     [Theory]

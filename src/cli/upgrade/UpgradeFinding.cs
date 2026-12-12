@@ -52,6 +52,10 @@ public sealed record UpgradeEvidence(string Path, int Line, string Symbol)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TaskBindingLocation? Binding { get; init; }
 
+    /// <summary>The original layout set mapped to the affected task or UI folder.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LayoutSetLocation? Layout { get; init; }
+
     /// <summary>Version selection constraints and, for a failed lookup, the affected package.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PackageTargetLocation? PackageTarget { get; init; }
@@ -81,6 +85,9 @@ public sealed record TaskBindingLocation(
     int Start,
     int End
 );
+
+/// <summary>A source declaration in layout-sets.json. A subform may be inferred even when type is absent.</summary>
+public sealed record LayoutSetLocation(string LayoutSetId, string? DataType, string? Type);
 
 /// <summary>
 /// NuGet major and floor used for the app library pair. A failed package search also identifies
