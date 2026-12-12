@@ -1,6 +1,5 @@
 using System.Security;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml;
@@ -30,12 +29,6 @@ internal static class SubformPdfConfigMigration
     /// <summary>Matches after each line ending: LF, CRLF or CR.</summary>
     private static readonly Regex _lineEnd = new(@"(?<=\r\n|\r(?!\n)|\n)", RegexOptions.CultureInvariant);
 
-    private static readonly JsonDocumentOptions _layoutOptions = new()
-    {
-        CommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true,
-    };
-
     /// <summary>
     /// A task to rewrite, with the subform's UI folder its component copy names, and the data type to give that
     /// folder when its settings have none.
@@ -45,7 +38,7 @@ internal static class SubformPdfConfigMigration
         XElement ComponentIdElement,
         XElement? DataTypeIdElement,
         string UiFolder,
-        string TaskFolder,
+        SubformCopy Copy,
         string? DataTypeToAdd
     );
 
@@ -54,7 +47,7 @@ internal static class SubformPdfConfigMigration
     /// subform folder whose data type needs checking, and what to do about it. No messages means there was no
     /// subform PDF task to migrate.
     /// </summary>
-    public static async Task<MigrationResult> Plan(string projectFolder)
+    public static async Task<MigrationResult> Plan(string projectFolder, CancellationToken cancellationToken)
     {
         var builder = new MigrationResultBuilder();
 
@@ -67,7 +60,7 @@ internal static class SubformPdfConfigMigration
         XDocument doc;
         try
         {
-            (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(processFile));
+            (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(processFile, cancellationToken));
             doc = XDocument.Parse(text, LoadOptions.SetLineInfo);
         }
         catch (Exception ex) when (ex is DecoderFallbackException or XmlException)
@@ -102,11 +95,13 @@ internal static class SubformPdfConfigMigration
             return builder.Build();
         }
 
+        var workspace = await LayoutMigrationWorkspace.Load(projectFolder, cancellationToken);
         var folders = new Dictionary<string, SubformSettings>(StringComparer.Ordinal);
         var plans = new List<SubformPlan>();
         foreach (var (taskId, config) in tasks)
         {
-            if (PlanTask(uiPath, taskId, config, folders, builder) is { } plan)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (PlanTask(uiPath, workspace, taskId, config, folders, builder) is { } plan)
                 plans.Add(plan);
         }
 
@@ -146,13 +141,12 @@ internal static class SubformPdfConfigMigration
         // The process is written before any copy is removed, so a failure leaves the v8 setup working.
         builder.Edits.Add(Utf8TextFile.ReplaceText(processFile, text, rewritten, hadBom));
 
-        var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
         foreach (var plan in applied)
         {
             var added = folders.TryGetValue(plan.UiFolder, out var settings)
                 ? settings.Include(plan, builder)
                 : default;
-            var copiesRemoved = workspace is null ? 0 : RemoveCopy(workspace, plan);
+            var copiesRemoved = plan.Copy.Remove() ? 1 : 0;
             builder.Findings.Add(
                 UpgradeFinding.Review(
                     "pdf.updatedSubformTask",
@@ -170,7 +164,7 @@ internal static class SubformPdfConfigMigration
             if (folder.Edit() is { } edit)
                 builder.Edits.Add(edit);
         if (workspace is not null)
-            builder.Edits.AddRange(workspace.PlanEdits());
+            builder.Edits.AddRange(workspace.PlanEdits(cancellationToken));
 
         builder.Findings.Add(
             UpgradeFinding.Review(
@@ -220,6 +214,7 @@ internal static class SubformPdfConfigMigration
     /// </summary>
     private static SubformPlan? PlanTask(
         string uiPath,
+        LayoutMigrationWorkspace? workspace,
         string taskId,
         XElement config,
         Dictionary<string, SubformSettings> folders,
@@ -244,15 +239,30 @@ internal static class SubformPdfConfigMigration
             return null;
         }
 
-        var taskFolder = Path.Combine(uiPath, taskId);
-        var copies = Directory.Exists(Path.Combine(taskFolder, AppPaths.LayoutsFolderName))
-            ? Directory
-                .EnumerateFiles(Path.Combine(taskFolder, AppPaths.LayoutsFolderName), "*.json")
-                .SelectMany(file => Components(file) ?? [])
-                .Where(component => IsSubform(component, componentId))
-                .ToList()
-            : [];
+        var layouts = Path.Combine(uiPath, taskId, AppPaths.LayoutsFolderName);
+        if (workspace is not null)
+        {
+            var unreadable = workspace
+                .UnreadableFilesIn(layouts)
+                .Select(issue => issue.Site)
+                .Concat(workspace.ManualLayoutsIn(layouts).Select(file => UpgradeEvidence.File(file.RelativePath)))
+                .ToList();
+            if (unreadable.Count > 0)
+            {
+                builder.Findings.Add(
+                    UpgradeFinding.Manual(
+                        "pdf.unreadableSubformPages",
+                        subject: taskId,
+                        evidence: [site, .. unreadable]
+                    )
+                );
+                return null;
+            }
+        }
 
+        var copies = (workspace?.DocumentsIn(layouts) ?? [])
+            .SelectMany(page => SubformCopiesOnPage(page, componentId))
+            .ToList();
         if (copies.Count != 1)
         {
             builder.Findings.Add(
@@ -266,7 +276,7 @@ internal static class SubformPdfConfigMigration
             return null;
         }
 
-        var uiFolder = StringValue(copies[0]["layoutSet"]);
+        var uiFolder = StringValue(copies[0].Component["layoutSet"]);
         if (
             string.IsNullOrWhiteSpace(uiFolder)
             || uiFolder.IndexOfAny(['/', '\\']) >= 0
@@ -321,7 +331,7 @@ internal static class SubformPdfConfigMigration
             componentIds[0],
             dataTypeIds.FirstOrDefault(),
             uiFolder,
-            taskFolder,
+            copies[0],
             dataTypeToAdd
         );
     }
@@ -391,25 +401,33 @@ internal static class SubformPdfConfigMigration
         return match.Success ? match : null;
     }
 
-    /// <summary>
-    /// Removes the Subform component copy from the layouts in the task's UI folder, and returns how many it
-    /// removed. A page left empty stays for the service task page step, which removes it.
-    /// </summary>
-    private static int RemoveCopy(LayoutMigrationWorkspace workspace, SubformPlan plan)
+    // Only remove the exact component that established the new folder, after the process
+    // rewrite has succeeded. The service task page step handles any page left empty.
+    private sealed record SubformCopy(LayoutMigrationWorkspace.LayoutDocument Page, JsonObject Component)
     {
-        var componentId = plan.ComponentIdElement.Value.Trim();
-        var layouts = workspace.DocumentsIn(Path.Combine(plan.TaskFolder, AppPaths.LayoutsFolderName)).ToHashSet();
-        return workspace
-            .ApplyDocuments(document =>
-            {
-                if (!layouts.Contains(document) || document.Root["data"]?["layout"] is not JsonArray components)
-                    return 0;
-                var copies = components.OfType<JsonObject>().Where(c => IsSubform(c, componentId)).ToList();
-                foreach (var copy in copies)
-                    components.Remove(copy);
-                return copies.Count;
-            })
-            .Changes;
+        internal bool Remove()
+        {
+            if (Component.Parent is not JsonArray components || !components.Remove(Component))
+                return false;
+            Page.MarkModified();
+            return true;
+        }
+    }
+
+    private static IEnumerable<SubformCopy> SubformCopiesOnPage(
+        LayoutMigrationWorkspace.LayoutDocument page,
+        string componentId
+    )
+    {
+        if (
+            page.Root is not JsonObject root
+            || root["data"] is not JsonObject data
+            || data["layout"] is not JsonArray components
+        )
+            yield break;
+        foreach (var component in components.OfType<JsonObject>())
+            if (IsSubform(component, componentId))
+                yield return new SubformCopy(page, component);
     }
 
     // Several tasks may name one folder. Only tasks whose process edits succeeded contribute
@@ -441,21 +459,6 @@ internal static class SubformPdfConfigMigration
             _included && Document.CompleteSubform(_dataType) is V9TaskSettingsEdit.Changed changed
                 ? new DocumentEdit(path, original, changed.Content.ToArray())
                 : null;
-    }
-
-    private static List<JsonObject>? Components(string layoutFile)
-    {
-        try
-        {
-            var (text, _) = Utf8TextFile.Decode(File.ReadAllBytes(layoutFile));
-            return JsonNode.Parse(text, documentOptions: _layoutOptions)?["data"]?["layout"] is JsonArray layout
-                ? [.. layout.OfType<JsonObject>()]
-                : null;
-        }
-        catch (Exception ex) when (ex is JsonException or DecoderFallbackException or InvalidOperationException)
-        {
-            return null;
-        }
     }
 
     private static bool IsSubform(JsonObject component, string componentId) =>

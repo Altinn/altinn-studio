@@ -129,8 +129,10 @@ internal sealed class LayoutMigrationWorkspace
     internal IEnumerable<ManualLayout> ManualLayoutsIn(string layoutsDirectory) =>
         InDirectory(ManualLayouts, file => file.FilePath, layoutsDirectory);
 
-    public bool HasUnreadableFileIn(string layoutsDirectory) =>
-        InDirectory(_unreadableFiles, issue => issue.FilePath, layoutsDirectory).Any();
+    internal IEnumerable<LayoutReadFailure> UnreadableFilesIn(string layoutsDirectory) =>
+        InDirectory(_unreadableFiles, issue => issue.FilePath, layoutsDirectory);
+
+    public bool HasUnreadableFileIn(string layoutsDirectory) => UnreadableFilesIn(layoutsDirectory).Any();
 
     public IReadOnlyList<DocumentEdit> PlanEdits(CancellationToken cancellationToken = default)
     {

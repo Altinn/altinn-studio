@@ -32,6 +32,8 @@ internal static partial class UpgradePresentation
             ("pdf.invalidSubformConfig", _) =>
                 $"Left subform PDF task '{taskId}' unchanged, because its subformPdfConfig does not have exactly one "
                     + $"{ComponentIdName}, at most one {DataTypeIdName} and no {UiFolderName}. {SubformManualFix(taskId)}",
+            ("pdf.unreadableSubformPages", _) =>
+                $"Left subform PDF task '{taskId}' unchanged because its component could not be verified. Check {string.Join(", ", finding.Evidence.Skip(1).Select(site => site.Path))} and run the upgrade again.",
             ("pdf.unresolvedSubformComponent", SubformCopies copies) =>
                 $"Left subform PDF task '{taskId}' unchanged, because ui/{taskId}/layouts has "
                     + (

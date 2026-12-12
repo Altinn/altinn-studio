@@ -23,7 +23,8 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => TempAppFolder.ApplyAsync(SubformPdfConfigMigration.Plan(_app.Root));
+    private Task<MigrationResult> Migrate() =>
+        TempAppFolder.ApplyAsync(SubformPdfConfigMigration.Plan(_app.Root, TestContext.Current.CancellationToken));
 
     [Fact]
     public async Task NamesTheSubformFolderAndRemovesTheCopy()
@@ -108,6 +109,25 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
         Assert.Equal(Process(SubformPdfTask("SubformPdf", uiFolder: "SubformFolder")), _app.Read(ProcessPath));
         Assert.Equal(["custom-text"], ComponentIds("SubformPdf"));
         Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "SubformPdf", "RuleHandler.js")));
+    }
+
+    [Fact]
+    public async Task DoesNotRewriteTheProcessFromACopyOnAnAmbiguousPage()
+    {
+        var process = Process(SubformPdfTask("SubformPdf", "Subform", "SubformModel"));
+        _app.Write(ProcessPath, process);
+        WriteSubformFolder("SubformFolder", "SubformModel");
+        WriteTaskFolder("SubformPdf", GeneratedCopy + """, {"other":{"id":1,"id":2}}""");
+
+        var plan = await SubformPdfConfigMigration.Plan(_app.Root, TestContext.Current.CancellationToken);
+
+        Assert.True(plan.RequiresManualFollowUp);
+        var finding = Assert.Single(plan.Findings);
+        Assert.Equal("pdf.unreadableSubformPages", finding.Code);
+        Assert.Equal("App/ui/SubformPdf/layouts/ServiceTask.json", finding.Evidence[1].Path);
+        Assert.Contains("SubformPdf", Assert.Single(plan.Todos), StringComparison.Ordinal);
+        Assert.Empty(plan.Edits);
+        Assert.Equal(process, _app.Read(ProcessPath));
     }
 
     [Fact]
@@ -311,7 +331,7 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
         WriteTaskFolder("SubformPdf_A", GeneratedCopy);
         WriteTaskFolder("SubformPdf_B", GeneratedCopy);
 
-        var plan = await SubformPdfConfigMigration.Plan(_app.Root);
+        var plan = await SubformPdfConfigMigration.Plan(_app.Root, TestContext.Current.CancellationToken);
         var settings = Assert.Single(plan.Edits, edit => Path.GetFileName(edit.Path) == "Settings.json");
         Assert.Equal(_app.ReadBytes("ui/SubformFolder/Settings.json"), settings.Expected);
         var result = TempAppFolder.Apply(plan);

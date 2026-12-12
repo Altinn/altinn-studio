@@ -50,7 +50,10 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
     public IEnumerable<Migration> AfterLayouts(RestoredApi? api, Migration? restore)
     {
         var scanner = source.Scanner;
-        yield return Migration.Define("app.subformPdfConfig", _ => SubformPdfConfigMigration.Plan(projectFolder));
+        yield return Migration.Define(
+            "app.subformPdfConfig",
+            context => SubformPdfConfigMigration.Plan(projectFolder, context.CancellationToken)
+        );
         yield return Migration.Define(
             "app.invalidValidationMasks",
             context => InvalidValidationMaskMigration.Plan(projectFolder, context.CancellationToken, settingsOnly: true)
