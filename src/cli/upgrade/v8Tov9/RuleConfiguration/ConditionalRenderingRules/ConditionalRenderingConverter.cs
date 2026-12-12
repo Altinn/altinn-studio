@@ -104,7 +104,7 @@ internal sealed class ConditionalRenderingConverter
             result.FailedConversions = rules.Count;
             return result;
         }
-        var jsParser = new RuleHandlerParser(ruleHandlerPath);
+        var jsParser = new RuleHandlerParser(ruleHandlerPath, _messages.Warn);
         jsParser.Parse();
 
         // Initialize layout file manager
@@ -143,7 +143,7 @@ internal sealed class ConditionalRenderingConverter
         }
 
         var layoutManager = new LayoutFileManager(_workspace, layoutsPath);
-        var inputMetadata = new ConditionalRuleInputMetadata(_appBasePath, layoutSetPath);
+        var inputMetadata = new ConditionalRuleInputMetadata(_appBasePath, layoutSetPath, _messages.Warn);
 
         // Process each rule
         foreach (var ruleEntry in rules)

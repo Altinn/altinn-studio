@@ -14,8 +14,11 @@ internal sealed class RuleHandlerParser
     private readonly Dictionary<string, JavaScriptFunction> _dataProcessingFunctions = new();
     private readonly Dictionary<string, object?> _globalConstants = new();
 
-    public RuleHandlerParser(string ruleHandlerPath)
+    private readonly Action<string>? _warn;
+
+    public RuleHandlerParser(string ruleHandlerPath, Action<string>? warn = null)
     {
+        _warn = warn;
         _ruleHandlerPath = ruleHandlerPath;
     }
 
@@ -58,9 +61,7 @@ internal sealed class RuleHandlerParser
         }
         catch (Exception ex)
         {
-            // Log or handle parsing errors if needed
-            // For now, we'll silently fail to maintain backward compatibility
-            UpgradeConsole.WriteErrorLine($"[Error] Failed to parse {_ruleHandlerPath}: {ex.Message}");
+            _warn?.Invoke($"Failed to parse {_ruleHandlerPath}: {ex.Message}");
         }
     }
 

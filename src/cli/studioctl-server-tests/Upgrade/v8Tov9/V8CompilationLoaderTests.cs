@@ -175,13 +175,10 @@ public sealed class V8CompilationLoaderTests
         var report = new UpgradeReport();
         var compilation = Compile(ProbeTypeSource);
 
-        SemanticAnalysis result;
-        using (UpgradeConsole.Use(report, TextWriter.Null))
-        {
-            result = await V8CompilationLoader.LoadAsync(() =>
-                Task.FromResult(new SemanticAnalysis(compilation, null))
-            );
-        }
+        var result = await V8CompilationLoader.LoadAsync(
+            report,
+            () => Task.FromResult(new SemanticAnalysis(compilation, null))
+        );
 
         Assert.Same(compilation, result.Compilation);
         var step = Assert.Single(report.Steps);
@@ -196,13 +193,10 @@ public sealed class V8CompilationLoaderTests
     {
         var report = new UpgradeReport();
 
-        SemanticAnalysis result;
-        using (UpgradeConsole.Use(report, TextWriter.Null))
-        {
-            result = await V8CompilationLoader.LoadAsync(() =>
-                Task.FromResult(SemanticAnalysis.Unavailable("the project produced no compilation"))
-            );
-        }
+        var result = await V8CompilationLoader.LoadAsync(
+            report,
+            () => Task.FromResult(SemanticAnalysis.Unavailable("the project produced no compilation"))
+        );
 
         Assert.Null(result.Compilation);
         var message = Assert.Single(Assert.Single(report.Steps).Messages);
@@ -216,13 +210,10 @@ public sealed class V8CompilationLoaderTests
     {
         var report = new UpgradeReport();
 
-        SemanticAnalysis result;
-        using (UpgradeConsole.Use(report, TextWriter.Null))
-        {
-            result = await V8CompilationLoader.LoadAsync(() =>
-                throw new InvalidOperationException("MSBuild could not be located")
-            );
-        }
+        var result = await V8CompilationLoader.LoadAsync(
+            report,
+            () => throw new InvalidOperationException("MSBuild could not be located")
+        );
 
         Assert.Null(result.Compilation);
         Assert.Equal("MSBuild could not be located", result.UnavailableReason);
@@ -234,11 +225,9 @@ public sealed class V8CompilationLoaderTests
     [Fact]
     public async Task LoadAsync_PropagatesCancellation()
     {
-        using (UpgradeConsole.Use(new UpgradeReport(), TextWriter.Null))
-        {
-            await Assert.ThrowsAsync<OperationCanceledException>(() =>
-                V8CompilationLoader.LoadAsync(() => throw new OperationCanceledException())
-            );
-        }
+        var report = new UpgradeReport();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            V8CompilationLoader.LoadAsync(report, () => throw new OperationCanceledException())
+        );
     }
 }

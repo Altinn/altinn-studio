@@ -58,11 +58,11 @@ public sealed class WarnOnlyDetectorTests
         app.Write("Program.cs", """services.ConfigureMaskinportenClient("private-section");""");
         var starts = new List<string>();
         var report = new UpgradeReport { StepStarted = starts.Add };
-        using var scope = UpgradeConsole.Use(report, TextWriter.Null);
 
-        var result = await V8Tov9Upgrade.CheckRemovedCSharpApis(CSharpSourceScanner.ForProject(project), project);
+        var pipeline = new MigrationPipeline(app.Root, null, report, CancellationToken.None);
+        var result = await pipeline.Run(new CSharpMigrations(project, null).RemovedApiCheck());
 
-        Assert.Equal(3, result);
+        Assert.Equal(MigrationStatus.Manual, result);
         Assert.Equal(["Removed v9 C# APIs"], starts);
         var step = Assert.Single(report.Steps);
         Assert.True(step.Structured);

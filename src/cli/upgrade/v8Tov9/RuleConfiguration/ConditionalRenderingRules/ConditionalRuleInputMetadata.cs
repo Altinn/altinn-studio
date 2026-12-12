@@ -14,7 +14,7 @@ internal sealed class ConditionalRuleInputMetadata
     private readonly CalculationSchema? _schema;
     private readonly Dictionary<string, IReadOnlyList<string>> _options = new(StringComparer.Ordinal);
 
-    public ConditionalRuleInputMetadata(string projectFolder, string layoutFolder)
+    public ConditionalRuleInputMetadata(string projectFolder, string layoutFolder, Action<string>? warn = null)
     {
         var models = new DataModelResolver(projectFolder);
         models.LoadConfiguration();
@@ -24,7 +24,7 @@ internal sealed class ConditionalRuleInputMetadata
             modelDataType = model.DataType;
             if (!model.DataType.Contains('/') && !model.DataType.Contains('\\'))
                 _schema = CalculationSchema.Load(projectFolder, model.DataType);
-            var types = new DataModelTypeResolver(projectFolder);
+            var types = new DataModelTypeResolver(projectFolder, warn);
             if (types.LoadDataModelType(model))
                 _types = types;
         }
@@ -59,7 +59,7 @@ internal sealed class ConditionalRuleInputMetadata
                 var field = Text(binding) ?? Text((binding as JsonObject)?["field"]);
                 if (field == null)
                     continue;
-                var options = ReadOptions(projectFolder, component);
+                var options = ReadOptions(projectFolder, component, warn);
                 var values = options?.OfType<JsonObject>().Select(option => Text(option["value"])).ToList();
                 if (
                     Text(component["type"]) is not ("RadioButtons" or "Dropdown" or "Checkboxes")
@@ -119,7 +119,7 @@ internal sealed class ConditionalRuleInputMetadata
             .Replace("{0}", "", StringComparison.Ordinal)
             .Replace("{1}", "", StringComparison.Ordinal);
 
-    private static JsonArray? ReadOptions(string projectFolder, JsonObject component)
+    private static JsonArray? ReadOptions(string projectFolder, JsonObject component, Action<string>? warn)
     {
         if (component["source"] != null || component["mapping"] != null)
             return null;
@@ -146,7 +146,7 @@ internal sealed class ConditionalRuleInputMetadata
         }
         catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
         {
-            UpgradeConsole.WriteLine($"Could not read optional options file '{file}': {exception.Message}");
+            warn?.Invoke($"Could not read optional options file '{file}': {exception.Message}");
             return null;
         }
     }

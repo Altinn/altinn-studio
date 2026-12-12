@@ -42,19 +42,20 @@ internal static class V8CompilationLoader
     private const string StepName = "Semantic analysis";
 
     public static Task<SemanticAnalysis> LoadAsync(
+        UpgradeReport report,
         string projectFolder,
         string projectFile,
         CancellationToken cancellationToken
-    ) => LoadAsync(() => LoadCoreAsync(projectFolder, projectFile, cancellationToken));
+    ) => LoadAsync(report, () => LoadCoreAsync(projectFolder, projectFile, cancellationToken));
 
     /// <summary>
     /// Runs <paramref name="loadCore"/> and reports its outcome as the <c>Semantic analysis</c> step of
     /// the current upgrade run. Separated from the restore/design-time-build plumbing so the reporting
     /// can be exercised without an SDK or network.
     /// </summary>
-    internal static async Task<SemanticAnalysis> LoadAsync(Func<Task<SemanticAnalysis>> loadCore)
+    internal static async Task<SemanticAnalysis> LoadAsync(UpgradeReport report, Func<Task<SemanticAnalysis>> loadCore)
     {
-        UpgradeConsole.BeginStep(StepName);
+        var step = report.BeginStep(StepName);
         var timer = Stopwatch.StartNew();
         SemanticAnalysis result;
         try
@@ -73,14 +74,14 @@ internal static class V8CompilationLoader
 
         if (result.Compilation is not null)
         {
-            UpgradeConsole.Ok(
+            step.Ok(
                 $"Compiled the app against its current packages in {timer.Elapsed.TotalSeconds:0.0}s - "
                     + "detection uses exact symbol information."
             );
         }
         else
         {
-            UpgradeConsole.Warning(
+            step.Warning(
                 $"Semantic analysis unavailable after {timer.Elapsed.TotalSeconds:0.0}s - falling back to "
                     + $"syntax-based detection ({result.UnavailableReason}). The upgrade still runs; detection "
                     + "may over-report."

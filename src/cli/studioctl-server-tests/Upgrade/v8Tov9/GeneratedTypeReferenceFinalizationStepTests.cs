@@ -40,9 +40,9 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
         var scanner = CreateScanner(markReference);
         var original = _app.Read("Types.cs");
         var report = new UpgradeReport();
-        using var output = UpgradeConsole.Use(report, TextWriter.Null);
 
         await V8Tov9Upgrade.FinalizeGeneratedTypeReferencesAsync(
+            report,
             scanner,
             skipSemanticAnalysis,
             _ => throw new InvalidOperationException("Target loading must not run"),
@@ -64,11 +64,12 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
         var scanner = CreateScanner(markReference: true);
         var original = _app.Read("Types.cs");
         var report = new UpgradeReport();
-        using var output = UpgradeConsole.Use(report, TextWriter.Null);
-        UpgradeConsole.BeginStep("Earlier migration");
-        UpgradeConsole.Todo("Finish the removed API migration");
+
+        var step = report.BeginStep("Earlier migration");
+        step.Add("Finish the removed API migration", UpgradeMessageStatus.Todo);
 
         await V8Tov9Upgrade.FinalizeGeneratedTypeReferencesAsync(
+            report,
             scanner,
             skipSemanticAnalysis: false,
             _ =>
@@ -91,7 +92,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
         var scanner = CreateScanner(markReference: true);
         var original = _app.Read("Types.cs");
         var report = new UpgradeReport();
-        using var output = UpgradeConsole.Use(report, TextWriter.Null);
+
         using var workspace = new AdhocWorkspace();
         var project = workspace
             .AddProject("App", LanguageNames.CSharp)
@@ -99,6 +100,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
             .Project;
 
         await V8Tov9Upgrade.FinalizeGeneratedTypeReferencesAsync(
+            report,
             scanner,
             skipSemanticAnalysis: false,
             _ => Task.FromResult(new TargetProjectAnalysis([project], null)),
@@ -116,11 +118,12 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
     {
         var scanner = CreateScanner(markReference: true);
         var original = _app.Read("Types.cs");
-        using var output = UpgradeConsole.Use(new UpgradeReport(), TextWriter.Null);
+        var report = new UpgradeReport();
         using var cancellation = new CancellationTokenSource();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             V8Tov9Upgrade.FinalizeGeneratedTypeReferencesAsync(
+                report,
                 scanner,
                 skipSemanticAnalysis: false,
                 token =>

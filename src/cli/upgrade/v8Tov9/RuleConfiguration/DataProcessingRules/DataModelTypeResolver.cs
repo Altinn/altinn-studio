@@ -13,8 +13,11 @@ internal sealed class DataModelTypeResolver
     private INamedTypeSymbol? _rootDataModelType;
     private SemanticModel? _semanticModel;
 
-    public DataModelTypeResolver(string appBasePath)
+    private readonly Action<string>? _warn;
+
+    public DataModelTypeResolver(string appBasePath, Action<string>? warn = null)
     {
+        _warn = warn;
         _appBasePath = appBasePath;
     }
 
@@ -128,7 +131,7 @@ internal sealed class DataModelTypeResolver
         }
         catch (Exception ex)
         {
-            UpgradeConsole.WriteLine($"[Warning] Failed to load data model type from source: {ex.Message}");
+            _warn?.Invoke($"Failed to load data model type from source: {ex.Message}");
             return false;
         }
     }
@@ -387,7 +390,7 @@ internal sealed class DataModelTypeResolver
         var modelsDir = Path.Combine(_appBasePath, "App", "models");
         if (!Directory.Exists(modelsDir))
         {
-            UpgradeConsole.WriteLine($"[Warning] Models directory not found: {modelsDir}");
+            _warn?.Invoke($"Models directory not found: {modelsDir}");
             return null;
         }
 
@@ -415,7 +418,7 @@ internal sealed class DataModelTypeResolver
             return csFiles[0];
         }
 
-        UpgradeConsole.WriteLine($"[Warning] Could not find model source file for class '{className}'");
+        _warn?.Invoke($"Could not find model source file for class '{className}'");
         return null;
     }
 }

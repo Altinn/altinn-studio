@@ -4,7 +4,7 @@ namespace Altinn.Studio.Cli.Upgrade;
 /// Why a message is being shown. Rendering - color, label, layout - is the CLI's job; this only says
 /// what the message means.
 /// </summary>
-internal enum UpgradeMessageStatus
+public enum UpgradeMessageStatus
 {
     /// <summary>Neutral information, such as a count or a statistic.</summary>
     Info,
@@ -22,17 +22,16 @@ internal enum UpgradeMessageStatus
     Todo,
 
     /// <summary>
-    /// The step tried and failed. This says nothing about the process exit code - failure is still
-    /// decided by the exit codes in the upgrade paths themselves.
+    /// The migration failed and its candidate cannot be applied.
     /// </summary>
     Failed,
 }
 
 /// <summary>One reported message: a single line of text plus why it is being shown.</summary>
-internal sealed record UpgradeMessage(string Text, UpgradeMessageStatus Status);
+public sealed record UpgradeMessage(string Text, UpgradeMessageStatus Status);
 
 /// <summary>One migration step and everything it reported, in emission order.</summary>
-internal sealed record UpgradeStep(string Name, IReadOnlyList<UpgradeMessage> Messages, bool Structured = false);
+public sealed record UpgradeStep(string Name, IReadOnlyList<UpgradeMessage> Messages, bool Structured = false);
 
 /// <summary>
 /// Collects the structured result of an upgrade run: every step in the order it began, each with the
@@ -58,21 +57,13 @@ internal sealed class UpgradeReport
     public IReadOnlyList<UpgradeStep> Steps =>
         [.. _steps.Select(step => new UpgradeStep(step.Name, [.. step.Messages], step.Structured))];
 
-    public bool HasManualWork => _steps.Any(s => s.Messages.Any(m => m.Status == UpgradeMessageStatus.Todo));
-
-    public bool HasSteps => _steps.Count > 0;
-
-    /// <summary>
-    /// The step messages are being collected on - the one begun last - or <c>null</c> before the first
-    /// <see cref="BeginStep"/>. Steps run one after another, so the newest is always the open one.
-    /// </summary>
-    internal StepState? CurrentStep => _steps.Count > 0 ? _steps[^1] : null;
-
-    /// <summary>Starts a step and adds it to the report, making it the <see cref="CurrentStep"/>.</summary>
-    internal void BeginStep(string name)
+    /// <summary>The caller keeps the handle for the step it started.</summary>
+    internal StepState BeginStep(string name)
     {
-        _steps.Add(new StepState(name));
+        var step = new StepState(name);
+        _steps.Add(step);
         StepStarted?.Invoke(name);
+        return step;
     }
 
     /// <summary>The mutable backing of one step.</summary>
@@ -85,6 +76,12 @@ internal sealed class UpgradeReport
         internal IReadOnlyList<UpgradeFinding> Findings { get; private set; } = [];
 
         internal bool Structured { get; private set; }
+
+        internal void Ok(string text) => Add(text, UpgradeMessageStatus.Ok);
+
+        internal void Skip(string text) => Add(text, UpgradeMessageStatus.Skip);
+
+        internal void Warning(string text) => Add(text, UpgradeMessageStatus.Warning);
 
         internal void Add(string text, UpgradeMessageStatus status)
         {

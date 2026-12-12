@@ -10,11 +10,26 @@ internal sealed record MigrationResult(IReadOnlyList<UpgradeMessage> Messages)
     public MigrationResult()
         : this([]) { }
 
+    /// <summary>A batch relative to the inputs read by this rule.</summary>
+    public IReadOnlyList<DocumentEdit> Edits { get; init; } = [];
+
+    public MigrationStatus Status
+    {
+        get
+        {
+            if (Messages.Any(message => message.Status == UpgradeMessageStatus.Failed))
+                return MigrationStatus.Failed;
+            return RequiresManualFollowUp ? MigrationStatus.Manual : MigrationStatus.Completed;
+        }
+    }
+
     /// <summary>Where supplied, these decisions also represent the messages in the structured report.</summary>
     public IReadOnlyList<UpgradeFinding> Findings { get; init; } = [];
 
     /// <summary>Whether any message is work left for a human.</summary>
-    public bool RequiresManualFollowUp => Messages.Any(static message => message.Status == UpgradeMessageStatus.Todo);
+    public bool RequiresManualFollowUp =>
+        Messages.Any(static message => message.Status == UpgradeMessageStatus.Todo)
+        || Findings.Any(finding => finding.Severity == "manual");
 
     /// <summary>The warning texts</summary>
     public IReadOnlyList<string> Warnings => TextsOfStatus(UpgradeMessageStatus.Warning);

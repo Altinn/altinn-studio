@@ -1,0 +1,200 @@
+using Altinn.Studio.Cli.Upgrade.v8Tov9.DatepickerMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.DeprecatedLayoutPropertiesMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.NavigationButtonsMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
+
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+
+/// <summary>
+/// Conversions contribute to one retention set. A legacy input may be retired only when every
+/// consumer has finished and no consumer still needs the layout set for manual work.
+/// </summary>
+internal sealed class LayoutMigrations(string projectFolder)
+{
+    private readonly HashSet<string> layoutSetsToKeep = new(StringComparer.Ordinal);
+
+    internal IEnumerable<Migration> Rules()
+    {
+        const string retained =
+            "Kept all legacy rule files and layout-set folders because a migration failed. Resolve the reported error before rerunning.";
+        yield return new Migration("layouts.documents", "Layout files", "No v9 layout changes found", ConvertLayouts)
+        {
+            FailureGuidance = retained,
+        };
+        foreach (var migration in AppMigrations.LayoutSettings(projectFolder))
+            yield return migration;
+        yield return Migration.Sync(
+            "layouts.calculations",
+            "Calculations and data processors",
+            "No calculations to convert",
+            context => DataProcessorMigration.Convert(context, layoutSetsToKeep)
+        ) with
+        {
+            FailureGuidance = retained,
+        };
+        yield return Migration.Sync(
+            "layouts.cleanup",
+            "Legacy rule files",
+            "No legacy rule files found to clean up",
+            Cleanup
+        );
+        yield return Migration.Sync(
+            "layouts.tasks",
+            "Task-folder UI settings",
+            "No layout-sets.json found",
+            MoveToTasks
+        );
+    }
+
+    private async ValueTask<MigrationResult> ConvertLayouts(MigrationContext context)
+    {
+        var log = new MigrationLog();
+        var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
+        if (workspace is null)
+        {
+            log.Skip("No UI directory found");
+            return log.Result;
+        }
+
+        OrganizationLookupLayoutMigration.Apply(workspace);
+        CamelCaseLayoutPropertyMigration.Apply(workspace);
+        DatepickerTimeStampMigrator.Apply(workspace);
+        HeadingLayoutMigration.Apply(workspace);
+        FileUploadWithTagLayoutMigration.Apply(workspace);
+        var formPropertiesResult = ComponentFormPropertiesMigration.Apply(workspace);
+        DatepickerFormatMigration.Apply(workspace);
+        GridXlMigration.Apply(workspace);
+        var saveWhileTypingWarning = SaveWhileTypingMigration.Apply(workspace);
+        ShowBackButtonMigrator.Apply(workspace);
+        InvalidValidationMaskMigration.Apply(workspace);
+
+        var messages = new List<UpgradeMessage>();
+        messages.AddRange(formPropertiesResult.Messages.Messages);
+        if (saveWhileTypingWarning is not null)
+            messages.Warn(saveWhileTypingWarning);
+        foreach (var issue in workspace.Conflicts)
+            messages.Todo($"{issue.FilePath}: {issue.Reason} Resolve the conflicting bindings before rerunning.");
+        var deprecatedResult = new DeprecatedLayoutPropertiesMigrator(projectFolder).Apply(workspace);
+        messages.WarnRange(deprecatedResult.Warnings);
+        if (deprecatedResult.ManualActionRequired)
+        {
+            messages.Todo(
+                "Some layout properties removed in v9 could not be converted automatically. Review the warnings above."
+            );
+        }
+
+        var converter = new ConditionalRenderingConverter(projectFolder, workspace);
+        var stats = converter.ConvertAllLayoutSets();
+        messages.AddRange(converter.MigrationResult.Messages);
+
+        layoutSetsToKeep.UnionWith(converter.LayoutSetsRequiringManualWork);
+        foreach (var issue in workspace.Conflicts)
+            layoutSetsToKeep.Add(LayoutSetNameFor(issue.FilePath));
+        foreach (var path in deprecatedResult.FilesRequiringManualWork)
+            layoutSetsToKeep.Add(LayoutSetNameFor(path));
+        foreach (var path in workspace.ManualConversionFiles)
+        {
+            var layoutsDirectory = Path.GetDirectoryName(path);
+            var layoutSet = layoutsDirectory is null
+                ? "<unknown>"
+                : Directory.GetParent(layoutsDirectory)?.Name ?? "<unknown>";
+            layoutSetsToKeep.Add(layoutSet);
+            messages.Todo(
+                $"{path} still contains a MANUAL CONVERSION REQUIRED marker. Replace it with a valid hidden "
+                    + "expression and remove the corresponding rule from RuleConfiguration.json before rerunning."
+            );
+        }
+
+        foreach (var issue in workspace.UnreadableFiles)
+        {
+            layoutSetsToKeep.Add(LayoutSetNameFor(issue.FilePath));
+            messages.Todo($"{issue.FilePath} was left untouched: {issue.Reason}");
+        }
+
+        await workspace.Save(context.Edits);
+
+        var changedFiles = workspace.Documents.Count(static document => document.IsModified);
+        if (changedFiles > 0)
+        {
+            log.Ok($"Applied v9 layout changes across {changedFiles} layout file(s)");
+        }
+        if (stats.TotalRules > 0)
+            log.Ok($"Converted {stats.SuccessfulConversions} of {stats.TotalRules} conditional rendering rule(s)");
+
+        foreach (var message in messages)
+            log.Message(message.Status, message.Text);
+
+        if (changedFiles == 0 && stats.TotalRules == 0 && messages.Count == 0)
+            log.Skip("No v9 layout changes found");
+
+        return log.Result;
+    }
+
+    private static string LayoutSetNameFor(string layoutFile)
+    {
+        var layoutsDirectory = Path.GetDirectoryName(layoutFile);
+        return layoutsDirectory is null ? "<unknown>" : Directory.GetParent(layoutsDirectory)?.Name ?? "<unknown>";
+    }
+
+    /// <summary>
+    private MigrationResult Cleanup(MigrationContext context)
+    {
+        var log = new MigrationLog();
+        var cleanup = new LegacyRuleFileCleanup(projectFolder);
+        var stats = cleanup.CleanupAllLayoutSets(layoutSetsToKeep, context.Edits);
+        if (stats.RuleConfigFilesDeleted + stats.RuleHandlerFilesDeleted > 0)
+        {
+            log.Ok($"Deleted {stats.RuleConfigFilesDeleted} RuleConfiguration.json files");
+            log.Ok($"Deleted {stats.RuleHandlerFilesDeleted} RuleHandler.js files");
+        }
+        if (stats.LayoutSetsKept > 0)
+            log.Todo($"Kept legacy rule files in {stats.LayoutSetsKept} layout set(s) that still need manual work.");
+        return log.Result;
+    }
+
+    private MigrationResult MoveToTasks(MigrationContext context)
+    {
+        var log = new MigrationLog();
+        var uiPath = Path.Combine(projectFolder, "App", "ui");
+        if (!Directory.Exists(uiPath))
+            uiPath = Path.Combine(projectFolder, "ui");
+        if (layoutSetsToKeep.Count > 0 && File.Exists(Path.Combine(uiPath, "layout-sets.json")))
+        {
+            log.Todo(
+                "Kept layout-sets.json and its folders because layouts or legacy rules still need manual work in: "
+                    + string.Join(", ", layoutSetsToKeep.Order(StringComparer.Ordinal))
+                    + ". Resolve the reported TODOs before rerunning the upgrade."
+            );
+            return log.Result;
+        }
+
+        var migrator = new LayoutSetsToTaskUiMigrator(projectFolder, context.Edits.Apply);
+        var result = migrator.Migrate();
+
+        foreach (var todo in result.Todos)
+            log.Todo(todo);
+        if (result.Findings.Count > 0)
+            log.DescribeStep(result.Findings);
+
+        if (!result.LayoutSetsDeleted)
+        {
+            if (result.Todos.Count > 0)
+                return log.Result;
+
+            log.Skip("No layout-sets.json found, skipping migration");
+            return log.Result;
+        }
+
+        log.Ok($"Migrated {result.MigratedFolderCount} UI folder(s)");
+        log.Ok(
+            $"Folder operations: {result.RenamedFolderCount} renamed, {result.CopiedFolderCount} copied, {result.DeletedSourceFolderCount} deleted source folder(s)"
+        );
+        if (result.MigratedGlobalSettings)
+        {
+            log.Ok("Migrated global uiSettings to App/ui/Settings.json");
+        }
+
+        return log.Result;
+    }
+}

@@ -16,6 +16,7 @@ internal sealed record DocumentEdit(string Path, byte[]? Expected, byte[]? Propo
             if (!paths.Add(System.IO.Path.GetFullPath(edit.Path)))
                 throw new InvalidDataException($"Multiple edits target {edit.Path} in the same operation.");
             edit.Check(edit.Expected);
+            EnsureWritable(edit.Path);
         }
         foreach (var edit in edits.OrderBy(e => e.Proposed is null))
         {
@@ -25,6 +26,13 @@ internal sealed record DocumentEdit(string Path, byte[]? Expected, byte[]? Propo
                 edit.Install(edit.Proposed);
             edit.Check(edit.Proposed);
         }
+    }
+
+    // A rename on Unix can replace a read-only file in a writable directory.
+    internal static void EnsureWritable(string path)
+    {
+        if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0)
+            throw new UnauthorizedAccessException($"Cannot replace the read-only file {path}.");
     }
 
     private void Install(byte[] proposed)
@@ -37,6 +45,7 @@ internal sealed record DocumentEdit(string Path, byte[]? Expected, byte[]? Propo
         {
             File.WriteAllBytes(temporary, proposed);
             Check(Expected);
+            EnsureWritable(Path);
             if (!OperatingSystem.IsWindows() && Expected is not null)
                 File.SetUnixFileMode(temporary, File.GetUnixFileMode(Path));
             File.Move(temporary, Path, overwrite: Expected is not null);

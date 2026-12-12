@@ -35,7 +35,11 @@ internal static partial class CalculationMigration
 
     // Plan all layout sets together: the calculation file belongs to the data model, and two
     // processors must not independently own the same field or a connected chain of fields.
-    public static CalculationMigrationResult Migrate(string projectFolder, CandidateWriter edits = default)
+    public static CalculationMigrationResult Migrate(
+        string projectFolder,
+        CandidateWriter edits = default,
+        Action<string>? warn = null
+    )
     {
         var uiPath = Path.Combine(projectFolder, "App", "ui");
         if (!Directory.Exists(uiPath))
@@ -61,12 +65,12 @@ internal static partial class CalculationMigration
             var model = modelResolver.GetDataModelInfo(layout);
             if (model == null)
                 continue; // Existing C# migration reports unresolved models and retains the legacy files.
-            var types = new DataModelTypeResolver(projectFolder);
+            var types = new DataModelTypeResolver(projectFolder, warn);
             var loaded = types.LoadDataModelType(model);
             var numericOptionInputs = NumericOptionInputs.Load(projectFolder, directory, model.DataType);
             var selectionOptions = CalculationInputOptions.Load(projectFolder, directory, model.DataType);
             var handlerPath = Path.Combine(directory, "RuleHandler.js");
-            var handler = new RuleHandlerParser(handlerPath);
+            var handler = new RuleHandlerParser(handlerPath, warn);
             if (File.Exists(handlerPath))
                 handler.Parse();
             foreach (var (id, rule) in rules)
