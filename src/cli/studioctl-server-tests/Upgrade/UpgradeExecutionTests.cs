@@ -213,6 +213,12 @@ public sealed class UpgradeExecutionTests
             );
             Assert.Equal("manual", missing.GetProperty("severity").GetString());
             Assert.Equal("layouts.tasks", missing.GetProperty("ruleId").GetString());
+            Assert.Equal("manual", missing.GetProperty("disposition").GetString());
+            Assert.Equal("connectDataModel", missing.GetProperty("actionId").GetString());
+            Assert.Equal("Task_1", missing.GetProperty("subject").GetString());
+            var mapping = Assert.Single(missing.GetProperty("evidence").EnumerateArray());
+            Assert.Equal("App/ui/layout-sets.json", mapping.GetProperty("path").GetString());
+            Assert.Equal("form", mapping.GetProperty("layout").GetProperty("layoutSetId").GetString());
             return;
         }
         Assert.Fail("Missing terminal upgrade result");
