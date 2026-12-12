@@ -11,9 +11,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
-- `studioctl app upgrade v9 --json-stream` writes progress updates and one final report as newline-delimited JSON. It also works with `--dry-run`. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
-- `studioctl app upgrade v9 --dry-run` previews changes and manual work in a standalone app checkout. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
-- `studioctl app upgrade report` reopens the latest v9 upgrade report offline. Specify a topic to see its locations, use `--run ID` to select an earlier report or use `--json` for machine-readable output. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - Localtest keeps the result a workflow step saves with its changes and returns it when the step repeats its save before the instance changes again, as Altinn Storage does. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
 - `studioctl app upgrade v9` renames an app's assembly from `Altinn.App` to `Altinn.Application`, the name the template has, together with the Dockerfile and VS Code launch configuration that start it, and C# code that loads it by name. Namespaces stay `Altinn.App`. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786))
 - `studioctl app upgrade v9` reports each use of `IAppEvents`, which version 9 removes, and says which version 9 handler the code moves to. ([#21877](https://github.com/Altinn/altinn-studio/pull/21877))
@@ -23,7 +20,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Changed
 
 - If `studioctl app upgrade v9` cannot resolve the app’s packages, it still runs independent checks and identifies blocked migrations. It makes no changes to the app. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
-- `studioctl app upgrade v9` shows live progress and groups related actions. Use `--verbose` for the full list of steps. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` removes every override of `form_filler.required_label`, with a warning that names the removed text, and keeps overrides of `form_filler.required_description`. ([#22356](https://github.com/Altinn/altinn-studio/issues/22356))
 
 ### Fixed

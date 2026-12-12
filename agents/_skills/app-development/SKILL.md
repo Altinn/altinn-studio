@@ -74,16 +74,8 @@ Altinn Studio platform developers may use `dev` or `staging`.
 
 ## Upgrading an app from v8 to v9
 
-In a standalone app checkout, use `studioctl app upgrade v9 --dry-run` to preview the changes and manual work.
-Run `studioctl app upgrade v9` to apply the upgrade. Check which files were staged and which checks ran. Use
-`--verbose` for all diagnostics. Read them before making further changes, since some details are only shown live.
-
-Use `studioctl app upgrade report` to reopen the latest result without running the upgrade again. Add a topic such
-as `"Task settings"` to inspect its evidence, or `--run ID` to revisit an earlier run in the same checkout.
-
-Use `--json-stream` for machine-readable progress and the final v9 report. A blocked prerequisite can leave the
-checkout untouched while independent checks still report manual work. Review `studioctl app upgrade report metadata`
-for conflicting task bindings. Include every intended task in `taskIds` before removing `taskId`.
+`studioctl app upgrade v9` migrates the app and reports what it will not change for you. Read its output before
+changing anything yourself; it names every file and configuration path it found.
 
 For navigation validation TODOs, keep the reported settings until you have reviewed the intended behavior. In v9,
 explicit component settings take priority over page, task and app validation. Keep a component setting if its
