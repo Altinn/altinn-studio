@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.DataProcessing;
@@ -14,7 +15,9 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskStart
 /// Payload for the CommonTaskInitialization command.
 /// </summary>
 /// <param name="Prefill">Prefill data for the initial task start. Null for subsequent task transitions.</param>
-internal sealed record CommonTaskInitializationPayload(Dictionary<string, string>? Prefill) : CommandRequestPayload;
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record CommonTaskInitializationPayload(Dictionary<string, string>? Prefill = null)
+    : CommandRequestPayload;
 
 internal sealed class CommonTaskInitialization : WorkflowEngineCommandBase<CommonTaskInitializationPayload>
 {

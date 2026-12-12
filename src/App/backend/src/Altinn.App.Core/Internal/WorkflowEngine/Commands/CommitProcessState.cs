@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Models.Process;
 using Altinn.Platform.Storage.Interface.Models;
@@ -8,6 +9,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 /// Request payload for CommitProcessState command.
 /// Contains the complete process state change with old and new states.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ProcessStateChangePayload(ProcessStateChange ProcessStateChange) : CommandRequestPayload;
 
 /// <summary>

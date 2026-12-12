@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Internal.WorkflowEngine.Http;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
@@ -13,6 +14,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 /// blob and a link back to the primary workflow on execution. Authentication stays out of the parent's
 /// hashed command payload.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record EnqueueAuxiliaryWorkflowsPayload(WorkflowEnqueueRequest EnqueueRequest) : CommandRequestPayload;
 
 /// <summary>

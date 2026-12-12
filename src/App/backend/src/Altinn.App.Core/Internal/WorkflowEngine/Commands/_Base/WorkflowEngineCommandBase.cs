@@ -28,13 +28,11 @@ internal abstract class WorkflowEngineCommandBase<TRequestPayload> : IWorkflowEn
         {
             payload = ResolvePayload(context);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
-            payload = null;
-        }
-        catch (NotSupportedException)
-        {
-            payload = null;
+            return Task.FromResult(
+                UnreadableCallback.Defer(context.Payload, $"This pod cannot read the {GetKey()} payload: {ex.Message}")
+            );
         }
 
         if (payload is null)

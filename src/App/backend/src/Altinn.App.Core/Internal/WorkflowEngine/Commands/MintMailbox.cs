@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Internal.Process;
@@ -11,6 +12,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 /// Request payload for the MintMailbox command: the service task type and the item index of the external stage
 /// whose mailbox this step opens, fixed at enqueue time and never re-derived.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record MintMailboxPayload(string ServiceTaskType, int StageIndex) : CommandRequestPayload;
 
 /// <summary>

@@ -42,6 +42,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Signing no longer fails in a task with `uniqueFromSignaturesInDataTypes` when a signature data type it names has `actionRequiredToRead`. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 - The signature hash check no longer fails for the archived data of a task whose `dataTypesToSign` names form data bound to the task itself. Row ids and hidden data are removed from that data when the user signs, also when validation then stops the submit. ([#22484](https://github.com/Altinn/altinn-studio/pull/22484))
 - In apps with more than one pod, notification condition checks and Nets payment webhooks no longer fail shortly after the platform rotates the app's callback codes. Apps start using a new notification or payment code an hour after it is issued. ([#21897](https://github.com/Altinn/altinn-studio/pull/21897))
+- A workflow step that reaches a pod that cannot read it, such as a pod on the older version during a rolling deploy, now waits for a pod that can, for up to two days by default. It used to fail for good, and the process with it. ([#21866](https://github.com/Altinn/altinn-studio/issues/21866))
 
 ### Removed
 

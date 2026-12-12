@@ -186,7 +186,10 @@ internal sealed class ProcessingStatusAcquirer
         }
         catch (Exception exception) when (exception is JsonException or NotSupportedException)
         {
-            return false;
+            throw new WorkflowCallbackUnreadableException(
+                $"This pod cannot read the {Key} payload: {exception.Message}",
+                exception
+            );
         }
 
         return acquirePayload?.ProcessStateChange

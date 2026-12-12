@@ -28,18 +28,23 @@ internal abstract record CommandRequestPayload;
 /// Selects the one stage of a process task's lifecycle pipeline a <c>StartTask</c>, <c>EndTask</c> or
 /// <c>AbandonTask</c> step runs. Absent when the step runs the whole pipeline.
 /// </summary>
-internal sealed record ProcessTaskStagePayload(int? StageIndex) : CommandRequestPayload;
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record ProcessTaskStagePayload(int? StageIndex = null) : CommandRequestPayload;
 
 /// <summary>
 /// Process/next's prepared transition; instantiation carries no payload.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record AcquireProcessingStatusPayload(ProcessStateChange ProcessStateChange) : CommandRequestPayload;
 
 /// <summary>
 /// Source-generated JSON serialization context for command payloads.
 /// Provides AOT-compatible, high-performance serialization.
 /// </summary>
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    RespectRequiredConstructorParameters = true
+)]
 [JsonSerializable(typeof(CommandRequestPayload))]
 [JsonSerializable(typeof(AcquireProcessingStatusPayload))]
 [JsonSerializable(typeof(ExecuteServiceTaskPayload))]
@@ -70,11 +75,15 @@ internal static class CommandPayloadSerializer
             : JsonSerializer.Serialize<CommandRequestPayload>(payload, CommandPayloadJsonContext.Default.Options);
     }
 
+    /// <summary>
+    /// Reads a payload as <see cref="Serialize{T}"/> writes it, through <see cref="CommandRequestPayload"/>, so its
+    /// type discriminator is read as such and not as an unknown field. <c>null</c> for a payload of another type.
+    /// </summary>
     public static T? Deserialize<T>(string? json)
         where T : CommandRequestPayload
     {
         return string.IsNullOrWhiteSpace(json)
             ? null
-            : JsonSerializer.Deserialize<T>(json, CommandPayloadJsonContext.Default.Options);
+            : JsonSerializer.Deserialize<CommandRequestPayload>(json, CommandPayloadJsonContext.Default.Options) as T;
     }
 }

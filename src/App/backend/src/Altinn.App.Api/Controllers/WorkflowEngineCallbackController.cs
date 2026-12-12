@@ -55,7 +55,6 @@ public class WorkflowEngineCallbackController : ControllerBase
     [HttpPost("{commandKey}")]
     [ProducesResponseType(typeof(AppCallbackResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> ExecuteCommand(
@@ -138,16 +137,13 @@ public class WorkflowEngineCallbackController : ControllerBase
 
         if (command is null)
         {
-            _logger.LogError(
-                "Workflow app command '{CommandKey}' not found. Instance: {InstanceId}.",
+            return DeferUnreadable(
+                payload,
+                $"This pod has no command '{commandKey}'.",
+                cause: null,
                 commandKey,
-                instanceId
-            );
-            activity?.SetStatus(ActivityStatusCode.Error, "Command not found");
-            return NonRetryableProblem(
-                "Command Not Found",
-                "Workflow app command not found.",
-                StatusCodes.Status404NotFound
+                instanceId,
+                activity
             );
         }
 
@@ -160,6 +156,10 @@ public class WorkflowEngineCallbackController : ControllerBase
                 payload.State,
                 actor.Language
             );
+        }
+        catch (WorkflowCallbackUnreadableException e)
+        {
+            return DeferUnreadable(payload, e.Message, e, commandKey, instanceId, activity);
         }
         catch (WorkflowCallbackStateException e)
         {
@@ -491,6 +491,10 @@ public class WorkflowEngineCallbackController : ControllerBase
                 .GetRequiredService<ProcessingStatusAcquirer>()
                 .Acquire(instanceId, payload, actor, state, collectionKey, cancellationToken);
         }
+        catch (WorkflowCallbackUnreadableException e)
+        {
+            return DeferUnreadable(payload, e.Message, e, ProcessingStatusAcquirer.Key, instanceId, activity);
+        }
         catch (WorkflowCallbackStateException e)
         {
             _logger.LogError(
@@ -622,6 +626,45 @@ public class WorkflowEngineCallbackController : ControllerBase
             "Instance Change Not Savable",
             exception.Message,
             StatusCodes.Status422UnprocessableEntity
+        );
+    }
+
+    // A newer version of the app may have planned or written what this pod cannot read, so the engine runs the step
+    // again until it reaches a pod that can. The state goes back as it came, unread.
+    private IActionResult DeferUnreadable(
+        AppCallbackPayload payload,
+        string reason,
+        Exception? cause,
+        string commandKey,
+        InstanceIdentifier instanceId,
+        Activity? activity
+    )
+    {
+        _logger.LogWarning(
+            cause,
+            "This pod cannot read the workflow callback and leaves it to a pod that can. CommandKey: {CommandKey}, Instance: {InstanceId}, FinalWaitCheck: {FinalWaitCheck}, Reason: {Reason}",
+            commandKey,
+            instanceId,
+            payload.IsFinalWaitCheck,
+            reason
+        );
+        activity?.SetStatus(ActivityStatusCode.Error, "Unreadable callback");
+
+        if (UnreadableCallback.Defer(payload, reason) is DeferredWorkflowEngineCommandResult deferred)
+        {
+            return Ok(
+                new AppCallbackResponse
+                {
+                    State = payload.State,
+                    Defer = new AppCallbackDeferral { Delay = deferred.Delay, Reason = deferred.Reason },
+                }
+            );
+        }
+
+        return Problem(
+            title: UnreadableCallback.ExceptionType,
+            detail: reason,
+            statusCode: StatusCodes.Status500InternalServerError
         );
     }
 

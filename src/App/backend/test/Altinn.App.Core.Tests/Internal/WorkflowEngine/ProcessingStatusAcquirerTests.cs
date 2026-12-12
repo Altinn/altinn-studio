@@ -286,10 +286,8 @@ public class ProcessingStatusAcquirerTests
     }
 
     [Theory]
-    [InlineData("not json")]
     [InlineData("null")]
     [InlineData("""{"$type":"processTaskStage","stageIndex":0}""")]
-    [InlineData("""{"$type":"acquireProcessingStatus"}""")]
     [InlineData("""{"$type":"acquireProcessingStatus","processStateChange":null}""")]
     [InlineData("""{"$type":"acquireProcessingStatus","processStateChange":{}}""")]
     public async Task Acquire_WithAnInvalidPayload_RejectsWithoutCallingStorage(string payload)
@@ -299,6 +297,19 @@ public class ProcessingStatusAcquirerTests
         ProcessingStatusAcquisition result = await setup.Acquire(payload, Guid.NewGuid());
 
         Assert.IsType<ProcessingStatusAcquisition.Rejected>(result);
+        setup.MutationClient.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("""{"$type":"acquireProcessingStatus"}""")]
+    [InlineData("""{"$type":"acquireProcessingStatusFromANewerVersion"}""")]
+    public async Task Acquire_WithAPayloadThisPodCannotRead_ThrowsWithoutCallingStorage(string payload)
+    {
+        var setup = new Setup();
+
+        await Assert.ThrowsAsync<WorkflowCallbackUnreadableException>(() => setup.Acquire(payload, Guid.NewGuid()));
+
         setup.MutationClient.VerifyNoOtherCalls();
     }
 
