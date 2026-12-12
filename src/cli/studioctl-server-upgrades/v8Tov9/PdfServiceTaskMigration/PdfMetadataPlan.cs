@@ -27,9 +27,7 @@ internal sealed record PdfMetadataPlan(
 
         if (
             metadata.DataTypes.Any(t => t.PdfCreation is not null && t.TaskId is not null)
-            && DataTypeTaskIdsMigration
-                .UnresolvedIndices(metadata)
-                .Any(i => metadata.DataTypes[i].PdfCreation is not null)
+            && TaskBindingPolicy.UnresolvedIndices(metadata).Any(i => metadata.DataTypes[i].PdfCreation is not null)
         )
             return null;
 
@@ -70,7 +68,7 @@ internal sealed record PdfMetadataPlan(
         if (
             candidate is not { PdfCreation: null }
             || candidate.DataTypes.Any(t => t.PdfCreation is not null)
-            || !DataTypeTaskIdsMigration.PreservesBindings(metadata, candidate)
+            || !TaskBindingPolicy.PreservesBindings(metadata, candidate)
         )
             return null;
 

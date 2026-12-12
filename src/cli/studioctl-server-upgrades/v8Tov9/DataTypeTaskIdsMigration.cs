@@ -40,7 +40,7 @@ internal static class DataTypeTaskIdsMigration
         if (document.HasDuplicateDataTypes)
             return DocumentIssue("metadata.duplicateDataTypes");
 
-        var actions = Decide(document);
+        var actions = TaskBindingPolicy.Decide(document);
         if (actions.Count == 0)
             return new MigrationResult();
 
@@ -52,14 +52,17 @@ internal static class DataTypeTaskIdsMigration
         foreach (var action in actions)
             edits[action.Index] = action.Edit;
         var text = MetadataTaskIds.Apply(document, edits);
-        var updated = Utf8TextFile.ReplaceSource(path, bytes, text);
-        if (!PreservesBindings(document, MetadataBindings.Parse(text), edits))
+        if (!TaskBindingPolicy.PreservesBindings(document, MetadataBindings.Parse(text), edits))
             return DocumentIssue("metadata.verificationFailed", failed: true);
 
+        var updated = Utf8TextFile.ReplaceSource(path, bytes, text) with
+        {
+            AcceptsLaterRevision = candidate => TaskBindingPolicy.PreservesBindings(document, Parse(candidate), edits),
+        };
         return new MigrationResult { Findings = findings, Edits = [updated] };
     }
 
-    private static MetadataBindings? Parse(byte[] bytes)
+    private static MetadataBindings? Parse(ReadOnlySpan<byte> bytes)
     {
         try
         {
@@ -71,90 +74,11 @@ internal static class DataTypeTaskIdsMigration
         }
     }
 
-    private sealed record Decision(int Index, string Code, TaskIdEdit Edit = TaskIdEdit.Keep);
-
-    // PDF generation also depends on the task binding. An unresolved scalar must not be
-    // silently retired by transforming a different property on the same data type.
-    internal static IEnumerable<int> UnresolvedIndices(MetadataBindings document) =>
-        Decide(document).Where(action => action.Edit == TaskIdEdit.Keep).Select(action => action.Index);
-
-    private static List<Decision> Decide(MetadataBindings document)
-    {
-        var actions = new List<Decision>();
-        var declarations = new DataTypeDeclarations(document);
-        for (var i = 0; i < document.DataTypes.Count; i++)
-        {
-            var binding = document.DataTypes[i];
-            if (binding.TaskId is { } property)
-                actions.Add(Decide(i, binding, property, declarations));
-        }
-        return actions;
-    }
-
-    private static Decision Decide(
-        int index,
-        DataTypeBinding binding,
-        TaskIdDeclaration property,
-        DataTypeDeclarations declarations
+    private static UpgradeFinding[] Describe(
+        MetadataBindings document,
+        List<TaskBindingPolicy.Decision> actions,
+        bool canEdit
     )
-    {
-        if (string.IsNullOrEmpty(binding.Id) || binding.HasDuplicateId || declarations.IsDuplicate(binding.Id))
-            return new(index, "metadata.ambiguousDataType");
-        if (binding.TaskIdDeclarations.Count > 1 || binding.HasDuplicateTaskIds)
-            return new(index, "metadata.duplicateBinding");
-        if (property.Kind == TaskIdKind.Invalid)
-            return new(index, "metadata.invalidTaskId");
-        if (binding.TaskIdsKind is not (TaskIdsKind.Missing or TaskIdsKind.Array))
-            return new(index, "metadata.invalidTaskIds");
-        if (property.Value is not { Length: > 0 } task)
-            return new(index, "metadata.emptyTaskId", TaskIdEdit.Remove);
-        if (binding.TaskIdsKind == TaskIdsKind.Missing)
-            return new(index, "metadata.convertTaskId", TaskIdEdit.ReplaceWithList);
-
-        // Neither declaration establishes which binding the author intended. Keep both until
-        // they agree so that a second run can still explain the difference.
-        return binding.ListedTasks.Contains(task, StringComparer.Ordinal)
-            ? new(index, "metadata.redundantTaskId", TaskIdEdit.Remove)
-            : new(index, "metadata.conflictingBinding");
-    }
-
-    // Merely silencing ALTINNAPP0603 would also succeed if an edit deleted the entire data type.
-    internal static bool PreservesBindings(
-        MetadataBindings source,
-        MetadataBindings? candidate,
-        TaskIdEdit[]? edits = null
-    )
-    {
-        if (
-            candidate is null
-            || candidate.HasDuplicateDataTypes
-            || candidate.HasInvalidDataTypes
-            || candidate.HasDataTypes != source.HasDataTypes
-            || candidate.DataTypes.Count != source.DataTypes.Count
-        )
-            return false;
-
-        for (var i = 0; i < source.DataTypes.Count; i++)
-        {
-            var before = source.DataTypes[i];
-            var after = candidate.DataTypes[i];
-            if (before.Id != after.Id || before.BoundTasks != after.BoundTasks)
-                return false;
-            if (
-                edits is not null
-                && edits[i] != TaskIdEdit.Keep
-                && (
-                    after.TaskId is not null
-                    || after.HasDuplicateTaskIds
-                    || after.TaskIdsKind is not (TaskIdsKind.Array or TaskIdsKind.Missing)
-                )
-            )
-                return false;
-        }
-        return true;
-    }
-
-    private static UpgradeFinding[] Describe(MetadataBindings document, List<Decision> actions, bool canEdit)
     {
         var cursor = 0;
         var line = 1;

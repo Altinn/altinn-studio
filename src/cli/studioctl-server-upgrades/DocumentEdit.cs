@@ -6,6 +6,10 @@ namespace Altinn.Studio.AppUpgrade;
 /// </summary>
 internal sealed record DocumentEdit(string Path, byte[]? Expected, byte[]? Proposed)
 {
+    // After a rule proves its change, later rules may still edit the same file. Register
+    // the specific property they must preserve, without freezing unrelated document content.
+    internal Func<ReadOnlySpan<byte>, bool>? AcceptsLaterRevision { get; init; }
+
     public static void ApplyAll(IReadOnlyList<DocumentEdit> edits)
     {
         var paths = new HashSet<string>(

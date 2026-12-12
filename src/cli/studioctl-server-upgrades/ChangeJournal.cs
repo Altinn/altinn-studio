@@ -8,10 +8,13 @@ namespace Altinn.Studio.AppUpgrade;
 /// </summary>
 internal sealed class ChangeJournal(string root, IReadOnlyDictionary<string, string> source)
 {
+    private sealed record Requirement(string Owner, Func<ReadOnlySpan<byte>, bool> Accepts);
+
     private sealed class Revision(string? hash)
     {
         public string? Hash { get; set; } = hash;
         public List<string> Owners { get; } = [];
+        public List<Requirement> Requirements { get; } = [];
     }
 
     private readonly Dictionary<string, Revision> _written = new(StringComparer.Ordinal);
@@ -20,7 +23,7 @@ internal sealed class ChangeJournal(string root, IReadOnlyDictionary<string, str
 
     private void Apply(string owner, IReadOnlyList<DocumentEdit> edits)
     {
-        var pending = new List<(string Path, string? Hash)>();
+        var pending = new List<(string Path, string? Hash, Requirement? Requirement)>();
         foreach (var edit in edits)
         {
             var relative = Path.GetRelativePath(root, edit.Path).Replace(Path.DirectorySeparatorChar, '/');
@@ -31,12 +34,23 @@ internal sealed class ChangeJournal(string root, IReadOnlyDictionary<string, str
             if (current != Digest(edit.Expected))
                 throw new InvalidDataException($"Unexpected input for {owner} in {relative}.");
             var next = Digest(edit.Proposed);
-            if (current != next)
-                pending.Add((relative, next));
+            if (current == next)
+                continue;
+            if (prior is not null)
+            {
+                foreach (var requirement in prior.Requirements)
+                    if (edit.Proposed is null || !requirement.Accepts(edit.Proposed))
+                        throw new InvalidDataException(
+                            $"The edit by {owner} invalidates the result of {requirement.Owner} in {relative}."
+                        );
+            }
+
+            var guard = edit.AcceptsLaterRevision is { } check ? new Requirement(owner, check) : null;
+            pending.Add((relative, next, guard));
         }
 
         DocumentEdit.ApplyAll(edits);
-        foreach (var (path, hash) in pending)
+        foreach (var (path, hash, guard) in pending)
         {
             if (!_written.TryGetValue(path, out var revision))
             {
@@ -44,6 +58,8 @@ internal sealed class ChangeJournal(string root, IReadOnlyDictionary<string, str
                 _written.Add(path, revision);
             }
             revision.Hash = hash;
+            if (guard is not null)
+                revision.Requirements.Add(guard);
             if (!revision.Owners.Contains(owner, StringComparer.Ordinal))
                 revision.Owners.Add(owner);
         }

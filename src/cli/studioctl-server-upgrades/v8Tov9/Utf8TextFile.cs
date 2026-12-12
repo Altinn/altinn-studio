@@ -21,10 +21,10 @@ internal static class Utf8TextFile
     /// content had a UTF-8 BOM. Throws <see cref="DecoderFallbackException"/> when the content is
     /// not valid UTF-8.
     /// </summary>
-    public static (string Text, bool HadBom) Decode(byte[] bytes)
+    public static (string Text, bool HadBom) Decode(ReadOnlySpan<byte> bytes)
     {
-        var hadBom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
-        var text = hadBom ? _strictUtf8.GetString(bytes, 3, bytes.Length - 3) : _strictUtf8.GetString(bytes);
+        var hadBom = bytes.StartsWith(Encoding.UTF8.Preamble);
+        var text = _strictUtf8.GetString(hadBom ? bytes[Encoding.UTF8.Preamble.Length..] : bytes);
         return (text, hadBom);
     }
 

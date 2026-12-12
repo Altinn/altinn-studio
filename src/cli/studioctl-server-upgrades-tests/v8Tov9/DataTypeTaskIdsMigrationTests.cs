@@ -166,12 +166,49 @@ public sealed class DataTypeTaskIdsMigrationTests
             MetadataBindings.Parse(TaskBindingApps.Legacy.ReadText(TestApp.MetadataPath))
         );
         Assert.False(
-            DataTypeTaskIdsMigration.PreservesBindings(
+            TaskBindingPolicy.PreservesBindings(
                 original,
                 MetadataBindings.Parse(candidate),
                 [TaskIdEdit.ReplaceWithList]
             )
         );
+    }
+
+    [Fact]
+    public async Task LaterEditsMustPreserveBothVerifiedBindingsAndUnresolvedDeclarations()
+    {
+        using var app = new TempAppFolder();
+        const string path = "config/applicationmetadata.json";
+        const string source = """
+            {"dataTypes":[{"id":"a","taskId":"X"},{"id":"b","taskId":"Y","taskIds":["Z"]}]}
+            """;
+        app.Write(path, source);
+        var token = TestContext.Current.CancellationToken;
+        using var workspace = UpgradeWorkspace.Create(app.Root, token);
+        var result = await DataTypeTaskIdsMigration.Plan(workspace.Root, token);
+        workspace.Journal.For("bindings").Apply(result.Edits);
+        var file = Assert.Single(result.Edits).Path;
+
+        var later = workspace.Journal.For("later");
+        var combined = (await File.ReadAllTextAsync(file, token)).Insert(1, "/* another change */");
+        later.Write(file, combined);
+        Assert.Throws<InvalidDataException>(() => later.Delete(file));
+        Assert.Throws<InvalidDataException>(() => later.Write(file, source));
+        Assert.Throws<InvalidDataException>(() =>
+            later.Write(file, combined.Replace("X", "other", StringComparison.Ordinal))
+        );
+        var lostConflict = combined.Replace("\"taskId\":\"Y\",", "", StringComparison.Ordinal);
+        var unrelated = new DocumentEdit(file + ".new", null, [1]);
+        var mistaken = new DocumentEdit(
+            file,
+            await File.ReadAllBytesAsync(file, token),
+            Encoding.UTF8.GetBytes(lostConflict)
+        );
+        var failure = Assert.Throws<InvalidDataException>(() => later.Apply([unrelated, mistaken]));
+        Assert.Contains("bindings", failure.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(unrelated.Path));
+        Assert.Equal(combined, await File.ReadAllTextAsync(file, token));
+        Assert.Equal(source, app.Read(path));
     }
 
     [Fact]
