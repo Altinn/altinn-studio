@@ -340,7 +340,7 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
         var result = await Migrate();
 
         Assert.False(result.RequiresManualFollowUp);
-        var expected = settings.Insert(1, "\n  \"type\": \"subform\",");
+        var expected = settings.Replace("\n}", ",\n  \"type\": \"subform\"\n}", StringComparison.Ordinal);
         Assert.Equal(
             [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes(expected.Replace("\n", "\r\n"))],
             _app.ReadBytes("ui/SubformFolder/Settings.json")

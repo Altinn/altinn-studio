@@ -107,8 +107,14 @@ internal static class ServiceTaskPageMigration
             return new MigrationResult(messages);
 
         var uiPath = AppFiles.UiDirectory(projectFolder);
-        if (File.Exists(Path.Combine(uiPath, AppPaths.LayoutSetsFileName)))
+        var mapping = Path.Combine(uiPath, AppPaths.LayoutSetsFileName);
+        if (File.Exists(mapping))
         {
+            // Automatic PDF tasks created by an earlier pass have no pages of their own. Do not
+            // manufacture a new manual action on every retry of an unrelated layout conversion.
+            if (!tasks.Any(task => HasPendingUi(uiPath, mapping, task.TaskId)))
+                return new MigrationResult(messages);
+
             messages.Todo(
                 $"Left the pages of service task(s) [{string.Join(", ", tasks.Select(task => task.TaskId))}] unchanged, "
                     + "because layout-sets.json is still there. Resolve what kept it, then run the upgrade again."
@@ -120,6 +126,21 @@ internal static class ServiceTaskPageMigration
             await MigrateTask(Path.Combine(uiPath, taskId), taskId, taskType, messages, edits);
 
         return new MigrationResult(messages);
+    }
+
+    private static bool HasPendingUi(string uiPath, string mapping, string taskId)
+    {
+        if (File.Exists(Path.Combine(uiPath, taskId, AppPaths.TaskSettingsFileName)))
+            return true;
+        try
+        {
+            return TaskUiSettings.FindLayoutSetForTask(mapping, taskId) is not null;
+        }
+        catch (JsonException)
+        {
+            // The mapping is unavailable, so a task's pages cannot be ruled out.
+            return true;
+        }
     }
 
     private static IEnumerable<(string TaskId, string? TaskType)> ServiceTasks(XDocument doc)

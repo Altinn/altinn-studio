@@ -7,8 +7,8 @@ using UiFiles = System.Collections.Generic.IReadOnlyDictionary<string, byte[]>;
 namespace Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.LayoutSetsMigration;
 
 /// <summary>
-/// Plans one transition from paths relative to App/ui. No file is written while a decision is outstanding.
-/// In particular, the old mapping remains the source of truth until every replacement can be produced.
+/// Plans a transition from paths relative to App/ui. A missing model on one task does not prevent a
+/// different task from getting its UI. Keep the original mapping and folders until every binding is known.
 /// </summary>
 internal sealed class LayoutSetMigration
 {
@@ -20,6 +20,7 @@ internal sealed class LayoutSetMigration
     private readonly Dictionary<string, Dictionary<string, byte[]>> _folders = new(StringComparer.Ordinal);
     private readonly List<DocumentEdit> _edits = [];
     private readonly List<UpgradeFinding> _issues = [];
+    private readonly List<UpgradeFinding> _missingBindings = [];
     private bool _duplicateDataTypesBlockBinding;
     private int _copies;
     private int _renames;
@@ -120,7 +121,12 @@ internal sealed class LayoutSetMigration
         }
 
         if (_issues.Count > 0)
-            return LayoutSetPlan.Blocked(_issues);
+            return LayoutSetPlan.Blocked([.. _issues, .. _missingBindings]);
+
+        // An automatic PDF already depends on the UI at its task ID. The directory mapping is
+        // known even if a binding is missing. Retain the originals until every task has a model.
+        if (_missingBindings.Count > 0)
+            return new LayoutSetPlan { Edits = _edits, Findings = _missingBindings };
 
         // Retire source documents last. If interrupted before this point, a compatible partial
         // destination is safe to complete on the next run.
@@ -134,6 +140,7 @@ internal sealed class LayoutSetMigration
         {
             Edits = _edits,
             RetiredFolders = retired,
+            LayoutSetsDeleted = true,
             MigratedFolderCount = destinations.Count,
             CopiedFolderCount = _copies,
             RenamedFolderCount = _renames,
@@ -192,13 +199,17 @@ internal sealed class LayoutSetMigration
             _issues.Add(LayoutFindings.MissingFolder(id, set));
             return;
         }
+        if (set.Id != id && source is not null && target is not null && !CanResumeCopy(source, target))
+        {
+            _issues.Add(LayoutFindings.ConflictingContents(id, set));
+            return;
+        }
+
+        if (!PlanSettings(set, id, source?.GetValueOrDefault(Settings), target?.GetValueOrDefault(Settings)))
+            return;
+
         if (set.Id != id && source is not null)
         {
-            if (target is not null && !CanResumeCopy(source, target))
-            {
-                _issues.Add(LayoutFindings.ConflictingContents(id, set));
-                return;
-            }
             foreach (var (path, bytes) in source)
             {
                 if (path != Settings && target?.ContainsKey(path) != true)
@@ -209,8 +220,6 @@ internal sealed class LayoutSetMigration
             else
                 _copies++;
         }
-
-        PlanSettings(set, id, source?.GetValueOrDefault(Settings), target?.GetValueOrDefault(Settings));
     }
 
     private static bool CanResumeCopy(UiFiles source, UiFiles target) =>
@@ -219,7 +228,7 @@ internal sealed class LayoutSetMigration
             || source.TryGetValue(file.Key, out var original) && original.AsSpan().SequenceEqual(file.Value)
         );
 
-    private void PlanSettings(LayoutSet set, string id, byte[]? source, byte[]? target)
+    private bool PlanSettings(LayoutSet set, string id, byte[]? source, byte[]? target)
     {
         var taskId = set.IsSubform || (set.Tasks.Count == 0 && set.Type == "receipt") ? null : id;
         TaskSettings Bind(byte[]? bytes) =>
@@ -233,18 +242,29 @@ internal sealed class LayoutSetMigration
 
         var current = target ?? source;
         var edit = Bind(current);
+        if (edit is TaskSettings.InvalidBinding { Issue: TaskBindingIssue.MissingDataType } missing)
+        {
+            // A missing binding is not permission to invent one. Only copy the original settings
+            // verbatim, and never overwrite a destination that has already diverged.
+            _missingBindings.Add(LayoutFindings.Binding(_bindings, id, set, missing.Issue));
+            if (source is not null && target is null)
+                _edits.Add(new DocumentEdit($"{id}/{Settings}", null, source));
+            else if (source is not null && !source.AsSpan().SequenceEqual(target))
+                _issues.Add(LayoutFindings.SettingsConflict(id, set, id));
+            return true;
+        }
         if (edit is TaskSettings.InvalidBinding binding)
         {
             if (binding.Issue == TaskBindingIssue.DuplicateDataTypeId)
                 _duplicateDataTypesBlockBinding = true;
             else
                 _issues.Add(LayoutFindings.Binding(_bindings, id, set, binding.Issue));
-            return;
+            return false;
         }
         if (edit is TaskSettings.Conflict)
         {
             _issues.Add(LayoutFindings.SettingsConflict(id, set, target is null ? set.Id : id));
-            return;
+            return false;
         }
         var proposed = edit is TaskSettings.Changed replacement ? FormatSettings(replacement) : current;
         // A resumed destination must still contain all unrelated source settings. Otherwise deleting
@@ -259,11 +279,12 @@ internal sealed class LayoutSetMigration
             )
             {
                 _issues.Add(LayoutFindings.SettingsConflict(id, set, id));
-                return;
+                return false;
             }
         }
         if (proposed is not null && (target is null || !target.AsSpan().SequenceEqual(proposed)))
             _edits.Add(new DocumentEdit($"{id}/{Settings}", target, proposed));
+        return true;
     }
 
     // Keep the established v9 output for ordinary JSON. The lossless domain edit also supports
@@ -309,7 +330,7 @@ internal sealed class LayoutSetPlan
     public IReadOnlyList<DocumentEdit> Edits { get; init; } = [];
     public IReadOnlyList<string> RetiredFolders { get; init; } = [];
     public IReadOnlyList<UpgradeFinding> Findings { get; init; } = [];
-    public bool LayoutSetsDeleted => Edits.Count > 0;
+    public bool LayoutSetsDeleted { get; init; }
     public int MigratedFolderCount { get; init; }
     public int RenamedFolderCount { get; init; }
     public int CopiedFolderCount { get; init; }

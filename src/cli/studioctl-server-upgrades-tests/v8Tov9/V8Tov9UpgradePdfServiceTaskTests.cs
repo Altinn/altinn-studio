@@ -145,6 +145,69 @@ public sealed class V8Tov9UpgradePdfServiceTaskTests : IDisposable
         );
     }
 
+    [Theory]
+    [InlineData("First")]
+    [InlineData("Second")]
+    public async Task MissingBindingCannotStrandAnAutomaticPdfWithoutItsUi(string unbound)
+    {
+        _app.WriteSourceApp();
+        _app.Write(
+            "config/applicationmetadata.json",
+            Metadata(FormDataType("model", "First", enablePdfCreation: true))
+        );
+        _app.Write(
+            "config/process/process.bpmn",
+            Process(
+                StartEvent("Start"),
+                Task("First", "data"),
+                Task("Second", "data"),
+                EndEvent("End"),
+                Flow("Flow_start", "Start", "First"),
+                Flow("Flow_1", "First", "Second"),
+                Flow("Flow_2", "Second", "End")
+            )
+        );
+        var mapping =
+            unbound == "First"
+                ? """{"sets":[{"id":"form","tasks":["First"]},{"id":"Second","dataType":"model","tasks":["Second"]}]}"""
+                : """{"sets":[{"id":"form","dataType":"model","tasks":["First"]},{"id":"Second","tasks":["Second"]}]}""";
+        _app.Write("ui/layout-sets.json", mapping);
+        _app.Write("ui/form/Settings.json", """{"pages":{"order":["Page"]}}""");
+        _app.Write("ui/form/layouts/Page.json", """{"data":{"layout":[]}}""");
+        _app.Write("ui/Second/layouts/Page.json", """{"data":{"layout":[]}}""");
+
+        for (var run = 0; run < 2; run++)
+        {
+            var report = new UpgradeReport();
+            Assert.Equal(UpgradeOutcome.Manual, await OfflineUpgrade.Run(_app.Root, report));
+            var issue = Assert.Single(report.Findings, f => f.Code == "task.defaultDataType.missing");
+            Assert.Equal(unbound, issue.Subject);
+            if (unbound == "First")
+                Assert.Equal(_app.ReadBytes("ui/form/Settings.json"), _app.ReadBytes("ui/First/Settings.json"));
+            Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
+            Assert.Equal(_app.ReadBytes("ui/form/layouts/Page.json"), _app.ReadBytes("ui/First/layouts/Page.json"));
+            Assert.Contains("PdfTask_First", _app.Read("config/process/process.bpmn"), StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                report.Findings,
+                f => f.RuleId == "app.serviceTaskPages" && f.Disposition == UpgradeDisposition.Manual
+            );
+        }
+
+        _app.Write(
+            "ui/layout-sets.json",
+            """
+            {"sets":[{"id":"form","dataType":"model","tasks":["First"]},{"id":"Second","dataType":"model","tasks":["Second"]}]}
+            """
+        );
+        var completed = await Upgrade();
+        Assert.DoesNotContain(
+            completed.Findings,
+            f => f.RuleId == "layouts.tasks" && f.Disposition == UpgradeDisposition.Manual
+        );
+        Assert.False(File.Exists(Path.Join(_app.Root, "App/ui/layout-sets.json")));
+        Assert.False(Directory.Exists(Path.Join(_app.Root, "App/ui/form")));
+    }
+
     private async Task<UpgradeReport> Upgrade()
     {
         var report = new UpgradeReport();
