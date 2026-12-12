@@ -47,12 +47,30 @@ internal static class BackendUpgrade
         if (!File.Exists(projectFile))
             return WriteError($"Project file does not exist: {projectFile}");
 
-        var projectChecks = new ProjectChecks.ProjectChecks(projectFile);
-        if (!projectChecks.SupportedSourceVersion())
+        if (!ProjectChecks.ProjectChecks.SupportedSourceVersion(projectFile, options.TargetVersion))
             return WriteError(
-                $"Version(s) in project file {projectFile} is not supported. Please upgrade to version 7.0.0 or higher.",
+                $"The backend upgrade requires an Altinn.App.Api reference in {projectFile}. "
+                    + $"Altinn.App.Api and Altinn.App.Core versions must be pinned between 7.0.0 and {options.TargetVersion}.",
                 exitCode: 2
             );
+
+        var dockerFile = Path.Combine(projectFolder, "Dockerfile");
+        if (!options.SkipDockerfileUpgrade && !File.Exists(dockerFile))
+            return WriteError($"Dockerfile does not exist: {dockerFile}");
+        if (!options.SkipProcessUpgrade && !File.Exists(processFile))
+            return WriteError($"Process file does not exist: {processFile}");
+        if (!options.SkipAppSettingsUpgrade)
+        {
+            if (!Directory.Exists(appSettingsFolder))
+                return WriteError($"App settings folder does not exist: {appSettingsFolder}");
+
+            if (
+                !Directory
+                    .EnumerateFiles(appSettingsFolder, AppSettingsRewriter.AppSettingsRewriter.AppSettingsFilePattern)
+                    .Any()
+            )
+                return WriteError($"No appsettings*.json files found in {appSettingsFolder}");
+        }
 
         var returnCode = 0;
         options.CancellationToken.ThrowIfCancellationRequested();
@@ -65,7 +83,7 @@ internal static class BackendUpgrade
 
         options.CancellationToken.ThrowIfCancellationRequested();
         if (!options.SkipDockerfileUpgrade && returnCode == 0)
-            returnCode = await UpgradeDockerfile(Path.Combine(projectFolder, "Dockerfile"), options.TargetFramework);
+            returnCode = await UpgradeDockerfile(dockerFile, options.TargetFramework);
 
         options.CancellationToken.ThrowIfCancellationRequested();
         if (!options.SkipProcessUpgrade && returnCode == 0)
@@ -89,11 +107,6 @@ internal static class BackendUpgrade
 
     static async Task<int> UpgradeDockerfile(string dockerFile, string targetFramework)
     {
-        if (!File.Exists(dockerFile))
-        {
-            await UpgradeConsole.Error.WriteLineAsync($"Dockerfile does not exist: {dockerFile}");
-            return 1;
-        }
         await UpgradeConsole.Out.WriteLineAsync("Trying to upgrade dockerfile");
         var rewriter = new DockerfileRewriter(dockerFile, targetFramework);
         await rewriter.Upgrade();
@@ -172,12 +185,6 @@ internal static class BackendUpgrade
 
     static async Task<int> UpgradeProcess(string processFile)
     {
-        if (!File.Exists(processFile))
-        {
-            await UpgradeConsole.Error.WriteLineAsync($"Process file does not exist: {processFile}");
-            return 1;
-        }
-
         await UpgradeConsole.Out.WriteLineAsync("Trying to upgrade process file");
         ProcessUpgrader parser = new(processFile);
         parser.Upgrade();
@@ -199,21 +206,6 @@ internal static class BackendUpgrade
 
     static async Task<int> UpgradeAppSettings(string appSettingsFolder)
     {
-        if (!Directory.Exists(appSettingsFolder))
-        {
-            await UpgradeConsole.Error.WriteLineAsync($"App settings folder does not exist: {appSettingsFolder}");
-            return 1;
-        }
-
-        if (
-            Directory.GetFiles(appSettingsFolder, AppSettingsRewriter.AppSettingsRewriter.AppSettingsFilePattern).Length
-            == 0
-        )
-        {
-            await UpgradeConsole.Error.WriteLineAsync($"No appsettings*.json files found in {appSettingsFolder}");
-            return 1;
-        }
-
         await UpgradeConsole.Out.WriteLineAsync("Trying to upgrade appsettings*.json files");
         AppSettingsRewriter.AppSettingsRewriter rewriter = new(appSettingsFolder);
         rewriter.Upgrade();
