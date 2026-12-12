@@ -12,6 +12,19 @@ import (
 	"altinn.studio/studioctl/internal/ui"
 )
 
+// StaleUpgradeWarning describes a mismatch between a saved run and the checkout.
+const StaleUpgradeWarning = "Files have changed since this run. Locations may be stale."
+
+// The full live view has both the original diagnostics and finding evidence.
+// An offline report can include only their persisted summaries and locations.
+type reportView int
+
+const (
+	compact reportView = iota
+	detailed
+	offline
+)
+
 // Print renders a saved report without consulting the upgrade server.
 func (s SavedUpgrade) Print(out *ui.Output, checkout string, topic string) {
 	out.Printlnf("Saved %s  ·  %s", s.SavedAt.Format(time.RFC3339), s.Report.RunID)
@@ -19,46 +32,45 @@ func (s SavedUpgrade) Print(out *ui.Output, checkout string, topic string) {
 		out.Printlnf("Upgrade engine %s", s.Report.EngineVersion)
 	}
 	if s.Stale(checkout) {
-		out.Println("Files have changed since this run. Locations may be stale.")
+		out.Println(out.Styled(StaleUpgradeWarning, ui.CellStyleWarning))
 	}
-	printUpgradeSummary(out, s.Report, true, false)
+	printUpgradeSummary(out, s.Report, offline)
 	if topic == "" {
-		printChanges(out, s.Report.Changes)
+		printChanges(out, s.Report)
 	}
 	if s.HasLegacyDiagnostics {
-		out.Println("Some diagnostics were only available in the original command output.")
+		out.Println(
+			out.Styled("Some diagnostics were only available in the original command output.", ui.CellStyleWarning),
+		)
 	}
 }
 
-// PrintUpgrade renders the compact report or the legacy table on older servers.
+// PrintUpgrade renders the authoritative v9 findings and any remaining diagnostics.
 // If saving failed, show all the evidence here while it is still available.
 func PrintUpgrade(out *ui.Output, result studioctlserver.AppUpgradeResult, verbose, saved bool) {
 	if result.Report == nil {
-		PrintUpgradeResult(out, result)
+		printUpgradeOutput(out, result)
+		printUpgradeVerdict(out, result.ExitCode)
 		return
 	}
-	printUpgradeSummary(out, result.Report, verbose || !saved, true)
-	renderRemainingSteps(out, result.Steps, verbose)
-	if result.Output != "" {
-		out.Print(result.Output)
-	}
-	if result.Error != "" {
-		out.Error(result.Error)
-	}
+	view := compact
 	if verbose || !saved {
-		printChanges(out, result.Report.Changes)
+		view = detailed
+	}
+	printUpgradeSummary(out, result.Report, view)
+	renderRemainingSteps(out, result.Steps, verbose)
+	printUpgradeOutput(out, result)
+	if view == detailed {
+		printChanges(out, result.Report)
 	}
 	if saved {
-		out.Printlnf("\nDetails  %s app upgrade report [topic]", osutil.CurrentBin())
+		out.Printlnf(
+			"\n%s  %s app upgrade report [topic]",
+			out.Styled("Details", ui.CellStyleInfo),
+			osutil.CurrentBin(),
+		)
 		out.Printlnf("Run ID   %s", result.Report.RunID)
 	}
-}
-
-func heading(out *ui.Output, text string) {
-	if out.IsTerminal() && ui.Colors() {
-		text = ui.BoldStyle().Render(text)
-	}
-	out.Println(text)
 }
 
 func fileCount(n int) string {
@@ -68,21 +80,45 @@ func fileCount(n int) string {
 	return fmt.Sprintf("%d files", n)
 }
 
-func printUpgradeSummary(out *ui.Output, report *studioctlserver.UpgradeReport, detail, live bool) {
+func printUpgradeSummary(out *ui.Output, report *studioctlserver.UpgradeReport, view reportView) {
 	target := report.Kind
 	if report.Target != "" && report.Target != target {
 		target += " (" + report.Target + ")"
 	}
-	verdict := report.Outcome
-	if verdict == "manual" {
-		verdict = "manual follow-up required"
+	verb := " upgrade"
+	if report.Preview() {
+		verb = " preview"
 	}
-	if report.Mode == "preview" {
-		target += " preview"
-	} else {
-		target += " upgrade"
+	verdict, style := upgradeVerdict(report)
+	out.Printlnf("%s  ·  %s", out.Styled(target+verb, ui.CellStyleBold), out.Styled(verdict, style))
+	printChangeCounts(out, report)
+	printChecks(out, report.Checks)
+	if view != compact && hasLineNumbers(report.Findings) {
+		out.Println("Line numbers refer to the files at the time of analysis.")
 	}
-	heading(out, target+"  ·  "+verdict)
+	printFindings(out, report.Findings, view)
+}
+
+func upgradeVerdict(report *studioctlserver.UpgradeReport) (string, ui.CellStyle) {
+	if report.Outcome == "manual" {
+		for _, check := range report.Checks {
+			if check.Name == "migration" && check.Status == "blocked" {
+				return "blocked · manual follow-up required", ui.CellStyleAction
+			}
+		}
+		return "manual follow-up required", ui.CellStyleAction
+	}
+	if report.Outcome == "completed" {
+		return report.Outcome, ui.CellStyleSuccess
+	}
+	return report.Outcome, ui.CellStyleError
+}
+
+func printChangeCounts(out *ui.Output, report *studioctlserver.UpgradeReport) {
+	if report.Preview() {
+		out.Printlnf("Would change %s  ·  Checkout unchanged", fileCount(len(report.Changes)))
+		return
+	}
 	applied, staged := 0, 0
 	for _, change := range report.Changes {
 		if change.Applied {
@@ -92,26 +128,37 @@ func printUpgradeSummary(out *ui.Output, report *studioctlserver.UpgradeReport, 
 			staged++
 		}
 	}
-	if report.Mode == "preview" {
-		out.Printlnf("Would change %s  ·  Checkout unchanged", fileCount(len(report.Changes)))
-	} else {
-		out.Printlnf("%s changed  ·  %d staged", fileCount(applied), staged)
+	if applied < len(report.Changes) {
+		out.Printlnf("%d of %s changed  ·  %d staged", applied, fileCount(len(report.Changes)), staged)
+		return
 	}
-	checks := make([]string, 0, len(report.Checks))
-	for _, check := range report.Checks {
-		summary := check.Name + " " + check.Status
-		if check.Reason != "" {
-			summary += " (" + check.Reason + ")"
+	out.Printlnf("%s changed  ·  %d staged", fileCount(applied), staged)
+}
+
+func printChecks(out *ui.Output, checks []studioctlserver.UpgradeCheck) {
+	if len(checks) == 0 {
+		return
+	}
+	labels := make([]string, 0, len(checks))
+	for _, check := range checks {
+		style := ui.CellStyleDefault
+		switch check.Status {
+		case "passed":
+			style = ui.CellStyleSuccess
+		case "blocked", "failed":
+			style = ui.CellStyleError
+		case "unavailable":
+			style = ui.CellStyleWarning
+		case "not run":
+			style = ui.CellStyleDim
 		}
-		checks = append(checks, summary)
+		label := check.Name + " " + out.Styled(check.Status, style)
+		if check.Reason != "" {
+			label += " (" + check.Reason + ")"
+		}
+		labels = append(labels, label)
 	}
-	if len(checks) > 0 {
-		out.Println(strings.Join(checks, "  ·  "))
-	}
-	if detail && hasLineNumbers(report.Findings) {
-		out.Println("Line numbers refer to the files at the time of analysis.")
-	}
-	printFindings(out, report.Findings, detail, live)
+	out.Println(strings.Join(labels, "  ·  "))
 }
 
 func hasLineNumbers(findings []studioctlserver.UpgradeFinding) bool {
@@ -125,27 +172,32 @@ func hasLineNumbers(findings []studioctlserver.UpgradeFinding) bool {
 	return false
 }
 
-func findingSection(severity string) (int, string) {
+type findingGroup struct {
+	label string
+	order int
+	style ui.CellStyle
+}
+
+func findingSection(severity string) findingGroup {
 	switch severity {
 	case "error":
-		return 0, "Errors"
+		return findingGroup{"Errors", 0, ui.CellStyleError}
 	case "manual":
-		return 1, "Needs attention"
+		return findingGroup{"Needs attention", 1, ui.CellStyleAction}
 	case "info":
 		const summaryOrder = 3
-		return summaryOrder, "Summary"
+		return findingGroup{"Summary", summaryOrder, ui.CellStyleSuccess}
 	default:
-		return 2, "Review"
+		return findingGroup{"Review", 2, ui.CellStyleWarning}
 	}
 }
 
-func printFindings(out *ui.Output, findings []studioctlserver.UpgradeFinding, detail, live bool) {
+func printFindings(out *ui.Output, findings []studioctlserver.UpgradeFinding, view reportView) {
 	sorted := slices.Clone(findings)
 	slices.SortStableFunc(sorted, func(a, b studioctlserver.UpgradeFinding) int {
-		ai, _ := findingSection(a.Severity)
-		bi, _ := findingSection(b.Severity)
+		ai, bi := findingSection(a.Severity), findingSection(b.Severity)
 		return cmp.Or(
-			cmp.Compare(ai, bi),
+			cmp.Compare(ai.order, bi.order),
 			cmp.Compare(a.Topic, b.Topic),
 			cmp.Compare(a.ActionID, b.ActionID),
 			cmp.Compare(a.Subject, b.Subject),
@@ -153,17 +205,17 @@ func printFindings(out *ui.Output, findings []studioctlserver.UpgradeFinding, de
 	})
 	previous, topic := "", ""
 	for _, finding := range sorted {
-		if live && strings.HasPrefix(finding.Code, "legacy.") {
+		if view != offline && strings.HasPrefix(finding.Code, "legacy.") {
 			continue
 		}
-		_, section := findingSection(finding.Severity)
-		if section != previous {
-			heading(out, "\n"+section)
-			previous, topic = section, ""
+		section := findingSection(finding.Severity)
+		if section.label != previous {
+			out.Println("\n" + out.Styled(section.label, section.style))
+			previous, topic = section.label, ""
 		}
-		label := finding.Topic
-		if topic == label {
-			label = strings.Repeat(" ", ui.DisplayWidth(label))
+		label := out.Styled(finding.Topic, ui.CellStyleBold)
+		if topic == finding.Topic {
+			label = strings.Repeat(" ", ui.DisplayWidth(finding.Topic))
 		}
 		topic = finding.Topic
 		title := finding.Title
@@ -177,7 +229,7 @@ func printFindings(out *ui.Output, findings []studioctlserver.UpgradeFinding, de
 			}
 		}
 		out.Printlnf("  %s  %s", label, title)
-		if detail {
+		if view != compact {
 			printEvidence(out, finding)
 		}
 	}
@@ -199,60 +251,24 @@ func printEvidence(out *ui.Output, finding studioctlserver.UpgradeFinding) {
 	}
 }
 
-func printChanges(out *ui.Output, changes []studioctlserver.UpgradeChange) {
-	if len(changes) == 0 {
+func printChanges(out *ui.Output, report *studioctlserver.UpgradeReport) {
+	if len(report.Changes) == 0 {
 		return
 	}
-	heading(out, "\nFiles")
-	for _, change := range changes {
+	out.Println("\n" + out.Styled("Files", ui.CellStyleBold))
+	for _, change := range report.Changes {
 		state := ""
-		if change.Staged {
+		switch {
+		case change.Staged:
 			state = " (staged)"
-		} else if change.Applied {
+		case change.Applied:
 			state = " (applied)"
+		case !report.Preview():
+			state = out.Styled(" (not applied)", ui.CellStyleWarning)
+		}
+		if len(change.Owners) > 0 {
+			state += "  " + out.Styled(strings.Join(change.Owners, ", "), ui.CellStyleDim)
 		}
 		out.Printlnf("  %-7s  %s%s", change.Operation, change.Path, state)
-	}
-}
-
-func diagnostic(status studioctlserver.AppUpgradeStatus) bool {
-	return status != studioctlserver.AppUpgradeStatusOK && status != studioctlserver.AppUpgradeStatusSkip &&
-		status != studioctlserver.AppUpgradeStatusInfo
-}
-
-func hasLegacyDiagnostics(result studioctlserver.AppUpgradeResult) bool {
-	if result.Error != "" || result.Output != "" {
-		return true
-	}
-	for _, step := range result.Steps {
-		if !step.Structured &&
-			slices.ContainsFunc(
-				step.Messages,
-				func(m studioctlserver.AppUpgradeMessage) bool { return diagnostic(m.Status) },
-			) {
-			return true
-		}
-	}
-	return false
-}
-
-// Unconverted warnings and failures remain visible even in compact output.
-// Keep the step as a heading so long lists don't repeat labels or paths.
-func renderRemainingSteps(out *ui.Output, steps []studioctlserver.AppUpgradeStep, verbose bool) {
-	for _, step := range steps {
-		if step.Structured {
-			continue
-		}
-		started := false
-		for _, message := range step.Messages {
-			if !verbose && !diagnostic(message.Status) {
-				continue
-			}
-			if !started {
-				heading(out, "\n"+step.Name)
-				started = true
-			}
-			out.Printlnf("  %-4s  %s", message.Status, message.Text)
-		}
 	}
 }

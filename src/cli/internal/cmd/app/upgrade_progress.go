@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"strings"
 
 	"github.com/mattn/go-runewidth"
 
@@ -34,13 +35,18 @@ func (p *UpgradeProgress) Update(event studioctlserver.UpgradeProgress) {
 	if p.live {
 		width, _, ok := p.out.TerminalSize()
 		if ok {
-			p.out.Print(clearActivity + runewidth.Truncate(event.Phase+"  "+event.Activity, max(0, width-1), "…"))
+			line := runewidth.Truncate(event.Phase+"  "+event.Activity, max(0, width-1), "…")
+			phase, activity, found := strings.Cut(line, "  ")
+			if found {
+				line = p.out.Styled(phase, ui.CellStyleInfo) + "  " + activity
+			}
+			p.out.Print(clearActivity + line)
 			return
 		}
 	}
 	if event.Phase != p.phase {
 		p.phase = event.Phase
-		p.out.Progress(event.Phase + "  " + event.Activity)
+		p.out.Diagnostic(event.Phase+"  "+event.Activity, ui.CellStyleDefault)
 	}
 }
 

@@ -37,6 +37,11 @@ type UpgradeReport struct {
 	SchemaVersion   int               `json:"schemaVersion"`
 }
 
+// Preview indicates whether the run proposed changes without applying them.
+func (r *UpgradeReport) Preview() bool {
+	return r.Mode == "preview"
+}
+
 // UpgradeChange distinguishes proposed edits from actual effects.
 type UpgradeChange struct {
 	Path       string   `json:"path"`
@@ -187,7 +192,7 @@ func (f *upgradeFrame) finalResult(upgrade AppUpgrade) (AppUpgradeResult, error)
 // A preview cannot have published files, and staging a file implies it was applied.
 func (r *UpgradeReport) validChanges() bool {
 	for _, change := range r.Changes {
-		if change.Path == "" || change.Applied && r.Mode == "preview" || change.Staged && !change.Applied {
+		if change.Path == "" || change.Applied && r.Preview() || change.Staged && !change.Applied {
 			return false
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	repocontext "altinn.studio/studioctl/internal/context"
 	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/studioctlserver"
+	"altinn.studio/studioctl/internal/ui"
 )
 
 var errAppUpgradeFailed = errors.New("upgrade failed")
@@ -93,7 +94,10 @@ func (c *AppCommand) printUpgrade(flags appUpgradeFlags, root string, result stu
 	saved := false
 	if shouldSaveUpgrade(result.Report) {
 		if err := c.service.StoreUpgrade(root, result); err != nil {
-			c.out.Warning("Could not save the upgrade report. Details are available only in this output.")
+			c.out.Diagnostic(
+				"Could not save the upgrade report. Details are available only in this output.",
+				ui.CellStyleWarning,
+			)
 			c.out.Verbosef("%v", err)
 		} else {
 			saved = true
@@ -152,7 +156,7 @@ func (c *AppCommand) runUpgradeReport(ctx context.Context, args []string) error 
 	}
 	if asJSON {
 		if saved.Stale(target.AppRoot) {
-			c.out.Warning("Files have changed since this run. Locations may be stale.")
+			c.out.Diagnostic(appsvc.StaleUpgradeWarning, ui.CellStyleWarning)
 		}
 		return printJSONOutput(c.out, "app upgrade report", saved.Report)
 	}

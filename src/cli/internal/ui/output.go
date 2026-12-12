@@ -241,11 +241,24 @@ func (o *Output) ContainerPrefix(name string, colorIndex int) string {
 	return style.Render(fmt.Sprintf("%-20s", name)) + " | "
 }
 
-// Progress writes a plain milestone on stderr so stdout remains a complete result.
-func (o *Output) Progress(msg string) {
-	if err := o.write(o.err, msg, true); err != nil {
+// Styled applies the table palette to inline text destined for stdout.
+func (o *Output) Styled(text string, style CellStyle) string {
+	return styledFor(o.out, text, style)
+}
+
+// Diagnostic writes a status line to stderr without coloring redirected output.
+func (o *Output) Diagnostic(text string, style CellStyle) {
+	if err := o.write(o.err, styledFor(o.err, text, style), true); err != nil {
 		o.logWriteErr(err)
 	}
+}
+
+func styledFor(target io.Writer, text string, style CellStyle) string {
+	writer, ok := target.(fdWriter)
+	if !ok || !isTerminalWriter(writer) || os.Getenv("TERM") == "dumb" {
+		return text
+	}
+	return renderStyled(text, style)
 }
 
 func (o *Output) recordWarning(msg string) {
