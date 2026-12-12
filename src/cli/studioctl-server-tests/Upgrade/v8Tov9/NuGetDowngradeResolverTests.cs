@@ -1,4 +1,6 @@
+using System.Text.Json;
 using System.Xml.Linq;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -9,41 +11,6 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
     private readonly TempAppFolder _app = new();
 
     public void Dispose() => _app.Dispose();
-
-    [Fact]
-    public void ParseDowngrades_ExtractsPackageAndRequiredFloor()
-    {
-        const string output = """
-            /app/App.csproj : error NU1605: Detected package downgrade: Azure.Identity from 1.21.0 to 1.17.1
-            /app/App.csproj : error NU1605: Detected package downgrade: Azure.Extensions.AspNetCore.Configuration.Secrets from 1.5.0 to 1.4.0
-            """;
-
-        var downgrades = NuGetDowngradeResolver.ParseDowngrades(output);
-
-        Assert.Equal(2, downgrades.Count);
-        var identity = downgrades.Single(d => d.PackageId == "Azure.Identity");
-        Assert.Equal("1.21.0", identity.RequiredVersion);
-        Assert.Equal("1.17.1", identity.CurrentVersion);
-    }
-
-    [Fact]
-    public void ParseDowngrades_DeduplicatesRepeatedLines()
-    {
-        const string output = """
-            Detected package downgrade: Azure.Identity from 1.21.0 to 1.17.1
-            Detected package downgrade: Azure.Identity from 1.21.0 to 1.17.1
-            """;
-
-        var downgrades = NuGetDowngradeResolver.ParseDowngrades(output);
-
-        Assert.Single(downgrades);
-    }
-
-    [Fact]
-    public void ParseDowngrades_NoDowngrades_ReturnsEmpty()
-    {
-        Assert.Empty(NuGetDowngradeResolver.ParseDowngrades("Restore succeeded."));
-    }
 
     [Fact]
     public async Task FailedRestoreWithoutDowngrades_RequiresManualFollowUp()
@@ -58,6 +25,15 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
         );
 
         Assert.True(result.RequiresManualFollowUp);
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("project.restoreFailed", finding.Code);
+        Assert.Equal("App/App.csproj", Assert.Single(finding.Evidence).Path);
+        var failure = Assert.IsType<RestoreFailure>(finding.Detail);
+        Assert.NotEqual(0, failure.ExitCode);
+        Assert.Contains("Missing.Sdk", failure.Diagnostic);
+        Assert.DoesNotContain("Missing.Sdk", JsonSerializer.Serialize(finding), StringComparison.Ordinal);
+        Assert.DoesNotContain(_app.Root, JsonSerializer.Serialize(finding), StringComparison.Ordinal);
+
         var todo = Assert.Single(result.Todos);
         Assert.Contains("dotnet restore", todo);
         Assert.Contains("Missing.Sdk", todo);

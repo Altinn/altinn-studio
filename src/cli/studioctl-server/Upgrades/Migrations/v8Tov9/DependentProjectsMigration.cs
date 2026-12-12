@@ -66,7 +66,7 @@ internal static class DependentProjectsMigration
         }
         catch (InvalidOperationException ex)
         {
-            var project = ProjectEvidence.Relative(projectFolder, appProjectFile);
+            var project = UpgradeEvidence.Relative(projectFolder, appProjectFile);
             return Task.FromResult(
                 new MigrationResult(
                     findings:
@@ -75,7 +75,7 @@ internal static class DependentProjectsMigration
                             "project.sdkUnavailable",
                             new ProjectLoadFailure(ex.Message),
                             project,
-                            [ProjectEvidence.File(project)]
+                            [UpgradeEvidence.File(project)]
                         ),
                     ]
                 )
@@ -95,7 +95,7 @@ internal static class DependentProjectsMigration
     {
         var root = Path.GetFullPath(projectFolder);
         var appProjectPath = Path.GetFullPath(appProjectFile);
-        var appFile = ProjectEvidence.Relative(root, appProjectPath);
+        var appFile = UpgradeEvidence.Relative(root, appProjectPath);
         using var projects = new ProjectCollection();
 
         Project app;
@@ -112,7 +112,7 @@ internal static class DependentProjectsMigration
                         "project.appLoadFailed",
                         new ProjectLoadFailure(ex.BaseMessage),
                         appFile,
-                        [ProjectEvidence.File(appFile)]
+                        [UpgradeEvidence.File(appFile)]
                     ),
                 ]
             );
@@ -126,7 +126,7 @@ internal static class DependentProjectsMigration
                     UpgradeFinding.Skip(
                         "project.appFrameworkUnknown",
                         subject: appFile,
-                        evidence: [ProjectEvidence.File(appFile)]
+                        evidence: [UpgradeEvidence.File(appFile)]
                     ),
                 ]
             );
@@ -141,13 +141,13 @@ internal static class DependentProjectsMigration
             }
             catch (InvalidProjectFileException ex)
             {
-                var file = ProjectEvidence.Relative(root, path);
+                var file = UpgradeEvidence.Relative(root, path);
                 findings.Add(
                     UpgradeFinding.Manual(
                         "project.dependentLoadFailed",
                         new ProjectLoadFailure(ex.BaseMessage, appFramework),
                         file,
-                        [ProjectEvidence.File(file)]
+                        [UpgradeEvidence.File(file)]
                     )
                 );
             }
@@ -161,7 +161,7 @@ internal static class DependentProjectsMigration
                     UpgradeFinding.Skip(
                         "project.noDependents",
                         subject: appFile,
-                        evidence: [ProjectEvidence.File(appFile)]
+                        evidence: [UpgradeEvidence.File(appFile)]
                     )
                 );
             return new MigrationResult(findings: findings);
@@ -171,8 +171,8 @@ internal static class DependentProjectsMigration
         var moves = new List<Move>();
         foreach (var project in dependents)
         {
-            var name = ProjectEvidence.Relative(root, project.FullPath);
-            var site = ProjectEvidence.File(name, symbol: "TargetFramework");
+            var name = UpgradeEvidence.Relative(root, project.FullPath);
+            var site = UpgradeEvidence.File(name, symbol: "TargetFramework");
             if (project.GetPropertyValue("TargetFrameworks") is { Length: > 0 } frameworks)
             {
                 findings.Add(
@@ -253,13 +253,13 @@ internal static class DependentProjectsMigration
 
         foreach (var (move, moved) in results)
         {
-            var site = ProjectEvidence.File(
-                ProjectEvidence.Relative(root, move.Definition.File),
+            var site = UpgradeEvidence.File(
+                UpgradeEvidence.Relative(root, move.Definition.File),
                 move.Definition.Line,
                 move.Definition.Name
             );
             UpgradeEvidence[] evidence =
-                site.Path == move.Name ? [site] : [ProjectEvidence.File(move.Name, symbol: "TargetFramework"), site];
+                site.Path == move.Name ? [site] : [UpgradeEvidence.File(move.Name, symbol: "TargetFramework"), site];
             if (moved)
             {
                 var change = new DependentFramework(move.From, Retarget(move.From, appFramework), move.Shared);
@@ -423,9 +423,9 @@ internal static class DependentProjectsMigration
         var others = loaded
             .Values.Where(other => !dependentPaths.Contains(other.FullPath))
             .Where(other => FindDefinition(other, root) == definition)
-            .Select(other => ProjectEvidence.Relative(root, other.FullPath))
+            .Select(other => UpgradeEvidence.Relative(root, other.FullPath))
             .Order(StringComparer.Ordinal);
-        return new SharedFramework(ProjectEvidence.Relative(root, definition.File), [.. others]);
+        return new SharedFramework(UpgradeEvidence.Relative(root, definition.File), [.. others]);
     }
 
     /// <summary>Swaps the <c>netX.Y</c> part and keeps a platform suffix: net8.0-windows becomes net10.0-windows.</summary>

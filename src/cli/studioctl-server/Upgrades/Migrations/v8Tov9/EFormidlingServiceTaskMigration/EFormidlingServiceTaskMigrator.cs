@@ -27,17 +27,18 @@ internal sealed class EFormidlingServiceTaskMigrator
     /// </summary>
     public async Task<MigrationResult> Migrate(CandidateWriter edits = default)
     {
-        var messages = new List<UpgradeMessage>();
-
+        var findings = new List<UpgradeFinding>();
         var metadataFile = AppFiles.Find(_projectFolder, AppPaths.Metadata);
         if (metadataFile is null)
         {
             // Nothing to migrate and no block left behind, so no manual follow-up is implied.
-            messages.Warn("Could not find config/applicationmetadata.json; skipped eFormidling migration.");
-            return new MigrationResult(messages);
+            findings.Add(
+                UpgradeFinding.Review("eformidling.missingMetadata", evidence: [EFormidlingEvidence.Metadata()])
+            );
+            return new MigrationResult(findings: findings);
         }
 
-        var metadataRewriter = new ApplicationMetadataEFormidlingRewriter(metadataFile);
+        var metadataRewriter = new ApplicationMetadataEFormidlingRewriter(metadataFile, findings);
         var config = metadataRewriter.ReadLegacyConfiguration();
         if (metadataRewriter.HasDuplicateBlocks)
             return new MigrationResult(
@@ -49,153 +50,136 @@ internal sealed class EFormidlingServiceTaskMigrator
                         "checkMetadata",
                         UpgradeSeverity.Manual,
                         UpgradeDisposition.Manual,
-                        [new UpgradeEvidence(AppPaths.Metadata, 0, "eFormidling")]
+                        [EFormidlingEvidence.Metadata()]
                     ),
                 ]
             );
         if (config is null)
         {
             // No eFormidling block at all - nothing to migrate.
-            return new MigrationResult(messages);
+            return new MigrationResult(findings: findings);
         }
 
         if (config.IsEmpty)
         {
             // An empty (or null) block never configured anything; removing it clears the analyzer
             // error without adding a service task.
-            metadataRewriter.StripEFormidlingBlock(edits);
-            messages.WarnRange(metadataRewriter.GetWarnings());
-            messages.Warn(
-                "Removed an empty legacy eFormidling block from applicationmetadata.json; no eFormidling "
-                    + "service task was added."
-            );
-            return metadataRewriter.ManualActionRequired ? FollowUp(messages) : new MigrationResult(messages);
+            if (metadataRewriter.TryStripEFormidlingBlock(edits))
+                findings.Add(
+                    UpgradeFinding.Review("eformidling.emptyBlock", evidence: [EFormidlingEvidence.Metadata()])
+                );
+            return Finish(findings);
         }
-
-        var reportedMetadataWarnings = metadataRewriter.GetWarnings().Count;
-        messages.WarnRange(metadataRewriter.GetWarnings());
 
         if (string.IsNullOrWhiteSpace(config.SendAfterTaskId))
         {
             // Without a sendAfterTaskId the legacy backend never sent a shipment, but the block
             // still holds configuration the developer may want to keep. Leave everything in place
             // (the analyzer error keeps pointing at it) so nothing is lost silently.
-            messages.Todo(
-                "The legacy eFormidling configuration has no sendAfterTaskId, so there is no task to attach "
-                    + "the eFormidling service task to (the legacy backend never sent a shipment for this "
-                    + "configuration). Left applicationmetadata.json unchanged - add an 'eFormidling' service "
-                    + "task manually or remove the eFormidling block."
+            findings.Add(
+                UpgradeFinding.Manual(
+                    "eformidling.missingSourceTaskId",
+                    evidence: [EFormidlingEvidence.Metadata("sendAfterTaskId")]
+                )
             );
-            return new MigrationResult(messages);
+            return new MigrationResult(findings: findings);
         }
 
         var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
         {
-            messages.Todo(
-                "applicationmetadata.json configures legacy eFormidling, but config/process/process.bpmn "
-                    + "was not found; cannot add the eFormidling service task. Left applicationmetadata.json "
-                    + "unchanged."
+            findings.Add(
+                UpgradeFinding.Manual(
+                    "eformidling.missingProcess",
+                    subject: config.SendAfterTaskId,
+                    evidence: [EFormidlingEvidence.Metadata("sendAfterTaskId"), ProcessEvidence.Document]
+                )
             );
-            return new MigrationResult(messages);
+            return new MigrationResult(findings: findings);
         }
 
         var appFolder = Path.Combine(_projectFolder, AppPaths.App);
         var settingsRewriter = new AppSettingsEFormidlingRewriter(appFolder);
         var gate = settingsRewriter.ReadGate();
 
-        var processRewriter = new EFormidlingProcessRewriter(processFile);
+        var processRewriter = new EFormidlingProcessRewriter(processFile, findings);
         var result = processRewriter.InsertEFormidlingServiceTask(
             config.SendAfterTaskId,
-            GatewayDataTypeFor(config.SendAfterTaskId, messages),
+            new TaskUiSettings(_projectFolder).FindDataTypeForTask(config.SendAfterTaskId, findings),
             config,
             gate
         );
-        messages.WarnRange(processRewriter.GetWarnings());
 
-        if (result == EFormidlingInsertResult.Skipped)
+        if (result is EFormidlingInsertResult.Blocked blocked)
         {
-            // Keep the legacy block (and the appsettings gate): stripping it now would leave the app
-            // with neither the v8 configuration nor the v9 service task, silently dropping the
-            // shipment - and the analyzer error is what tells the developer the migration needs
-            // manual work.
-            messages.Todo(
-                "Left the eFormidling block in applicationmetadata.json unchanged because the eFormidling "
-                    + "service task could not be inserted automatically. Add the service task manually (or fix "
-                    + "the process) and re-run the upgrade to strip the block."
+            // Retain both settings until a task can take over shipment delivery.
+            findings.Add(blocked.Cause);
+            findings.Add(
+                UpgradeFinding.Manual(
+                    "eformidling.insertTask",
+                    new EFormidlingInsertionFailure(blocked.Cause.Code),
+                    config.SendAfterTaskId,
+                    [EFormidlingEvidence.Metadata(), .. blocked.Cause.Evidence]
+                )
             );
-            return new MigrationResult(messages);
+            return new MigrationResult(findings: findings);
         }
 
-        if (result == EFormidlingInsertResult.Inserted)
+        if (result is EFormidlingInsertResult.Installed { Created: true } installed)
         {
             await processRewriter.Write(edits);
-
-            if (!gate.EnabledAnywhere)
+            if (!gate.EnabledEverywhere)
             {
-                messages.Warn(
-                    "AppSettings:EnableEFormidling was not enabled in any appsettings file, so the legacy "
-                        + "configuration never sent a shipment. The migrated service task carries the "
-                        + "configuration but is <altinn:disabled> - remove the disabled element in process.bpmn "
-                        + "to activate it."
-                );
-            }
-            else if (!gate.EnabledEverywhere)
-            {
-                messages.Warn(
-                    "AppSettings:EnableEFormidling differed per environment. The migrated service task mirrors "
-                        + $"that with <altinn:disabled env=\"...\"> element(s) for "
-                        + $"[{string.Join(", ", gate.DisabledEnvironments())}] - review them in process.bpmn."
+                findings.Add(
+                    UpgradeFinding.Review(
+                        gate.EnabledAnywhere ? "eformidling.disabledEnvironments" : "eformidling.disabled",
+                        gate,
+                        installed.TaskId,
+                        [ProcessEvidence.Task(installed.TaskId, "eFormidling")]
+                    )
                 );
             }
         }
 
         // Strip the legacy configuration last, so a failure above leaves it untouched.
-        metadataRewriter.StripEFormidlingBlock(edits);
+        metadataRewriter.TryStripEFormidlingBlock(edits);
         await settingsRewriter.StripEnableEFormidling(edits);
-        messages.WarnRange(metadataRewriter.GetWarnings().Skip(reportedMetadataWarnings));
-        messages.WarnRange(settingsRewriter.GetWarnings());
+        findings.AddRange(settingsRewriter.Findings);
 
         if (config.ServiceId is not null)
         {
-            messages.Warn(
-                $"The legacy eFormidling serviceId ('{config.ServiceId}') has no equivalent in the v9 service "
-                    + "task configuration and was dropped - the eFormidling integration point resolves the "
-                    + "service from the receiver's capabilities."
+            findings.Add(
+                UpgradeFinding.Review(
+                    "eformidling.droppedServiceId",
+                    new EFormidlingServiceId(config.ServiceId),
+                    evidence: [EFormidlingEvidence.Metadata("serviceId")]
+                )
             );
         }
 
         if (gate.EnabledAnywhere && !AppRegistersEFormidlingServices(appFolder))
         {
-            messages.Warn(
-                "Could not find an eFormidling registration in the app's C# code. The v9 eFormidling "
-                    + "service task fails at runtime without it - make sure Program.cs registers the services "
-                    + "with AddEFormidling().WithMetadata<T>() (and that T implements IEFormidlingMetadata)."
+            findings.Add(
+                UpgradeFinding.Review(
+                    "eformidling.missingRegistration",
+                    evidence: [new(AppPaths.App, 0, "AddEFormidling")]
+                )
             );
         }
 
-        // The block was migrated and stripped; the only manual follow-up left is if a strip could
-        // be applied safely (unusual formatting, or a result that would not parse).
-        return metadataRewriter.ManualActionRequired || settingsRewriter.ManualActionRequired
-            ? FollowUp(messages)
-            : new MigrationResult(messages);
+        return Finish(findings);
     }
 
-    /// <summary>
-    /// The data model to pin on the gateways after <paramref name="taskId"/>. v8 evaluated them against the
-    /// <c>dataType</c> of the task's layout set, which the task's UI settings hold, and against none when the set
-    /// names none.
-    /// </summary>
-    private string? GatewayDataTypeFor(string taskId, List<UpgradeMessage> messages) =>
-        new TaskUiSettings(_projectFolder).FindDataTypeForTask(taskId, messages.Warn);
-
-    /// <summary>
-    /// Ends the migration with the shared follow-up to-do, after the warning that says what stopped it.
-    /// </summary>
-    private static MigrationResult FollowUp(List<UpgradeMessage> messages)
+    // One follow-up covers every setting the editors could not remove safely.
+    private static MigrationResult Finish(List<UpgradeFinding> findings)
     {
-        messages.Todo("eFormidling service task migration needs manual follow-up. Review the warnings above.");
-        return new MigrationResult(messages);
+        var retained = findings
+            .Where(item => item.Detail is EFormidlingCleanupIssue)
+            .SelectMany(item => item.Evidence)
+            .ToArray();
+        if (retained.Length > 0)
+            findings.Add(UpgradeFinding.Manual("eformidling.finishCleanup", evidence: retained));
+        return new MigrationResult(findings: findings);
     }
 
     /// <summary>

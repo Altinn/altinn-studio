@@ -14,7 +14,7 @@ internal sealed class ProjectMigrations(
     private const string FeaturesNamespace = "Altinn.App.Core.Features";
     private const string MinimumPackageVersion = "9.0.0-preview.10";
 
-    private readonly UpgradeEvidence _project = ProjectEvidence.File(options.ProjectFile);
+    private readonly UpgradeEvidence _project = UpgradeEvidence.File(options.ProjectFile);
 
     private UpgradeEvidence PackageConstraint(string? package = null, int? exitCode = null, string? source = null) =>
         _project with

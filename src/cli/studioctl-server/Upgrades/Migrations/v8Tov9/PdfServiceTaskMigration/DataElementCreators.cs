@@ -121,7 +121,7 @@ internal sealed class DataElementCreators
         // An unreadable file is reported by the layout-set migration.
         return LayoutSetsToTaskUiMigrator
             .CollectSubformLayoutSetReferences(uiFolder)
-            .Select(layoutSet => taskUiSettings.FindDataTypeForLayoutSet(layoutSet, _ => { }))
+            .Select(layoutSet => taskUiSettings.FindDataTypeForLayoutSet(layoutSet))
             .OfType<string>();
     }
 }

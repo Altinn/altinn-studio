@@ -4,6 +4,55 @@ namespace Studioctl.Tests.Upgrade.v8Tov9;
 
 public sealed class DotnetRestoreTests
 {
+    [Fact]
+    public void ParseDowngrades_ExtractsPackageAndRequiredFloor()
+    {
+        const string output = """
+            /app/App.csproj : error NU1605: Detected package downgrade: Azure.Identity from 1.21.0 to 1.17.1
+            /app/App.csproj : error NU1605: Detected package downgrade: Azure.Extensions.AspNetCore.Configuration.Secrets from 1.5.0 to 1.4.0
+            """;
+
+        var downgrades = DotnetRestore.ParseDowngrades(output);
+
+        Assert.Equal(2, downgrades.Count);
+        var identity = downgrades.Single(d => d.PackageId == "Azure.Identity");
+        Assert.Equal("1.21.0", identity.RequiredVersion);
+        Assert.Equal("1.17.1", identity.CurrentVersion);
+    }
+
+    [Fact]
+    public void ParseDowngrades_DeduplicatesRepeatedLines()
+    {
+        const string output = """
+            Detected package downgrade: Azure.Identity from 1.21.0 to 1.17.1
+            Detected package downgrade: Azure.Identity from 1.21.0 to 1.17.1
+            """;
+
+        var downgrades = DotnetRestore.ParseDowngrades(output);
+
+        Assert.Single(downgrades);
+    }
+
+    [Fact]
+    public void ParseDowngrades_NoDowngrades_ReturnsEmpty()
+    {
+        Assert.Empty(DotnetRestore.ParseDowngrades("Restore succeeded."));
+    }
+
+    [Fact]
+    public void ParseDowngrades_SeparatesVersionsFromTheRestOfTheDiagnostic()
+    {
+        var output = """
+            App.csproj : error NU1605: Warning As Error: Detected package downgrade: Foo.Bar from 2.1.0-rc.2 to 2.0.0. Reference the package directly from the project.
+            App.csproj : error NU1605: Warning As Error: Detected package downgrade: FOO.Bar from 2.1.0-rc.2 to 2.0.0.
+            App.csproj : error NU1605: Detected package downgrade: Bar from an-invalid-version to 2.0.0.
+            """;
+
+        var downgrade = Assert.Single(DotnetRestore.ParseDowngrades(output));
+
+        Assert.Equal(new PackageDowngrade("Foo.Bar", "2.1.0-rc.2", "2.0.0"), downgrade);
+    }
+
     // The first run of an SDK in a home directory prints this to stderr, which follows stdout in the
     // output the upgrade reads. A CI runner with a fresh home and a second SDK prints it in whichever
     // test restores with that SDK first.

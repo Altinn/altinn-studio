@@ -93,3 +93,11 @@ internal sealed record OutgoingFlows(int Count) : UpgradeDetail;
 internal sealed record GatewayDataType(string SourceTaskId, string? DataTypeId) : UpgradeDetail;
 
 internal sealed record MissingDiagramShape(string ServiceTaskId, bool SourceIsGateway) : UpgradeDetail;
+
+internal enum TaskUiOwner
+{
+    Task,
+    LayoutSet,
+}
+
+internal sealed record TaskUiModelIssue(TaskUiOwner Owner, ProcessReadFailure? Failure = null) : UpgradeDetail;

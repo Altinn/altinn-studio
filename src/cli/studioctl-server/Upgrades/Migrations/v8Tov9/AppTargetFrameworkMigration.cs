@@ -48,7 +48,7 @@ internal static class AppTargetFrameworkMigration
 
         Inspection ManualAction(string code, UpgradeDetail detail)
         {
-            var site = ProjectEvidence.File(projectPath, symbol: "TargetFramework");
+            var site = UpgradeEvidence.File(projectPath, symbol: "TargetFramework");
             var finding = UpgradeFinding.Manual(code, detail, site.Path, [site]);
             return new Inspection(null, new MigrationResult(findings: [finding]));
         }

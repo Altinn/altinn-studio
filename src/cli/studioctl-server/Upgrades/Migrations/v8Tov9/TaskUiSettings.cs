@@ -29,20 +29,20 @@ internal sealed class TaskUiSettings
     public string? UiFolder { get; }
 
     /// <summary>A path as the upgrade reports it: relative to the project folder, with forward slashes.</summary>
-    public string DisplayPath(string path) => Path.GetRelativePath(_projectFolder, path).Replace('\\', '/');
+    public string DisplayPath(string path) => UpgradeEvidence.Relative(_projectFolder, path);
 
     /// <summary>
     /// The data model the task's UI settings name: <c>defaultDataType</c> in the task folder, where the layout-set
     /// migration moves the layout set's <c>dataType</c>, or else the <c>dataType</c> of the task's layout set; null
-    /// when neither names one. A file that is not valid JSON is passed to <paramref name="reportUnreadable"/> and
+    /// when neither names one. A file that is not valid JSON is reported through <paramref name="findings"/> and
     /// skipped.
     /// </summary>
-    public string? FindDataTypeForTask(string taskId, Action<string> reportUnreadable) =>
+    public string? FindDataTypeForTask(string taskId, List<UpgradeFinding>? findings = null) =>
         FindDataType(
             taskId,
-            $"task '{taskId}'",
+            TaskUiOwner.Task,
             layoutSetsFile => FindLayoutSetForTask(layoutSetsFile, taskId)?.DataType,
-            reportUnreadable
+            findings
         );
 
     /// <summary>
@@ -50,19 +50,19 @@ internal sealed class TaskUiSettings
     /// a task's: <c>defaultDataType</c> in the folder the layout-set migration named after the layout set, or else
     /// its <c>dataType</c> in layout-sets.json.
     /// </summary>
-    public string? FindDataTypeForLayoutSet(string layoutSetId, Action<string> reportUnreadable) =>
+    public string? FindDataTypeForLayoutSet(string layoutSetId, List<UpgradeFinding>? findings = null) =>
         FindDataType(
             layoutSetId,
-            $"layout set '{layoutSetId}'",
+            TaskUiOwner.LayoutSet,
             layoutSetsFile => FindLayoutSet(layoutSetsFile, set => StringValue(set, "id") == layoutSetId)?.DataType,
-            reportUnreadable
+            findings
         );
 
     private string? FindDataType(
         string folderName,
-        string owner,
+        TaskUiOwner owner,
         Func<string, string?> fromLayoutSets,
-        Action<string> reportUnreadable
+        List<UpgradeFinding>? findings
     )
     {
         if (UiFolder is not { } uiFolder)
@@ -74,9 +74,13 @@ internal sealed class TaskUiSettings
             var settings = TaskSettingsDocument.Parse(File.ReadAllBytes(settingsFile));
             if (settings is null)
             {
-                reportUnreadable(
-                    $"{DisplayPath(settingsFile)} is not valid JSON for task settings or has ambiguous declarations, "
-                        + $"so the data model of {owner} was not read from it."
+                findings?.Add(
+                    UpgradeFinding.Review(
+                        "process.unreadableModelSettings",
+                        new TaskUiModelIssue(owner),
+                        folderName,
+                        [new(DisplayPath(settingsFile), 0, "defaultDataType")]
+                    )
                 );
             }
             else if (settings.DefaultDataType is { } dataType)
@@ -95,7 +99,14 @@ internal sealed class TaskUiSettings
         }
         catch (JsonException ex)
         {
-            reportUnreadable(Unreadable(layoutSetsFile, owner, ex));
+            findings?.Add(
+                UpgradeFinding.Review(
+                    "process.unreadableModelMapping",
+                    new TaskUiModelIssue(owner, ProcessReadFailure.From(ex)),
+                    folderName,
+                    [new(DisplayPath(layoutSetsFile), 0, "sets")]
+                )
+            );
             return null;
         }
     }
@@ -153,7 +164,4 @@ internal sealed class TaskUiSettings
         value.ValueKind == JsonValueKind.String && value.GetString() is { } text && !string.IsNullOrWhiteSpace(text)
             ? text
             : null;
-
-    private string Unreadable(string file, string owner, JsonException ex) =>
-        $"{DisplayPath(file)} is not valid JSON ({ex.Message}), so the data model of {owner} was not read from it.";
 }

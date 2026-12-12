@@ -198,6 +198,12 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         Assert.Equal("production", disabled[0].Attribute("env")?.Value);
         Assert.Equal("true", disabled[0].Value);
         Assert.Contains(result.Warnings, w => w.Contains("differed per environment", StringComparison.Ordinal));
+        var gate = Assert.Single(result.Findings, item => item.Code == "eformidling.disabledEnvironments");
+        Assert.Equal(new EFormidlingGate(true, true, false), gate.RequireDetail<EFormidlingGate>());
+        Assert.Equal(
+            new ProcessTaskLocation("EFormidlingTask_Task_1", "eFormidling"),
+            Assert.Single(gate.Evidence).Task
+        );
     }
 
     [Fact]
@@ -355,6 +361,26 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         Assert.Empty(result.Todos);
     }
 
+    [Theory]
+    [InlineData("""{"eFormidling": {}, "dataTypes": []}""")]
+    [InlineData("""{"id": "ttd/test", "eFormidling": null}""")]
+    public async Task InlineEmptyBlock_ReportsOnlyTheUnfinishedRemoval(string source)
+    {
+        const string file = "config/applicationmetadata.json";
+        _app.Write(file, source);
+
+        var result = await MigrateResult();
+
+        Assert.Equal(source, _app.Read(file));
+        Assert.Equal(
+            ["eformidling.retainedMetadataBlock", "eformidling.finishCleanup"],
+            result.Findings.Select(item => item.Code)
+        );
+        Assert.Contains("left it in place", Assert.Single(result.Warnings), StringComparison.Ordinal);
+        Assert.Single(result.Todos);
+        Assert.True(result.RequiresManualFollowUp);
+    }
+
     [Fact]
     public async Task NoSendAfterTaskId_LeavesBlock_RequiresManualAction()
     {
@@ -385,6 +411,71 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         Assert.Contains("eFormidling", _app.Read("config/applicationmetadata.json"), StringComparison.Ordinal);
         Assert.Contains(result.Warnings, w => w.Contains("Task_Ghost", StringComparison.Ordinal));
         Assert.NotEmpty(result.Todos);
+        Assert.Equal(
+            ["eformidling.missingSourceTask", "eformidling.insertTask"],
+            result.Findings.Select(item => item.Code)
+        );
+        var action = Assert.Single(result.Findings, item => item.RequiresManualWork);
+        Assert.Equal("Task_Ghost", action.Subject);
+        Assert.Equal("eformidling.missingSourceTask", action.RequireDetail<EFormidlingInsertionFailure>().CauseCode);
+        Assert.Contains(
+            new UpgradeEvidence("App/config/applicationmetadata.json", 0, "eFormidling.sendAfterTaskId"),
+            action.Evidence
+        );
+        Assert.Contains(new UpgradeEvidence("App/config/process/process.bpmn", 0, ""), action.Evidence);
+    }
+
+    [Fact]
+    public async Task RetainedSettings_IdentifyBothFilesForManualCleanup()
+    {
+        var metadata = MetadataWithEFormidling(_fullConfig)
+            .Replace("\n  \"eFormidling\"", " \"eFormidling\"", StringComparison.Ordinal);
+        const string gate = """{"AppSettings":{"EnableEFormidling":true}}""";
+        _app.Write("config/applicationmetadata.json", metadata);
+        _app.Write("config/process/process.bpmn", LinearProcess());
+        _app.Write("appsettings.json", gate);
+
+        var result = await MigrateResult();
+
+        Assert.Equal(metadata, _app.Read("config/applicationmetadata.json"));
+        Assert.Equal(gate, _app.Read("appsettings.json"));
+        var cleanup = Assert.Single(result.Findings, item => item.RequiresManualWork);
+        Assert.Equal("eformidling.finishCleanup", cleanup.Code);
+        Assert.Equal(
+            [
+                new UpgradeEvidence("App/config/applicationmetadata.json", 3, "eFormidling"),
+                new UpgradeEvidence("App/appsettings.json", 1, "AppSettings:EnableEFormidling"),
+            ],
+            cleanup.Evidence
+        );
+        Assert.Equal(
+            [RetainedEFormidlingSetting.MetadataBlock, RetainedEFormidlingSetting.EnablementFlag],
+            result
+                .Findings.Select(item => item.Detail)
+                .OfType<EFormidlingCleanupIssue>()
+                .Select(problem => problem.Setting)
+        );
+        Assert.Single(result.Todos);
+    }
+
+    [Fact]
+    public async Task ConflictingAliases_KeepBothSourcesAndEnableTheEnvironment()
+    {
+        _app.Write("config/applicationmetadata.json", MetadataWithEFormidling(_fullConfig));
+        _app.Write("config/process/process.bpmn", LinearProcess());
+        WriteEnableEFormidling(enabled: true, environment: "TT02");
+        WriteEnableEFormidling(enabled: false, environment: "Staging");
+
+        var result = await MigrateResult();
+
+        var conflict = Assert.Single(result.Findings, item => item.Code == "eformidling.conflictingEnvironment");
+        Assert.Equal("staging", conflict.Subject);
+        Assert.Equal(
+            ["App/appsettings.Staging.json", "App/appsettings.TT02.json"],
+            conflict.Evidence.Select(site => site.Path).Order(StringComparer.Ordinal)
+        );
+        var gate = Assert.Single(result.Findings, item => item.Code == "eformidling.disabledEnvironments");
+        Assert.Equal(new EFormidlingGate(false, true, false), gate.RequireDetail<EFormidlingGate>());
     }
 
     [Fact]
@@ -494,10 +585,15 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         _app.Write("config/process/process.bpmn", LinearProcess());
         WriteEnableEFormidling(enabled: true);
 
-        var warnings = await Migrate();
+        var result = await MigrateResult();
 
         Assert.NotNull(ElementById(ProcessAfter(), "EFormidlingTask_Task_1"));
-        Assert.Contains(warnings, w => w.Contains("missing value(s)", StringComparison.Ordinal));
+        Assert.Contains(result.Warnings, w => w.Contains("missing value(s)", StringComparison.Ordinal));
+        var missing = Assert.Single(result.Findings, item => item.Code == "eformidling.missingRequiredFields");
+        Assert.Equal(
+            ["process", "standard", "typeVersion", "type", "securityLevel"],
+            missing.RequireDetail<EFormidlingFields>().Names
+        );
     }
 
     [Fact]
@@ -558,9 +654,13 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         WriteAppWithGatewayAfterTask1("first", "second");
         _app.Write(file, "{ not json");
 
-        var warnings = await Migrate();
+        var result = await MigrateResult();
 
-        Assert.Contains(warnings, w => w.StartsWith($"App/{file} is not valid JSON", StringComparison.Ordinal));
+        Assert.Contains(result.Warnings, w => w.StartsWith($"App/{file} is not valid JSON", StringComparison.Ordinal));
+        var unreadable = Assert.Single(result.Findings, item => item.Detail is TaskUiModelIssue);
+        Assert.Equal(TaskUiOwner.Task, unreadable.RequireDetail<TaskUiModelIssue>().Owner);
+        Assert.Equal("Task_1", unreadable.Subject);
+        Assert.Equal($"App/{file}", Assert.Single(unreadable.Evidence).Path);
     }
 
     [Fact]

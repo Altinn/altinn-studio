@@ -3,16 +3,6 @@ using Altinn.Studio.Common.Domain;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
-/// <summary>Project declarations and their locations, independent of how an upgrade is displayed.</summary>
-internal static class ProjectEvidence
-{
-    public static string Relative(string root, string file) =>
-        Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/');
-
-    public static UpgradeEvidence File(string path, int line = 0, string symbol = "") =>
-        new(path.Replace(Path.DirectorySeparatorChar, '/'), line, symbol);
-}
-
 internal enum FrameworkDeclarationIssue
 {
     Missing,

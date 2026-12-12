@@ -413,15 +413,15 @@ internal sealed class PdfServiceTaskMigrator
                     "pdf.reviewCreation",
                     new PdfModels(
                         [.. unknown.Select(c => c.Id).OfType<string>()],
-                        [.. sites.Select(c => new CSharpLocation(c.RelativePath, c.Line, c.OriginalLine)).Distinct()]
+                        [.. sites.Select(c => c.Site).Distinct()]
                     ),
                     task.TaskId,
-                    [.. sites.Select(c => UpgradeEvidence.InApp(c.RelativePath, c.OriginalLine, c.Symbol))]
+                    [.. sites.Select(c => c.Site.Evidence(c.Symbol))]
                 );
             }
             // SourceTaskPdfLayoutResolver reports an unreadable settings file and holds the task back.
             var gatewayDataType =
-                taskUiSettings.FindDataTypeForTask(task.TaskId, _ => { })
+                taskUiSettings.FindDataTypeForTask(task.TaskId)
                 ?? creations.First(c => c.Creation != DataElementCreation.None).Id;
             tasks.Add((task.TaskId, gatewayDataType));
         }

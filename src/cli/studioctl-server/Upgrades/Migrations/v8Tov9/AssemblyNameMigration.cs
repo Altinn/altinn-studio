@@ -48,7 +48,7 @@ internal static partial class AssemblyNameMigration
     internal static async Task<MigrationResult> Migrate(string projectFolder, string projectFile, CandidateWriter edits)
     {
         var project = new ProjectFile.ProjectFileRewriter(projectFile, edits: edits);
-        var site = ProjectEvidence.File(ProjectEvidence.Relative(projectFolder, projectFile), symbol: "AssemblyName");
+        var site = UpgradeEvidence.File(UpgradeEvidence.Relative(projectFolder, projectFile), symbol: "AssemblyName");
         if (!project.NamesAssembly(OldName))
             return new MigrationResult(
                 findings: [UpgradeFinding.Skip("project.assemblyUnchanged", _rename, evidence: [site])]
@@ -80,7 +80,7 @@ internal static partial class AssemblyNameMigration
             {
                 if (OldFile().IsMatch(Encoding.Latin1.GetString(bytes)))
                 {
-                    var site = ProjectEvidence.File(file, symbol: OldName + ".dll");
+                    var site = UpgradeEvidence.File(file, symbol: OldName + ".dll");
                     log.Add(UpgradeFinding.Manual("project.assemblyLaunchEncoding", _rename, site.Path, [site]));
                 }
                 continue;
@@ -89,7 +89,7 @@ internal static partial class AssemblyNameMigration
             if (renamed == text)
                 continue;
             Utf8TextFile.Write(path, renamed, hadBom, edits);
-            var launch = ProjectEvidence.File(file, symbol: OldName + ".dll");
+            var launch = UpgradeEvidence.File(file, symbol: OldName + ".dll");
             log.Add(UpgradeFinding.Changed("project.assemblyLaunchFile", _rename, launch.Path, [launch]));
         }
     }
@@ -116,7 +116,7 @@ internal static partial class AssemblyNameMigration
             {
                 if (OldAssemblyInCode().IsMatch(Encoding.Latin1.GetString(bytes)))
                 {
-                    var site = ProjectEvidence.File(file, symbol: OldName);
+                    var site = UpgradeEvidence.File(file, symbol: OldName);
                     log.Add(UpgradeFinding.Manual("project.assemblySourceEncoding", _rename, site.Path, [site]));
                 }
                 continue;
@@ -132,7 +132,7 @@ internal static partial class AssemblyNameMigration
             {
                 line += text.AsSpan(offset, match.Index - offset).Count('\n');
                 offset = match.Index;
-                sites.Add(ProjectEvidence.File(file, line, OldName));
+                sites.Add(UpgradeEvidence.File(file, line, OldName));
             }
             log.Add(UpgradeFinding.Changed("project.assemblyUsages", _rename, sites[0].Path, [.. sites]));
         }

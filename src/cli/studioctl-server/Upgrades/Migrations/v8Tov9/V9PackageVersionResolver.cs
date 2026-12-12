@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -25,10 +26,10 @@ internal static class V9PackageVersionResolver
         CancellationToken cancellationToken
     )
     {
-        var api = await SearchPackageVersions("Altinn.App.Api", projectFolder, cancellationToken);
+        var api = await SearchPackageVersions(FormsAppLibrary.ApiPackageName, projectFolder, cancellationToken);
         if (api.Error is not null)
             return api.Error;
-        var core = await SearchPackageVersions("Altinn.App.Core", projectFolder, cancellationToken);
+        var core = await SearchPackageVersions(FormsAppLibrary.CorePackageName, projectFolder, cancellationToken);
         if (core.Error is not null)
             return core.Error;
         return ResolveLatestTargetVersion(api.Versions, core.Versions, targetMajorVersion, minimumVersion);

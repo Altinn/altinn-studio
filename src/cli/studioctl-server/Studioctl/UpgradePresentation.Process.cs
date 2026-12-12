@@ -13,6 +13,11 @@ internal static partial class UpgradePresentation
         var process = AppPaths.ProjectRelative(AppPaths.Process);
         return (finding.Code, finding.Detail) switch
         {
+            ("process.unreadableModelSettings", TaskUiModelIssue issue) =>
+                $"{finding.Evidence[0].Path} is not valid JSON for task settings or has ambiguous declarations, "
+                    + $"so the data model of {ModelOwner(issue.Owner, finding.Subject)} was not read from it.",
+            ("process.unreadableModelMapping", TaskUiModelIssue { Failure: { } error } issue) =>
+                $"{finding.Evidence[0].Path} is not valid JSON ({ProcessDiagnostic(error)}), so the data model of {ModelOwner(issue.Owner, finding.Subject)} was not read from it.",
             ("process.unreadableCustomTasks", ProcessReadFailure error) =>
                 $"Could not read {process} ({ProcessDiagnostic(error)}); skipped the check for custom task types. Fix the file "
                     + "and run the upgrade again.",
@@ -47,6 +52,9 @@ internal static partial class UpgradePresentation
             _ => ConfirmationText(finding) ?? ServicePageText(finding),
         };
     }
+
+    private static string ModelOwner(TaskUiOwner owner, string id) =>
+        owner == TaskUiOwner.Task ? $"task '{id}'" : $"layout set '{id}'";
 
     private static string ProcessTaskIds(UpgradeFinding finding) =>
         string.Join(

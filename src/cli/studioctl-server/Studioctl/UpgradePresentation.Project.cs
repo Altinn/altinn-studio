@@ -87,6 +87,17 @@ internal static partial class UpgradePresentation
             ("project.imageTagCurrent", DockerImageTarget image) => $"Already targets .NET image tag '{image.Tag}'",
             ("project.noDotnetImage", _) =>
                 "No .NET base image found in the Dockerfile. Update the .NET version by hand to match the app.",
+            ("project.packageRaised", PackageDowngrade package) =>
+                $"Raised {package.PackageId} to {package.RequiredVersion} to satisfy the v9 dependency floor.",
+            ("project.addPackage", PackageDowngrade package) =>
+                $"{package.PackageId} is resolved below the v9 floor {package.RequiredVersion} but has no explicit "
+                    + $"PackageReference to raise. Add <PackageReference Include=\"{package.PackageId}\" "
+                    + $"Version=\"{package.RequiredVersion}\" /> manually.",
+            ("project.remainingDowngrades", RemainingDowngrades) =>
+                "Package downgrades remain after the last repair. Check the project's dependencies.",
+            ("project.restoreFailed", RestoreFailure failure) =>
+                $"Could not complete dotnet restore (exit code {failure.ExitCode})"
+                    + (failure.Diagnostic is null ? "." : $": {failure.Diagnostic}"),
             _ => DependentProjectText(finding),
         };
     }

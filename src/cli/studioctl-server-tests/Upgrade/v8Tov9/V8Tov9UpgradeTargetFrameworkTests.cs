@@ -421,6 +421,21 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         var result = await RunDefault();
 
         Assert.Equal(expectedExitCode, result.ExitCode);
+        var summary = Assert.IsType<UpgradeSummary>(result.Summary);
+        var repaired = Assert.Single(summary.Findings, finding => finding.Code == "project.packageRaised");
+        Assert.Equal("Altinn.App.Api", repaired.Subject);
+        Assert.Equal(UpgradeDisposition.Verified, repaired.Disposition);
+        Assert.Equal(UpgradeSeverity.Review, repaired.Severity);
+        Assert.Equal("App/App.csproj", Assert.Single(repaired.Evidence).Path);
+        Assert.Equal(new PackageDowngrade("Altinn.App.Api", "9.0.0-preview.11", "9.0.0-preview.10"), repaired.Detail);
+        var restore = Assert.Single(UpgradePresentation.Steps(result), step => step.RuleId == "project.dependencies");
+        Assert.Equal(
+            new UpgradeMessage(
+                "Raised Altinn.App.Api to 9.0.0-preview.11 to satisfy the v9 dependency floor.",
+                UpgradeMessageStatus.Warning
+            ),
+            Assert.Single(restore.Messages)
+        );
         if (manualDockerfile)
             Assert.Contains("No .NET base image found", Report(result), StringComparison.Ordinal);
         Assert.Equal(
@@ -437,6 +452,54 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             _app.Read("schema.json"),
             StringComparison.Ordinal
         );
+    }
+
+    [Fact]
+    public async Task AReferencedProjectsDowngradeCannotBeFixedByChangingTheAppProject()
+    {
+        WriteOfflineSource();
+        WritePackage("Altinn.App.Api", "9.0.0-preview.10");
+        WritePackage("Altinn.App.Api", "9.0.0-preview.11");
+        WritePackage("Fixture.Extension", "1.0.0", apiDependency: "9.0.0-preview.11");
+        var project = _app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Library/Library.csproj" /></ItemGroup>
+            </Project>
+            """
+        );
+        _app.Write(
+            "../Library/Library.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework><WarningsAsErrors>NU1605</WarningsAsErrors></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.10" />
+                <PackageReference Include="Fixture.Extension" Version="1.0.0" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        var before = _app.Read("App.csproj");
+
+        var result = await new NuGetDowngradeResolver().ResolveAsync(
+            _app.Root,
+            project,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.True(result.RequiresManualFollowUp);
+        Assert.Equal(before, _app.Read("App.csproj"));
+        Assert.Equal(["project.addPackage", "project.restoreFailed"], result.Findings.Select(f => f.Code));
+        Assert.Equal(
+            new PackageDowngrade("Altinn.App.Api", "9.0.0-preview.11", "9.0.0-preview.10"),
+            result.Findings[0].Detail
+        );
+        Assert.IsType<RestoreFailure>(result.Findings[1].Detail);
+        Assert.Equal(2, result.Todos.Count);
+        Assert.Contains("has no explicit PackageReference", result.Todos[0]);
     }
 
     [Fact]

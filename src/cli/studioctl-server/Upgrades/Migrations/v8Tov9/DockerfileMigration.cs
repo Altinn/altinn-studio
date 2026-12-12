@@ -45,10 +45,10 @@ internal static class DockerfileMigration
             if (updated != original)
             {
                 lines[i] = updated;
-                changed.Add(ProjectEvidence.File(AppPaths.Dockerfile, i + 1, "FROM"));
+                changed.Add(UpgradeEvidence.File(AppPaths.Dockerfile, i + 1, "FROM"));
             }
             else if (IsDotnetBaseImage(original))
-                current.Add(ProjectEvidence.File(AppPaths.Dockerfile, i + 1, "FROM"));
+                current.Add(UpgradeEvidence.File(AppPaths.Dockerfile, i + 1, "FROM"));
         }
 
         if (changed.Count > 0)
@@ -66,7 +66,7 @@ internal static class DockerfileMigration
                     "project.noDotnetImage",
                     image,
                     AppPaths.Dockerfile,
-                    [ProjectEvidence.File(AppPaths.Dockerfile)]
+                    [UpgradeEvidence.File(AppPaths.Dockerfile)]
                 );
         return new MigrationResult(findings: [finding]);
     }

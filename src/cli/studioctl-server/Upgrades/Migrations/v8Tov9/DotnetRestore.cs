@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -16,6 +17,57 @@ internal static class DotnetRestore
         RegexOptions.Compiled | RegexOptions.CultureInvariant
     );
 
+    // NuGet supplies the current and required versions in its NU1605 diagnostic. Only this adapter
+    // depends on its wording. Select a known UI language for the restore that consumes this text.
+    private static readonly Regex _downgradePattern = new(
+        @"Detected package downgrade:[ \t]+(?<id>[\w.-]+)[ \t]+from[ \t]+(?<from>\S+)[ \t]+to[ \t]+(?<to>\S+)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant
+    );
+
+    internal sealed record DependencyCheck(IReadOnlyList<PackageDowngrade> Downgrades, RestoreFailure? Failure);
+
+    internal static async Task<DependencyCheck> CheckDependencies(
+        string projectFolder,
+        string projectFile,
+        CandidateWriter edits,
+        CancellationToken cancellationToken
+    )
+    {
+        var (output, exitCode) = await RunAsync(
+            projectFolder,
+            projectFile,
+            configuration: null,
+            cancellationToken,
+            edits,
+            language: "en-US"
+        );
+        // NU1605 can itself make restore exit nonzero. Keep the actionable floors even on failure.
+        return new DependencyCheck(
+            ParseDowngrades(output),
+            exitCode == 0 ? null : new RestoreFailure(exitCode, FindError(output))
+        );
+    }
+
+    internal static IReadOnlyList<PackageDowngrade> ParseDowngrades(string output)
+    {
+        var downgrades = new List<PackageDowngrade>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match match in _downgradePattern.Matches(output))
+        {
+            var id = match.Groups["id"].Value;
+            var required = match.Groups["from"].Value;
+            var current = match.Groups["to"].Value.TrimEnd('.');
+            if (
+                NuGetVersion.TryParse(required, out _)
+                && NuGetVersion.TryParse(current, out _)
+                && seen.Add($"{id}@{required}")
+            )
+                downgrades.Add(new PackageDowngrade(id, required, current));
+        }
+
+        return downgrades;
+    }
+
     /// <summary>
     /// Restores the project and returns stdout followed by stderr. <c>-tl:off</c> keeps the console
     /// logger, which prints each error on one line: MSBUILDTERMINALLOGGER or the app's
@@ -24,15 +76,19 @@ internal static class DotnetRestore
     /// <param name="projectFolder">Working directory for <c>dotnet restore</c>.</param>
     /// <param name="configuration">The configuration to restore for, or null for the project's default.</param>
     /// <param name="edits">The dependency rule owns lock changes. Analysis restores discard them.</param>
+    /// <param name="language">An optional locale for a diagnostic parser in this adapter.</param>
     public static async Task<(string Output, int ExitCode)> RunAsync(
         string projectFolder,
         string projectFile,
         string? configuration,
         CancellationToken cancellationToken,
-        CandidateWriter? edits = null
+        CandidateWriter? edits = null,
+        string? language = null
     )
     {
         var startInfo = DotnetProcess.StartInfo("restore", projectFile, "-tl:off");
+        if (language is not null)
+            startInfo.Environment["DOTNET_CLI_UI_LANGUAGE"] = language;
         // A repository may place its NuGet cache under the checkout, even by absolute path.
         // Keep it with the other disposable build output in that case.
         if (HasPackageCacheSetting(projectFolder) || HasPackageCacheSetting(Path.GetDirectoryName(projectFile)))

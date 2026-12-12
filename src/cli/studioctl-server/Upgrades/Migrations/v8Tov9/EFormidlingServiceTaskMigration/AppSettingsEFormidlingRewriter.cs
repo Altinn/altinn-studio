@@ -8,7 +8,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.EFormidlingServiceTaskMigration;
 /// <c>AppSettings:EnableEFormidling</c> flag across appsettings files. The v9 BPMN configuration
 /// expresses the same gate with <c>&lt;altinn:disabled env="..."&gt;</c> elements.
 /// </summary>
-internal sealed record EFormidlingGate(bool Development, bool Staging, bool Production)
+internal sealed record EFormidlingGate(bool Development, bool Staging, bool Production) : UpgradeDetail
 {
     public bool EnabledAnywhere => Development || Staging || Production;
 
@@ -37,14 +37,10 @@ internal sealed record EFormidlingGate(bool Development, bool Staging, bool Prod
 internal sealed class AppSettingsEFormidlingRewriter
 {
     private readonly string _appFolder;
-    private readonly List<string> _warnings = new();
 
-    /// <summary>
-    /// True when the rewriter left an <c>EnableEFormidling</c> setting in place because it could not
-    /// be removed safely (unusual formatting, or a result that would not parse). The setting is inert
-    /// in v9, so this is a lightweight follow-up rather than a functional gap.
-    /// </summary>
-    public bool ManualActionRequired { get; private set; }
+    // Only publish settings diagnostics when the task is installed and the gate is retired.
+    private readonly List<UpgradeFinding> _findings = [];
+    public IReadOnlyList<UpgradeFinding> Findings => _findings;
 
     // ASPNETCORE_ENVIRONMENT names as they map onto the Altinn hosting environments used by the
     // BPMN 'env' attribute. Keep in sync with AltinnEnvironments in Altinn.App.Core.
@@ -71,8 +67,6 @@ internal sealed class AppSettingsEFormidlingRewriter
         _appFolder = appFolder;
     }
 
-    public IReadOnlyList<string> GetWarnings() => _warnings;
-
     /// <summary>
     /// Computes the effective enablement per hosting environment: an environment-specific
     /// appsettings file wins over the base appsettings.json; an unset flag means disabled (the
@@ -81,12 +75,7 @@ internal sealed class AppSettingsEFormidlingRewriter
     public EFormidlingGate ReadGate()
     {
         var baseValue = ReadFlag(Path.Combine(_appFolder, AppPaths.AppSettingsFileName)) ?? false;
-        var buckets = new Dictionary<string, bool?>(StringComparer.Ordinal)
-        {
-            ["development"] = null,
-            ["staging"] = null,
-            ["production"] = null,
-        };
+        var overrides = new Dictionary<string, (bool Enabled, string File)>(StringComparer.Ordinal);
 
         foreach (var file in EnumerateAppSettingsFiles())
         {
@@ -102,35 +91,38 @@ internal sealed class AppSettingsEFormidlingRewriter
             {
                 if (value != baseValue)
                 {
-                    _warnings.Add(
-                        $"{Path.GetFileName(file)} sets AppSettings:EnableEFormidling to {value} but the "
-                            + $"'{environmentName}' environment does not map to a known Altinn hosting environment. "
-                            + "The value was ignored - adjust <altinn:disabled> on the eFormidling service task "
-                            + "manually if needed."
+                    _findings.Add(
+                        UpgradeFinding.Review(
+                            "eformidling.unmappedEnvironment",
+                            new UnmappedEnvironment(environmentName, value.Value),
+                            environmentName,
+                            [EFormidlingEvidence.Gate(file)]
+                        )
                     );
                 }
                 continue;
             }
 
-            if (buckets[bucket] is { } existing && existing != value)
+            if (overrides.TryGetValue(bucket, out var existing) && existing.Enabled != value)
             {
-                _warnings.Add(
-                    $"Multiple appsettings files disagree about AppSettings:EnableEFormidling for the "
-                        + $"'{bucket}' hosting environment. Treated it as enabled - adjust <altinn:disabled> on "
-                        + "the eFormidling service task manually if needed."
+                _findings.Add(
+                    UpgradeFinding.Review(
+                        "eformidling.conflictingEnvironment",
+                        subject: bucket,
+                        evidence: [EFormidlingEvidence.Gate(existing.File), EFormidlingEvidence.Gate(file)]
+                    )
                 );
-                buckets[bucket] = true;
+                if (!existing.Enabled)
+                    overrides[bucket] = (true, file);
                 continue;
             }
 
-            buckets[bucket] = value;
+            overrides[bucket] = (value.Value, file);
         }
 
-        return new EFormidlingGate(
-            buckets["development"] ?? baseValue,
-            buckets["staging"] ?? baseValue,
-            buckets["production"] ?? baseValue
-        );
+        bool Enabled(string environment) =>
+            overrides.TryGetValue(environment, out var setting) ? setting.Enabled : baseValue;
+        return new EFormidlingGate(Enabled("development"), Enabled("staging"), Enabled("production"));
     }
 
     /// <summary>
@@ -157,11 +149,13 @@ internal sealed class AppSettingsEFormidlingRewriter
                 {
                     if (line.Contains("\"EnableEFormidling\"", StringComparison.Ordinal))
                     {
-                        ManualActionRequired = true;
-                        _warnings.Add(
-                            $"Found EnableEFormidling on a line with unexpected formatting in "
-                                + $"{Path.GetFileName(file)} (line {i + 1}); left it in place - the setting has no "
-                                + "effect in v9 and can be removed manually."
+                        _findings.Add(
+                            UpgradeFinding.Review(
+                                "eformidling.retainedGate",
+                                new EFormidlingCleanupIssue(RetainedEFormidlingSetting.EnablementFlag),
+                                subject: Path.GetFileName(file),
+                                evidence: [EFormidlingEvidence.Gate(file, i + 1)]
+                            )
                         );
                     }
                     kept.Add(line);
@@ -188,11 +182,16 @@ internal sealed class AppSettingsEFormidlingRewriter
             }
             catch (JsonException ex)
             {
-                ManualActionRequired = true;
-                _warnings.Add(
-                    $"Removing EnableEFormidling from {Path.GetFileName(file)} would produce invalid JSON "
-                        + $"({ex.Message}). Left the file unchanged - the setting has no effect in v9 and can be "
-                        + "removed manually."
+                _findings.Add(
+                    UpgradeFinding.Review(
+                        "eformidling.invalidGateRewrite",
+                        new EFormidlingCleanupIssue(
+                            RetainedEFormidlingSetting.EnablementFlag,
+                            ProcessReadFailure.From(ex)
+                        ),
+                        subject: Path.GetFileName(file),
+                        evidence: [EFormidlingEvidence.Gate(file)]
+                    )
                 );
                 continue;
             }
@@ -250,16 +249,27 @@ internal sealed class AppSettingsEFormidlingRewriter
         }
         catch (JsonException ex)
         {
-            _warnings.Add($"Could not parse {Path.GetFileName(file)} ({ex.Message}); ignored it.");
+            _findings.Add(
+                UpgradeFinding.Review(
+                    "eformidling.unreadableAppSettings",
+                    ProcessReadFailure.From(ex),
+                    subject: Path.GetFileName(file),
+                    evidence: [EFormidlingEvidence.Gate(file)]
+                )
+            );
             return null;
         }
     }
 
     private bool? WarnUnparsableFlag(string file, JsonElement flag)
     {
-        _warnings.Add(
-            $"AppSettings:EnableEFormidling in {Path.GetFileName(file)} has an unexpected value "
-                + $"({flag.GetRawText()}); treated it as unset."
+        _findings.Add(
+            UpgradeFinding.Review(
+                "eformidling.invalidGate",
+                new EFormidlingValue(flag.GetRawText()),
+                subject: Path.GetFileName(file),
+                evidence: [EFormidlingEvidence.Gate(file)]
+            )
         );
         return null;
     }

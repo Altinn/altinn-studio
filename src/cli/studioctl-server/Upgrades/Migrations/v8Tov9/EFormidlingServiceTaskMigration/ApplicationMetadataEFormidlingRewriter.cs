@@ -19,13 +19,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
     private readonly byte[] _source;
 
     public bool HasDuplicateBlocks { get; private set; }
-    private readonly List<string> _warnings = new();
-
-    /// <summary>
-    /// True when the rewriter left the legacy block in place because it could not be removed safely
-    /// (unusual formatting, or a result that would not parse), so a human must finish the removal.
-    /// </summary>
-    public bool ManualActionRequired { get; private set; }
+    private readonly List<UpgradeFinding> _findings;
 
     private static readonly string[] _knownProperties =
     [
@@ -41,13 +35,12 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
         "dataTypes",
     ];
 
-    public ApplicationMetadataEFormidlingRewriter(string metadataFile)
+    public ApplicationMetadataEFormidlingRewriter(string metadataFile, List<UpgradeFinding> findings)
     {
+        _findings = findings;
         _metadataFile = metadataFile;
         _source = File.ReadAllBytes(metadataFile);
     }
-
-    public IReadOnlyList<string> GetWarnings() => _warnings;
 
     /// <summary>
     /// Returns the legacy eFormidling configuration, or null when applicationmetadata.json has no
@@ -86,9 +79,12 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
 
         if (unknownProperties.Count > 0)
         {
-            _warnings.Add(
-                $"The eFormidling block contains unrecognized property{(unknownProperties.Count == 1 ? "y" : "ies")} "
-                    + $"[{string.Join(", ", unknownProperties)}] that will not be migrated."
+            _findings.Add(
+                UpgradeFinding.Review(
+                    "eformidling.unknownMetadataFields",
+                    new EFormidlingFields([.. unknownProperties]),
+                    evidence: [.. unknownProperties.Select(EFormidlingEvidence.Metadata)]
+                )
             );
         }
 
@@ -113,12 +109,12 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
     /// mismatched), and is only removed when it occupies whole lines by itself; otherwise the file
     /// is left unchanged with a warning. Verifies the result still parses.
     /// </summary>
-    public void StripEFormidlingBlock(CandidateWriter edits = default)
+    public bool TryStripEFormidlingBlock(CandidateWriter edits = default)
     {
         var bytes = _source;
 
         if (!TryLocateBlock(bytes, out var propertyStart, out var valueEnd, out var previousEnd))
-            return;
+            return false;
 
         // The property must start its own line (only whitespace before it).
         int lineStart = propertyStart;
@@ -128,8 +124,8 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
         {
             if (bytes[i] != (byte)' ' && bytes[i] != (byte)'\t')
             {
-                WarnUnexpectedFormatting();
-                return;
+                ReportRetainedBlock(propertyStart);
+                return false;
             }
         }
 
@@ -159,8 +155,8 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
         }
         else
         {
-            WarnUnexpectedFormatting();
-            return;
+            ReportRetainedBlock(propertyStart);
+            return false;
         }
 
         // Start at the previous token, since the last comma on the preceding line
@@ -176,15 +172,19 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
         }
         catch (JsonException ex)
         {
-            ManualActionRequired = true;
-            _warnings.Add(
-                $"Removing the eFormidling block from {Path.GetFileName(_metadataFile)} would produce invalid "
-                    + $"JSON ({ex.Message}). Left the file unchanged - please remove the block manually."
+            _findings.Add(
+                UpgradeFinding.Review(
+                    "eformidling.invalidMetadataRewrite",
+                    new EFormidlingCleanupIssue(RetainedEFormidlingSetting.MetadataBlock, ProcessReadFailure.From(ex)),
+                    subject: Path.GetFileName(_metadataFile),
+                    evidence: [EFormidlingEvidence.Metadata()]
+                )
             );
-            return;
+            return false;
         }
 
         edits.Apply([new DocumentEdit(_metadataFile, bytes, resultBytes)]);
+        return true;
     }
 
     /// <summary>
@@ -249,12 +249,21 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
             ? bytes.AsMemory(3)
             : bytes.AsMemory();
 
-    private void WarnUnexpectedFormatting()
+    private void ReportRetainedBlock(int propertyStart)
     {
-        ManualActionRequired = true;
-        _warnings.Add(
-            $"Found the eFormidling block on a line with unexpected formatting in "
-                + $"{Path.GetFileName(_metadataFile)}; left it in place - please remove the block manually."
+        _findings.Add(
+            UpgradeFinding.Review(
+                "eformidling.retainedMetadataBlock",
+                new EFormidlingCleanupIssue(RetainedEFormidlingSetting.MetadataBlock),
+                subject: Path.GetFileName(_metadataFile),
+                evidence:
+                [
+                    EFormidlingEvidence.Metadata() with
+                    {
+                        Line = 1 + _source.AsSpan(0, propertyStart).Count((byte)'\n'),
+                    },
+                ]
+            )
         );
     }
 
@@ -287,8 +296,12 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
             case JsonValueKind.Null:
                 return null;
             default:
-                _warnings.Add(
-                    $"The eFormidling securityLevel value ({value.GetRawText()}) is not a number and was not migrated."
+                _findings.Add(
+                    UpgradeFinding.Review(
+                        "eformidling.invalidSecurityLevel",
+                        new EFormidlingValue(value.GetRawText()),
+                        evidence: [EFormidlingEvidence.Metadata("securityLevel")]
+                    )
                 );
                 return null;
         }
@@ -302,11 +315,17 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
         if (dataTypes.ValueKind != JsonValueKind.Array)
         {
             if (dataTypes.ValueKind != JsonValueKind.Null)
-                _warnings.Add("The eFormidling dataTypes value is not an array and was not migrated.");
+                _findings.Add(
+                    UpgradeFinding.Review(
+                        "eformidling.invalidDataTypes",
+                        evidence: [EFormidlingEvidence.Metadata("dataTypes")]
+                    )
+                );
             return [];
         }
 
         var result = new List<string>();
+        var index = 0;
         foreach (var dataType in dataTypes.EnumerateArray())
         {
             if (
@@ -316,7 +335,14 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
             )
                 result.Add(id);
             else
-                _warnings.Add($"An eFormidling dataTypes entry ({dataType.GetRawText()}) is not a string; skipped.");
+                _findings.Add(
+                    UpgradeFinding.Review(
+                        "eformidling.invalidDataType",
+                        new EFormidlingValue(dataType.GetRawText()),
+                        evidence: [EFormidlingEvidence.Metadata($"dataTypes[{index}]")]
+                    )
+                );
+            index++;
         }
 
         return result;
