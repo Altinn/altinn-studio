@@ -340,10 +340,7 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
         var result = await Migrate();
 
         Assert.False(result.RequiresManualFollowUp);
-        var expected = settings.Replace(
-            "\"defaultDataType\": \"SubformModel\"\n",
-            "\"defaultDataType\": \"SubformModel\",\n  \"type\": \"subform\"\n"
-        );
+        var expected = settings.Insert(1, "\n  \"type\": \"subform\",");
         Assert.Equal(
             [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes(expected.Replace("\n", "\r\n"))],
             _app.ReadBytes("ui/SubformFolder/Settings.json")
@@ -352,6 +349,39 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
             result.Warnings,
             w => w.Contains("\"type\": \"subform\" to ui/SubformFolder/Settings.json", StringComparison.Ordinal)
         );
+    }
+
+    [Fact]
+    public async Task PreservesMixedCaseSettingsWithoutInsertingASecondBinding()
+    {
+        _app.Write(ProcessPath, Process(SubformPdfTask("SubformPdf", "Subform", "SubformModel")));
+        const string settings = """{ "Type": "subform", "DefaultDataType": "SubformModel" }""";
+        _app.Write("ui/SubformFolder/Settings.json", settings);
+        WriteTaskFolder("SubformPdf", GeneratedCopy);
+
+        var result = await Migrate();
+
+        Assert.False(result.RequiresManualFollowUp);
+        Assert.Equal(Process(SubformPdfTask("SubformPdf", uiFolder: "SubformFolder")), _app.Read(ProcessPath));
+        Assert.Equal(settings, _app.Read("ui/SubformFolder/Settings.json"));
+    }
+
+    [Theory]
+    [InlineData("""{ "DefaultDataType": "first", "defaultDataType": "second" }""")]
+    [InlineData("""{ "type": "subform", "Type": "receipt" }""")]
+    public async Task AmbiguousSettingsKeepTheOriginalProcessAndComponent(string settings)
+    {
+        var process = Process(SubformPdfTask("SubformPdf", "Subform", "SubformModel"));
+        _app.Write(ProcessPath, process);
+        _app.Write("ui/SubformFolder/Settings.json", settings);
+        WriteTaskFolder("SubformPdf", GeneratedCopy);
+
+        var result = await Migrate();
+
+        Assert.Contains("ambiguous", Assert.Single(result.Todos), StringComparison.Ordinal);
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Equal(["Subform"], ComponentIds("SubformPdf"));
+        Assert.Equal(settings, _app.Read("ui/SubformFolder/Settings.json"));
     }
 
     [Fact]

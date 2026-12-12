@@ -1,6 +1,5 @@
 using System.Security;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -35,12 +34,6 @@ internal static class SubformPdfConfigMigration
     {
         CommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
-    };
-
-    private static readonly JsonSerializerOptions _serializerOptions = new()
-    {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
     /// <summary>
@@ -273,13 +266,24 @@ internal static class SubformPdfConfigMigration
         }
 
         var dataTypeId = dataTypeIds.Count == 1 ? dataTypeIds[0].Value.Trim() : null;
-        var settings = ReadSettings(Path.Combine(uiPath, uiFolder, AppPaths.TaskSettingsFileName));
-        var defaultDataType = StringValue(settings?["defaultDataType"]);
-        // Settings without a defaultDataType get the task's, as the subform's data type.
+        var settingsFile = Path.Combine(uiPath, uiFolder, AppPaths.TaskSettingsFileName);
+        TaskSettingsDocument? settings = null;
+        if (File.Exists(settingsFile))
+        {
+            settings = TaskSettingsDocument.Parse(File.ReadAllBytes(settingsFile));
+            if (settings is null)
+            {
+                messages.Todo(
+                    $"Left subform PDF task '{taskId}' unchanged because ui/{uiFolder}/Settings.json is unreadable "
+                        + "or contains ambiguous declarations. Correct the settings and run the upgrade again."
+                );
+                return null;
+            }
+        }
+
+        var defaultDataType = settings?.DefaultDataType;
         var dataTypeToAdd =
-            settings is not null && !settings.ContainsKey("defaultDataType") && !string.IsNullOrEmpty(dataTypeId)
-                ? dataTypeId
-                : null;
+            settings is { HasDefaultDataType: false } && !string.IsNullOrEmpty(dataTypeId) ? dataTypeId : null;
         if (
             dataTypeToAdd is null
             && (defaultDataType is null || (dataTypeId is not null && defaultDataType != dataTypeId))
@@ -385,53 +389,23 @@ internal static class SubformPdfConfigMigration
         if (!File.Exists(settingsFile))
             return [];
 
-        string text;
-        bool hadBom;
-        JsonObject settings;
-        try
-        {
-            (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(settingsFile));
-            if (JsonNode.Parse(text, documentOptions: _layoutOptions) is not JsonObject parsed)
-                return [];
-            settings = parsed;
-        }
-        catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
-        {
+        // A previous task may already have completed this folder with a different binding.
+        var original = await File.ReadAllBytesAsync(settingsFile);
+        var settings = TaskSettingsDocument.Parse(original);
+        if (settings is null)
             return [];
-        }
+        if (plan.DataTypeToAdd is { } dataType && settings.HasDefaultDataType && settings.DefaultDataType != dataType)
+            messages.Todo(DataTypeTodo(plan.TaskId, dataType, plan.UiFolder, settings.DefaultDataType));
 
+        if (settings.CompleteSubform(plan.DataTypeToAdd) is not TaskSettings.Changed changed)
+            return [];
+
+        edits.Apply([new DocumentEdit(settingsFile, original, changed.Content.ToArray())]);
         var added = new List<string>();
-        if (!settings.ContainsKey("type"))
-        {
-            settings["type"] = "subform";
+        if (!settings.HasLayoutType)
             added.Add("\"type\": \"subform\"");
-        }
-
-        if (plan.DataTypeToAdd is { } dataType)
-        {
-            // Another task naming the same folder may have added its own data type first.
-            if (!settings.ContainsKey("defaultDataType"))
-            {
-                settings["defaultDataType"] = dataType;
-                added.Add($"\"defaultDataType\": \"{dataType}\"");
-            }
-            else if (StringValue(settings["defaultDataType"]) is var existing && existing != dataType)
-            {
-                messages.Todo(DataTypeTodo(plan.TaskId, dataType, plan.UiFolder, existing));
-            }
-        }
-
-        if (added.Count == 0)
-            return added;
-
-        var lineEnding = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var updated = LayoutJsonComments
-            .Restore(text, settings.ToJsonString(_serializerOptions))
-            .Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Replace("\n", lineEnding, StringComparison.Ordinal);
-        if (text.EndsWith('\n'))
-            updated += lineEnding;
-        Utf8TextFile.Write(settingsFile, updated, hadBom, edits);
+        if (plan.DataTypeToAdd is { } model && !settings.HasDefaultDataType)
+            added.Add($"\"defaultDataType\": \"{model}\"");
         return added;
     }
 
@@ -444,22 +418,6 @@ internal static class SubformPdfConfigMigration
             return JsonNode.Parse(text, documentOptions: _layoutOptions)?["data"]?["layout"] is JsonArray layout
                 ? [.. layout.OfType<JsonObject>()]
                 : null;
-        }
-        catch (Exception ex) when (ex is JsonException or DecoderFallbackException or InvalidOperationException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>A folder's settings, or null when they are missing or cannot be read.</summary>
-    private static JsonObject? ReadSettings(string settingsFile)
-    {
-        if (!File.Exists(settingsFile))
-            return null;
-        try
-        {
-            var (text, _) = Utf8TextFile.Decode(File.ReadAllBytes(settingsFile));
-            return JsonNode.Parse(text, documentOptions: _layoutOptions) as JsonObject;
         }
         catch (Exception ex) when (ex is JsonException or DecoderFallbackException or InvalidOperationException)
         {

@@ -210,12 +210,17 @@ internal static class ComponentFormPropertiesMigration
         )
             return false;
 
-        var settings = ReadJsonObject(settingsPath);
-        if (
-            settings?["defaultDataType"] is not JsonValue dataTypeValue
-            || !dataTypeValue.TryGetValue<string>(out var defaultDataType)
-            || string.IsNullOrWhiteSpace(defaultDataType)
-        )
+        string? defaultDataType;
+        try
+        {
+            defaultDataType = TaskSettingsDocument.Parse(File.ReadAllBytes(settingsPath))?.DefaultDataType;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        if (defaultDataType is null)
             return false;
 
         dataType = defaultDataType;

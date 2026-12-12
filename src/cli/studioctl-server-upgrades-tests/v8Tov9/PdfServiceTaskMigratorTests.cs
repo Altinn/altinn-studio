@@ -339,6 +339,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
 
     [Theory]
     [InlineData("ui/Task_1/Settings.json", """{ "defaultDataType": "model" }""")]
+    [InlineData("ui/Task_1/Settings.json", """{ "DefaultDataType": "model" }""")]
     [InlineData("ui/layout-sets.json", """{ "sets": [{ "id": "form", "dataType": "model", "tasks": ["Task_1"] }] }""")]
     public async Task DownstreamGateway_IsPinnedToTheDataModelOfTheTasksUiSettings(string file, string content)
     {
@@ -1375,6 +1376,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
     [Theory]
     [InlineData("{ \"pages\": { \"pdfLayoutName\": \"pdfReceipt\" ", "not valid JSON")]
     [InlineData("{ \"pages\": { \"pdfLayoutName\": true } }", "not a string")]
+    [InlineData("""{"defaultDataType":"first","DefaultDataType":"second"}""", "ambiguous")]
     public async Task UnreadableTaskSettings_AreSkippedAndFlagKept(string settings, string reason)
     {
         // Without knowing whether the task customized its PDF, neither mode is known to be faithful.
@@ -1506,6 +1508,12 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         WriteDataThenFeedbackProcess();
         WriteTaskUi(DataTaskFolder, LayoutSettings(), """{ "id": "nav", "type": "NavigationBar" }""");
         Assert.Single((await MigrateResult()).Todos);
+
+        var settingsPath = $"{PdfTaskFolder}/Settings.json";
+        _app.Write(
+            settingsPath,
+            _app.Read(settingsPath).Replace("defaultDataType", "DefaultDataType", StringComparison.Ordinal)
+        );
 
         // Removing the incompatible component alone leaves the summary on the copied pages.
         _app.Write($"{PdfTaskFolder}/layouts/pdfReceipt.json", Layout("""{ "id": "summary", "type": "Summary2" }"""));
@@ -1666,6 +1674,21 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
                     StringComparison.Ordinal
                 )
         );
+    }
+
+    [Fact]
+    public async Task PdfTaskSettings_UseTheDeclaredModelRegardlessOfPropertyCasing()
+    {
+        WriteMetadataForTask1();
+        WriteDataThenFeedbackProcess();
+        WriteTaskUi(
+            DataTaskFolder,
+            """{ "pages": { "pdfLayoutName": "pdfReceipt" }, "DefaultDataType": "SecondModel" }"""
+        );
+
+        await MigrateResult();
+
+        Assert.Equal("SecondModel", Json($"{PdfTaskFolder}/Settings.json")["defaultDataType"]?.GetValue<string>());
     }
 
     [Fact]

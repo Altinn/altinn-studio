@@ -59,8 +59,36 @@ public sealed class TaskSettingsTests
     [InlineData("""{"default\u0044ataType":"mo\u0064el"}""")]
     public void MatchingDocumentNeedsNoRewrite(string json)
     {
+        Assert.Equal("model", TaskSettingsDocument.Parse(json)?.DefaultDataType);
         var edit = TaskSettings.EnsureDefaultDataType(ReadBindings(), "Task_1", "model", Encoding.UTF8.GetBytes(json));
         Assert.IsType<TaskSettings.Unchanged>(edit);
+    }
+
+    [Fact]
+    public void SubformCompletionRespectsTheOriginalDeclarationAndItsSpelling()
+    {
+        const string json = """{/* binding */"DefaultDataType":"Model","custom":{"Type":"other"},}""";
+        var settings = Assert.IsType<TaskSettingsDocument>(TaskSettingsDocument.Parse(json));
+        Assert.Equal("Model", settings.DefaultDataType);
+        Assert.False(settings.HasLayoutType);
+
+        var changed = Assert.IsType<TaskSettings.Changed>(settings.CompleteSubform("different"));
+        Assert.Equal(json.Insert(1, "\n  \"type\": \"subform\","), Encoding.UTF8.GetString(changed.Content.Span));
+        var updated = Assert.IsType<TaskSettingsDocument>(TaskSettingsDocument.Parse(changed.Content));
+        Assert.Equal("subform", updated.LayoutType);
+        Assert.IsType<TaskSettings.Unchanged>(updated.CompleteSubform("Model"));
+    }
+
+    [Theory]
+    [InlineData("""{"DefaultDataType":null,"Type":null}""")]
+    [InlineData("""{"DEFAULTDATATYPE":"  ","TYPE":42}""")]
+    public void ADeclarationWithoutAUsableValueIsNeverOverwritten(string json)
+    {
+        var settings = Assert.IsType<TaskSettingsDocument>(TaskSettingsDocument.Parse(json));
+        Assert.True(settings.HasDefaultDataType);
+        Assert.True(settings.HasLayoutType);
+        Assert.Null(settings.DefaultDataType);
+        Assert.IsType<TaskSettings.Unchanged>(settings.CompleteSubform("model"));
     }
 
     [Fact]
@@ -132,6 +160,7 @@ public sealed class TaskSettingsTests
     [InlineData("[]")]
     public void MalformedOrAmbiguousDocumentsCannotBeEdited(string json)
     {
+        Assert.Null(TaskSettingsDocument.Parse(json));
         var edit = BindSubform(json);
         Assert.Equal(new TaskSettings.Conflict(TaskSettingsIssue.InvalidSettings), edit);
     }

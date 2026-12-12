@@ -71,21 +71,17 @@ internal sealed class TaskUiSettings
         var settingsFile = Path.Combine(uiFolder, folderName, AppPaths.TaskSettingsFileName);
         if (IsPlainFolderName(folderName) && File.Exists(settingsFile))
         {
-            try
+            var settings = TaskSettingsDocument.Parse(File.ReadAllBytes(settingsFile));
+            if (settings is null)
             {
-                using var settings = JsonDocument.Parse(File.ReadAllText(settingsFile), JsonOptions);
-                if (
-                    settings.RootElement.ValueKind == JsonValueKind.Object
-                    && settings.RootElement.TryGetProperty("defaultDataType", out var defaultDataType)
-                    && NonBlankString(defaultDataType) is { } dataType
-                )
-                {
-                    return dataType;
-                }
+                reportUnreadable(
+                    $"{DisplayPath(settingsFile)} is not valid JSON for task settings or has ambiguous declarations, "
+                        + $"so the data model of {owner} was not read from it."
+                );
             }
-            catch (JsonException ex)
+            else if (settings.DefaultDataType is { } dataType)
             {
-                reportUnreadable(Unreadable(settingsFile, owner, ex));
+                return dataType;
             }
         }
 

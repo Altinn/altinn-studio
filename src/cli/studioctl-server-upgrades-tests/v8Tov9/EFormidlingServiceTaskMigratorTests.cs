@@ -527,6 +527,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
     /// </summary>
     [Theory]
     [InlineData("""{ "defaultDataType": "second" }""", null)]
+    [InlineData("""{ "DefaultDataType": "second" }""", null)]
     [InlineData(null, """{ "sets": [{ "id": "form", "dataType": "second", "tasks": ["Task_1"] }] }""")]
     [InlineData(
         """{ "defaultDataType": "second" }""",
@@ -559,6 +560,18 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         var warnings = await Migrate();
 
         Assert.Contains(warnings, w => w.StartsWith($"App/{file} is not valid JSON", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Gateway_ReportsAmbiguousTaskSettingsWithoutChoosingABinding()
+    {
+        WriteAppWithGatewayAfterTask1("first", "second");
+        _app.Write("ui/Task_1/Settings.json", """{ "defaultDataType": "first", "DefaultDataType": "second" }""");
+
+        var warnings = await Migrate();
+
+        Assert.Null(PinnedDataType());
+        Assert.Contains(warnings, w => w.Contains("ambiguous", StringComparison.Ordinal));
     }
 
     [Fact]

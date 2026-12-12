@@ -97,7 +97,7 @@ internal static class PdfTaskUiPlanner
         }
 
         var retargeting = PdfLayoutRetargeting.Retarget(layout, source.PdfLayoutName, taskId);
-        var dataType = StringValue((settings as JsonObject)?["defaultDataType"]) ?? taskDataType;
+        var dataType = source.DefaultDataType ?? taskDataType;
         List<string> blockers = [.. retargeting.Blockers];
         if (dataType is null)
             blockers.Add("no data model is known for the task (its settings have no defaultDataType)");
@@ -151,7 +151,8 @@ internal static class PdfTaskUiPlanner
         try
         {
             var options = _documentOptions with { AllowDuplicateProperties = false };
-            var settings = JsonNode.Parse(TextFile.Read(settingsFile).Text, documentOptions: options) as JsonObject;
+            var settingsText = TextFile.Read(settingsFile).Text;
+            var settings = JsonNode.Parse(settingsText, documentOptions: options) as JsonObject;
             if (
                 settings?["pages"] is not JsonObject pages
                 || pages["order"] is not JsonArray { Count: 0 }
@@ -173,7 +174,9 @@ internal static class PdfTaskUiPlanner
             var blockers = PdfLayoutRetargeting.Retarget(proposed, name, taskId).Blockers;
             if (blockers.Count > 0)
                 return (name, blockers);
-            if (StringValue(settings["defaultDataType"]) is null)
+            if (TaskSettingsDocument.Parse(settingsText) is not { } binding)
+                return (name, ["the PDF settings contain ambiguous declarations"]);
+            if (binding.DefaultDataType is null)
                 return (name, ["the PDF settings have no defaultDataType"]);
             if (!JsonNode.DeepEquals(layout, proposed))
                 return (name, ["its summaries still need to be converted or pointed at the source task"]);

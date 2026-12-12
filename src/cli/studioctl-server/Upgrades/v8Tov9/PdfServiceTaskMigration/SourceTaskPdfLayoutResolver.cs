@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Altinn.Studio.Common.Domain.App;
 
@@ -19,7 +20,8 @@ internal abstract record SourceTaskPdfLayout
     /// <paramref name="PdfLayoutName"/>, which the legacy PDF rendered instead of the task's pages. The
     /// PDF service task renders it from a copy of the task folder in <paramref name="PdfTaskUiFolder"/>.
     /// </summary>
-    public sealed record Custom(string UiFolder, string PdfTaskUiFolder, string PdfLayoutName) : SourceTaskPdfLayout;
+    public sealed record Custom(string UiFolder, string PdfTaskUiFolder, string PdfLayoutName, string? DefaultDataType)
+        : SourceTaskPdfLayout;
 
     /// <summary>
     /// The task's PDF cannot be migrated automatically. <paramref name="Reason"/> says why and what to do.
@@ -101,7 +103,16 @@ internal sealed class SourceTaskPdfLayoutResolver
 
         try
         {
-            using var settings = JsonDocument.Parse(File.ReadAllText(settingsFile), TaskUiSettings.JsonOptions);
+            var text = Utf8TextFile.Decode(File.ReadAllBytes(settingsFile)).Text;
+            using var settings = JsonDocument.Parse(text, TaskUiSettings.JsonOptions);
+            if (TaskSettingsDocument.Parse(text) is not { } binding)
+            {
+                return new SourceTaskPdfLayout.Unresolved(
+                    $"{DisplayPath(settingsFile)} must contain one settings object without duplicate or ambiguous "
+                        + $"declarations. Skipped PDF service task insertion for '{taskId}' until the file is fixed."
+                );
+            }
+
             if (
                 settings.RootElement.ValueKind != JsonValueKind.Object
                 || !settings.RootElement.TryGetProperty("pages", out var pages)
@@ -119,7 +130,8 @@ internal sealed class SourceTaskPdfLayoutResolver
                     new SourceTaskPdfLayout.Custom(
                         folder,
                         Path.Combine(uiFolder, PdfProcessRewriter.PdfTaskIdFor(taskId)),
-                        name
+                        name,
+                        binding.DefaultDataType
                     ),
                 JsonValueKind.String or JsonValueKind.Null => new SourceTaskPdfLayout.Automatic(),
                 _ => new SourceTaskPdfLayout.Unresolved(
@@ -132,6 +144,13 @@ internal sealed class SourceTaskPdfLayoutResolver
         catch (JsonException ex)
         {
             return Unreadable(settingsFile, taskId, ex);
+        }
+        catch (DecoderFallbackException)
+        {
+            return new SourceTaskPdfLayout.Unresolved(
+                $"{DisplayPath(settingsFile)} cannot be read as UTF-8. Skipped PDF service task insertion for "
+                    + $"'{taskId}' until the file is fixed."
+            );
         }
     }
 

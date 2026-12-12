@@ -100,65 +100,135 @@ abstract record TaskSettings
 
     private static TaskSettings Edit(ReadOnlyMemory<byte>? document, string? dataType, string? layoutType)
     {
+        var settings = document is { } content ? TaskSettingsDocument.Parse(content) : TaskSettingsDocument.Empty;
+        return settings?.Ensure(dataType, layoutType) ?? new Conflict(TaskSettingsIssue.InvalidSettings);
+    }
+}
+
+/// <summary>
+/// The root declarations that bind a task or subform folder. Property names match the runtime ignoring case,
+/// while data type IDs keep their exact spelling. Only missing properties may be inserted.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class TaskSettingsDocument
+{
+    private const string DataTypeKey = "defaultDataType";
+    private const string LayoutTypeKey = "type";
+
+    private readonly string _text;
+    private readonly int _insertAt;
+    private readonly bool _hasProperties;
+
+    private TaskSettingsDocument(string text, NanoJsonValue root, NanoJsonValue dataType, NanoJsonValue layoutType)
+    {
+        _text = text;
+        _insertAt = root.Start + 1;
+        _hasProperties = root.Count > 0;
+        HasDefaultDataType = dataType.Type != NanoJsonType.Undefined;
+        DefaultDataType = dataType.TryGetString(out var model) && !string.IsNullOrWhiteSpace(model) ? model : null;
+        HasLayoutType = layoutType.Type != NanoJsonType.Undefined;
+        LayoutType = layoutType.TryGetString(out var type) ? type : null;
+    }
+
+    internal static TaskSettingsDocument Empty { get; } =
+        Parse("{\n}") ?? throw new InvalidOperationException("Empty settings must be a JSON object.");
+
+    /// <summary>Whether the folder has a declaration, even if its value cannot name a data type.</summary>
+    public bool HasDefaultDataType { get; }
+
+    /// <summary>The folder's nonblank data type ID, when supplied.</summary>
+    public string? DefaultDataType { get; }
+
+    /// <summary>Whether the folder has a type declaration, even if its value is not a string.</summary>
+    public bool HasLayoutType { get; }
+
+    /// <summary>The folder's type, when supplied as a string.</summary>
+    public string? LayoutType { get; }
+
+    /// <summary>Reads UTF-8 settings, preserving a byte order mark for subsequent edits.</summary>
+    public static TaskSettingsDocument? Parse(ReadOnlyMemory<byte> content)
+    {
         try
         {
-            var text = document is { } content ? AppFileText.Decode(content) : "{\n}";
-            return InsertMissing(text, dataType, layoutType);
+            return Parse(AppFileText.Decode(content));
         }
-        catch (Exception error) when (error is DecoderFallbackException or EncoderFallbackException)
+        catch (DecoderFallbackException)
         {
-            return new Conflict(TaskSettingsIssue.InvalidSettings);
+            return null;
         }
     }
 
-    private static TaskSettings InsertMissing(string text, string? dataType, string? layoutType)
+    /// <summary>Returns null for malformed documents or duplicate declarations, including different spellings by case.</summary>
+    public static TaskSettingsDocument? Parse(string text)
     {
         using var reader = AppFileJson.CreateReader(allowDuplicateKeys: false);
-        if (!reader.TryRead(text, out var settings, out _) || settings.Type != NanoJsonType.Object)
+        if (!reader.TryRead(text, out var root, out _) || root.Type != NanoJsonType.Object)
         {
-            return new Conflict(TaskSettingsIssue.InvalidSettings);
+            return null;
         }
 
+        var (model, repeatedModel) = AppFileJson.ReadProperty(root, DataTypeKey);
+        var (type, repeatedType) = AppFileJson.ReadProperty(root, LayoutTypeKey);
+        return repeatedModel || repeatedType ? null : new TaskSettingsDocument(text, root, model, type);
+    }
+
+    /// <summary>
+    /// Fill in the missing declarations of a standalone subform with its known data type.
+    /// A folder can already be used by other tasks, so existing declarations take precedence.
+    /// </summary>
+    public TaskSettings CompleteSubform(string? dataType) =>
+        Ensure(HasDefaultDataType ? null : dataType, HasLayoutType ? null : "subform");
+
+    internal TaskSettings Ensure(string? dataType, string? layoutType)
+    {
         List<string>? additions = null;
-        if ((Ensure("defaultDataType", dataType) ?? Ensure("type", layoutType)) is { } issue)
+        if (
+            !EnsureField(DataTypeKey, dataType, HasDefaultDataType, DefaultDataType)
+            || !EnsureField(LayoutTypeKey, layoutType, HasLayoutType, LayoutType)
+        )
         {
-            return new Conflict(issue);
+            return new TaskSettings.Conflict(TaskSettingsIssue.ConflictingValue);
         }
 
         if (additions is null)
         {
-            return new Unchanged();
+            return new TaskSettings.Unchanged();
         }
 
         // Insert at the parsed root brace, leaving the BOM, comments, trailing commas and every existing
         // value (including its spelling) intact. Strict UTF-8 round-trips the original bytes.
-        string indent = text.AsSpan().Contains("\r\n".AsSpan(), StringComparison.Ordinal) ? "\r\n  " : "\n  ";
-        string comma = settings.Count == 0 ? "" : ",";
+        string indent = _text.AsSpan().Contains("\r\n".AsSpan(), StringComparison.Ordinal) ? "\r\n  " : "\n  ";
+        string comma = _hasProperties ? "," : "";
         string insertion = indent + string.Join("," + indent, additions) + comma;
-        return new Changed(AppFileText.Encode(text.Insert(settings.Start + 1, insertion)));
-
-        TaskSettingsIssue? Ensure(string name, string? value)
+        try
         {
-            var (existing, repeated) = AppFileJson.ReadProperty(settings, name);
-            if (repeated)
-            {
-                return TaskSettingsIssue.InvalidSettings;
-            }
+            return new TaskSettings.Changed(AppFileText.Encode(_text.Insert(_insertAt, insertion)));
+        }
+        catch (EncoderFallbackException)
+        {
+            return new TaskSettings.Conflict(TaskSettingsIssue.InvalidSettings);
+        }
 
+        bool EnsureField(string name, string? value, bool present, string? existing)
+        {
             if (value is null || string.IsNullOrWhiteSpace(value))
             {
-                return null;
+                return true;
             }
 
-            if (existing.Type != NanoJsonType.Undefined)
+            if (present)
             {
-                return existing.StringEquals(value) ? null : TaskSettingsIssue.ConflictingValue;
+                return existing == value;
             }
 
             var writer = new NanoJsonWriter();
             writer.WriteStringValue(value);
             (additions ??= new List<string>(2)).Add($"\"{name}\": {writer}");
-            return null;
+            return true;
         }
     }
 }

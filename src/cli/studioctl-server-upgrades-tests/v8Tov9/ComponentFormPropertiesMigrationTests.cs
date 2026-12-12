@@ -347,6 +347,7 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
     [Theory]
     [InlineData("ui/moped-subform/Settings.json", null)]
     [InlineData("ui/moped-subform/Settings.json", "{}")]
+    [InlineData("ui/moped-subform/Settings.json", """{"DefaultDataType":"other","defaultDataType":"moped"}""")]
     [InlineData("ui/moped-subform/Settings.json", "{")]
     [InlineData("config/applicationmetadata.json", null)]
     [InlineData("config/applicationmetadata.json", "{")]
