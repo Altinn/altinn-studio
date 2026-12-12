@@ -10,12 +10,14 @@ namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;
 internal sealed class TempAppFolder : IDisposable
 {
     public string Root { get; }
+    public AppFiles Files { get; }
 
     public TempAppFolder()
     {
         var path = Path.Combine(Path.GetTempPath(), "studioctl-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         Root = ResolvePhysicalPath(path);
+        Files = new AppFiles(Root);
     }
 
     /// <summary>

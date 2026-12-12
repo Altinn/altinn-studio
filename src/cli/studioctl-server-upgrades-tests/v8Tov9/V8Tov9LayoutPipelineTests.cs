@@ -17,7 +17,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
     {
         var rule = new LayoutMigrations(_app.Root).Rules().First();
         var result = await rule.Execute(
-            new MigrationContext(_app.Root, default, TestContext.Current.CancellationToken)
+            new MigrationContext(_app.Files, default, TestContext.Current.CancellationToken)
         );
         Assert.Equal(MigrationStatus.Completed, result.Status);
         Assert.Equal(UpgradeMessageStatus.Skip, Assert.Single(result.Messages).Status);
@@ -33,7 +33,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         _app.Write(other, original);
         var rule = new LayoutMigrations(_app.Root).Rules().First();
         var result = await rule.Execute(
-            new MigrationContext(_app.Root, default, TestContext.Current.CancellationToken)
+            new MigrationContext(_app.Files, default, TestContext.Current.CancellationToken)
         );
         Assert.Equal(2, result.Edits.Count);
         Assert.Equal(original, _app.Read(LayoutPath));

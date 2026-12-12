@@ -21,7 +21,9 @@ public sealed class PdfServiceTaskGatewayActionTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> Migrate() =>
-        await new PdfServiceTaskMigrator(_app.Root, new CSharpSourceScanner(Path.Combine(_app.Root, "App"))).Migrate();
+        await new PdfServiceTaskMigrator(_app.Files, new CSharpSourceScanner(Path.Combine(_app.Root, "App"))).Migrate(
+            token: TestContext.Current.CancellationToken
+        );
 
     private void WriteMetadata() =>
         _app.Write(

@@ -4,7 +4,10 @@ namespace Altinn.Studio.AppUpgrade;
 /// Input to one migration. Rules return a batch of edits. File-based transformations can
 /// instead publish revisions as they work, for instance to keep a Roslyn compilation in sync.
 /// </summary>
-internal sealed record MigrationContext(string Root, CandidateWriter Edits, CancellationToken CancellationToken);
+internal sealed record MigrationContext(AppFiles Files, CandidateWriter Edits, CancellationToken CancellationToken)
+{
+    internal string Root => Files.Root;
+}
 
 /// <summary>One independently executable rule. Its identity is independent of display text.</summary>
 internal sealed record Migration
@@ -39,7 +42,7 @@ internal sealed record Migration
     public string? Prerequisite { get; private init; }
 
     /// <summary>Optional source check that can report findings even when the edit is blocked.</summary>
-    public Func<CancellationToken, Task<MigrationResult>>? AnalyzeIfBlocked { get; init; }
+    public Func<AppFiles, CancellationToken, Task<IReadOnlyList<UpgradeFinding>>>? AnalyzeIfBlocked { get; init; }
 
     public Migration Requires(Migration? prerequisite) => this with { Prerequisite = prerequisite?.Id };
 

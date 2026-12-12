@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Altinn.Studio.AppUpgrade.v8Tov9;
+namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>
 /// Strict UTF-8 decoding/encoding for app files the upgrade rewrites in place, preserving the

@@ -18,6 +18,7 @@ internal sealed class MigrationPipeline(
     CancellationToken cancellationToken
 )
 {
+    private readonly AppFiles _files = new(root);
     private readonly Dictionary<string, MigrationStatus> _executed = new(StringComparer.Ordinal);
     private bool _stopped;
 
@@ -42,7 +43,7 @@ internal sealed class MigrationPipeline(
                 if (rule.AnalyzeIfBlocked is null)
                     continue;
             }
-            await Execute(rule, blocker is null ? null : rule.AnalyzeIfBlocked);
+            await Execute(rule, blocker is not null);
         }
     }
 
@@ -83,17 +84,25 @@ internal sealed class MigrationPipeline(
         }
     }
 
-    private async Task Execute(Migration rule, Func<CancellationToken, Task<MigrationResult>>? analyze)
+    private async Task Execute(Migration rule, bool blocked)
     {
         var step = report.BeginStep(rule.Name, rule.Id);
-        var context = new MigrationContext(root, journal?.For(rule.Id) ?? default, cancellationToken);
+        var context = new MigrationContext(_files, journal?.For(rule.Id) ?? default, cancellationToken);
         MigrationResult result;
         try
         {
-            result = analyze is not null ? await analyze(cancellationToken) : await rule.Execute(context);
+            if (blocked && rule.AnalyzeIfBlocked is { } inspect)
+            {
+                var findings = await inspect(_files, cancellationToken);
+                if (findings.Any(finding => finding.Disposition == UpgradeDisposition.Verified))
+                    throw new InvalidOperationException(
+                        $"The read-only check for '{rule.Id}' claimed a verified edit."
+                    );
+                result = new MigrationResult { Findings = findings };
+            }
+            else
+                result = await rule.Execute(context);
             cancellationToken.ThrowIfCancellationRequested();
-            if (analyze is not null && result.Edits.Count != 0)
-                throw new InvalidOperationException($"The read-only check for '{rule.Id}' proposed edits.");
             if (
                 result.CanContinueAfterFailure
                 || (rule.RequiredForApplication && result.Status == MigrationStatus.Manual)

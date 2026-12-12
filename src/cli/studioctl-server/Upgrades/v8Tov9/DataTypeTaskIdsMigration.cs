@@ -1,4 +1,3 @@
-using System.Text;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9;
@@ -9,39 +8,22 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9;
 /// </summary>
 internal static class DataTypeTaskIdsMigration
 {
-    internal static Task<MigrationResult> Analyze(string projectFolder, CancellationToken cancellationToken) =>
-        Read(projectFolder, false, cancellationToken);
-
-    private static async Task<MigrationResult> Read(
-        string projectFolder,
-        bool canEdit,
-        CancellationToken cancellationToken
-    )
+    internal static MigrationResult Plan(MetadataRevision? source, bool canEdit = true)
     {
-        var file = AppFiles.Find(projectFolder, AppPaths.Metadata);
-        if (file is null)
+        if (source is null)
             return new MigrationResult();
 
-        var bytes = await File.ReadAllBytesAsync(file, cancellationToken);
-        return Plan(file, bytes, canEdit);
-    }
-
-    internal static Task<MigrationResult> Plan(string projectFolder, CancellationToken cancellationToken) =>
-        Read(projectFolder, true, cancellationToken);
-
-    internal static MigrationResult Plan(string path, byte[] bytes, bool canEdit = true)
-    {
-        var document = Parse(bytes);
+        var document = source.Bindings;
         if (document is null || document.HasInvalidDataTypes)
-            return DocumentIssue("metadata.unreadable");
+            return DocumentIssue(source.Path, "metadata.unreadable");
         if (document.HasDuplicateDataTypes)
-            return DocumentIssue("metadata.duplicateDataTypes");
+            return DocumentIssue(source.Path, "metadata.duplicateDataTypes");
 
         var actions = TaskBindingPolicy.Decide(document);
         if (actions.Count == 0)
             return new MigrationResult();
 
-        var findings = Describe(document, actions, canEdit);
+        var findings = Describe(source.Path, document, actions, canEdit);
         if (!canEdit || actions.All(a => a.Edit == TaskIdEdit.Keep))
             return new MigrationResult { Findings = findings };
 
@@ -50,28 +32,18 @@ internal static class DataTypeTaskIdsMigration
             edits[action.Index] = action.Edit;
         var text = document.ApplyTaskIdEdits(edits);
         if (!document.PreservesTaskBindings(MetadataBindings.Parse(text), edits))
-            return DocumentIssue("metadata.verificationFailed", failed: true);
+            return DocumentIssue(source.Path, "metadata.verificationFailed", failed: true);
 
-        var updated = Utf8TextFile.ReplaceSource(path, bytes, text) with
+        var updated = source.Replace(text) with
         {
-            AcceptsLaterRevision = candidate => document.PreservesTaskBindings(Parse(candidate), edits),
+            AcceptsLaterRevision = candidate =>
+                document.PreservesTaskBindings(MetadataRevision.Parse(candidate), edits),
         };
         return new MigrationResult { Findings = findings, Edits = [updated] };
     }
 
-    private static MetadataBindings? Parse(ReadOnlySpan<byte> bytes)
-    {
-        try
-        {
-            return MetadataBindings.Parse(Utf8TextFile.Decode(bytes).Text);
-        }
-        catch (DecoderFallbackException)
-        {
-            return null;
-        }
-    }
-
     private static UpgradeFinding[] Describe(
+        AppFilePath path,
         MetadataBindings document,
         List<TaskBindingPolicy.Decision> actions,
         bool canEdit
@@ -100,7 +72,7 @@ internal static class DataTypeTaskIdsMigration
                 }
                 var diagnostic = check?.Start == start ? check.Code : null;
                 locations.Add(
-                    new UpgradeEvidence(AppPaths.Metadata, line, "") with
+                    new UpgradeEvidence(path.Value, line, "") with
                     {
                         Binding = new TaskBindingLocation(
                             action.Index,
@@ -138,7 +110,7 @@ internal static class DataTypeTaskIdsMigration
         ];
     }
 
-    private static MigrationResult DocumentIssue(string code, bool failed = false) =>
+    private static MigrationResult DocumentIssue(AppFilePath path, string code, bool failed = false) =>
         new()
         {
             Findings =
@@ -149,7 +121,7 @@ internal static class DataTypeTaskIdsMigration
                     "checkMetadata",
                     failed ? UpgradeSeverity.Error : UpgradeSeverity.Manual,
                     failed ? UpgradeDisposition.Failed : UpgradeDisposition.Manual,
-                    [new UpgradeEvidence(AppPaths.Metadata, 0, "dataTypes")]
+                    [new UpgradeEvidence(path.Value, 0, "dataTypes")]
                 ),
             ],
         };

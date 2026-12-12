@@ -143,7 +143,7 @@ public sealed class MigrationPipelineTests
             .Define("convert", "Convert", "Unchanged", _ => new MigrationResult())
             .Requires(restore) with
         {
-            AnalyzeIfBlocked = _ => Task.FromResult(new MigrationResult { Findings = [finding] }),
+            AnalyzeIfBlocked = (_, _) => Task.FromResult<IReadOnlyList<UpgradeFinding>>([finding]),
         };
         var cleanup = Migration.Define("cleanup", "Cleanup", "Unchanged", _ => new MigrationResult()).Requires(convert);
         var independent = Migration.Define("inspect", "Inspect", "Unchanged", _ => new MigrationResult());
@@ -198,7 +198,7 @@ public sealed class MigrationPipelineTests
     }
 
     [Fact]
-    public async Task ABlockedCheckCannotProposeEdits()
+    public async Task ABlockedCheckCannotClaimVerifiedEdits()
     {
         using var app = new TempAppFolder();
         var token = TestContext.Current.CancellationToken;
@@ -211,10 +211,17 @@ public sealed class MigrationPipelineTests
             "Unchanged",
             _ => new MigrationResult([new("Choose a target", UpgradeMessageStatus.Todo)])
         );
-        var edit = new DocumentEdit(Path.Join(workspace.Root, "output"), null, [1]);
+        var claimed = UpgradeFinding.Decision(
+            "binding",
+            "metadata",
+            "fix",
+            UpgradeSeverity.Info,
+            UpgradeDisposition.Verified,
+            []
+        );
         var rule = Migration.Define("rule", "Rule", "Unchanged", _ => new MigrationResult()).Requires(prerequisite) with
         {
-            AnalyzeIfBlocked = _ => Task.FromResult(new MigrationResult { Edits = [edit] }),
+            AnalyzeIfBlocked = (_, _) => Task.FromResult<IReadOnlyList<UpgradeFinding>>([claimed]),
         };
 
         await pipeline.Run([prerequisite, rule]);

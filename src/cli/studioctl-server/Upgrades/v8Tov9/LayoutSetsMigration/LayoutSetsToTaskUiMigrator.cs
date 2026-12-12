@@ -6,19 +6,17 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration;
 /// Captures the documents at the time of the layout conversion. Earlier steps may have edited both
 /// the process and the layouts since source analysis. Planning itself requires no checkout.
 /// </summary>
-internal sealed class LayoutSetsToTaskUiMigrator(
-    string projectFolder,
-    Action<IReadOnlyList<DocumentEdit>>? apply = null
-) : AppSource
+internal sealed class LayoutSetsToTaskUiMigrator(AppFiles app, Action<IReadOnlyList<DocumentEdit>>? apply = null)
+    : AppSource
 {
     public LayoutSetPlan Migrate()
     {
-        var ui = new TaskUiSettings(projectFolder).UiFolder;
+        var ui = new TaskUiSettings(app.Root).UiFolder;
         if (ui is null || !File.Exists(Path.Combine(ui, AppPaths.LayoutSetsFileName)))
             return new LayoutSetPlan();
 
         var files = ReadUi(ui);
-        var plan = LayoutSetMigration.Plan(files, ReadBindings());
+        var plan = LayoutSetMigration.Plan(files, app.ReadBindings());
         if (plan.Edits.Count == 0)
             return plan;
 
@@ -27,17 +25,6 @@ internal sealed class LayoutSetsToTaskUiMigrator(
         foreach (var source in plan.RetiredFolders)
             RemoveEmptyFolders(Path.Combine(ui, source));
         return plan;
-    }
-
-    private TaskBindings ReadBindings()
-    {
-        var reader = new TaskBindingReader();
-        foreach (var name in new[] { AppPaths.Process, AppPaths.Metadata })
-        {
-            if (AppFiles.Find(projectFolder, name) is { } file && TryCreatePath(name, out var path))
-                reader.Read(path, File.ReadAllBytes(file));
-        }
-        return reader.Build();
     }
 
     private static Dictionary<string, byte[]> ReadUi(string ui)

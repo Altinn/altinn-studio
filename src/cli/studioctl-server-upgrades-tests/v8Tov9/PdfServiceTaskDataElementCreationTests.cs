@@ -98,7 +98,9 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
     }
 
     private async Task<MigrationResult> Migrate(CSharpSourceScanner? code = null) =>
-        await new PdfServiceTaskMigrator(_app.Root, code ?? SyntaxScanner()).Migrate();
+        await new PdfServiceTaskMigrator(_app.Files, code ?? SyntaxScanner()).Migrate(
+            token: TestContext.Current.CancellationToken
+        );
 
     private IReadOnlyList<string> PdfTasks()
     {

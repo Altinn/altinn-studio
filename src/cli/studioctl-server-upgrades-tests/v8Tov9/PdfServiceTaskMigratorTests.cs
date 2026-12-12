@@ -16,7 +16,9 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> MigrateResult() =>
-        await new PdfServiceTaskMigrator(_app.Root, new CSharpSourceScanner(Path.Combine(_app.Root, "App"))).Migrate();
+        await new PdfServiceTaskMigrator(_app.Files, new CSharpSourceScanner(Path.Combine(_app.Root, "App"))).Migrate(
+            token: TestContext.Current.CancellationToken
+        );
 
     private async Task<IReadOnlyList<string>> Migrate() => (await MigrateResult()).Warnings;
 
@@ -393,9 +395,9 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         second.Write("config/process/process.bpmn", bpmn);
 
         await new PdfServiceTaskMigrator(
-            second.Root,
+            second.Files,
             new CSharpSourceScanner(Path.Combine(second.Root, "App"))
-        ).Migrate();
+        ).Migrate(token: TestContext.Current.CancellationToken);
         Assert.False(
             second.ReadBytes("config/process/process.bpmn") is [0xEF, 0xBB, 0xBF, ..],
             "expected no UTF-8 BOM to be introduced"
@@ -1251,7 +1253,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         );
         WriteTaskUi("ui/form", LayoutSettings(defaultDataType: null));
 
-        var layoutSets = new LayoutSetsToTaskUiMigrator(_app.Root).Migrate();
+        var layoutSets = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
         var result = await MigrateResult();
 
         Assert.True(layoutSets.LayoutSetsDeleted);
@@ -1287,7 +1289,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         Assert.Contains(heldBack.Warnings, w => w.Contains("layout set 'form'", StringComparison.Ordinal));
         Assert.Contains(heldBack.Todos, t => t.Contains("[Task_1]", StringComparison.Ordinal));
 
-        new LayoutSetsToTaskUiMigrator(_app.Root).Migrate();
+        new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
         var rerun = await MigrateResult();
 
         Assert.Empty(rerun.Todos);

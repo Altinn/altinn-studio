@@ -26,17 +26,18 @@ namespace Altinn.Studio.AppUpgrade.v8Tov9.PdfServiceTaskMigration;
 /// </summary>
 internal sealed class PdfServiceTaskMigrator
 {
-    private readonly string _projectFolder;
+    private readonly AppFiles _files;
+    private string ProjectFolder => _files.Root;
     private readonly CSharpSourceScanner _code;
 
-    /// <param name="projectFolder">The app's folder.</param>
+    /// <param name="files">Current documents in the private working tree.</param>
     /// <param name="code">
     /// The app's C# source, on the pristine view (<see cref="CSharpSourceScanner.PristineView"/>), which the v8
     /// compilation binds before the other steps rewrite the code.
     /// </param>
-    public PdfServiceTaskMigrator(string projectFolder, CSharpSourceScanner code)
+    public PdfServiceTaskMigrator(AppFiles files, CSharpSourceScanner code)
     {
-        _projectFolder = projectFolder;
+        _files = files;
         _code = code;
     }
 
@@ -45,25 +46,20 @@ internal sealed class PdfServiceTaskMigrator
     /// required (e.g. a task that could not be migrated left the legacy flag in place). No warnings and
     /// no to-dos means a clean migration.
     /// </summary>
-    public async Task<MigrationResult> Migrate(CandidateWriter edits = default)
+    public async Task<MigrationResult> Migrate(CandidateWriter edits = default, CancellationToken token = default)
     {
         var messages = new List<UpgradeMessage>();
 
-        var metadataFile = AppFiles.Find(_projectFolder, AppPaths.Metadata);
-        if (metadataFile is null)
+        var revision = await _files.ReadMetadata(token);
+        if (revision is null)
         {
             // Nothing to migrate and no flag left behind, so no manual follow-up is implied.
             messages.Warn("Could not find config/applicationmetadata.json; skipped PDF service task migration.");
             return new MigrationResult(messages);
         }
 
-        var original = await File.ReadAllBytesAsync(metadataFile);
-        MetadataBindings? metadata;
-        try
-        {
-            metadata = MetadataBindings.Parse(Utf8TextFile.Decode(original).Text);
-        }
-        catch (DecoderFallbackException)
+        var metadata = revision.Bindings;
+        if (revision.InvalidEncoding)
         {
             messages.Todo(
                 "config/applicationmetadata.json is not valid UTF-8 (it may use a legacy encoding such as "
@@ -94,7 +90,7 @@ internal sealed class PdfServiceTaskMigrator
                         "resolvePdfBinding",
                         UpgradeSeverity.Manual,
                         UpgradeDisposition.Manual,
-                        [new UpgradeEvidence(AppPaths.Metadata, 0, "enablePdfCreation")]
+                        [new UpgradeEvidence(revision.Path.Value, 0, "enablePdfCreation")]
                     ),
                 ],
             };
@@ -108,7 +104,7 @@ internal sealed class PdfServiceTaskMigrator
             );
         }
 
-        var taskUi = new TaskUiSettings(_projectFolder);
+        var taskUi = new TaskUiSettings(ProjectFolder);
         var needsInsertion = plan.Tasks.Count > 0;
         var checkCopies =
             taskUi.UiFolder is { } folder
@@ -125,12 +121,12 @@ internal sealed class PdfServiceTaskMigrator
             if (processRewriter is null)
                 return new MigrationResult(messages);
 
-            var creators = DataElementCreators.Find(_projectFolder, _code, metadata, processRewriter.Document);
+            var creators = DataElementCreators.Find(ProjectFolder, _code, metadata, processRewriter.Document);
             var (tasks, uncertain) = PlanPdfTasks(plan.Tasks, creators, taskUi, messages);
 
             // Decide how each task's PDF must render before changing anything. A task whose legacy PDF
             // came from a custom layout gets a layout set of its own for its PDF service task.
-            var layoutResolver = new SourceTaskPdfLayoutResolver(_projectFolder);
+            var layoutResolver = new SourceTaskPdfLayoutResolver(ProjectFolder);
             var pdfTaskUis = new Dictionary<string, (SourceTaskPdfLayout.Custom Source, PdfTaskUi Ui)>(
                 StringComparer.Ordinal
             );
@@ -235,7 +231,7 @@ internal sealed class PdfServiceTaskMigrator
 
         // Strip the flag last, so a failure inserting service tasks above leaves metadata untouched.
         if (plan.Updated != metadata.Source)
-            edits.Apply([Utf8TextFile.ReplaceSource(metadataFile, original, plan.Updated)]);
+            edits.Apply([revision.Replace(plan.Updated)]);
 
         return new MigrationResult(messages);
     }
@@ -243,7 +239,7 @@ internal sealed class PdfServiceTaskMigrator
     // An unreadable process prevents inserting required tasks. A recheck alone has no such requirement.
     private PdfProcessRewriter? ReadProcess(List<UpgradeMessage>? messages)
     {
-        var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
+        var processFile = AppFiles.Find(ProjectFolder, AppPaths.Process);
         if (processFile is null)
         {
             messages?.Todo(

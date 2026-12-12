@@ -183,18 +183,20 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
             "app.dataTypeTaskIds",
             "Data type taskIds",
             "No data type has a taskId",
-            async context => await DataTypeTaskIdsMigration.Plan(projectFolder, context.CancellationToken)
+            async context => DataTypeTaskIdsMigration.Plan(await context.Files.ReadMetadata(context.CancellationToken))
         ) with
         {
-            AnalyzeIfBlocked = token => DataTypeTaskIdsMigration.Analyze(projectFolder, token),
+            AnalyzeIfBlocked = async (files, token) =>
+                DataTypeTaskIdsMigration.Plan(await files.ReadMetadata(token), canEdit: false).Findings,
         };
         yield return Migration.Define(
             "app.pdfServiceTasks",
             "PDF service tasks",
             "No enablePdfCreation flags remain",
             async context =>
-                await new PdfServiceTaskMigration.PdfServiceTaskMigrator(projectFolder, scanner.PristineView).Migrate(
-                    context.Edits
+                await new PdfServiceTaskMigration.PdfServiceTaskMigrator(context.Files, scanner.PristineView).Migrate(
+                    context.Edits,
+                    context.CancellationToken
                 ),
             UpgradeMessageStatus.Ok
         );

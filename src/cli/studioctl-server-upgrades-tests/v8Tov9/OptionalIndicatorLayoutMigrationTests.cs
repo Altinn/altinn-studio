@@ -153,7 +153,7 @@ public sealed class OptionalIndicatorLayoutMigrationTests : IDisposable
 
         var rule = new LayoutMigrations(_app.Root).Rules().First();
         var result = await rule.Execute(
-            new MigrationContext(_app.Root, default, TestContext.Current.CancellationToken)
+            new MigrationContext(_app.Files, default, TestContext.Current.CancellationToken)
         );
         Assert.Equal(MigrationStatus.Manual, result.Status);
         Assert.Contains(result.Todos, message => message.Contains("Broken.json", StringComparison.Ordinal));
