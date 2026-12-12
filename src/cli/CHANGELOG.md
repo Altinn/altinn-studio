@@ -19,10 +19,23 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
+- If `studioctl app upgrade v9` cannot select a target version, it reports independent checks and leaves the app unchanged. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` removes every override of `form_filler.required_label`, with a warning that names the removed text, and keeps overrides of `form_filler.required_description`. ([#22356](https://github.com/Altinn/altinn-studio/issues/22356))
 
 ### Fixed
 
+- `studioctl app upgrade v9` preserves app settings when it converts tasks. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+  - PDF and eFormidling tasks keep their data model even when `defaultDataType` uses different capitalization.
+  - When `taskId` and `taskIds` disagree in `applicationmetadata.json`, both values remain available for review.
+  - Conflicting model and eFormidling settings require manual review.
+- `studioctl app upgrade v9` protects existing files and local edits. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+  - Missing files under `App/` no longer cause edits at the repository root.
+  - C# files with unsupported encodings, ambiguous layouts and unreadable rule configurations remain unchanged.
+  - Conflicting browser assets leave `Index.cshtml` in place.
+  - Layouts and text files retain uncommitted JSON values.
+- Rerunning `studioctl app upgrade v9` keeps hand edits to generated calculation processors and still reports conflicting layout requirements and unfinished custom PDF layouts. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- `studioctl app upgrade` no longer stages unrelated files edited while the upgrade runs. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- `studioctl app upgrade backend-v8` refuses to downgrade newer versions of the app library. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
 - Localtest no longer half applies a save, or blocks its idempotency key, when the request is aborted during the save. A step that retries its save is no longer applied twice or refused. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
 

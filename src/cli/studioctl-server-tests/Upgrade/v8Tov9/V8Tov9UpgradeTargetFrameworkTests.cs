@@ -1,8 +1,8 @@
 using System.IO.Compression;
 using System.Xml.Linq;
-using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.StudioctlServer.Studioctl;
+using Altinn.Studio.StudioctlServer.Upgrades;
+using Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -132,6 +132,24 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             ),
             TestContext.Current.CancellationToken
         );
+    }
+
+    [Fact]
+    public async Task PlanningDoesNotPopulateAnAbsolutePackageCacheInTheCheckout()
+    {
+        WritePackageApp("net10.0");
+        WritePackageVersion("9.0.0-preview.11");
+        using var plan = await new UpgradeEngine().Plan(
+            new UpgradeRequest(_app.Root, UpgradeTarget.V9),
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+        Assert.True(plan.CanApply, plan.Error);
+        Assert.Contains(plan.Checks, c => c.Name == "restore" && c.Status == "passed");
+        Assert.Contains(plan.Changes, c => c.Path == "App/App.csproj");
+        Assert.DoesNotContain(plan.Changes, c => c.Path.Contains("packages", StringComparison.Ordinal));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "global-packages")));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "obj")));
+        Assert.Contains("net10.0", _app.Read("App.csproj"), StringComparison.Ordinal);
     }
 
     private void WriteDependentProject() =>
@@ -277,6 +295,39 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
     }
 
     [Fact]
+    public async Task UnresolvedDependencyKeepsManualWorkAndIndependentEditsButDoesNotPinSchemas()
+    {
+        WritePackageApp("net10.0", "9.0.0-preview.11");
+        var file = Path.Join(_app.Root, "App/App.csproj");
+        var project = XDocument.Load(file);
+        project
+            .Descendants("ItemGroup")
+            .Single()
+            .Add(
+                new XElement(
+                    "PackageReference",
+                    new XAttribute("Include", "Missing.Library"),
+                    new XAttribute("Version", "1.0.0")
+                )
+            );
+        project.Save(file);
+        const string schema = """{"$schema":"https://altinncdn.no/schemas/json/layout/layout.schema.v1.json"}""";
+        _app.Write("schema.json", schema);
+        _app.Write("config/applicationmetadata.json", """{"dataTypes":[{"id":"model","taskId":"one"}]}""");
+
+        var result = await RunDefault();
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Equal("net11.0", Framework());
+        Assert.Contains("\"taskIds\"", _app.Read("config/applicationmetadata.json"), StringComparison.Ordinal);
+        Assert.Equal(schema, _app.Read("schema.json"));
+        var restore = Assert.Single(result.Steps, step => step.RuleId == "project.dependencies");
+        Assert.Contains(restore.Messages, message => message.Status == UpgradeMessageStatus.Todo);
+        Assert.Contains(result.Steps, step => step.RuleId == "app.dataTypeTaskIds");
+        Assert.Contains("Kept schema references", Report(result), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task DefaultUpgrade_PreservesAnExactPinOfTheLatestVersionAndUsesItsSchemaVersionOnRerun()
     {
         const string version = "[9.0.0-preview.11]";
@@ -300,7 +351,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             reference => Assert.Equal(version, reference.Attribute("Version")?.Value)
         );
         Assert.Contains(
-            SchemaRefMigration.AppDistUrl(schemaVersion) + "/schemas/json/layout/layout.schema.v1.json",
+            $"https://altinn.studio/designer/app-dist/{schemaVersion}/schemas/json/layout/layout.schema.v1.json",
             _app.Read("schema.json"),
             StringComparison.Ordinal
         );
@@ -355,7 +406,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
                 ?.Value
         );
         Assert.Contains(
-            SchemaRefMigration.AppDistUrl("9.0.0-preview.11") + "/schemas/json/layout/layout.schema.v1.json",
+            "https://altinn.studio/designer/app-dist/9.0.0-preview.11/schemas/json/layout/layout.schema.v1.json",
             _app.Read("schema.json"),
             StringComparison.Ordinal
         );
@@ -468,38 +519,5 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         AssertUnchanged(companions);
         Assert.Contains("Altinn.App package references remain", Report(result), StringComparison.Ordinal);
         Assert.DoesNotContain("Target framework moved", Report(result), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task Upgrade_SkipCsprojUpgradeLeavesFrameworkAndDockerfileAsTheyWere()
-    {
-        WriteSourceApp("net10.0");
-        var dockerfile = await File.ReadAllTextAsync(
-            Path.Combine(_app.Root, "Dockerfile"),
-            TestContext.Current.CancellationToken
-        );
-
-        var exitCode = await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                _app.Root,
-                "App/App.csproj",
-                9,
-                "net11.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                new UpgradeReport(),
-                new StringWriter(),
-                TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
-
-        Assert.Equal(0, exitCode);
-        Assert.Equal("net10.0", Framework());
-        Assert.Equal(
-            dockerfile,
-            await File.ReadAllTextAsync(Path.Combine(_app.Root, "Dockerfile"), TestContext.Current.CancellationToken)
-        );
     }
 }

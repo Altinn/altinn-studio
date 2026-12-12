@@ -5,7 +5,7 @@ using System.Text;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// Reads which app frontend version an app loads from <see cref="IndexPath"/>. An app on v8 or earlier has the page.
+/// Reads which app frontend version an app loads from <see cref="AppPaths.Index"/>. An app on v8 or earlier has the page.
 /// From v9 the backend serves the frontend itself, unless the app has kept the page.
 /// </summary>
 /// <remarks>
@@ -23,7 +23,7 @@ internal
 static class AppFrontendVersionReader
 {
     /// <summary>The page that loads the app frontend, relative to the app's root.</summary>
-    public const string IndexPath = "App/views/Home/Index.cshtml";
+    public const string IndexPath = AppPaths.Index;
 
     private const string MetaAttribute = "data-altinn-app-frontend-version";
     private const string ScriptPrefix = "https://altinncdn.no/toolkits/altinn-app-frontend/";

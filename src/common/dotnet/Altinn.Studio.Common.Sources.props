@@ -37,6 +37,13 @@
     />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(AltinnStudioCommonAppPaths)' == 'true' and '$(AltinnStudioCommonDomain)' != 'true'">
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Domain/App/AppPaths.cs"
+      LinkBase="AltinnStudioCommon/Domain/App"
+    />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(AltinnStudioCommonHosting)' == 'true'">
     <Compile
       Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Hosting/**/*.cs"

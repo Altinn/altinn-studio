@@ -1,0 +1,102 @@
+using Altinn.Studio.Common.AppTesting;
+using LibGit2Sharp;
+
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
+
+/// <summary>
+/// A disposable app folder (repo-root layout with an <c>App/</c> subfolder) in the system temp
+/// directory, for running the v8-to-v9 migrators against synthetic fixtures.
+/// </summary>
+internal sealed class TempAppFolder : IDisposable
+{
+    public string Root { get; }
+    public AppFiles Files { get; }
+
+    public TempAppFolder()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "studioctl-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        Root = ResolvePhysicalPath(path);
+        Files = new AppFiles(Root);
+    }
+
+    /// <summary>
+    /// The path with every symlinked segment resolved. On macOS the temp folder sits behind "/var",
+    /// which links to "/private/var". Git resolves that, so a fixture holding the unresolved path makes
+    /// repository-relative lookups miss every file - and any test of behaviour that runs against
+    /// <c>HEAD</c> would quietly pass without exercising anything.
+    /// </summary>
+    private static string ResolvePhysicalPath(string path)
+    {
+        var resolved = Path.GetPathRoot(path);
+        if (string.IsNullOrEmpty(resolved))
+            return path;
+
+        foreach (var segment in Path.GetRelativePath(resolved, path).Split(Path.DirectorySeparatorChar))
+        {
+            resolved = Path.Combine(resolved, segment);
+            if (Directory.ResolveLinkTarget(resolved, returnFinalTarget: true) is { } target)
+                resolved = target.FullName;
+        }
+
+        return resolved;
+    }
+
+    /// <summary>Records the current fixture as the Git baseline for worktree tests.</summary>
+    public void CommitEverything()
+    {
+        Repository.Init(Root);
+        using var repository = new Repository(Root);
+        Commands.Stage(repository, "*");
+        var author = new Signature("studioctl tests", "tests@example.com", DateTimeOffset.UnixEpoch);
+        repository.Commit("fixture", author, author);
+    }
+
+    /// <summary>Copies a complete fixture using paths relative to the repository root.</summary>
+    public void WriteRepository(TestApp app)
+    {
+        foreach (var file in app.Paths)
+        {
+            File.WriteAllBytes(PreparePath(Root, file), app.ReadBytes(file));
+        }
+    }
+
+    public string Write(string relativePath, string content)
+    {
+        var path = PreparePath(Root, "App", relativePath);
+        File.WriteAllText(path, content);
+        return path;
+    }
+
+    public string WriteBytes(string relativePath, byte[] content)
+    {
+        var path = PreparePath(Root, "App", relativePath);
+        File.WriteAllBytes(path, content);
+        return path;
+    }
+
+    private static string PreparePath(params ReadOnlySpan<string> segments)
+    {
+        var path = Path.Combine(segments);
+        if (Path.GetDirectoryName(path) is { } directory)
+            Directory.CreateDirectory(directory);
+        return path;
+    }
+
+    public string Read(string relativePath) => File.ReadAllText(Path.Combine(Root, "App", relativePath));
+
+    public byte[] ReadBytes(string relativePath) => File.ReadAllBytes(Path.Combine(Root, "App", relativePath));
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(Root, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best-effort cleanup of temp state; leftovers are harmless. A recursive delete can also
+            // hit UnauthorizedAccessException (e.g. a read-only file), which must not fail the run.
+        }
+    }
+}

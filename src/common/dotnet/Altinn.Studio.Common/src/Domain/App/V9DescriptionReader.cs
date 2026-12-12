@@ -6,9 +6,6 @@ namespace Altinn.Studio.Common.Domain.App;
 // Reads a V9Description, whether or not the app turns out to be on v9.
 internal sealed class V9DescriptionReader : IAppSourceReader
 {
-    private const string UiDirectory = "App/ui/";
-    private const string SettingsFile = "Settings.json";
-
     private readonly SortedSet<string> _uiFolders = new(StringComparer.Ordinal);
 
     /// <inheritdoc />
@@ -31,14 +28,6 @@ internal sealed class V9DescriptionReader : IAppSourceReader
         }
     }
 
-    // The folder of App/ui/{folder}/Settings.json.
-    private static string? UiFolder(AppFilePath path)
-    {
-        bool matches =
-            string.Equals(path.FileName, SettingsFile, StringComparison.OrdinalIgnoreCase)
-            && path.Directory.Length > UiDirectory.Length
-            && path.Directory.StartsWith(UiDirectory, StringComparison.OrdinalIgnoreCase)
-            && path.Directory.IndexOf('/', UiDirectory.Length) < 0;
-        return matches ? path.Directory.Substring(UiDirectory.Length) : null;
-    }
+    private static string? UiFolder(AppFilePath path) =>
+        AppPaths.TaskFolder(path.Value, AppPaths.Ui + "/", StringComparison.OrdinalIgnoreCase);
 }

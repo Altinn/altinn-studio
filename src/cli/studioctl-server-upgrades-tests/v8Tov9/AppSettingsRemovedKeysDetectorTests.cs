@@ -1,0 +1,58 @@
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
+
+public sealed class AppSettingsRemovedKeysDetectorTests : IDisposable
+{
+    private readonly TempAppFolder _app = new();
+
+    public void Dispose() => _app.Dispose();
+
+    private Task<MigrationResult> Migrate() => AppSettingsMigrationTests.Apply(_app, "Removed AppSettings keys");
+
+    [Fact]
+    public async Task Reports_removed_keys_and_marks_values_that_are_not_the_default()
+    {
+        _app.Write(
+            "appsettings.json",
+            """
+            {
+              "AppSettings": {
+                "AppBasePath": "",
+                "OptionsFolder": "options/",
+                "UiFolder": "layouts/",
+                "AppOidcProvider": "altinn"
+              }
+            }
+            """
+        );
+        _app.Write(
+            "appsettings.Development.json",
+            """
+            { "appSettings": { "ConfigurationFolder": "config" } }
+            """
+        );
+
+        var result = await Migrate();
+
+        Assert.False(result.RequiresManualFollowUp);
+        Assert.Equal(
+            [
+                "appsettings.Development.json: AppSettings:ConfigurationFolder",
+                "appsettings.json: AppSettings:AppBasePath",
+                "appsettings.json: AppSettings:OptionsFolder",
+                "appsettings.json: AppSettings:UiFolder = \"layouts/\" (not the default 'ui/' - check where the app's files are)",
+            ],
+            result.Warnings.Where(w => w.Contains("appsettings", StringComparison.Ordinal))
+        );
+    }
+
+    [Fact]
+    public async Task Is_quiet_without_the_keys()
+    {
+        _app.Write("appsettings.json", """{ "AppSettings": { "AppOidcProvider": "altinn" } }""");
+        _app.Write("appsettings.Staging.json", "not json");
+
+        Assert.Empty((await Migrate()).Messages);
+    }
+}

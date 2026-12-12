@@ -1,42 +1,23 @@
-using System.Globalization;
-using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.BackendUpgrade;
-using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.FrontendUpgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.StudioctlServer.Upgrades;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
 
 internal sealed class AppUpgradeService : IDisposable
 {
-    // TODO: split into per-version upgrade services.
-    private const string DefaultProjectFile = "App/App.csproj";
-    private const string DefaultProcessFile = "App/config/process/process.bpmn";
-    private const string DefaultAppSettingsFolder = "App";
-    private const string DefaultBackendTargetFramework = "net8.0";
-    private const string DefaultV9TargetFramework = "net11.0";
-    internal const string MinimumV9SdkVersion = "11.0.100";
-    private const int DefaultV9TargetMajorVersion = 9;
-    private const string DefaultFrontendTargetVersion = "4";
-    private const string DefaultBackendTargetVersion = "8.7.0";
-    private const string DefaultIndexFile = "App/views/Home/Index.cshtml";
-    private const string DefaultUiFolder = "App/ui/";
-    private const string DefaultTextsFolder = "App/config/texts/";
-    private const string DefaultLayoutSetName = "form";
-    private const string DefaultApplicationMetadataFile = "App/config/applicationmetadata.json";
-    private const string DefaultReceiptLayoutSetName = "receipt";
-
+    internal const string MinimumV9SdkVersion = UpgradeEngine.MinimumV9SdkVersion;
     private readonly SemaphoreSlim _upgradeLock = new(1, 1);
-    private readonly Func<string, string, CancellationToken, Task<string?>> _findSdkProblem;
+    private readonly UpgradeEngine _engine;
 
-    public AppUpgradeService()
-        : this(V9SdkRequirement.FindProblem) { }
+    public AppUpgradeService() => _engine = new UpgradeEngine();
 
-    internal AppUpgradeService(Func<string, string, CancellationToken, Task<string?>> findSdkProblem)
-    {
-        _findSdkProblem = findSdkProblem;
-    }
+    internal AppUpgradeService(Func<string, string, CancellationToken, Task<string?>> findSdkProblem) =>
+        _engine = new UpgradeEngine(findSdkProblem);
 
-    public async Task<AppUpgradeResult> RunAsync(AppUpgradeRequest request, CancellationToken cancellationToken)
+    public async Task<AppUpgradeResult> RunAsync(
+        AppUpgradeRequest request,
+        CancellationToken cancellationToken,
+        Action<UpgradeProgress>? progress = null
+    )
     {
         if (string.IsNullOrWhiteSpace(request.Kind))
             return AppUpgradeResult.Invalid("upgrade kind is required");
@@ -44,65 +25,25 @@ internal sealed class AppUpgradeService : IDisposable
         if (string.IsNullOrWhiteSpace(request.ProjectFolder))
             return AppUpgradeResult.Invalid("projectFolder is required");
 
-        if (!UpgradeKinds.IsSupported(request.Kind))
+        if (UpgradeKinds.Target(request.Kind) is not { } target)
             return AppUpgradeResult.Invalid($"unsupported upgrade kind: {request.Kind}");
 
+        var run = new UpgradeRun(request.Kind, progress);
         var projectFolder = Path.GetFullPath(request.ProjectFolder);
         if (!Directory.Exists(projectFolder))
-            return AppUpgradeResult.Invalid($"projectFolder does not exist: {projectFolder}");
+            return run.Refuse("checkout.missing", $"projectFolder does not exist: {projectFolder}");
 
+        run.Activity(new("Inspect", "Waiting for the upgrade service"));
         await _upgradeLock.WaitAsync(cancellationToken);
         try
         {
-            var output = new StringWriter(CultureInfo.InvariantCulture);
-            var error = new StringWriter(CultureInfo.InvariantCulture);
-            var report = new UpgradeReport();
-            try
-            {
-                // We want to enforce a clean directory, so git diff will only show what the update did. An
-                // unreadable repository is refused too - we cannot tell its changes apart from the upgrade's.
-                if (!request.AllowDirty && !GitOperations.IsWorkingTreeClean(projectFolder, out var gitError))
-                    return AppUpgradeResult.Invalid(
-                        gitError is null
-                            ? "The git repository has local changes. Commit or stash them before upgrading or run with --allow-dirty to ignore the check."
-                            : $"Could not determine whether the git repository has local changes: {gitError}. Fix the repository before upgrading."
-                    );
-
-                if (request.Kind == UpgradeKinds.V9 && File.Exists(Path.Combine(projectFolder, DefaultProjectFile)))
-                {
-                    // Upgrade tools run from the repository root; studioctl run builds from the project directory.
-                    // Each directory can select a different SDK through its nearest global.json.
-                    var appProjectFolder = Path.Combine(projectFolder, Path.GetDirectoryName(DefaultProjectFile) ?? "");
-                    foreach (var directory in new[] { projectFolder, appProjectFolder })
-                    {
-                        if (await _findSdkProblem(directory, MinimumV9SdkVersion, cancellationToken) is { } sdkProblem)
-                            return AppUpgradeResult.Invalid(sdkProblem);
-                    }
-                }
-
-                var exitCode = await RunUpgradeAsync(
-                    request with
-                    {
-                        ProjectFolder = projectFolder,
-                    },
-                    output,
-                    error,
-                    report,
-                    cancellationToken
-                );
-
-                if (!request.AllowDirty && !V8Tov9Upgrade.IsError(exitCode))
-                {
-                    StageChanges(projectFolder, output, error, report);
-                }
-
-                return AppUpgradeResult.Completed(exitCode, output.ToString(), error.ToString(), report.Steps);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                await error.WriteLineAsync(FileAccessDiagnostics.Describe(ex));
-                return AppUpgradeResult.Completed(exitCode: 1, output.ToString(), error.ToString(), report.Steps);
-            }
+            var upgrade = new UpgradeRequest(
+                projectFolder,
+                target,
+                request.StudioRoot,
+                request.ConvertPackageReferences
+            );
+            return await ExecuteAsync(upgrade, request.AllowDirty, run, cancellationToken);
         }
         finally
         {
@@ -110,87 +51,56 @@ internal sealed class AppUpgradeService : IDisposable
         }
     }
 
-    /// <summary>
-    /// Stages the upgrade's changes, if it was run in a git repository.
-    /// </summary>
-    private static void StageChanges(string projectFolder, TextWriter output, TextWriter error, UpgradeReport report)
-    {
-        // keep reporting status to report if has already been used, otherwise report to output.
-        using (report.HasSteps ? UpgradeConsole.Use(report, error) : UpgradeConsole.Use(output, error))
-        {
-            UpgradeConsole.BeginStep("Staging changes");
-            GitOperations.StageAllChanges(projectFolder);
-        }
-    }
-
-    private static Task<int> RunUpgradeAsync(
-        AppUpgradeRequest request,
-        TextWriter output,
-        TextWriter error,
-        UpgradeReport report,
+    private async Task<AppUpgradeResult> ExecuteAsync(
+        UpgradeRequest request,
+        bool allowDirty,
+        UpgradeRun run,
         CancellationToken cancellationToken
     )
     {
-        return request.Kind switch
+        var projectFolder = request.ProjectFolder;
+        var phase = "planning";
+        try
         {
-            UpgradeKinds.FrontendV4 => FrontendUpgrade.RunAsync(
-                new FrontendUpgradeOptions(
-                    ProjectFolder: request.ProjectFolder,
-                    TargetVersion: DefaultFrontendTargetVersion,
-                    IndexFile: DefaultIndexFile,
-                    UiFolder: DefaultUiFolder,
-                    TextsFolder: DefaultTextsFolder,
-                    LayoutSetName: DefaultLayoutSetName,
-                    ApplicationMetadataFile: DefaultApplicationMetadataFile,
-                    ReceiptLayoutSetName: DefaultReceiptLayoutSetName,
-                    SkipIndexFileUpgrade: false,
-                    SkipLayoutSetUpgrade: false,
-                    SkipSettingsUpgrade: false,
-                    SkipLayoutUpgrade: false,
-                    ConvertGroupTitles: false,
-                    SkipSchemaRefUpgrade: false,
-                    SkipFooterUpgrade: false,
-                    SkipCustomReceiptUpgrade: false,
-                    SkipChecks: false,
-                    Output: output,
-                    Error: error,
-                    CancellationToken: cancellationToken
-                )
-            ),
-            UpgradeKinds.BackendV8 => BackendUpgrade.RunAsync(
-                new BackendUpgradeOptions(
-                    ProjectFolder: request.ProjectFolder,
-                    ProjectFile: DefaultProjectFile,
-                    ProcessFile: DefaultProcessFile,
-                    AppSettingsFolder: DefaultAppSettingsFolder,
-                    TargetVersion: DefaultBackendTargetVersion,
-                    TargetFramework: DefaultBackendTargetFramework,
-                    SkipCodeUpgrade: false,
-                    SkipProcessUpgrade: false,
-                    SkipCsprojUpgrade: false,
-                    SkipDockerfileUpgrade: false,
-                    SkipAppSettingsUpgrade: false,
-                    Output: output,
-                    Error: error,
-                    CancellationToken: cancellationToken
-                )
-            ),
-            UpgradeKinds.V9 => V8Tov9Upgrade.RunAsync(
-                new V8Tov9UpgradeOptions(
-                    ProjectFolder: request.ProjectFolder,
-                    ProjectFile: DefaultProjectFile,
-                    TargetMajorVersion: DefaultV9TargetMajorVersion,
-                    TargetFramework: DefaultV9TargetFramework,
-                    SkipCsprojUpgrade: false,
-                    ConvertPackageReferences: request.ConvertPackageReferences,
-                    StudioRoot: request.StudioRoot,
-                    Report: report,
-                    Error: error,
-                    CancellationToken: cancellationToken
-                )
-            ),
-            _ => throw new InvalidOperationException($"Unsupported upgrade kind: {request.Kind}"),
-        };
+            if (!allowDirty && !GitOperations.IsWorkingTreeClean(projectFolder, out var gitError))
+                return run.Refuse(
+                    gitError is null ? "checkout.dirty" : "checkout.statusFailed",
+                    gitError is null
+                        ? "The git repository has local changes. Commit or stash them before upgrading or run with --allow-dirty to ignore the check."
+                        : $"Could not determine whether the git repository has local changes: {gitError}. Fix the repository before upgrading."
+                );
+
+            using var plan = await _engine.Plan(request, run.Activity, cancellationToken);
+            if (plan.Outcome == UpgradeOutcome.Refused)
+                return run.Refuse("sdk.unavailable", plan.Error);
+
+            var publish = plan.CanApply;
+            try
+            {
+                if (publish)
+                {
+                    phase = "apply";
+                    run.Activity(new("Apply", "Applying verified changes"));
+                    // This host publishes immediately. Leave unrelated concurrent edits alone.
+                    plan.Apply(UpgradeValidation.Destinations, cancellationToken: cancellationToken);
+                }
+            }
+            finally
+            {
+                run.Record(plan);
+            }
+
+            if (publish && !allowDirty)
+            {
+                phase = "staging";
+                run.Stage(projectFolder);
+            }
+            return run.Finish(plan.Outcome);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return run.Finish(UpgradeOutcome.Failed, ex.Message, new UpgradeCheck(phase, "failed"));
+        }
     }
 
     public void Dispose()
@@ -205,7 +115,14 @@ internal static class UpgradeKinds
     public const string BackendV8 = "backend-v8";
     public const string V9 = "v9";
 
-    public static bool IsSupported(string kind) => kind is FrontendV4 or BackendV8 or V9;
+    public static UpgradeTarget? Target(string kind) =>
+        kind switch
+        {
+            FrontendV4 => UpgradeTarget.FrontendV4,
+            BackendV8 => UpgradeTarget.BackendV8,
+            V9 => UpgradeTarget.V9,
+            _ => null,
+        };
 }
 
 internal sealed record AppUpgradeRequest(
@@ -225,20 +142,7 @@ internal sealed record AppUpgradeResult(
     IReadOnlyList<UpgradeStep> Steps
 )
 {
-    public static AppUpgradeResult Invalid(string message) => new(false, 1, message, "", "", []);
+    public UpgradeSummary? Summary { get; init; }
 
-    public static AppUpgradeResult Completed(
-        int exitCode,
-        string output,
-        string error,
-        IReadOnlyList<UpgradeStep> steps
-    ) =>
-        new(
-            true,
-            exitCode,
-            V8Tov9Upgrade.IsError(exitCode) ? "upgrade failed" : "upgrade completed",
-            output,
-            error,
-            steps
-        );
+    public static AppUpgradeResult Invalid(string message) => new(false, 1, message, "", "", []);
 }

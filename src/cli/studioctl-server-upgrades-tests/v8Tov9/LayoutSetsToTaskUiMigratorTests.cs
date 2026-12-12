@@ -1,0 +1,457 @@
+using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.LayoutSetsMigration;
+
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
+
+public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
+{
+    private const string PageWithSubform =
+        """{ "data": { "layout": [{ "id": "sub", "type": "Subform", "layoutSet": "subform" }] } }""";
+
+    private readonly TempAppFolder _app = new();
+
+    public void Dispose() => _app.Dispose();
+
+    [Fact]
+    public void MigrationPreservesUnrelatedUncommittedWhitespaceInJsonStrings()
+    {
+        _app.Write("ui/layout-sets.json", """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""");
+        _app.Write("ui/form/layouts/Page.json", "{}");
+        _app.Write("ui/extra.json", """{"title":"AB"}""");
+        _app.CommitEverything();
+        _app.Write("ui/extra.json", """{"title":"A B"}""");
+        var before = _app.ReadBytes("ui/extra.json");
+
+        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+
+        Assert.True(result.LayoutSetsDeleted);
+        Assert.Equal(before, _app.ReadBytes("ui/extra.json"));
+    }
+
+    [Fact]
+    public async Task MissingDataTypeRetainsTheMappingAndReturnsManualFollowUp()
+    {
+        using var app = CalculationExpressionMigrationTests.CreateApp();
+        const string mapping = """{"sets":[{"id":"form","tasks":["Task_1"]}]}""";
+        app.Write("ui/layout-sets.json", mapping);
+        var report = new UpgradeReport();
+
+        var result = await OfflineUpgrade.Run(app.Root, report);
+
+        Assert.Equal(UpgradeOutcome.Manual, result);
+        var action = Assert.Single(report.Findings, f => f.Code == "task.defaultDataType.missing");
+        Assert.Equal("connectDataModel", action.ActionId);
+        Assert.Equal(UpgradeSeverity.Manual, action.Severity);
+        Assert.Equal("Task_1", action.Subject);
+        Assert.Equal(UpgradeDisposition.Manual, action.Disposition);
+        Assert.Null(action.Title);
+        Assert.Null(action.Guidance);
+        Assert.Empty(Assert.Single(report.Steps, s => s.RuleId == "layouts.tasks").Messages);
+        var evidence = Assert.Single(action.Evidence);
+        Assert.Equal("App/ui/layout-sets.json", evidence.Path);
+        Assert.Equal(new LayoutSetLocation("form", null, null), evidence.Layout);
+        Assert.Equal(mapping, app.Read("ui/layout-sets.json"));
+        Assert.Equal(action.Code, Assert.Single(new LayoutSetsToTaskUiMigrator(app.Files).Migrate().Findings).Code);
+    }
+
+    [Theory]
+    [InlineData("data")]
+    [InlineData("payment")]
+    [InlineData("signing")]
+    public void BindingInsertsOnlyTheMissingPropertyAndPreservesCommentsAndEncoding(string taskType)
+    {
+        WriteBinding(taskType);
+        const string before =
+            "// { leading comment\r\n{\r\n  \"pages\" : { \"order\" : [\"A B\"] }, // comment\r\n}\r\n";
+        _app.WriteBytes("ui/form/Settings.json", [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes(before)]);
+        var migrator = new LayoutSetsToTaskUiMigrator(_app.Files);
+        var first = migrator.Migrate();
+        var second = migrator.Migrate();
+
+        Assert.True(first.LayoutSetsDeleted);
+        Assert.Empty(first.Findings);
+        Assert.False(second.LayoutSetsDeleted);
+        const string expected =
+            "// { leading comment\r\n{\r\n  \"defaultDataType\": \"model\",\r\n  \"pages\" : { \"order\" : [\"A B\"] }, // comment\r\n}\r\n";
+        byte[] bytes = [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes(expected)];
+        Assert.Equal(bytes, _app.ReadBytes("ui/Task_1/Settings.json"));
+    }
+
+    [Theory]
+    [InlineData("""{"defaultDataType":"other"}""")]
+    [InlineData("""{"defaultDataType":"model","defaultDataType":"other"}""")]
+    [InlineData("""{"defaultDataType":1}""")]
+    [InlineData("""{"pages":""")]
+    public void ConflictingOrInvalidDestinationPreservesEverySource(string settings)
+    {
+        WriteBinding("data");
+        _app.Write("ui/Task_1/Settings.json", settings);
+        const string mapping = """{"sets":[{"id":"form","dataType":"model","tasks":["First","Task_1"]}]}""";
+        _app.Write("ui/layout-sets.json", mapping);
+
+        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("task.defaultDataType.conflict", action.Code);
+        Assert.Contains(action.Evidence, e => e.Path == "App/ui/Task_1/Settings.json");
+        Assert.False(result.LayoutSetsDeleted);
+        Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
+        Assert.Equal(settings, _app.Read("ui/Task_1/Settings.json"));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "First")));
+    }
+
+    [Fact]
+    public void ASettingsChangeAfterPreflightStopsTheEdit()
+    {
+        WriteBinding("data");
+        const string edit = """{"pages":{"order":["Second"]}}""";
+        _app.Write("ui/form/Settings.json", "{}");
+        var migrator = new LayoutSetsToTaskUiMigrator(
+            _app.Files,
+            new CandidateWriter(edits =>
+            {
+                _app.Write("ui/form/Settings.json", edit);
+                DocumentEdit.ApplyAll(edits);
+            })
+        );
+
+        Assert.Throws<IOException>(() => migrator.Migrate());
+        Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "layout-sets.json")));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "Task_1")));
+        Assert.Equal(edit, _app.Read("ui/form/Settings.json"));
+    }
+
+    [Fact]
+    public void PreservesExistingBindingAndDoesNotReserializeTheSettings()
+    {
+        WriteBinding("payment");
+        const string settings = """{ "defaultDataType":"model", "extra" : "A B" }""";
+        _app.Write("ui/form/Settings.json", settings);
+
+        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+
+        Assert.True(result.LayoutSetsDeleted);
+        Assert.Equal(settings, _app.Read("ui/Task_1/Settings.json"));
+    }
+
+    [Theory]
+    [InlineData(null, "unavailable")]
+    [InlineData("{", "unavailable")]
+    [InlineData("""{"dataTypes":[{"id":"other"}]}""", "notFound")]
+    public void UnavailableOrUnresolvedDataTypeKeepsMapping(string? metadata, string reason)
+    {
+        WriteBinding("signing");
+        if (metadata is null)
+            File.Delete(Path.Combine(_app.Root, "App", "config", "applicationmetadata.json"));
+        else
+            _app.Write("config/applicationmetadata.json", metadata);
+
+        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+
+        Assert.False(result.LayoutSetsDeleted);
+        var action = Assert.Single(result.Findings);
+        Assert.Equal($"task.defaultDataType.{reason}", action.Code);
+        Assert.Contains(action.Evidence, e => e.Path == "App/config/applicationmetadata.json");
+    }
+
+    [Theory]
+    [InlineData("model", true)]
+    [InlineData("extra", true)]
+    [InlineData("missing", false)]
+    public void CarryingAnExistingReferenceDoesNotRequireChoosingBetweenDeclarations(string id, bool canCopy)
+    {
+        WriteBinding("data");
+        const string metadata = """{"dataTypes":[{"id":"extra"},{"id":"model"},{"ID":"extra"}]}""";
+        var mapping = $$$"""{"sets":[{"id":"form","dataType":"{{{id}}}","tasks":["Task_1","Task_2"]}]}""";
+        _app.Write("config/applicationmetadata.json", metadata);
+        _app.Write("ui/layout-sets.json", mapping);
+
+        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+
+        Assert.Equal(canCopy, result.LayoutSetsDeleted);
+        Assert.Equal(metadata, _app.Read("config/applicationmetadata.json"));
+        if (!canCopy)
+        {
+            Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
+            Assert.All(result.Findings, f => Assert.Equal("task.defaultDataType.notFound", f.Code));
+            Assert.Empty(result.Edits);
+            return;
+        }
+
+        Assert.Empty(result.Findings);
+        foreach (var task in new[] { "Task_1", "Task_2" })
+        {
+            Assert.Equal("{}", _app.Read($"ui/{task}/layouts/Page.json"));
+            var settings = System.Text.Json.Nodes.JsonNode.Parse(_app.Read($"ui/{task}/Settings.json"));
+            Assert.Equal(id, settings?["defaultDataType"]?.GetValue<string>());
+        }
+    }
+
+    [Theory]
+    [InlineData("FEEDBACK")]
+    [InlineData(" pdf ")]
+    [InlineData("custom")]
+    public async Task AnUnknownTaskTypeCannotAuthorizeRemovalOfAnUnboundMapping(string type)
+    {
+        const string mapping = """{"sets":[{"id":"form","tasks":["Task_1"]}]}""";
+        _app.WriteRepository(
+            TaskBindingApps
+                .SingleTask(type)
+                .WithFile("App/ui/layout-sets.json", mapping)
+                .WithFile("App/ui/form/layouts/Page.json", """{"data":{"layout":[]}}""")
+        );
+        var report = new UpgradeReport();
+
+        var result = await OfflineUpgrade.Run(_app.Root, report);
+
+        Assert.Equal(UpgradeOutcome.Manual, result);
+        var action = Assert.Single(report.Findings, f => f.RuleId == "layouts.tasks");
+        Assert.Equal("task.defaultDataType.unknownTaskType", action.Code);
+        Assert.Equal("checkTaskType", action.ActionId);
+        Assert.Equal("Task_1", action.Subject);
+        Assert.Equal(UpgradeDisposition.Manual, action.Disposition);
+        Assert.Equal(
+            ["App/config/process/process.bpmn", "App/ui/layout-sets.json"],
+            action.Evidence.Select(e => e.Path)
+        );
+        Assert.Empty(Assert.Single(report.Steps, s => s.RuleId == "layouts.tasks").Messages);
+        Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
+        Assert.False(Directory.Exists(Path.Join(_app.Root, "App/ui/Task_1")));
+    }
+
+    [Theory]
+    [InlineData("feedback")]
+    [InlineData("pdf")]
+    [InlineData("subformPdf")]
+    public void OptionalBindingDoesNotBlockMigration(string taskType)
+    {
+        WriteBinding(taskType);
+        _app.Write("ui/layout-sets.json", """{"sets":[{"id":"form","tasks":["Task_1"]}]}""");
+
+        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+
+        Assert.True(result.LayoutSetsDeleted);
+        Assert.Empty(result.Findings);
+    }
+
+    private void WriteBinding(string taskType)
+    {
+        _app.Write("ui/layout-sets.json", """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""");
+        _app.Write("ui/form/layouts/Page.json", "{}");
+        _app.Write("config/process/process.bpmn", BpmnBuilder.Process(BpmnBuilder.Task("Task_1", taskType)));
+        _app.Write("config/applicationmetadata.json", """{"dataTypes":[{"id":"model"}]}""");
+    }
+
+    [Fact]
+    public void FileAtDestinationPreventsEveryCopy()
+    {
+        const string mapping = """
+            { "sets": [
+              { "id": "first", "dataType": "Main", "tasks": ["Task_1"] },
+              { "id": "second", "dataType": "Main", "tasks": ["Task_2"] }
+            ] }
+            """;
+        _app.Write("ui/layout-sets.json", mapping);
+        _app.Write("ui/first/layouts/Page.json", "{}");
+        _app.Write("ui/second/layouts/Page.json", "{}");
+        _app.Write("ui/Task_2", "Keep this file");
+
+        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+
+        Assert.Equal("resolveDestination", Assert.Single(result.Findings).ActionId);
+        Assert.False(result.LayoutSetsDeleted);
+        Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
+        Assert.Equal("Keep this file", _app.Read("ui/Task_2"));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "Task_1")));
+    }
+
+    [Fact]
+    public void ConflictingTaskMappingsAreReportedWithoutPartiallyMovingAnything()
+    {
+        const string layoutSets = """
+            {
+              "sets": [
+                { "id": "main", "dataType": "Main", "tasks": ["Task_1"] },
+                { "id": "subform", "dataType": "Subform", "tasks": ["Task_1"] }
+              ]
+            }
+            """;
+        _app.Write("ui/layout-sets.json", layoutSets);
+        _app.Write("ui/main/layouts/Page.json", "{}");
+        _app.Write("ui/subform/layouts/Page.json", "{}");
+        var migrator = new LayoutSetsToTaskUiMigrator(_app.Files);
+
+        var first = migrator.Migrate();
+        var second = migrator.Migrate();
+
+        Assert.False(first.LayoutSetsDeleted);
+        var action = Assert.Single(first.Findings);
+        Assert.Equal("task.defaultDataType.ambiguous", action.Code);
+        Assert.Equal("resolveLayoutMapping", action.ActionId);
+        Assert.Equal("Task_1", action.Subject);
+        Assert.Equal(
+            [new LayoutSetLocation("main", "Main", null), new LayoutSetLocation("subform", "Subform", null)],
+            action.Evidence.Select(e => e.Layout)
+        );
+        Assert.Equal(action.Evidence, Assert.Single(second.Findings).Evidence);
+        Assert.Equal(layoutSets, _app.Read("ui/layout-sets.json"));
+        Assert.True(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "main")));
+        Assert.True(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "subform")));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "Task_1")));
+    }
+
+    [Theory]
+    [InlineData(PageWithSubform)]
+    [InlineData(
+        """
+            {
+              // Entries are filled in on the subform's own pages.
+              "data": { "layout": [{ "id": "sub", "type": "Subform", "layoutSet": "subform", },], },
+            }
+            """
+    )]
+    public void SubformReferencedSetKeepsItsFolderEvenWithTasks(string mainPage)
+    {
+        WriteMainAndSubformSetsForTask1(mainPage);
+
+        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+
+        Assert.Empty(result.Findings);
+        Assert.True(result.LayoutSetsDeleted);
+        Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "Task_1", "layouts", "Page.json")));
+        Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "subform", "layouts", "Page.json")));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "main")));
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("""{ "data": [] }""")]
+    [InlineData("""{ "data": { "layout": {} } }""")]
+    [InlineData("""{ "data": """)]
+    public void JsonThatIsNotALayoutDoesNotStopTheSubformScan(string notALayout)
+    {
+        WriteMainAndSubformSetsForTask1(PageWithSubform);
+        _app.Write("ui/main/layouts/Notes.json", notALayout);
+
+        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+
+        Assert.Empty(result.Findings);
+        Assert.True(result.LayoutSetsDeleted);
+        Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "subform", "layouts", "Page.json")));
+    }
+
+    [Fact]
+    public void SetMarkedAsSubformKeepsItsFolderEvenWithTasks()
+    {
+        // Studio marks a subform's set with "type": "subform", also before any Subform component uses it.
+        _app.Write(
+            "ui/layout-sets.json",
+            """
+            {
+              "sets": [
+                { "id": "main", "dataType": "Main", "tasks": ["Task_1"] },
+                { "id": "subform", "dataType": "Subform", "type": "subform", "tasks": ["Task_1"] }
+              ]
+            }
+            """
+        );
+        _app.Write("ui/main/layouts/Page.json", "{ \"data\": { \"layout\": [] } }");
+        _app.Write("ui/subform/layouts/Page.json", "{ \"data\": { \"layout\": [] } }");
+
+        var result = new LayoutSetsToTaskUiMigrator(_app.Files).Migrate();
+
+        Assert.Empty(result.Findings);
+        Assert.True(result.LayoutSetsDeleted);
+        Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "Task_1", "layouts", "Page.json")));
+        Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "subform", "layouts", "Page.json")));
+        Assert.Contains("\"type\": \"subform\"", _app.Read("ui/subform/Settings.json"), StringComparison.Ordinal);
+        Assert.DoesNotContain("\"type\"", _app.Read("ui/Task_1/Settings.json"), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{ "id": "subform", "dataType": "Subform", "type": "subform", "tasks": ["Task_2"] }""", true)]
+    [InlineData("""{ "id": "subform", "dataType": "Subform", "tasks": ["Task_2"] }""", false)]
+    public void TaskOnlyASubformSetListsNeedsManualReview(string subformSet, bool marked)
+    {
+        // The v8 app showed the subform's pages for Task_2, which the subform's folder is not moved to.
+        _app.Write(
+            "ui/layout-sets.json",
+            $$"""{ "sets": [{ "id": "main", "dataType": "Main", "tasks": ["Task_1"] }, {{subformSet}}] }"""
+        );
+        _app.Write("ui/main/layouts/Page.json", PageWithSubform);
+        _app.Write("ui/subform/layouts/Page.json", "{ \"data\": { \"layout\": [] } }");
+
+        var original = _app.ReadBytes("ui/layout-sets.json");
+        var migrator = new LayoutSetsToTaskUiMigrator(_app.Files);
+        var result = migrator.Migrate();
+        var repeated = migrator.Migrate();
+
+        Assert.False(result.LayoutSetsDeleted);
+        Assert.False(repeated.LayoutSetsDeleted);
+        Assert.Equal(original, _app.ReadBytes("ui/layout-sets.json"));
+        Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "main", "layouts", "Page.json")));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "Task_1")));
+        Assert.Equivalent(result.Findings, repeated.Findings);
+        Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "subform", "layouts", "Page.json")));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "Task_2")));
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("layout.subform.task", action.Code);
+        Assert.Equal(UpgradeDisposition.Manual, action.Disposition);
+        Assert.Equal("Task_2", action.Subject);
+        Assert.Equal(
+            new LayoutSetLocation("subform", "Subform", marked ? "subform" : null),
+            Assert.Single(action.Evidence).Layout
+        );
+    }
+
+    [Fact]
+    public void CompatiblePartialCopyIsCompletedAndCanThenBeRunAgain()
+    {
+        _app.Write(
+            "ui/layout-sets.json",
+            """
+            {
+              "sets": [
+                { "id": "legacy", "dataType": "Main", "tasks": ["Task_1"] }
+              ]
+            }
+            """
+        );
+        _app.Write("ui/legacy/layouts/Page.json", "{ \"data\": { \"layout\": [] } }");
+        _app.Write("ui/Task_1/layouts/Page.json", "{ \"data\": { \"layout\": [] } }");
+        var migrator = new LayoutSetsToTaskUiMigrator(_app.Files);
+
+        var resumed = migrator.Migrate();
+        var repeated = migrator.Migrate();
+
+        Assert.True(resumed.LayoutSetsDeleted);
+        Assert.False(repeated.LayoutSetsDeleted);
+        Assert.False(File.Exists(Path.Combine(_app.Root, "App", "ui", "layout-sets.json")));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "legacy")));
+        Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "Task_1", "layouts", "Page.json")));
+        Assert.Contains(
+            "\"defaultDataType\": \"Main\"",
+            _app.Read("ui/Task_1/Settings.json"),
+            StringComparison.Ordinal
+        );
+    }
+
+    /// <summary>A main set and the set its Subform component uses, both listing task Task_1.</summary>
+    private void WriteMainAndSubformSetsForTask1(string mainPage)
+    {
+        _app.Write(
+            "ui/layout-sets.json",
+            """
+            {
+              "sets": [
+                { "id": "main", "dataType": "Main", "tasks": ["Task_1"] },
+                { "id": "subform", "dataType": "Subform", "tasks": ["Task_1"] }
+              ]
+            }
+            """
+        );
+        _app.Write("ui/main/layouts/Page.json", mainPage);
+        _app.Write("ui/subform/layouts/Page.json", "{ \"data\": { \"layout\": [] } }");
+    }
+}

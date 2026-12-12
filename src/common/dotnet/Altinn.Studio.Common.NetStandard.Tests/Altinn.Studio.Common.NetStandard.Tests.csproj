@@ -3,6 +3,7 @@
   <Import Project="../Altinn.Studio.Common.Tests.props" />
 
   <ItemGroup>
+    <ProjectReference Include="../Altinn.Studio.Common.AppTesting/Altinn.Studio.Common.AppTesting.csproj" />
     <ProjectReference Include="../Altinn.Studio.Common.NetStandard/Altinn.Studio.Common.NetStandard.csproj" />
   </ItemGroup>
 

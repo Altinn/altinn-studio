@@ -1,0 +1,280 @@
+using System.Text;
+using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9;
+using Altinn.Studio.StudioctlServer.Upgrades.Migrations.v8Tov9.PdfServiceTaskMigration;
+
+namespace Altinn.Studio.StudioctlServer.Upgrades.Tests.v8Tov9;
+
+public sealed class DataTypeTaskIdsMigrationTests : AppSource
+{
+    private static MetadataRevision Metadata(byte[] content, string name = AppPaths.Metadata)
+    {
+        Assert.True(TryCreatePath(name, out var path));
+        return new MetadataRevision("", path, content);
+    }
+
+    private static MigrationResult Plan(TestApp app, bool canEdit = true) =>
+        DataTypeTaskIdsMigration.Plan(Metadata(app.ReadBytes(AppPaths.Metadata)), canEdit);
+
+    private static MigrationResult Plan(string text) => Plan(TestApp.Empty().WithFile(AppPaths.Metadata, text));
+
+    [Fact]
+    public void RepeatedIdsKeepTheirIndividualTasksAndPdfIntents()
+    {
+        var source = BpmnBuilder.Metadata(
+            BpmnBuilder.FormDataType("model", "Task_1", true),
+            BpmnBuilder.FormDataType("model", "Task_2", false)
+        );
+
+        var result = Plan(source);
+
+        Assert.Equal(MigrationStatus.Completed, result.Status);
+        var warning = Assert.Single(result.Findings, f => f.Code == "metadata.repeatedId");
+        Assert.Equal("model", warning.Subject);
+        Assert.Equal(UpgradeSeverity.Review, warning.Severity);
+        Assert.Equal(["dataTypes[0].id", "dataTypes[1].id"], warning.Evidence.Select(e => e.Symbol));
+        var proposed = Assert.IsType<byte[]>(Assert.Single(result.Edits).Proposed);
+        var updated = Assert.IsType<MetadataBindings>(Metadata(proposed).Bindings);
+        Assert.Equal(["Task_1", "Task_2"], updated.DataTypes.Select(t => Assert.Single(t.ListedTasks)));
+        Assert.All(updated.DataTypes, t => Assert.Null(t.TaskId));
+        var pdf = PdfMetadataPlan.Create(updated);
+        Assert.NotNull(pdf);
+        Assert.Equal("Task_1", Assert.Single(pdf.Tasks).TaskId);
+        var again = Plan(pdf.Updated);
+        Assert.Empty(again.Edits);
+        Assert.Equal(warning.Code, Assert.Single(again.Findings).Code);
+    }
+
+    [Fact]
+    public void AnUnboundDeclarationStaysUnboundWhenItsIdIsRepeated()
+    {
+        var result = Plan("""{"dataTypes":[{"id":"a","taskId":"x"},{"id":"a"}]}""");
+        var proposed = Assert.IsType<byte[]>(Assert.Single(result.Edits).Proposed);
+        var updated = Assert.IsType<MetadataBindings>(Metadata(proposed).Bindings);
+        Assert.Equal("x", Assert.Single(updated.DataTypes[0].ListedTasks));
+        Assert.Empty(updated.DataTypes[1].BoundTasks);
+    }
+
+    [Fact]
+    public void RepeatedIdsDoNotMakeConflictingBindingsSafe()
+    {
+        var source = """
+            {"dataTypes":[{"id":"a","taskId":"X","taskIds":["Y"],"enablePdfCreation":true},{"id":"a","taskId":"Z"}]}
+            """;
+        var result = Plan(source);
+        Assert.Equal(MigrationStatus.Manual, result.Status);
+        var proposed = Assert.IsType<byte[]>(Assert.Single(result.Edits).Proposed);
+        var updated = Assert.IsType<MetadataBindings>(Metadata(proposed).Bindings);
+        Assert.Equal("X", updated.DataTypes[0].TaskId?.Value);
+        Assert.Equal("Y", Assert.Single(updated.DataTypes[0].ListedTasks));
+        Assert.Equal("Z", Assert.Single(updated.DataTypes[1].ListedTasks));
+        Assert.Null(PdfMetadataPlan.Create(updated));
+    }
+
+    [Theory]
+    [InlineData("""{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""")]
+    [InlineData("invalid")]
+    public void EvidenceAndEditsUseThePathObservedByTheSource(string text)
+    {
+        const string path = "App/config/ApplicationMetadata.json";
+        var source = Metadata(Encoding.UTF8.GetBytes(text), path);
+        var result = DataTypeTaskIdsMigration.Plan(source);
+        Assert.Equal(path, Assert.Single(Assert.Single(result.Findings).Evidence).Path);
+        if (source.Bindings is null)
+            Assert.Empty(result.Edits);
+        else
+            Assert.Equal(path, Assert.Single(result.Edits).Path);
+    }
+
+    [Fact]
+    public void ACompilerErrorCanHaveAVerifiedAutomaticRepair()
+    {
+        foreach (var app in new[] { TaskBindingApps.Legacy, TaskBindingApps.Commented })
+        {
+            var source = app.ReadText(AppPaths.Metadata);
+            var result = Plan(app);
+            var finding = Assert.Single(result.Findings);
+            Assert.Equal(UpgradeSeverity.Info, finding.Severity);
+            Assert.Equal(UpgradeDisposition.Verified, finding.Disposition);
+            var site = Assert.IsType<TaskBindingLocation>(Assert.Single(finding.Evidence).Binding);
+            Assert.Equal("ALTINNAPP0603", site.DiagnosticId);
+            Assert.Equal("model", site.DataTypeId);
+            Assert.Equal("\"Task_1\"", source[site.Start..site.End]);
+            var edit = Assert.Single(result.Edits);
+            Assert.Equal(app.ReadBytes(AppPaths.Metadata), edit.Expected);
+            var after = Encoding.UTF8.GetString(Assert.IsType<byte[]>(edit.Proposed));
+            Assert.Equal(
+                source.Replace("\"taskId\":\"Task_1\"", "\"taskIds\":[\"Task_1\"]", StringComparison.Ordinal),
+                after
+            );
+            var second = Plan(after);
+            Assert.Empty(second.Edits);
+            Assert.Empty(second.Findings);
+        }
+    }
+
+    [Fact]
+    public void ABlockedTargetStillYieldsAnAnalysisWithoutClaimingARepair()
+    {
+        var result = Plan(TaskBindingApps.Legacy, canEdit: false);
+        Assert.Empty(result.Edits);
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal(UpgradeDisposition.Blocked, finding.Disposition);
+        Assert.Equal("ALTINNAPP0603", Assert.Single(finding.Evidence).Binding?.DiagnosticId);
+    }
+
+    [Fact]
+    public void AConflictingListPreservesTheOnlyEvidenceOfTheOldBinding()
+    {
+        var result = Plan(TaskBindingApps.Conflicting);
+        Assert.Empty(result.Edits);
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("metadata.conflictingBinding", finding.Code);
+        Assert.Equal(UpgradeSeverity.Manual, finding.Severity);
+        var location = Assert.IsType<TaskBindingLocation>(Assert.Single(finding.Evidence).Binding);
+        Assert.Equal("ALTINNAPP0604", location.DiagnosticId);
+        Assert.Equal("Task_1", location.TaskId);
+        Assert.Equal("Task_2", Assert.Single(location.TaskIds.GetValueOrDefault()));
+    }
+
+    [Fact]
+    public void OnlyTheLastOfTwoDeclarationsProducesAnAnalyzerFinding()
+    {
+        var result = Plan(TaskBindingApps.Duplicate);
+        Assert.Empty(result.Edits);
+        Assert.Collection(
+            Assert.Single(result.Findings).Evidence,
+            first => Assert.Null(first.Binding?.DiagnosticId),
+            last => Assert.Equal("ALTINNAPP0603", last.Binding?.DiagnosticId)
+        );
+    }
+
+    [Fact]
+    public void EmptyTaskIdCanBeRemovedWithoutAnAnalyzerDiagnostic()
+    {
+        var result = Plan(TaskBindingApps.EmptyTaskId);
+        Assert.Null(Assert.Single(Assert.Single(result.Findings).Evidence).Binding?.DiagnosticId);
+        Assert.Equal("""{"dataTypes":[{"id":"model"}]}"""u8.ToArray(), Assert.Single(result.Edits).Proposed);
+    }
+
+    [Fact]
+    public void OneBatchKeepsAmbiguousBindingsAndGroupsEditsByDecision()
+    {
+        const string source = """
+            {
+              "title": "🔵 mentions \"taskId\": \"X\"",
+              "dataTypes": [
+                {"id":"a","taskId":"Task_1","TaskId":""},
+                {"id":"b","TaskId" : "Task\u005F2"},
+                {"id":"c","taskId":null,"maxCount":1},
+                {"id":"d","taskId":"Task_3","taskIds":["Task_3","Task_4"]},
+                {"id":"e","taskId":"Task_4"}
+              ],
+              "custom":{"taskId":"Task_1"}
+            }
+            """;
+        var bytes = Encoding.UTF8.GetBytes("\uFEFF" + source.ReplaceLineEndings("\r\n"));
+        var result = DataTypeTaskIdsMigration.Plan(Metadata(bytes));
+        Assert.True(result.RequiresManualFollowUp);
+        Assert.Empty(result.Messages);
+        var converted = Assert.Single(result.Findings, f => f.Code == "metadata.convertTaskId");
+        Assert.Equal([5, 8], converted.Evidence.Select(e => e.Line));
+        Assert.Equal(["b", "e"], converted.Evidence.Select(e => e.Binding?.DataTypeId));
+        const string expected = """
+            {
+              "title": "🔵 mentions \"taskId\": \"X\"",
+              "dataTypes": [
+                {"id":"a","taskId":"Task_1","TaskId":""},
+                {"id":"b","taskIds" : ["Task\u005F2"]},
+                {"id":"c","maxCount":1},
+                {"id":"d","taskIds":["Task_3","Task_4"]},
+                {"id":"e","taskIds":["Task_4"]}
+              ],
+              "custom":{"taskId":"Task_1"}
+            }
+            """;
+        Assert.Equal(
+            Encoding.UTF8.GetBytes("\uFEFF" + expected.ReplaceLineEndings("\r\n")),
+            Assert.Single(result.Edits).Proposed
+        );
+        var again = Plan(expected);
+        Assert.Empty(again.Edits);
+        Assert.Equal("metadata.duplicateBinding", Assert.Single(again.Findings).Code);
+    }
+
+    [Theory]
+    [InlineData("""{"dataTypes":[{"id":"a","taskId":5}]}""")]
+    [InlineData("""{"dataTypes":[{"id":"a","taskId":"x","taskIds":null}]}""")]
+    [InlineData("""{"dataTypes":[{"id":"a","taskId":"x","taskIds":"x"}]}""")]
+    [InlineData("""{"dataTypes":[{"id":"a","taskId":"x","taskIds":["x",42]}]}""")]
+    [InlineData("""{"dataTypes":[{"id":"a","taskId":"x","taskIds":[],"TaskIds":["x"]}]}""")]
+    [InlineData("""{"dataTypes":[{"id":"a","id":"b","taskId":"x"}]}""")]
+    [InlineData("""{"dataTypes":[{"id":"a","taskId":"x"}],"DataTypes":[]}""")]
+    [InlineData("""{"dataTypes":{} }""")]
+    [InlineData("{")]
+    public void MalformedOrAmbiguousBindingsAreManual(string text)
+    {
+        var result = Plan(text);
+        Assert.Empty(result.Edits);
+        Assert.True(result.RequiresManualFollowUp);
+    }
+
+    [Fact]
+    public void InvalidUtf8IsNeverReencoded()
+    {
+        var result = DataTypeTaskIdsMigration.Plan(Metadata(Encoding.Latin1.GetBytes("""{"title":"søknad"}""")));
+        Assert.Empty(result.Edits);
+        Assert.Equal("metadata.unreadable", Assert.Single(result.Findings).Code);
+    }
+
+    [Fact]
+    public async Task LaterEditsMustPreserveBothVerifiedBindingsAndUnresolvedDeclarations()
+    {
+        using var app = new TempAppFolder();
+        var path = AppPaths.ProjectRelative(AppPaths.Metadata);
+        const string source = """
+            {"dataTypes":[{"id":"a","taskId":"X"},{"id":"b","taskId":"Y","taskIds":["Z"]}]}
+            """;
+        app.Write(path, source);
+        var token = TestContext.Current.CancellationToken;
+        using var workspace = UpgradeWorkspace.Create(app.Root, token);
+        var result = DataTypeTaskIdsMigration.Plan(await new AppFiles(workspace.Root).ReadMetadata(token));
+        workspace.Journal.For("bindings").Apply(result.Edits);
+        var file = Assert.Single(result.Edits).Path;
+
+        var later = workspace.Journal.For("later");
+        var combined = (await File.ReadAllTextAsync(file, token)).Insert(1, "/* another change */");
+        later.Write(file, combined);
+        Assert.Throws<InvalidDataException>(() => later.Delete(file));
+        Assert.Throws<InvalidDataException>(() => later.Write(file, source));
+        Assert.Throws<InvalidDataException>(() =>
+            later.Write(file, combined.Replace("X", "other", StringComparison.Ordinal))
+        );
+        var lostConflict = combined.Replace("\"taskId\":\"Y\",", "", StringComparison.Ordinal);
+        var unrelated = new DocumentEdit(file + ".new", null, [1]);
+        var mistaken = new DocumentEdit(
+            file,
+            await File.ReadAllBytesAsync(file, token),
+            Encoding.UTF8.GetBytes(lostConflict)
+        );
+        var failure = Assert.Throws<InvalidDataException>(() => later.Apply([unrelated, mistaken]));
+        Assert.Contains("bindings", failure.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(unrelated.Path));
+        Assert.Equal(combined, await File.ReadAllTextAsync(file, token));
+        Assert.Equal(source, app.Read(path));
+    }
+
+    [Fact]
+    public async Task PlanningDoesNotWriteAndTheBatchRejectsAnInterveningEdit()
+    {
+        using var app = new TempAppFolder();
+        app.WriteRepository(TaskBindingApps.Commented);
+        var result = DataTypeTaskIdsMigration.Plan(await app.Files.ReadMetadata(TestContext.Current.CancellationToken));
+        var path = AppPaths.ProjectRelative(AppPaths.Metadata);
+        Assert.Equal(TaskBindingApps.Commented.ReadText(AppPaths.Metadata), app.Read(path));
+        app.Write(path, "{}");
+        Assert.Throws<IOException>(() => DocumentEdit.ApplyAll(result.Edits));
+        Assert.Equal("{}", app.Read(path));
+    }
+}

@@ -2,6 +2,7 @@ using Altinn.Studio.EnvTopology;
 using Altinn.Studio.StudioctlServer.Discovery;
 using Altinn.Studio.StudioctlServer.HostBridge;
 using Altinn.Studio.StudioctlServer.Platform;
+using Altinn.Studio.StudioctlServer.Upgrades;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
 
@@ -102,7 +103,7 @@ internal static class Endpoints
         return Results.Accepted(value: new CommandResponse("shutdown requested"));
     }
 
-    private static async Task<IResult> RunUpgrade(
+    internal static async Task<IResult> RunUpgrade(
         AppUpgradeService upgrades,
         AppUpgradeRequest? request,
         CancellationToken cancellationToken
@@ -121,7 +122,7 @@ internal static class Endpoints
                 result.ExitCode,
                 result.Output,
                 result.Error,
-                [.. result.Steps.Select(ToResponse)]
+                [.. UpgradePresentation.Steps(result).Select(ToResponse)]
             )
         );
     }
