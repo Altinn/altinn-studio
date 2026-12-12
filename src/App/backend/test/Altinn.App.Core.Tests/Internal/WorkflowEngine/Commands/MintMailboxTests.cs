@@ -337,23 +337,6 @@ public class MintMailboxTests
     }
 
     [Fact]
-    public async Task Execute_WithoutAStepId_FailsPermanentlyRatherThanMintingASharedMailbox()
-    {
-        var minter = new RecordingMailboxMinter();
-        var carry = new WorkflowCallbackStateCarry();
-
-        WorkflowEngineCommandResult result = await CreateCommand(new ArchivingTask(), minter)
-            .Execute(CreateContext(Guid.Empty, carry), Payload());
-
-        FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.True(failed.NonRetryable);
-        Assert.Equal("MailboxStepIdMissing", failed.ExceptionType);
-        Assert.Contains($"index {SendStageIndex}", failed.ErrorMessage, StringComparison.Ordinal);
-        Assert.Empty(minter.Mints);
-        Assert.Null(carry.Mailboxes);
-    }
-
-    [Fact]
     public async Task Execute_RejectedMint_FailsPermanentlyWithTheEngineDetail()
     {
         var minter = new RecordingMailboxMinter

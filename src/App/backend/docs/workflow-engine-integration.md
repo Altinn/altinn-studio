@@ -96,9 +96,23 @@ acquiring.
 
 Each callback saves through Storage's aggregate mutation endpoint, with the engine's step ID as the `Idempotency-Key`.
 Storage replays a save with the same key and previous instance version without comparing the body, since a retry can
-produce different bytes. On a replay the app rebuilds its state from Storage and goes on, so the first committed
-attempt wins. A callback with nothing to save skips Storage, which is safe because the same incoming state leads to
-the same decision.
+produce different bytes. On a replay the app drops what the attempt staged and rebuilds its state from Storage, so the
+first committed attempt wins.
+
+A service task stage, send, reply or timeout handler can reach a different decision each time it runs. The callback
+saves each successful result as `callerResult` in the same mutation as any data changes. It also saves the result
+when no data changed. On replay, Storage returns the first committed result. The callback uses that result to
+choose the next step and decide whether to close the mailbox.
+[ServiceTaskVerdictFormat](../src/Altinn.App.Core/Internal/WorkflowEngine/ServiceTaskVerdict.cs)
+defines the stored format.
+
+- An attempt that fails or defers before saving can still fail the step or make it wait even if another attempt
+  commits. A later retry that finds the committed result follows it.
+- If Storage returns a committed save without a result, the step fails permanently. An older app may have saved
+  without one, or Storage may need an upgrade. An unreadable result is retryable because the next attempt may
+  reach a newer app version that understands it.
+
+Other commands skip the save when they have no changes.
 
 A callback reads a binary element by the blob version its state lists, which Storage serves to the service owner. A
 step that runs again after its save was committed gets the state its first attempt got. That state lists the data
@@ -116,8 +130,8 @@ Every callback reads this way, not only a step that runs again. If something els
 save is refused as stale, so it cannot overwrite that change. When Storage does not have the version or refuses to
 serve it, the callback reads the element as it is now and fails if its content has changed.
 
-Storage keeps a deleted or replaced version for seven days, and the record it replays a committed save from for 48
-hours by default. The engine retries a step for a day by default, which is inside both limits.
+Storage retains a save's idempotency record for 48 hours by default. Retention must cover the period in which
+a step can be retried or resumed. See [known gaps](#known-gaps) for what happens after expiry.
 
 - Storage allows standalone data value patches and read status updates while the instance is processing, without
   changing its versions. A patch changes only the keys it sends, so writers that need more than last-writer-wins own
@@ -141,11 +155,12 @@ A 403 on a callback's save, or on a call a command makes as the service owner, u
 those rights, and the callback logs which policy to check. A 403 from a platform call that an app's own handler makes
 can have another cause, so check which call was denied before changing the policy.
 
-The step stays retryable. Storage also answers 403 when Altinn Authorization fails to reach a decision, and its
-response does not distinguish that from a missing right, so a permanent failure would fail every step that saves
-during an Authorization outage. On the save the callback answers a 500, because the engine's
+Storage also returns 403 when Altinn Authorization cannot reach a decision. The callback normally returns 500
+on a denied save so the engine can retry. Its
 [default retry strategy](../../../Runtime/workflow-engine-app/src/WorkflowEngine.App/appsettings.json) stops on a 403.
-Storage commits nothing when it denies a save, so the same step saves once the cause is gone.
+
+One exception applies when the app saves a service task result with a custom token. Only the organization that
+owns the instance may store the result. The callback treats any 403 on that save as permanent and returns 422.
 
 The gateways also run as the service owner, through the data accessor they are given. A gateway that calls
 `IDataClient` directly acts as the caller, and the accessor does not see what it changes.
@@ -157,11 +172,13 @@ The gateways also run as the service owner, through the data accessor they are g
 - The engine leaves the workflow context, the state and the labels of workflows and steps out of its idempotency
   hash. Requests that differ only in actor or language share the acquire workflow, and the first request's language
   applies to the whole chain.
-- A retried callback can enqueue its continuation with different signed state, such as after an app code rotation or a
-  Storage replay. The retry joins the workflow its first attempt enqueued, which keeps the state of that attempt.
-- If a retry differs in anything else under the same key, such as its steps, the engine answers 409. For the
-  continuation of a transition, the app accepts the existing one when exactly one matches its key, source task visit
-  and parent.
+- A callback uses its step ID as the key for its save and for any successor enqueue. Each step enqueues at most
+  once, including the step that submits an entire auxiliary batch. A missing or empty step ID fails the callback
+  before the command runs.
+- A retry with different signed state joins the first enqueue and keeps its original state. If the request fingerprint
+  changes, the engine returns 409. The service task relay accepts an existing non-abandoned workflow under the step ID.
+  For a process transition, the app also checks that exactly one candidate matches the source task visit and that it
+  depends on the same parent.
 
 ## Concurrent requests
 
@@ -197,11 +214,8 @@ which makes it about a third larger.
 The same plaintext encrypts to the same value under the same app code, so a retried enqueue still matches the
 fingerprint the engine stored for its idempotency key. A retry that crosses the app's switch to a new code, which the
 paragraph on rotation below describes, or a deploy that changes the setting, sends different bytes, and the engine
-refuses it as a conflict, as it refuses a different transition at the same instance version. The user sees the transition already happened when
-they reload. A service task step that enqueues its successor treats a workflow under its own step id, which is the
-idempotency key, as its earlier attempt, so a conflict there is not a failure; that also covers a redeploy that
-reshapes the pipeline. A process-next a callback enqueues finds its earlier attempt by its idempotency key, labels and
-the workflow it depends on.
+refuses it as a conflict. For a user request, reloading shows the transition that already started. Callback
+enqueues follow the [conflict rules](#identity-and-idempotency) above.
 
 Only writing follows the setting. The app recognizes an encrypted value by its `enc.v1.` prefix and reads plain ones
 too, so turning it on or off does not break workflows in flight. A plain value that already starts with `enc.v1.` is
@@ -393,7 +407,9 @@ app does not guard against it. Names would not help either, since a redeploy can
 - An ended process reports `idle` without asking the engine, and `process/resume` refuses it with a 409. A failure
   after the commit of the final transition therefore shows only in the failure alert, and an operator resumes the
   workflow with the engine's [resume API](../../../Runtime/workflow-engine/docs/technical-guide.md#resume).
-- The recovery from a 409 on a retried enqueue does not cover the receive and continuation workflows of a mailbox
-  exchange.
 - If a service task's type is missing from dependency injection, its mint and service task steps fail as retryable
   and never succeed.
+- After the save's record expires, a retry of a service task that changed data fails the version check with a 422.
+  A result-only save leaves the version unchanged, so the handler can decide again. While the engine retains the
+  step ID, it prevents a second successor even if the handler chooses a different kind of workflow. Once both
+  records expire, a retry can start a second successor.

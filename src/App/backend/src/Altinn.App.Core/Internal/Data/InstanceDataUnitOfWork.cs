@@ -24,11 +24,16 @@ using KeyValueEntry = Altinn.Platform.Storage.Interface.Models.KeyValueEntry;
 
 namespace Altinn.App.Core.Internal.Data;
 
-internal enum WorkflowAggregateSaveOutcome
+internal enum WorkflowAggregateSaveKind
 {
     Saved,
     NothingToSave,
+
+    // A replay discards all changes staged by this attempt.
+    Replayed,
 }
+
+internal sealed record WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind Kind, string? CallerResult);
 
 /// <summary>
 /// Class that caches form data to avoid multiple calls to the data service for a single validation
@@ -784,13 +789,16 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             _defaultAuthenticationMethod,
             GetTaskBoundWritePreconditions(),
             expectedProcessStatus: null,
+            callerResult: null,
             CancellationToken.None
         );
     }
 
+    // A verdict alone must reach Storage even when the handler changed no data.
     internal async Task<WorkflowAggregateSaveOutcome> SaveWorkflowOwnedAggregate(
         DataElementChanges changes,
         string idempotencyKey,
+        string? callerResult,
         CancellationToken cancellationToken
     )
     {
@@ -805,10 +813,11 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             StorageAuthenticationMethod.ServiceOwner(),
             GetWorkflowOwnedWritePreconditions(_storageVersions, idempotencyKey),
             expectedProcessStatus: ProcessStatus.Processing,
+            callerResult,
             cancellationToken
         );
 
-        if (outcome == WorkflowAggregateSaveOutcome.Saved)
+        if (outcome.Kind == WorkflowAggregateSaveKind.Saved)
         {
             // The cache still holds an updated binary element's previous bytes, kept for post-save validation of
             // user saves. Once the change is committed and cleared, the cache must hold what was written, since
@@ -833,6 +842,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         StorageAuthenticationMethod defaultAuthenticationMethod,
         StorageWritePreconditions preconditions,
         ProcessStatus? expectedProcessStatus,
+        string? callerResult,
         CancellationToken cancellationToken
     )
     {
@@ -840,6 +850,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
         var mutationPlan = BuildAggregateMutationPlan(changes);
         mutationPlan.Request.ExpectedProcessStatus = expectedProcessStatus;
+        mutationPlan.Request.CallerResult = callerResult;
         ApplyStagedProcessState(mutationPlan.Request);
         ApplyStagedInstanceDeletion(mutationPlan.Request);
         ApplyStagedCompleteConfirmation(mutationPlan.Request);
@@ -847,7 +858,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         ApplyStagedInstanceDataValues(mutationPlan.Request);
         if (!mutationPlan.HasMutations)
         {
-            return WorkflowAggregateSaveOutcome.NothingToSave;
+            return new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.NothingToSave, CallerResult: null);
         }
 
         if (preconditions.IdempotencyKey is not null && preconditions.InstanceVersion is null)
@@ -892,19 +903,27 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         {
             throw new InstanceDataStaleException(exception);
         }
+        // AuthenticationTokenResolver uses the service owner for callbacks authenticated as the current user.
+        catch (PlatformHttpException exception)
+            when (exception.Response.StatusCode == System.Net.HttpStatusCode.Forbidden
+                && callerResult is not null
+                && authenticationMethod.Request
+                    is not (AuthenticationMethod.AltinnToken or AuthenticationMethod.UserToken)
+            )
+        {
+            throw new InstanceMutationCallerResultForbiddenException(authenticationMethod, exception);
+        }
 
         // Replay can only occur for preconditions carrying an idempotency key (workflow-owned saves).
         if (result.Replayed)
         {
             await RebuildFromStorageAfterReplay(cancellationToken);
-            throw new InstanceMutationReplayedException(
-                "Storage replayed the workflow-owned instance mutation. The unit of work has been rebuilt from Storage state."
-            );
+            return new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.Replayed, result.CallerResult);
         }
 
         ApplyAggregateMutationResult(changes, mutationPlan, result);
         ClearStagedInstanceMutations();
-        return WorkflowAggregateSaveOutcome.Saved;
+        return new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.Saved, result.CallerResult);
     }
 
     private void ValidateCanSaveChangesOrThrow(bool workflowOwned)
@@ -1596,7 +1615,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             || Request.DataValues.Count > 0
             || Request.PresentationTexts.Count > 0
             || Request.ProcessState?.State is not null
-            || Request.ProcessState?.Events?.Count > 0;
+            || Request.ProcessState?.Events?.Count > 0
+            || Request.CallerResult is not null;
     }
 
     internal async Task<ReadOnlyMemory<byte>> GetPersistedBinaryData(DataElementIdentifier dataElementIdentifier)
