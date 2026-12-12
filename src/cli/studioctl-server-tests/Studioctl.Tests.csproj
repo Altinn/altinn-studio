@@ -35,8 +35,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="../upgrade-tests/v8Tov9/TempAppFolder.cs" Link="Upgrade/TempAppFolder.cs" />
-    <Compile Include="../upgrade-tests/UpgradeTestApp.cs" Link="Upgrade/UpgradeTestApp.cs" />
+    <Compile Include="../studioctl-server-upgrades-tests/v8Tov9/TempAppFolder.cs" Link="Upgrade/TempAppFolder.cs" />
+    <Compile Include="../studioctl-server-upgrades-tests/UpgradeTestApp.cs" Link="Upgrade/UpgradeTestApp.cs" />
   </ItemGroup>
 
 </Project>

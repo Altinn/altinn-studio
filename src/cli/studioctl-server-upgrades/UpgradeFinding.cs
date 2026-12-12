@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace Altinn.Studio.AppUpgrade;
 
 /// <summary>How a finding affects an upgrade, independent of how a client renders it.</summary>
-public enum UpgradeSeverity
+internal enum UpgradeSeverity
 {
     Info,
     Review,
@@ -15,7 +15,7 @@ public enum UpgradeSeverity
 /// One decision or outcome. Code and ActionId are stable across wording changes. A usage of an
 /// affected API belongs to the evidence for this decision, rather than a warning in its own right.
 /// </summary>
-public sealed record UpgradeFinding(
+internal sealed record UpgradeFinding(
     string Code,
     string Topic,
     string ActionId,
@@ -46,7 +46,7 @@ public sealed record UpgradeFinding(
 }
 
 /// <summary>A repository-relative location. Line is one-based, or zero for a whole file.</summary>
-public sealed record UpgradeEvidence(string Path, int Line, string Symbol)
+internal sealed record UpgradeEvidence(string Path, int Line, string Symbol)
 {
     /// <summary>The declaration and corresponding v9 check, when the evidence is a task binding.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -65,7 +65,7 @@ public sealed record UpgradeEvidence(string Path, int Line, string Symbol)
 }
 
 /// <summary>Whether this decision has been checked on a candidate. Publication is recorded separately.</summary>
-public enum UpgradeDisposition
+internal enum UpgradeDisposition
 {
     Verified,
     Manual,
@@ -77,7 +77,7 @@ public enum UpgradeDisposition
 /// A declaration in the metadata's dataTypes array. Offsets are zero-based, half-open UTF-16 positions
 /// in decoded text excluding the BOM. Only the effective declaration can carry an analyzer diagnostic.
 /// </summary>
-public sealed record TaskBindingLocation(
+internal sealed record TaskBindingLocation(
     int DataTypeIndex,
     string? DataTypeId,
     string? TaskId,
@@ -87,13 +87,13 @@ public sealed record TaskBindingLocation(
 );
 
 /// <summary>A source declaration in layout-sets.json. A subform may be inferred even when type is absent.</summary>
-public sealed record LayoutSetLocation(string LayoutSetId, string? DataType, string? Type);
+internal sealed record LayoutSetLocation(string LayoutSetId, string? DataType, string? Type);
 
 /// <summary>
 /// NuGet major and floor used for the app library pair. A failed package search also identifies
 /// the package and exit code. Full tool output can include local paths or feed details.
 /// </summary>
-public sealed record PackageTargetLocation(int MajorVersion, string MinimumVersion, string? PackageId, int? ExitCode)
+internal sealed record PackageTargetLocation(int MajorVersion, string MinimumVersion, string? PackageId, int? ExitCode)
 {
     /// <summary>The resolved source pin, when it is known but cannot be edited in place.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -12,7 +12,7 @@ public enum UpgradeTarget
 }
 
 /// <summary>The source checkout and choices that affect the content of the proposed files.</summary>
-public sealed record UpgradeRequest(
+internal sealed record UpgradeRequest(
     string ProjectFolder,
     UpgradeTarget Target,
     string? StudioRoot = null,
@@ -20,13 +20,13 @@ public sealed record UpgradeRequest(
 );
 
 /// <summary>A live observation. Only the completed plan describes the proposed changes.</summary>
-public sealed record UpgradeProgress(string Phase, string Activity, string? RuleId = null);
+internal sealed record UpgradeProgress(string Phase, string Activity, string? RuleId = null);
 
 /// <summary>
 /// Plans against a private copy of the working files. No upgrade writes back to the source until
 /// the caller explicitly applies the returned plan. Dispose the plan after inspection or application.
 /// </summary>
-public sealed class UpgradeEngine
+internal sealed class UpgradeEngine
 {
     public const string MinimumV9SdkVersion = "11.0.100";
     private readonly Func<string, string, CancellationToken, Task<string?>> _findSdkProblem;

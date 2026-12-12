@@ -6,7 +6,7 @@ namespace Altinn.Studio.AppUpgrade;
 /// Why a message is being shown. Rendering - color, label, layout - is the CLI's job; this only says
 /// what the message means.
 /// </summary>
-public enum UpgradeMessageStatus
+internal enum UpgradeMessageStatus
 {
     /// <summary>Neutral information, such as a count or a statistic.</summary>
     Info,
@@ -30,10 +30,10 @@ public enum UpgradeMessageStatus
 }
 
 /// <summary>One reported message: a single line of text plus why it is being shown.</summary>
-public sealed record UpgradeMessage(string Text, UpgradeMessageStatus Status);
+internal sealed record UpgradeMessage(string Text, UpgradeMessageStatus Status);
 
 /// <summary>One migration step and everything it reported, in emission order.</summary>
-public sealed record UpgradeStep(
+internal sealed record UpgradeStep(
     string Name,
     IReadOnlyList<UpgradeMessage> Messages,
     bool Structured = false,

@@ -4,9 +4,12 @@
     <RootNamespace>Altinn.Studio.AppUpgrade</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="studioctl-server" />
+    <InternalsVisibleTo Include="Studioctl.Tests" />
     <InternalsVisibleTo Include="Altinn.Studio.AppUpgrade.Tests" />
     <ProjectReference Include="../../common/dotnet/Altinn.Studio.Common/Altinn.Studio.Common.csproj" />
     <ProjectReference Include="../../common/dotnet/Altinn.Studio.Common.AppEditing/Altinn.Studio.Common.AppEditing.csproj" />

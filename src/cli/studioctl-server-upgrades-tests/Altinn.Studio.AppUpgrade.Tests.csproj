@@ -28,7 +28,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../common/dotnet/Altinn.Studio.Common.AppTesting/Altinn.Studio.Common.AppTesting.csproj" />
-    <ProjectReference Include="../upgrade/Altinn.Studio.AppUpgrade.csproj" />
+    <ProjectReference Include="../studioctl-server-upgrades/Altinn.Studio.AppUpgrade.csproj" />
   </ItemGroup>
 
   <ItemGroup>

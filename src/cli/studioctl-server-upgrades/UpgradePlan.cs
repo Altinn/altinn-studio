@@ -15,7 +15,7 @@ public enum UpgradeOutcome
 }
 
 /// <summary>Which checkout files must still match the inputs used for planning.</summary>
-public enum UpgradeValidation
+internal enum UpgradeValidation
 {
     /// <summary>Recheck the full source snapshot, including files consulted but left untouched.</summary>
     SourceSnapshot,
@@ -28,7 +28,7 @@ public enum UpgradeValidation
 /// An inspectable proposal bound to the checkout it came from. The private working copy and the
 /// verification manifest stay inside this object. Disposing an unapplied plan discards all edits.
 /// </summary>
-public sealed class UpgradePlan : IDisposable
+internal sealed class UpgradePlan : IDisposable
 {
     private readonly Lock _gate = new();
     private readonly List<string> _applied = [];

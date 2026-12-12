@@ -13,7 +13,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Studioctl.Tests" />
-    <ProjectReference Include="../upgrade/Altinn.Studio.AppUpgrade.csproj" />
+    <ProjectReference Include="../studioctl-server-upgrades/Altinn.Studio.AppUpgrade.csproj" />
   </ItemGroup>
 
   <ItemGroup>
