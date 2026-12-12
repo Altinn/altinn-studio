@@ -66,29 +66,6 @@ internal sealed class ExternalMaskinportenPackageDetector
         "AddClientDefinitionInstance",
     };
 
-    private const string MissingReferenceSummary =
-        "This app uses the external Altinn.ApiClients.Maskinporten package, which v8 supplied transitively "
-        + "through Altinn.App.Core. v9 no longer depends on it, so these files will not compile as-is. Either "
-        + "declare the package explicitly in App.csproj (<PackageReference Include=\""
-        + PackageId
-        + "\" Version=\"...\" />), or migrate to the built-in IMaskinportenClient, which every v9 app already has "
-        + "and which Studio configures automatically when the app is deployed. Usages found:";
-
-    private const string ConditionalReferenceSummary =
-        "This app declares the external Altinn.ApiClients.Maskinporten package behind an MSBuild condition, so "
-        + "only some builds get it - while the code using it below is compiled unconditionally. v9 no longer "
-        + "supplies the package transitively, so every build that does not match the condition now fails. Either "
-        + "declare the reference unconditionally, or migrate to the built-in IMaskinportenClient, which every v9 "
-        + "app already has and which Studio configures automatically when the app is deployed. Usages found:";
-
-    private const string OwnReferenceSummary =
-        "This app declares its own Altinn.ApiClients.Maskinporten package reference, so the code below keeps "
-        + "working in v9 - no action is required. Worth knowing: every v9 app now has a built-in "
-        + "IMaskinportenClient, configured automatically when the app is deployed from Studio, so the external "
-        + "package is a second set of credentials to maintain and rotate. Migrating to the built-in client "
-        + "(GetAccessToken/GetAltinnExchangedToken, or UseMaskinportenAuthorization on an HttpClient "
-        + "registration) lets you retire your own client registration and key. Usages found:";
-
     private readonly CSharpSourceScanner _scanner;
     private readonly string _projectFile;
 
@@ -109,21 +86,9 @@ internal sealed class ExternalMaskinportenPackageDetector
 
         return PackageDeclaration() switch
         {
-            Declaration.Unconditional => WarnOnlyDetector.Advise(
-                new("Maskinporten", "reviewClientPackage", "Review the external client dependency"),
-                OwnReferenceSummary,
-                matches
-            ),
-            Declaration.Conditional => WarnOnlyDetector.Report(
-                new("Maskinporten", "checkConditionalPackage", "Check the conditional client package reference"),
-                ConditionalReferenceSummary,
-                matches
-            ),
-            _ => WarnOnlyDetector.Report(
-                new("Maskinporten", "resolveClientPackage", "Declare the client package or use the built-in client"),
-                MissingReferenceSummary,
-                matches
-            ),
+            Declaration.Unconditional => WarnOnlyDetector.Advise(ApiAction.ReviewClientPackage, matches),
+            Declaration.Conditional => WarnOnlyDetector.Report(ApiAction.CheckConditionalPackage, matches),
+            _ => WarnOnlyDetector.Report(ApiAction.ResolveClientPackage, matches),
         };
     }
 

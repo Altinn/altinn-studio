@@ -26,16 +26,6 @@ internal sealed class RemovedEventsReceiveStackDetector
         "EventsReceiverController",
     };
 
-    private const string Summary =
-        "The Altinn Events receive stack is removed in v9 with no replacement: the app no longer exposes "
-        + "/api/v1/eventsreceiver, so IEventHandler implementations are never invoked, and "
-        + "IEventsSubscription/IEventSecretCodeProvider have nothing to subscribe or validate for. If the app "
-        + "subscribed to its own events as a timer (the pattern the eFormidling reminder loop used), move that "
-        + "logic into a BPMN service task - the workflow engine can now wait durably and re-poll on its own "
-        + "schedule. Inbound events from other systems need an endpoint the app owns (for example a custom "
-        + "controller) designed for that purpose. Publishing app events through IEventsClient still works and is "
-        + "not affected. Remove these usages and their DI registrations, or port them by hand:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public RemovedEventsReceiveStackDetector(CSharpSourceScanner scanner)
@@ -51,10 +41,6 @@ internal sealed class RemovedEventsReceiveStackDetector
                 .Concat(CSharpSyntaxQueries.TypeReferences(file, _removedTypes))
         );
 
-        return WarnOnlyDetector.Report(
-            new("Events", "removeEventReceiver", "Remove the obsolete Events receiver and handlers"),
-            Summary,
-            matches
-        );
+        return WarnOnlyDetector.Report(ApiAction.RemoveEventReceiver, matches);
     }
 }

@@ -20,15 +20,6 @@ internal sealed class RemovedTaskEventInterfaceDetector
         "ITaskEvents",
     };
 
-    private const string Summary =
-        "Removed process task event interfaces (IProcessTaskStart/IProcessTaskEnd/IProcessTaskAbandon/ITaskEvents) "
-        + "are used by this app and must be ported by hand. Replace them with the task lifecycle handlers in "
-        + "Altinn.App.Core.Features.Process (IOnTaskStartingHandler/IOnTaskEndingHandler/IOnTaskAbandoningHandler): "
-        + "split the logic into ShouldRunForTask(taskId) and Execute(context); read and write instance data via "
-        + "context.InstanceDataMutator (the Instance object and prefill dictionary are no longer passed in); return "
-        + "a HandlerResult (Success/FailedRetryable/FailedPermanent); and make handlers idempotent, as the workflow "
-        + "engine may retry them. Remember to update the matching DI registrations. Usages found:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public RemovedTaskEventInterfaceDetector(CSharpSourceScanner scanner)
@@ -44,10 +35,6 @@ internal sealed class RemovedTaskEventInterfaceDetector
                 .Concat(CSharpSyntaxQueries.TypeReferences(file, _removedInterfaces))
         );
 
-        return WarnOnlyDetector.Report(
-            new("Process", "portTaskEvents", "Port task event handlers and registrations"),
-            Summary,
-            matches
-        );
+        return WarnOnlyDetector.Report(ApiAction.PortTaskEvents, matches);
     }
 }

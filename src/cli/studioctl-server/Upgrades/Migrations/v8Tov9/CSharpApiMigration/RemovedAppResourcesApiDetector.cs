@@ -65,25 +65,6 @@ internal sealed class RemovedAppResourcesApiDetector
         UpdateBinaryDataMethodName,
     };
 
-    private const string AppResourcesSummary =
-        "IAppResources.GetApplication()/GetApplicationXACMLPolicy()/GetApplicationBPMNProcess() are removed "
-        + "in v9. Use IAppMetadata.GetApplicationMetadata()/GetApplicationXACMLPolicy()/GetApplicationBPMNProcess() "
-        + "instead - inject IAppMetadata alongside (or instead of) IAppResources, and await the call; making the "
-        + "enclosing method async is a judgment call the upgrade leaves to you. Call sites found:";
-
-    private const string UpdateBinaryDataSummary =
-        "The IDataClient.UpdateBinaryData overloads taking an HttpRequest and separate org/app strings are "
-        + "removed in v9. Use UpdateBinaryData(InstanceIdentifier, contentType, filename, dataGuid, stream) "
-        + "instead: pass new InstanceIdentifier(instanceOwnerPartyId, instanceGuid), Request.ContentType, a "
-        + "filename (the old overload read one from the request's Content-Disposition header - decide whether "
-        + "this call site needs one), and Request.Body as the stream. Call sites found:";
-
-    private const string CalculationConfigurationSummary =
-        "IAppResources.GetCalculationConfiguration(dataTypeId) is removed in v9. Use "
-        + "GetCalculationConfig(dataTypeId), which returns a CalculationConfig whose Calculations is the list of "
-        + "field and expression items from calculation.json, or null when the data type has no such file. It "
-        + "throws when the file is invalid, where the old method returned its text. Call sites found:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public RemovedAppResourcesApiDetector(CSharpSourceScanner scanner)
@@ -133,21 +114,9 @@ internal sealed class RemovedAppResourcesApiDetector
         );
 
         return WarnOnlyDetector.Combine(
-            WarnOnlyDetector.Report(
-                new("Resources", "replaceMetadataAccess", "Read metadata and process definitions from IAppMetadata"),
-                AppResourcesSummary,
-                appResourcesMatches
-            ),
-            WarnOnlyDetector.Report(
-                new("Resources", "updateBinaryData", "Update binary data using InstanceIdentifier"),
-                UpdateBinaryDataSummary,
-                updateBinaryDataMatches
-            ),
-            WarnOnlyDetector.Report(
-                new("Resources", "getCalculationConfig", "Use GetCalculationConfig for calculations"),
-                CalculationConfigurationSummary,
-                calculationConfigurationMatches
-            )
+            WarnOnlyDetector.Report(ApiAction.ReplaceMetadataAccess, appResourcesMatches),
+            WarnOnlyDetector.Report(ApiAction.UpdateBinaryData, updateBinaryDataMatches),
+            WarnOnlyDetector.Report(ApiAction.GetCalculationConfig, calculationConfigurationMatches)
         );
     }
 
@@ -182,11 +151,10 @@ internal sealed class RemovedAppResourcesApiDetector
                 continue;
             }
 
-            yield return new CSharpApiMatch(
-                file,
-                invokedName,
-                $"{UpdateBinaryDataMethodName}(.., {RequestArgumentName}, ..)"
-            );
+            yield return new CSharpApiMatch(file, invokedName, UpdateBinaryDataMethodName)
+            {
+                Usage = new ApiUsage.ArgumentReference(RequestArgumentName),
+            };
         }
     }
 

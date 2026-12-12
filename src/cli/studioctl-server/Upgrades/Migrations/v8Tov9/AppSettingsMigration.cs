@@ -7,8 +7,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 internal sealed record SettingsStep(string Name, MigrationResult Result, string Unchanged = "")
 {
     internal UpgradeStep AsStep() =>
-        Result.Messages.Count > 0
-            ? new UpgradeStep(Name, Result.Messages)
+        Result.LegacyMessages.Count > 0
+            ? new UpgradeStep(Name, Result.LegacyMessages)
             : new UpgradeStep(Name, [new UpgradeMessage(Unchanged, UpgradeMessageStatus.Skip)]) { IsUnchanged = true };
 }
 
@@ -16,7 +16,7 @@ internal sealed record SettingsPlan(IReadOnlyList<DocumentEdit> Edits, IReadOnly
 {
     internal MigrationResult AsResult() =>
         new(
-            [.. Steps.SelectMany(step => step.Result.Messages)],
+            [.. Steps.SelectMany(step => step.Result.LegacyMessages)],
             findings: [.. Steps.SelectMany(step => step.Result.Findings)],
             edits: Edits
         )

@@ -11,5 +11,5 @@ internal sealed class KnownScenarioMigration(CSharpSourceScanner scanner)
     /// <summary>
     /// Applies every scenario in order; the messages come in that order, each scenario's sorted by file and line.
     /// </summary>
-    public MigrationResult Migrate() => new([.. All.SelectMany(scenario => scenario.Apply(scanner).Messages)]);
+    public MigrationResult Migrate() => new([.. All.SelectMany(scenario => scenario.Apply(scanner).LegacyMessages)]);
 }

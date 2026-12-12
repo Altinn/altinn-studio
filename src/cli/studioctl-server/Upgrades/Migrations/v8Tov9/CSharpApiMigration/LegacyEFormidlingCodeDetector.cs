@@ -32,17 +32,6 @@ internal sealed class LegacyEFormidlingCodeDetector
         "EnableEFormidling",
     };
 
-    private const string InterfaceSummary =
-        "eFormidling interfaces changed in v9. IEFormidlingLegacyConfigurationProvider is removed, and "
-        + "IEFormidlingService.SendEFormidlingShipment no longer accepts just an Instance - the v9 method is "
-        + "SendEFormidlingShipment(IInstanceDataAccessor, ValidAltinnEFormidlingConfiguration, CancellationToken), "
-        + "driven by the eFormidling BPMN service task, and an implementation of the service also needs "
-        + "GetEFormidlingShipmentStatus. Update or remove these implementations by hand. Usages found:";
-
-    private const string SettingSummary =
-        "AppSettings.EnableEFormidling is removed in v9; the on/off gate now lives on the eFormidling BPMN "
-        + "service task as <altinn:disabled>. Remove these code references. Usages found:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public LegacyEFormidlingCodeDetector(CSharpSourceScanner scanner)
@@ -70,16 +59,8 @@ internal sealed class LegacyEFormidlingCodeDetector
         );
 
         return WarnOnlyDetector.Combine(
-            WarnOnlyDetector.Report(
-                new("eFormidling", "updateShipmentInterfaces", "Update eFormidling interfaces and shipment calls"),
-                InterfaceSummary,
-                interfaceMatches
-            ),
-            WarnOnlyDetector.Report(
-                new("eFormidling", "moveEnablement", "Move enablement to the process task"),
-                SettingSummary,
-                settingMatches
-            )
+            WarnOnlyDetector.Report(ApiAction.UpdateShipmentInterfaces, interfaceMatches),
+            WarnOnlyDetector.Report(ApiAction.MoveEnablement, settingMatches)
         );
     }
 
@@ -133,6 +114,9 @@ internal sealed class LegacyEFormidlingCodeDetector
                             is IdentifierNameSyntax { Identifier.Text: InstanceTypeName }
                                 or QualifiedNameSyntax { Right.Identifier.Text: InstanceTypeName }
                     )
-                    .Select(method => new CSharpApiMatch(file, method, $"{LegacyShipmentMethod}(2 param)"))
+                    .Select(method => new CSharpApiMatch(file, method, LegacyShipmentMethod)
+                    {
+                        Usage = new ApiUsage.Declaration(method.ParameterList.Parameters.Count),
+                    })
             );
 }

@@ -23,10 +23,10 @@ internal sealed class MigrationResult
         IReadOnlyList<DocumentEdit>? edits = null
     )
     {
-        Messages = messages?.ToImmutableArray() ?? [];
+        LegacyMessages = messages?.ToImmutableArray() ?? [];
         Findings = findings?.ToImmutableArray() ?? [];
         Edits = edits?.ToImmutableArray() ?? [];
-        Status = Outcome(Messages, Findings);
+        Status = Outcome(LegacyMessages, Findings);
         if (Status == MigrationStatus.Failed && Edits.Count != 0)
             throw new InvalidOperationException("A failed migration cannot propose edits.");
     }
@@ -34,13 +34,24 @@ internal sealed class MigrationResult
     private MigrationResult(string reason, IReadOnlyList<UpgradeFinding> findings)
         : this([new(reason, UpgradeMessageStatus.Failed)], findings) => Status = MigrationStatus.Unavailable;
 
+    private MigrationResult(UpgradeFinding failure, IReadOnlyList<UpgradeFinding> findings)
+        : this(findings: [.. findings, failure])
+    {
+        if (!failure.IsFailure)
+            throw new ArgumentException("Unavailable input requires a failure.", nameof(failure));
+        Status = MigrationStatus.Unavailable;
+    }
+
     internal static MigrationResult Unavailable(string reason, params UpgradeFinding[] findings) =>
         new(reason, findings);
+
+    internal static MigrationResult Unavailable(UpgradeFinding failure, params UpgradeFinding[] findings) =>
+        new(failure, findings);
 
     // Several decisions may share one edit batch. Keep each decision visible to callers.
     internal IReadOnlyList<UpgradeStep> Parts { get; init; } = [];
     public MigrationStatus Status { get; }
-    public IReadOnlyList<UpgradeMessage> Messages { get; }
+    public IReadOnlyList<UpgradeMessage> LegacyMessages { get; }
     public IReadOnlyList<UpgradeFinding> Findings { get; }
     public IReadOnlyList<DocumentEdit> Edits { get; }
 
@@ -54,7 +65,7 @@ internal sealed class MigrationResult
             return this;
         if (Edits.Count != 0 || Status is MigrationStatus.Unavailable or MigrationStatus.Failed)
             throw new InvalidOperationException("Only a successful plan without an edit batch can accept edits.");
-        return new MigrationResult(Messages, Findings, edits)
+        return new MigrationResult(LegacyMessages, Findings, edits)
         {
             Parts = Parts,
             RetireIfEmpty = retireIfEmpty?.ToImmutableArray() ?? [],
@@ -68,29 +79,14 @@ internal sealed class MigrationResult
         IReadOnlyList<UpgradeFinding> findings
     )
     {
-        if (
-            findings.Any(f => f.Disposition == UpgradeDisposition.Failed || f.Severity == UpgradeSeverity.Error)
-            || messages.Any(m => m.Status == UpgradeMessageStatus.Failed)
-        )
+        if (findings.Any(f => f.IsFailure) || messages.Any(m => m.Status == UpgradeMessageStatus.Failed))
             return MigrationStatus.Failed;
-        if (
-            findings.Any(f => f.Disposition == UpgradeDisposition.Manual || f.Severity == UpgradeSeverity.Manual)
-            || messages.Any(m => m.Status == UpgradeMessageStatus.Todo)
-        )
+        if (findings.Any(f => f.RequiresManualWork) || messages.Any(m => m.Status == UpgradeMessageStatus.Todo))
             return MigrationStatus.Manual;
         return MigrationStatus.Completed;
     }
 
     public bool RequiresManualFollowUp => Status == MigrationStatus.Manual;
-
-    /// <summary>The warning texts</summary>
-    public IReadOnlyList<string> Warnings => TextsOfStatus(UpgradeMessageStatus.Warning);
-
-    /// <summary>The to-do texts</summary>
-    public IReadOnlyList<string> Todos => TextsOfStatus(UpgradeMessageStatus.Todo);
-
-    private IReadOnlyList<string> TextsOfStatus(UpgradeMessageStatus status) =>
-        [.. Messages.Where(message => message.Status == status).Select(static message => message.Text)];
 }
 
 /// <summary>Utility functions for building a migrator's message list.</summary>

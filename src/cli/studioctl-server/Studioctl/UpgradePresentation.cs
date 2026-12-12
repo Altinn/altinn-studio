@@ -7,7 +7,7 @@ namespace Altinn.Studio.StudioctlServer.Studioctl;
 /// Project the internal report onto the existing CLI contract. Rules can change their
 /// execution boundaries without exposing internal IDs or changing how clients group steps.
 /// </summary>
-internal static class UpgradePresentation
+internal static partial class UpgradePresentation
 {
     public static IEnumerable<UpgradeStep> Steps(AppUpgradeResult result)
     {
@@ -67,7 +67,12 @@ internal static class UpgradePresentation
 
     internal static IEnumerable<UpgradeMessage> Messages(UpgradeFinding finding)
     {
-        if (finding.Code == "app.fileNameCase")
+        if (finding.Code.StartsWith("v9.api.", StringComparison.Ordinal))
+        {
+            foreach (var message in RemovedApiMessages(finding))
+                yield return message;
+        }
+        else if (finding.Code == "app.fileNameCase")
         {
             yield return new UpgradeMessage(FileNameSummary, UpgradeMessageStatus.Todo);
             foreach (var site in finding.Evidence)
@@ -84,6 +89,12 @@ internal static class UpgradePresentation
         else
             yield return new UpgradeMessage(Text(finding), Status(finding));
     }
+
+    private static string Location(string relativePath, int line) =>
+        line == 0 ? relativePath : $"{relativePath}:{line}";
+
+    internal static string FileError(FileFailure failure) =>
+        failure.AccessDenied ? $"{failure.Diagnostic} {FileAccessDiagnostics.Hint}" : failure.Diagnostic;
 
     private static string CustomTaskTypes(UpgradeFinding finding)
     {
@@ -113,8 +124,8 @@ internal static class UpgradePresentation
             (UpgradeSeverity.Error, _) or (_, UpgradeDisposition.Failed) => UpgradeMessageStatus.Failed,
             (UpgradeSeverity.Manual, _) or (_, UpgradeDisposition.Manual) => UpgradeMessageStatus.Todo,
             (UpgradeSeverity.Review, _) => UpgradeMessageStatus.Warning,
-            (_, UpgradeDisposition.Verified) => UpgradeMessageStatus.Ok,
-            (_, UpgradeDisposition.Blocked) => UpgradeMessageStatus.Skip,
+            (_, UpgradeDisposition.Verified or UpgradeDisposition.Checked) => UpgradeMessageStatus.Ok,
+            (_, UpgradeDisposition.Blocked or UpgradeDisposition.Unchanged) => UpgradeMessageStatus.Skip,
             _ => UpgradeMessageStatus.Info,
         };
 

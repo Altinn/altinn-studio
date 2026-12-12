@@ -16,7 +16,7 @@ internal static class FileAccessDiagnostics
     internal static string Describe(Exception exception) =>
         IsAccessFailure(exception) ? $"{exception.Message} {Hint}" : exception.Message;
 
-    private static bool IsAccessFailure(Exception exception) =>
+    internal static bool IsAccessFailure(Exception exception) =>
         exception switch
         {
             UnauthorizedAccessException => true,
@@ -28,4 +28,11 @@ internal static class FileAccessDiagnostics
             IOException => true,
             _ => false,
         };
+}
+
+/// <summary>Local exception detail. The diagnostic may contain information from the app or host.</summary>
+internal sealed record FileFailure(string Diagnostic, bool AccessDenied) : UpgradeDetail
+{
+    internal static FileFailure From(Exception exception) =>
+        new(exception.Message, FileAccessDiagnostics.IsAccessFailure(exception));
 }

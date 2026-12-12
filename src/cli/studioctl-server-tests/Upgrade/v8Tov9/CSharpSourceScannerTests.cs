@@ -84,7 +84,10 @@ public sealed class CSharpSourceScannerTests
         var location = Assert.Single(result.Messages, message => message.Status == UpgradeMessageStatus.Warning);
         Assert.StartsWith("Review.cs:3:", location.Text, StringComparison.Ordinal);
         var finding = Assert.Single(result.Findings);
-        Assert.All(finding.Evidence, evidence => Assert.Equal(5, evidence.Line));
+        var match = Assert.Single(Assert.IsType<RemovedApiSites>(finding.Detail).Matches);
+        Assert.Equal("IProcessTaskEnd", match.BaseType);
+        Assert.Equal(3, match.Line);
+        Assert.Equal(5, Assert.Single(finding.Evidence).Line);
         Assert.False(File.ReadAllBytes(file).AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble));
     }
 

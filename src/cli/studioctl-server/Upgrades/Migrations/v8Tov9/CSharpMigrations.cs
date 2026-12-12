@@ -377,6 +377,6 @@ internal sealed class CSharpMigrations
         );
         var initializers = new ValidationDescriptionTextKeyMigration(scanner, textIds, renamedTextIds).Migrate();
         var calls = new CreateValidationIssueDescriptionMigration(scanner).Migrate();
-        return Finish(new MigrationResult([.. initializers.Messages, .. calls.Messages]));
+        return Finish(new MigrationResult([.. initializers.LegacyMessages, .. calls.LegacyMessages]));
     }
 }

@@ -51,18 +51,6 @@ internal sealed class PlatformHttpExceptionApiDetector
         "ctx",
     };
 
-    private const string ReflectionSummary =
-        "This app reaches PlatformHttpException.Response by reflection and casts it to HttpResponseMessage. "
-        + "In v9 Response is a PlatformHttpResponse snapshot, so that cast yields null and the code silently "
-        + "takes its fallback path - it still compiles and no test will fail unless it covers this path. "
-        + "Replace the reflection with a direct read of ex.StatusCode (or ex.Response.StatusCode). Found at:";
-
-    private const string MemberSummary =
-        "PlatformHttpException.Response is a PlatformHttpResponse snapshot in v9, not a live "
-        + "HttpResponseMessage. Response.StatusCode is unchanged, but Content is now a string (the body, "
-        + "already read and capped at 16 KB) instead of HttpContent, and Headers is now a read-only "
-        + "dictionary instead of HttpResponseHeaders. Review these uses:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public PlatformHttpExceptionApiDetector(CSharpSourceScanner scanner)
@@ -87,16 +75,8 @@ internal sealed class PlatformHttpExceptionApiDetector
         }
 
         return WarnOnlyDetector.Combine(
-            WarnOnlyDetector.Report(
-                new("HTTP", "replaceResponseReflection", "Replace reflection on PlatformHttpException.Response"),
-                ReflectionSummary,
-                reflection
-            ),
-            WarnOnlyDetector.Report(
-                new("HTTP", "useResponseSnapshot", "Read the PlatformHttpResponse snapshot"),
-                MemberSummary,
-                members
-            )
+            WarnOnlyDetector.Report(ApiAction.ReplaceResponseReflection, reflection),
+            WarnOnlyDetector.Report(ApiAction.UseResponseSnapshot, members)
         );
     }
 
@@ -135,7 +115,10 @@ internal sealed class PlatformHttpExceptionApiDetector
 
             if (castType == HttpResponseMessageTypeName)
             {
-                yield return new CSharpApiMatch(file, node, "cast to HttpResponseMessage");
+                yield return new CSharpApiMatch(file, node, HttpResponseMessageTypeName)
+                {
+                    Usage = new ApiUsage.Cast(),
+                };
             }
         }
     }

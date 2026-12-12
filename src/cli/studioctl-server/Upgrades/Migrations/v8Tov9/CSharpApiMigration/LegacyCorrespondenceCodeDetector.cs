@@ -125,47 +125,6 @@ internal sealed class LegacyCorrespondenceCodeDetector
         "CustomRecipient",
     };
 
-    private const string AuthorisationSummary =
-        "The legacy Correspondence authorisation model is removed in v9. Replace the CorrespondenceAuthorisation "
-        + "enum and the SendCorrespondencePayload/GetCorrespondenceStatusPayload overloads taking "
-        + "CorrespondenceAuthorisation or Func<Task<JwtToken>> with CorrespondenceAuthenticationMethod: "
-        + "CorrespondenceAuthenticationMethod.Default() for a service owner token, or "
-        + "CorrespondenceAuthenticationMethod.Custom(factory) to supply your own. Note that Default() requests "
-        + "altinn:serviceowner/instances.read and altinn:serviceowner/instances.write in addition to the scopes the "
-        + "legacy Maskinporten path requested, so your Maskinporten client must have them. A payload constructed with an "
-        + "authentication value held in a variable is listed too, since it cannot be typed without compiling - if it "
-        + "is already a CorrespondenceAuthenticationMethod, nothing needs to change. Usages found:";
-
-    private const string DroppedFieldSummary =
-        "These Correspondence fields are removed in v9 because the Correspondence API no longer accepts them. The "
-        + "removed builder methods were already no-ops that discarded the value, so deleting the calls changes no "
-        + "request: drop WithSender (the sender is derived from the Resource Registry via resourceId), "
-        + "WithAllowSystemDeleteAfter, WithRequestedSendTime and WithDataLocationType, and stop setting Sender, "
-        + "AllowSystemDeleteAfter, RequestedSendTime and DataLocationType. The CorrespondenceDataLocationType enum "
-        + "goes with them, as does the ICorrespondenceRequestBuilderSender step interface - WithResourceId now "
-        + "returns ICorrespondenceRequestBuilderSendersReference. If you READ one of these instead of setting it, "
-        + "the story is different: GetCorrespondenceStatusResponse.AllowSystemDeleteAfter and "
-        + "CorrespondenceNotificationOrderResponse.RequestedSendTime are gone from the response with no "
-        + "replacement, so that information is no longer available and the feature using it has to go. Usages found:";
-
-    private const string RecipientOverrideSummary =
-        "The Correspondence notification recipient-override API changed in v9. Notifications now carry a list: "
-        + "CorrespondenceNotification.CustomRecipients replaces the singular CustomRecipient, and "
-        + "CorrespondenceNotificationRecipientWrapper plus CustomNotificationRecipients are gone (the API honored "
-        + "only that list's first entry). Set recipients with WithRecipientOverride(recipient), which now accumulates "
-        + "and can be chained, WithRecipientOverrides(recipients) for several at once, or "
-        + "WithRecipientOverrideIfConfigured(recipient) to skip a null. Build each recipient with "
-        + "WithOrganizationNumber/WithNationalIdentityNumber/WithEmailAddress/WithMobileNumber, or "
-        + "WithOrganisationOrPersonIdentifier for a 1:1 swap of the OrganisationOrPersonIdentifier overload. The "
-        + "string overload has no direct replacement - it used to parse the value and convert a FormatException into "
-        + "CorrespondenceArgumentException, so call OrganisationOrPersonIdentifier.Parse yourself and handle its "
-        + "exceptions. The override builder is otherwise unchanged; only WithRecipientToOverride and "
-        + "WithCorrespondenceNotificationRecipients were removed from it. Note that these recipients SUPPLEMENT the "
-        + "correspondence recipient's registered contact information rather than replacing it, despite the naming - "
-        + "set WithOverrideRegisteredContactInformation(true) if you need only them. IsReserved moves to a DIFFERENT "
-        + "object: use IgnoreReservation on the correspondence request, not on the notification recipient. "
-        + "Usages found:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public LegacyCorrespondenceCodeDetector(CSharpSourceScanner scanner)
@@ -225,21 +184,9 @@ internal sealed class LegacyCorrespondenceCodeDetector
         );
 
         return WarnOnlyDetector.Combine(
-            WarnOnlyDetector.Report(
-                new("Correspondence", "replaceAuthorisation", "Replace the legacy authorisation model"),
-                AuthorisationSummary,
-                authorisationMatches
-            ),
-            WarnOnlyDetector.Report(
-                new("Correspondence", "removeFields", "Remove unsupported fields and builder calls"),
-                DroppedFieldSummary,
-                droppedFieldMatches
-            ),
-            WarnOnlyDetector.Report(
-                new("Correspondence", "updateRecipients", "Migrate notification overrides to recipient lists"),
-                RecipientOverrideSummary,
-                recipientOverrideMatches
-            )
+            WarnOnlyDetector.Report(ApiAction.ReplaceAuthorisation, authorisationMatches),
+            WarnOnlyDetector.Report(ApiAction.RemoveFields, droppedFieldMatches),
+            WarnOnlyDetector.Report(ApiAction.UpdateRecipients, recipientOverrideMatches)
         );
     }
 }

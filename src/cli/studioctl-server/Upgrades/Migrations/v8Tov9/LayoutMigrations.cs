@@ -77,7 +77,7 @@ internal sealed class LayoutMigrations(string projectFolder)
         ShowBackButtonMigrator.Apply(workspace);
         InvalidValidationMaskMigration.Apply(workspace);
         var messages = new List<UpgradeMessage>();
-        messages.AddRange(formPropertiesResult.Messages.Messages);
+        messages.AddRange(formPropertiesResult.Messages.LegacyMessages);
         if (saveWhileTypingWarning is not null)
             messages.Warn(saveWhileTypingWarning);
         foreach (var issue in workspace.Conflicts)
@@ -93,7 +93,7 @@ internal sealed class LayoutMigrations(string projectFolder)
 
         var converter = new ConditionalRenderingConverter(projectFolder, workspace);
         var stats = converter.ConvertAllLayoutSets(_inputs);
-        messages.AddRange(converter.MigrationResult.Messages);
+        messages.AddRange(converter.MigrationResult.LegacyMessages);
 
         layoutSetsToKeep.UnionWith(converter.LayoutSetsRequiringManualWork);
         foreach (var issue in workspace.Conflicts)
@@ -154,12 +154,12 @@ internal sealed class LayoutMigrations(string projectFolder)
                 + "\"requiredIndicatorStyle\": \"asterisk\" in App/ui/Settings.json to mark required fields with '*'."
         );
 
-        var markerMessages = markers.Result.Messages;
-        return new MigrationResult([.. layouts.Messages, .. markerMessages], layouts.Findings, layouts.Edits)
+        var markerMessages = markers.Result.LegacyMessages;
+        return new MigrationResult([.. layouts.LegacyMessages, .. markerMessages], layouts.Findings, layouts.Edits)
         {
             Parts =
             [
-                new UpgradeStep("Layout files", layouts.Messages),
+                new UpgradeStep("Layout files", layouts.LegacyMessages),
                 new UpgradeStep("Required and optional field markers", markerMessages),
             ],
         };

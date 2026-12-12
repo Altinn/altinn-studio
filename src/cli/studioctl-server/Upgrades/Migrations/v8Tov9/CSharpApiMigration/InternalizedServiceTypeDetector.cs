@@ -106,12 +106,6 @@ internal sealed class InternalizedServiceTypeDetector
 
     private static readonly IReadOnlySet<string> _typeNames = _types.Keys.ToHashSet(StringComparer.Ordinal);
 
-    private const string Summary =
-        "These Altinn.App service classes are internal in v9. Inject the interface named next to each usage "
-        + "instead; code that constructed the class or declared a field or parameter with it as the type must "
-        + "use the interface from the container. A class listed without an interface has no app-facing "
-        + "replacement. Usages found:";
-
     private readonly CSharpSourceScanner _scanner;
     private readonly CSharpSourceScanner? _liveView;
     private readonly IReadOnlySet<string> _projectGlobalNamespaces;
@@ -154,15 +148,11 @@ internal sealed class InternalizedServiceTypeDetector
             .Where(match =>
                 liveNames is null
                 || !liveNames.TryGetValue(match.RelativePath, out var names)
-                || names.Contains(TypeName(match))
+                || names.Contains(match.BaseType ?? match.Symbol)
             )
             .Select(WithReplacement);
 
-        return WarnOnlyDetector.Report(
-            new("Services", "injectServiceInterfaces", "Inject interfaces for internal service types"),
-            Summary,
-            matches
-        );
+        return WarnOnlyDetector.Report(ApiAction.InjectServiceInterfaces, matches);
     }
 
     /// <summary>
@@ -247,22 +237,11 @@ internal sealed class InternalizedServiceTypeDetector
         }
     }
 
-    /// <summary>Appends the interface to inject.</summary>
+    /// <summary>Keep the recommended interface separate from the referenced type.</summary>
     private static CSharpApiMatch WithReplacement(CSharpApiMatch match)
     {
-        var replacement = _types[TypeName(match)].Interface;
-        var symbol = replacement is null ? match.Symbol : $"{match.Symbol} (implements {replacement})";
-        return match with { Symbol = symbol };
-    }
-
-    /// <summary>
-    /// The internalized class a match names. A base-list match from <see cref="CSharpSyntaxQueries.TypesImplementing"/>
-    /// is shaped <c>"Derived : Base"</c>, so the internalized name is the part after the colon.
-    /// </summary>
-    private static string TypeName(CSharpApiMatch match)
-    {
-        var separator = match.Symbol.LastIndexOf(" : ", StringComparison.Ordinal);
-        return separator < 0 ? match.Symbol : match.Symbol[(separator + 3)..];
+        var replacement = _types[match.BaseType ?? match.Symbol].Interface;
+        return replacement is null ? match : match with { Usage = new ApiUsage.InjectedService(replacement) };
     }
 
     private static string LastSegment(string qualifiedName)

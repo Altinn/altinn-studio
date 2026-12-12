@@ -6,7 +6,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// <summary>A single syntactic match found in an app C# file.</summary>
 /// <param name="RelativePath">File path relative to the scanned source directory.</param>
 /// <param name="Line">1-based line where the match starts.</param>
-/// <param name="Symbol">A short description of what matched (e.g. <c>"MyHandler : IProcessTaskEnd"</c>).</param>
+/// <param name="Symbol">The C# name or declaration recorded in evidence, without app-supplied arguments.</param>
 internal readonly record struct CSharpApiMatch(string RelativePath, int Line, string Symbol)
 {
     // The buffered command locates a match in the file a developer will open. The original
@@ -16,8 +16,11 @@ internal readonly record struct CSharpApiMatch(string RelativePath, int Line, st
 
     public int OriginalLine { get; } = Line;
 
-    /// <summary>When the legacy description includes an argument value, keep only its API name in saved reports.</summary>
-    public string? SymbolWithoutArguments { get; init; }
+    /// <summary>The referenced type for a base-list declaration such as <c>MyHandler : IProcessTaskEnd</c>.</summary>
+    public string? BaseType { get; init; }
+
+    /// <summary>Facts needed by the local client, including any argument values.</summary>
+    public ApiUsage? Usage { get; init; }
 
     /// <summary>A <c>path:line</c> location string for use in warning messages.</summary>
     public string Location => Line == 0 ? RelativePath : $"{RelativePath}:{Line}";
@@ -56,7 +59,7 @@ internal static class CSharpSyntaxQueries
                 var name = SimpleName(baseType.Type);
                 if (name is not null && interfaceSimpleNames.Contains(name))
                 {
-                    yield return new CSharpApiMatch(file, type, $"{type.Identifier.Text} : {name}");
+                    yield return new CSharpApiMatch(file, type, $"{type.Identifier.Text} : {name}") { BaseType = name };
                 }
             }
         }
@@ -114,14 +117,13 @@ internal static class CSharpSyntaxQueries
     /// </summary>
     /// <param name="file">The file to search.</param>
     /// <param name="methodSimpleNames">The simple names of the methods to find.</param>
-    /// <param name="describeFirstStringArgument">
-    /// When set, a call whose first argument is a string literal is reported as <c>Method("literal")</c>,
-    /// for guidance that needs the value - a configuration section name, say - rather than the bare call.
+    /// <param name="captureConfigurationSection">
+    /// Keep the first string literal argument as a configuration section for local guidance.
     /// </param>
     public static IEnumerable<CSharpApiMatch> InvokedMethods(
         ScannedCSharpFile file,
         IReadOnlySet<string> methodSimpleNames,
-        bool describeFirstStringArgument = false
+        bool captureConfigurationSection = false
     )
     {
         foreach (var invocation in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
@@ -130,15 +132,12 @@ internal static class CSharpSyntaxQueries
 
             if (invokedName is not null && methodSimpleNames.Contains(invokedName.Identifier.Text))
             {
-                var symbol = invokedName.Identifier.Text;
-                if (describeFirstStringArgument && FirstStringArgument(invocation) is { } argument)
+                yield return new CSharpApiMatch(file, invokedName, invokedName.Identifier.Text)
                 {
-                    symbol = $"{symbol}(\"{argument}\")";
-                }
-
-                yield return new CSharpApiMatch(file, invokedName, symbol)
-                {
-                    SymbolWithoutArguments = describeFirstStringArgument ? invokedName.Identifier.Text : null,
+                    Usage =
+                        captureConfigurationSection && FirstStringArgument(invocation) is { } section
+                            ? new ApiUsage.ConfigurationSection(section)
+                            : null,
                 };
             }
         }
@@ -337,7 +336,10 @@ internal static class CSharpSyntaxQueries
 
             if (invokedName?.Identifier.Text == methodName && invocation.ArgumentList.Arguments.Count == argumentCount)
             {
-                yield return new CSharpApiMatch(file, invokedName, $"{methodName}({argumentCount} arg)");
+                yield return new CSharpApiMatch(file, invokedName, methodName)
+                {
+                    Usage = new ApiUsage.Invocation(argumentCount),
+                };
             }
         }
     }
@@ -357,7 +359,10 @@ internal static class CSharpSyntaxQueries
         {
             if (method.Identifier.Text == methodName && method.ParameterList.Parameters.Count == parameterCount)
             {
-                yield return new CSharpApiMatch(file, method, $"{methodName}({parameterCount} param)");
+                yield return new CSharpApiMatch(file, method, methodName)
+                {
+                    Usage = new ApiUsage.Declaration(parameterCount),
+                };
             }
         }
     }
@@ -444,7 +449,7 @@ internal static class CSharpSyntaxQueries
 
             if (arguments.Value[argumentIndex].Expression is AnonymousFunctionExpressionSyntax)
             {
-                yield return new CSharpApiMatch(file, creation, $"new {typeName}(.., lambda)");
+                yield return new CSharpApiMatch(file, creation, $"new {typeName}") { Usage = new ApiUsage.Lambda() };
             }
         }
     }
@@ -496,9 +501,9 @@ internal static class CSharpSyntaxQueries
                 continue;
             }
 
-            yield return new CSharpApiMatch(file, creation, $"new {typeName}(.., {argument})")
+            yield return new CSharpApiMatch(file, creation, $"new {typeName}")
             {
-                SymbolWithoutArguments = $"new {typeName}",
+                Usage = new ApiUsage.ConstructorArgument(argument.ToString()),
             };
         }
     }

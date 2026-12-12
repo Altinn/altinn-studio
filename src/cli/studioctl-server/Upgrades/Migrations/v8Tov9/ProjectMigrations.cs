@@ -74,7 +74,7 @@ internal sealed class ProjectMigrations(
         try
         {
             var inspection = AppTargetFrameworkMigration.Inspect(projectFile, options.TargetFramework);
-            foreach (var message in inspection.Result.Messages)
+            foreach (var message in inspection.Result.LegacyMessages)
                 log.Message(message.Status, message.Text);
             frameworkPlan = inspection.Plan;
         }

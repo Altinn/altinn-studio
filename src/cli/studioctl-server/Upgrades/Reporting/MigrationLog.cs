@@ -4,7 +4,7 @@ namespace Altinn.Studio.Cli.Upgrade;
 internal sealed class MigrationLog
 {
     private readonly List<UpgradeMessage> _messages = [];
-    private IReadOnlyList<UpgradeFinding> _findings = [];
+    private readonly List<UpgradeFinding> _findings = [];
 
     public MigrationResult Result => new(_messages, _findings);
 
@@ -22,5 +22,9 @@ internal sealed class MigrationLog
 
     public void Failed(string text) => Message(UpgradeMessageStatus.Failed, text);
 
-    public void DescribeStep(IReadOnlyList<UpgradeFinding> findings) => _findings = findings;
+    public void Add(UpgradeFinding finding) => _findings.Add(finding);
+
+    public void AddRange(IEnumerable<UpgradeFinding> findings) => _findings.AddRange(findings);
+
+    public void DescribeStep(IReadOnlyList<UpgradeFinding> findings) => AddRange(findings);
 }

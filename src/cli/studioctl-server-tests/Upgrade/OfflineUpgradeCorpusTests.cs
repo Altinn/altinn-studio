@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.Common.Domain;
 using Studioctl.Tests.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade;
@@ -89,28 +91,47 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         Assert.False(SameManualActions([first, second], [first, moved]));
     }
 
-    // Offsets can move when an earlier declaration is edited. Keep the actual decision,
-    // affected declarations and multiplicity local to this comparison.
+    [Fact]
+    public void ComparesActionsAndTheirGroupedSitesEvenWithinOneTopic()
+    {
+        var one = new CSharpApiMatch("Handler.cs", 10, "UseClient");
+        var two = new CSharpApiMatch("Other.cs", 2, "UseClient");
+        var first = Assert.Single(WarnOnlyDetector.Report(ApiAction.RemoveClientOverride, [one, two]).Findings);
+        var second = Assert.Single(WarnOnlyDetector.Report(ApiAction.ReplaceTokenProvider, [one]).Findings);
+        var moved = Assert.Single(
+            WarnOnlyDetector.Report(ApiAction.RemoveClientOverride, [new("Handler.cs", 20, "UseClient"), two]).Findings
+        );
+
+        Assert.True(SameManualActions([first, second], [second, moved]));
+        Assert.False(SameManualActions([first, second], [first]));
+        Assert.False(SameManualActions([first, second], [first, second, second]));
+        var split = first.Evidence.Select(e => first with { Evidence = [e] }).ToList();
+        Assert.False(SameManualActions([first], split));
+        Assert.False(SameManualActions([first], [split[0]]));
+    }
+
+    [Fact]
+    public void ComparesCorrectiveDataAndManualWorkBlockedByAPrerequisite()
+    {
+        var file = new UpgradeEvidence("App/config/Example.json", 0, "")
+        {
+            FileName = new FileNameCorrection("example.json", false),
+        };
+        var action = UpgradeFinding.Manual("app.fileNameCase", evidence: [file]);
+        var folder = action with { Evidence = [file with { FileName = file.FileName with { IsFolder = true } }] };
+        var blocked = action with { Disposition = UpgradeDisposition.Blocked };
+
+        Assert.False(SameManualActions([action], [folder]));
+        Assert.False(SameManualActions([blocked], []));
+        Assert.False(SameManualActions([action], [blocked]));
+    }
+
+    // Moving a declaration is harmless. Dropping a site, regrouping two decisions, changing
+    // a suggested correction or omitting a blocked manual action is observable to a client.
     private static bool SameManualActions(IReadOnlyList<UpgradeFinding> before, IReadOnlyList<UpgradeFinding> after)
     {
         static Dictionary<ManualAction, int> Actions(IReadOnlyList<UpgradeFinding> findings) =>
-            findings
-                .Where(f => f.Disposition == UpgradeDisposition.Manual)
-                .SelectMany(f =>
-                    f.Evidence.DefaultIfEmpty()
-                        .Select(site => new ManualAction(
-                            f.RuleId,
-                            f.Code,
-                            f.ActionId,
-                            f.Subject,
-                            site?.Path,
-                            site?.Symbol,
-                            site?.Layout,
-                            site?.Binding is { } b ? b with { Start = 0, End = 0 } : null
-                        ))
-                )
-                .CountBy(action => action)
-                .ToDictionary();
+            findings.Where(f => f.RequiresManualWork).CountBy(ManualAction.From).ToDictionary();
 
         var expected = Actions(before);
         var actual = Actions(after);
@@ -120,13 +141,45 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
     private sealed record ManualAction(
         string? Rule,
         string Code,
+        string Topic,
         string Action,
         string Subject,
-        string? Path,
-        string? Symbol,
-        LayoutSetLocation? Layout,
-        TaskBindingLocation? Binding
-    );
+        UpgradeSeverity Severity,
+        UpgradeDisposition? Disposition,
+        ValueList<UpgradeEvidence> Sites,
+        UpgradeDetail? Detail
+    )
+    {
+        internal static ManualAction From(UpgradeFinding finding) =>
+            new(
+                finding.RuleId,
+                finding.Code,
+                finding.Topic,
+                finding.ActionId,
+                finding.Subject,
+                finding.Severity,
+                finding.Disposition,
+                [.. finding.Evidence.Select(WithoutOffsets)],
+                WithoutLocations(finding.Detail)
+            );
+
+        private static UpgradeEvidence WithoutOffsets(UpgradeEvidence site) =>
+            site with
+            {
+                Line = 0,
+                Binding = site.Binding is { } binding ? binding with { Start = 0, End = 0 } : null,
+            };
+
+        private static UpgradeDetail? WithoutLocations(UpgradeDetail? detail) =>
+            detail switch
+            {
+                RemovedApiSites sites => new RemovedApiSites([.. sites.Matches.Select(WithoutLines)]),
+                _ => detail,
+            };
+
+        private static CSharpApiMatch WithoutLines(CSharpApiMatch match) =>
+            new(match.RelativePath, 0, match.Symbol) { BaseType = match.BaseType, Usage = match.Usage };
+    }
 
     private sealed record Totals(
         int Inputs,
@@ -236,9 +289,8 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         var outcome = await OfflineUpgrade.Run(copy.Root, report, TextWriter.Null, copy.Journal, token);
         copy.EnsureSourceUnchanged(token);
         var candidate = copy.InspectCandidate(token, requireOwnership: true);
-        var hasTodo =
-            report.Steps.SelectMany(s => s.Messages).Any(m => m.Status == UpgradeMessageStatus.Todo)
-            || report.Findings.Any(f => f.Severity == UpgradeSeverity.Manual);
+        using var plan = new UpgradePlan(outcome, report, "", "");
+        var hasTodo = plan.Findings.Any(f => f.RequiresManualWork);
         if (
             outcome == UpgradeOutcome.Refused
             || (outcome == UpgradeOutcome.Completed && hasTodo)
@@ -246,6 +298,6 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
             || candidate.Changes.Any(c => c.Owners.Count == 0)
         )
             throw new InvalidDataException();
-        return (outcome, candidate, report.Findings);
+        return (outcome, candidate, plan.Findings);
     }
 }

@@ -92,7 +92,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         // delete, so it runs after the detector and takes what it found.
         var inventory = new MaskinportenScopeInventory(scanner, projectFolder, detector.ConfiguredScopes()).Describe();
 
-        return new MigrationResult([.. sections.Messages, .. inventory.Messages]);
+        return new MigrationResult([.. sections.LegacyMessages, .. inventory.LegacyMessages]);
     }
 
     internal static IEnumerable<Migration> LayoutSettings(string projectFolder)

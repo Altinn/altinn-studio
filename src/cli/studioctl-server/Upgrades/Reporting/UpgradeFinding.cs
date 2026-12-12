@@ -4,6 +4,15 @@ using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
+/// <summary>
+/// Typed facts for a particular decision. The host can translate them to the public response.
+/// A persisted report must explicitly select safe fields. Local diagnostics can include app data.
+/// </summary>
+internal abstract record UpgradeDetail
+{
+    private protected UpgradeDetail() { }
+}
+
 /// <summary>How a finding affects an upgrade, independent of how a client renders it.</summary>
 internal enum UpgradeSeverity
 {
@@ -28,6 +37,13 @@ internal sealed record UpgradeFinding(
     IReadOnlyList<UpgradeEvidence> Evidence
 )
 {
+    internal UpgradeDetail? Detail { get; init; }
+
+    // A blocked proposal can still require a manual decision. Keep severity and
+    // disposition independent and use this same test in the engine and the corpus.
+    internal bool RequiresManualWork => Severity == UpgradeSeverity.Manual || Disposition == UpgradeDisposition.Manual;
+    internal bool IsFailure => Severity == UpgradeSeverity.Error || Disposition == UpgradeDisposition.Failed;
+
     /// <summary>The producing rule, shared with progress, steps and changed file owners.</summary>
     public string? RuleId { get; init; }
 
@@ -38,8 +54,6 @@ internal sealed record UpgradeFinding(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public UpgradeDisposition? Disposition { get; init; }
 
-    // Structured rules supply codes and typed evidence. The legacy title and guidance
-    // remain for rules whose text still originates in the server.
     internal static UpgradeFinding Decision(
         string code,
         string topic,
@@ -48,6 +62,74 @@ internal sealed record UpgradeFinding(
         UpgradeDisposition disposition,
         IReadOnlyList<UpgradeEvidence> evidence
     ) => new(code, topic, actionId, "", severity, null, null, evidence) { Disposition = disposition };
+
+    internal static UpgradeFinding Manual(
+        string code,
+        UpgradeDetail? detail = null,
+        string subject = "",
+        IReadOnlyList<UpgradeEvidence>? evidence = null
+    ) => Create(code, UpgradeSeverity.Manual, UpgradeDisposition.Manual, detail, subject, evidence);
+
+    internal static UpgradeFinding Review(
+        string code,
+        UpgradeDetail? detail = null,
+        string subject = "",
+        IReadOnlyList<UpgradeEvidence>? evidence = null
+    ) => Create(code, UpgradeSeverity.Review, UpgradeDisposition.Advisory, detail, subject, evidence);
+
+    internal static UpgradeFinding Info(
+        string code,
+        UpgradeDetail? detail = null,
+        string subject = "",
+        IReadOnlyList<UpgradeEvidence>? evidence = null
+    ) => Create(code, UpgradeSeverity.Info, UpgradeDisposition.Information, detail, subject, evidence);
+
+    internal static UpgradeFinding Changed(
+        string code,
+        UpgradeDetail? detail = null,
+        string subject = "",
+        IReadOnlyList<UpgradeEvidence>? evidence = null
+    ) => Create(code, UpgradeSeverity.Info, UpgradeDisposition.Verified, detail, subject, evidence);
+
+    internal static UpgradeFinding Checked(
+        string code,
+        UpgradeDetail? detail = null,
+        string subject = "",
+        IReadOnlyList<UpgradeEvidence>? evidence = null
+    ) => Create(code, UpgradeSeverity.Info, UpgradeDisposition.Checked, detail, subject, evidence);
+
+    internal static UpgradeFinding Skip(
+        string code,
+        UpgradeDetail? detail = null,
+        string subject = "",
+        IReadOnlyList<UpgradeEvidence>? evidence = null
+    ) => Create(code, UpgradeSeverity.Info, UpgradeDisposition.Unchanged, detail, subject, evidence);
+
+    internal static UpgradeFinding Failed(
+        string code,
+        UpgradeDetail? detail = null,
+        string subject = "",
+        IReadOnlyList<UpgradeEvidence>? evidence = null
+    ) => Create(code, UpgradeSeverity.Error, UpgradeDisposition.Failed, detail, subject, evidence);
+
+    private static UpgradeFinding Create(
+        string code,
+        UpgradeSeverity severity,
+        UpgradeDisposition disposition,
+        UpgradeDetail? detail,
+        string subject,
+        IReadOnlyList<UpgradeEvidence>? evidence
+    )
+    {
+        var separator = code.IndexOf('.');
+        if (separator <= 0 || separator == code.Length - 1)
+            throw new ArgumentException("Expected a topic and action, separated by a dot.", nameof(code));
+        return Decision(code, code[..separator], code[(separator + 1)..], severity, disposition, evidence ?? []) with
+        {
+            Subject = subject,
+            Detail = detail,
+        };
+    }
 }
 
 /// <summary>A repository-relative location. Line is one-based, or zero for a whole file.</summary>
@@ -77,6 +159,9 @@ internal sealed record UpgradeEvidence(string Path, int Line, string Symbol)
 internal enum UpgradeDisposition
 {
     Verified,
+    Checked,
+    Unchanged,
+    Information,
     Advisory,
     Manual,
     Blocked,
