@@ -64,11 +64,11 @@ public sealed class TargetProjectLoaderTests
     {
         var reason = TargetProjectLoader.EvaluateCompilation(
             Compile("", V9Reference),
-            "dotnet restore exited with 1: NU1301",
+            new CompilationIssue.Restore(1, "NU1301"),
             TestContext.Current.CancellationToken
         );
 
-        Assert.Contains("NU1301", reason);
+        Assert.Equal(new CompilationIssue.Restore(1, "NU1301"), reason);
     }
 
     [Fact]
@@ -77,12 +77,10 @@ public sealed class TargetProjectLoaderTests
         var oldApi = Compile("", V8Reference);
         var lookalike = Compile(V9Api);
 
-        Assert.Contains(
-            "v9 API",
+        Assert.IsType<CompilationIssue.MissingTargetApi>(
             TargetProjectLoader.EvaluateCompilation(oldApi, null, TestContext.Current.CancellationToken)
         );
-        Assert.Contains(
-            "v9 API",
+        Assert.IsType<CompilationIssue.MissingTargetApi>(
             TargetProjectLoader.EvaluateCompilation(lookalike, null, TestContext.Current.CancellationToken)
         );
     }
@@ -92,8 +90,7 @@ public sealed class TargetProjectLoaderTests
     {
         var compilation = CSharpCompilation.Create("App", references: [V9Reference]);
 
-        Assert.Contains(
-            "framework references",
+        Assert.IsType<CompilationIssue.MissingFramework>(
             TargetProjectLoader.EvaluateCompilation(compilation, null, TestContext.Current.CancellationToken)
         );
     }
@@ -120,10 +117,10 @@ public sealed class TargetProjectLoaderTests
             MetadataReference.CreateFromImage(assembly.ToArray())
         );
 
-        Assert.Contains(
-            "CS0012",
+        var problem = Assert.IsType<CompilationIssue.MissingReference>(
             TargetProjectLoader.EvaluateCompilation(compilation, null, TestContext.Current.CancellationToken)
         );
+        Assert.Equal("CS0012", problem.Code);
     }
 
     [Fact]
@@ -186,7 +183,8 @@ public sealed class TargetProjectLoaderTests
             TestContext.Current.CancellationToken
         );
         Assert.Empty(analysis.Projects);
-        Assert.Contains("Shared", analysis.UnavailableReason);
+        var configuration = Assert.IsType<CompilationIssue.Configuration>(analysis.Problem);
+        Assert.Contains("Shared", Assert.IsType<CompilationIssue.Load>(configuration.Issue).Diagnostic);
     }
 
     [Fact]
@@ -206,7 +204,7 @@ public sealed class TargetProjectLoaderTests
 
         Assert.Equal(["Debug", "Release"], configurations);
         Assert.Equal(2, analysis.Projects.Count);
-        Assert.Null(analysis.UnavailableReason);
+        Assert.Null(analysis.Problem);
         Assert.False(debug.IsDisposed);
         Assert.False(release.IsDisposed);
         analysis.Dispose();
@@ -228,7 +226,10 @@ public sealed class TargetProjectLoaderTests
         );
 
         Assert.Empty(analysis.Projects);
-        Assert.StartsWith("Release:", analysis.UnavailableReason);
+        Assert.Equal(
+            new CompilationIssue.Configuration("Release", new CompilationIssue.MissingTargetApi()),
+            analysis.Problem
+        );
         Assert.True(debug.IsDisposed);
         Assert.True(release.IsDisposed);
     }
@@ -262,7 +263,7 @@ public sealed class TargetProjectLoaderTests
         {
             using var analysis = await TargetProjectLoader.LoadAsync(Load, TestContext.Current.CancellationToken);
             Assert.Empty(analysis.Projects);
-            Assert.Contains("MSBuild unavailable", analysis.UnavailableReason);
+            Assert.Contains("MSBuild unavailable", Assert.IsType<CompilationIssue.Load>(analysis.Problem).Diagnostic);
         }
         Assert.True(debug.IsDisposed);
     }

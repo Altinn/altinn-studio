@@ -7,9 +7,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// The outcome of trying to compile the app against its current (v8) packages: either a usable
 /// <see cref="Compilation"/>, or the reason there is none and detection falls back to syntax.
 /// </summary>
-internal sealed record SemanticAnalysis(Compilation? Compilation, string? UnavailableReason)
+internal sealed record SemanticAnalysis(Compilation? Compilation, CompilationIssue? Problem)
 {
-    public static SemanticAnalysis Unavailable(string reason) => new(null, reason);
+    public static SemanticAnalysis Unavailable(CompilationIssue problem) => new(null, problem);
 }
 
 /// <summary>
@@ -68,25 +68,16 @@ internal static class V8CompilationLoader
         }
         catch (Exception exception)
         {
-            result = SemanticAnalysis.Unavailable(exception.Message);
+            result = SemanticAnalysis.Unavailable(new CompilationIssue.Load(exception.Message));
         }
         timer.Stop();
 
-        if (result.Compilation is not null)
-        {
-            step.Ok(
-                $"Compiled the app against its current packages in {timer.Elapsed.TotalSeconds:0.0}s - "
-                    + "detection uses exact symbol information."
-            );
-        }
-        else
-        {
-            step.Warning(
-                $"Semantic analysis unavailable after {timer.Elapsed.TotalSeconds:0.0}s - falling back to "
-                    + $"syntax-based detection ({result.UnavailableReason}). The upgrade still runs; detection "
-                    + "may over-report."
-            );
-        }
+        var analysis = new SourceAnalysis(timer.Elapsed, result.Problem);
+        step.Describe([
+            result.Compilation is null
+                ? UpgradeFinding.Review("analysis.syntax", analysis)
+                : UpgradeFinding.Checked("analysis.semantic", analysis),
+        ]);
         return result;
     }
 
@@ -115,27 +106,20 @@ internal static class V8CompilationLoader
     internal static SemanticAnalysis EvaluateCompilation(
         Compilation? compilation,
         IReadOnlyList<string> loadFailures,
-        string? restoreError,
+        CompilationIssue.Restore? restoreError,
         CancellationToken cancellationToken
     )
     {
         if (compilation is null)
         {
-            return SemanticAnalysis.Unavailable("the project produced no compilation");
+            return SemanticAnalysis.Unavailable(new CompilationIssue.NoSourceCompilation());
         }
 
         if (compilation.GetTypeByMetadataName(V8ProbeTypeMetadataName) is null)
         {
-            var context = "is the app on v8 packages, and is the SDK the app targets installed?";
-            if (loadFailures.Count > 0)
-            {
-                context = loadFailures[0];
-            }
-            else if (restoreError is not null)
-            {
-                context = restoreError;
-            }
-            return SemanticAnalysis.Unavailable($"the compilation does not resolve the Altinn.App v8 API ({context})");
+            CompilationIssue? cause =
+                loadFailures.Count > 0 ? new CompilationIssue.Load(loadFailures[0]) : restoreError;
+            return SemanticAnalysis.Unavailable(new CompilationIssue.MissingSourceApi(cause));
         }
 
         var errors = compilation
@@ -147,9 +131,11 @@ internal static class V8CompilationLoader
             // The first error makes the reason actionable; the count says whether it is the only one.
             var first = errors[0];
             return SemanticAnalysis.Unavailable(
-                $"the app does not compile before the upgrade ({errors.Count} error(s), first: "
-                    + $"{first.Id} {first.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}); "
-                    + "fix the build or proceed with syntax-based detection"
+                new CompilationIssue.SourceErrors(
+                    errors.Count,
+                    first.Id,
+                    first.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+                )
             );
         }
 

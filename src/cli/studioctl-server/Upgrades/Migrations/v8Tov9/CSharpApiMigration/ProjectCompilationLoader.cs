@@ -4,12 +4,15 @@ using Microsoft.CodeAnalysis.MSBuild;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>Owns the workspace as long as its project is needed for semantic analysis or editing.</summary>
-internal sealed class LoadedProject(Project project, IReadOnlyList<string> loadFailures, string? restoreError)
-    : IDisposable
+internal sealed class LoadedProject(
+    Project project,
+    IReadOnlyList<string> loadFailures,
+    CompilationIssue.Restore? restoreError
+) : IDisposable
 {
     public Project Project { get; } = project;
     public IReadOnlyList<string> LoadFailures { get; } = loadFailures;
-    public string? RestoreError { get; } = restoreError;
+    public CompilationIssue.Restore? RestoreError { get; } = restoreError;
 
     public void Dispose() => Project.Solution.Workspace.Dispose();
 }
@@ -63,7 +66,7 @@ internal static class ProjectCompilationLoader
         }
     }
 
-    private static async Task<string?> RunRestoreAsync(
+    private static async Task<CompilationIssue.Restore?> RunRestoreAsync(
         string projectFolder,
         string projectFile,
         string? configuration,
@@ -81,7 +84,6 @@ internal static class ProjectCompilationLoader
             return null;
         }
 
-        var error = DotnetRestore.FindError(output);
-        return $"dotnet restore exited with {exitCode}{(error is null ? "" : $": {error}")}";
+        return new CompilationIssue.Restore(exitCode, DotnetRestore.FindError(output));
     }
 }

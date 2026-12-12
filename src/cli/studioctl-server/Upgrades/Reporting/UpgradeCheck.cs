@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>One verification and its outcome, including checks that were unavailable or skipped.</summary>
-internal sealed record UpgradeCheck(string Name, string Status, string Reason = "")
+internal sealed record UpgradeCheck(string Name, string Status)
 {
     /// <summary>A stable reason when details of a refused request must remain in the local diagnostic.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -3,12 +3,12 @@ using Microsoft.CodeAnalysis;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>The target configurations and their workspaces, retained until simplification finishes.</summary>
-internal sealed class TargetProjectAnalysis(IReadOnlyList<Project> projects, string? unavailableReason) : IDisposable
+internal sealed class TargetProjectAnalysis(IReadOnlyList<Project> projects, CompilationIssue? problem) : IDisposable
 {
     public IReadOnlyList<Project> Projects { get; } = projects;
-    public string? UnavailableReason { get; } = unavailableReason;
+    public CompilationIssue? Problem { get; } = problem;
 
-    public static TargetProjectAnalysis Unavailable(string reason) => new([], reason);
+    public static TargetProjectAnalysis Unavailable(CompilationIssue problem) => new([], problem);
 
     public void Dispose()
     {
@@ -52,13 +52,18 @@ internal static class TargetProjectLoader
                 loadedProjects.Add(loaded);
                 if (loaded.LoadFailures.Count > 0)
                 {
-                    return TargetProjectAnalysis.Unavailable($"{configuration}: {loaded.LoadFailures[0]}");
+                    return TargetProjectAnalysis.Unavailable(
+                        new CompilationIssue.Configuration(
+                            configuration,
+                            new CompilationIssue.Load(loaded.LoadFailures[0])
+                        )
+                    );
                 }
                 var compilation = await loaded.Project.GetCompilationAsync(cancellationToken);
                 var reason = EvaluateCompilation(compilation, loaded.RestoreError, cancellationToken);
                 if (reason is not null)
                 {
-                    return TargetProjectAnalysis.Unavailable($"{configuration}: {reason}");
+                    return TargetProjectAnalysis.Unavailable(new CompilationIssue.Configuration(configuration, reason));
                 }
             }
 
@@ -71,7 +76,7 @@ internal static class TargetProjectLoader
         }
         catch (Exception exception)
         {
-            return TargetProjectAnalysis.Unavailable(exception.Message);
+            return TargetProjectAnalysis.Unavailable(new CompilationIssue.Load(exception.Message));
         }
         finally
         {
@@ -85,9 +90,9 @@ internal static class TargetProjectLoader
         }
     }
 
-    internal static string? EvaluateCompilation(
+    internal static CompilationIssue? EvaluateCompilation(
         Compilation? compilation,
-        string? restoreError,
+        CompilationIssue.Restore? restoreError,
         CancellationToken cancellationToken
     )
     {
@@ -98,7 +103,7 @@ internal static class TargetProjectLoader
         }
         if (compilation is null)
         {
-            return "the target project produced no compilation";
+            return new CompilationIssue.NoTargetCompilation();
         }
 
         var cancellationTokenType = compilation.GetTypeByMetadataName("System.Threading.CancellationToken");
@@ -107,7 +112,7 @@ internal static class TargetProjectLoader
             || cancellationTokenType is null
         )
         {
-            return "the target framework references are unavailable";
+            return new CompilationIssue.MissingFramework();
         }
 
         // Assembly versions are not reliable for source ProjectReferences. This signature changed in
@@ -124,7 +129,7 @@ internal static class TargetProjectLoader
                 ) != true
         )
         {
-            return "the compilation does not resolve the Altinn.App v9 API";
+            return new CompilationIssue.MissingTargetApi();
         }
 
         // Source errors can be useful TODOs after migration. Missing framework/assembly references
@@ -137,6 +142,9 @@ internal static class TargetProjectLoader
             );
         return referenceError is null
             ? null
-            : $"the target references are incomplete ({referenceError.Id}: {referenceError.GetMessage(System.Globalization.CultureInfo.InvariantCulture)})";
+            : new CompilationIssue.MissingReference(
+                referenceError.Id,
+                referenceError.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+            );
     }
 }

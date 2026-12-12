@@ -9,7 +9,17 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
-internal sealed record TypeReferenceFinalizationResult(IReadOnlyList<DocumentEdit> Edits, string? SkipReason = null);
+internal enum NameVerification
+{
+    Unverified,
+    NoCompilation,
+    ConditionalCompilation,
+}
+
+internal sealed record TypeReferenceFinalizationResult(
+    IReadOnlyList<DocumentEdit> Edits,
+    NameVerification Reason = NameVerification.Unverified
+);
 
 /// <summary>
 /// Simplifies migration-generated type references after all rewrites, against the upgraded project's
@@ -44,44 +54,45 @@ internal static class GeneratedTypeReferenceFinalizer
             {
                 if (!HasReferences(scanner))
                     return new MigrationResult();
-                var log = new MigrationLog();
                 if (skipSemanticAnalysis)
-                {
-                    log.Skip("Kept generated type names qualified because semantic analysis is disabled.");
-                    return log.Result;
-                }
+                    return new MigrationResult(findings: [UpgradeFinding.Skip("analysis.namesDisabled")]);
 
                 try
                 {
                     using var target = await loadTarget(context.CancellationToken);
-                    if (target.Projects.Count == 0)
-                    {
-                        log.Warning(
-                            $"Kept generated type names qualified: target analysis is unavailable ({target.UnavailableReason})."
+                    if (target.Problem is { } problem)
+                        return new MigrationResult(
+                            findings: [UpgradeFinding.Review("analysis.targetUnavailable", problem)]
                         );
-                        return log.Result;
-                    }
+
                     var result = await PlanAsync(scanner, target.Projects, context.CancellationToken);
                     if (result.Edits.Count == 0)
                     {
-                        log.Skip(
-                            result.SkipReason is { } reason
-                                ? $"Kept generated type names qualified because {reason}."
-                                : "Kept generated type names qualified where simplification could not be verified."
-                        );
-                        return log.Result;
+                        var code = result.Reason switch
+                        {
+                            NameVerification.NoCompilation => "analysis.noTargetCompilation",
+                            NameVerification.ConditionalCompilation => "analysis.conditionalCompilation",
+                            _ => "analysis.namesUnverified",
+                        };
+                        return new MigrationResult(findings: [UpgradeFinding.Skip(code)]);
                     }
-                    log.Ok(
-                        $"Simplified generated type names in {result.Edits.Count} file(s) against the upgraded project's Debug and Release configurations."
+
+                    var sites = result.Edits.Select(edit =>
+                        UpgradeEvidence.File(UpgradeEvidence.Relative(context.Root, edit.Path))
                     );
-                    return log.Result.WithEdits(result.Edits);
+                    return new MigrationResult(
+                        findings: [UpgradeFinding.Changed("analysis.namesSimplified", evidence: [.. sites])],
+                        edits: result.Edits
+                    );
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    log.Warning(
-                        $"Could not finish simplifying generated type names ({exception.Message}). Remaining names were kept qualified."
+                    return new MigrationResult(
+                        findings:
+                        [
+                            UpgradeFinding.Review("analysis.namesFailed", new CompilationIssue.Load(exception.Message)),
+                        ]
                     );
-                    return log.Result;
                 }
             }
         );
@@ -108,7 +119,7 @@ internal static class GeneratedTypeReferenceFinalizer
         {
             if (await project.GetCompilationAsync(cancellationToken) is not { } compilation)
             {
-                return new([], "the target project did not provide a compilation");
+                return new([], NameVerification.NoCompilation);
             }
 
             // A declaration in another file can shadow an introduced name, even if the edited file
@@ -121,10 +132,7 @@ internal static class GeneratedTypeReferenceFinalizer
                         .Any(static trivia => trivia.IsKind(SyntaxKind.IfDirectiveTrivia))
                 )
                 {
-                    return new(
-                        [],
-                        "the app uses conditional compilation, so names cannot be verified for every set of preprocessor symbols"
-                    );
+                    return new([], NameVerification.ConditionalCompilation);
                 }
             }
         }

@@ -58,7 +58,7 @@ public sealed class V8CompilationLoaderTests
         var result = V8CompilationLoader.EvaluateCompilation(null, [], null, CancellationToken.None);
 
         Assert.Null(result.Compilation);
-        Assert.Contains("no compilation", result.UnavailableReason);
+        Assert.IsType<CompilationIssue.NoSourceCompilation>(result.Problem);
     }
 
     [Fact]
@@ -69,13 +69,13 @@ public sealed class V8CompilationLoaderTests
         var result = V8CompilationLoader.EvaluateCompilation(
             Compile("public class App { }"),
             ["Msbuild failed: The TargetFramework value '' was not recognized"],
-            "dotnet restore exited with 1",
+            new CompilationIssue.Restore(1, null),
             CancellationToken.None
         );
 
         Assert.Null(result.Compilation);
-        Assert.Contains("does not resolve the Altinn.App v8 API", result.UnavailableReason);
-        Assert.Contains("TargetFramework", result.UnavailableReason);
+        var problem = Assert.IsType<CompilationIssue.MissingSourceApi>(result.Problem);
+        Assert.Contains("TargetFramework", Assert.IsType<CompilationIssue.Load>(problem.Cause).Diagnostic);
     }
 
     [Fact]
@@ -84,12 +84,13 @@ public sealed class V8CompilationLoaderTests
         var result = V8CompilationLoader.EvaluateCompilation(
             Compile("public class App { }"),
             [],
-            "dotnet restore exited with 1: error NU1301: Unable to load the service index",
+            new CompilationIssue.Restore(1, "error NU1301: Unable to load the service index"),
             CancellationToken.None
         );
 
         Assert.Null(result.Compilation);
-        Assert.Contains("NU1301", result.UnavailableReason);
+        var problem = Assert.IsType<CompilationIssue.MissingSourceApi>(result.Problem);
+        Assert.Contains("NU1301", Assert.IsType<CompilationIssue.Restore>(problem.Cause).Diagnostic);
     }
 
     [Fact]
@@ -105,8 +106,9 @@ public sealed class V8CompilationLoaderTests
         );
 
         Assert.Null(result.Compilation);
-        Assert.Contains("does not compile before the upgrade", result.UnavailableReason);
-        Assert.Contains("CS", result.UnavailableReason);
+        var problem = Assert.IsType<CompilationIssue.SourceErrors>(result.Problem);
+        Assert.StartsWith("CS", problem.Code, StringComparison.Ordinal);
+        Assert.True(problem.Count > 0);
     }
 
     [Fact]
@@ -120,7 +122,7 @@ public sealed class V8CompilationLoaderTests
         );
 
         Assert.NotNull(result.Compilation);
-        Assert.Null(result.UnavailableReason);
+        Assert.Null(result.Problem);
     }
 
     [Fact]
@@ -165,7 +167,7 @@ public sealed class V8CompilationLoaderTests
             TestContext.Current.CancellationToken
         );
 
-        Assert.Null(result.UnavailableReason);
+        Assert.Null(result.Problem);
         Assert.NotNull(result.Compilation);
     }
 
@@ -181,7 +183,10 @@ public sealed class V8CompilationLoaderTests
         );
 
         Assert.Same(compilation, result.Compilation);
-        var step = Assert.Single(report.Steps);
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal("analysis.semantic", finding.Code);
+        Assert.True(finding.RequireDetail<SourceAnalysis>().Elapsed >= TimeSpan.Zero);
+        var step = Assert.Single(report.RenderedSteps);
         Assert.Equal("Semantic analysis", step.Name);
         var message = Assert.Single(step.Messages);
         Assert.Equal(UpgradeMessageStatus.Ok, message.Status);
@@ -195,11 +200,11 @@ public sealed class V8CompilationLoaderTests
 
         var result = await V8CompilationLoader.LoadAsync(
             report,
-            () => Task.FromResult(SemanticAnalysis.Unavailable("the project produced no compilation"))
+            () => Task.FromResult(SemanticAnalysis.Unavailable(new CompilationIssue.NoSourceCompilation()))
         );
 
         Assert.Null(result.Compilation);
-        var message = Assert.Single(Assert.Single(report.Steps).Messages);
+        var message = Assert.Single(Assert.Single(report.RenderedSteps).Messages);
         Assert.Equal(UpgradeMessageStatus.Warning, message.Status);
         Assert.Contains("falling back to syntax-based detection", message.Text);
         Assert.Contains("the project produced no compilation", message.Text);
@@ -216,8 +221,8 @@ public sealed class V8CompilationLoaderTests
         );
 
         Assert.Null(result.Compilation);
-        Assert.Equal("MSBuild could not be located", result.UnavailableReason);
-        var message = Assert.Single(Assert.Single(report.Steps).Messages);
+        Assert.Equal(new CompilationIssue.Load("MSBuild could not be located"), result.Problem);
+        var message = Assert.Single(Assert.Single(report.RenderedSteps).Messages);
         Assert.Equal(UpgradeMessageStatus.Warning, message.Status);
         Assert.Contains("MSBuild could not be located", message.Text);
     }

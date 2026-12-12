@@ -87,7 +87,7 @@ internal static class V8Tov9Upgrade
             );
             analysis = await V8CompilationLoader.LoadAsync(report, projectFolder, projectFile, token);
             report.Analysis = analysis.Compilation is null
-                ? new UpgradeCheck("analysis", "unavailable", "Used syntax-only detection")
+                ? new UpgradeCheck("analysis", "unavailable") { Code = "analysis.syntax" }
                 : new UpgradeCheck("analysis", "passed");
             compile.End(
                 analysis.Compilation is null ? UpgradeActivityState.Unavailable : UpgradeActivityState.Completed

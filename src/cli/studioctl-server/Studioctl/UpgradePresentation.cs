@@ -199,6 +199,7 @@ internal static partial class UpgradePresentation
     private static string Text(UpgradeFinding finding) =>
         finding.Code switch
         {
+            _ when finding.Code.StartsWith("analysis.", StringComparison.Ordinal) => AnalysisText(finding),
             "process.customTaskTypes" => CustomTaskTypes(finding),
             "csharp.noGlobalUsings" => "The project file declares no global usings",
             "csharp.noRedundantUsings" => "No using directive duplicates the project's global usings",
@@ -209,7 +210,7 @@ internal static partial class UpgradePresentation
                 $"Review the custom PDF layout '{pdf.LayoutName}' for task '{pdf.TaskId}'. It cannot be moved automatically to its own service task layout.",
             _ when finding.Code.StartsWith("metadata.", StringComparison.Ordinal) => MetadataText(finding),
             _ when finding.RuleId == "layouts.tasks" => LayoutText(finding),
-            _ => ProcessText(finding) ?? PdfText(finding) ?? Fallback(finding),
+            _ => ProcessText(finding) ?? PdfText(finding) ?? EFormidlingText(finding) ?? Fallback(finding),
         };
 
     private static string MetadataText(UpgradeFinding finding)

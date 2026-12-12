@@ -62,7 +62,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
 
         Assert.Equal(original, _app.Read("Types.cs"));
         Assert.DoesNotContain(
-            report.Steps.SelectMany(step => step.Messages),
+            report.RenderedSteps.SelectMany(step => step.Messages),
             message => message.Status == UpgradeMessageStatus.Warning
         );
     }
@@ -86,13 +86,15 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
             _ =>
                 throwDuringLoad
                     ? throw new InvalidOperationException("Target SDK unavailable")
-                    : Task.FromResult(TargetProjectAnalysis.Unavailable("Target SDK unavailable")),
+                    : Task.FromResult(
+                        TargetProjectAnalysis.Unavailable(new CompilationIssue.Load("Target SDK unavailable"))
+                    ),
             TestContext.Current.CancellationToken
         );
 
         Assert.Equal(original, _app.Read("Types.cs"));
-        Assert.Equal(UpgradeMessageStatus.Todo, Assert.Single(report.Steps[0].Messages).Status);
-        var cleanup = Assert.Single(report.Steps[1].Messages);
+        Assert.Equal(UpgradeMessageStatus.Todo, Assert.Single(report.RenderedSteps[0].Messages).Status);
+        var cleanup = Assert.Single(report.RenderedSteps[1].Messages);
         Assert.Equal(UpgradeMessageStatus.Warning, cleanup.Status);
         Assert.Contains("Target SDK unavailable", cleanup.Text);
     }
@@ -118,7 +120,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
             TestContext.Current.CancellationToken
         );
 
-        var message = Assert.Single(Assert.Single(report.Steps).Messages);
+        var message = Assert.Single(Assert.Single(report.RenderedSteps).Messages);
         Assert.Equal(UpgradeMessageStatus.Skip, message.Status);
         Assert.Contains("conditional compilation", message.Text);
         Assert.Equal(original, _app.Read("Types.cs"));
@@ -141,7 +143,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
                 {
                     cancellation.Cancel();
                     token.ThrowIfCancellationRequested();
-                    return Task.FromResult(TargetProjectAnalysis.Unavailable("Not reached"));
+                    return Task.FromResult(TargetProjectAnalysis.Unavailable(new CompilationIssue.Load("Not reached")));
                 },
                 cancellation.Token
             )
