@@ -39,7 +39,7 @@ internal static class GitOperations
     /// Add only verified app paths, even if another file changed after the clean-tree check.
     /// Build the index in memory and write it once after checking every path.
     /// </summary>
-    public static UpgradeMessage? StageChanges(string root, IEnumerable<UpgradeReceipt> changes)
+    public static UpgradeMessage StageChanges(string root, IEnumerable<UpgradeReceipt> changes)
     {
         using var repo = TryOpenRepository(root);
         if (repo is null)
@@ -72,13 +72,12 @@ internal static class GitOperations
             staged.Add(change);
         }
 
-        if (staged.Count == 0)
-            return null;
-        repo.Index.Write();
+        if (staged.Count != 0)
+            repo.Index.Write();
         foreach (var change in staged)
             change.Staged = true;
         return new UpgradeMessage(
-            $"Staged {staged.Count} updated file(s) - run 'git diff --cached' to review them.",
+            $"Staged the {staged.Count} updated file(s) - run 'git status' for overview and 'git diff --cached' to review them",
             UpgradeMessageStatus.Ok
         );
     }

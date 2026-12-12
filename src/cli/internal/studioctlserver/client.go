@@ -46,7 +46,8 @@ const (
 	studioctlServerRegisterTimeoutMargin = 2 * time.Second
 	// The v8->v9 upgrade restores and compiles the app against its current packages for exact
 	// detection (plus up to five more restores raising dependency floors), so on a cold NuGet cache
-	// allow minutes for the complete result even when progress streams immediately.
+	// the request runs for minutes, not seconds. Output is buffered server-side and only returned
+	// when the whole upgrade finishes.
 	studioctlServerUpgradeTimeout = 10 * time.Minute
 	studioctlServerShutdownWait   = 3 * time.Second
 	studioctlServerPollInterval   = 100 * time.Millisecond
@@ -148,13 +149,11 @@ type AppRegistration struct {
 
 // AppUpgrade describes an app upgrade request for studioctl-server.
 type AppUpgrade struct {
-	OnProgress               func(UpgradeProgress) `json:"-"`
-	ProjectFolder            string                `json:"projectFolder"`
-	StudioRoot               string                `json:"studioRoot,omitempty"`
-	Kind                     string                `json:"kind"`
-	ConvertPackageReferences bool                  `json:"convertPackageReferences,omitempty"`
-	AllowDirty               bool                  `json:"allowDirty,omitempty"`
-	Preview                  bool                  `json:"-"`
+	ProjectFolder            string `json:"projectFolder"`
+	StudioRoot               string `json:"studioRoot,omitempty"`
+	Kind                     string `json:"kind"`
+	ConvertPackageReferences bool   `json:"convertPackageReferences,omitempty"`
+	AllowDirty               bool   `json:"allowDirty,omitempty"`
 }
 
 // AppUpgradeStatus describes what a migration step did: "OK", "INFO", "SKIP", "WARN", "TODO" or "FAIL".
@@ -178,16 +177,14 @@ type AppUpgradeMessage struct {
 
 // AppUpgradeStep groups everything one migration step reported.
 type AppUpgradeStep struct {
-	RuleID     string              `json:"ruleId,omitempty"`
-	Name       string              `json:"name"`
-	Messages   []AppUpgradeMessage `json:"messages"`
-	Structured bool                `json:"structured,omitempty"`
+	Name     string              `json:"name"`
+	Messages []AppUpgradeMessage `json:"messages"`
 }
 
-// AppUpgradeResult carries the durable v9 report alongside transient diagnostics.
-// The older frontend and backend upgrades only return text and an exit code.
+// AppUpgradeResult describes a studioctl-server upgrade result.
+//
+// Steps carries the structured report the CLI renders itself and is only used for newer migrations (v9). Output is used for older migrations (v4, v8) and is printed verbatim by the CLI.
 type AppUpgradeResult struct {
-	Report   *UpgradeReport   `json:"report,omitempty"`
 	Message  string           `json:"message"`
 	Output   string           `json:"output"`
 	Error    string           `json:"error"`
@@ -195,12 +192,12 @@ type AppUpgradeResult struct {
 	ExitCode int              `json:"exitCode"`
 }
 
-// The upgrade exit codes studioctl-server reports, including a distinct result for manual work.
+// The upgrade exit codes studioctl-server reports, mirroring the Exit* constants in V8Tov9Upgrade.cs.
 const (
 	AppUpgradeExitSuccess            = 0 // Everything applied cleanly.
 	AppUpgradeExitError              = 1 // The upgrade failed.
 	AppUpgradeExitUnsupportedVersion = 2 // The app is not on a version this upgrade can start from.
-	AppUpgradeExitManualRequired     = 3 // Manual work is required. Check the report to see what was applied.
+	AppUpgradeExitManualRequired     = 3 // Applied, but something is left for the user to finish by hand.
 )
 
 // Failed indicates whether the upgrade hit a hard error. Any non-zero code that is not the manual-action signal counts as failure.
@@ -465,29 +462,23 @@ func (c *Client) UpgradeApp(ctx context.Context, upgrade AppUpgrade) (AppUpgrade
 	ctx, cancel := context.WithTimeout(ctx, studioctlServerUpgradeTimeout)
 	defer cancel()
 
-	// An old server would ignore a preview flag in the JSON and change the checkout.
-	path := upgradePath
-	if upgrade.Preview {
-		path += "/preview"
-	}
-	req, err := c.newRequest(ctx, http.MethodPost, path, bytes.NewReader(body))
+	req, err := c.newRequest(
+		ctx,
+		http.MethodPost,
+		upgradePath,
+		bytes.NewReader(body),
+	)
 	if err != nil {
 		return AppUpgradeResult{}, fmt.Errorf("build app upgrade request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	// Never replay a mutating POST on a redirect.
-	client := *c.http
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	resp, err := client.Do(req)
+	resp, err := c.http.Do(req)
 	if err != nil {
 		return AppUpgradeResult{}, classifyClientError(err)
 	}
 	defer closeResponseBody(resp)
 
-	if upgrade.Preview && resp.StatusCode == http.StatusNotFound {
-		return AppUpgradeResult{}, errPreviewUnsupported
-	}
 	if resp.StatusCode != http.StatusOK {
 		var result AppUpgradeResult
 		if err := json.NewDecoder(resp.Body).Decode(&result); err == nil && result.Message != "" {
@@ -496,7 +487,12 @@ func (c *Client) UpgradeApp(ctx context.Context, upgrade AppUpgrade) (AppUpgrade
 		return AppUpgradeResult{}, fmt.Errorf("%w: %s", errUnexpectedUpgradeStatus, resp.Status)
 	}
 
-	return decodeUpgradeResponse(resp, upgrade)
+	var result AppUpgradeResult
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return AppUpgradeResult{}, fmt.Errorf("decode app upgrade response: %w", err)
+	}
+
+	return result, nil
 }
 
 func (c *Client) newRequest(

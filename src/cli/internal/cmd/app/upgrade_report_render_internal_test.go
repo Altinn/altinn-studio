@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/studioctlserver"
 	"altinn.studio/studioctl/internal/ui"
 )
@@ -16,9 +17,9 @@ func renderedLines(t *testing.T, steps []studioctlserver.AppUpgradeStep) []strin
 	t.Setenv("NO_COLOR", "1")
 
 	var stdout bytes.Buffer
-	renderRemainingSteps(ui.NewOutput(&stdout, io.Discard, false), steps, true)
-	rendered := strings.TrimSuffix(strings.ReplaceAll(stdout.String(), "\r\n", "\n"), "\n")
-	return strings.Split(rendered, "\n")
+	renderUpgradeSteps(ui.NewOutput(&stdout, io.Discard, false), steps)
+	rendered := strings.TrimSuffix(stdout.String(), osutil.LineBreak)
+	return strings.Split(rendered, osutil.LineBreak)
 }
 
 func TestRenderUpgradeStepsRendersStatusLabels(t *testing.T) {
@@ -51,18 +52,15 @@ func TestRenderUpgradeStepsRendersStatusLabels(t *testing.T) {
 		},
 	})
 
-	// Each status has its own line. All the messages for one step share a heading.
+	// The step name is a column of its own, repeated on every message the step reported, so each line
+	// stands on its own and the statuses line up down the left edge.
 	want := []string{
-		"", "Project file",
-		"  OK    Altinn.App packages set to 9.0.1",
-		"", "Dockerfile",
-		"  SKIP  Already targets net10.0",
-		"", "Removed v9 C# APIs",
-		"  INFO  Folder operations: 2 renamed",
-		"  WARN  SqlClient stays pinned at 5.1.0",
-		"  TODO  Validator.cs:42 implements IInstanceValidator",
-		"", "Data processors",
-		"  FAIL  Unexpected character at line 12",
+		" OK    Project file        Altinn.App packages set to 9.0.1",
+		" SKIP  Dockerfile          Already targets net10.0",
+		" INFO  Removed v9 C# APIs  Folder operations: 2 renamed",
+		" WARN  Removed v9 C# APIs  SqlClient stays pinned at 5.1.0",
+		" TODO  Removed v9 C# APIs  Validator.cs:42 implements IInstanceValidator",
+		" FAIL  Data processors     Unexpected character at line 12",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("lines = %q, want %q", got, want)
@@ -82,9 +80,8 @@ func TestRenderUpgradeStepsKeepsMultilineTextAligned(t *testing.T) {
 	// Exception text can be multi-line: the breaks are kept, and continuation lines align under the
 	// first, with the label and the step name only on the first row.
 	want := []string{
-		"", "Project file",
-		"  TODO  first line",
-		"        second line",
+		" TODO  Project file  first line",
+		"                     second line",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("lines = %q, want %q", got, want)

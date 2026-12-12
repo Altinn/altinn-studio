@@ -1,102 +1,95 @@
 package app
 
 import (
-	"fmt"
-	"slices"
 	"strings"
 
 	"altinn.studio/studioctl/internal/studioctlserver"
 	"altinn.studio/studioctl/internal/ui"
 )
 
-// Frontend v4 and backend v8 return text. V9 also uses this path for any
-// diagnostic that cannot be stored in the structured report.
-func printUpgradeOutput(out *ui.Output, result studioctlserver.AppUpgradeResult) {
+// upgradeStatusWidth fixes the width of the status column, so it stays four cells wide - the widest
+// label - even in a run that only reported OK.
+const upgradeStatusWidth = 4
+
+// PrintUpgradeResult prints what an upgrade reported, in turn: its steps, any free text, any error, and
+// the closing verdict.
+func PrintUpgradeResult(out *ui.Output, result studioctlserver.AppUpgradeResult) {
+	renderUpgradeSteps(out, result.Steps)
 	if result.Output != "" {
 		out.Print(result.Output)
 	}
 	if result.Error != "" {
-		out.Diagnostic(result.Error, ui.CellStyleError)
+		out.Error(result.Error)
 	}
+	printUpgradeVerdict(out, result.ExitCode)
 }
 
-// renderRemainingSteps emits one heading per step, never the text of an
-// already represented finding. Show the complete diagnostic, including any
-// supporting information, when a step requires attention.
-func renderRemainingSteps(out *ui.Output, steps []studioctlserver.AppUpgradeStep, verbose bool) {
+// renderUpgradeSteps prints the steps studioctl-server reported: one line per message, with its status
+// label and the migration step it belongs to. For example:
+//
+//	OK    Project file  Altinn.App packages set to 9.0.1
+//	WARN  Project file  Verify that the project restores
+//	SKIP  Dockerfile    Already targets net10.0
+func renderUpgradeSteps(out *ui.Output, steps []studioctlserver.AppUpgradeStep) {
+	table := ui.NewTable(
+		ui.NewColumn("").WithWidth(upgradeStatusWidth),
+		ui.NewColumn(""),
+		ui.NewColumn(""),
+	).Indent(1)
+
 	for _, step := range steps {
-		// Only a failed tool's transient output may add information to a structured step.
-		if step.Structured && (!verbose || !hasToolFailure(step)) || !verbose && !hasDiagnostic(step) {
-			continue
-		}
-		out.Println("\n" + out.Styled(step.Name, ui.CellStyleBold))
 		for _, message := range step.Messages {
-			if !verbose &&
-				(message.Status == studioctlserver.AppUpgradeStatusSkip || message.Status == studioctlserver.AppUpgradeStatusOK) {
-				continue
-			}
-			status := out.Styled(fmt.Sprintf("%-4s", message.Status), upgradeStatusStyle(message.Status))
-			// Align continuations with the message, independent of ANSI styling.
-			text := strings.ReplaceAll(strings.ReplaceAll(message.Text, "\r\n", "\n"), "\r", "\n")
-			lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-			out.Printlnf("  %s  %s", status, lines[0])
-			for _, line := range lines[1:] {
-				out.Println("        " + line)
+			label, labelStyle, textStyle := upgradeStatusStyle(message.Status)
+			for i, line := range splitByNewLines(message.Text) {
+				labelCell := ui.Empty()
+				stepNameCell := ui.Empty()
+				if i == 0 {
+					labelCell = ui.Cell{Text: label, Style: labelStyle}
+					stepNameCell = ui.Cell{Text: step.Name, Style: ui.CellStyleBold}
+				}
+				table.Row(labelCell, stepNameCell, ui.Cell{Text: line, Style: textStyle})
 			}
 		}
 	}
+
+	out.RenderTable(table)
 }
 
-func upgradeStatusStyle(status studioctlserver.AppUpgradeStatus) ui.CellStyle {
+func splitByNewLines(text string) []string {
+	normalized := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	return strings.Split(strings.TrimSuffix(normalized, "\n"), "\n")
+}
+
+// upgradeStatusStyle gives a status the label to print and the styles for that label and for the message
+// text.
+func upgradeStatusStyle(status studioctlserver.AppUpgradeStatus) (string, ui.CellStyle, ui.CellStyle) {
 	switch status {
 	case studioctlserver.AppUpgradeStatusOK:
-		return ui.CellStyleSuccess
+		return string(status), ui.CellStyleSuccess, ui.CellStyleDefault
 	case studioctlserver.AppUpgradeStatusSkip:
-		return ui.CellStyleDim
+		// Dim the text as well: a migration that was not needed is a non-event, and there are many.
+		return string(status), ui.CellStyleDim, ui.CellStyleDim
 	case studioctlserver.AppUpgradeStatusWarn:
-		return ui.CellStyleWarning
+		return string(status), ui.CellStyleWarning, ui.CellStyleDefault
 	case studioctlserver.AppUpgradeStatusTodo:
-		return ui.CellStyleAction
+		return string(status), ui.CellStyleAction, ui.CellStyleDefault
 	case studioctlserver.AppUpgradeStatusFail:
-		return ui.CellStyleError
+		return string(status), ui.CellStyleError, ui.CellStyleDefault
 	case studioctlserver.AppUpgradeStatusInfo:
-		return ui.CellStyleInfo
+		return string(status), ui.CellStyleInfo, ui.CellStyleDefault
 	default:
-		return ui.CellStyleDefault
+		return string(studioctlserver.AppUpgradeStatusInfo), ui.CellStyleInfo, ui.CellStyleDefault
 	}
 }
 
-// printUpgradeVerdict closes an older text-based upgrade.
+// printUpgradeVerdict closes every upgrade with what its exit code means.
 func printUpgradeVerdict(out *ui.Output, exitCode int) {
 	switch exitCode {
 	case studioctlserver.AppUpgradeExitSuccess:
-		out.Println(out.Styled("Please verify that the application is still working as expected.", ui.CellStyleSuccess))
+		out.Success("Please verify that the application is still working as expected.")
 	case studioctlserver.AppUpgradeExitManualRequired:
-		out.Diagnostic(
-			"Upgrade completed, but some steps need manual follow-up. Please review the warnings above.",
-			ui.CellStyleWarning,
-		)
+		out.Warning("Upgrade completed, but some steps need manual follow-up. Please review the warnings above.")
 	default:
-		out.Diagnostic("Upgrade completed with errors. Please check for errors in the log above.", ui.CellStyleWarning)
+		out.Warning("Upgrade completed with errors. Please check for errors in the log above.")
 	}
-}
-
-func hasDiagnostic(step studioctlserver.AppUpgradeStep) bool {
-	return slices.ContainsFunc(step.Messages, func(m studioctlserver.AppUpgradeMessage) bool {
-		return m.Status != studioctlserver.AppUpgradeStatusOK && m.Status != studioctlserver.AppUpgradeStatusSkip &&
-			m.Status != studioctlserver.AppUpgradeStatusInfo
-	})
-}
-
-func hasLegacyDiagnostics(result studioctlserver.AppUpgradeResult) bool {
-	return result.Error != "" || result.Output != "" ||
-		slices.ContainsFunc(result.Steps, func(step studioctlserver.AppUpgradeStep) bool {
-			return !step.Structured && hasDiagnostic(step)
-		})
-}
-
-func hasToolFailure(step studioctlserver.AppUpgradeStep) bool {
-	return slices.ContainsFunc(step.Messages, func(message studioctlserver.AppUpgradeMessage) bool {
-		return message.Status == studioctlserver.AppUpgradeStatusFail
-	})
 }

@@ -13,13 +13,10 @@ internal sealed class AppUpgradeService : IDisposable
     internal AppUpgradeService(Func<string, string, CancellationToken, Task<string?>> findSdkProblem) =>
         _engine = new UpgradeEngine(findSdkProblem);
 
-    public Task<AppUpgradeResult> RunAsync(AppUpgradeRequest request, CancellationToken cancellationToken) =>
-        RunAsync(request, new UpgradeRun(request.Kind, preview: false), cancellationToken);
-
-    internal async Task<AppUpgradeResult> RunAsync(
+    public async Task<AppUpgradeResult> RunAsync(
         AppUpgradeRequest request,
-        UpgradeRun run,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Action<UpgradeProgress>? progress = null
     )
     {
         if (string.IsNullOrWhiteSpace(request.Kind))
@@ -31,12 +28,10 @@ internal sealed class AppUpgradeService : IDisposable
         if (UpgradeKinds.Target(request.Kind) is not { } target)
             return AppUpgradeResult.Invalid($"unsupported upgrade kind: {request.Kind}");
 
+        var run = new UpgradeRun(request.Kind, progress);
         var projectFolder = Path.GetFullPath(request.ProjectFolder);
         if (!Directory.Exists(projectFolder))
             return run.Refuse("checkout.missing", $"projectFolder does not exist: {projectFolder}");
-
-        if (run.Preview && (request.Kind != UpgradeKinds.V9 || request.ConvertPackageReferences))
-            return AppUpgradeResult.Invalid("Preview requires a standalone v9 upgrade.");
 
         run.Activity(new("Inspect", "Waiting for the upgrade service"));
         await _upgradeLock.WaitAsync(cancellationToken);
@@ -67,7 +62,7 @@ internal sealed class AppUpgradeService : IDisposable
         var phase = "planning";
         try
         {
-            if (!run.Preview && !allowDirty && !GitOperations.IsWorkingTreeClean(projectFolder, out var gitError))
+            if (!allowDirty && !GitOperations.IsWorkingTreeClean(projectFolder, out var gitError))
                 return run.Refuse(
                     gitError is null ? "checkout.dirty" : "checkout.statusFailed",
                     gitError is null
@@ -79,10 +74,10 @@ internal sealed class AppUpgradeService : IDisposable
             if (plan.Outcome == UpgradeOutcome.Refused)
                 return run.Refuse("sdk.unavailable", plan.Error);
 
-            var publish = !run.Preview && plan.CanApply && plan.Changes.Count > 0;
+            var publish = plan.CanApply;
             try
             {
-                if (publish)
+                if (publish && plan.Changes.Count > 0)
                 {
                     phase = "apply";
                     run.Activity(new("Apply", "Applying verified changes"));

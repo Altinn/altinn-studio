@@ -22,6 +22,7 @@ import (
 	"altinn.studio/studioctl/internal/envtopology"
 	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/studio"
+	"altinn.studio/studioctl/internal/studioctlserver"
 	"altinn.studio/studioctl/internal/ui"
 )
 
@@ -47,6 +48,7 @@ const (
 )
 
 var (
+	errAppUpgradeFailed         = errors.New("upgrade failed")
 	errCloneEnvironmentMismatch = errors.New("repository URL environment conflicts with --env")
 )
 
@@ -469,6 +471,130 @@ func (c *AppCommand) runUpdate(ctx context.Context, args []string) error {
 	c.out.Println("  2. Run 'dotnet restore'")
 
 	return nil
+}
+
+func (c *AppCommand) runUpgrade(ctx context.Context, args []string) error {
+	flags, help, err := c.parseAppUpgradeFlags(args)
+	if err != nil {
+		return err
+	}
+	if help {
+		c.out.Print(c.appUpgradeUsage())
+		return nil
+	}
+
+	detection, err := repocontext.DetectFromCwd(ctx, flags.appPath)
+	if err != nil {
+		return fmt.Errorf("detect app: %w", err)
+	}
+	if !detection.InAppRepo {
+		return fmt.Errorf("%w: run from an app directory or use -p to specify path", ErrNoAppFound)
+	}
+
+	if ensureErr := c.server.ensure(ctx); ensureErr != nil {
+		return startStudioctlServerError(ensureErr)
+	}
+
+	upgrade := studioctlserver.AppUpgrade{
+		ProjectFolder:            detection.AppRoot,
+		StudioRoot:               "",
+		Kind:                     flags.kind,
+		ConvertPackageReferences: false,
+		AllowDirty:               flags.allowDirty,
+	}
+	if flags.kind == appUpgradeKindV9 && detection.InStudioRepo {
+		upgrade.ConvertPackageReferences = true
+		upgrade.StudioRoot = detection.StudioRoot
+	}
+
+	result, err := c.server.client.UpgradeApp(ctx, upgrade)
+	if err != nil {
+		return fmt.Errorf("upgrade app: %w", err)
+	}
+	if flags.jsonOutput {
+		if err := printJSONOutput(c.out, "app upgrade", result); err != nil {
+			return err
+		}
+	} else {
+		appsvc.PrintUpgradeResult(c.out, result)
+	}
+	if result.Failed() {
+		return fmt.Errorf("%w with exit code %d", errAppUpgradeFailed, result.ExitCode)
+	}
+	return nil
+}
+
+type appUpgradeFlags struct {
+	appPath    string
+	kind       string
+	allowDirty bool
+	jsonOutput bool
+}
+
+const (
+	appUpgradeKindFrontendV4 = "frontend-v4"
+	appUpgradeKindBackendV8  = "backend-v8"
+	appUpgradeKindV9         = "v9"
+)
+
+func (c *AppCommand) parseAppUpgradeFlags(args []string) (appUpgradeFlags, bool, error) {
+	fs := flag.NewFlagSet("app upgrade", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	var flags appUpgradeFlags
+	fs.StringVar(&flags.appPath, "p", "", "App directory path")
+	fs.StringVar(&flags.appPath, "path", "", "App directory path")
+	fs.BoolVar(&flags.allowDirty, "allow-dirty", false, "Upgrade even with uncommitted local changes")
+	fs.BoolVar(&flags.jsonOutput, "json", false, "Output as JSON")
+
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		flags.kind = args[0]
+		args = args[1:]
+	}
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return flags, true, nil
+		}
+		return flags, false, fmt.Errorf("parsing flags: %w", err)
+	}
+
+	remaining := fs.Args()
+	if flags.kind == "" && len(remaining) == 0 {
+		flags.kind = appUpgradeKindV9
+		return flags, false, nil
+	}
+	if flags.kind == "" && len(remaining) == 1 {
+		flags.kind = remaining[0]
+	} else if len(remaining) > 0 {
+		return flags, false, fmt.Errorf("%w: usage: %s", ErrInvalidFlagValue, c.appUpgradeUsageLine())
+	}
+	if !isSupportedAppUpgradeKind(flags.kind) {
+		return flags, false, fmt.Errorf("%w: %s", ErrInvalidFlagValue, flags.kind)
+	}
+	return flags, false, nil
+}
+
+func isSupportedAppUpgradeKind(kind string) bool {
+	return kind == appUpgradeKindFrontendV4 || kind == appUpgradeKindBackendV8 ||
+		kind == appUpgradeKindV9
+}
+
+func (c *AppCommand) appUpgradeUsageLine() string {
+	return osutil.CurrentBin() + " app upgrade [frontend-v4|backend-v8|v9] [-p PATH] [--allow-dirty] [--json]"
+}
+
+func (c *AppCommand) appUpgradeUsage() string {
+	return joinLines(
+		"Usage: "+c.appUpgradeUsageLine(),
+		"",
+		"Upgrades an Altinn app. Defaults to v9 when no kind is specified. Package references are converted to project references only for v9 apps inside an Altinn Studio repo.",
+		"",
+		"Options:",
+		"  -p, --path PATH             Specify app directory (overrides auto-detect)",
+		"  --allow-dirty               Allow updating when the repository contains modified or untracked files.",
+		"  --json                      Output the upgrade result as JSON instead of the rendered report.",
+		"  -h, --help                  Show this help",
+	)
 }
 
 func (c *AppCommand) runClone(ctx context.Context, args []string) error {

@@ -1,19 +1,14 @@
-using Altinn.Studio.StudioctlServer.Platform;
 using Altinn.Studio.StudioctlServer.Upgrades;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
 
-/// <summary>Persistable results exclude raw child process output, settings values and source contents.</summary>
+/// <summary>Keep receipts and decisions independent of the text returned to the current CLI.</summary>
 internal sealed record UpgradeSummary(
-    int SchemaVersion,
-    string EngineVersion,
-    string RunId,
-    string Mode,
     string Kind,
     string SourceDigest,
     string CandidateDigest,
     string Target,
-    string Outcome,
+    UpgradeOutcome Outcome,
     IReadOnlyList<UpgradeReceipt> Changes,
     IReadOnlyList<UpgradeFinding> Findings,
     IReadOnlyDictionary<string, string> EvidenceHashes,
@@ -33,23 +28,19 @@ internal sealed class UpgradeReceipt(UpgradeChange change, bool applied)
     public bool Staged { get; set; }
 }
 
-/// <summary>One run owns its identity, observer and receipts, including partial application on failure.</summary>
-internal sealed class UpgradeRun(string kind, bool preview, Action<UpgradeProgress>? progress = null)
+/// <summary>One run owns its observer and receipts, including partial application on failure.</summary>
+internal sealed class UpgradeRun(string kind, Action<UpgradeProgress>? progress)
 {
     private UpgradePlan? _plan;
     private UpgradeReceipt[] _receipts = [];
     private UpgradeStep? _staging;
-    public bool Preview { get; } = preview;
-    public string Id { get; } = Guid.NewGuid().ToString("N");
 
     public void Activity(UpgradeProgress activity) => progress?.Invoke(activity);
 
-    // Keep the original diagnostic on the local response. A stream consumer can act on
-    // the check code without learning checkout paths, Git errors or SDK output.
     public AppUpgradeResult Refuse(string code, string message) =>
         AppUpgradeResult.Invalid(message) with
         {
-            Summary = Summary("failed", new UpgradeCheck("preflight", "failed") { Code = code }),
+            Summary = Summary(UpgradeOutcome.Refused, new UpgradeCheck("preflight", "failed") { Code = code }),
         };
 
     public void Record(UpgradePlan plan)
@@ -63,19 +54,17 @@ internal sealed class UpgradeRun(string kind, bool preview, Action<UpgradeProgre
     {
         const string name = "Staging changes";
         Activity(new("Finish", name));
-        _staging = new UpgradeStep(name, []);
-        if (GitOperations.StageChanges(projectFolder, _receipts) is { } message)
-            _staging = new UpgradeStep(name, [message]);
+        _staging = new UpgradeStep(name, [GitOperations.StageChanges(projectFolder, _receipts)]);
     }
 
     public AppUpgradeResult Finish(UpgradeOutcome outcome, string? failure = null, UpgradeCheck? failureCheck = null)
     {
-        var (code, message, status) = outcome switch
+        var (code, message) = outcome switch
         {
-            UpgradeOutcome.Completed => (0, "upgrade completed", "completed"),
-            UpgradeOutcome.Manual => (3, "manual follow-up required", "manual"),
-            UpgradeOutcome.Unsupported => (2, "upgrade failed", "unsupported"),
-            _ => (1, "upgrade failed", "failed"),
+            UpgradeOutcome.Completed => (0, "upgrade completed"),
+            UpgradeOutcome.Manual => (3, "upgrade completed"),
+            UpgradeOutcome.Unsupported => (2, "upgrade failed"),
+            _ => (1, "upgrade failed"),
         };
         var output = _plan?.Output ?? "";
         var error = _plan?.Error ?? "";
@@ -96,18 +85,14 @@ internal sealed class UpgradeRun(string kind, bool preview, Action<UpgradeProgre
             message = "Upgrade stopped before application";
         return new AppUpgradeResult(true, code, message, output, error, steps)
         {
-            Summary = Summary(status, failureCheck),
+            Summary = Summary(outcome, failureCheck),
         };
     }
 
-    public UpgradeSummary Summary(string outcome, UpgradeCheck? failureCheck = null)
+    private UpgradeSummary Summary(UpgradeOutcome outcome, UpgradeCheck? failureCheck = null)
     {
         var checks = _plan?.Checks ?? [new("analysis", "not run"), new("restore", "not run"), new("build", "not run")];
         return new(
-            1,
-            StudioctlUserAgent.Version,
-            Id,
-            Preview ? "preview" : "apply",
             kind,
             _plan?.SourceDigest ?? "",
             _plan?.CandidateDigest ?? "",

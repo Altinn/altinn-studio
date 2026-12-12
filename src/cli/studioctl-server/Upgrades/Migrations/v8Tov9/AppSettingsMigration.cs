@@ -42,11 +42,33 @@ internal static class AppSettingsMigration
         string Key,
         string Name,
         string Unchanged,
-        string Reason,
+        string Explanation,
         string? WhenDisabled = null,
-        bool ReviewUnknownValue = false
+        bool ReviewUnknownValue = false,
+        bool ShowEnabledValue = false
     )
     {
+        internal string Reason => WhenDisabled is null ? Explanation : $"v9 {Explanation}";
+
+        internal UpgradeMessage Message(string file, SettingFlag? flag, SettingAction action)
+        {
+            if (action == SettingAction.RemoveManually)
+            {
+                var reason = WhenDisabled is null ? Explanation : $"v9 no longer reads it and {Explanation}";
+                return new(
+                    $"Remove {Key} from {file}: {reason}, but it could not be removed automatically.",
+                    UpgradeMessageStatus.Todo
+                );
+            }
+
+            // Keep only recognized feature flag literals. Host names and unrecognized
+            // settings can contain private values and are never echoed to the CLI.
+            var showValue = action == SettingAction.Review || ShowEnabledValue;
+            var value = showValue && flag is { } setting ? $" = {setting.Literal}" : "";
+            var advice = action == SettingAction.Review ? $" {WhenDisabled}" : "";
+            return new($"Removed {Key}{value} from {file}: {Reason}.{advice}", UpgradeMessageStatus.Warning);
+        }
+
         internal SettingAction Decide(SettingDecision decision)
         {
             if (!decision.Removed)
@@ -62,13 +84,13 @@ internal static class AppSettingsMigration
             "GeneralSettings:HostName",
             "GeneralSettings host name",
             "No GeneralSettings:HostName in the appsettings files",
-            "The platform and studioctl set the host name."
+            "the platform and studioctl set it"
         ),
         new(
             "FeatureManagement:JsonObjectInDataResponse",
             "JsonObjectInDataResponse feature flag",
             "No JsonObjectInDataResponse feature flag in the appsettings files",
-            "v9 always returns validation issues from the data API as JSON.",
+            "always returns validation issues from the data API as JSON",
             "A client of the obsolete POST .../data?dataType= now gets a list of validation issues instead of a text.",
             ReviewUnknownValue: true
         ),
@@ -76,8 +98,11 @@ internal static class AppSettingsMigration
             "AppSettings:EnforceDataTypeTaskId",
             "EnforceDataTypeTaskId setting",
             "No AppSettings:EnforceDataTypeTaskId in the appsettings files",
-            "v9 always refuses changes through the app APIs to a data type's data outside the tasks it is bound to.",
-            "If the app writes such data in another task, fix the data binding or add that task to the data type's taskIds in applicationmetadata.json."
+            "always refuses changes through the app APIs to a data type's data outside the tasks it is bound to",
+            "If the app writes such data in another task, fix a data binding that points at another task's data "
+                + "model, or, if that task writes it on purpose, add the task to the data type's taskIds in "
+                + "applicationmetadata.json.",
+            ShowEnabledValue: true
         ),
     ];
 
@@ -168,16 +193,7 @@ internal static class AppSettingsMigration
         foreach (var (file, decision) in matches)
         {
             var action = rule.Decide(decision);
-            if (decision.Removed)
-            {
-                var flagValue = rule.WhenDisabled is not null && decision.Flag is { } flag ? $" = {flag.Literal}" : "";
-                var detail = action == SettingAction.Review ? $" {rule.WhenDisabled}" : "";
-                messages.Warn($"Removed {rule.Key}{flagValue} from {file}. {rule.Reason}{detail}");
-            }
-            else
-            {
-                messages.Todo($"Remove {rule.Key} from {file} manually. {rule.Reason}");
-            }
+            messages.Add(rule.Message(file, decision.Flag, action));
             if (!groups.TryGetValue(action, out var evidence))
                 groups[action] = evidence = [];
             evidence.Add(UpgradeEvidence.InApp(file, 0, rule.Key));
@@ -210,7 +226,7 @@ internal static class AppSettingsMigration
             rule.Key,
             severity,
             title,
-            action == SettingAction.Review ? $"{rule.Reason} {rule.WhenDisabled}" : rule.Reason,
+            action == SettingAction.Review ? $"{rule.Reason}. {rule.WhenDisabled}" : $"{rule.Reason}.",
             evidence
         );
     }
