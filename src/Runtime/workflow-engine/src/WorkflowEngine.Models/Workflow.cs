@@ -39,7 +39,7 @@ public sealed record Workflow : PersistentItem
     public DateTimeOffset? StartAt { get; init; }
 
     /// <summary>
-    /// Optional time by which the workflow must be done. See <see cref="WorkflowRequest.Deadline"/>.
+    /// Optional time by which the workflow must be done or parked. See <see cref="WorkflowRequest.Deadline"/>.
     /// </summary>
     public DateTimeOffset? Deadline { get; set; }
 
