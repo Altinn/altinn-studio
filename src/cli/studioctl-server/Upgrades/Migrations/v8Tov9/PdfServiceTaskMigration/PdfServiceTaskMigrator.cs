@@ -41,6 +41,47 @@ internal sealed class PdfServiceTaskMigrator
         _code = code;
     }
 
+    // When the target is unavailable, inspect the original pages without constructing task
+    // folders, rewriting the process or suggesting that a service task was already installed.
+    internal static async Task<IReadOnlyList<UpgradeFinding>> InspectSource(AppFiles files, CancellationToken token)
+    {
+        var revision = await files.ReadMetadata(token);
+        if (revision?.Bindings is not { } metadata || PdfMetadataPlan.Create(metadata) is not { } plan)
+            return [];
+
+        var resolver = new SourceTaskPdfLayoutResolver(files.Root);
+        var findings = new List<UpgradeFinding>();
+        foreach (var task in plan.Tasks)
+        {
+            token.ThrowIfCancellationRequested();
+            var source = resolver.Resolve(task.TaskId) switch
+            {
+                SourceTaskPdfLayout.Custom layout => layout,
+                SourceTaskPdfLayout.Unresolved unresolved => unresolved.Source,
+                _ => null,
+            };
+            if (source is null || !PdfTaskUiPlanner.RequiresManualLayoutReview(task.TaskId, source))
+                continue;
+
+            var settings = Path.Join(source.UiFolder, AppPaths.TaskSettingsFileName);
+            var location = new UpgradeEvidence(resolver.DisplayPath(settings), 0, task.TaskId)
+            {
+                Pdf = new PdfLayoutLocation(task.TaskId, source.PdfLayoutName),
+            };
+            findings.Add(
+                UpgradeFinding.Decision(
+                    "pdf.reviewLayout",
+                    "pdf",
+                    "reviewLayout",
+                    UpgradeSeverity.Manual,
+                    UpgradeDisposition.Blocked,
+                    [location]
+                )
+            );
+        }
+        return findings;
+    }
+
     /// <summary>
     /// Runs the migration. The result carries any warnings, plus a to-do when manual follow-up is
     /// required (e.g. a task that could not be migrated left the legacy flag in place). No warnings and

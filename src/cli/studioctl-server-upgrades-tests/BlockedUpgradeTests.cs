@@ -7,6 +7,57 @@ namespace Altinn.Studio.StudioctlServer.Upgrades.Tests;
 public sealed class BlockedUpgradeTests
 {
     [Theory]
+    [InlineData("Input", true)]
+    [InlineData("Header", false)]
+    public async Task MissingTargetStillReportsActualSourceWorkWithoutClaimingChanges(string component, bool manual)
+    {
+        var files = TestApp
+            .MinimalV8()
+            .WithFile("NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>")
+            .WithFile(
+                AppPaths.Project,
+                """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+                  <ItemGroup><PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.10"/></ItemGroup>
+                </Project>
+                """
+            )
+            .WithFile(AppPaths.Program, "class Handler : IProcessTaskEnd { }")
+            .WithFile(AppPaths.Metadata, BpmnBuilder.Metadata(BpmnBuilder.FormDataType("model", "Task_1", true)))
+            .WithFile(
+                AppPaths.Index,
+                manual ? "<body><aside>Custom content</aside></body>" : """<html lang="nb"><body></body></html>"""
+            )
+            .WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","tasks":["Task_1"],"dataType":"model"}]}""")
+            .WithFile("App/ui/form/Settings.json", """{"pages":{"pdfLayoutName":"Print"}}""")
+            .WithFile(
+                "App/ui/form/layouts/Print.json",
+                $$$"""{"data":{"layout":[{"id":"field","type":"{{{component}}}"}]}}"""
+            );
+        using var app = new TempAppFolder();
+        app.WriteRepository(files);
+        var token = TestContext.Current.CancellationToken;
+        using var plan = await new UpgradeEngine().Plan(
+            new UpgradeRequest(app.Root, UpgradeTarget.V9),
+            cancellationToken: token
+        );
+        Assert.False(plan.CanApply);
+        Assert.Empty(plan.Changes);
+        Assert.Contains(plan.Findings, f => f.RuleId == "csharp.removedApis" && f.Severity == UpgradeSeverity.Manual);
+        Assert.Equal(manual, plan.Findings.Any(f => f.Code == "assets.reviewIndex"));
+        Assert.Equal(manual, plan.Findings.Any(f => f.Code == "pdf.reviewLayout"));
+        if (manual)
+        {
+            var location = Assert.Single(Assert.Single(plan.Findings, f => f.Code == "pdf.reviewLayout").Evidence);
+            Assert.Equal(new PdfLayoutLocation("Task_1", "Print"), location.Pdf);
+            Assert.Equal("App/ui/form/Settings.json", location.Path);
+        }
+        foreach (var path in files.Paths)
+            Assert.Equal(files.ReadBytes(path), await File.ReadAllBytesAsync(Path.Join(app.Root, path), token));
+    }
+
+    [Theory]
     [InlineData("net10.0", UpgradeOutcome.Failed)]
     [InlineData("custom", UpgradeOutcome.Manual)]
     public async Task UnavailableTargetWithholdsEditsButKeepsMetadataAndProcessFindings(

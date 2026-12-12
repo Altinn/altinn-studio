@@ -151,7 +151,10 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
             "Index.cshtml",
             "No changes",
             async context => await new IndexCshtmlMigrator(projectFolder).Plan(context.CancellationToken)
-        );
+        ) with
+        {
+            AnalyzeIfBlocked = IndexCshtmlMigrator.InspectSource,
+        };
         yield return Migration.Define(
             "app.serviceTaskPages",
             "Service task pages",
@@ -184,7 +187,10 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
                     context.CancellationToken
                 ),
             UpgradeMessageStatus.Ok
-        );
+        ) with
+        {
+            AnalyzeIfBlocked = PdfServiceTaskMigration.PdfServiceTaskMigrator.InspectSource,
+        };
         yield return Migration.Define(
             "app.serviceOwnerPolicy",
             "Service-owner policy",

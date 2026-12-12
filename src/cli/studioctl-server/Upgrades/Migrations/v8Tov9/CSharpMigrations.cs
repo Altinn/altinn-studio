@@ -310,12 +310,13 @@ internal sealed class CSharpMigrations
         yield return RemovedApiCheck();
     }
 
+    // The detector also works against untouched source when package selection failed.
     internal Migration RemovedApiCheck() =>
-        Rule(
+        Migration.CheckSource(
             "csharp.removedApis",
             "Removed v9 C# APIs",
             "No removed or changed v9 C# APIs in use",
-            _ => RemovedApis(scanner, projectFile)
+            _ => ValueTask.FromResult(RemovedApis(scanner, projectFile))
         );
 
     internal static MigrationResult RemovedApis(CSharpSourceScanner scanner, string projectFile)

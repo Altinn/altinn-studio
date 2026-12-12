@@ -20,6 +20,28 @@ internal sealed class IndexCshtmlMigrator
         _configOutputPath = Path.Combine(projectFolder, AppPaths.Assets);
     }
 
+    // Run the same collision and markup checks without applying the proposed assets or
+    // claiming their success. Only a conversion that needs intervention is actionable here.
+    internal static async Task<IReadOnlyList<UpgradeFinding>> InspectSource(AppFiles files, CancellationToken token)
+    {
+        var plan = await new IndexCshtmlMigrator(files.Root).Plan(token);
+        if (!plan.RequiresManualFollowUp)
+            return [];
+        if (plan.Findings.Count > 0)
+            return [.. plan.Findings.Select(f => f with { Disposition = UpgradeDisposition.Blocked })];
+        return
+        [
+            UpgradeFinding.Decision(
+                "assets.reviewIndex",
+                "assets",
+                "reviewIndex",
+                UpgradeSeverity.Manual,
+                UpgradeDisposition.Blocked,
+                [new UpgradeEvidence(AppPaths.Index, 0, "")]
+            ),
+        ];
+    }
+
     /// <summary>Check every output before retiring the exact index revision we parsed.</summary>
     public async Task<MigrationResult> Plan(CancellationToken cancellationToken)
     {

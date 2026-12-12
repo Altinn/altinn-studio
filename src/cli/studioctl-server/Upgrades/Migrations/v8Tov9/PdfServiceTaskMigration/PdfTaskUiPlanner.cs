@@ -50,6 +50,24 @@ internal static class PdfTaskUiPlanner
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    internal static bool RequiresManualLayoutReview(string taskId, SourceTaskPdfLayout.Custom source)
+    {
+        if (!TaskUiSettings.IsPlainFolderName(source.PdfLayoutName))
+            return true;
+        var file = Path.Join(source.UiFolder, AppPaths.LayoutsFolderName, $"{source.PdfLayoutName}.json");
+        if (!File.Exists(file))
+            return true;
+        try
+        {
+            var page = JsonNode.Parse(TextFile.Read(file).Text, documentOptions: _documentOptions);
+            return PdfLayoutRetargeting.Retarget(page, source.PdfLayoutName, taskId).Blockers.Count > 0;
+        }
+        catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
+        {
+            return true;
+        }
+    }
+
     /// <param name="taskId">The data task whose PDF is migrated.</param>
     /// <param name="source">The task's custom PDF layout.</param>
     /// <param name="taskDataType">

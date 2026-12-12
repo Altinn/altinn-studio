@@ -53,6 +53,7 @@ internal sealed record UpgradeFinding(
 /// <summary>A repository-relative location. Line is one-based, or zero for a whole file.</summary>
 internal sealed record UpgradeEvidence(string Path, int Line, string Symbol)
 {
+    public PdfLayoutLocation? Pdf { get; init; }
     public FileNameCorrection? FileName { get; init; }
     public ProcessTaskLocation? Task { get; init; }
 
@@ -113,6 +114,8 @@ internal sealed record PackageTargetLocation(int MajorVersion, string MinimumVer
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceVersion { get; init; }
 }
+
+internal sealed record PdfLayoutLocation(string TaskId, string LayoutName);
 
 internal sealed record FileNameCorrection(string ExpectedName, bool IsFolder);
 

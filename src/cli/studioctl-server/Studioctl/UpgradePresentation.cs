@@ -122,6 +122,9 @@ internal static class UpgradePresentation
         finding.Code switch
         {
             "process.customTaskTypes" => CustomTaskTypes(finding),
+            "assets.reviewIndex" => $"Review {AppPaths.Index}. The browser assets cannot be migrated automatically.",
+            "pdf.reviewLayout" when finding.Evidence is [{ Pdf: { } pdf }] =>
+                $"Review the custom PDF layout '{pdf.LayoutName}' for task '{pdf.TaskId}'. It cannot be moved automatically to its own service task layout.",
             "project.uneditableVersion" =>
                 "Review the shared package version. Use explicit v8 versions on the app project references or update the dependencies manually.",
             "project.packageSearchFailed" => "Package search failed. Check access to the configured NuGet sources.",

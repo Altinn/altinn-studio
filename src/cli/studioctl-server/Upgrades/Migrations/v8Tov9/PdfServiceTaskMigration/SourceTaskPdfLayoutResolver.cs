@@ -26,7 +26,11 @@ internal abstract record SourceTaskPdfLayout
     /// <summary>
     /// The task's PDF cannot be migrated automatically. <paramref name="Reason"/> says why and what to do.
     /// </summary>
-    public sealed record Unresolved(string Reason) : SourceTaskPdfLayout;
+    public sealed record Unresolved(string Reason) : SourceTaskPdfLayout
+    {
+        // The source layout can still be inspected before the task folder exists.
+        internal Custom? Source { get; init; }
+    }
 }
 
 /// <summary>
@@ -91,7 +95,10 @@ internal sealed class SourceTaskPdfLayoutResolver
                 + $"in layout set '{layoutSetId}'), and its PDF service task needs a layout set of its own, made "
                 + "from the task's folder. Layout sets have not been moved to task folders yet, so skipped PDF "
                 + "service task insertion - finish the layout-set migration and re-run the upgrade."
-        );
+        )
+        {
+            Source = custom,
+        };
     }
 
     private SourceTaskPdfLayout ResolveFromFolder(string uiFolder, string folderName, string taskId)
