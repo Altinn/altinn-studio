@@ -30,6 +30,11 @@ internal static class StorageCallStubs
     public const string DataElementIdentifier = "global::Altinn.App.Core.Models.DataElementIdentifier";
     public const string MemoryStreamType = "global::System.IO.MemoryStream";
 
+    public const string CallerIdentityGuidance =
+        "In a v9 workflow callback, IAuthenticationContext.Current is an Authenticated.App. "
+        + "With Altinn.App 9.0.0-preview.17 or later, use Authenticated.App.OnBehalfOf to identify the user, "
+        + "system user or service owner who started the transition.";
+
     /// <summary>The usings a fixture's class needs; the v8 app template has no implicit usings.</summary>
     public const string Usings = """
         using System;

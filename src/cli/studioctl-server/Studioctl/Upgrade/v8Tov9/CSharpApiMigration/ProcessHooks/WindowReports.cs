@@ -329,10 +329,10 @@ internal static class WindowReports
                 $"reads {what} in {hook}. v9 runs the hook in the workflow engine's callback request, which has none "
                     + "of the caller's cookies, headers, query values or token. Store what the hook needs in the data "
                     + "model before the transition, for example in a data processor, and read it from there.",
-            _ => $"reads {what} in {hook}. In v9 the hook runs in the workflow engine's callback, where "
-                + "IAuthenticationContext.Current is the app itself and the HTTP request is the engine's, so the user who "
-                + "moved the process on is not available. This is a gap in the v9 app libraries, not in your code; "
-                + "keep this code until a release closes it.",
+            _ =>
+                $"reads {what} in {hook}. In a v9 workflow callback, IAuthenticationContext.Current is an Authenticated.App. "
+                    + "With Altinn.App 9.0.0-preview.17 or later, use Authenticated.App.OnBehalfOf to identify the user, "
+                    + "system user or service owner who started the transition.",
         };
         rewrite.Todo(node, text);
     }

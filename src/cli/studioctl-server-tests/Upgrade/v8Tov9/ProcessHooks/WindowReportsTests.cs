@@ -20,14 +20,14 @@ public sealed class WindowReportsTests : IDisposable
         {
             {
                 // brg aarsregnskap ×11 SBS.IsSystem(_authenticationContext.Current).
-                "the caller's identity read in a hook (P-IDENTITY until B3)",
+                "the caller's identity read in a hook (P-IDENTITY)",
                 AuthenticationContextRead,
                 "logger.LogInformation(\"{Caller}\", authenticationContext.Current);",
-                "reads IAuthenticationContext.Current in Hook.End. In v9 the hook runs in the workflow engine's callback, where IAuthenticationContext.Current is the app itself and the HTTP request is the engine's, so the user who moved the process on is not available. This is a gap in the v9 app libraries, not in your code; keep this code until a release closes it."
+                "reads IAuthenticationContext.Current in Hook.End. " + CallerIdentityGuidance
             },
             {
                 // dibk ×5 HttpContext.User.GetUserIdAsInt().
-                "the request's user read in a hook (P-IDENTITY until B3)",
+                "the request's user read in a hook (P-IDENTITY)",
                 """
                     public class Hook(Microsoft.AspNetCore.Http.IHttpContextAccessor httpContextAccessor, ILogger<Hook> logger) : IProcessTaskEnd
                     {
@@ -39,11 +39,11 @@ public sealed class WindowReportsTests : IDisposable
                     }
                     """,
                 "logger.LogInformation(\"{User}\", httpContextAccessor.HttpContext?.User.Identity?.Name);",
-                "reads HttpContext.User in Hook.End. In v9 the hook runs in the workflow engine's callback, where IAuthenticationContext.Current is the app itself and the HTTP request is the engine's, so the user who moved the process on is not available. This is a gap in the v9 app libraries, not in your code; keep this code until a release closes it."
+                "reads HttpContext.User in Hook.End. " + CallerIdentityGuidance
             },
             {
                 // digdir/oed-declaration App/logic/CorrespondenceOnSubmission.cs:28,47.
-                "the request's user read through a field the constructor set (P-IDENTITY until B3)",
+                "the request's user read through a field the constructor set (P-IDENTITY)",
                 """
                     public class Hook : IProcessTaskEnd
                     {
@@ -64,7 +64,7 @@ public sealed class WindowReportsTests : IDisposable
                     }
                     """,
                 "_logger.LogInformation(\"{User}\", _httpContext.User.Identity?.Name);",
-                "reads _httpContext.User in Hook.End. In v9 the hook runs in the workflow engine's callback, where IAuthenticationContext.Current is the app itself and the HTTP request is the engine's, so the user who moved the process on is not available. This is a gap in the v9 app libraries, not in your code; keep this code until a release closes it."
+                "reads _httpContext.User in Hook.End. " + CallerIdentityGuidance
             },
             {
                 // dat TEST_FLAGG.
