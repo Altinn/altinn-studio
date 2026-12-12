@@ -6,8 +6,8 @@ An upgrade has three outputs with different lifetimes. Progress describes what i
 
 Suppose one layout set is used by two tasks. Both need their own settings in v9. The original mapping is the only evidence linking them.
 
-1. The [task binding reader](../common/dotnet/Altinn.Studio.AppEditing/TaskBindingReader.cs) describes the process and the declared data types. A duplicate declaration remains visible to callers.
-2. [LayoutSetMigration.Plan](upgrade/v8Tov9/LayoutSetsMigration/LayoutSetMigration.cs) takes those facts and a collection of UI files. It computes both copies, checks for collisions and uses [TaskSettings](../common/dotnet/Altinn.Studio.AppEditing/TaskSettings.cs) to edit the relevant settings while preserving unrelated bytes. An ambiguous binding produces a finding. The rule keeps inputs that a developer still needs.
+1. The [task binding reader](../common/dotnet/Altinn.Studio.Common.AppEditing/TaskBindingReader.cs) describes the process and the declared data types. A duplicate declaration remains visible to callers.
+2. [LayoutSetMigration.Plan](upgrade/v8Tov9/LayoutSetsMigration/LayoutSetMigration.cs) takes those facts and a collection of UI files. It computes both copies, checks for collisions and uses [TaskSettings](../common/dotnet/Altinn.Studio.Common.AppEditing/TaskSettings.cs) to edit the relevant settings while preserving unrelated bytes. An ambiguous binding produces a finding. The rule keeps inputs that a developer still needs.
 3. [LayoutMigrations](upgrade/v8Tov9/LayoutMigrations.cs) orders the conversion after every consumer of the old mapping. The rule ID `layouts.tasks` connects its progress, diagnostics, findings and file changes.
 4. The [pipeline](upgrade/MigrationPipeline.cs) runs rules against a private tree. The [journal](upgrade/ChangeJournal.cs) checks each input revision and records the owners of each change. The [engine](upgrade/UpgradeEngine.cs) verifies the final tree and returns a [plan](upgrade/UpgradePlan.cs).
 5. The [host](studioctl-server/Studioctl/AppUpgradeService.cs) decides whether to apply it. The [CLI](internal/cmd/app_upgrade.go) displays progress and saves the structured result. The [in-memory tests](upgrade-tests/v8Tov9/LayoutSetMigrationTests.cs) exercise the mapping itself. The [engine tests](upgrade-tests/UpgradeEngineTests.cs) cover the same decision through the public API.
@@ -45,7 +45,7 @@ The engine revalidates the complete source snapshot by default. The local server
 
 ## Add a migration
 
-Start with the smallest transformation that can make one decision. Keep reusable repository facts and version-independent document operations in [AppEditing](../common/dotnet/Altinn.Studio.AppEditing). Keep the decision to change a v8 app and the guidance for v9 in [the v9 rules](upgrade/v8Tov9). The [common app description](../common/dotnet/Altinn.Studio.Common/src/Domain/App) is read for the source and candidate. A resolved library version alone cannot tell a rule which package declaration is safe to edit.
+Start with the smallest transformation that can make one decision. Keep reusable repository facts and version-independent document operations in [AppEditing](../common/dotnet/Altinn.Studio.Common.AppEditing). Keep the decision to change a v8 app and the guidance for v9 in [the v9 rules](upgrade/v8Tov9). The [common app description](../common/dotnet/Altinn.Studio.Common/src/Domain/App) is read for the source and candidate. A resolved library version alone cannot tell a rule which package declaration is safe to edit.
 
 [The v9 entry point](upgrade/v8Tov9/V8Tov9Upgrade.cs) shows the order. Bind C# against the original dependencies before replacing them. Resolve the target packages before using their version. Convert conditional rendering and calculations before retiring legacy rule files. Simplify generated C# names only after checking the target configurations.
 
@@ -85,7 +85,7 @@ The CLI keeps [ten reports per checkout](internal/cmd/app/upgrade_history.go) un
 
 ## Verify a change
 
-From `src/cli`, use `dotnet test upgrade-tests` for the engine, `dotnet test studioctl-server-tests` for the host and `dotnet test ../common/dotnet/Altinn.Studio.AppEditing.Tests` for shared editing. `make test` covers the solution and Go race tests. `make lint` and `make dev-install` exercise linting and the packaged CLI. Test the installed binary on a disposable app with the required SDK. Compare the preview hashes with the applied bytes and the Git index. Check that reopening a report works with the server stopped.
+From `src/cli`, use `dotnet test upgrade-tests` for the engine, `dotnet test studioctl-server-tests` for the host and `dotnet test ../common/dotnet/Altinn.Studio.Common.AppEditing.Tests` for shared editing. `make test` covers the solution and Go race tests. `make lint` and `make dev-install` exercise linting and the packaged CLI. Test the installed binary on a disposable app with the required SDK. Compare the preview hashes with the applied bytes and the Git index. Check that reopening a report works with the server stopped.
 
 For the opt-in [offline corpus test](upgrade-tests/OfflineUpgradeCorpusTests.cs), prepare a private UTF-8 file with one absolute app repository root per line. Use read-only snapshots and keep the manifest outside the repository.
 

@@ -1,4 +1,4 @@
-using Altinn.Studio.AppEditing;
+using Altinn.Studio.Common.AppEditing;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration;
 

@@ -2,6 +2,6 @@
   <Import Project="../Altinn.Studio.Common.Tests.props" />
 
   <ItemGroup>
-    <ProjectReference Include="../Altinn.Studio.AppEditing/Altinn.Studio.AppEditing.csproj" />
+    <ProjectReference Include="../Altinn.Studio.Common.AppEditing/Altinn.Studio.Common.AppEditing.csproj" />
   </ItemGroup>
 </Project>

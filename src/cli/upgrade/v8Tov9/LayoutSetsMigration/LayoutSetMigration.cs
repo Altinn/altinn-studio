@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Altinn.Studio.AppEditing;
+using Altinn.Studio.Common.AppEditing;
 using UiFiles = System.Collections.Generic.IReadOnlyDictionary<string, byte[]>;
 
 namespace Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration;

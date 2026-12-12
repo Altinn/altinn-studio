@@ -6,8 +6,8 @@
     <Project Path="studioctl-server-tests/Studioctl.Tests.csproj" />
   </Folder>
   <Folder Name="/common/">
-    <Project Path="../common/dotnet/Altinn.Studio.AppEditing/Altinn.Studio.AppEditing.csproj" />
-    <Project Path="../common/dotnet/Altinn.Studio.AppEditing.Tests/Altinn.Studio.AppEditing.Tests.csproj" />
+    <Project Path="../common/dotnet/Altinn.Studio.Common.AppEditing/Altinn.Studio.Common.AppEditing.csproj" />
+    <Project Path="../common/dotnet/Altinn.Studio.Common.AppEditing.Tests/Altinn.Studio.Common.AppEditing.Tests.csproj" />
     <Project Path="common/dotnet/Altinn.Studio.AppDist/Altinn.Studio.AppDist.csproj" />
     <Project Path="common/dotnet/tests/Altinn.Studio.AppDist.Tests/Altinn.Studio.AppDist.Tests.csproj" />
   </Folder>

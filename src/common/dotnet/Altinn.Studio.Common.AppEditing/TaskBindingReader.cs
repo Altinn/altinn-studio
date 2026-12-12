@@ -8,7 +8,7 @@ using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.AppEditing;
+namespace Altinn.Studio.Common.AppEditing;
 
 /// <summary>
 /// The optional process and data model facts needed to edit a task's UI. Feed this reader alongside

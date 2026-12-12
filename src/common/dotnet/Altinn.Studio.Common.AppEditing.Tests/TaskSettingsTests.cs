@@ -3,7 +3,9 @@ using System.Text;
 using Altinn.Studio.Common.Domain.App;
 using Xunit;
 
-namespace Altinn.Studio.AppEditing.Tests;
+namespace Altinn.Studio.Common.AppEditing.Tests;
+
+using Assert = Xunit.Assert;
 
 public sealed class TaskSettingsTests : AppSource
 {

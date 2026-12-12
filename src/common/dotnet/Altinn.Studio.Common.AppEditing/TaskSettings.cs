@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Altinn.Studio.AppEditing;
+namespace Altinn.Studio.Common.AppEditing;
 
 /// <summary>Why an edit could not preserve or establish a valid task binding.</summary>
 public enum TaskSettingsIssue

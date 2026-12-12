@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using Altinn.Studio.AppEditing;
+using Altinn.Studio.Common.AppEditing;
 using Altinn.Studio.AppUpgrade.v8Tov9.LayoutSetsMigration;
 
 namespace Altinn.Studio.AppUpgrade.Tests.v8Tov9;

@@ -2,7 +2,7 @@ using System.Collections.Frozen;
 using System.Collections.Immutable;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.AppEditing;
+namespace Altinn.Studio.Common.AppEditing;
 
 /// <summary>A repeated data type ID and every zero-based position it occupies in the metadata's dataTypes array.</summary>
 public sealed record DuplicateDataType(string Id, ImmutableArray<int> Indices);
