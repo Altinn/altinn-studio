@@ -316,24 +316,21 @@ public class MintMailboxTests
         Assert.Equal("1", Assert.Single(carry.Mailboxes).Key);
     }
 
-    /// <summary>
-    /// The property the whole step exists for: a replayed attempt lands on the mailbox the first one
-    /// published, so the send after it can never publish a second address.
-    /// </summary>
     [Fact]
-    public async Task Execute_RetriedOnTheSameStep_ReplaysOntoTheSameMailbox()
+    public async Task FollowCommittedRun_RestoresTheOriginalMailboxAndDeadline()
     {
         var minter = new RecordingMailboxMinter();
         Guid stepId = Guid.NewGuid();
         var first = new WorkflowCallbackStateCarry();
-        var second = new WorkflowCallbackStateCarry();
+        var retry = new WorkflowCallbackStateCarry();
 
         await CreateCommand(new ArchivingTask(), minter).Execute(CreateContext(stepId, first), Payload());
-        await CreateCommand(new ArchivingTask(), minter).Execute(CreateContext(stepId, second), Payload());
+        var result = await CreateCommand(new ArchivingTask(), minter)
+            .FollowCommittedRun(CreateContext(stepId, retry), Payload());
 
-        Assert.Equal(first.FindMailbox(SendStageIndex)?.Id, second.FindMailbox(SendStageIndex)?.Id);
-        Assert.Equal(2, minter.Mints.Count);
-        Assert.All(minter.Mints, mint => Assert.Equal(stepId.ToString(), mint.Request.IdempotencyKey));
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        var original = Assert.IsType<CarriedMailbox>(first.FindMailbox(SendStageIndex));
+        Assert.Equal(original, retry.FindMailbox(SendStageIndex));
     }
 
     [Fact]

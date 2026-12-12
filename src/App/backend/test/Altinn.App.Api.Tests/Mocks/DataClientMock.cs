@@ -676,6 +676,38 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
         return element;
     }
 
+    async Task<InstanceMutationWithStorageMetadata?> IInstanceMutationClient.LookUpCommittedInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        StorageAuthenticationMethod authenticationMethod,
+        StorageWritePreconditions preconditions,
+        CancellationToken cancellationToken
+    )
+    {
+        _storageMetadata.RegisterCommittedMutationLookup();
+        var instanceIdentifier = new InstanceIdentifier(instanceOwnerPartyId, instanceGuid);
+        using IDisposable instanceLock = await _storageMetadata.LockInstance(instanceIdentifier);
+        (string org, string app) = GetInstanceOrgApp(instanceIdentifier);
+
+        if (_storageMetadata.FindReplay(instanceIdentifier, preconditions) is { } record)
+        {
+            return new InstanceMutationWithStorageMetadata(
+                await ReadInstance(org, app, instanceIdentifier, cancellationToken),
+                _storageMetadata.GetVersions(instanceIdentifier),
+                record.CreatedDataElementIds,
+                replayed: true,
+                record.CallerResult
+            );
+        }
+
+        _storageMetadata.ValidateAggregatePreconditions(
+            instanceIdentifier,
+            new StorageInstanceMutationRequest(),
+            preconditions
+        );
+        return null;
+    }
+
     async Task<InstanceMutationWithStorageMetadata> IInstanceMutationClient.CommitInstanceMutationWithStorageMetadata(
         int instanceOwnerPartyId,
         Guid instanceGuid,
