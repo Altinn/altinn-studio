@@ -400,31 +400,65 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         Assert.Contains(warnings, w => w.Contains("serviceId", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task TaskAlreadyPresentButBlockNotStripped_IsTreatedAsMigrated_AndBlockStripped()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InterruptedAfterWritingProcess_OnlyStripsLegacyConfigWhenTaskMatches(bool sameGate)
     {
-        // A prior run inserted the task but did not strip the block (e.g. it was interrupted). The
-        // task already exists, so re-running must not duplicate it, but should finish the strip.
-        _app.Write("config/applicationmetadata.json", MetadataWithEFormidling(_fullConfig));
-        _app.Write(
-            "config/process/process.bpmn",
-            Process(
-                StartEvent("StartEvent_1"),
-                Task("Task_1", "data"),
-                Task("EFormidlingTask_Task_1", "eFormidling"),
-                EndEvent("EndEvent_1"),
-                Flow("Flow_start", "StartEvent_1", "Task_1"),
-                Flow("Flow_mid", "Task_1", "EFormidlingTask_Task_1"),
-                Flow("Flow_end", "EFormidlingTask_Task_1", "EndEvent_1")
-            )
+        var metadata = MetadataWithEFormidling(_fullConfig);
+        _app.Write("config/applicationmetadata.json", metadata);
+        _app.Write("config/process/process.bpmn", LinearProcess());
+        WriteEnableEFormidling(enabled: true);
+        await Migrate();
+        var migrated = _app.Read("config/process/process.bpmn");
+
+        // Simulate an interruption before legacy cleanup, and a possible edit before resuming.
+        _app.Write("config/applicationmetadata.json", metadata);
+        WriteEnableEFormidling(enabled: sameGate);
+        var result = await MigrateResult();
+
+        Assert.Equal(migrated, _app.Read("config/process/process.bpmn"));
+        if (sameGate)
+        {
+            Assert.Empty(result.Todos);
+            Assert.DoesNotContain(
+                "eFormidling",
+                _app.Read("config/applicationmetadata.json"),
+                StringComparison.Ordinal
+            );
+            Assert.Contains(result.Warnings, w => w.Contains("already migrated", StringComparison.Ordinal));
+        }
+        else
+        {
+            Assert.NotEmpty(result.Todos);
+            Assert.Equal(metadata, _app.Read("config/applicationmetadata.json"));
+            Assert.Contains("EnableEFormidling", _app.Read("appsettings.json"));
+        }
+    }
+
+    [Theory]
+    [InlineData("data")]
+    [InlineData("eFormidling")]
+    public async Task UnrelatedTaskWithExpectedId_LeavesLegacySettingsIntact(string taskType)
+    {
+        var metadata = MetadataWithEFormidling(_fullConfig);
+        var process = Process(
+            Task("Task_1", "data"),
+            Task("EFormidlingTask_Task_1", taskType),
+            EndEvent("EndEvent_1"),
+            Flow("Flow_mid", "Task_1", "EFormidlingTask_Task_1"),
+            Flow("Flow_end", "EFormidlingTask_Task_1", "EndEvent_1")
         );
+        _app.Write("config/applicationmetadata.json", metadata);
+        _app.Write("config/process/process.bpmn", process);
         WriteEnableEFormidling(enabled: true);
 
-        var warnings = await Migrate();
+        var result = await MigrateResult();
 
-        Assert.DoesNotContain("eFormidling", _app.Read("config/applicationmetadata.json"), StringComparison.Ordinal);
-        Assert.Single(ProcessAfter().Elements(), e => e.Attribute("id")?.Value == "EFormidlingTask_Task_1");
-        Assert.Contains(warnings, w => w.Contains("already migrated", StringComparison.Ordinal));
+        Assert.NotEmpty(result.Todos);
+        Assert.Equal(metadata, _app.Read("config/applicationmetadata.json"));
+        Assert.Contains("EnableEFormidling", _app.Read("appsettings.json"));
+        Assert.Equal(process, _app.Read("config/process/process.bpmn"));
     }
 
     [Fact]

@@ -86,19 +86,6 @@ internal sealed class EFormidlingProcessRewriter
         var plane = _doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "BPMNPlane");
 
         var eFormidlingTaskId = $"EFormidlingTask_{sendAfterTaskId}";
-        if (process.Elements().Any(e => e.Attribute("id")?.Value == eFormidlingTaskId))
-        {
-            // Satisfied, not skipped: typically from a previous migration run, so re-running the
-            // migration can safely strip the legacy configuration.
-            _warnings.Add(
-                $"An element with id '{eFormidlingTaskId}' already exists; treating task '{sendAfterTaskId}' "
-                    + "as already migrated."
-            );
-            return EFormidlingInsertResult.AlreadyPresent;
-        }
-
-        WarnAboutExistingEFormidlingTasks(process);
-
         var anchor = process.Elements().SingleOrDefault(e => e.Attribute("id")?.Value == sendAfterTaskId);
         if (anchor is null)
         {
@@ -144,7 +131,44 @@ internal sealed class EFormidlingProcessRewriter
             flow.Attribute("targetRef")?.Value
             ?? throw new InvalidOperationException($"sequenceFlow '{flowId}' missing targetRef");
 
+        var taskExtension = new XElement(
+            _altinnNs + "taskExtension",
+            new XElement(_altinnNs + "taskType", "eFormidling"),
+            BuildEFormidlingConfig(config, gate)
+        );
+        var existing = process.Elements().Where(e => e.Attribute("id")?.Value == eFormidlingTaskId).ToList();
+        if (existing.Count > 0)
+        {
+            // An interrupted upgrade left a complete task after the same anchor. An id on its
+            // own says nothing about where the shipment goes or which environments send it.
+            if (
+                originalTarget == eFormidlingTaskId
+                && existing is [var task]
+                && task.Name == _bpmnNs + "serviceTask"
+                && task.Elements(_bpmnNs + "extensionElements").Elements(_altinnNs + "taskExtension").ToList()
+                    is [var extension]
+                && XNode.DeepEquals(extension, taskExtension)
+                && GetOutgoingFlows(process, eFormidlingTaskId).Count == 1
+            )
+            {
+                _warnings.Add($"Task '{sendAfterTaskId}' already migrated to '{eFormidlingTaskId}'.");
+                return EFormidlingInsertResult.AlreadyPresent;
+            }
+
+            _warnings.Add(
+                $"The existing element '{eFormidlingTaskId}' does not match the expected eFormidling service task "
+                    + $"after '{anchorId}'. Check its placement and configuration before removing the legacy settings."
+            );
+            return EFormidlingInsertResult.Skipped;
+        }
+
         var newFlowId = $"Flow_{eFormidlingTaskId}_to_{originalTarget}";
+        if (process.Elements().Any(e => e.Attribute("id")?.Value == newFlowId))
+        {
+            _warnings.Add($"The flow id '{newFlowId}' is already in use. Resolve the collision before rerunning.");
+            return EFormidlingInsertResult.Skipped;
+        }
+        WarnAboutExistingEFormidlingTasks(process);
 
         // 1) Redirect the anchor's existing outgoing flow to the new eFormidling task.
         flow.SetAttributeValue("targetRef", eFormidlingTaskId);
@@ -154,14 +178,7 @@ internal sealed class EFormidlingProcessRewriter
             _bpmnNs + "serviceTask",
             new XAttribute("id", eFormidlingTaskId),
             new XAttribute("name", "Send med eFormidling"),
-            new XElement(
-                _bpmnNs + "extensionElements",
-                new XElement(
-                    _altinnNs + "taskExtension",
-                    new XElement(_altinnNs + "taskType", "eFormidling"),
-                    BuildEFormidlingConfig(config, gate)
-                )
-            ),
+            new XElement(_bpmnNs + "extensionElements", taskExtension),
             new XElement(_bpmnNs + "incoming", flowId),
             new XElement(_bpmnNs + "outgoing", newFlowId)
         );
