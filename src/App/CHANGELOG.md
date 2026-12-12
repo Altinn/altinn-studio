@@ -33,6 +33,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Finish in-flight workflows on the previous preview version before upgrading. Retrying a step across this change can enqueue a successor twice because the key changed to the step ID. Service task steps saved without a result cannot resume on the new version. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
 - Breaking: A service task step that saves through `OverrideAuthenticationMethod`, with a token that does not carry the organization that owns the instance, now fails. Storage lets only that organization store a step's result. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
 - Breaking: A step that the workflow engine runs again after a failed, timed-out or interrupted attempt first asks Storage whether its save is committed. This needs a Storage and LocalTest that answer that question. With an older one, such a step fails. ([#22336](https://github.com/Altinn/altinn-studio/pull/22336))
+- If an overlapping attempt replaces or deletes a file or model, the workflow follows the matching save even when the handler catches the read error. Without a matching save, the workflow retries when content is missing and fails permanently on a version mismatch. ([#22339](https://github.com/Altinn/altinn-studio/pull/22339))
 
 ### Fixed
 
