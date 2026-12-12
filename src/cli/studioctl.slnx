@@ -1,5 +1,4 @@
 <Solution>
-  <Project Path="studioctl-server-upgrades/Altinn.Studio.AppUpgrade.csproj" />
   <Project Path="studioctl-server/studioctl-server.csproj" />
   <Folder Name="/tests/">
     <Project Path="../common/dotnet/Altinn.Studio.Common.AppTesting/Altinn.Studio.Common.AppTesting.csproj" />

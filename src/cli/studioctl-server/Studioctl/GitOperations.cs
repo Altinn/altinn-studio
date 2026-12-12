@@ -1,3 +1,4 @@
+using Altinn.Studio.AppUpgrade;
 using LibGit2Sharp;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;

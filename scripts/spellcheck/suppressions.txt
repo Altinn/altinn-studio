@@ -184,15 +184,15 @@ registrering
 Som
 
 # the v8 API really was named Authorisation; the upgrade tooling matches it to rewrite it, and release notes describe it
-@paths src/cli/studioctl-server-upgrades/** src/cli/studioctl-server-upgrades-tests/** **/CHANGELOG.md
+@paths src/cli/studioctl-server/Upgrades/** src/cli/studioctl-server-upgrades-tests/** **/CHANGELOG.md
 Authorisation
 
 # v8 API names in upgrade tooling and changelogs; sample data in pagination stories
-@paths src/cli/studioctl-server-upgrades/** src/cli/studioctl-server-upgrades-tests/** **/CHANGELOG.md **/StudioTable*Pagination/**
+@paths src/cli/studioctl-server/Upgrades/** src/cli/studioctl-server-upgrades-tests/** **/CHANGELOG.md **/StudioTable*Pagination/**
 authorisation
 
 # v8 API names the upgrade tooling matches in order to rewrite them
-@paths src/cli/studioctl-server-upgrades/** src/cli/studioctl-server-upgrades-tests/**
+@paths src/cli/studioctl-server/Upgrades/** src/cli/studioctl-server-upgrades-tests/**
 Organisation
 
 # official English name of a Norwegian ministry, used as sample table data
@@ -296,7 +296,7 @@ Gir
 # so the old spellings are its working data: the rename map, the rewrite
 # reporting, the orchestration step, and the user-facing changelog entry
 # all must name the misspellings they remove.
-@paths src/cli/studioctl-server-upgrades/v8Tov9/CSharpApiMigration/MisspelledApiMigration.cs src/cli/studioctl-server-upgrades/v8Tov9/TextResourceKeyMigration.cs src/cli/studioctl-server-upgrades/v8Tov9/CSharpMigrations.cs src/cli/CHANGELOG.md
+@paths src/cli/studioctl-server/Upgrades/v8Tov9/CSharpApiMigration/MisspelledApiMigration.cs src/cli/studioctl-server/Upgrades/v8Tov9/TextResourceKeyMigration.cs src/cli/studioctl-server/Upgrades/v8Tov9/CSharpMigrations.cs src/cli/CHANGELOG.md
 Analyse
 analyser
 Analyser
@@ -312,7 +312,7 @@ Organisation
 
 # v8 OrganisationLookup data-model binding names: the layout migration
 # matches them in order to rewrite them, and the release note names them
-@paths src/cli/studioctl-server-upgrades/** src/cli/studioctl-server-upgrades-tests/** src/cli/CHANGELOG.md
+@paths src/cli/studioctl-server/Upgrades/** src/cli/studioctl-server-upgrades-tests/** src/cli/CHANGELOG.md
 organisation
 
 # Designer API route: the frontend (paths.js) and the controller tests call

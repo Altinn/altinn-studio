@@ -1,3 +1,4 @@
+using Altinn.Studio.AppUpgrade;
 using Altinn.Studio.StudioctlServer.Platform;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
