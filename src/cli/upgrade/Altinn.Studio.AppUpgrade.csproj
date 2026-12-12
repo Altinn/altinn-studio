@@ -8,7 +8,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Studioctl.Tests" />
-    <InternalsVisibleTo Include="studioctl-server" />
     <ProjectReference Include="../../common/dotnet/Altinn.Studio.Common/Altinn.Studio.Common.csproj" />
     <ProjectReference Include="../../common/dotnet/Altinn.Studio.AppEditing/Altinn.Studio.AppEditing.csproj" />
   </ItemGroup>

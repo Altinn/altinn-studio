@@ -1,17 +1,16 @@
-using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.BackendUpgrade;
 using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.FrontendUpgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
-namespace Altinn.Studio.StudioctlServer.Studioctl;
+namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
-/// Adapts the version-specific migrations to a single planning operation. Rules see the working
-/// copy in both modes. Only the host can publish a candidate to the caller's checkout.
+/// Adapts the version-specific entry points, including their legacy return codes, to the planning API.
+/// Only the private workspace is passed to migrations as an editable project.
 /// </summary>
-internal static class UpgradePlanner
+internal static class UpgradeMigrations
 {
-    internal const string DefaultProjectFile = "App/App.csproj";
+    internal const string ProjectFile = "App/App.csproj";
     private const string DefaultProcessFile = "App/config/process/process.bpmn";
     private const string DefaultAppSettingsFolder = "App";
     private const string DefaultBackendTargetFramework = "net8.0";
@@ -26,51 +25,20 @@ internal static class UpgradePlanner
     private const string DefaultApplicationMetadataFile = "App/config/applicationmetadata.json";
     private const string DefaultReceiptLayoutSetName = "receipt";
 
-    public static async Task<(int ExitCode, UpgradeCandidate? Candidate)> PrepareAsync(
-        AppUpgradeRequest request,
+    internal static async Task<UpgradeOutcome> Run(
+        UpgradeRequest request,
         UpgradeWorkspace workspace,
-        UpgradeRun run,
-        CancellationToken cancellationToken
-    )
-    {
-        var code = await RunUpgradeAsync(
-            request with
-            {
-                ProjectFolder = workspace.Root,
-            },
-            request.ProjectFolder,
-            workspace.Journal,
-            run.Output,
-            run.Error,
-            run.Report,
-            cancellationToken
-        );
-        cancellationToken.ThrowIfCancellationRequested();
-        if (code == 0 && run.Report.HasManualWork)
-            code = 3;
-        if (!run.Report.CanApply || V8Tov9Upgrade.IsError(code))
-            return (code, null);
-
-        run.Phase("Verify");
-        run.Activity("Checking proposed changes");
-        return (code, workspace.InspectCandidate(cancellationToken, request.Kind == UpgradeKinds.V9));
-    }
-
-    private static Task<int> RunUpgradeAsync(
-        AppUpgradeRequest request,
-        string originalFolder,
-        ChangeJournal journal,
         TextWriter output,
         TextWriter error,
         UpgradeReport report,
         CancellationToken cancellationToken
     )
     {
-        return request.Kind switch
+        var code = request.Target switch
         {
-            UpgradeKinds.FrontendV4 => FrontendUpgrade.RunAsync(
+            UpgradeTarget.FrontendV4 => await FrontendUpgrade.RunAsync(
                 new FrontendUpgradeOptions(
-                    ProjectFolder: request.ProjectFolder,
+                    ProjectFolder: workspace.Root,
                     TargetVersion: DefaultFrontendTargetVersion,
                     IndexFile: DefaultIndexFile,
                     UiFolder: DefaultUiFolder,
@@ -92,10 +60,10 @@ internal static class UpgradePlanner
                     CancellationToken: cancellationToken
                 )
             ),
-            UpgradeKinds.BackendV8 => BackendUpgrade.RunAsync(
+            UpgradeTarget.BackendV8 => await BackendUpgrade.RunAsync(
                 new BackendUpgradeOptions(
-                    ProjectFolder: request.ProjectFolder,
-                    ProjectFile: DefaultProjectFile,
+                    ProjectFolder: workspace.Root,
+                    ProjectFile: ProjectFile,
                     ProcessFile: DefaultProcessFile,
                     AppSettingsFolder: DefaultAppSettingsFolder,
                     TargetVersion: DefaultBackendTargetVersion,
@@ -110,10 +78,10 @@ internal static class UpgradePlanner
                     CancellationToken: cancellationToken
                 )
             ),
-            UpgradeKinds.V9 => V8Tov9Upgrade.RunAsync(
+            UpgradeTarget.V9 => await V8Tov9Upgrade.RunAsync(
                 new V8Tov9UpgradeOptions(
-                    ProjectFolder: request.ProjectFolder,
-                    ProjectFile: DefaultProjectFile,
+                    ProjectFolder: workspace.Root,
+                    ProjectFile: ProjectFile,
                     TargetMajorVersion: DefaultV9TargetMajorVersion,
                     TargetFramework: DefaultV9TargetFramework,
                     SkipCsprojUpgrade: false,
@@ -122,11 +90,18 @@ internal static class UpgradePlanner
                     Report: report,
                     Error: error,
                     CancellationToken: cancellationToken,
-                    OriginalProjectFolder: originalFolder,
-                    Journal: journal
+                    OriginalProjectFolder: request.ProjectFolder,
+                    Journal: workspace.Journal
                 )
             ),
-            _ => throw new InvalidOperationException($"Unsupported upgrade kind: {request.Kind}"),
+            _ => throw new InvalidOperationException($"Unsupported upgrade kind: {request.Target}"),
+        };
+        return code switch
+        {
+            0 => UpgradeOutcome.Completed,
+            2 => UpgradeOutcome.Unsupported,
+            3 => UpgradeOutcome.Manual,
+            _ => UpgradeOutcome.Failed,
         };
     }
 }

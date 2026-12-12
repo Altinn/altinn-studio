@@ -77,13 +77,13 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
     /// Check the entire write set before touching the first file. Install replacements before
     /// retiring inputs. The per-file receipt also describes partial application after an I/O error.
     /// </summary>
-    public void Apply(UpgradeCandidate candidate, CancellationToken cancellationToken)
+    public void Apply(UpgradeCandidate candidate, CancellationToken cancellationToken, Action<string>? applied = null)
     {
         foreach (var change in candidate.Changes)
         {
             cancellationToken.ThrowIfCancellationRequested();
             EnsureExpected(change);
-            if (Hash(Path.Combine(Root, change.Path)) != change.AfterHash)
+            if (!change.MatchesProposedContent(Root))
                 throw new IOException($"Proposed file changed during verification: {change.Path}");
         }
 
@@ -95,7 +95,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
                 File.Delete(path);
             else
                 Install(change, path);
-            change.Applied = true;
+            applied?.Invoke(change.Path);
         }
     }
 
@@ -122,6 +122,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
     private string EnsureExpected(UpgradeChange change)
     {
         var path = SafePath.Resolve(_sourceRoot, change.Path);
+        DocumentEdit.EnsureWritable(path);
         if (Hash(path) != change.BeforeHash || Directory.Exists(path))
             throw new IOException($"The file changed during the upgrade: {change.Path}. Review it before retrying.");
         return path;
@@ -202,8 +203,15 @@ internal sealed record UpgradeCandidate(
     IReadOnlyList<UpgradeChange> Changes
 );
 
-internal sealed record UpgradeChange(string Path, string? BeforeHash, string? AfterHash)
+public sealed record UpgradeChange(string Path, string? BeforeHash, string? AfterHash)
 {
+    /// <summary>Verify the resulting file or deletion before acting on it, for example before staging it.</summary>
+    public bool MatchesProposedContent(string projectFolder)
+    {
+        var file = SafePath.Resolve(projectFolder, Path);
+        return !Directory.Exists(file) && UpgradeWorkspace.Hash(file) == AfterHash;
+    }
+
     public IReadOnlyList<string> Owners { get; init; } = [];
     public string Operation =>
         (BeforeHash, AfterHash) switch
@@ -212,6 +220,4 @@ internal sealed record UpgradeChange(string Path, string? BeforeHash, string? Af
             (_, null) => "delete",
             _ => "replace",
         };
-    public bool Applied { get; internal set; }
-    public bool Staged { get; internal set; }
 }

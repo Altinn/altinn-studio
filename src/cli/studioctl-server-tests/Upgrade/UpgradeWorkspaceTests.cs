@@ -33,7 +33,6 @@ public sealed class UpgradeWorkspaceTests
             var plan = workspace.InspectCandidate(CancellationToken.None, requireOwnership: false);
             Assert.NotEqual(workspace.SourceDigest, plan.Digest);
             Assert.Equal(["replace", "delete"], plan.Changes.Select(change => change.Operation));
-            Assert.All(plan.Changes, change => Assert.False(change.Applied));
         }
         Assert.False(Directory.Exists(scratch));
         Assert.Equal("local edit", app.Read("Program.cs"));
@@ -77,6 +76,34 @@ public sealed class UpgradeWorkspaceTests
     }
 
     [Fact]
+    public void AFileMadeReadOnlyAfterPlanningBlocksTheEntireWriteSet()
+    {
+        using var app = new TempAppFolder();
+        app.Write("a", "original");
+        var file = app.Write("z", "original");
+        using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
+        File.WriteAllText(Path.Join(workspace.Root, "App", "a"), "first");
+        File.WriteAllText(Path.Join(workspace.Root, "App", "z"), "last");
+        var plan = workspace.InspectCandidate(CancellationToken.None, requireOwnership: false);
+        var attributes = File.GetAttributes(file);
+        try
+        {
+            File.SetAttributes(file, attributes | FileAttributes.ReadOnly);
+            var applied = new List<string>();
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                workspace.Apply(plan, CancellationToken.None, applied.Add)
+            );
+            Assert.Empty(applied);
+            Assert.Equal("original", app.Read("a"));
+            Assert.Equal("original", app.Read("z"));
+        }
+        finally
+        {
+            File.SetAttributes(file, attributes);
+        }
+    }
+
+    [Fact]
     public void ApplicationRecordsActualChangesAndASecondPlanIsEmpty()
     {
         using var app = new TempAppFolder();
@@ -84,8 +111,9 @@ public sealed class UpgradeWorkspaceTests
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
         File.Move(Path.Join(workspace.Root, "App", "old"), Path.Join(workspace.Root, "App", "new"));
         var plan = workspace.InspectCandidate(CancellationToken.None, requireOwnership: false);
-        workspace.Apply(plan, CancellationToken.None);
-        Assert.All(plan.Changes, change => Assert.True(change.Applied));
+        var applied = new List<string>();
+        workspace.Apply(plan, CancellationToken.None, applied.Add);
+        Assert.Equal(["App/new", "App/old"], applied);
         Assert.False(File.Exists(Path.Join(app.Root, "App", "old")));
         Assert.Equal("original", app.Read("new"));
         using var second = UpgradeWorkspace.Create(app.Root, CancellationToken.None);

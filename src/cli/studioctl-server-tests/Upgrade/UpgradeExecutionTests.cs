@@ -10,36 +10,12 @@ namespace Studioctl.Tests.Upgrade;
 
 public sealed class UpgradeExecutionTests
 {
-    private static void WriteApp(TempAppFolder app)
-    {
-        app.Write(
-            "App.csproj",
-            """
-            <Project Sdk="Microsoft.NET.Sdk.Web">
-              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
-              <ItemGroup><ProjectReference Include="../Library/Altinn.App.Api.csproj"/></ItemGroup>
-            </Project>
-            """
-        );
-        app.Write(
-            "../Library/Altinn.App.Api.csproj",
-            """
-            <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>
-            """
-        );
-        app.Write("../Library/Features.cs", "namespace Altinn.App.Core.Features { public sealed class Feature { } }");
-        app.Write("../NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>");
-        app.Write("../Dockerfile", "FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS build\n");
-        app.Write("../Sibling.txt", "before");
-        app.Write("Program.cs", "internal static class Program { public static void Main() { } }");
-        app.CommitEverything();
-    }
-
     [Fact]
     public async Task PreviewAndApplyAgreeAndStageOnlyTheProposedChanges()
     {
         using var app = new TempAppFolder();
-        WriteApp(app);
+        app.WriteSourceApp();
+        app.CommitEverything();
         var token = TestContext.Current.CancellationToken;
         var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
         using var service = new AppUpgradeService();
@@ -74,13 +50,43 @@ public sealed class UpgradeExecutionTests
         Assert.Equal(FileStatus.ModifiedInIndex, repo.RetrieveStatus("App/App.csproj"));
     }
 
+    [Fact]
+    public async Task StagingFailurePreservesTheReceiptForEveryAppliedFile()
+    {
+        using var app = new TempAppFolder();
+        app.WriteSourceApp();
+        app.CommitEverything();
+        var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        var run = new UpgradeRun(
+            "v9",
+            false,
+            (phase, _) =>
+            {
+                if (phase == "Finish")
+                    app.Write("App.csproj", "concurrent edit");
+            }
+        );
+        using var service = new AppUpgradeService();
+        var result = await service.RunAsync(request, run, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, result.ExitCode);
+        var summary = Assert.IsType<UpgradeSummary>(result.Summary);
+        Assert.Equal("failed", summary.Outcome);
+        Assert.Contains(summary.Changes, c => c.Path == "App/App.csproj");
+        Assert.All(summary.Changes, c => Assert.True(c.Applied && !c.Staged, c.Path));
+        Assert.Equal("concurrent edit", app.Read("App.csproj"));
+        using var repo = new Repository(app.Root);
+        Assert.Equal(FileStatus.ModifiedInWorkdir, repo.RetrieveStatus("App/App.csproj"));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task CancellationBeforePublicationLeavesTheWorkingCopyAndIndexAlone(bool preview)
     {
         using var app = new TempAppFolder();
-        WriteApp(app);
+        app.WriteSourceApp();
+        app.CommitEverything();
         var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var run = new UpgradeRun(

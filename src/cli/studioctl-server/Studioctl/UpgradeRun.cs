@@ -1,8 +1,6 @@
-using System.Globalization;
-using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Platform;
 
-namespace Altinn.Studio.Cli.Upgrade;
+namespace Altinn.Studio.StudioctlServer.Studioctl;
 
 /// <summary>Persistable results exclude raw child process output, settings values and source contents.</summary>
 internal sealed record UpgradeSummary(
@@ -15,114 +13,96 @@ internal sealed record UpgradeSummary(
     string CandidateDigest,
     string Target,
     string Outcome,
-    IReadOnlyList<UpgradeChange> Changes,
+    IReadOnlyList<UpgradeReceipt> Changes,
     IReadOnlyList<UpgradeFinding> Findings,
     IReadOnlyDictionary<string, string> EvidenceHashes,
     IReadOnlyList<UpgradeCheck> Checks
 );
 
-/// <summary>One run owns its identity and observer. Only the final result is authoritative.</summary>
-internal sealed class UpgradeRun
+/// <summary>Records host actions separately from the immutable proposal supplied by the engine.</summary>
+internal sealed class UpgradeReceipt(UpgradeChange change)
 {
-    private readonly string _kind;
-    private readonly Action<string, string>? _progress;
+    internal UpgradeChange Proposal { get; } = change;
+    public string Path => Proposal.Path;
+    public string? BeforeHash => Proposal.BeforeHash;
+    public string? AfterHash => Proposal.AfterHash;
+    public string Operation => Proposal.Operation;
+    public IReadOnlyList<string> Owners => Proposal.Owners;
+    public bool Applied { get; set; }
+    public bool Staged { get; set; }
+}
 
-    public UpgradeRun(string kind, bool preview, Action<string, string>? progress = null)
-    {
-        _kind = kind;
-        Preview = preview;
-        _progress = progress;
-        Report = new UpgradeReport { StepStarted = Activity, PhaseStarted = Phase };
-    }
-
-    public void Start(UpgradeWorkspace workspace)
-    {
-        _sourceDigest = workspace.SourceDigest;
-        _sourceFiles = workspace.SourceFiles;
-        _prefix = workspace.Root + Path.DirectorySeparatorChar;
-    }
-
-    public string Relative(string message) =>
-        _prefix.Length == 0 ? message : message.Replace(_prefix, "", StringComparison.Ordinal);
-
-    private string _prefix = "";
-    private string _sourceDigest = "";
-    private IReadOnlyDictionary<string, string> _sourceFiles = new Dictionary<string, string>();
-    public UpgradeCandidate? Candidate { get; set; }
-    public UpgradeReport Report { get; }
-    public StringWriter Output { get; } = new(CultureInfo.InvariantCulture);
-    public StringWriter Error { get; } = new(CultureInfo.InvariantCulture);
-    public bool Preview { get; }
+/// <summary>One run owns its identity, observer and receipts, including partial application on failure.</summary>
+internal sealed class UpgradeRun(string kind, bool preview, Action<string, string>? progress = null)
+{
+    private UpgradePlan? _plan;
+    private Dictionary<string, UpgradeReceipt> _receipts = new(StringComparer.Ordinal);
+    private UpgradeStep? _staging;
+    public bool Preview { get; } = preview;
     public string Id { get; } = Guid.NewGuid().ToString("N");
-    private string _phase = "Inspect";
 
-    public void Phase(string phase) => _phase = phase;
+    public void Activity(string phase, string activity) => progress?.Invoke(phase, activity);
 
-    public void Activity(string activity) => _progress?.Invoke(_phase, activity);
-
-    public UpgradeSummary Finish(int exitCode)
+    public void Record(UpgradePlan plan)
     {
-        var version = Candidate?.Description is AppDescription.FormsApp.LibraryV9OrLater v9
-            ? v9.Library.Version
-            : _kind;
-        var outcome = exitCode switch
+        _plan = plan;
+        _receipts = plan.Changes.ToDictionary(c => c.Path, c => new UpgradeReceipt(c), StringComparer.Ordinal);
+    }
+
+    public void Applied(string path) => _receipts[path].Applied = true;
+
+    public void Stage(string projectFolder)
+    {
+        const string name = "Staging changes";
+        Activity("Finish", name);
+        _staging = new UpgradeStep(name, []);
+        if (GitOperations.StageChanges(projectFolder, _receipts.Values) is { } message)
+            _staging = new UpgradeStep(name, [message]);
+    }
+
+    public AppUpgradeResult Finish(UpgradeOutcome outcome, string? failure = null)
+    {
+        var (code, message, status) = outcome switch
         {
-            0 => "completed",
-            2 => "unsupported",
-            3 => "manual",
-            _ => "failed",
+            UpgradeOutcome.Completed => (0, "upgrade completed", "completed"),
+            UpgradeOutcome.Manual => (3, "manual follow-up required", "manual"),
+            UpgradeOutcome.Unsupported => (2, "upgrade failed", "unsupported"),
+            _ => (1, "upgrade failed", "failed"),
         };
-        List<UpgradeCheck> checks = [Report.Analysis, Report.Restore, new UpgradeCheck("build", "not run")];
-        if (!Report.CanApply)
-            checks.Add(new UpgradeCheck("migration", "blocked", "No candidate could be applied"));
-        var findings = Findings(Report);
-        var evidence = findings
-            .SelectMany(finding => finding.Evidence)
-            .Select(location => location.Path)
-            .Distinct(StringComparer.Ordinal)
-            .Where(_sourceFiles.ContainsKey)
-            .ToDictionary(path => path, path => _sourceFiles[path], StringComparer.Ordinal);
-        return new UpgradeSummary(
+        var output = _plan?.Output ?? "";
+        var error = _plan?.Error ?? "";
+        if (failure is not null)
+            error += failure + Environment.NewLine;
+        IReadOnlyList<UpgradeStep> steps = _plan?.Steps ?? [];
+        if (_staging is not null)
+        {
+            if (steps.Count > 0)
+                steps = [.. steps, _staging];
+            else
+            {
+                output += _staging.Name + Environment.NewLine;
+                output += string.Concat(_staging.Messages.Select(entry => entry.Text + Environment.NewLine));
+            }
+        }
+        if (_plan is { MigrationBlocked: true })
+            message = "Upgrade stopped before application";
+        return new AppUpgradeResult(true, code, message, output, error, steps) { Summary = Summary(status) };
+    }
+
+    public UpgradeSummary Summary(string outcome) =>
+        new(
             1,
             StudioctlUserAgent.Version,
             Id,
             Preview ? "preview" : "apply",
-            _kind,
-            _sourceDigest,
-            Candidate?.Digest ?? "",
-            version,
+            kind,
+            _plan?.SourceDigest ?? "",
+            _plan?.CandidateDigest ?? "",
+            _plan?.TargetVersion ?? kind,
             outcome,
-            Candidate?.Changes ?? [],
-            findings,
-            evidence,
-            checks
+            [.. _receipts.Values],
+            _plan?.Findings ?? [],
+            _plan?.EvidenceHashes ?? new Dictionary<string, string>(),
+            _plan?.Checks ?? [new("analysis", "not run"), new("restore", "not run"), new("build", "not run")]
         );
-    }
-
-    private static List<UpgradeFinding> Findings(UpgradeReport report)
-    {
-        var findings = report.Findings.ToList();
-        // Unconverted rules still produce arbitrary prose. Preserve their outstanding work by
-        // step, keeping potentially sensitive diagnostic details only in the live response.
-        foreach (var step in report.Steps.Where(s => !s.Structured))
-        {
-            var error = step.Messages.Any(m => m.Status == UpgradeMessageStatus.Failed);
-            if (!error && !step.Messages.Any(m => m.Status == UpgradeMessageStatus.Todo))
-                continue;
-            var severity = error ? "error" : "manual";
-            findings.Add(
-                new UpgradeFinding(
-                    $"legacy.{severity}",
-                    "Other",
-                    "review",
-                    step.Name,
-                    severity,
-                    step.Name,
-                    "See the diagnostic in the original upgrade output.",
-                    []
-                )
-            );
-        }
-        return findings;
-    }
 }

@@ -197,7 +197,7 @@ internal static class Endpoints
             var result = await work;
             if (!result.IsValid)
                 result = result with { Error = result.Message };
-            var summary = result.Summary ?? run.Finish(1);
+            var summary = result.Summary ?? run.Summary("failed");
             await WriteFrame(
                 response,
                 new

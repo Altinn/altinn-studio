@@ -1,6 +1,6 @@
 using LibGit2Sharp;
 
-namespace Altinn.Studio.Cli.Upgrade;
+namespace Altinn.Studio.StudioctlServer.Studioctl;
 
 /// <summary>
 /// Git helpers on top of LibGit2Sharp.
@@ -38,16 +38,15 @@ internal static class GitOperations
     /// Add only verified app paths, even if another file changed after the clean-tree check.
     /// Build the index in memory and write it once after checking every path.
     /// </summary>
-    public static void StageChanges(string root, IReadOnlyList<UpgradeChange> changes)
+    public static UpgradeMessage? StageChanges(string root, IEnumerable<UpgradeReceipt> changes)
     {
         using var repo = TryOpenRepository(root);
         if (repo is null)
         {
-            UpgradeConsole.Skip("Not a git repository - leaving changes unstaged");
-            return;
+            return new UpgradeMessage("Not a git repository - leaving changes unstaged", UpgradeMessageStatus.Skip);
         }
 
-        var staged = new List<UpgradeChange>();
+        var staged = new List<UpgradeReceipt>();
         foreach (var change in changes.Where(change => change.Applied))
         {
             var file = Path.Combine(root, change.Path);
@@ -62,7 +61,7 @@ internal static class GitOperations
                 | FileStatus.RenamedInIndex
                 | FileStatus.TypeChangeInIndex
                 | FileStatus.Conflicted;
-            if ((status & inIndex) != 0 || UpgradeWorkspace.Hash(file) != change.AfterHash)
+            if ((status & inIndex) != 0 || !change.Proposal.MatchesProposedContent(root))
                 throw new IOException($"Cannot stage {change.Path} because it changed during the upgrade.");
 
             if (change.AfterHash is null)
@@ -73,11 +72,14 @@ internal static class GitOperations
         }
 
         if (staged.Count == 0)
-            return;
+            return null;
         repo.Index.Write();
         foreach (var change in staged)
             change.Staged = true;
-        UpgradeConsole.Ok($"Staged {staged.Count} updated file(s) - run 'git diff --cached' to review them.");
+        return new UpgradeMessage(
+            $"Staged {staged.Count} updated file(s) - run 'git diff --cached' to review them.",
+            UpgradeMessageStatus.Ok
+        );
     }
 
     /// <summary>

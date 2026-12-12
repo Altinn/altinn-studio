@@ -1,3 +1,3 @@
 namespace Altinn.Studio.Cli.Upgrade;
 
-internal sealed record UpgradeCheck(string Name, string Status, string Reason = "");
+public sealed record UpgradeCheck(string Name, string Status, string Reason = "");
