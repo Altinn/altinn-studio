@@ -9,35 +9,15 @@ internal static class OrganizationLookupLayoutMigration
     private const string OldOrganizationNumberBinding = "organisation_lookup_orgnr";
     private const string OldOrganizationNameBinding = "organisation_lookup_name";
 
-    public static async Task<int> Migrate(string projectFolder)
-    {
-        var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
-        if (workspace is null)
-        {
-            UpgradeConsole.Skip("No UI directory found");
-            return 0;
-        }
-
-        var result = Apply(workspace);
-        await workspace.Save();
-
-        if (result.FilesChanged == 0)
-        {
-            UpgradeConsole.Skip("No OrganisationLookup contract tokens found");
-        }
-
-        return 0;
-    }
-
     internal static LayoutMutationResult Apply(LayoutMigrationWorkspace workspace) =>
         workspace.ApplyDocuments(document =>
             RenameLegacyContract(
                 document.Root,
-                reason => workspace.Conflicts.Add(new LayoutFileIssue(document.FilePath, reason))
+                (oldKey, newKey) => workspace.AddBindingConflict(document, oldKey, newKey, componentType: null)
             )
         );
 
-    private static int RenameLegacyContract(JsonNode node, Action<string> reportConflict)
+    private static int RenameLegacyContract(JsonNode node, Action<string, string> reportConflict)
     {
         var changes = 0;
         if (node is JsonObject obj)
@@ -56,9 +36,7 @@ internal static class OrganizationLookupLayoutMigration
                     {
                         if (existingBindings.ContainsKey(oldKey) && existingBindings.ContainsKey(newKey))
                         {
-                            reportConflict(
-                                $"Cannot rename '{oldKey}' to '{newKey}' because both properties exist. The component was left unchanged."
-                            );
+                            reportConflict(oldKey, newKey);
                             return 0;
                         }
                     }
@@ -70,18 +48,8 @@ internal static class OrganizationLookupLayoutMigration
                 }
                 if (obj["dataModelBindings"] is JsonObject bindings)
                 {
-                    changes += RenameProperty(
-                        bindings,
-                        OldOrganizationNumberBinding,
-                        "organization_lookup_orgnr",
-                        reportConflict
-                    );
-                    changes += RenameProperty(
-                        bindings,
-                        OldOrganizationNameBinding,
-                        "organization_lookup_name",
-                        reportConflict
-                    );
+                    changes += RenameProperty(bindings, OldOrganizationNumberBinding, "organization_lookup_orgnr");
+                    changes += RenameProperty(bindings, OldOrganizationNameBinding, "organization_lookup_name");
                 }
             }
 
@@ -113,16 +81,11 @@ internal static class OrganizationLookupLayoutMigration
         return isLegacyComponent || componentType == NewComponentType;
     }
 
-    private static int RenameProperty(JsonObject obj, string oldName, string newName, Action<string> reportConflict)
+    private static int RenameProperty(JsonObject obj, string oldName, string newName)
     {
         if (!obj.TryGetPropertyValue(oldName, out var value))
             return 0;
-        if (obj.ContainsKey(newName))
-        {
-            reportConflict($"Cannot rename layout property '{oldName}' to '{newName}' because both properties exist.");
-            return 0;
-        }
-
+        // Both pairs were checked before any part of this component was changed.
         obj.Remove(oldName);
         obj[newName] = value?.DeepClone();
         return 1;

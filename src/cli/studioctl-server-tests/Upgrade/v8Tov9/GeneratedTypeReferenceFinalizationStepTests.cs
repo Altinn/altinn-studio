@@ -1,6 +1,7 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
@@ -13,10 +14,20 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
+    private Task Run(
+        UpgradeReport report,
+        CSharpSourceScanner scanner,
+        bool skipSemanticAnalysis,
+        Func<CancellationToken, Task<TargetProjectAnalysis>> loadTarget,
+        CancellationToken token
+    ) =>
+        _app.Pipeline(report, token)
+            .Run(GeneratedTypeReferenceFinalizer.Rule(scanner, skipSemanticAnalysis, loadTarget));
+
     private CSharpSourceScanner CreateScanner(bool markReference)
     {
         _app.Write("Types.cs", "class C { global::System.Threading.CancellationToken token; }");
-        var scanner = new CSharpSourceScanner(Path.Combine(_app.Root, "App"));
+        var scanner = _app.Scan();
         if (markReference)
         {
             var file = Assert.Single(scanner.Files);
@@ -29,6 +40,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
                 )
             );
         }
+        FileInstallation.ApplyAll(scanner.Complete().Edits);
         return scanner;
     }
 
@@ -40,9 +52,9 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
         var scanner = CreateScanner(markReference);
         var original = _app.Read("Types.cs");
         var report = new UpgradeReport();
-        using var output = UpgradeConsole.Use(report, TextWriter.Null);
 
-        await V8Tov9Upgrade.FinalizeGeneratedTypeReferencesAsync(
+        await Run(
+            report,
             scanner,
             skipSemanticAnalysis,
             _ => throw new InvalidOperationException("Target loading must not run"),
@@ -51,7 +63,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
 
         Assert.Equal(original, _app.Read("Types.cs"));
         Assert.DoesNotContain(
-            report.Steps.SelectMany(step => step.Messages),
+            report.RenderedSteps.SelectMany(step => step.Messages),
             message => message.Status == UpgradeMessageStatus.Warning
         );
     }
@@ -64,11 +76,11 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
         var scanner = CreateScanner(markReference: true);
         var original = _app.Read("Types.cs");
         var report = new UpgradeReport();
-        using var output = UpgradeConsole.Use(report, TextWriter.Null);
-        UpgradeConsole.BeginStep("Earlier migration");
-        UpgradeConsole.Todo("Finish the removed API migration");
 
-        await V8Tov9Upgrade.FinalizeGeneratedTypeReferencesAsync(
+        report.Record("earlier", new MigrationResult([UpgradeFinding.Manual("earlier.portApi", "Port API manually.")]));
+
+        await Run(
+            report,
             scanner,
             skipSemanticAnalysis: false,
             _ =>
@@ -79,8 +91,8 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
         );
 
         Assert.Equal(original, _app.Read("Types.cs"));
-        Assert.Equal(UpgradeMessageStatus.Todo, Assert.Single(report.Steps[0].Messages).Status);
-        var cleanup = Assert.Single(report.Steps[1].Messages);
+        Assert.Equal(UpgradeMessageStatus.Todo, Assert.Single(report.RenderedSteps[0].Messages).Status);
+        var cleanup = Assert.Single(report.RenderedSteps[1].Messages);
         Assert.Equal(UpgradeMessageStatus.Warning, cleanup.Status);
         Assert.Contains("Target SDK unavailable", cleanup.Text);
     }
@@ -91,21 +103,22 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
         var scanner = CreateScanner(markReference: true);
         var original = _app.Read("Types.cs");
         var report = new UpgradeReport();
-        using var output = UpgradeConsole.Use(report, TextWriter.Null);
+
         using var workspace = new AdhocWorkspace();
         var project = workspace
             .AddProject("App", LanguageNames.CSharp)
             .AddDocument("Conditional.cs", SourceText.From("#if DEBUG\nclass DebugOnly { }\n#endif\n"))
             .Project;
 
-        await V8Tov9Upgrade.FinalizeGeneratedTypeReferencesAsync(
+        await Run(
+            report,
             scanner,
             skipSemanticAnalysis: false,
             _ => Task.FromResult(new TargetProjectAnalysis([project], null)),
             TestContext.Current.CancellationToken
         );
 
-        var message = Assert.Single(Assert.Single(report.Steps).Messages);
+        var message = Assert.Single(Assert.Single(report.RenderedSteps).Messages);
         Assert.Equal(UpgradeMessageStatus.Skip, message.Status);
         Assert.Contains("conditional compilation", message.Text);
         Assert.Equal(original, _app.Read("Types.cs"));
@@ -116,11 +129,12 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
     {
         var scanner = CreateScanner(markReference: true);
         var original = _app.Read("Types.cs");
-        using var output = UpgradeConsole.Use(new UpgradeReport(), TextWriter.Null);
+        var report = new UpgradeReport();
         using var cancellation = new CancellationTokenSource();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            V8Tov9Upgrade.FinalizeGeneratedTypeReferencesAsync(
+            Run(
+                report,
                 scanner,
                 skipSemanticAnalysis: false,
                 token =>

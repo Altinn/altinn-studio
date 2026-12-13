@@ -1,4 +1,3 @@
-using Altinn.Studio.StudioctlServer.Platform;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.MSBuild;
 
@@ -37,6 +36,8 @@ internal static class ProjectCompilationLoader
         {
             ["ResolveAssemblyReferencesSilent"] = "false",
             ["DesignTimeSilentResolution"] = "false",
+            // This build runs in the same private tree as DotnetRestore.
+            ["HUSKY"] = "0",
         };
         if (configuration is not null)
         {
@@ -82,7 +83,7 @@ internal static class ProjectCompilationLoader
             return null;
         }
 
-        var error = DotnetRestore.FindError(output);
-        return $"dotnet restore exited with {exitCode}{(error is null ? "" : $": {error}")}";
+        var diagnostic = DotnetRestore.FindError(output);
+        return $"dotnet restore exited with {exitCode}{(diagnostic is null ? "" : $": {diagnostic}")}";
     }
 }

@@ -1,6 +1,7 @@
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
 using static Studioctl.Tests.Upgrade.v8Tov9.PolicyXmlBuilder;
 
@@ -103,7 +104,8 @@ public sealed class V8Tov9UpgradePdfServiceTaskTests : IDisposable
 
         var report = await Upgrade();
 
-        var pdfStep = Assert.Single(report.Steps, step => step.Name == "PDF service tasks");
+        var rendered = report.RenderedSteps;
+        var pdfStep = Assert.Single(rendered, step => step.Name == "PDF service tasks");
         Assert.DoesNotContain(pdfStep.Messages, message => message.Status == UpgradeMessageStatus.Todo);
         Assert.Equal(
             [
@@ -139,31 +141,80 @@ public sealed class V8Tov9UpgradePdfServiceTaskTests : IDisposable
             flows
         );
 
-        var policyStep = Assert.Single(report.Steps, step => step.Name == "User access to inserted service tasks");
+        var policyStep = Assert.Single(rendered, step => step.Name == "User access to inserted service tasks");
         Assert.Contains(
             policyStep.Messages,
             message => message.Text.Contains("read, write on PdfTask_Task_2", StringComparison.Ordinal)
         );
     }
 
+    [Theory]
+    [InlineData("First")]
+    [InlineData("Second")]
+    public async Task MissingBindingCannotStrandAnAutomaticPdfWithoutItsUi(string unbound)
+    {
+        _app.WriteSourceApp();
+        _app.Write(
+            "config/applicationmetadata.json",
+            Metadata(FormDataType("model", "First", enablePdfCreation: true))
+        );
+        _app.Write(
+            "config/process/process.bpmn",
+            Process(
+                StartEvent("Start"),
+                Task("First", "data"),
+                Task("Second", "data"),
+                EndEvent("End"),
+                Flow("Flow_start", "Start", "First"),
+                Flow("Flow_1", "First", "Second"),
+                Flow("Flow_2", "Second", "End")
+            )
+        );
+        var mapping =
+            unbound == "First"
+                ? """{"sets":[{"id":"form","tasks":["First"]},{"id":"Second","dataType":"model","tasks":["Second"]}]}"""
+                : """{"sets":[{"id":"form","dataType":"model","tasks":["First"]},{"id":"Second","tasks":["Second"]}]}""";
+        _app.Write("ui/layout-sets.json", mapping);
+        _app.Write("ui/form/Settings.json", """{"pages":{"order":["Page"]}}""");
+        _app.Write("ui/form/layouts/Page.json", """{"data":{"layout":[]}}""");
+        _app.Write("ui/Second/layouts/Page.json", """{"data":{"layout":[]}}""");
+
+        for (var run = 0; run < 2; run++)
+        {
+            var report = new UpgradeReport();
+            Assert.Equal(UpgradeOutcome.Manual, await OfflineUpgrade.Run(_app.Root, report));
+            var issue = Assert.Single(report.Findings, f => f.Code == "layouts.missingDataType");
+            Assert.Contains($"for task '{unbound}'", issue.Message, StringComparison.Ordinal);
+            if (unbound == "First")
+                Assert.Equal(_app.ReadBytes("ui/form/Settings.json"), _app.ReadBytes("ui/First/Settings.json"));
+            Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
+            Assert.Equal(_app.ReadBytes("ui/form/layouts/Page.json"), _app.ReadBytes("ui/First/layouts/Page.json"));
+            Assert.Contains("PdfTask_First", _app.Read("config/process/process.bpmn"), StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                report.Findings,
+                f => f.RuleId == "app.serviceTaskPages" && f.Kind == UpgradeFindingKind.Manual
+            );
+        }
+
+        _app.Write(
+            "ui/layout-sets.json",
+            """
+            {"sets":[{"id":"form","dataType":"model","tasks":["First"]},{"id":"Second","dataType":"model","tasks":["Second"]}]}
+            """
+        );
+        var completed = await Upgrade();
+        Assert.DoesNotContain(
+            completed.Findings,
+            f => f.RuleId == "layouts.tasks" && f.Kind == UpgradeFindingKind.Manual
+        );
+        Assert.False(File.Exists(Path.Join(_app.Root, "App/ui/layout-sets.json")));
+        Assert.False(Directory.Exists(Path.Join(_app.Root, "App/ui/form")));
+    }
+
     private async Task<UpgradeReport> Upgrade()
     {
         var report = new UpgradeReport();
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: new StringWriter(),
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(_app.Root, report);
 
         return report;
     }

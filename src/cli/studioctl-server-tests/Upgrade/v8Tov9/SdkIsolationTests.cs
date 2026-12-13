@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
-using Altinn.Studio.StudioctlServer.Platform;
+using Altinn.Studio.Common.Domain;
 using Microsoft.Build.Locator;
 using Microsoft.CodeAnalysis;
 
@@ -79,12 +79,8 @@ public sealed class SdkIsolationTests
             """
         );
 
-        var report = new UpgradeReport();
-        using (UpgradeConsole.Use(report, TextWriter.Null))
-        {
-            UpgradeConsole.BeginStep("Dependent projects");
-            Assert.Equal(0, await DependentProjectsMigration.Migrate(app.Root, projectFile));
-        }
+        var dependents = await DependentProjectsMigration.Migrate(app.Root, projectFile, TempAppFolder.DirectEdits);
+        Assert.Equal(MigrationStatus.Completed, dependents.Status);
         Assert.True(MSBuildLocator.IsRegistered);
         Assert.Contains("net11.0", await File.ReadAllTextAsync(tests, TestContext.Current.CancellationToken));
 
@@ -92,17 +88,16 @@ public sealed class SdkIsolationTests
         var registeredSdk = Environment.GetEnvironmentVariable("MSBuildSDKsPath");
         Assert.NotNull(registeredSdk);
         Assert.NotEqual(sdk, Path.GetFileName(Path.GetDirectoryName(registeredSdk)));
-        var startInfo = ProcessUtil.CreateDotnetStartInfo("restore", projectFile, "--disable-build-servers", "-m:1");
+        var startInfo = DotnetProcess.StartInfo("restore", projectFile, "--disable-build-servers", "-m:1");
         Assert.DoesNotContain("MSBUILD_EXE_PATH", startInfo.Environment.Keys);
         Assert.DoesNotContain("MSBuildSDKsPath", startInfo.Environment.Keys);
         Assert.DoesNotContain("MSBuildExtensionsPath", startInfo.Environment.Keys);
         Assert.Equal(registeredSdk, Environment.GetEnvironmentVariable("MSBuildSDKsPath"));
 
-        var downgrades = await new NuGetDowngradeResolver().ResolveAsync(
-            app.Root,
-            projectFile,
-            TestContext.Current.CancellationToken
-        );
+        var (downgrades, api) = await new NuGetDowngradeResolver(
+            new PackageTarget.Available(SemanticVersion.Parse("9.0.0-preview.10"))
+        ).ResolveAsync(app.Root, projectFile, TempAppFolder.DirectEdits, TestContext.Current.CancellationToken);
+        Assert.Null(api);
         Assert.Empty(downgrades.Messages);
 
         foreach (var configuration in new[] { "Debug", "Release" })
@@ -133,7 +128,7 @@ public sealed class SdkIsolationTests
 
     private static async Task<string?> FindNet11Sdk()
     {
-        var result = await Run(ProcessUtil.CreateDotnetStartInfo("--list-sdks"), Path.GetTempPath());
+        var result = await Run(DotnetProcess.StartInfo("--list-sdks"), Path.GetTempPath());
         Assert.True(result.ExitCode == 0, result.Output);
         foreach (
             Match match in Regex.Matches(result.Output, @"(?m)^11\.(?<version>\S+)\s+\[(?<path>[^\]]+)\]").Reverse()

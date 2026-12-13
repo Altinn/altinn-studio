@@ -37,18 +37,6 @@ internal sealed class RemovedInternalProcessTypeDetector
         "ProcessTaskDataLocker",
     };
 
-    private const string HandlerSummary =
-        "This app references internal in-process engine handler types that were removed in v9 (the in-process "
-        + "process orchestration was replaced by the external workflow engine's command pipeline). These were "
-        + "never part of the supported app API and have no drop-in replacement; rework the logic against the "
-        + "supported task lifecycle handlers in Altinn.App.Core.Features.Process. References found:";
-
-    private const string DataLockerSummary =
-        "This app references the types that locked a task's data when the task ended and unlocked it when the "
-        + "task started. v9 does neither, and nothing replaces the types: the data type's taskIds in "
-        + "applicationmetadata.json decide in which tasks its data can change. Remove the code that uses them. "
-        + "References found:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public RemovedInternalProcessTypeDetector(CSharpSourceScanner scanner)
@@ -58,8 +46,8 @@ internal sealed class RemovedInternalProcessTypeDetector
 
     public MigrationResult Detect() =>
         WarnOnlyDetector.Combine(
-            WarnOnlyDetector.Report(HandlerSummary, UsesOf(_handlerTypes)),
-            WarnOnlyDetector.Report(DataLockerSummary, UsesOf(_dataLockerTypes))
+            WarnOnlyDetector.Report(ApiAction.RemoveInternalHandlers, UsesOf(_handlerTypes)),
+            WarnOnlyDetector.Report(ApiAction.RemoveDataLockers, UsesOf(_dataLockerTypes))
         );
 
     private IEnumerable<CSharpApiMatch> UsesOf(IReadOnlySet<string> types) =>

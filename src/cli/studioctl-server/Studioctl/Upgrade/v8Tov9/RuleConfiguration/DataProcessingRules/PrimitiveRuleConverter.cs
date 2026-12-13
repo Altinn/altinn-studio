@@ -38,7 +38,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
     public string Convert(IFunction function)
     {
         if (function.Params is not [Identifier parameter] || function.Body is not BlockStatement body)
-            throw new NotSupportedException("Expected a function with one input object and a block body.");
+            throw new ProcessorRejectedException(ProcessorIssue.FunctionShape);
         _parameter = parameter.Name;
         var code = new IndentedStringBuilder();
         if (UsesComputedInput(body, _parameter))
@@ -71,7 +71,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
             "decimal" or "int" or "long" or "double" or "float" or "short" => Kind.NullableNumber,
             "string" => Kind.Text,
             "bool" => Kind.Bool,
-            _ => throw new NotSupportedException($"Model type '{type}' has no plain C# translation."),
+            _ => throw new ProcessorRejectedException(ProcessorIssue.ModelType, type),
         };
 
     // A value read through a null-conditional parent is nullable even if the property is not.
@@ -120,7 +120,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
                 foreach (var variable in declaration.Declarations)
                 {
                     if (variable.Id is not Identifier id || variable.Init is IFunction)
-                        throw new NotSupportedException("Destructuring and local functions need manual conversion.");
+                        throw new ProcessorRejectedException(ProcessorIssue.LocalDeclaration);
                     if (variable.Init != null)
                         Assign(id.Name, Expression(variable.Init), code);
                 }
@@ -155,7 +155,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
                 code.AppendLine($"return {Output(Expression(result.Argument))};");
                 break;
             default:
-                throw new NotSupportedException($"Statement {statement.Type} needs manual conversion.");
+                throw new ProcessorRejectedException(ProcessorIssue.Statement, statement.Type.ToString());
         }
     }
 
@@ -178,7 +178,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
             Identifier id when id.Name != _parameter => id.Name,
             MemberExpression { Object: Identifier obj, Computed: false, Property: Identifier key }
                 when obj.Name == _parameter => _parameter + "." + key.Name,
-            _ => throw new NotSupportedException("Assignment target needs manual conversion."),
+            _ => throw new ProcessorRejectedException(ProcessorIssue.AssignmentTarget),
         };
         var op = assignment.Operator.ToString().Replace("Assignment", "", StringComparison.Ordinal);
         var right = Expression(assignment.Right);
@@ -193,7 +193,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
             "Subtraction" => "-",
             "Multiplication" => "*",
             "Division" => "/",
-            _ => throw new NotSupportedException($"Assignment operator {op} needs manual conversion."),
+            _ => throw new ProcessorRejectedException(ProcessorIssue.AssignmentOperator, op),
         };
         // sum += value stays a compound assignment on a local that already exists.
         if (
@@ -208,7 +208,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
     private void Assign(string name, Value value, IndentedStringBuilder code)
     {
         if (value.Kind == Kind.Null)
-            throw new NotSupportedException("Assigning null or undefined to a local needs manual conversion.");
+            throw new ProcessorRejectedException(ProcessorIssue.NullableLocal);
         if (!_locals.TryGetValue(name, out var local))
         {
             local = new(CSharpName(name.Split('.')[^1]), _scopes.Count - 1, value.Kind);
@@ -256,7 +256,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
             Kind.NullableNumber => Number(value),
             Kind.Text => Text(value),
             Kind.Bool => Truthy(value),
-            _ => throw new NotSupportedException("A local changes between incompatible types."),
+            _ => throw new ProcessorRejectedException(ProcessorIssue.IncompatibleLocal),
         };
 
     // Convert the returned value to the output property's type.
@@ -371,17 +371,26 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
                 "UnaryPlus" => new(Number(Expression(unary.Argument)), Kind.Number),
                 "UnaryNegation" => new($"-{Paren(Number(Expression(unary.Argument)))}", Kind.Number),
                 "LogicalNot" => new(Not(Truthy(Expression(unary.Argument))), Kind.Bool),
-                _ => throw new NotSupportedException("Unsupported unary operator."),
+                _ => throw new ProcessorRejectedException(ProcessorIssue.UnaryOperator),
             },
             CallExpression call => Call(call),
             TemplateLiteral template => Template(template),
-            _ => throw new NotSupportedException($"Expression {expression.Type} needs manual conversion."),
+            _ => throw new ProcessorRejectedException(ProcessorIssue.Expression, expression.Type.ToString()),
         };
 
     // Whole numbers stay int literals, which C# converts to decimal; fractions get the m suffix.
     private static string NumberLiteral(Literal literal)
     {
-        var number = System.Convert.ToDecimal(literal.Value, CultureInfo.InvariantCulture);
+        decimal number;
+        try
+        {
+            number = System.Convert.ToDecimal(literal.Value, CultureInfo.InvariantCulture);
+        }
+        catch (OverflowException)
+        {
+            // JavaScript permits infinities and finite values outside the processor's decimal range.
+            throw new ProcessorRejectedException(ProcessorIssue.NumberOutOfRange);
+        }
         return number == decimal.Truncate(number)
             ? number.ToString("0", CultureInfo.InvariantCulture)
             : number.ToString(CultureInfo.InvariantCulture) + "m";
@@ -392,7 +401,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
         {
             Kind.List => new($"{Paren(value.Code)}.Length", Kind.Number),
             Kind.Text => new($"({value.Code}?.Length ?? 0)", Kind.Number),
-            _ => throw new NotSupportedException("length of a non-text value."),
+            _ => throw new ProcessorRejectedException(ProcessorIssue.NonTextLength),
         };
 
     private Value Conditional(ConditionalExpression conditional)
@@ -424,7 +433,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
         {
             Kind.Number => Kind.NullableNumber,
             Kind.NullableNumber or Kind.Text => kind,
-            _ => throw new NotSupportedException("A value is sometimes null."),
+            _ => throw new ProcessorRejectedException(ProcessorIssue.NullableValue),
         };
 
     private Value Logical(LogicalExpression logical)
@@ -482,7 +491,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
             "GreaterThanOrEqual" => new($"{Paren(Number(left))} >= {Paren(Number(right))}", Kind.Bool),
             "LessThan" => new($"{Paren(Number(left))} < {Paren(Number(right))}", Kind.Bool),
             "LessThanOrEqual" => new($"{Paren(Number(left))} <= {Paren(Number(right))}", Kind.Bool),
-            _ => throw new NotSupportedException($"Operator {op} needs manual conversion."),
+            _ => throw new ProcessorRejectedException(ProcessorIssue.Operator, op),
         };
 
         Value Equals(Value a, Value b, string symbol)
@@ -525,7 +534,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
             Kind.Text => TextToNumber(value.Code),
             Kind.Bool => $"{Paren(value.Code)} ? 1 : 0",
             Kind.Null => "0",
-            _ => throw new NotSupportedException("A list is used as a number."),
+            _ => throw new ProcessorRejectedException(ProcessorIssue.NumericList),
         };
 
     // Text from toFixed is rounded instead, and a numeric literal is used as it is.
@@ -584,7 +593,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
         if (call.Callee is MemberExpression { Property: Identifier { Name: "every" } } list)
             return Every(call, list);
         if (call.Arguments.Count > 1)
-            throw new NotSupportedException("Calls with several arguments need manual conversion.");
+            throw new ProcessorRejectedException(ProcessorIssue.CallArguments);
         var argument = call.Arguments.Count == 1 ? Expression(call.Arguments[0]) : default;
         switch (call.Callee)
         {
@@ -607,7 +616,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
                     "abs" => new($"Math.Abs({Number(argument)})", Kind.Number),
                     "floor" => new($"Math.Floor({Number(argument)})", Kind.Number),
                     "ceil" => new($"Math.Ceiling({Number(argument)})", Kind.Number),
-                    _ => throw new NotSupportedException($"Math.{math.Name} needs manual conversion."),
+                    _ => throw new ProcessorRejectedException(ProcessorIssue.MathMethod, math.Name),
                 };
             case MemberExpression { Object: RegExpLiteral { Raw: @"/^\d+$/" }, Property: Identifier { Name: "test" } }:
                 var digits = Text(argument);
@@ -615,7 +624,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
             case MemberExpression { Property: Identifier method, Computed: false } member:
                 return Method(method.Name, Expression(member.Object), argument, call.Arguments.Count);
             default:
-                throw new NotSupportedException("Function call needs manual conversion.");
+                throw new ProcessorRejectedException(ProcessorIssue.FunctionCall);
         }
     }
 
@@ -640,7 +649,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
                 $"({receiver.Code} ?? \"\").Split({argument.Code}, StringSplitOptions.RemoveEmptyEntries)",
                 Kind.List
             ),
-            _ => throw new NotSupportedException($"Method {name} needs manual conversion."),
+            _ => throw new ProcessorRejectedException(ProcessorIssue.Method, name),
         };
 
     private static bool IsMethod(CallExpression call, string name) =>
@@ -653,7 +662,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
             list.Kind != Kind.List
             || call.Arguments is not [IFunction { Params: [Identifier item], Body: Expression predicate }]
         )
-            throw new NotSupportedException("every needs manual conversion.");
+            throw new ProcessorRejectedException(ProcessorIssue.Every);
         var local = Item(item.Name);
         var result = new Value($"{Paren(list.Code)}.All({local.Name} => {Truthy(Expression(predicate))})", Kind.Bool);
         _locals.Remove(item.Name);
@@ -667,7 +676,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
             list.Kind != Kind.List
             || call.Arguments is not [IFunction { Params: [Identifier item], Body: BlockStatement body }]
         )
-            throw new NotSupportedException("forEach needs manual conversion.");
+            throw new ProcessorRejectedException(ProcessorIssue.ForEach);
         var outer = _locals.Keys.ToHashSet(StringComparer.Ordinal);
         var local = Item(item.Name);
         code.AppendLine($"foreach (var {local.Name} in {list.Code})");
@@ -678,7 +687,7 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
         foreach (var statement in body.Body)
         {
             if (statement is ReturnStatement)
-                throw new NotSupportedException("return inside forEach needs manual conversion.");
+                throw new ProcessorRejectedException(ProcessorIssue.ForEachReturn);
             Statement(statement, code);
         }
         _depth--;

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -84,6 +85,18 @@ public sealed class NavigationValidationAdvisorTests : IDisposable
             _ => "App/ui/layout-sets.json",
         };
         Assert.Contains($"validation in {inheritedFile} in v9", todo, StringComparison.Ordinal);
+        Assert.Contains("Forward navigation will", todo, StringComparison.Ordinal);
+        Assert.DoesNotContain("instead of", todo, StringComparison.Ordinal);
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("layouts.navigationOverride", finding.Code);
+        Assert.Equal(UpgradeFindingKind.Manual, finding.Kind);
+        Assert.Equal(
+            [
+                UpgradeEvidence.File("App/ui/Task_1/layouts/B.json", symbol: "validateOnNext"),
+                UpgradeEvidence.File(inheritedFile, symbol: "validationOnNavigation"),
+            ],
+            finding.Evidence
+        );
         Assert.EndsWith("Settings unchanged.", todo, StringComparison.Ordinal);
         foreach (var (path, contents) in before)
             Assert.Equal(contents, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
@@ -397,6 +410,9 @@ public sealed class NavigationValidationAdvisorTests : IDisposable
             Assert.Empty(result.Messages);
         else
         {
+            var finding = Assert.Single(result.Findings);
+            Assert.Equal("layouts.navigationOverride", finding.Code);
+            Assert.Equal("validation", finding.Evidence[0].Symbol);
             var todo = Assert.Single(result.Todos);
             Assert.Contains(
                 "component 'custom', actions[1].validation (action '" + id + "')",

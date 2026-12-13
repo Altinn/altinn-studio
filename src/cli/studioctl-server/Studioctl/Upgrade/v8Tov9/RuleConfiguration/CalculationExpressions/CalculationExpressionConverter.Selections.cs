@@ -33,7 +33,7 @@ internal sealed partial class CalculationExpressionConverter
             return false;
         var source = Read(member.Object, values);
         if (source.Kind != Kind.String || !source.SelectionString || source.MayBeMissing)
-            throw new NotSupportedException("Checkbox splitting requires a finite selection and a guard against null.");
+            throw new CalculationRejectedException(CalculationIssue.CheckboxGuard);
         result = source with { Kind = Kind.Object };
         SelectionOptions(result);
         return true;
@@ -44,7 +44,7 @@ internal sealed partial class CalculationExpressionConverter
         if (!TrySelectionCallback(call, "forEach", values, out var selection, out var callback, out var parameter))
             return false;
         if (callback?.Body is not BlockStatement body)
-            throw new NotSupportedException("Checkbox iteration requires a block callback.");
+            throw new CalculationRejectedException(CalculationIssue.CheckboxBlock);
         string? accumulator = null;
         var contributions = new List<JsonNode?>();
         foreach (var option in SelectionOptions(selection).Append(""))
@@ -68,7 +68,7 @@ internal sealed partial class CalculationExpressionConverter
                             || !declared.Add(identifier.Name)
                             || variable.Init is IFunction
                         )
-                            throw new NotSupportedException("Unsupported checkbox callback declaration.");
+                            throw new CalculationRejectedException(CalculationIssue.CheckboxDeclaration);
                         locals[identifier.Name] = ReadSelectionLocal(variable.Init, locals, option.Length == 0);
                     }
                     continue;
@@ -90,19 +90,19 @@ internal sealed partial class CalculationExpressionConverter
                     || contribution != null
                     || (accumulator != null && accumulator != target.Name)
                 )
-                    throw new NotSupportedException("Checkbox callbacks require one numeric accumulator addition.");
+                    throw new CalculationRejectedException(CalculationIssue.CheckboxAccumulator);
                 accumulator = target.Name;
                 contribution = ReadSelectionContribution(assignment.Right, locals, option.Length == 0);
             }
             if (contribution == null)
-                throw new NotSupportedException("Checkbox callback has no numeric accumulator addition.");
+                throw new CalculationRejectedException(CalculationIssue.MissingCheckboxAccumulator);
             if (option.Length > 0)
                 contributions.Add(
                     Call("if", Call("commaContains", selection.Expression, option), contribution.Expression, 0)
                 );
         }
         if (accumulator == null)
-            throw new NotSupportedException("Checkbox options are empty.");
+            throw new CalculationRejectedException(CalculationIssue.EmptyCheckboxOptions);
         values[accumulator] = new(
             Call("plus", new[] { values[accumulator].Expression }.Concat(contributions).ToArray()),
             Kind.Number
@@ -125,7 +125,7 @@ internal sealed partial class CalculationExpressionConverter
             || owner.Name != _parameter
             || predicate.Operator.ToString() != "Inequality"
         )
-            throw new NotSupportedException("Checkbox completeness requires an expression callback.");
+            throw new CalculationRejectedException(CalculationIssue.CheckboxPredicate);
         var emptyLocals = new Dictionary<string, Value>(values, StringComparer.Ordinal)
         {
             [parameter] = new(JsonValue.Create(""), Kind.String),
@@ -136,7 +136,7 @@ internal sealed partial class CalculationExpressionConverter
             || !emptyLiteral.TryGetValue<string>(out var emptyField)
             || values.ContainsKey("input:" + emptyField)
         )
-            throw new NotSupportedException("Empty checkbox selection does not resolve to a missing input.");
+            throw new CalculationRejectedException(CalculationIssue.EmptySelectionValue);
         var conditions = new List<JsonNode?> { Call("notEquals", selection.Expression, "") };
         foreach (var option in SelectionOptions(selection))
         {
@@ -145,10 +145,10 @@ internal sealed partial class CalculationExpressionConverter
                 [parameter] = new(JsonValue.Create(option), Kind.String),
             };
             if (Read(field, locals).Kind != Kind.Number)
-                throw new NotSupportedException("Checkbox completeness requires numeric mapped inputs.");
+                throw new CalculationRejectedException(CalculationIssue.CheckboxInputType);
             var condition = Read(predicate, locals);
             if (condition.Kind != Kind.Boolean || condition.MayBeMissing)
-                throw new NotSupportedException("Checkbox completeness callback must return a boolean.");
+                throw new CalculationRejectedException(CalculationIssue.CheckboxBoolean);
             conditions.Add(
                 Call("or", Call("not", Call("commaContains", selection.Expression, option)), condition.Expression)
             );
@@ -188,7 +188,7 @@ internal sealed partial class CalculationExpressionConverter
             || _helpers.ContainsKey(identifier.Name)
             || IsBuiltin(identifier.Name)
         )
-            throw new NotSupportedException("Checkbox callbacks require one unshadowed option parameter.");
+            throw new CalculationRejectedException(CalculationIssue.CheckboxParameter);
         callback = function;
         parameter = identifier.Name;
         return true;
@@ -201,10 +201,9 @@ internal sealed partial class CalculationExpressionConverter
             || expression[0]?.GetValue<string>() != "dataModel"
             || expression[1] is not JsonValue path
             || !path.TryGetValue<string>(out var field)
-            || !_selectionOptions.TryGetValue(NumericOptionInputs.Normalize(field), out var options)
-            || options.Count is < 1 or > 32
+            || inputOptions.ForField(field).Selections is not { Count: > 0 } options
         )
-            throw new NotSupportedException("Checkbox selections require a known finite option list.");
+            throw new CalculationRejectedException(CalculationIssue.CheckboxDomain);
         return options;
     }
 
@@ -223,7 +222,7 @@ internal sealed partial class CalculationExpressionConverter
                 } conditional
             || owner.Name != _parameter
         )
-            throw new NotSupportedException("Checkbox additions require a mapped numeric input with a zero default.");
+            throw new CalculationRejectedException(CalculationIssue.CheckboxContribution);
         if (emptySelection)
         {
             var emptyName = ReadSelectionLocal(input.Property, values, emptySelection: true);
@@ -232,7 +231,7 @@ internal sealed partial class CalculationExpressionConverter
                 || !emptyLiteral.TryGetValue<string>(out var field)
                 || values.ContainsKey("input:" + field)
             )
-                throw new NotSupportedException("Empty checkbox selection does not resolve to a zero contribution.");
+                throw new CalculationRejectedException(CalculationIssue.EmptySelectionContribution);
             return new(JsonValue.Create(0), Kind.Number);
         }
         var consequent = conditional.Consequent;
@@ -245,9 +244,7 @@ internal sealed partial class CalculationExpressionConverter
             || whenPresent.Kind != Kind.Number
             || !JsonNode.DeepEquals(value.Expression, whenPresent.Expression)
         )
-            throw new NotSupportedException(
-                "Checkbox additions require the same mapped numeric input in both branches."
-            );
+            throw new CalculationRejectedException(CalculationIssue.CheckboxBranchInput);
         return NumberOrZero(value);
     }
 
@@ -263,9 +260,11 @@ internal sealed partial class CalculationExpressionConverter
             // split("") invokes the callback once with "". parseInt("") is NaN, so the
             // original computed lookup uses a key such as "feltNaN" and normally adds zero.
             var prefix =
-                template.Quasis[0].Value.Cooked ?? throw new NotSupportedException("Invalid template literal.");
+                template.Quasis[0].Value.Cooked
+                ?? throw new CalculationRejectedException(CalculationIssue.TemplateLiteral);
             var suffix =
-                template.Quasis[1].Value.Cooked ?? throw new NotSupportedException("Invalid template literal.");
+                template.Quasis[1].Value.Cooked
+                ?? throw new CalculationRejectedException(CalculationIssue.TemplateLiteral);
             return new(JsonValue.Create(prefix + "NaN" + suffix), Kind.String);
         }
         return Read(expression, values);

@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -16,6 +17,16 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
+    private static ImplicitUsingsChange EnableAndApply(string path)
+    {
+        var rewriter = new ProjectFileRewriter(path);
+        var change = rewriter.EnableImplicitUsings(Features);
+        var edits = rewriter.PlanEdits(TestContext.Current.CancellationToken);
+        Assert.Equal(change.Any, edits.Count > 0);
+        FileInstallation.ApplyAll(edits);
+        return change;
+    }
+
     private static XElement Root(XDocument doc)
     {
         Assert.NotNull(doc.Root);
@@ -30,7 +41,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
         ?? [];
 
     [Fact]
-    public async Task EnableImplicitUsings_AddsPropertyAndGlobalUsing_ToATemplateShapedProject()
+    public void EnableImplicitUsings_AddsPropertyAndGlobalUsing_ToATemplateShapedProject()
     {
         var csproj = _app.Write(
             "App.csproj",
@@ -50,7 +61,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
             """
         );
 
-        var change = await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features);
+        var change = EnableAndApply(csproj);
 
         Assert.True(change.EnabledImplicitUsings);
         Assert.Equal([Features], change.AddedNamespaces);
@@ -68,7 +79,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
     }
 
     [Fact]
-    public async Task EnableImplicitUsings_LeavesAnUpgradedProjectUntouched()
+    public void EnableImplicitUsings_LeavesAnUpgradedProjectUntouched()
     {
         var csproj = _app.Write(
             "App.csproj",
@@ -84,16 +95,16 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
             </Project>
             """
         );
-        var before = await File.ReadAllTextAsync(csproj, TestContext.Current.CancellationToken);
+        var before = _app.Read("App.csproj");
 
-        var change = await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features);
+        var change = EnableAndApply(csproj);
 
         Assert.False(change.Any);
-        Assert.Equal(before, await File.ReadAllTextAsync(csproj, TestContext.Current.CancellationToken));
+        Assert.Equal(before, _app.Read("App.csproj"));
     }
 
     [Fact]
-    public async Task EnableImplicitUsings_IsIdempotent_AcrossRuns()
+    public void EnableImplicitUsings_IsIdempotent_AcrossRuns()
     {
         var csproj = _app.Write(
             "App.csproj",
@@ -106,17 +117,17 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
             """
         );
 
-        Assert.True((await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features)).Any);
-        var afterFirstRun = await File.ReadAllTextAsync(csproj, TestContext.Current.CancellationToken);
+        Assert.True(EnableAndApply(csproj).Any);
+        var afterFirstRun = _app.Read("App.csproj");
 
-        Assert.False((await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features)).Any);
-        Assert.Equal(afterFirstRun, await File.ReadAllTextAsync(csproj, TestContext.Current.CancellationToken));
+        Assert.False(EnableAndApply(csproj).Any);
+        Assert.Equal(afterFirstRun, _app.Read("App.csproj"));
     }
 
     [Theory]
     [InlineData("disable")]
     [InlineData("false")]
-    public async Task EnableImplicitUsings_TurnsOnAnExplicitlyDisabledProperty(string value)
+    public void EnableImplicitUsings_TurnsOnAnExplicitlyDisabledProperty(string value)
     {
         var csproj = _app.Write(
             "App.csproj",
@@ -130,7 +141,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
             """
         );
 
-        var change = await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features);
+        var change = EnableAndApply(csproj);
 
         Assert.True(change.EnabledImplicitUsings);
         var doc = XDocument.Load(csproj);
@@ -139,7 +150,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
     }
 
     [Fact]
-    public async Task EnableImplicitUsings_AppendsToTheItemGroupThatAlreadyHoldsGlobalUsings()
+    public void EnableImplicitUsings_AppendsToTheItemGroupThatAlreadyHoldsGlobalUsings()
     {
         var csproj = _app.Write(
             "App.csproj",
@@ -159,7 +170,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
             """
         );
 
-        var change = await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features);
+        var change = EnableAndApply(csproj);
 
         Assert.False(change.EnabledImplicitUsings);
         Assert.Equal([Features], change.AddedNamespaces);
@@ -170,7 +181,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
     }
 
     [Fact]
-    public async Task EnableImplicitUsings_DoesNotCountAnAliasedOrStaticItem()
+    public void EnableImplicitUsings_DoesNotCountAnAliasedOrStaticItem()
     {
         // 'global using Features = Altinn.App.Core.Features;' does not put IDataProcessor & co in
         // scope by their plain names, so the plain namespace import is still added next to it.
@@ -189,7 +200,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
             """
         );
 
-        var change = await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features);
+        var change = EnableAndApply(csproj);
 
         Assert.Equal([Features], change.AddedNamespaces);
         var usings = XDocument.Load(csproj).Descendants("Using").ToList();
@@ -198,7 +209,7 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
     }
 
     [Fact]
-    public async Task EnableImplicitUsings_RecognizesTheNamespaceInsideAnItemList()
+    public void EnableImplicitUsings_RecognizesTheNamespaceInsideAnItemList()
     {
         // An MSBuild Include is a semicolon-separated item list; a Using declared that way must not
         // be duplicated as a second item.
@@ -216,18 +227,18 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
             """
         );
 
-        var change = await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features);
+        var change = EnableAndApply(csproj);
 
         Assert.False(change.Any);
         Assert.Single(XDocument.Load(csproj).Descendants("Using"));
     }
 
     [Fact]
-    public async Task EnableImplicitUsings_CreatesAPropertyGroup_WhenTheProjectHasNone()
+    public void EnableImplicitUsings_CreatesAPropertyGroup_WhenTheProjectHasNone()
     {
         var csproj = _app.Write("App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>");
 
-        var change = await new ProjectFileRewriter(csproj).EnableImplicitUsings(Features);
+        var change = EnableAndApply(csproj);
 
         Assert.True(change.Any);
         var doc = XDocument.Load(csproj);

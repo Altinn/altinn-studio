@@ -43,41 +43,23 @@ internal static class CamelCaseLayoutPropertyMigration
         ["multipage_next_button"] = "multipageNextButton",
     };
 
-    public static async Task<int> Migrate(string projectFolder)
-    {
-        var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
-        if (workspace is null)
-        {
-            UpgradeConsole.Skip("No UI directory found");
-            return 0;
-        }
-
-        var result = Apply(workspace);
-        await workspace.Save();
-
-        if (result.FilesChanged == 0)
-            UpgradeConsole.Skip("No snake_case layout property contracts found");
-        else
-            UpgradeConsole.Ok(
-                $"Migrated {result.Changes} camelCase layout property name(s) across {result.FilesChanged} layout file(s)"
-            );
-        return 0;
-    }
-
     internal static LayoutMutationResult Apply(LayoutMigrationWorkspace workspace) =>
         workspace.ApplyDocuments(document =>
             RenameLegacyProperties(
                 document.Root,
-                reason => workspace.Conflicts.Add(new LayoutFileIssue(document.FilePath, reason))
+                (oldName, newName, componentType) =>
+                    workspace.AddBindingConflict(document, oldName, newName, componentType)
             )
         );
 
-    private static int RenameLegacyProperties(JsonNode node, Action<string> reportConflict)
+    private static int RenameLegacyProperties(JsonNode node, Action<string, string, string> reportConflict)
     {
         var changes = 0;
         if (node is JsonObject obj)
         {
-            if (obj["type"]?.GetValue<string>() is { } type)
+            // Nested dictionaries can also have a "type" key, for instance a query parameter
+            // converted to a data model expression by a previous upgrade.
+            if (obj["type"] is JsonValue typeValue && typeValue.TryGetValue<string>(out var type))
             {
                 var (container, properties) = type switch
                 {
@@ -110,14 +92,14 @@ internal static class CamelCaseLayoutPropertyMigration
         string oldName,
         string newName,
         string componentType,
-        Action<string> reportConflict
+        Action<string, string, string> reportConflict
     )
     {
         if (!obj.TryGetPropertyValue(oldName, out var value))
             return 0;
         if (obj.ContainsKey(newName))
         {
-            reportConflict($"Cannot rename {oldName} to {newName}: both properties exist on {componentType}");
+            reportConflict(oldName, newName, componentType);
             return 0;
         }
 

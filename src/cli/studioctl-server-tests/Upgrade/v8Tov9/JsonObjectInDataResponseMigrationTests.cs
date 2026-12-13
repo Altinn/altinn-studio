@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -8,8 +9,7 @@ public sealed class JsonObjectInDataResponseMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() =>
-        JsonObjectInDataResponseMigration.Migrate(Path.Combine(_app.Root, "App"));
+    private Task<MigrationResult> Migrate() => AppSettingsMigrationTests.Apply(_app);
 
     [Fact]
     public async Task Removes_the_flag_and_keeps_the_other_flags()

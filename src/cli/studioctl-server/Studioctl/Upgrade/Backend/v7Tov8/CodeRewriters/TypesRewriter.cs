@@ -9,6 +9,7 @@ namespace Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.CodeRewriters;
 /// </summary>
 internal sealed class TypesRewriter : CSharpSyntaxRewriter
 {
+    private readonly TextWriter _output;
     private readonly SemanticModel _semanticModel;
     private readonly Dictionary<string, TypeSyntax> _fieldDescendantsMapping = new Dictionary<string, TypeSyntax>()
     {
@@ -49,8 +50,9 @@ internal sealed class TypesRewriter : CSharpSyntaxRewriter
     /// Initializes a new instance of the <see cref="TypesRewriter"/> class.
     /// </summary>
     /// <param name="semanticModel"></param>
-    public TypesRewriter(SemanticModel semanticModel)
+    public TypesRewriter(SemanticModel semanticModel, TextWriter output)
     {
+        _output = output;
         _semanticModel = semanticModel;
     }
 
@@ -174,7 +176,7 @@ internal sealed class TypesRewriter : CSharpSyntaxRewriter
                 .WithLeadingTrivia(variableTypeName.GetLeadingTrivia())
                 .WithTrailingTrivia(variableTypeName.GetTrailingTrivia());
             node = node.ReplaceNode(variableTypeName, newTypeName);
-            UpgradeConsole.WriteLine(
+            _output.WriteLine(
                 $"Updated field {node.Declaration.Variables.First().Identifier.Text} from {variableType} to {newType}"
             );
         }

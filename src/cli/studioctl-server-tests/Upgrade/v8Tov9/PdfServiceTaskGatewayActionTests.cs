@@ -3,6 +3,7 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -22,7 +23,9 @@ public sealed class PdfServiceTaskGatewayActionTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> Migrate() =>
-        await new PdfServiceTaskMigrator(_app.Root, new CSharpSourceScanner(Path.Combine(_app.Root, "App"))).Migrate();
+        await TempAppFolder.ApplyAsync(
+            new PdfServiceTaskMigrator(_app.Files, _app.Scan()).Plan(TestContext.Current.CancellationToken)
+        );
 
     private void WriteMetadata() =>
         _app.Write(

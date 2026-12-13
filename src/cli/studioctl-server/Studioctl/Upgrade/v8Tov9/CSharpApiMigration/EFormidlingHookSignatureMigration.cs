@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -39,9 +40,9 @@ internal sealed class EFormidlingHookSignatureMigration
     private const string ReceiversInterfaceName = "IEFormidlingReceivers";
     private const string ReceiversMethodName = "GetEFormidlingReceivers";
     private const string InstanceTypeName = "Instance";
-    private const string AccessorTypeName = "Altinn.App.Core.Features.IInstanceDataAccessor";
-    private const string AccessorParameterName = "dataAccessor";
-    private const string ReceiverParameterName = "receiverFromConfig";
+    internal const string AccessorTypeName = "Altinn.App.Core.Features.IInstanceDataAccessor";
+    internal const string AccessorParameterName = "dataAccessor";
+    internal const string ReceiverParameterName = "receiverFromConfig";
 
     /// <summary>The interface each changed method belongs to.</summary>
     private static readonly IReadOnlyDictionary<string, string> _interfaceByMethod = new Dictionary<string, string>(
@@ -97,7 +98,7 @@ internal sealed class EFormidlingHookSignatureMigration
             directory = Path.GetDirectoryName(directory)
         )
         {
-            var propsFile = Path.Combine(directory, "Directory.Build.props");
+            var propsFile = Path.Combine(directory, AppPaths.BuildPropsName);
             if (File.Exists(propsFile))
             {
                 // MSBuild auto-imports only the nearest Directory.Build.props; stop at the first hit.
@@ -127,13 +128,13 @@ internal sealed class EFormidlingHookSignatureMigration
     public MigrationResult Migrate(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
         // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
         var files = _scanner.Files.ToArray();
 
         // Find everything before rewriting anything: an update refreshes the semantic models, and symbols
         // bound before the refresh do not compare equal to symbols bound after it.
-        var rewrites = FindSemanticRewrites(files, messages, cancellationToken);
+        var rewrites = FindSemanticRewrites(files, findings, cancellationToken);
         var appDeclaredInterfaces = files
             .SelectMany(static file => file.Root.DescendantNodes().OfType<InterfaceDeclarationSyntax>())
             .Select(static declaration => declaration.Identifier.Text)
@@ -142,10 +143,10 @@ internal sealed class EFormidlingHookSignatureMigration
         foreach (var file in files.Where(static file => file.SemanticModel is null))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            rewrites.AddRange(FindSyntacticRewrites(file, appDeclaredInterfaces, messages));
+            rewrites.AddRange(FindSyntacticRewrites(file, appDeclaredInterfaces, findings));
         }
 
-        ReportSyntacticCalls(files, rewrites, messages);
+        ReportSyntacticCalls(files, rewrites, findings);
 
         foreach (var fileRewrites in rewrites.GroupBy(static rewrite => rewrite.File))
         {
@@ -155,7 +156,28 @@ internal sealed class EFormidlingHookSignatureMigration
             var lineEnding = LineEnding(file.Root);
             foreach (var rewrite in fileRewrites)
             {
-                messages.Warn(RewriteMessage(rewrite));
+                var site = rewrite.File.At(rewrite.Method);
+                var member = MemberName(rewrite.Method);
+                var location = $"{site.Format()}: {member}";
+                const string instanceNote =
+                    $"The method reads the instance from {AccessorParameterName}.Instance, so the rest of its body is unchanged.";
+                findings.Add(
+                    rewrite.AddsReceiverParameter
+                        ? UpgradeFinding.Review(
+                            "csharp.rewrite.hook.addReceiver",
+                            $"{location}: changed the parameters to '{AccessorTypeName} {AccessorParameterName}, string? "
+                                + $"{ReceiverParameterName}' for the v9 {rewrite.InterfaceName}. {instanceNote} Review whether the "
+                                + $"implementation should use {ReceiverParameterName} (the receiver org number configured on the "
+                                + "eFormidling service task) instead of ignoring it.",
+                            [site.Evidence(member)]
+                        )
+                        : UpgradeFinding.Review(
+                            "csharp.rewrite.hook.useAccessor",
+                            $"{location}: changed the first parameter to '{AccessorTypeName} {AccessorParameterName}' for the v9 "
+                                + $"{rewrite.InterfaceName}. {instanceNote}",
+                            [site.Evidence(member)]
+                        )
+                );
             }
 
             var updatedRoot = file.Root.ReplaceNodes(
@@ -171,7 +193,7 @@ internal sealed class EFormidlingHookSignatureMigration
             _scanner.Update(file, updatedRoot);
         }
 
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: findings);
     }
 
     /// <summary>
@@ -180,7 +202,7 @@ internal sealed class EFormidlingHookSignatureMigration
     /// </summary>
     private static List<Rewrite> FindSemanticRewrites(
         ScannedCSharpFile[] files,
-        List<UpgradeMessage> messages,
+        List<UpgradeFinding> findings,
         CancellationToken cancellationToken
     )
     {
@@ -228,10 +250,14 @@ internal sealed class EFormidlingHookSignatureMigration
                 // reported by the internalized type detector; anything else is out of this upgrade's reach.
                 if (!CSharpSemanticQueries.IsAltinnAppSymbol(implementation))
                 {
-                    messages.Todo(
-                        $"{implementation.ContainingType.Name}.{implementation.Name} implements the v9 {interfaceName} "
-                            + "outside the app's source and could not be updated; the app needs its own implementation "
-                            + $"that takes '{AccessorTypeName} {AccessorParameterName}'."
+                    var member = $"{implementation.ContainingType.Name}.{implementation.Name}";
+                    findings.Add(
+                        UpgradeFinding.Manual(
+                            "csharp.rewrite.hook.external",
+                            $"{member} implements the v9 {interfaceName} "
+                                + "outside the app's source and could not be updated; the app needs its own implementation "
+                                + $"that takes '{AccessorTypeName} {AccessorParameterName}'."
+                        )
                     );
                 }
 
@@ -243,13 +269,13 @@ internal sealed class EFormidlingHookSignatureMigration
                 interfaceName == ReceiversInterfaceName && implementation.Parameters.Length == 1;
             if (isSingleParameterReceivers && HasTwoParameterReceivers(implementation.ContainingType, implementations))
             {
-                messages.Warn(UnusedOverloadMessage(file, method));
+                findings.Add(UnusedOverload(file, method, interfaceName));
                 continue;
             }
 
-            if (ManualFixReason(method) is { } reason)
+            if (ManualFix(file, method, interfaceName) is { } blocked)
             {
-                messages.Todo(ManualFixMessage(file, method, interfaceName, reason));
+                findings.Add(blocked);
                 continue;
             }
 
@@ -257,7 +283,7 @@ internal sealed class EFormidlingHookSignatureMigration
             rewritten.Add(implementation);
         }
 
-        ReportSemanticCalls(files, rewritten, messages, cancellationToken);
+        ReportSemanticCalls(files, rewritten, findings, cancellationToken);
         return rewrites;
     }
 
@@ -294,7 +320,7 @@ internal sealed class EFormidlingHookSignatureMigration
     private static void ReportSemanticCalls(
         ScannedCSharpFile[] files,
         IReadOnlySet<IMethodSymbol> rewritten,
-        List<UpgradeMessage> messages,
+        List<UpgradeFinding> findings,
         CancellationToken cancellationToken
     )
     {
@@ -327,7 +353,7 @@ internal sealed class EFormidlingHookSignatureMigration
                     )
                 )
                 {
-                    messages.Todo(CallMessage(file, expression, interfaceName));
+                    findings.Add(ManualCall(file, expression, interfaceName));
                 }
             }
         }
@@ -340,7 +366,7 @@ internal sealed class EFormidlingHookSignatureMigration
     private static void ReportSyntacticCalls(
         ScannedCSharpFile[] files,
         IReadOnlyList<Rewrite> rewrites,
-        List<UpgradeMessage> messages
+        List<UpgradeFinding> findings
     )
     {
         var rewrittenArities = rewrites
@@ -362,8 +388,8 @@ internal sealed class EFormidlingHookSignatureMigration
                     && rewrittenArities.Contains((name.Identifier.ValueText, invocation.ArgumentList.Arguments.Count))
                 )
                 {
-                    messages.Todo(
-                        CallMessage(file, invocation.Expression, _interfaceByMethod[name.Identifier.ValueText])
+                    findings.Add(
+                        ManualCall(file, invocation.Expression, _interfaceByMethod[name.Identifier.ValueText])
                     );
                 }
             }
@@ -396,7 +422,7 @@ internal sealed class EFormidlingHookSignatureMigration
     private static IEnumerable<Rewrite> FindSyntacticRewrites(
         ScannedCSharpFile file,
         IReadOnlySet<string> appDeclaredInterfaces,
-        List<UpgradeMessage> messages
+        List<UpgradeFinding> findings
     )
     {
         foreach (var type in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
@@ -431,24 +457,30 @@ internal sealed class EFormidlingHookSignatureMigration
                     interfaceName == ReceiversInterfaceName && method.ParameterList.Parameters.Count == 1;
                 if (isSingleParameterReceivers && hasTwoParameterReceivers)
                 {
-                    messages.Warn(UnusedOverloadMessage(file, method));
+                    findings.Add(UnusedOverload(file, method, interfaceName));
                     continue;
                 }
 
                 if (appDeclaredInterfaces.Contains(interfaceName))
                 {
-                    messages.Todo(
-                        $"{Location(file, method)} may implement the v9 {interfaceName} or the app's own interface of "
-                            + "that name, which cannot be told apart without a compilation of the app. If it implements "
-                            + $"the Altinn one, change its first parameter to '{AccessorTypeName} {AccessorParameterName}' "
-                            + "by hand."
+                    var site = file.At(method);
+                    var member = MemberName(method);
+                    findings.Add(
+                        UpgradeFinding.Manual(
+                            "csharp.rewrite.hook.ambiguous",
+                            $"{site.Format()}: {member} may implement the v9 {interfaceName} or the app's own interface of "
+                                + "that name, which cannot be told apart without a compilation of the app. If it implements "
+                                + $"the Altinn one, change its first parameter to '{AccessorTypeName} {AccessorParameterName}' "
+                                + "by hand.",
+                            [site.Evidence(member)]
+                        )
                     );
                     continue;
                 }
 
-                if (ManualFixReason(method) is { } reason)
+                if (ManualFix(file, method, interfaceName) is { } blocked)
                 {
-                    messages.Todo(ManualFixMessage(file, method, interfaceName, reason));
+                    findings.Add(blocked);
                     continue;
                 }
 
@@ -478,11 +510,29 @@ internal sealed class EFormidlingHookSignatureMigration
     }
 
     /// <summary>Why the method needs a manual fix, or <c>null</c> when it can be rewritten.</summary>
-    private static string? ManualFixReason(MethodDeclarationSyntax method)
+    private static UpgradeFinding? ManualFix(
+        ScannedCSharpFile file,
+        MethodDeclarationSyntax method,
+        string interfaceName
+    )
     {
+        var site = file.At(method);
+        var member = MemberName(method);
+        UpgradeFinding Blocked(string code, string reason) =>
+            UpgradeFinding.Manual(
+                code,
+                $"{site.Format()}: {member} {reason}, so it was not rewritten. Change its first parameter to "
+                    + $"'{AccessorTypeName} {AccessorParameterName}' by hand, as the v9 {interfaceName} requires, and read the "
+                    + $"instance from {AccessorParameterName}.Instance.",
+                [site.Evidence(member)]
+            );
+
         if (method.Modifiers.Any(SyntaxKind.PartialKeyword))
         {
-            return "is a partial method, and both of its declarations must change";
+            return Blocked(
+                "csharp.rewrite.hook.partial",
+                "is a partial method, and both of its declarations must change"
+            );
         }
 
         if (
@@ -491,57 +541,49 @@ internal sealed class EFormidlingHookSignatureMigration
             || method.Modifiers.Any(SyntaxKind.OverrideKeyword)
         )
         {
-            return "is virtual, abstract or an override, and the methods it overrides or is overridden by must change with it";
+            return Blocked(
+                "csharp.rewrite.hook.overrides",
+                "is virtual, abstract or an override, and the methods it overrides or is overridden by must change with it"
+            );
         }
 
         return UsesIdentifier(method, AccessorParameterName)
-            ? $"already uses the name '{AccessorParameterName}'"
+            ? Blocked("csharp.rewrite.hook.nameConflict", $"already uses the name '{AccessorParameterName}'")
             : null;
     }
 
-    private static string ManualFixMessage(
+    private static UpgradeFinding UnusedOverload(
         ScannedCSharpFile file,
         MethodDeclarationSyntax method,
-        string interfaceName,
-        string reason
-    ) =>
-        $"{Location(file, method)} {reason}, so it was not rewritten. Change its first parameter to "
-        + $"'{AccessorTypeName} {AccessorParameterName}' by hand, as the v9 {interfaceName} requires, and read the "
-        + $"instance from {AccessorParameterName}.Instance.";
-
-    private static string RewriteMessage(Rewrite rewrite)
+        string interfaceName
+    )
     {
-        var location = Location(rewrite.File, rewrite.Method);
-        var instanceNote =
-            $"The method reads the instance from {AccessorParameterName}.Instance, so the rest of its body is unchanged.";
-        return rewrite.AddsReceiverParameter
-            ? $"{location}: changed the parameters to '{AccessorTypeName} {AccessorParameterName}, string? "
-                + $"{ReceiverParameterName}' for the v9 {rewrite.InterfaceName}. {instanceNote} Review whether the "
-                + $"implementation should use {ReceiverParameterName} (the receiver org number configured on the "
-                + "eFormidling service task) instead of ignoring it."
-            : $"{location}: changed the first parameter to '{AccessorTypeName} {AccessorParameterName}' for the v9 "
-                + $"{rewrite.InterfaceName}. {instanceNote}";
+        var site = file.At(method);
+        var member = MemberName(method);
+        return UpgradeFinding.Review(
+            "csharp.rewrite.hook.unusedOverload",
+            $"{site.Format()}: {member}: the v9 {interfaceName} only has the overload with "
+                + $"'{ReceiverParameterName}', which was migrated instead, so this one is no longer called by the library. "
+                + "Remove it unless the app calls it itself.",
+            [site.Evidence(member)]
+        );
     }
 
-    private static string UnusedOverloadMessage(ScannedCSharpFile file, MethodDeclarationSyntax method) =>
-        $"{Location(file, method)}: the v9 {ReceiversInterfaceName} only has the overload with "
-        + $"'{ReceiverParameterName}', which was migrated instead, so this one is no longer called by the library. "
-        + "Remove it unless the app calls it itself.";
-
-    private static string CallMessage(ScannedCSharpFile file, SyntaxNode usage, string interfaceName)
+    private static UpgradeFinding ManualCall(ScannedCSharpFile file, SyntaxNode usage, string interfaceName)
     {
+        var site = file.At(usage);
         var method = usage switch
         {
             MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
             MemberBindingExpressionSyntax member => member.Name.Identifier.ValueText,
             _ => usage.ToString(),
         };
-        return $"{file.RelativePath}:{file.GetLine(usage)}: {method} takes '{AccessorTypeName}' instead of an instance "
-            + $"in the v9 {interfaceName}. Update this call by hand.";
+        return UpgradeFinding.Manual(
+            "csharp.rewrite.hook.call",
+            $"{site.Format()}: {method} takes '{AccessorTypeName}' instead of an instance in the v9 {interfaceName}. Update this call by hand.",
+            [site.Evidence(method)]
+        );
     }
-
-    private static string Location(ScannedCSharpFile file, MethodDeclarationSyntax method) =>
-        $"{file.RelativePath}:{file.GetLine(method)}: {MemberName(method)}";
 
     private static string MemberName(MethodDeclarationSyntax method) =>
         method.Parent is TypeDeclarationSyntax type

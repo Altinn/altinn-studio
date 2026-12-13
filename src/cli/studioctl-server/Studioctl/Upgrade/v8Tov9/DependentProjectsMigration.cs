@@ -1,7 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
-using Altinn.Studio.StudioctlServer.Platform;
 using Microsoft.Build.Evaluation;
 using Microsoft.Build.Exceptions;
 
@@ -51,12 +50,15 @@ internal static class DependentProjectsMigration
     /// <summary>The element holding a literal framework value, located the way MSBuild reports it.</summary>
     private sealed record Definition(string File, int Line, int Column, string Name, string Value);
 
-    private sealed record Move(string Name, Project Project, string From, Definition Definition, string Note);
+    private sealed record Move(
+        string Name,
+        Project Project,
+        string From,
+        Definition Definition,
+        (string Path, IReadOnlyList<string> OtherProjects)? Shared
+    );
 
-    /// <returns>
-    /// Returns 0 on success, 3 for manual follow up.
-    /// </returns>
-    internal static Task<int> Migrate(string projectFolder, string appProjectFile)
+    internal static Task<MigrationResult> Migrate(string projectFolder, string appProjectFile, CandidateWriter edits)
     {
         try
         {
@@ -64,21 +66,35 @@ internal static class DependentProjectsMigration
         }
         catch (InvalidOperationException ex)
         {
-            UpgradeConsole.Todo(
-                $"Could not find a .NET SDK to read the projects with ({ex.Message}). Make sure every project referencing the app project targets the app's framework."
+            var project = UpgradeEvidence.Relative(projectFolder, appProjectFile);
+            return Task.FromResult(
+                new MigrationResult(
+                    findings:
+                    [
+                        UpgradeFinding.Manual(
+                            "project.sdkUnavailable",
+                            $"Could not find a .NET SDK to read the projects with ({ex.Message}). Make sure every project referencing the app project targets the app's framework.",
+                            [UpgradeEvidence.File(project)]
+                        ),
+                    ]
+                )
             );
-            return Task.FromResult(3);
         }
 
         // MSBuild types may only be loaded once the locator has registered them.
-        return MigrateWithMSBuild(projectFolder, appProjectFile);
+        return MigrateWithMSBuild(projectFolder, appProjectFile, edits);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static async Task<int> MigrateWithMSBuild(string projectFolder, string appProjectFile)
+    private static async Task<MigrationResult> MigrateWithMSBuild(
+        string projectFolder,
+        string appProjectFile,
+        CandidateWriter edits
+    )
     {
         var root = Path.GetFullPath(projectFolder);
         var appProjectPath = Path.GetFullPath(appProjectFile);
+        var appFile = UpgradeEvidence.Relative(root, appProjectPath);
         using var projects = new ProjectCollection();
 
         Project app;
@@ -88,20 +104,32 @@ internal static class DependentProjectsMigration
         }
         catch (InvalidProjectFileException ex)
         {
-            UpgradeConsole.Todo(
-                $"Could not read the app project: {ex.BaseMessage} Make sure every project referencing it targets the app's framework."
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Manual(
+                        "project.appLoadFailed",
+                        $"Could not read the app project: {ex.BaseMessage} Make sure every project referencing it targets the app's framework.",
+                        [UpgradeEvidence.File(appFile)]
+                    ),
+                ]
             );
-            return 3;
         }
 
         var appFramework = _netVersionPattern.Match(app.GetPropertyValue("TargetFramework")).Value;
         if (Framework(app) is not { } target || appFramework.Length == 0)
-        {
-            UpgradeConsole.Skip("The app project does not target a single .NET framework");
-            return 0;
-        }
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Skip(
+                        "project.appFrameworkUnknown",
+                        "The app project does not target a single .NET framework",
+                        [UpgradeEvidence.File(appFile)]
+                    ),
+                ]
+            );
 
-        var returnCode = 0;
+        var findings = new List<UpgradeFinding>();
         var loaded = new Dictionary<string, Project>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in FindProjectFiles(root).Where(path => !SamePath(path, appProjectPath)))
         {
@@ -111,57 +139,80 @@ internal static class DependentProjectsMigration
             }
             catch (InvalidProjectFileException ex)
             {
-                UpgradeConsole.Todo(
-                    $"Could not read {Path.GetRelativePath(root, path)}: {ex.BaseMessage} If it references the app project, make sure it targets {appFramework}."
+                var file = UpgradeEvidence.Relative(root, path);
+                findings.Add(
+                    UpgradeFinding.Manual(
+                        "project.dependentLoadFailed",
+                        $"Could not read {ProjectPath(file)}: {ex.BaseMessage} If it references the app project, make sure it targets {appFramework}.",
+                        [UpgradeEvidence.File(file)]
+                    )
                 );
-                returnCode = 3;
             }
         }
 
         var dependents = FindDependents(loaded, appProjectPath);
         if (dependents.Count == 0)
         {
-            if (returnCode == 0)
-                UpgradeConsole.Skip("No other projects reference the app project");
-            return returnCode;
+            if (findings.Count == 0)
+                findings.Add(
+                    UpgradeFinding.Skip(
+                        "project.noDependents",
+                        "No other projects reference the app project",
+                        [UpgradeEvidence.File(appFile)]
+                    )
+                );
+            return new MigrationResult(findings: findings);
         }
 
         var dependentPaths = dependents.Select(project => project.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var moves = new List<Move>();
         foreach (var project in dependents)
         {
-            var name = Path.GetRelativePath(root, project.FullPath);
+            var name = UpgradeEvidence.Relative(root, project.FullPath);
+            var displayName = ProjectPath(name);
+            var site = UpgradeEvidence.File(name, symbol: "TargetFramework");
             if (project.GetPropertyValue("TargetFrameworks") is { Length: > 0 } frameworks)
             {
-                UpgradeConsole.Todo(
-                    $"{name} targets {frameworks}. Make sure each one is {appFramework} or later, as it depends on the app project."
+                findings.Add(
+                    UpgradeFinding.Manual(
+                        "project.dependentMultiTarget",
+                        $"{displayName} targets {frameworks}. Make sure each one is {appFramework} or later, as it depends on the app project.",
+                        [site with { Symbol = "TargetFrameworks" }]
+                    )
                 );
-                returnCode = 3;
                 continue;
             }
 
             var current = project.GetPropertyValue("TargetFramework");
             if (Framework(project) is not { } version)
             {
-                UpgradeConsole.Todo(
-                    $"{name} depends on the app project but targets '{current}'. Make sure it targets {appFramework} or later."
+                findings.Add(
+                    UpgradeFinding.Manual(
+                        "project.dependentUnsupported",
+                        $"{displayName} depends on the app project but targets '{current}'. Make sure it targets {appFramework} or later.",
+                        [site]
+                    )
                 );
-                returnCode = 3;
                 continue;
             }
 
             if (version >= target)
             {
-                UpgradeConsole.Skip($"{name} already targets {current}");
+                findings.Add(
+                    UpgradeFinding.Skip("project.dependentCurrent", $"{displayName} already targets {current}", [site])
+                );
                 continue;
             }
 
             if (FindDefinition(project, root) is not { } definition)
             {
-                UpgradeConsole.Todo(
-                    $"{name} targets {current}, set outside the app repository or computed from other properties. Make it target {appFramework}."
+                findings.Add(
+                    UpgradeFinding.Manual(
+                        "project.dependentComputed",
+                        $"{displayName} targets {current}, set outside the app repository or computed from other properties. Make it target {appFramework}.",
+                        [site]
+                    )
                 );
-                returnCode = 3;
                 continue;
             }
 
@@ -171,7 +222,7 @@ internal static class DependentProjectsMigration
                     project,
                     current,
                     definition,
-                    DescribeSharedDefinition(definition, project, loaded, dependentPaths, root)
+                    FindSharedDefinition(definition, project, loaded, dependentPaths, root)
                 )
             );
         }
@@ -180,7 +231,7 @@ internal static class DependentProjectsMigration
         var writeErrors = new Dictionary<Definition, string>();
         foreach (var definition in moves.Select(move => move.Definition).Distinct())
         {
-            var (replaced, error) = await TryReplaceValue(definition, Retarget(definition.Value, appFramework));
+            var (replaced, error) = await TryReplaceValue(definition, Retarget(definition.Value, appFramework), edits);
             if (replaced)
                 applied.Add(definition);
             else if (error is not null)
@@ -206,32 +257,43 @@ internal static class DependentProjectsMigration
         foreach (var definition in applied.Where(d => !results.Any(r => r.Moved && r.Move.Definition == d)))
         {
             var edited = definition with { Value = Retarget(definition.Value, appFramework) };
-            if (!(await TryReplaceValue(edited, definition.Value)).Replaced)
+            if (!(await TryReplaceValue(edited, definition.Value, edits)).Replaced)
                 leftChanged.Add(definition);
         }
 
         foreach (var (move, moved) in results)
         {
+            var site = UpgradeEvidence.File(
+                UpgradeEvidence.Relative(root, move.Definition.File),
+                move.Definition.Line,
+                move.Definition.Name
+            );
+            UpgradeEvidence[] evidence =
+                site.Path == move.Name ? [site] : [UpgradeEvidence.File(move.Name, symbol: "TargetFramework"), site];
             if (moved)
             {
-                UpgradeConsole.Ok(
-                    $"{move.Name} moved from {move.From} to {Retarget(move.From, appFramework)}{move.Note}"
+                findings.Add(
+                    UpgradeFinding.Changed(
+                        "project.dependentMoved",
+                        $"{ProjectPath(move.Name)} moved from {move.From} to {Retarget(move.From, appFramework)}{SharedDefinition(move.Shared)}",
+                        evidence
+                    )
                 );
                 continue;
             }
 
-            var detail = "";
-            if (writeErrors.TryGetValue(move.Definition, out var error))
-                detail = $" ({error})";
-            else if (leftChanged.Contains(move.Definition))
-                detail = $", but {Path.GetRelativePath(root, move.Definition.File)} was changed anyway, so check it";
-            UpgradeConsole.Todo(
-                $"{move.Name} targets {move.From} and could not be changed automatically{detail}. Make it target {appFramework}, as it depends on the app project."
+            findings.Add(
+                UpgradeFinding.Manual(
+                    "project.dependentMoveFailed",
+                    $"{ProjectPath(move.Name)} targets {move.From} and could not be changed automatically"
+                        + $"{EditProblem(site.Path, leftChanged.Contains(move.Definition), writeErrors.GetValueOrDefault(move.Definition))}. "
+                        + $"Make it target {appFramework}, as it depends on the app project.",
+                    evidence
+                )
             );
-            returnCode = 3;
         }
 
-        return returnCode;
+        return new MigrationResult(findings: findings);
     }
 
     private static Version? Reevaluate(ProjectCollection projects, string path)
@@ -363,7 +425,7 @@ internal static class DependentProjectsMigration
     /// as <c>Directory.Build.props</c>, so the report says the change reaches beyond the dependent project.
     /// Projects the search does not load, or that only build on the value, are not named.
     /// </summary>
-    private static string DescribeSharedDefinition(
+    private static (string Path, IReadOnlyList<string> OtherProjects)? FindSharedDefinition(
         Definition definition,
         Project project,
         Dictionary<string, Project> loaded,
@@ -372,17 +434,34 @@ internal static class DependentProjectsMigration
     )
     {
         if (SamePath(definition.File, project.FullPath))
-            return "";
+            return null;
 
         var others = loaded
             .Values.Where(other => !dependentPaths.Contains(other.FullPath))
             .Where(other => FindDefinition(other, root) == definition)
-            .Select(other => Path.GetRelativePath(root, other.FullPath))
-            .Order(StringComparer.Ordinal)
-            .ToList();
-        var file = Path.GetRelativePath(root, definition.File);
-        return others.Count == 0 ? $" (set in {file})" : $" (set in {file}, also used by {string.Join(", ", others)})";
+            .Select(other => UpgradeEvidence.Relative(root, other.FullPath))
+            .Order(StringComparer.Ordinal);
+        return (UpgradeEvidence.Relative(root, definition.File), [.. others]);
     }
+
+    private static string SharedDefinition((string Path, IReadOnlyList<string> OtherProjects)? shared)
+    {
+        if (shared is not var (path, others))
+            return "";
+        var file = ProjectPath(path);
+        return others.Count == 0
+            ? $" (set in {file})"
+            : $" (set in {file}, also used by {string.Join(", ", others.Select(ProjectPath))})";
+    }
+
+    private static string EditProblem(string definition, bool leftChanged, string? writeError)
+    {
+        if (writeError is not null)
+            return $" (could not write {Path.GetFileName(definition)}: {writeError})";
+        return leftChanged ? $", but {ProjectPath(definition)} was changed anyway, so check it" : "";
+    }
+
+    private static string ProjectPath(string relativePath) => relativePath.Replace('/', Path.DirectorySeparatorChar);
 
     /// <summary>Swaps the <c>netX.Y</c> part and keeps a platform suffix: net8.0-windows becomes net10.0-windows.</summary>
     private static string Retarget(string framework, string to) =>
@@ -396,19 +475,23 @@ internal static class DependentProjectsMigration
     /// Whether the value was found where MSBuild placed it and replaced, and why not when the file could
     /// not be written.
     /// </returns>
-    private static async Task<(bool Replaced, string? Error)> TryReplaceValue(Definition definition, string to)
+    private static async Task<(bool Replaced, string? Error)> TryReplaceValue(
+        Definition definition,
+        string to,
+        CandidateWriter edits
+    )
     {
         try
         {
-            return (await ReplaceValue(definition, to), null);
+            return (await ReplaceValue(definition, to, edits), null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return (false, $"could not write {Path.GetFileName(definition.File)}: {ex.Message}");
+            return (false, ex.Message);
         }
     }
 
-    private static async Task<bool> ReplaceValue(Definition definition, string to)
+    private static async Task<bool> ReplaceValue(Definition definition, string to, CandidateWriter edits)
     {
         var bytes = await File.ReadAllBytesAsync(definition.File);
         if (DetectEncoding(bytes) is not { } detected)
@@ -450,10 +533,7 @@ internal static class DependentProjectsMigration
             content.AsSpan(valueStart + definition.Value.Length)
         );
 
-        await File.WriteAllBytesAsync(
-            definition.File,
-            [.. bytes.AsSpan(0, preambleLength), .. encoding.GetBytes(updated)]
-        );
+        edits.Write(definition.File, [.. bytes.AsSpan(0, preambleLength), .. encoding.GetBytes(updated)]);
         return true;
     }
 

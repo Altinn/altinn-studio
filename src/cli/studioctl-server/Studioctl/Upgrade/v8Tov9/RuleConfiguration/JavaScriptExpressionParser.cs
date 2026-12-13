@@ -6,7 +6,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 /// <summary>
 /// Lowers pure conditional functions to one expression, preserving assignments and return paths.
 /// </summary>
-public class JavaScriptExpressionParser
+internal class JavaScriptExpressionParser
 {
     /// <summary>
     /// Lowers supported synchronous conditional rules while preserving local assignments and return paths.
@@ -20,7 +20,7 @@ public class JavaScriptExpressionParser
         {
             var program = new Parser().ParseScript("(" + functionCode.Trim().TrimEnd(';') + "\n)");
             if (program.Body.Count != 1)
-                throw new NotSupportedException("Expected one function");
+                throw new ConditionalSyntaxException(ConditionalSyntaxIssue.FunctionCount);
             IFunction? function = program.Body[0] switch
             {
                 FunctionDeclaration declaration => declaration,
@@ -29,17 +29,17 @@ public class JavaScriptExpressionParser
                 _ => null,
             };
             if (function == null || function.Async || function.Generator)
-                throw new NotSupportedException("Expected a synchronous, non-generator function");
+                throw new ConditionalSyntaxException(ConditionalSyntaxIssue.FunctionKind);
             if (function.Params.Count > 1 || (function.Params.Count == 1 && function.Params[0] is not Identifier))
-                throw new NotSupportedException("Only one plain object parameter is supported");
+                throw new ConditionalSyntaxException(ConditionalSyntaxIssue.ParameterShape);
             var parameter = function.Params.Count == 1 ? ((Identifier)function.Params[0]).Name : "";
             if (parameter == "undefined")
-                throw new NotSupportedException("A parameter shadowing undefined requires manual conversion");
+                throw new ConditionalSyntaxException(ConditionalSyntaxIssue.UndefinedParameter);
             var statements = function.Body switch
             {
                 BlockStatement block => block.Body.ToList(),
                 Expression expression => [new ReturnStatement(expression)],
-                _ => throw new NotSupportedException("Unsupported function body"),
+                _ => throw new ConditionalSyntaxException(ConditionalSyntaxIssue.FunctionBody),
             };
             var declarations = new HashSet<string>(StringComparer.Ordinal);
             var constants = new HashSet<string>(StringComparer.Ordinal);
@@ -73,7 +73,6 @@ public class JavaScriptExpressionParser
                 Success = true,
                 ReturnExpression = expressionResult,
                 ObjectParameterName = parameter,
-                OriginalCode = functionCode,
                 AllStatements = statements,
                 EvaluatedExpressions = evaluated,
             };
@@ -86,7 +85,7 @@ public class JavaScriptExpressionParser
             {
                 var resolved =
                     new ValueSubstitution(values, declarations, parameter).Visit(expression) as Expression
-                    ?? throw new NotSupportedException("Could not substitute expression");
+                    ?? throw new ConditionalSyntaxException(ConditionalSyntaxIssue.ExpressionSubstitution);
                 if (validateEvaluation)
                     evaluated.Add(resolved);
                 return resolved;
@@ -101,7 +100,7 @@ public class JavaScriptExpressionParser
                 for (var index = 0; index < remaining.Count; index++)
                 {
                     if (++loweredStatements > 2000)
-                        throw new NotSupportedException("Conditional rule has too many control-flow paths");
+                        throw new ConditionalSyntaxException(ConditionalSyntaxIssue.ControlFlowLimit);
                     var statement = remaining[index];
                     switch (statement)
                     {
@@ -137,9 +136,7 @@ public class JavaScriptExpressionParser
                                                 Value: Identifier local
                                             }
                                         )
-                                            throw new NotSupportedException(
-                                                "Only plain object destructuring is supported"
-                                            );
+                                            throw new ConditionalSyntaxException(ConditionalSyntaxIssue.Destructuring);
                                         values[local.Name] = Resolve(
                                             new MemberExpression(source, key, false, false),
                                             values
@@ -148,14 +145,12 @@ public class JavaScriptExpressionParser
                                     }
                                 }
                                 else
-                                    throw new NotSupportedException("Unsupported variable declaration");
+                                    throw new ConditionalSyntaxException(ConditionalSyntaxIssue.Declaration);
                             }
                             break;
                         case ExpressionStatement { Expression: AssignmentExpression assignment }:
                             if (assignment.Operator != Operator.Assignment)
-                                throw new NotSupportedException(
-                                    "Compound assignments in conditional rules are not supported"
-                                );
+                                throw new ConditionalSyntaxException(ConditionalSyntaxIssue.CompoundAssignment);
                             var assignmentKey = AssignmentKey(assignment.Left, parameter);
                             if (
                                 assignmentKey == null
@@ -167,9 +162,7 @@ public class JavaScriptExpressionParser
                                     && !initialized.Contains(assignmentKey)
                                 )
                             )
-                                throw new NotSupportedException(
-                                    "Conditional rules cannot assign to global variables or replace their object parameter"
-                                );
+                                throw new ConditionalSyntaxException(ConditionalSyntaxIssue.InvalidAssignmentTarget);
                             values[assignmentKey] = Resolve(assignment.Right, values, true);
                             break;
                         case IfStatement branch:
@@ -189,8 +182,9 @@ public class JavaScriptExpressionParser
                         case BlockStatement block:
                             return Lower(block.Body.Concat(remaining.Skip(index + 1)).ToList(), values, initialized);
                         default:
-                            throw new NotSupportedException(
-                                $"Unsupported conditional-rule statement: {statement.Type}"
+                            throw new ConditionalSyntaxException(
+                                ConditionalSyntaxIssue.Statement,
+                                statement.Type.ToString()
                             );
                     }
                 }
@@ -203,10 +197,17 @@ public class JavaScriptExpressionParser
             return new ParseResult
             {
                 Success = false,
-                ErrorMessage = $"Could not lower conditional function: {exception.Message}",
-                OriginalCode = functionCode,
+                Failure = exception is ConditionalSyntaxException rejection
+                    ? rejection.Failure
+                    : new ConditionalFailure.ParserError(exception.Message),
             };
         }
+    }
+
+    private sealed class ConditionalSyntaxException(ConditionalSyntaxIssue issue, string? symbol = null)
+        : NotSupportedException
+    {
+        internal ConditionalFailure.Syntax Failure { get; } = new(issue, symbol);
     }
 
     private static IEnumerable<Statement> BranchStatements(Statement? statement) =>
@@ -227,7 +228,7 @@ public class JavaScriptExpressionParser
             // Substituted locals can share an expression DAG. Count its expanded size,
             // since a short series of x = x || x doubles the eventual JSON each time.
             if (++count > 8000 || current.Depth > 48)
-                throw new NotSupportedException("Expanded conditional expression exceeds the size limit");
+                throw new ConditionalSyntaxException(ConditionalSyntaxIssue.ExpansionLimit);
             foreach (var child in current.Node.ChildNodes)
                 pending.Push((child, current.Depth + 1));
         }
@@ -247,7 +248,7 @@ public class JavaScriptExpressionParser
             {
                 case VariableDeclaration declaration:
                     if (nested && declaration.Kind.ToString() is "Let" or "Const")
-                        throw new NotSupportedException("Block-scoped conditional locals require manual conversion");
+                        throw new ConditionalSyntaxException(ConditionalSyntaxIssue.BlockScopedVariables);
                     foreach (var binding in declaration.Declarations)
                     {
                         var locals = binding.Id switch
@@ -256,14 +257,12 @@ public class JavaScriptExpressionParser
                             ObjectPattern pattern => pattern
                                 .Properties.OfType<Property>()
                                 .Select(property => (property.Value as Identifier)?.Name),
-                            _ => throw new NotSupportedException("Unsupported variable binding"),
+                            _ => throw new ConditionalSyntaxException(ConditionalSyntaxIssue.VariableBinding),
                         };
                         foreach (var local in locals)
                         {
                             if (local == null || local == parameter || !names.Add(local))
-                                throw new NotSupportedException(
-                                    "Shadowed or repeated variable declarations require manual conversion"
-                                );
+                                throw new ConditionalSyntaxException(ConditionalSyntaxIssue.RepeatedDeclaration);
                             if (declaration.Kind.ToString() == "Const")
                                 constants.Add(local);
                         }
@@ -302,7 +301,7 @@ public class JavaScriptExpressionParser
             if (values.TryGetValue(node.Name, out var value))
                 return value;
             if (declarations.Contains(node.Name))
-                throw new NotSupportedException($"Variable '{node.Name}' is read before assignment");
+                throw new ConditionalSyntaxException(ConditionalSyntaxIssue.ReadBeforeAssignment, node.Name);
             return node;
         }
 
@@ -313,10 +312,10 @@ public class JavaScriptExpressionParser
                 return value;
             var resolved = new MemberExpression(
                 Visit(node.Object) as Expression
-                    ?? throw new NotSupportedException("Could not substitute member object"),
+                    ?? throw new ConditionalSyntaxException(ConditionalSyntaxIssue.MemberSubstitution),
                 node.Computed
                     ? Visit(node.Property) as Expression
-                        ?? throw new NotSupportedException("Could not substitute computed property")
+                        ?? throw new ConditionalSyntaxException(ConditionalSyntaxIssue.ComputedPropertySubstitution)
                     : node.Property,
                 node.Computed,
                 node.Optional
@@ -337,49 +336,45 @@ public class JavaScriptExpressionParser
                         is not MemberExpression { Object: Identifier { Name: "conditionalRuleHandlerObject" } }
                 )
             )
-                throw new NotSupportedException("Only pure string searches and conditional helper calls are supported");
+                throw new ConditionalSyntaxException(ConditionalSyntaxIssue.ImpureCall);
             if (
                 node.Callee is MemberExpression { Object: Identifier { Name: "conditionalRuleHandlerObject" } }
                 && values.Keys.Any(key => key.StartsWith(parameter + ".", StringComparison.Ordinal))
             )
-                throw new NotSupportedException(
-                    "A helper called after changing its input object requires manual conversion"
-                );
+                throw new ConditionalSyntaxException(ConditionalSyntaxIssue.HelperAfterMutation);
             return base.VisitCallExpression(node)
-                ?? throw new NotSupportedException("Could not substitute call expression");
+                ?? throw new ConditionalSyntaxException(ConditionalSyntaxIssue.CallSubstitution);
         }
 
         protected override object VisitAssignmentExpression(AssignmentExpression node) =>
-            throw new NotSupportedException("Assignments inside expressions are not supported");
+            throw new ConditionalSyntaxException(ConditionalSyntaxIssue.AssignmentExpression);
 
         protected override object VisitUnaryExpression(UnaryExpression node) =>
             node is UpdateExpression || node.Operator == Operator.Delete
-                ? throw new NotSupportedException("Updates and delete inside expressions are not supported")
+                ? throw new ConditionalSyntaxException(ConditionalSyntaxIssue.UpdateExpression)
                 : base.VisitUnaryExpression(node)
-                    ?? throw new NotSupportedException("Could not substitute unary expression");
+                    ?? throw new ConditionalSyntaxException(ConditionalSyntaxIssue.UnarySubstitution);
 
         protected override object VisitNewExpression(NewExpression node) =>
-            throw new NotSupportedException("Object construction is not supported");
+            throw new ConditionalSyntaxException(ConditionalSyntaxIssue.ObjectConstruction);
 
         protected override object VisitSequenceExpression(SequenceExpression node) =>
-            throw new NotSupportedException("Sequence expressions are not supported");
+            throw new ConditionalSyntaxException(ConditionalSyntaxIssue.Sequence);
 
         protected override object VisitFunctionExpression(FunctionExpression node) =>
-            throw new NotSupportedException("Local functions are not supported in conditional rules");
+            throw new ConditionalSyntaxException(ConditionalSyntaxIssue.LocalFunction);
 
         protected override object VisitArrowFunctionExpression(ArrowFunctionExpression node) =>
-            throw new NotSupportedException("Local functions are not supported in conditional rules");
+            throw new ConditionalSyntaxException(ConditionalSyntaxIssue.LocalFunction);
     }
 }
 
-public class ParseResult
+internal class ParseResult
 {
     public bool Success { get; set; }
     public Expression? ReturnExpression { get; set; }
     public string ObjectParameterName { get; set; } = "obj";
-    public string? ErrorMessage { get; set; }
-    public string OriginalCode { get; set; } = string.Empty;
+    public ConditionalFailure? Failure { get; init; }
     public List<Statement>? AllStatements { get; set; }
     public List<Expression> EvaluatedExpressions { get; set; } = [];
-    public Dictionary<string, string> VariableMappings { get; set; } = new();
 }

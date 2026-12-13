@@ -6,7 +6,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
 /// <summary>
 /// Custom JSON converter that treats empty strings as null for Dictionary properties
 /// </summary>
-public class EmptyStringToNullDictionaryConverter : JsonConverter<Dictionary<string, string>?>
+internal class EmptyStringToNullDictionaryConverter : JsonConverter<Dictionary<string, string>?>
 {
     public override Dictionary<string, string>? Read(
         ref Utf8JsonReader reader,

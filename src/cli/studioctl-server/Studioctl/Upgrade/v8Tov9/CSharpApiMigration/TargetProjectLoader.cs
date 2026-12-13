@@ -3,12 +3,12 @@ using Microsoft.CodeAnalysis;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>The target configurations and their workspaces, retained until simplification finishes.</summary>
-internal sealed class TargetProjectAnalysis(IReadOnlyList<Project> projects, string? unavailableReason) : IDisposable
+internal sealed class TargetProjectAnalysis(IReadOnlyList<Project> projects, string? problem) : IDisposable
 {
     public IReadOnlyList<Project> Projects { get; } = projects;
-    public string? UnavailableReason { get; } = unavailableReason;
+    public string? Problem { get; } = problem;
 
-    public static TargetProjectAnalysis Unavailable(string reason) => new([], reason);
+    public static TargetProjectAnalysis Unavailable(string problem) => new([], problem);
 
     public void Dispose()
     {
@@ -137,6 +137,7 @@ internal static class TargetProjectLoader
             );
         return referenceError is null
             ? null
-            : $"the target references are incomplete ({referenceError.Id}: {referenceError.GetMessage(System.Globalization.CultureInfo.InvariantCulture)})";
+            : $"the target references are incomplete ({referenceError.Id}: "
+                + $"{referenceError.GetMessage(System.Globalization.CultureInfo.InvariantCulture)})";
     }
 }

@@ -4,32 +4,10 @@ using System.Text.RegularExpressions;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 
 /// <summary>
-/// Result of analyzing an inline style
-/// </summary>
-internal sealed record StyleAnalysisResult
-{
-    /// <summary>
-    /// Whether this is a standard template style (safe to delete)
-    /// </summary>
-    public required bool IsStandard { get; init; }
-
-    /// <summary>
-    /// Human-readable description
-    /// </summary>
-    public required string Description { get; init; }
-
-    /// <summary>
-    /// For non-standard styles: The cleaned content with boilerplate removed.
-    /// Null if the style is standard or has no custom content.
-    /// </summary>
-    public string? CleanedContent { get; init; }
-}
-
-/// <summary>
 /// Analyzes inline styles for strict template matching.
 /// Uses a whitelist approach: only exact known patterns are considered standard.
 /// </summary>
-internal sealed partial class StrictStyleAnalyzer
+internal static partial class StrictStyleAnalyzer
 {
     // Known boilerplate CSS patterns (normalized: no whitespace, lowercase)
     private static readonly string[] BoilerplatePatterns =
@@ -43,11 +21,11 @@ internal sealed partial class StrictStyleAnalyzer
     /// <summary>
     /// Analyzes an inline style and returns detailed analysis result
     /// </summary>
-    public StyleAnalysisResult Analyze(string cssContent)
+    public static InlineAnalysis Analyze(string cssContent)
     {
         if (string.IsNullOrWhiteSpace(cssContent))
         {
-            return new StyleAnalysisResult { IsStandard = false, Description = "Empty style" };
+            return new InlineAnalysis(InlineClassification.Empty);
         }
 
         // Parse CSS into rules
@@ -55,13 +33,7 @@ internal sealed partial class StrictStyleAnalyzer
 
         if (rules.Count == 0)
         {
-            return new StyleAnalysisResult { IsStandard = false, Description = "No CSS rules found" };
-        }
-
-        // Check if ALL rules are boilerplate
-        if (rules.All(r => IsBoilerplateRule(r.Normalized)))
-        {
-            return new StyleAnalysisResult { IsStandard = true, Description = "Standard boilerplate style" };
+            return new InlineAnalysis(InlineClassification.NoCssRules);
         }
 
         // Extract only custom rules
@@ -69,18 +41,17 @@ internal sealed partial class StrictStyleAnalyzer
 
         if (customRules.Count == 0)
         {
-            return new StyleAnalysisResult { IsStandard = true, Description = "Standard boilerplate style" };
+            return new InlineAnalysis(InlineClassification.TemplateStyle);
         }
 
         var cleanedContent = string.Join("\n\n", customRules.Select(r => r.Original)).Trim();
 
-        return new StyleAnalysisResult
-        {
-            IsStandard = false,
-            Description = "Style has custom content",
-            CleanedContent = cleanedContent,
-        };
+        return new InlineAnalysis(InlineClassification.CustomStyle, cleanedContent);
     }
+
+    // Only an exact template match is safe to delete. Extra content can sit outside
+    // the complete rules understood by the extractor.
+    internal static bool IsExactTemplate(string css) => IsBoilerplateRule(NormalizeRule(css));
 
     private static bool IsBoilerplateRule(string normalizedRule)
     {

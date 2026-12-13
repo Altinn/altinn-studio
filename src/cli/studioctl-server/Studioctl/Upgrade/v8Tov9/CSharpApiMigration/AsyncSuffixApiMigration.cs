@@ -78,9 +78,9 @@ internal sealed class AsyncSuffixApiMigration
 
     public MigrationResult Migrate()
     {
-        var changes = new List<string>();
-        var unverified = new List<string>();
-        var syncRemoveHiddenData = new List<string>();
+        var changes = new List<(CSharpLocation Location, string Symbol, string Message)>();
+        var unverified = new List<(CSharpLocation Location, string Symbol, string Message)>();
+        var syncRemoveHiddenData = new List<UpgradeFinding>();
 
         // Every file is rewritten against the same compilation before any is written back: an Update
         // re-roots the compilation, after which a call in a later file to an app method this step has
@@ -106,33 +106,23 @@ internal sealed class AsyncSuffixApiMigration
             _scanner.Update(file, root);
         }
 
-        var messages = new List<UpgradeMessage>();
-        if (changes.Count > 0)
-        {
-            messages.Warn("Removed the Async suffix from SDK method names that v9 renamed. Rewrites:");
-            messages.WarnRange(changes);
-        }
-
-        if (unverified.Count > 0)
-        {
-            messages.Warn(
-                "These occurrences could not be verified without a compilation - if one calls the SDK, drop "
-                    + "the Async suffix by hand (for example GetSecretAsync -> GetSecret); if it is the app's "
-                    + "own, a .NET or a third-party method, leave it alone:"
-            );
-            messages.WarnRange(unverified);
-        }
-
-        foreach (var location in syncRemoveHiddenData)
-        {
-            messages.Todo(
-                $"{location}: the synchronous LayoutEvaluator.RemoveHiddenData(state, rowRemovalOption) was "
-                    + "removed - await LayoutEvaluator.RemoveHiddenData(state, rowRemovalOption, "
-                    + "evaluateRemoveWhenHidden: false) instead"
-            );
-        }
-
-        return new MigrationResult(messages);
+        var findings = new List<UpgradeFinding>();
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.removeAsyncSuffix",
+            "Removed the Async suffix from SDK method names that v9 renamed. Rewrites:",
+            changes
+        );
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.checkAsyncSuffix",
+            "These occurrences could not be verified without a compilation - if one calls the SDK, drop "
+                + "the Async suffix by hand (for example GetSecretAsync -> GetSecret); if it is the app's "
+                + "own, a .NET or a third-party method, leave it alone:",
+            unverified
+        );
+        findings.AddRange(syncRemoveHiddenData);
+        return new MigrationResult(findings: findings);
     }
 
     /// <summary>
@@ -167,20 +157,29 @@ internal sealed class AsyncSuffixApiMigration
                 );
         }
 
-        public List<string> Changes { get; } = [];
+        public List<(CSharpLocation Location, string Symbol, string Message)> Changes { get; } = [];
 
         /// <summary>Occurrences that could not be classified for lack of a semantic model.</summary>
-        public List<string> Unverified { get; } = [];
+        public List<(CSharpLocation Location, string Symbol, string Message)> Unverified { get; } = [];
 
         /// <summary>Calls to the removed synchronous <c>LayoutEvaluator.RemoveHiddenData</c> overload.</summary>
-        public List<string> SyncRemoveHiddenData { get; } = [];
+        public List<UpgradeFinding> SyncRemoveHiddenData { get; } = [];
 
         public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
         {
             var invokedName = CSharpSemanticQueries.InvokedName(node)?.Identifier.ValueText;
             if (invokedName == RemoveHiddenData && IsTwoArgumentLayoutEvaluatorCall(node))
             {
-                SyncRemoveHiddenData.Add($"{_file.RelativePath}:{_file.GetLine(node)}");
+                var site = _file.At(node);
+                SyncRemoveHiddenData.Add(
+                    UpgradeFinding.Manual(
+                        "csharp.rewrite.replaceSyncRemoveHiddenData",
+                        $"{site.Format()}: the synchronous LayoutEvaluator.RemoveHiddenData(state, rowRemovalOption) was "
+                            + "removed - await LayoutEvaluator.RemoveHiddenData(state, rowRemovalOption, "
+                            + "evaluateRemoveWhenHidden: false) instead",
+                        [site.Evidence(RemoveHiddenData)]
+                    )
+                );
             }
 
             if (base.VisitInvocationExpression(node) is not InvocationExpressionSyntax visited)
@@ -196,8 +195,13 @@ internal sealed class AsyncSuffixApiMigration
                 return visited;
             }
 
+            var addedSite = _file.At(node);
             Changes.Add(
-                $"{_file.RelativePath}:{_file.GetLine(node)}: added evaluateRemoveWhenHidden: false to {RemoveHiddenData}"
+                (
+                    addedSite,
+                    RemoveHiddenData,
+                    $"{addedSite.Format()}: added evaluateRemoveWhenHidden: false to {RemoveHiddenData}"
+                )
             );
             return visited.WithArgumentList(
                 visited.ArgumentList.WithArguments(
@@ -232,9 +236,9 @@ internal sealed class AsyncSuffixApiMigration
 
             if (rename.DeclaringTypes.Any(_referencedNames.Contains))
             {
-                Unverified.Add(
-                    $"{_file.RelativePath}:{_file.GetLine(parent)}: {token.ValueText}{UnverifiedHint(token, parent)}"
-                );
+                var site = _file.At(parent);
+                var note = NeedsHiddenDataArgument(token, parent) ? " (also pass evaluateRemoveWhenHidden: false)" : "";
+                Unverified.Add((site, token.ValueText, $"{site.Format()}: {token.ValueText}{note}"));
             }
 
             return token;
@@ -242,7 +246,8 @@ internal sealed class AsyncSuffixApiMigration
 
         private SyntaxToken Rename(SyntaxToken token, SyntaxNode parent, string replacement)
         {
-            Changes.Add($"{_file.RelativePath}:{_file.GetLine(parent)}: {token.ValueText} -> {replacement}");
+            var site = _file.At(parent);
+            Changes.Add((site, token.ValueText, $"{site.Format()}: {token.ValueText} -> {replacement}"));
             return SyntaxFactory.Identifier(replacement).WithTriviaFrom(token);
         }
 
@@ -301,13 +306,11 @@ internal sealed class AsyncSuffixApiMigration
         /// Extra advice for an occurrence where dropping the suffix alone would not compile: v9 has no
         /// two-parameter <c>RemoveHiddenData</c>.
         /// </summary>
-        private static string UnverifiedHint(SyntaxToken token, SyntaxNode parent) =>
+        private static bool NeedsHiddenDataArgument(SyntaxToken token, SyntaxNode parent) =>
             token.ValueText == RemoveHiddenDataAsync
             && parent.FirstAncestorOrSelf<InvocationExpressionSyntax>() is { } invocation
             && CSharpSemanticQueries.InvokedName(invocation) == parent
-            && invocation.ArgumentList.Arguments.Count == 2
-                ? " (also pass evaluateRemoveWhenHidden: false)"
-                : "";
+            && invocation.ArgumentList.Arguments.Count == 2;
 
         private static bool DeclaresMethod(SyntaxNode node, string name) =>
             node.FirstAncestorOrSelf<TypeDeclarationSyntax>() is { } type

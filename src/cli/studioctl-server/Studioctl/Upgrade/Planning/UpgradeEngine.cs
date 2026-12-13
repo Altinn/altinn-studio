@@ -1,0 +1,99 @@
+using System.Globalization;
+
+namespace Altinn.Studio.Cli.Upgrade;
+
+/// <summary>The migration family selected by the caller.</summary>
+public enum UpgradeTarget
+{
+    FrontendV4,
+    BackendV8,
+    V9,
+}
+
+/// <summary>The source checkout and choices that affect the content of the proposed files.</summary>
+internal sealed record UpgradeRequest(
+    string ProjectFolder,
+    UpgradeTarget Target,
+    string? StudioRoot = null,
+    bool ConvertPackageReferences = false
+);
+
+/// <summary>
+/// Plans against a private copy of the working files. No upgrade writes back to the source until
+/// the caller explicitly applies the returned plan. Dispose the plan after inspection or application.
+/// </summary>
+internal sealed class UpgradeEngine(
+    Func<string, string, CancellationToken, Task<UpgradeFinding?>>? findSdkProblem = null
+)
+{
+    /// <summary>
+    /// Inspect the working files and compute a proposal without modifying the checkout. The caller
+    /// owns the returned plan and must dispose it even if a prerequisite prevents application.
+    /// </summary>
+    public Task<UpgradePlan> Plan(
+        UpgradeRequest request,
+        Action<UpgradeProgress>? progress = null,
+        CancellationToken cancellationToken = default
+    ) => Plan(new UpgradeReport(progress), request, cancellationToken);
+
+    internal async Task<UpgradePlan> Plan(
+        UpgradeReport report,
+        UpgradeRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.ProjectFolder);
+        cancellationToken.ThrowIfCancellationRequested();
+        var source = Path.GetFullPath(request.ProjectFolder);
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        var migrations = UpgradeMigrations.For(request, output, error, findSdkProblem);
+        UpgradeWorkspace? workspace = null;
+        try
+        {
+            if (await migrations.Preflight(source, report, cancellationToken) is { } rejection)
+                return new UpgradePlan(rejection, report, "", "");
+
+            using (var copy = report.Start(UpgradePhase.Inspect, UpgradeOperation.Copy, cancellationToken))
+            {
+                workspace = UpgradeWorkspace.Create(source, cancellationToken);
+                copy.End();
+            }
+            var outcome = await migrations.Run(workspace, report, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            UpgradeCandidate? candidate = null;
+            if (report.CanApply && outcome is UpgradeOutcome.Completed or UpgradeOutcome.Manual)
+            {
+                using var verify = report.Start(UpgradePhase.Verify, UpgradeOperation.Verify, cancellationToken);
+                candidate = workspace.InspectCandidate(cancellationToken, migrations);
+                var problem = migrations.VerifyTarget(workspace.Source.Description, candidate.Description);
+                if (problem is not null)
+                {
+                    report.Problem = problem;
+                    candidate = null;
+                    outcome = UpgradeOutcome.Failed;
+                    verify.End(UpgradeActivityState.Failed);
+                }
+                else
+                    verify.End();
+            }
+            else
+                report.Omit(UpgradePhase.Verify, UpgradeOperation.Verify, UpgradeActivityState.NotRun);
+
+            var plan = new UpgradePlan(outcome, report, output.ToString(), error.ToString(), workspace, candidate);
+            if (candidate is not null)
+                workspace = null; // Ownership transfers only after a verified plan has been constructed.
+            return plan;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            report.Problem = UpgradeFinding.Failed("upgrade.interrupted", ex);
+            return new UpgradePlan(UpgradeOutcome.Failed, report, output.ToString(), error.ToString(), workspace);
+        }
+        finally
+        {
+            workspace?.Dispose();
+        }
+    }
+}

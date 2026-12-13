@@ -6,36 +6,47 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
-internal sealed class UsingNamespaceMigration
+internal sealed class UsingNamespaceMigration(CSharpSourceScanner scanner, MigrationResultBuilder builder)
 {
-    private readonly CSharpSourceScanner _scanner;
-
-    public UsingNamespaceMigration(CSharpSourceScanner scanner)
-    {
-        _scanner = scanner;
-    }
-
     public bool Migrate(string oldNamespace, string newNamespace, Regex pathMatcher)
     {
-        var csharpFiles = _scanner.Files.Where(file => pathMatcher.IsMatch(file.RelativePath)).ToArray();
+        var csharpFiles = scanner.Files.Where(file => pathMatcher.IsMatch(file.RelativePath)).ToArray();
         if (csharpFiles.Length == 0)
         {
-            UpgradeConsole.Skip($"No C# files matched {pathMatcher}");
+            builder.Findings.Add(
+                UpgradeFinding.Skip("csharp.rewrite.noMatchingSources", $"No C# files matched {pathMatcher}")
+            );
             return false;
         }
 
-        var migratedAnyFile = false;
+        var migrated = false;
         foreach (var csharpFile in csharpFiles)
         {
-            migratedAnyFile |= MigrateFile(csharpFile, oldNamespace, newNamespace);
+            if (MigrateFile(csharpFile, oldNamespace, newNamespace))
+            {
+                migrated = true;
+                builder.Findings.Add(
+                    UpgradeFinding.Changed(
+                        "csharp.rewrite.moveNamespace",
+                        $"Namespace migrated in {csharpFile.Path}: {oldNamespace} -> {newNamespace}",
+                        [UpgradeEvidence.InApp(csharpFile.RelativePath, 0, oldNamespace)]
+                    )
+                );
+            }
         }
 
-        if (!migratedAnyFile)
+        if (!migrated)
         {
-            UpgradeConsole.Skip($"Old namespace '{oldNamespace}' not found in matching files");
+            builder.Findings.Add(
+                UpgradeFinding.Skip(
+                    "csharp.rewrite.namespaceAbsent",
+                    $"Old namespace '{oldNamespace}' not found in matching files"
+                )
+            );
+            return false;
         }
 
-        return migratedAnyFile;
+        return true;
     }
 
     private bool MigrateFile(ScannedCSharpFile csharpFile, string oldNamespace, string newNamespace)
@@ -55,8 +66,7 @@ internal sealed class UsingNamespaceMigration
             .ToHashSet();
         var updatedRoot = UpdateUsings(root, oldUsings, newNamespace, scopesWithNewUsing);
 
-        _scanner.Update(csharpFile, updatedRoot);
-        UpgradeConsole.Ok($"Namespace migrated in {csharpFile.Path}: {oldNamespace} -> {newNamespace}");
+        scanner.Update(csharpFile, updatedRoot);
         return true;
 
         bool IsOldUsing(UsingDirectiveSyntax usingDirective) =>

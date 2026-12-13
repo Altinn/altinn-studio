@@ -1,7 +1,7 @@
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PolicyMigration;
 
@@ -45,7 +45,6 @@ internal sealed class InsertedServiceTaskPolicyMigrator
     ];
 
     private readonly string _projectFolder;
-    private readonly List<UpgradeMessage> _messages = new();
 
     public InsertedServiceTaskPolicyMigrator(string projectFolder)
     {
@@ -57,17 +56,30 @@ internal sealed class InsertedServiceTaskPolicyMigrator
     /// policy needs extending but could not be changed safely. No messages means nothing needed
     /// extending.
     /// </summary>
-    public async Task<MigrationResult> Migrate()
+    public async Task<MigrationResult> Plan()
     {
         var insertedTasks = FindInsertedServiceTasks();
         if (insertedTasks.Count == 0)
-            return Result();
+            return new MigrationResult();
 
-        var policyFile = AppFiles.Resolve(_projectFolder, "config/authorization/policy.xml");
+        var policyFile = AppFiles.Find(_projectFolder, AppPaths.Policy);
         if (policyFile is null)
         {
-            _messages.Warn("Could not find config/authorization/policy.xml; skipped extending user rules.");
-            return Result();
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Review(
+                        "policy.missingUserPolicy",
+                        "Could not find config/authorization/policy.xml; skipped extending user rules.",
+                        [
+                            UpgradeEvidence.File(AppPaths.Policy),
+                            .. insertedTasks
+                                .Values.SelectMany(tasks => tasks)
+                                .Select(taskId => new UpgradeEvidence(AppPaths.Process, 0, taskId)),
+                        ]
+                    ),
+                ]
+            );
         }
 
         string text;
@@ -76,15 +88,26 @@ internal sealed class InsertedServiceTaskPolicyMigrator
         try
         {
             (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(policyFile));
-            root = XDocument.Parse(text).Root;
+            root = XDocument.Parse(text, LoadOptions.SetLineInfo).Root;
         }
         catch (Exception ex) when (ex is DecoderFallbackException or XmlException)
         {
-            _messages.Todo(
-                $"Could not read {Path.GetFileName(policyFile)} as UTF-8 XML; skipped extending user rules to "
-                    + "the inserted service tasks."
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Manual(
+                        "policy.unreadableUserPolicy",
+                        $"Could not read {Path.GetFileName(AppPaths.Policy)} as UTF-8 XML; skipped extending user rules to "
+                            + "the inserted service tasks.",
+                        [
+                            UpgradeEvidence.File(AppPaths.Policy, ex is XmlException xml ? xml.LineNumber : 0),
+                            .. insertedTasks
+                                .Values.SelectMany(tasks => tasks)
+                                .Select(taskId => new UpgradeEvidence(AppPaths.Process, 0, taskId)),
+                        ]
+                    ),
+                ]
             );
-            return Result();
         }
 
         // Only a policy that scopes rules to a task with inserted service tasks can need extending.
@@ -97,38 +120,89 @@ internal sealed class InsertedServiceTaskPolicyMigrator
             )
             .ToList();
         if (root is null || root.Name.LocalName != "Policy" || scopedAnchors.Count == 0)
-            return Result();
+            return new MigrationResult();
 
         var (problem, extensions) = Analyze(root, insertedTasks);
-        if (problem is null && extensions.Count == 0)
-            return Result();
+        if (problem is { } obstacle)
+            return ReviewTasks(obstacle.Message, obstacle.Evidence, scopedAnchors, insertedTasks);
+        if (extensions.Count == 0)
+            return new MigrationResult();
 
-        var updatedText = problem is null ? InsertRules(text, root, extensions, insertedTasks) : null;
-        if (updatedText is null)
+        var edit = PolicyRuleInsertion.Propose(
+            text,
+            root,
+            extensions.Count,
+            layout => BuildRulesXml(root, extensions, layout)
+        );
+        if (edit is PolicyEdit.Refused failure)
         {
-            _messages.Todo(
-                $"{problem ?? "Could not add the rules to policy.xml safely."} Left policy.xml unchanged. Give "
-                    + "users who can read or write in a task the same actions on the service tasks inserted "
-                    + "after it: "
-                    + string.Join("; ", scopedAnchors.Select(a => $"{a} -> {string.Join(", ", insertedTasks[a])}"))
-                    + "."
+            return ReviewTasks(
+                "Could not add the rules to policy.xml safely.",
+                UpgradeEvidence.File(AppPaths.Policy, failure.Line, "Rule"),
+                scopedAnchors,
+                insertedTasks
             );
-            return Result();
         }
 
-        await Utf8TextFile.Write(policyFile, updatedText, withBom: hadBom);
-        var added = extensions.Select(e =>
-            $"added rule {e.RuleId} giving the subjects of rule {e.Rule.Label} {string.Join(", ", e.Actions)} on "
-            + string.Join(", ", e.Targets.Select(t => t.TaskId))
+        var proposed = (PolicyEdit.Proposed)edit;
+        // Having real Rule elements is necessary but not sufficient. A second analysis must
+        // find no uncovered action for the same subjects and tasks.
+        if (Analyze(proposed.Root, insertedTasks) is not { Problem: null, Extensions.Count: 0 })
+        {
+            return ReviewTasks(
+                "Could not add the rules to policy.xml safely.",
+                UpgradeEvidence.File(AppPaths.Policy, 0, "Rule"),
+                scopedAnchors,
+                insertedTasks
+            );
+        }
+
+        var descriptions = extensions.Select(
+            (e, index) =>
+                $"added rule {proposed.RuleIds[index]} giving the subjects of rule {e.Rule.SourceLabel} {string.Join(", ", e.Actions)} on "
+                + string.Join(", ", e.Targets.Select(target => target.TaskId))
         );
-        _messages.Warn(
-            "Gave users read/write on the service tasks the upgrade inserted, where policy.xml grants them "
-                + $"only per task: {string.Join("; ", added)}. Please review the new rules."
+        var evidence = extensions
+            .SelectMany(e =>
+                e.Targets.Select(t => new UpgradeEvidence(AppPaths.Process, 0, t.TaskId))
+                    .Prepend(UpgradeEvidence.File(AppPaths.Policy, e.Rule.SourceLine, "Rule"))
+            )
+            .Distinct();
+        return new MigrationResult(
+            findings:
+            [
+                UpgradeFinding.Review(
+                    "policy.addedTaskGrants",
+                    "Gave users read/write on the service tasks the upgrade inserted, where policy.xml grants them "
+                        + $"only per task: {string.Join("; ", descriptions)}. Please review the new rules.",
+                    [.. evidence]
+                ),
+            ],
+            edits: [Utf8TextFile.ReplaceText(policyFile, text, proposed.Text, hadBom)]
         );
-        return Result();
     }
 
-    private MigrationResult Result() => new(_messages);
+    private static MigrationResult ReviewTasks(
+        string obstacleMessage,
+        UpgradeEvidence obstacleEvidence,
+        List<string> anchors,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> insertedTasks
+    )
+    {
+        var scopes = anchors.Select(anchor => $"{anchor} -> {string.Join(", ", insertedTasks[anchor])}");
+        var message =
+            $"{obstacleMessage} Left policy.xml unchanged. Give "
+            + "users who can read or write in a task the same actions on the service tasks inserted "
+            + $"after it: {string.Join("; ", scopes)}.";
+        var evidence = anchors.SelectMany(anchor =>
+            insertedTasks[anchor]
+                .Select(taskId => new UpgradeEvidence(AppPaths.Process, 0, taskId))
+                .Prepend(new UpgradeEvidence(AppPaths.Process, 0, anchor))
+        );
+        return new MigrationResult(
+            findings: [UpgradeFinding.Manual("policy.extendUserRules", message, [obstacleEvidence, .. evidence])]
+        );
+    }
 
     /// <summary>
     /// Maps each task in process.bpmn to the ids of the service tasks the upgrade inserted after it.
@@ -137,7 +211,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
     private Dictionary<string, IReadOnlyList<string>> FindInsertedServiceTasks()
     {
         var result = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-        var processFile = AppFiles.Resolve(_projectFolder, "config/process/process.bpmn");
+        var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
             return result;
 
@@ -185,26 +259,48 @@ internal sealed class InsertedServiceTaskPolicyMigrator
     /// effect cannot be judged statically: Deny rules, Conditions, or a read/write rule whose Target
     /// this migration does not understand.
     /// </summary>
-    private static (string? Problem, List<Extension> Extensions) Analyze(
+    private static ((string Message, UpgradeEvidence Evidence)? Problem, List<Extension> Extensions) Analyze(
         XElement root,
         IReadOnlyDictionary<string, IReadOnlyList<string>> insertedTasks
     )
     {
         var ruleElements = root.Elements().Where(e => e.Name.LocalName == "Rule").ToList();
-        if (
-            ruleElements.Exists(r =>
-                !string.Equals(r.Attribute("Effect")?.Value, "Permit", StringComparison.OrdinalIgnoreCase)
-            )
-        )
-            return ("policy.xml contains Deny rules, which this step cannot evaluate.", []);
-        if (ruleElements.Exists(r => r.Elements().Any(e => e.Name.LocalName == "Condition")))
-            return ("policy.xml contains a rule with a Condition, which this step cannot evaluate.", []);
+        var nonPermit = ruleElements.FindIndex(rule =>
+            !string.Equals(rule.Attribute("Effect")?.Value, "Permit", StringComparison.OrdinalIgnoreCase)
+        );
+        if (nonPermit >= 0)
+        {
+            var line = ((IXmlLineInfo)ruleElements[nonPermit]).LineNumber;
+            return (
+                (
+                    "policy.xml contains Deny rules, which this step cannot evaluate.",
+                    UpgradeEvidence.File(AppPaths.Policy, line, "Rule")
+                ),
+                []
+            );
+        }
+        var condition = ruleElements.FindIndex(rule =>
+            rule.Elements().Any(element => element.Name.LocalName == "Condition")
+        );
+        if (condition >= 0)
+        {
+            var line = ((IXmlLineInfo)ruleElements[condition]).LineNumber;
+            return (
+                (
+                    "policy.xml contains a rule with a Condition, which this step cannot evaluate.",
+                    UpgradeEvidence.File(AppPaths.Policy, line, "Rule")
+                ),
+                []
+            );
+        }
 
         var rules = new List<RuleShape>();
         for (var i = 0; i < ruleElements.Count; i++)
         {
-            var label = ruleElements[i].Attribute("RuleId")?.Value ?? $"#{i + 1}";
-            var (shape, problem) = RuleShape.Parse(ruleElements[i], label);
+            var rule = ruleElements[i];
+            var label = rule.Attribute("RuleId")?.Value ?? $"#{i + 1}";
+            var line = ((IXmlLineInfo)rule).LineNumber;
+            var (shape, problem) = RuleShape.Parse(rule, label, line);
             if (problem is not null)
                 return (problem, []);
             if (shape is not null)
@@ -230,7 +326,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
 
             var targets = rule
                 .TaskAllOfs.Where(t => insertedTasks.ContainsKey(t.TaskId))
-                .SelectMany(t => insertedTasks[t.TaskId].Select(id => (t.AllOf, TaskId: id)))
+                .SelectMany(t => insertedTasks[t.TaskId].Select(taskId => (t.AllOf, TaskId: taskId)))
                 .Where(t => !AlreadyGranted(t.TaskId))
                 .ToList();
 
@@ -242,94 +338,15 @@ internal sealed class InsertedServiceTaskPolicyMigrator
     }
 
     /// <summary>
-    /// Builds a rule per extension and inserts them textually (before ObligationExpressions, or before
-    /// the closing Policy tag) so the rest of the file keeps its exact formatting. Returns null when the
-    /// result is not a policy that holds the new rules and needs nothing more.
-    /// </summary>
-    private static string? InsertRules(
-        string originalText,
-        XElement root,
-        List<Extension> extensions,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> insertedTasks
-    )
-    {
-        var prefix = root.GetPrefixOfNamespace(root.Name.Namespace);
-        var p = string.IsNullOrEmpty(prefix) ? "" : prefix + ":";
-        var newline = originalText.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-
-        var lines = originalText.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
-        var insertIndex = lines.FindIndex(l =>
-        {
-            var t = l.TrimStart();
-            return t.StartsWith($"<{p}ObligationExpressions", StringComparison.Ordinal)
-                || t.StartsWith($"</{p}Policy", StringComparison.Ordinal);
-        });
-        if (insertIndex < 0)
-            return null;
-
-        var (idPrefix, nextNumber) = NextRuleId(root);
-        foreach (var extension in extensions)
-        {
-            extension.RuleId = $"{idPrefix}:{nextNumber++}";
-        }
-        lines.Insert(insertIndex, BuildRulesXml(root, extensions, newline));
-        var result = string.Join(newline, lines);
-
-        XElement? updatedRoot;
-        try
-        {
-            updatedRoot = XDocument.Parse(result).Root;
-        }
-        catch (XmlException)
-        {
-            return null;
-        }
-
-        // A parse check alone is not enough: the insertion point can be inside a comment, where the rules
-        // are valid XML but dead content. Only accept the result if they are real Rule elements.
-        if (updatedRoot is null)
-            return null;
-        var ruleIds = updatedRoot
-            .Elements()
-            .Where(e => e.Name.LocalName == "Rule")
-            .Select(e => e.Attribute("RuleId")?.Value)
-            .ToList();
-        var complete =
-            extensions.TrueForAll(e => ruleIds.Contains(e.RuleId))
-            && Analyze(updatedRoot, insertedTasks) is { Problem: null, Extensions.Count: 0 };
-        return complete ? result : null;
-    }
-
-    /// <summary>
-    /// The file's own rule id convention: its prefix, and one higher than the largest numeric
-    /// <c>...ruleid:N</c> suffix found.
-    /// </summary>
-    private static (string Prefix, int Next) NextRuleId(XElement root)
-    {
-        var max = 0;
-        var idPrefix = "urn:altinn:example:ruleid";
-        foreach (var rule in root.Elements().Where(e => e.Name.LocalName == "Rule"))
-        {
-            var match = Regex.Match(rule.Attribute("RuleId")?.Value ?? "", @"^(?<prefix>.*ruleid):(?<num>\d+)$");
-            if (match.Success && int.TryParse(match.Groups["num"].Value, out var n) && n > max)
-            {
-                max = n;
-                idPrefix = match.Groups["prefix"].Value;
-            }
-        }
-
-        return (idPrefix, max + 1);
-    }
-
-    /// <summary>
     /// Writes the new rules, indented as rules in the policy are. Each copies the subjects of the rule it
     /// extends, and takes the org and app values from its task resource, so <c>[ORG]</c>/<c>[APP]</c>
     /// placeholders survive.
     /// </summary>
-    private static string BuildRulesXml(XElement root, IEnumerable<Extension> extensions, string newline)
+    private static string BuildRulesXml(XElement root, IEnumerable<Extension> extensions, PolicyRuleLayout layout)
     {
         const string equal = "urn:oasis:names:tc:xacml:1.0:function:string-equal";
         const string equalIgnoreCase = "urn:oasis:names:tc:xacml:3.0:function:string-equal-ignore-case";
+        var newline = layout.Newline;
         var ns = root.Name.Namespace;
         var prefix = root.GetPrefixOfNamespace(ns);
 
@@ -360,37 +377,40 @@ internal sealed class InsertedServiceTaskPolicyMigrator
         var policy = new XElement(
             root.Name,
             new XAttribute(string.IsNullOrEmpty(prefix) ? "xmlns" : XNamespace.Xmlns + prefix, ns.NamespaceName),
-            extensions.Select(e => new XElement(
-                ns + "Rule",
-                new XAttribute("RuleId", e.RuleId),
-                new XAttribute("Effect", "Permit"),
-                new XElement(
-                    ns + "Description",
-                    $"Rule added by the v8 to v9 upgrade: gives the subjects of rule {e.Rule.Label} the right to "
-                        + $"{string.Join(", ", e.Actions)} in the service tasks the upgrade inserted after a task "
-                        + "that rule covers."
-                ),
-                new XElement(
-                    ns + "Target",
-                    e.Rule.SubjectAnyOfs.Select(anyOf => new XElement(anyOf)),
+            extensions.Select(
+                (e, index) =>
                     new XElement(
-                        ns + "AnyOf",
-                        e.Targets.Select(t => new XElement(
-                            ns + "AllOf",
-                            Resource(t.AllOf, OrgAttributeId),
-                            Resource(t.AllOf, AppAttributeId),
-                            Match(equal, t.TaskId, TaskAttributeId, ResourceCategory)
-                        ))
-                    ),
-                    new XElement(
-                        ns + "AnyOf",
-                        e.Actions.Select(a => new XElement(
-                            ns + "AllOf",
-                            Match(equalIgnoreCase, a, ActionAttributeId, ActionCategory)
-                        ))
+                        ns + "Rule",
+                        new XAttribute("RuleId", layout.RuleIds[index]),
+                        new XAttribute("Effect", "Permit"),
+                        new XElement(
+                            ns + "Description",
+                            $"Rule added by the v8 to v9 upgrade: gives the subjects of rule {e.Rule.SourceLabel} the right to "
+                                + $"{string.Join(", ", e.Actions)} in the service tasks the upgrade inserted after a task "
+                                + "that rule covers."
+                        ),
+                        new XElement(
+                            ns + "Target",
+                            e.Rule.SubjectAnyOfs.Select(anyOf => new XElement(anyOf)),
+                            new XElement(
+                                ns + "AnyOf",
+                                e.Targets.Select(t => new XElement(
+                                    ns + "AllOf",
+                                    Resource(t.AllOf, OrgAttributeId),
+                                    Resource(t.AllOf, AppAttributeId),
+                                    Match(equal, t.TaskId, TaskAttributeId, ResourceCategory)
+                                ))
+                            ),
+                            new XElement(
+                                ns + "AnyOf",
+                                e.Actions.Select(a => new XElement(
+                                    ns + "AllOf",
+                                    Match(equalIgnoreCase, a, ActionAttributeId, ActionCategory)
+                                ))
+                            )
+                        )
                     )
-                )
-            ))
+            )
         );
 
         var sb = new StringBuilder();
@@ -420,7 +440,8 @@ internal sealed class InsertedServiceTaskPolicyMigrator
 
     /// <summary>A read/write rule broken down into who it grants, where, and what.</summary>
     private sealed record RuleShape(
-        string Label,
+        string SourceLabel,
+        int SourceLine,
         IReadOnlyList<XElement> SubjectAnyOfs,
         IReadOnlySet<string>? Actions,
         bool IsAppLevel,
@@ -451,7 +472,11 @@ internal sealed class InsertedServiceTaskPolicyMigrator
         /// Reads a rule that can grant read or write as subject, resource and action AnyOfs. Returns no
         /// shape for any other rule, and a problem for a shape whose grants cannot be judged.
         /// </summary>
-        public static (RuleShape? Shape, string? Problem) Parse(XElement rule, string label)
+        public static (RuleShape? Shape, (string Message, UpgradeEvidence Evidence)? Problem) Parse(
+            XElement rule,
+            string label,
+            int line
+        )
         {
             var actionMatches = rule.Descendants()
                 .Where(e => e.Name.LocalName == "Match" && CategoryOf(e) == ActionCategory)
@@ -467,13 +492,17 @@ internal sealed class InsertedServiceTaskPolicyMigrator
             var subjects = new List<XElement>();
             XElement? resource = null;
             HashSet<string>? actions = null;
-            var problem = $"Rule {label} has a Target this step cannot evaluate.";
+            var site = UpgradeEvidence.File(AppPaths.Policy, line, "Rule");
+            (string Message, UpgradeEvidence Evidence) unsupportedTarget = (
+                $"Rule {label} has a Target this step cannot evaluate.",
+                site
+            );
 
             foreach (var anyOf in ChildrenNamed(rule, "Target").SelectMany(t => ChildrenNamed(t, "AnyOf")))
             {
                 var allOfs = ChildrenNamed(anyOf, "AllOf").Select(a => ChildrenNamed(a, "Match").ToList()).ToList();
                 if (allOfs.Count == 0 || allOfs.Exists(matches => matches.Count == 0))
-                    return (null, problem);
+                    return (null, unsupportedTarget);
 
                 switch (allOfs.SelectMany(matches => matches).Select(CategoryOf).Distinct().ToList())
                 {
@@ -485,13 +514,13 @@ internal sealed class InsertedServiceTaskPolicyMigrator
                         break;
                     case [ActionCategory] when actions is null:
                         if (allOfs.Exists(m => m is not [var single] || AttributeIdOf(single) != ActionAttributeId))
-                            return (null, problem);
+                            return (null, unsupportedTarget);
                         actions = allOfs
                             .Select(m => MatchValue(m[0])?.Trim() ?? "")
                             .ToHashSet(StringComparer.OrdinalIgnoreCase);
                         break;
                     default:
-                        return (null, problem);
+                        return (null, unsupportedTarget);
                 }
             }
 
@@ -509,13 +538,13 @@ internal sealed class InsertedServiceTaskPolicyMigrator
                 else if (attributes.Contains(TaskAttributeId))
                 {
                     if (attributes is not [_, _, _] || !orgAndApp)
-                        return (null, $"Rule {label} scopes a task outside an org and app resource.");
+                        return (null, ($"Rule {label} scopes a task outside an org and app resource.", site));
                     var task = ChildrenNamed(allOf, "Match").First(m => AttributeIdOf(m) == TaskAttributeId);
                     taskAllOfs.Add((allOf, MatchValue(task) ?? ""));
                 }
             }
 
-            return (new RuleShape(label, subjects, actions, isAppLevel, taskAllOfs), null);
+            return (new RuleShape(label, line, subjects, actions, isAppLevel, taskAllOfs), null);
         }
     }
 
@@ -524,9 +553,5 @@ internal sealed class InsertedServiceTaskPolicyMigrator
         RuleShape Rule,
         List<(XElement AllOf, string TaskId)> Targets,
         IReadOnlyList<string> Actions
-    )
-    {
-        /// <summary>The id of the added rule, set when it is inserted.</summary>
-        public string RuleId { get; set; } = "";
-    }
+    );
 }

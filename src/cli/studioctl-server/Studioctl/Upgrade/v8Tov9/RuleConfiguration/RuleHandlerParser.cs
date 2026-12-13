@@ -14,27 +14,26 @@ internal sealed class RuleHandlerParser
     private readonly Dictionary<string, JavaScriptFunction> _dataProcessingFunctions = new();
     private readonly Dictionary<string, object?> _globalConstants = new();
 
-    public RuleHandlerParser(string ruleHandlerPath)
+    private readonly Action<string>? _warn;
+
+    public RuleHandlerParser(string ruleHandlerPath, Action<string>? warn = null)
     {
+        _warn = warn;
         _ruleHandlerPath = ruleHandlerPath;
     }
 
     /// <summary>
     /// Parse the RuleHandler.js file
     /// </summary>
-    public void Parse()
+    public void Parse() => Parse(File.Exists(_ruleHandlerPath) ? File.ReadAllText(_ruleHandlerPath) : null);
+
+    internal void Parse(string? jsContent)
     {
         _conditionalFunctions.Clear();
         _dataProcessingFunctions.Clear();
         _globalConstants.Clear();
-        if (!File.Exists(_ruleHandlerPath))
-        {
-            // It's okay if the file doesn't exist - some layout sets may not have it
+        if (jsContent is null)
             return;
-        }
-
-        var jsContent = File.ReadAllText(_ruleHandlerPath);
-
         try
         {
             var parser = new Parser();
@@ -43,8 +42,8 @@ internal sealed class RuleHandlerParser
             // Extract global constants first (they may be used in function bodies)
             ExtractGlobalConstants(program);
 
-            ExtractFunctionsFromObject(program, "conditionalRuleHandlerObject", _conditionalFunctions);
-            ExtractFunctionsFromObject(program, "ruleHandlerObject", _dataProcessingFunctions);
+            ExtractFunctionsFromObject(program, jsContent, "conditionalRuleHandlerObject", _conditionalFunctions);
+            ExtractFunctionsFromObject(program, jsContent, "ruleHandlerObject", _dataProcessingFunctions);
             var assigned = AssignedNames(program).ToHashSet(StringComparer.Ordinal);
             RemoveReassigned("conditionalRuleHandlerObject", _conditionalFunctions);
             RemoveReassigned("ruleHandlerObject", _dataProcessingFunctions);
@@ -58,9 +57,7 @@ internal sealed class RuleHandlerParser
         }
         catch (Exception ex)
         {
-            // Log or handle parsing errors if needed
-            // For now, we'll silently fail to maintain backward compatibility
-            UpgradeConsole.WriteErrorLine($"[Error] Failed to parse {_ruleHandlerPath}: {ex.Message}");
+            _warn?.Invoke(UpgradeFinding.FormatException(ex));
         }
     }
 
@@ -99,8 +96,9 @@ internal sealed class RuleHandlerParser
     /// <summary>
     /// Extract functions from a JavaScript object declaration using AST
     /// </summary>
-    private void ExtractFunctionsFromObject(
+    private static void ExtractFunctionsFromObject(
         Script program,
+        string source,
         string objectName,
         Dictionary<string, JavaScriptFunction> targetDict
     )
@@ -117,7 +115,7 @@ internal sealed class RuleHandlerParser
                         // Found the object, now extract its functions
                         if (declarator.Init is ObjectExpression objExpr)
                         {
-                            ExtractFunctionsFromObjectExpression(objExpr, targetDict);
+                            ExtractFunctionsFromObjectExpression(objExpr, source, targetDict);
                         }
                         return;
                     }
@@ -129,8 +127,9 @@ internal sealed class RuleHandlerParser
     /// <summary>
     /// Extract functions from an ObjectExpression AST node
     /// </summary>
-    private void ExtractFunctionsFromObjectExpression(
+    private static void ExtractFunctionsFromObjectExpression(
         ObjectExpression objExpr,
+        string source,
         Dictionary<string, JavaScriptFunction> targetDict
     )
     {
@@ -169,18 +168,11 @@ internal sealed class RuleHandlerParser
                             ? paramId.Name
                             : string.Empty;
 
-                    // Reconstruct the function implementation from the AST
-                    var functionImpl = ReconstructFunction(function);
-
-                    // Extract the return expression for potential inlining
-                    var returnExpression = ExtractReturnExpression(function);
-
                     targetDict[functionName] = new JavaScriptFunction
                     {
                         Name = functionName,
-                        Implementation = functionImpl,
+                        Implementation = FunctionSource(function, source),
                         ParameterName = paramName,
-                        ReturnExpression = returnExpression,
                         FunctionAst = function,
                     };
                 }
@@ -188,27 +180,12 @@ internal sealed class RuleHandlerParser
         }
     }
 
-    /// <summary>
-    /// Reconstruct a function implementation string from a function AST node (FunctionExpression or ArrowFunctionExpression)
-    /// </summary>
-    private string ReconstructFunction(IFunction function)
+    // Acornima's offsets belong to the exact revision we parsed. The file may have changed
+    // on disk since the legacy inputs were captured.
+    private static string FunctionSource(IFunction function, string source)
     {
-        // Get the original source code for the function
-        // Acornima preserves the original range, so we can extract it
-        var start = function.Range.Start;
-        var end = function.Range.End;
-
-        var jsContent = File.ReadAllText(_ruleHandlerPath);
-        var functionCode = jsContent.Substring(start, end - start);
-
-        // If this is a FunctionExpression (anonymous function), wrap it in parentheses
-        // so it can be parsed as an expression statement
-        if (function is FunctionExpression)
-        {
-            functionCode = $"({functionCode})";
-        }
-
-        return functionCode;
+        var body = source[function.Range.Start..function.Range.End];
+        return function is FunctionExpression ? $"({body})" : body;
     }
 
     /// <summary>
@@ -354,35 +331,5 @@ internal sealed class RuleHandlerParser
                     yield return name;
             }
         }
-    }
-
-    /// <summary>
-    /// Extract the return expression from a function for inlining purposes
-    /// </summary>
-    private Expression? ExtractReturnExpression(IFunction function)
-    {
-        // Get the function body
-        var body = function.Body;
-
-        // Arrow function with expression body: (obj) => expression
-        if (body is Expression expr)
-        {
-            return expr;
-        }
-
-        // Arrow function or regular function with block body
-        if (body is BlockStatement blockBody)
-        {
-            // Find the return statement
-            foreach (var statement in blockBody.Body)
-            {
-                if (statement is ReturnStatement returnStmt)
-                {
-                    return returnStmt.Argument;
-                }
-            }
-        }
-
-        return null;
     }
 }

@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -29,6 +30,7 @@ public sealed class V8Tov9UpgradeServiceTaskPageTests : IDisposable
             """
         );
         _app.Write("config/process/process.bpmn", Process(Task("Task_1", "data"), PdfServiceTask("PdfTask")));
+        _app.Write("config/applicationmetadata.json", """{"dataTypes":[{"id":"Model"}]}""");
         _app.Write(
             "ui/layout-sets.json",
             """
@@ -64,23 +66,9 @@ public sealed class V8Tov9UpgradeServiceTaskPageTests : IDisposable
         );
 
         var report = new UpgradeReport();
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: new StringWriter(),
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(_app.Root, report);
 
-        var step = Assert.Single(report.Steps, step => step.Name == "Service task pages");
+        var step = Assert.Single(report.RenderedSteps, step => step.Name == "Service task pages");
         Assert.DoesNotContain(step.Messages, message => message.Status == UpgradeMessageStatus.Todo);
         Assert.Contains(
             step.Messages,

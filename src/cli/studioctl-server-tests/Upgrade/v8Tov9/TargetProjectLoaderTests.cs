@@ -68,7 +68,7 @@ public sealed class TargetProjectLoaderTests
             TestContext.Current.CancellationToken
         );
 
-        Assert.Contains("NU1301", reason);
+        Assert.Equal("dotnet restore exited with 1: NU1301", reason);
     }
 
     [Fact]
@@ -77,12 +77,12 @@ public sealed class TargetProjectLoaderTests
         var oldApi = Compile("", V8Reference);
         var lookalike = Compile(V9Api);
 
-        Assert.Contains(
-            "v9 API",
+        Assert.Equal(
+            "the compilation does not resolve the Altinn.App v9 API",
             TargetProjectLoader.EvaluateCompilation(oldApi, null, TestContext.Current.CancellationToken)
         );
-        Assert.Contains(
-            "v9 API",
+        Assert.Equal(
+            "the compilation does not resolve the Altinn.App v9 API",
             TargetProjectLoader.EvaluateCompilation(lookalike, null, TestContext.Current.CancellationToken)
         );
     }
@@ -92,8 +92,8 @@ public sealed class TargetProjectLoaderTests
     {
         var compilation = CSharpCompilation.Create("App", references: [V9Reference]);
 
-        Assert.Contains(
-            "framework references",
+        Assert.Equal(
+            "the target framework references are unavailable",
             TargetProjectLoader.EvaluateCompilation(compilation, null, TestContext.Current.CancellationToken)
         );
     }
@@ -120,10 +120,9 @@ public sealed class TargetProjectLoaderTests
             MetadataReference.CreateFromImage(assembly.ToArray())
         );
 
-        Assert.Contains(
-            "CS0012",
-            TargetProjectLoader.EvaluateCompilation(compilation, null, TestContext.Current.CancellationToken)
-        );
+        var problem = TargetProjectLoader.EvaluateCompilation(compilation, null, TestContext.Current.CancellationToken);
+        Assert.NotNull(problem);
+        Assert.Contains("CS0012", problem, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -186,7 +185,43 @@ public sealed class TargetProjectLoaderTests
             TestContext.Current.CancellationToken
         );
         Assert.Empty(analysis.Projects);
-        Assert.Contains("Shared", analysis.UnavailableReason);
+        Assert.NotNull(analysis.Problem);
+        Assert.StartsWith("Debug: ", analysis.Problem, StringComparison.Ordinal);
+        Assert.Contains("Shared", analysis.Problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UpgradeBuildsDoNotInstallGitHooksInThePrivateTree()
+    {
+        using var app = new TempAppFolder();
+        app.Write("../NuGet.Config", "<configuration><packageSources><clear /></packageSources></configuration>");
+        var projectFile = app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <NuGetAudit>false</NuGetAudit>
+              </PropertyGroup>
+              <Target Name="InstallHooks" BeforeTargets="Restore;CollectPackageReferences;CoreCompile" Condition="'$(HUSKY)' != '0'">
+                <Error Text="Installing hooks requires a Git checkout." />
+              </Target>
+            </Project>
+            """
+        );
+        app.Write("App.cs", "public class App { }");
+
+        var before = Environment.GetEnvironmentVariable("HUSKY");
+        using var loaded = await ProjectCompilationLoader.LoadAsync(
+            app.Root,
+            projectFile,
+            "Debug",
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Null(loaded.RestoreError);
+        Assert.Empty(loaded.LoadFailures);
+        Assert.Equal(before, Environment.GetEnvironmentVariable("HUSKY"));
     }
 
     [Fact]
@@ -206,7 +241,7 @@ public sealed class TargetProjectLoaderTests
 
         Assert.Equal(["Debug", "Release"], configurations);
         Assert.Equal(2, analysis.Projects.Count);
-        Assert.Null(analysis.UnavailableReason);
+        Assert.Null(analysis.Problem);
         Assert.False(debug.IsDisposed);
         Assert.False(release.IsDisposed);
         analysis.Dispose();
@@ -228,7 +263,7 @@ public sealed class TargetProjectLoaderTests
         );
 
         Assert.Empty(analysis.Projects);
-        Assert.StartsWith("Release:", analysis.UnavailableReason);
+        Assert.Equal("Release: the compilation does not resolve the Altinn.App v9 API", analysis.Problem);
         Assert.True(debug.IsDisposed);
         Assert.True(release.IsDisposed);
     }
@@ -262,7 +297,8 @@ public sealed class TargetProjectLoaderTests
         {
             using var analysis = await TargetProjectLoader.LoadAsync(Load, TestContext.Current.CancellationToken);
             Assert.Empty(analysis.Projects);
-            Assert.Contains("MSBuild unavailable", analysis.UnavailableReason);
+            Assert.NotNull(analysis.Problem);
+            Assert.Contains("MSBuild unavailable", analysis.Problem, StringComparison.Ordinal);
         }
         Assert.True(debug.IsDisposed);
     }

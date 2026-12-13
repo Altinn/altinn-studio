@@ -1,6 +1,7 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using Microsoft.CodeAnalysis;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -177,9 +178,12 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
         semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : new(AppFolder);
 
     private MigrationResult Migrate(bool semantic, bool nullableAnnotations = true) =>
-        new EFormidlingHookSignatureMigration(Scanner(semantic), nullableAnnotations).Migrate(
-            TestContext.Current.CancellationToken
-        );
+        Scanner(semantic)
+            .RunAndApply(scanner =>
+                new EFormidlingHookSignatureMigration(scanner, nullableAnnotations).Migrate(
+                    TestContext.Current.CancellationToken
+                )
+            );
 
     private void AssertCompilesAgainstV9()
     {
@@ -726,23 +730,12 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
         var receivers = Write("logic/EFormidlingReceivers.cs", ModelUsings + "\n\n" + V8Receivers);
         var report = new UpgradeReport();
 
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: new StringWriter(),
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(_app.Root, report);
 
-        var step = Assert.Single(report.Steps, static step => step.Name == "eFormidling metadata and receivers");
+        var step = Assert.Single(
+            report.RenderedSteps,
+            static step => step.Name == "eFormidling metadata and receivers"
+        );
         Assert.Equal(2, step.Messages.Count(static message => message.Status == UpgradeMessageStatus.Warning));
         Assert.Contains(
             $"GenerateEFormidlingMetadata({AccessorType} dataAccessor)",
@@ -755,7 +748,7 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task RemovedApiCheck_DoesNotReportTheDefaultReceiversTheRegistrationRewriteDropped()
+    public void RemovedApiCheck_DoesNotReportTheDefaultReceiversTheRegistrationRewriteDropped()
     {
         // The internalized type detector binds against the pristine view, which still has the type argument the
         // registration rewrite dropped. Only a usage the app still has is reported.
@@ -797,15 +790,13 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
             """
         );
 
-        var output = new StringWriter();
-        using var outputScope = UpgradeConsole.Use(output, output);
         var scanner = SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value);
-        var registration = new EFormidlingRegistrationMigration(scanner).Migrate();
+        var registration = scanner.RunAndApply(scan => new EFormidlingRegistrationMigration(scan).Migrate());
         Assert.Contains(registration.Warnings, static w => w.Contains("dropped the 'DefaultEFormidlingReceivers'"));
 
-        await V8Tov9Upgrade.CheckRemovedCSharpApis(scanner, Path.Combine(AppFolder, "App.csproj"));
+        var result = CSharpMigrations.RemovedApis(scanner, Path.Combine(AppFolder, "App.csproj"));
 
-        var lines = output.ToString().Replace('\\', '/').Split('\n');
+        var lines = result.Warnings.Select(warning => warning.Replace('\\', '/'));
         Assert.DoesNotContain(
             lines,
             static line => line.Contains("Program.cs:") && line.Contains("DefaultEFormidlingReceivers")

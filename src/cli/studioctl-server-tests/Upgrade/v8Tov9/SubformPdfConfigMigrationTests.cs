@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
 
@@ -22,7 +23,8 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => SubformPdfConfigMigration.Migrate(_app.Root);
+    private Task<MigrationResult> Migrate() =>
+        TempAppFolder.ApplyAsync(SubformPdfConfigMigration.Plan(_app.Root, TestContext.Current.CancellationToken));
 
     [Fact]
     public async Task NamesTheSubformFolderAndRemovesTheCopy()
@@ -38,6 +40,10 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
 
         var result = await Migrate();
 
+        Assert.Equal(["pdf.updatedSubformTask", "pdf.subformMetadataKey"], result.Findings.Select(f => f.Code));
+        Assert.Contains("UI folder 'SubformFolder'", result.Findings[0].Message, StringComparison.Ordinal);
+        Assert.Contains("Subform component 'Subform'", result.Findings[0].Message, StringComparison.Ordinal);
+        Assert.Equal("SubformPdf", Assert.Single(result.Findings[1].Evidence).Symbol);
         Assert.False(result.RequiresManualFollowUp);
         Assert.Equal(
             Process(Task("Task_1", "data"), SubformPdfTask("SubformPdf", uiFolder: "SubformFolder")),
@@ -101,6 +107,25 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
         Assert.Equal(Process(SubformPdfTask("SubformPdf", uiFolder: "SubformFolder")), _app.Read(ProcessPath));
         Assert.Equal(["custom-text"], ComponentIds("SubformPdf"));
         Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "SubformPdf", "RuleHandler.js")));
+    }
+
+    [Fact]
+    public async Task DoesNotRewriteTheProcessFromACopyOnAnAmbiguousPage()
+    {
+        var process = Process(SubformPdfTask("SubformPdf", "Subform", "SubformModel"));
+        _app.Write(ProcessPath, process);
+        WriteSubformFolder("SubformFolder", "SubformModel");
+        WriteTaskFolder("SubformPdf", GeneratedCopy + """, {"other":{"id":1,"id":2}}""");
+
+        var plan = await SubformPdfConfigMigration.Plan(_app.Root, TestContext.Current.CancellationToken);
+
+        Assert.True(plan.RequiresManualFollowUp);
+        var finding = Assert.Single(plan.Findings);
+        Assert.Equal("pdf.unreadableSubformPages", finding.Code);
+        Assert.Equal("App/ui/SubformPdf/layouts/ServiceTask.json", finding.Evidence[1].Path);
+        Assert.Contains("SubformPdf", Assert.Single(plan.Todos), StringComparison.Ordinal);
+        Assert.Empty(plan.Edits);
+        Assert.Equal(process, _app.Read(ProcessPath));
     }
 
     [Fact]
@@ -304,7 +329,10 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
         WriteTaskFolder("SubformPdf_A", GeneratedCopy);
         WriteTaskFolder("SubformPdf_B", GeneratedCopy);
 
-        var result = await Migrate();
+        var plan = await SubformPdfConfigMigration.Plan(_app.Root, TestContext.Current.CancellationToken);
+        var settings = Assert.Single(plan.Edits, edit => Path.GetFileName(edit.Path) == "Settings.json");
+        Assert.Equal(_app.ReadBytes("ui/SubformFolder/Settings.json"), settings.Expected);
+        var result = TempAppFolder.Apply(plan);
 
         Assert.Equal(
             "ModelA",
@@ -340,10 +368,7 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
         var result = await Migrate();
 
         Assert.False(result.RequiresManualFollowUp);
-        var expected = settings.Replace(
-            "\"defaultDataType\": \"SubformModel\"\n",
-            "\"defaultDataType\": \"SubformModel\",\n  \"type\": \"subform\"\n"
-        );
+        var expected = settings.Replace("\n}", ",\n  \"type\": \"subform\"\n}", StringComparison.Ordinal);
         Assert.Equal(
             [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes(expected.Replace("\n", "\r\n"))],
             _app.ReadBytes("ui/SubformFolder/Settings.json")
@@ -352,6 +377,39 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
             result.Warnings,
             w => w.Contains("\"type\": \"subform\" to ui/SubformFolder/Settings.json", StringComparison.Ordinal)
         );
+    }
+
+    [Fact]
+    public async Task PreservesMixedCaseSettingsWithoutInsertingASecondBinding()
+    {
+        _app.Write(ProcessPath, Process(SubformPdfTask("SubformPdf", "Subform", "SubformModel")));
+        const string settings = """{ "Type": "subform", "DefaultDataType": "SubformModel" }""";
+        _app.Write("ui/SubformFolder/Settings.json", settings);
+        WriteTaskFolder("SubformPdf", GeneratedCopy);
+
+        var result = await Migrate();
+
+        Assert.False(result.RequiresManualFollowUp);
+        Assert.Equal(Process(SubformPdfTask("SubformPdf", uiFolder: "SubformFolder")), _app.Read(ProcessPath));
+        Assert.Equal(settings, _app.Read("ui/SubformFolder/Settings.json"));
+    }
+
+    [Theory]
+    [InlineData("""{ "DefaultDataType": "first", "defaultDataType": "second" }""")]
+    [InlineData("""{ "type": "subform", "Type": "receipt" }""")]
+    public async Task AmbiguousSettingsKeepTheOriginalProcessAndComponent(string settings)
+    {
+        var process = Process(SubformPdfTask("SubformPdf", "Subform", "SubformModel"));
+        _app.Write(ProcessPath, process);
+        _app.Write("ui/SubformFolder/Settings.json", settings);
+        WriteTaskFolder("SubformPdf", GeneratedCopy);
+
+        var result = await Migrate();
+
+        Assert.Contains("ambiguous", Assert.Single(result.Todos), StringComparison.Ordinal);
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Equal(["Subform"], ComponentIds("SubformPdf"));
+        Assert.Equal(settings, _app.Read("ui/SubformFolder/Settings.json"));
     }
 
     [Fact]

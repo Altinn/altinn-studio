@@ -4,106 +4,41 @@ using AngleSharp.Html.Parser;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 
-/// <summary>
-/// Parses Index.cshtml files using AngleSharp HTML parser
-/// </summary>
-internal sealed partial class IndexFileParser
+internal enum RazorKind
 {
-    private readonly string _filePath;
-    private IHtmlDocument? _document;
-    private string _rawContent = string.Empty;
+    ControlFlow,
+    Expression,
+    CodeBlock,
+}
 
-    public IndexFileParser(string filePath)
+// Context is a source excerpt for the local client. Evidence records just the source line.
+internal sealed record RazorDirective(RazorKind Kind, string Token, int Line, string Context);
+
+internal static partial class IndexFileParser
+{
+    // Razor control flow is invisible to the HTML parser. Keep the original diagnostic order
+    // within and across the three kinds of syntax.
+    internal static IEnumerable<RazorDirective> Directives(string content) =>
+        Matches(content, RazorControlFlowPattern(), RazorKind.ControlFlow)
+            .Concat(Matches(content, RazorDangerousPattern(), RazorKind.Expression))
+            .Concat(Matches(content, RazorCodeBlockPattern(), RazorKind.CodeBlock));
+
+    // Razor comments can hide whole elements. Exclude them from the markup passed to AngleSharp.
+    internal static Task<IHtmlDocument> Parse(string content, CancellationToken token) =>
+        new HtmlParser().ParseDocumentAsync(RazorCommentPattern().Replace(content, string.Empty), token);
+
+    private static IEnumerable<RazorDirective> Matches(string content, Regex pattern, RazorKind kind)
     {
-        _filePath = filePath;
-    }
-
-    /// <summary>
-    /// Detected Razor directives that block migration
-    /// </summary>
-    public List<string> DetectedRazorDirectives { get; } = [];
-
-    /// <summary>
-    /// Whether Razor directives that block migration were detected
-    /// </summary>
-    public bool HasRazorDirectives => DetectedRazorDirectives.Count > 0;
-
-    /// <summary>
-    /// Parses the Index.cshtml file
-    /// </summary>
-    public async Task Parse()
-    {
-        _rawContent = await File.ReadAllTextAsync(_filePath);
-
-        // Detect Razor control flow directives BEFORE parsing with AngleSharp
-        // These are invisible to the HTML parser but represent logic we can't migrate
-        DetectRazorControlFlow();
-
-        // Remove Razor comments (@* ... *@) before parsing
-        // These can contain commented-out elements that shouldn't be parsed or migrated
-        var preprocessedContent = StripRazorComments(_rawContent);
-
-        // AngleSharp is tolerant of Razor syntax in text nodes and attribute values
-        // We parse directly without preprocessing since we're only detecting structural elements
-        var parser = new HtmlParser();
-        _document = await parser.ParseDocumentAsync(preprocessedContent);
-    }
-
-    /// <summary>
-    /// Strips Razor comments (@* ... *@) from the content.
-    /// These comments can span multiple lines and may contain HTML elements
-    /// that should not be parsed or migrated.
-    /// </summary>
-    private static string StripRazorComments(string content)
-    {
-        return RazorCommentPattern().Replace(content, string.Empty);
-    }
-
-    /// <summary>
-    /// Gets the parsed HTML document
-    /// </summary>
-    /// <returns>The parsed document, or null if parsing failed</returns>
-    public IHtmlDocument? GetDocument() => _document;
-
-    private void DetectRazorControlFlow()
-    {
-        // Detect Razor directives that represent logic we can't migrate to a static config
-        // These patterns are checked on the raw file content since AngleSharp treats them as text nodes
-
-        // Control flow directives: @if, @else, @for, @foreach, etc.
-        var controlFlowMatches = RazorControlFlowPattern().Matches(_rawContent);
-        foreach (Match match in controlFlowMatches)
+        var line = 1;
+        var previous = 0;
+        foreach (Match match in pattern.Matches(content))
         {
-            var directive = match.Groups["directive"].Value;
-            var context = GetMatchContext(match);
-            DetectedRazorDirectives.Add($"@{directive} at: {context}");
+            line += content.AsSpan(previous, match.Index - previous).Count('\n');
+            previous = match.Index;
+            var start = Math.Max(0, match.Index - 10);
+            var context = content.Substring(start, Math.Min(50, content.Length - start));
+            yield return new RazorDirective(kind, match.Value, line, context);
         }
-
-        // Additional dangerous patterns: @Html., @await, @functions, @section, etc.
-        var dangerousMatches = RazorDangerousPattern().Matches(_rawContent);
-        foreach (Match match in dangerousMatches)
-        {
-            var directive = match.Groups["directive"].Value;
-            var context = GetMatchContext(match);
-            DetectedRazorDirectives.Add($"@{directive} at: {context}");
-        }
-
-        // Code blocks: @{ ... }
-        var codeBlockMatches = RazorCodeBlockPattern().Matches(_rawContent);
-        foreach (Match match in codeBlockMatches)
-        {
-            var context = GetMatchContext(match);
-            DetectedRazorDirectives.Add($"@{{ (code block) at: {context}");
-        }
-    }
-
-    private string GetMatchContext(Match match)
-    {
-        // Get surrounding context for error reporting
-        var start = Math.Max(0, match.Index - 10);
-        var length = Math.Min(50, _rawContent.Length - start);
-        var context = _rawContent.Substring(start, length).Replace("\n", " ").Replace("\r", "");
-        return context.Trim();
     }
 
     /// <summary>

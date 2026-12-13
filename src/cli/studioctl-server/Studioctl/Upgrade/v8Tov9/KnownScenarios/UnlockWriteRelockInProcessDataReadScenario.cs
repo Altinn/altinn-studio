@@ -64,27 +64,40 @@ internal sealed class UnlockWriteRelockInProcessDataReadScenario : IKnownScenari
     private const string DataProcessorName = "Altinn.App.Core.Features.IDataProcessor";
     private const string DataClientName = "Altinn.App.Core.Internal.Data.IDataClient";
 
-    private const string Removed =
-        "removed the unlock, write and lock of the data element being read in ProcessDataRead. "
-        + "v9 refuses them while the workflow engine processes the instance, as when it renders the payment receipt. "
-        + "Changes the method makes to the form data are still shown, but no longer saved.";
-
-    private const string TypeWritten = " The removed write passed a type instead of the data, so it failed in v8 too.";
-
     public MigrationResult Apply(CSharpSourceScanner scanner)
     {
         var runs = scanner.Files.SelectMany(FindRuns).ToList();
-        var messages = runs.OrderBy(static run => run.File.RelativePath.Replace('\\', '/'), StringComparer.Ordinal)
+        if (runs.Count == 0)
+            return new MigrationResult();
+
+        var findings = runs.OrderBy(static run => run.File.RelativePath.Replace('\\', '/'), StringComparer.Ordinal)
             .ThenBy(static run => run.Statements[0].SpanStart)
-            .Select(Report)
-            .ToList();
+            .Select(static run =>
+            {
+                var location = run.File.At(run.Statements[0]);
+                var message =
+                    $"{location.Format()}: removed the unlock, write and lock of the data element being read in ProcessDataRead. "
+                    + "v9 refuses them while the workflow engine processes the instance, as when it renders the payment receipt. "
+                    + "Changes the method makes to the form data are still shown, but no longer saved."
+                    + (
+                        run.WritesType
+                            ? " The removed write passed a type instead of the data, so it failed in v8 too."
+                            : ""
+                    );
+                return UpgradeFinding.Review(
+                    "csharp.rewrite.removeReadSideEffects",
+                    message,
+                    [location.Evidence("ProcessDataRead")]
+                );
+            })
+            .ToArray();
 
         foreach (var file in runs.GroupBy(static run => run.File))
         {
             scanner.Update(file.Key, Remove(file.Key.Root, [.. file]));
         }
 
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: findings);
     }
 
     private static IEnumerable<Run> FindRuns(ScannedCSharpFile file) =>
@@ -96,13 +109,6 @@ internal sealed class UnlockWriteRelockInProcessDataReadScenario : IKnownScenari
                 .OfType<Implementation>()
                 .SelectMany(static implementation => implementation.Runs())
             : [];
-
-    private static UpgradeMessage Report(Run run)
-    {
-        var line = run.File.GetLine(run.Statements[0]);
-        var suffix = run.WritesType ? TypeWritten : "";
-        return new($"{run.File.RelativePath}:{line}: {Removed}{suffix}", UpgradeMessageStatus.Warning);
-    }
 
     private static CompilationUnitSyntax Remove(CompilationUnitSyntax root, IReadOnlyList<Run> runs) =>
         root.RemoveNodes(runs.SelectMany(static run => run.Statements), SyntaxRemoveOptions.KeepNoTrivia)

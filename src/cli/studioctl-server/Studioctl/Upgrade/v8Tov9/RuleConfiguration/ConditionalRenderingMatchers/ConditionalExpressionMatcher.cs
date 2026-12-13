@@ -6,25 +6,22 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// Matches conditional (ternary) expressions: condition ? consequent : alternate
 /// Converts them to ["if", condition, consequent, "else", alternate] format
 /// </summary>
-public class ConditionalExpressionMatcher : IExpressionMatcher
+internal class ConditionalExpressionMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression)
     {
         return expression is ConditionalExpression;
     }
 
-    public object? Match(Expression expression, ConversionContext context, List<string> debugInfo)
+    public object? Match(Expression expression, ConversionContext context)
     {
         if (expression is not ConditionalExpression conditionalExpr)
             return null;
 
-        debugInfo.Add("Converting conditional expression (ternary operator)");
-
         // Convert the test condition
-        var test = context.ConvertBoolean(conditionalExpr.Test, debugInfo);
+        var test = context.ConvertBoolean(conditionalExpr.Test);
         if (test == null)
         {
-            debugInfo.Add("❌ Failed to convert condition of ternary expression");
             return null;
         }
 
@@ -32,11 +29,10 @@ public class ConditionalExpressionMatcher : IExpressionMatcher
         var consequent = context.WithAssumption(
             conditionalExpr.Test,
             true,
-            () => context.ConvertExpression(conditionalExpr.Consequent, debugInfo)
+            () => context.ConvertExpression(conditionalExpr.Consequent)
         );
         if (consequent == null)
         {
-            debugInfo.Add("❌ Failed to convert consequent (true branch) of ternary expression");
             return null;
         }
 
@@ -44,19 +40,16 @@ public class ConditionalExpressionMatcher : IExpressionMatcher
         var alternate = context.WithAssumption(
             conditionalExpr.Test,
             false,
-            () => context.ConvertExpression(conditionalExpr.Alternate, debugInfo)
+            () => context.ConvertExpression(conditionalExpr.Alternate)
         );
         if (alternate == null)
         {
-            debugInfo.Add("❌ Failed to convert alternate (false branch) of ternary expression");
             return null;
         }
 
         // Unwrap null values if present
         var consequentValue = UnwrapNullValue(consequent);
         var alternateValue = UnwrapNullValue(alternate);
-
-        debugInfo.Add("✅ Successfully converted conditional expression");
 
         return new object?[] { "if", test, consequentValue, "else", alternateValue };
     }

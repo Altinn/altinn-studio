@@ -1,0 +1,135 @@
+using Altinn.Studio.Cli.Upgrade.ProjectFile;
+using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
+
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+
+/// <summary>
+/// Common describes the source, including versions obtained from properties and central management.
+/// This editor can replace only direct, unconditional Version attributes in the app project.
+/// </summary>
+internal sealed class ProjectChecks
+{
+    private readonly ProjectReferenceItems.Item[] _projects;
+    private readonly ProjectReferenceItems.Item[] _packages;
+    private readonly ProjectReferenceItems.Item[] _inheritedPackages;
+    private readonly FormsAppLibrary[] _editable;
+
+    public ProjectChecks(AppDescription source)
+    {
+        if (source.AppProject is not ProjectDescription.WellFormed project)
+            throw new InvalidDataException("Cannot read the app project.");
+
+        DeclaredLibrary = (source as AppDescription.FormsApp.WithLibrary)?.Library;
+        _packages = [.. project.Declarations.Packages.Where(IsAppPackage)];
+        _inheritedPackages = [.. (project.BuildPropsReferences?.Packages ?? []).Where(IsAppPackage)];
+        _projects =
+        [
+            .. project.Declarations.Projects.Concat(project.BuildPropsReferences?.Projects ?? []).Where(IsAppProject),
+        ];
+        _editable = [.. _packages.Select(EditableVersion).OfType<FormsAppLibrary>()];
+        if (
+            source is AppDescription.FormsApp.V8
+            && DeclaredLibrary is { Name: FormsAppLibrary.ApiPackageName, SemanticVersion: not null }
+            && _packages.Any(item => FormsAppLibrary.FindName(item.Name) == FormsAppLibrary.ApiPackageName)
+            && _editable.Length != _packages.Length
+        )
+            UneditableSourceVersion = DeclaredLibrary.Version;
+    }
+
+    /// <summary>What the source files establish before restoring anything.</summary>
+    public FormsAppLibrary? DeclaredLibrary { get; }
+
+    /// <summary>Local source checkouts use project references instead of versioned packages.</summary>
+    public bool SupportedSourceVersion() => HasAltinnProjectReferences() || TargetsMajor(8);
+
+    // An exact shared v8 version still permits read-only checks against the original documents.
+    public string? UneditableSourceVersion { get; }
+
+    /// <summary>Allow resuming a v9 project even when it still has a legacy frontend.</summary>
+    public bool IsTargetVersion() => TargetsMajor(9);
+
+    // An explicit Core reference must agree with the API. Conventional [8,9) is accepted for
+    // upgrading, even though the range is insufficient to prove which package NuGet will use.
+    private bool TargetsMajor(int major) =>
+        _editable.Length == _packages.Length
+        && _editable.Any(package => package.Name == FormsAppLibrary.ApiPackageName)
+        && _editable.All(package => package.TargetMajor == major);
+
+    /// <summary>
+    /// Recheck the actual candidate declarations after all project edits and restore repairs.
+    /// A successful restore alone can still leave the API on v8 and Core on v9.
+    /// </summary>
+    internal bool PreservesPackageTarget(AppDescription candidate, SemanticVersion selected)
+    {
+        if (candidate.AppProject is not ProjectDescription.WellFormed)
+            return false;
+
+        var after = new ProjectChecks(candidate);
+        if (
+            !after.TargetsMajor(selected.Major)
+            || after.HasAltinnProjectReferences()
+            || _editable.Length != _packages.Length
+            || _editable.Length != after._editable.Length
+        )
+            return false;
+
+        // Keep each explicit reference, including a higher pin on a resumed upgrade.
+        // Comparing by package and version allows unrelated project edits to reorder items.
+        return Packages(this)
+            .Zip(Packages(after))
+            .All(pair =>
+                pair.First.Name == pair.Second.Name
+                && pair.Second.SemanticVersion is { } version
+                && version >= selected
+                && (pair.First.SemanticVersion is not { } previous || version >= previous)
+            );
+
+        static IEnumerable<FormsAppLibrary> Packages(ProjectChecks checks) =>
+            checks._editable.OrderBy(p => p.Name, StringComparer.Ordinal).ThenBy(p => p.SemanticVersion);
+    }
+
+    public bool HasAmbiguousPackageVersions() => _editable.Any(package => package.SemanticVersion is null);
+
+    public bool HasUnsupportedInheritedPackageVersions(string minimumVersion)
+    {
+        var minimum = SemanticVersion.Parse(minimumVersion);
+        return _inheritedPackages.Any(item =>
+            !FormsAppLibrary.TryParse(new PackageReference(item.Name, item.Version), out var library)
+            || library.SemanticVersion is not { } version
+            || version.Major != minimum.Major
+            || version < minimum
+        );
+    }
+
+    public bool HasAltinnProjectReferences() => _projects.Length > 0;
+
+    public bool HasConditionalAltinnProjectReferences() => _projects.Any(item => item.Conditional);
+
+    public bool HasMixedAltinnReferences() =>
+        HasAltinnProjectReferences() && (_packages.Length > 0 || HasInheritedAltinnPackageReferences());
+
+    public bool HasInheritedAltinnPackageReferences() => _inheritedPackages.Length > 0;
+
+    private static bool IsAppPackage(ProjectReferenceItems.Item item) =>
+        AltinnPackageReferences.PackageName(item.Name) is not null;
+
+    private static FormsAppLibrary? EditableVersion(ProjectReferenceItems.Item item) =>
+        item
+            is {
+                Operation: ProjectReferenceItems.Operation.Include,
+                Conditional: false,
+                VersionAttribute: true,
+                VersionOverride: null
+            }
+        && FormsAppLibrary.TryParse(new PackageReference(item.Name, item.Version), out var package)
+            ? package
+            : null;
+
+    private static bool IsAppProject(ProjectReferenceItems.Item item) =>
+        item.Operation == ProjectReferenceItems.Operation.Include
+        && (
+            item.Name.Contains(FormsAppLibrary.ApiPackageName, StringComparison.OrdinalIgnoreCase)
+            || item.Name.Contains(FormsAppLibrary.CorePackageName, StringComparison.OrdinalIgnoreCase)
+        );
+}

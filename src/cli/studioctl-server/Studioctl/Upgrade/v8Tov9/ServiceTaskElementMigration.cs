@@ -1,6 +1,7 @@
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -13,21 +14,19 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// </summary>
 internal static class ServiceTaskElementMigration
 {
-    private const string ProcessPath = "config/process/process.bpmn";
     private const string TaskName = "task";
     private const string ServiceTaskName = "serviceTask";
 
-    private static readonly XNamespace _bpmnNs = "http://www.omg.org/spec/BPMN/20100524/MODEL";
-    private static readonly XNamespace _altinnNs = "http://altinn.no/process";
+    private static readonly XNamespace _bpmnNs = FormsProcess.BpmnNamespace;
+    private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
-    public static async Task<MigrationResult> Migrate(string projectFolder)
+    public static async Task<MigrationResult> Plan(string projectFolder)
     {
-        var messages = new List<UpgradeMessage>();
-
-        var processFile = AppFiles.Resolve(projectFolder, ProcessPath);
+        var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
-            return new MigrationResult(messages);
+            return new MigrationResult();
 
+        var process = AppPaths.ProjectRelative(AppPaths.Process);
         string text;
         bool hadBom;
         XDocument document;
@@ -38,25 +37,38 @@ internal static class ServiceTaskElementMigration
         }
         catch (Exception ex) when (ex is DecoderFallbackException or XmlException)
         {
-            messages.Todo(
-                $"Could not read {ProcessPath} ({ex.Message}); skipped changing built-in service task types on "
-                    + "bpmn:task elements to bpmn:serviceTask. Fix the file and run the upgrade again."
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Manual(
+                        "process.unreadableServiceTasks",
+                        $"Could not read {process} ({ex.Message}); skipped changing built-in service task types on "
+                            + "bpmn:task elements to bpmn:serviceTask. Fix the file and run the upgrade again.",
+                        [new UpgradeEvidence(AppPaths.Process)]
+                    ),
+                ]
             );
-            return new MigrationResult(messages);
         }
 
         var tasks = document
             .Descendants(_bpmnNs + TaskName)
             .Select(task => (Element: task, Type: TaskType(task)))
-            .Where(task => task.Type is not null && BuiltInTaskTypes.ServiceTasks.Contains(task.Type))
+            .Where(task => task.Type is not null && V9BuiltInTaskTypes.ServiceTasks.Contains(task.Type))
             .ToList();
         if (tasks.Count == 0)
-            return new MigrationResult(messages);
+            return new MigrationResult();
 
-        var described = string.Join(
+        var names = string.Join(
             ", ",
             tasks.Select(task => $"'{task.Element.Attribute("id")?.Value ?? "<no id>"}' ({task.Type})")
         );
+        var sites = tasks
+            .Select(task => new UpgradeEvidence(
+                AppPaths.Process,
+                ((IXmlLineInfo)task.Element).LineNumber,
+                task.Element.Attribute("id")?.Value ?? ""
+            ))
+            .ToArray();
 
         var updated = RenameTags(text, tasks.Select(task => task.Element));
         foreach (var (element, _) in tasks)
@@ -64,20 +76,32 @@ internal static class ServiceTaskElementMigration
 
         if (updated is null || !XNode.DeepEquals(document, Reparse(updated)))
         {
-            messages.Todo(
-                $"Could not change task(s) {described} in {ProcessPath} safely; left the file unchanged. Change "
-                    + "each from bpmn:task to bpmn:serviceTask by hand: v9 does not build or start while a built-in "
-                    + "service task type is on a bpmn:task element."
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Manual(
+                        "process.renameServiceTasks",
+                        $"Could not change task(s) {names} in {process} safely; left the file unchanged. Change "
+                            + "each from bpmn:task to bpmn:serviceTask by hand: v9 does not build or start while a built-in "
+                            + "service task type is on a bpmn:task element.",
+                        sites
+                    ),
+                ]
             );
-            return new MigrationResult(messages);
         }
 
-        await Utf8TextFile.Write(processFile, updated, hadBom);
-        messages.Warn(
-            $"Changed task(s) {described} in {ProcessPath} from bpmn:task to bpmn:serviceTask, the element v9 "
-                + "requires for a built-in service task type."
+        return new MigrationResult(
+            findings:
+            [
+                UpgradeFinding.Review(
+                    "process.renamedServiceTasks",
+                    $"Changed task(s) {names} in {process} from bpmn:task to bpmn:serviceTask, the element v9 "
+                        + "requires for a built-in service task type.",
+                    sites
+                ),
+            ],
+            edits: [Utf8TextFile.ReplaceText(processFile, text, updated, hadBom)]
         );
-        return new MigrationResult(messages);
     }
 
     private static string? TaskType(XElement task) =>

@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
@@ -139,7 +140,10 @@ public sealed class CancellationTokenParameterMigrationTests : IDisposable
         semantic ? SemanticScannerFactory.CreateScanner(AppFolder, sdk ?? _v8Sdk.Value) : new(AppFolder);
 
     private MigrationResult Migrate(bool semantic, MetadataReference? sdk = null) =>
-        new CancellationTokenParameterMigration(Scanner(semantic, sdk)).Migrate(TestContext.Current.CancellationToken);
+        Scanner(semantic, sdk)
+            .RunAndApply(scanner =>
+                new CancellationTokenParameterMigration(scanner).Migrate(TestContext.Current.CancellationToken)
+            );
 
     private void AssertCompilesAgainstV9(params string[] preprocessorSymbols)
     {
@@ -426,6 +430,47 @@ public sealed class CancellationTokenParameterMigrationTests : IDisposable
         Assert.Equal(before, await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RewritingAFileAfterReadingItsCaller_PreservesDelegateDetection(bool warmCaller)
+    {
+        Write("Calculator.cs", ModelUsings + "\n" + V8Calculator);
+        Write(
+            "Caller.cs",
+            ModelUsings
+                + """
+
+                public class Caller
+                {
+                    public Func<Instance, string?, Task<OrderDetails>> Bind(MyCalculator c) => c.CalculateOrderDetails;
+                }
+                """
+        );
+        var scanner = Scanner(semantic: true);
+        var caller = scanner.Files.Single(f => f.RelativePath == "Caller.cs");
+        var calculator = scanner.Files.Single(f => f.RelativePath == "Calculator.cs");
+        if (warmCaller)
+            Assert.NotNull(caller.SemanticModel);
+
+        // A previous rewrite changed the calculator's syntax tree, but left the caller untouched.
+        var rewritten = scanner.Update(
+            calculator,
+            calculator.Root.WithLeadingTrivia(
+                Microsoft.CodeAnalysis.CSharp.SyntaxFactory.Comment("// Updated"),
+                Microsoft.CodeAnalysis.CSharp.SyntaxFactory.LineFeed
+            )
+        );
+        FileInstallation.ApplyAll(scanner.Complete().Edits);
+        var result = scanner.RunAndApply(scan =>
+            new CancellationTokenParameterMigration(scan).Migrate(TestContext.Current.CancellationToken)
+        );
+
+        Assert.Same(rewritten.SemanticModel?.Compilation, caller.SemanticModel?.Compilation);
+        Assert.Contains("method group", Assert.Single(result.Todos));
+        Assert.DoesNotContain(SemanticScannerFactory.CompileErrors(AppFolder, _v9Sdk.Value), e => e.Id == "CS0123");
+    }
+
     [Fact]
     public async Task DelegateBoundToAnOverride_LeavesTheWholeFamilyForManualMigration()
     {
@@ -461,7 +506,25 @@ public sealed class CancellationTokenParameterMigrationTests : IDisposable
 
         var result = Migrate(semantic: true);
 
-        Assert.Contains("method group", Assert.Single(result.Todos));
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("csharp.rewrite.cancellation.methodGroup", action.Code);
+        Assert.Equal(UpgradeFindingKind.Manual, action.Kind);
+        Assert.Collection(
+            action.Evidence,
+            declaration =>
+                Assert.Equal(
+                    new UpgradeEvidence("App/logic/CalculatorBase.cs", 9, "CalculatorBase.CalculateOrderDetails"),
+                    declaration
+                ),
+            site =>
+                Assert.Equal(
+                    new UpgradeEvidence("App/logic/MyCalculator.cs", 9, "CalculatorBase.CalculateOrderDetails"),
+                    site
+                )
+        );
+        var todo = Assert.Single(result.Todos);
+        Assert.Contains("IOrderDetailsCalculator", todo);
+        Assert.Contains("method group", todo);
         Assert.Empty(result.Warnings);
         Assert.Equal(
             before,

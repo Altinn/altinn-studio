@@ -65,15 +65,6 @@ internal sealed class RemovedEFormidlingClientApiDetector
         "Altinn.Common.EFormidlingClient.Models",
     ];
 
-    private const string ExtensionsSummary =
-        "Altinn.EFormidlingClient.Extensions is removed in v9 and has no replacement namespace. It held "
-        + "HttpClientExtension - the GetAsync/PostAsync/PutAsync/DeleteAsync overloads taking a "
-        + "Dictionary<string, string> of request headers - which is gone because the eFormidling client now "
-        + "resolves its own authentication. Altinn.App.Core.Extensions.HttpClientExtension is a different "
-        + "type with different overloads, not a drop-in substitute. If the app used these overloads for its "
-        + "own HTTP calls, build the HttpRequestMessage directly, add the headers to it, and call "
-        + "HttpClient.SendAsync. Update these files by hand:";
-
     /// <summary>
     /// Noark types whose child collections became repeatable. Reported on the same
     /// namespace-scoped basis as the nested models.
@@ -124,41 +115,6 @@ internal sealed class RemovedEFormidlingClientApiDetector
     {
         "DPF",
     };
-
-    private const string SbdSummary =
-        "The Standard Business Document's Arkivmelding is now ArkivmeldingMetadata, and the DPF type it "
-        + "refers to is now Dpf. The old name collided with the Noark 5 Arkivmelding in a sibling "
-        + "namespace, which is unchanged. The JSON is unchanged too: the property is still called "
-        + "Arkivmelding and still serializes to \"arkivmelding\". Rename these usages:";
-
-    private const string RepeatableSummary =
-        "Four arkivmelding properties are now lists, matching the Noark 5 schema, which has always "
-        + "declared them as maxOccurs=\"unbounded\": Mappe.Basisregistrering, "
-        + "Basisregistrering.Dokumentbeskrivelse, Basisregistrering.Korrespondansepart and "
-        + "Dokumentbeskrivelse.Dokumentobjekt. Wrap the existing initialisers in a collection; "
-        + "Basisregistrering also gained an optional Dokumentobjekt list for objects attached directly "
-        + "to the registration. The elements of these types are now also emitted in the schema's "
-        + "sequence rather than sorted by name, which needs nothing from you unless your app reads the "
-        + "generated XML back. Apps that carry their own copy of these models are unaffected:";
-
-    private const string QualifiedSummary =
-        "These eFormidling client references survive the v9 namespace rewrite untouched, because it "
-        + "only rewrites a plain 'using Altinn.Common.EFormidlingClient;'. An aliased directive "
-        + "(using X = Altinn.Common.EFormidlingClient;), one written with global::, and a name written "
-        + "out in full (Altinn.Common.EFormidlingClient.IEFormidlingClient) all have to be repointed by "
-        + "hand. The namespaces moved to Altinn.App.Core.EFormidling - Interface for the client itself, "
-        + "and Configuration, Models and Models.SBD for the rest:";
-
-    private const string NestedSummary =
-        "These eFormidling status models are now nested inside the Statuses class they describe: Content "
-        + "is Statuses.Entry, Sort is Statuses.SortInfo, and Pageable is Statuses.PageInfo. Statuses "
-        + "itself is unchanged, and so is the JSON on the wire. Qualify these usages:";
-
-    private const string EndpointsSummary =
-        "These IEFormidlingClient members are removed in v9. The client keeps only what a shipment is made "
-        + "of: CreateMessage, UploadAttachment, SendMessage and GetMessageStatusById. Call the "
-        + "integrasjonspunkt's REST API directly if the app still needs the capability, conversation or "
-        + "subscription endpoints:";
 
     private readonly CSharpSourceScanner _scanner;
 
@@ -218,9 +174,7 @@ internal sealed class RemovedEFormidlingClientApiDetector
                     )
             );
 
-        // Anything already reported under ExtensionsSummary is dropped here: the extensions namespace
-        // sits under one of these prefixes, and its own summary carries the replacement to write, which
-        // this generic one does not.
+        // The extensions namespace sits under one of these prefixes and already has its own action.
         var qualified = _scanner
             .Files.SelectMany(file =>
                 _clientNamespaces.SelectMany(ns =>
@@ -232,12 +186,12 @@ internal sealed class RemovedEFormidlingClientApiDetector
             .Where(match => !match.Symbol.Contains(ExtensionsNamespace, StringComparison.Ordinal));
 
         return WarnOnlyDetector.Combine(
-            WarnOnlyDetector.Report(ExtensionsSummary, extensions),
-            WarnOnlyDetector.Report(EndpointsSummary, endpoints),
-            WarnOnlyDetector.Report(NestedSummary, nested),
-            WarnOnlyDetector.Report(RepeatableSummary, repeatable),
-            WarnOnlyDetector.Report(SbdSummary, sbd),
-            WarnOnlyDetector.Report(QualifiedSummary, qualified)
+            WarnOnlyDetector.Report(ApiAction.RemoveExtensions, extensions),
+            WarnOnlyDetector.Report(ApiAction.ReplaceEndpoints, endpoints),
+            WarnOnlyDetector.Report(ApiAction.UseNestedStatusTypes, nested),
+            WarnOnlyDetector.Report(ApiAction.UseArkivmeldingLists, repeatable),
+            WarnOnlyDetector.Report(ApiAction.RenameDocumentTypes, sbd),
+            WarnOnlyDetector.Report(ApiAction.UpdateQualifiedNames, qualified)
         );
     }
 }

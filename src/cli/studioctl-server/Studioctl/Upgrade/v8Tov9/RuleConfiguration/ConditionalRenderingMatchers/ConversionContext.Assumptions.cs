@@ -2,7 +2,7 @@ using Acornima.Ast;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingMatchers;
 
-public partial class ConversionContext
+internal partial class ConversionContext
 {
     public HashSet<string> KnownNonNullInputs { get; set; } = new(StringComparer.Ordinal);
     public HashSet<string> KnownNonZeroInputs { get; set; } = new(StringComparer.Ordinal);

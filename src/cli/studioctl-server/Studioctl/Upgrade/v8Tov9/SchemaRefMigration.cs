@@ -1,10 +1,10 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Altinn.Studio.AppDist;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
-
-internal sealed record SchemaRefMigrationResult(int ReferencesUpdated, IReadOnlyList<string> Warnings);
 
 /// <summary>
 /// Points the <c>$schema</c> of every JSON file in the app from altinncdn.no to app-dist, at the Altinn.App
@@ -13,20 +13,16 @@ internal sealed record SchemaRefMigrationResult(int ReferencesUpdated, IReadOnly
 /// </summary>
 internal static partial class SchemaRefMigration
 {
-    /// <summary>
-    /// The schemas app-dist publishes, relative to <c>schemas/json/</c>. Keep in sync with
-    /// <c>Altinn.Studio.AppDist.JsonSchemaPaths</c>, which could be referenced here instead in the future.
-    /// </summary>
     private static readonly HashSet<string> _publishedSchemas = new(StringComparer.Ordinal)
     {
-        "application/application-metadata.schema.v1.json",
-        "component/number-format.schema.v1.json",
-        "layout/expression.schema.v1.json",
-        "layout/footer.schema.v1.json",
-        "layout/layout.schema.v1.json",
-        "layout/layoutSettings.schema.v1.json",
-        "text-resources/text-resources.schema.v1.json",
-        "validation/validation.schema.v1.json",
+        JsonSchemaPaths.ApplicationMetadata,
+        JsonSchemaPaths.NumberFormat,
+        JsonSchemaPaths.Expression,
+        JsonSchemaPaths.Footer,
+        JsonSchemaPaths.Layout,
+        JsonSchemaPaths.LayoutSettings,
+        JsonSchemaPaths.TextResources,
+        JsonSchemaPaths.Validation,
     };
 
     private static readonly JsonReaderOptions _readerOptions = new()
@@ -36,25 +32,35 @@ internal static partial class SchemaRefMigration
     };
 
     [GeneratedRegex(
-        @"^https://altinncdn\.no/(?<toolkit>toolkits/altinn-app-frontend/[^/]+/)?schemas/json/(?<schema>.+)$"
+        @"^https://altinncdn\.no/(?<toolkit>toolkits/altinn-app-frontend/[^/]+/)?(?<schema>schemas/json/.+)$"
     )]
     private static partial Regex AltinnCdnSchemaUrl();
 
-    public static async Task<SchemaRefMigrationResult> Migrate(string projectFolder, string version)
-    {
-        var warnings = new List<string>();
-        var appFolder = Path.Combine(projectFolder, "App");
+    internal static UpgradeFinding NoTargetVersion() =>
+        UpgradeFinding.Review(
+            "schema.noVersion",
+            "Kept schema references: no Altinn.App package version was set in this run. Point any $schema still "
+                + "on altinncdn.no at https://altinn.studio/designer/app-dist/<version>/schemas/json/... manually."
+        );
 
-        var updated = 0;
+    internal static async Task<MigrationResult> Plan(string projectFolder, RestoredApi? api, CancellationToken token)
+    {
+        if (api is null)
+            return new MigrationResult(findings: [NoTargetVersion()]);
+
+        var version = api.Version.Value;
+        var findings = new List<UpgradeFinding>();
+        var edits = new List<DocumentEdit>();
+        var updated = new List<UpgradeEvidence>();
+        var appFolder = Path.Combine(projectFolder, AppPaths.App);
         foreach (var file in JsonFiles(appFolder))
         {
-            var displayPath = Path.GetRelativePath(appFolder, file).Replace(Path.DirectorySeparatorChar, '/');
-
-            // Only a file mentioning a schema path can need a rewrite, so an unrelated broken file is not reported.
-            var json = await File.ReadAllBytesAsync(file);
+            // An unrelated broken file is not a failed schema migration.
+            var json = await File.ReadAllBytesAsync(file, token);
             if (json.AsSpan().IndexOf("/schemas/json/"u8) < 0)
                 continue;
 
+            var path = UpgradeEvidence.Relative(projectFolder, file);
             SchemaValue? schema;
             try
             {
@@ -62,7 +68,13 @@ internal static partial class SchemaRefMigration
             }
             catch (JsonException ex)
             {
-                warnings.Add($"Could not read {displayPath} ({ex.Message}); left its $schema unchanged.");
+                findings.Add(
+                    UpgradeFinding.Review(
+                        "schema.unreadable",
+                        $"Could not read {AppPaths.ProjectRelative(path)} ({ex.Message}); left its $schema unchanged.",
+                        [UpgradeEvidence.File(path, ex.LineNumber is { } line ? checked((int)line + 1) : 0, "$schema")]
+                    )
+                );
                 continue;
             }
 
@@ -70,26 +82,45 @@ internal static partial class SchemaRefMigration
                 continue;
 
             var schemaPath = match.Groups["schema"].Value;
+            var site = new UpgradeEvidence(path, 0, "$schema");
             if (!_publishedSchemas.Contains(schemaPath))
             {
-                // Unversioned altinncdn.no schemas outside the app frontend (prefill, test users) stay there.
+                // Unversioned schemas outside the app frontend (prefill, test users) stay on altinncdn.no.
                 if (match.Groups["toolkit"].Success)
-                    warnings.Add(
-                        $"Left $schema {schema.Url} unchanged in {displayPath}: app-dist {version} does not publish it."
+                    findings.Add(
+                        UpgradeFinding.Review(
+                            "schema.unpublished",
+                            $"Left $schema {schema.Url} unchanged in {AppPaths.ProjectRelative(path)}: app-dist {version} does not publish it.",
+                            [site]
+                        )
                     );
                 continue;
             }
 
-            // Only the value's bytes change, so the rest of the file is written back exactly as it was read.
-            var replacement = Encoding.UTF8.GetBytes($"\"{AppDistUrl(version)}/schemas/json/{schemaPath}\"");
-            await File.WriteAllBytesAsync(
-                file,
-                [.. json.AsSpan(0, schema.Start), .. replacement, .. json.AsSpan(schema.Start + schema.Length)]
+            var replacement = JsonSerializer.SerializeToUtf8Bytes($"{AppDistUrl(version)}/{schemaPath}");
+            edits.Add(
+                new DocumentEdit(
+                    file,
+                    json,
+                    [.. json.AsSpan(0, schema.Start), .. replacement, .. json.AsSpan(schema.Start + schema.Length)]
+                )
             );
-            updated++;
+            updated.Add(site with { Symbol = schema.Url });
         }
 
-        return new SchemaRefMigrationResult(updated, warnings);
+        if (updated.Count > 0)
+            findings.Insert(
+                0,
+                UpgradeFinding.Changed(
+                    "schema.updated",
+                    $"Updated {updated.Count} schema reference(s) to {AppDistUrl(version)}",
+                    updated
+                )
+            );
+        else if (findings.Count == 0)
+            findings.Add(UpgradeFinding.Skip("schema.current", "No altinncdn.no schema references to update"));
+
+        return new MigrationResult(findings: findings, edits: edits);
     }
 
     public static string AppDistUrl(string version) => $"https://altinn.studio/designer/app-dist/{version}";

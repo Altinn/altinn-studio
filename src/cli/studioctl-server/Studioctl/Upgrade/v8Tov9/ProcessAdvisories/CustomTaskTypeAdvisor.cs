@@ -1,6 +1,7 @@
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
 
@@ -11,19 +12,16 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
 /// </summary>
 internal static class CustomTaskTypeAdvisor
 {
-    private const string ProcessPath = "config/process/process.bpmn";
-    private static readonly XNamespace _altinnNs = "http://altinn.no/process";
+    private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
     /// <summary>
     /// Returns one warning naming every custom task type and the tasks that have it, or nothing when there are none.
     /// </summary>
     public static async Task<MigrationResult> Analyze(string projectFolder)
     {
-        var messages = new List<UpgradeMessage>();
-
-        var processFile = AppFiles.Resolve(projectFolder, ProcessPath);
+        var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
-            return new MigrationResult(messages);
+            return new MigrationResult();
 
         XDocument doc;
         try
@@ -33,45 +31,54 @@ internal static class CustomTaskTypeAdvisor
         }
         catch (Exception ex) when (ex is DecoderFallbackException or XmlException)
         {
-            messages.Todo(
-                $"Could not read {ProcessPath} ({ex.Message}); skipped the check for custom task types. Fix the file "
-                    + "and run the upgrade again."
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Manual(
+                        "process.unreadableCustomTasks",
+                        $"Could not read {AppPaths.ProjectRelative(AppPaths.Process)} ({ex.Message}); skipped the check for custom task types. Fix the file "
+                            + "and run the upgrade again.",
+                        [new UpgradeEvidence(AppPaths.Process)]
+                    ),
+                ]
             );
-            return new MigrationResult(messages);
         }
 
-        var customTypes = doc
+        var tasks = doc
             .Root?.Elements()
             .Where(e => e.Name.LocalName == "process")
             .Elements()
-            .Select(task => (Id: task.Attribute("id")?.Value, Type: TaskType(task)))
-            .Where(task => !string.IsNullOrEmpty(task.Type) && !IsBuiltIn(task.Type))
+            .SelectMany(task =>
+                TaskType(task) is { Length: > 0 } type && !V9BuiltInTaskTypes.IsBuiltIn(type)
+                    ? [(Id: task.Attribute("id")?.Value, Type: type)]
+                    : Array.Empty<(string? Id, string Type)>()
+            )
+            .ToArray();
+        if (tasks is null or { Length: 0 })
+            return new MigrationResult();
+
+        var customTypes = tasks
             .GroupBy(task => task.Type, StringComparer.Ordinal)
             .Select(group =>
             {
                 var ids = group.Select(task => task.Id).OfType<string>().ToList();
                 return ids.Count == 0 ? $"'{group.Key}'" : $"'{group.Key}' ({string.Join(", ", ids)})";
-            })
-            .ToList();
-        if (customTypes is null or { Count: 0 })
-            return new MigrationResult(messages);
-
-        messages.Warn(
+            });
+        var message =
             $"The process uses the custom task type(s) {string.Join(", ", customTypes)}. Instances started under v8 "
-                + "store their current task's type, so keep the same Type string when you port each task class to v9, "
-                + "or those instances can't finish the task."
-        );
-        return new MigrationResult(messages);
-    }
+            + "store their current task's type, so keep the same Type string when you port each task class to v9, "
+            + "or those instances can't finish the task.";
+        UpgradeEvidence[] evidence =
+        [
+            .. tasks.Select(task => new UpgradeEvidence(AppPaths.Process, 0, task.Id ?? task.Type)),
+        ];
 
-    private static bool IsBuiltIn(string taskType) =>
-        BuiltInTaskTypes.ServiceTasks.Contains(taskType)
-        || BuiltInTaskTypes.ProcessTasks.Contains(taskType)
-        || taskType == BuiltInTaskTypes.NullType;
+        return new MigrationResult(findings: [UpgradeFinding.Review("process.customTaskTypes", message, evidence)]);
+    }
 
     private static string? TaskType(XElement task) =>
         task.Element(XName.Get("extensionElements", task.Name.NamespaceName))
             ?.Element(_altinnNs + "taskExtension")
             ?.Element(_altinnNs + "taskType")
-            ?.Value.Trim();
+            ?.Value;
 }

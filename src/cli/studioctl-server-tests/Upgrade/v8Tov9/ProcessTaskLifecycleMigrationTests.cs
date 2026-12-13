@@ -3,6 +3,7 @@ using System.Runtime.Loader;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -162,7 +163,10 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
         semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : new(AppFolder);
 
     private MigrationResult Migrate(bool semantic) =>
-        new ProcessTaskLifecycleMigration(Scanner(semantic)).Migrate(TestContext.Current.CancellationToken);
+        Scanner(semantic)
+            .RunAndApply(scanner =>
+                new ProcessTaskLifecycleMigration(scanner).Migrate(TestContext.Current.CancellationToken)
+            );
 
     private static IReadOnlyList<string> Oks(MigrationResult result) =>
         [.. result.Messages.Where(static m => m.Status == UpgradeMessageStatus.Ok).Select(static m => m.Text)];
@@ -334,6 +338,7 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
             "Port Abandon to stages in DefineAbandon, then delete the line that throws this exception.",
             thrown.Message
         );
+        AssertPendingPort(Migrate(semantic: false), "ParallelSigningTask.Abandon", "Abandon");
     }
 
     [Fact]
@@ -341,36 +346,91 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
     {
         var task = Write("logic/ParallelSigningTask.cs", Usings + "\n" + LegacyTask);
         var scanner = Scanner(semantic: false);
-        new ProcessTaskLifecycleMigration(scanner).Migrate(TestContext.Current.CancellationToken);
+        scanner.RunAndApply(scan =>
+            new ProcessTaskLifecycleMigration(scan).Migrate(TestContext.Current.CancellationToken)
+        );
         using var workspace = new AdhocWorkspace();
 
-        var finalized = await GeneratedTypeReferenceFinalizer.FinalizeAsync(
+        var finalized = await GeneratedTypeReferenceFinalizer.PlanAsync(
             scanner,
             [V9Project(workspace)],
             TestContext.Current.CancellationToken
         );
 
-        Assert.Equal(1, finalized.ChangedFiles);
+        Assert.Single(finalized.Edits);
+        FileInstallation.ApplyAll(finalized.Edits);
         var migrated = await File.ReadAllTextAsync(task, TestContext.Current.CancellationToken);
         Assert.Contains("using Altinn.App.Core.Features.Process;\n", migrated);
         Assert.Contains("    public void DefineAbandon(PipelineBuilder.Lifecycle pipeline)\n", migrated);
         Assert.Contains("        throw new NotImplementedException(\"Port Abandon to stages", migrated);
         AssertCompilesAgainstV9ExceptPortStubs(1);
+        AssertPendingPort(Migrate(semantic: false), "ParallelSigningTask.Abandon", "Abandon");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunningAgain_KeepsThePortStub_AndTheManualAction(bool semantic)
+    {
+        var task = Write("logic/ParallelSigningTask.cs", Usings + "\n" + LegacyTask);
+        var first = Migrate(semantic);
+        var once = await File.ReadAllTextAsync(task, TestContext.Current.CancellationToken);
+
+        // The generated #error makes a fresh compilation unavailable.
+        var result = Migrate(semantic: false);
+
+        AssertPendingPort(result, "ParallelSigningTask.Abandon", "Abandon");
+        Assert.Equal(
+            Assert.Single(first.Findings, static finding => finding.RequiresManualWork).Code,
+            Assert.Single(result.Findings).Code
+        );
+        Assert.Equal(once, await File.ReadAllTextAsync(task, TestContext.Current.CancellationToken));
+    }
+
+    private static void AssertPendingPort(
+        MigrationResult result,
+        string member,
+        string phase,
+        string? privateName = null,
+        string? inheritedBy = null
+    )
+    {
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("csharp.rewrite.lifecycle.portToStages", finding.Code);
+        Assert.Equal(UpgradeFindingKind.Manual, finding.Kind);
+        Assert.Equal(member, Assert.Single(finding.Evidence).Symbol);
+        Assert.Contains($"Define{phase} still throws", finding.Message, StringComparison.Ordinal);
+        if (privateName is not null)
+            Assert.Contains($"private {privateName}", finding.Message, StringComparison.Ordinal);
+        else
+            Assert.DoesNotContain("private ", finding.Message, StringComparison.Ordinal);
+        if (inheritedBy is not null)
+            Assert.Contains(inheritedBy, finding.Message, StringComparison.Ordinal);
+        else
+            Assert.DoesNotContain("through it", finding.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task RunningAgain_KeepsThePortStub_AndAddsNoSecond()
+    public void ApplicationDefinedThrow_IsNotAGeneratedPortStub()
     {
-        var task = Write("logic/ParallelSigningTask.cs", Usings + "\n" + LegacyTask);
-        Migrate(semantic: false);
-        var once = await File.ReadAllTextAsync(task, TestContext.Current.CancellationToken);
+        Write(
+            "logic/CustomTask.cs",
+            Usings
+                + """
+                public class CustomTask : IProcessTask
+                {
+                    public Task Start(string taskId, Instance instance) => Task.Delay(1);
+                    public void DefineStart(PipelineBuilder.Lifecycle pipeline)
+                    {
+                        throw new NotImplementedException("Custom initialization");
+                    }
+                }
+                """
+        );
 
-        // Without a semantic model: the stub's #error stops the app compiling.
         var result = Migrate(semantic: false);
 
-        Assert.Empty(result.Todos);
-        Assert.Contains("composes DefineAbandon, which runs instead", Assert.Single(result.Warnings));
-        Assert.Equal(once, await File.ReadAllTextAsync(task, TestContext.Current.CancellationToken));
+        Assert.Equal("csharp.rewrite.lifecycle.keepMethod", Assert.Single(result.Findings).Code);
     }
 
     [Theory]
@@ -482,6 +542,7 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
             migrated
         );
         Assert.Contains("DefineStart(", migrated);
+        AssertPendingPort(Migrate(semantic: false), "ExplicitTask.Start", "Start", privateName: "Start");
     }
 
     [Theory]
@@ -584,6 +645,12 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
         var todo = Assert.Single(result.Todos);
         Assert.Contains("BaseTask.Start", todo);
         Assert.Contains("DerivedTask implements IProcessTask through it", todo);
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("csharp.rewrite.lifecycle.portToStages", action.Code);
+        Assert.True(action.RequiresManualWork);
+        var evidence = Assert.Single(action.Evidence);
+        Assert.Equal("App/logic/BaseTask.cs", evidence.Path);
+        Assert.Equal("BaseTask.Start", evidence.Symbol);
         AssertCompilesAgainstV9ExceptPortStubs(1);
         // The stub sits beside the method, in the base class; the task inherits it.
         Assert.Contains("DefineStart(", await File.ReadAllTextAsync(baseFile, TestContext.Current.CancellationToken));
@@ -591,6 +658,7 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
             "DefineStart(",
             await File.ReadAllTextAsync(derived, TestContext.Current.CancellationToken)
         );
+        AssertPendingPort(Migrate(semantic: false), "BaseTask.Start", "Start", inheritedBy: "DerivedTask");
     }
 
     [Fact]
@@ -649,6 +717,8 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
         Assert.Contains("private Task RunStart(string taskId, Instance instance) => Task.Delay(1);", migrated);
         Assert.Contains("#error Port RunStart to stages in DefineStart", migrated);
         Assert.Contains("public Task Start(string taskId, Instance instance) => Task.CompletedTask;", migrated);
+        AssertPendingPort(Migrate(semantic: false), "TwoStartsTask.Start", "Start", privateName: "RunStart");
+        Assert.Equal(migrated, await File.ReadAllTextAsync(task, TestContext.Current.CancellationToken));
     }
 
     [Theory]

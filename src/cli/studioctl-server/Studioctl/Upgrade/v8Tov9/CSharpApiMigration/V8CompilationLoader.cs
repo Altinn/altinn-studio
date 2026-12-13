@@ -7,9 +7,16 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// The outcome of trying to compile the app against its current (v8) packages: either a usable
 /// <see cref="Compilation"/>, or the reason there is none and detection falls back to syntax.
 /// </summary>
-internal sealed record SemanticAnalysis(Compilation? Compilation, string? UnavailableReason)
+internal sealed class SemanticAnalysis
 {
-    public static SemanticAnalysis Unavailable(string reason) => new(null, reason);
+    internal SemanticAnalysis(Compilation compilation) => Compilation = compilation;
+
+    private SemanticAnalysis(string problem) => Problem = problem;
+
+    internal Compilation? Compilation { get; }
+    internal string? Problem { get; }
+
+    public static SemanticAnalysis Unavailable(string problem) => new(problem);
 }
 
 /// <summary>
@@ -39,22 +46,26 @@ internal static class V8CompilationLoader
     /// </summary>
     private const string V8ProbeTypeMetadataName = "Altinn.App.Core.Features.IProcessTaskEnd";
 
-    private const string StepName = "Semantic analysis";
-
     public static Task<SemanticAnalysis> LoadAsync(
+        UpgradeReport report,
         string projectFolder,
         string projectFile,
         CancellationToken cancellationToken
-    ) => LoadAsync(() => LoadCoreAsync(projectFolder, projectFile, cancellationToken));
+    ) => LoadAsync(report, () => LoadCoreAsync(projectFolder, projectFile, cancellationToken), cancellationToken);
 
     /// <summary>
     /// Runs <paramref name="loadCore"/> and reports its outcome as the <c>Semantic analysis</c> step of
     /// the current upgrade run. Separated from the restore/design-time-build plumbing so the reporting
     /// can be exercised without an SDK or network.
     /// </summary>
-    internal static async Task<SemanticAnalysis> LoadAsync(Func<Task<SemanticAnalysis>> loadCore)
+    internal static async Task<SemanticAnalysis> LoadAsync(
+        UpgradeReport report,
+        Func<Task<SemanticAnalysis>> loadCore,
+        CancellationToken token = default
+    )
     {
-        UpgradeConsole.BeginStep(StepName);
+        const string id = "csharp.analysis";
+        using var activity = report.Start(UpgradePhase.Analyze, UpgradeOperation.CompileSource, token, id);
         var timer = Stopwatch.StartNew();
         SemanticAnalysis result;
         try
@@ -71,21 +82,21 @@ internal static class V8CompilationLoader
         }
         timer.Stop();
 
-        if (result.Compilation is not null)
-        {
-            UpgradeConsole.Ok(
-                $"Compiled the app against its current packages in {timer.Elapsed.TotalSeconds:0.0}s - "
-                    + "detection uses exact symbol information."
-            );
-        }
-        else
-        {
-            UpgradeConsole.Warning(
+        var finding = result.Problem is null
+            ? UpgradeFinding.Checked(
+                "analysis.semantic",
+                $"Compiled the app against its current packages in {timer.Elapsed.TotalSeconds:0.0}s - detection uses exact symbol information."
+            )
+            : UpgradeFinding.Review(
+                "analysis.syntax",
                 $"Semantic analysis unavailable after {timer.Elapsed.TotalSeconds:0.0}s - falling back to "
-                    + $"syntax-based detection ({result.UnavailableReason}). The upgrade still runs; detection "
-                    + "may over-report."
+                    + $"syntax-based detection ({result.Problem}). The upgrade still runs; detection may over-report."
             );
-        }
+        var step = new UpgradeStep(id, "Semantic analysis", new MigrationResult([finding]));
+        activity.End(
+            result.Problem is null ? UpgradeActivityState.Completed : UpgradeActivityState.Unavailable,
+            step: step
+        );
         return result;
     }
 
@@ -125,16 +136,12 @@ internal static class V8CompilationLoader
 
         if (compilation.GetTypeByMetadataName(V8ProbeTypeMetadataName) is null)
         {
-            var context = "is the app on v8 packages, and is the SDK the app targets installed?";
-            if (loadFailures.Count > 0)
-            {
-                context = loadFailures[0];
-            }
-            else if (restoreError is not null)
-            {
-                context = restoreError;
-            }
-            return SemanticAnalysis.Unavailable($"the compilation does not resolve the Altinn.App v8 API ({context})");
+            var cause = loadFailures.Count > 0 ? loadFailures[0] : restoreError;
+            return SemanticAnalysis.Unavailable(
+                "the compilation does not resolve the Altinn.App v8 API ("
+                    + (cause ?? "is the app on v8 packages, and is the SDK the app targets installed?")
+                    + ")"
+            );
         }
 
         var errors = compilation
@@ -146,12 +153,12 @@ internal static class V8CompilationLoader
             // The first error makes the reason actionable; the count says whether it is the only one.
             var first = errors[0];
             return SemanticAnalysis.Unavailable(
-                $"the app does not compile before the upgrade ({errors.Count} error(s), first: "
-                    + $"{first.Id} {first.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}); "
+                $"the app does not compile before the upgrade ({errors.Count} error(s), first: {first.Id} "
+                    + $"{first.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}); "
                     + "fix the build or proceed with syntax-based detection"
             );
         }
 
-        return new SemanticAnalysis(compilation, null);
+        return new SemanticAnalysis(compilation);
     }
 }

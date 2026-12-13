@@ -1,5 +1,6 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -58,7 +59,7 @@ public sealed class V8CompilationLoaderTests
         var result = V8CompilationLoader.EvaluateCompilation(null, [], null, CancellationToken.None);
 
         Assert.Null(result.Compilation);
-        Assert.Contains("no compilation", result.UnavailableReason);
+        Assert.Equal("the project produced no compilation", result.Problem);
     }
 
     [Fact]
@@ -74,8 +75,9 @@ public sealed class V8CompilationLoaderTests
         );
 
         Assert.Null(result.Compilation);
-        Assert.Contains("does not resolve the Altinn.App v8 API", result.UnavailableReason);
-        Assert.Contains("TargetFramework", result.UnavailableReason);
+        Assert.NotNull(result.Problem);
+        Assert.Contains("Altinn.App v8 API", result.Problem, StringComparison.Ordinal);
+        Assert.Contains("TargetFramework", result.Problem, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -89,7 +91,9 @@ public sealed class V8CompilationLoaderTests
         );
 
         Assert.Null(result.Compilation);
-        Assert.Contains("NU1301", result.UnavailableReason);
+        Assert.NotNull(result.Problem);
+        Assert.Contains("Altinn.App v8 API", result.Problem, StringComparison.Ordinal);
+        Assert.Contains("NU1301", result.Problem, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -105,8 +109,8 @@ public sealed class V8CompilationLoaderTests
         );
 
         Assert.Null(result.Compilation);
-        Assert.Contains("does not compile before the upgrade", result.UnavailableReason);
-        Assert.Contains("CS", result.UnavailableReason);
+        Assert.NotNull(result.Problem);
+        Assert.Contains("error(s), first: CS", result.Problem, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -120,7 +124,7 @@ public sealed class V8CompilationLoaderTests
         );
 
         Assert.NotNull(result.Compilation);
-        Assert.Null(result.UnavailableReason);
+        Assert.Null(result.Problem);
     }
 
     [Fact]
@@ -165,7 +169,7 @@ public sealed class V8CompilationLoaderTests
             TestContext.Current.CancellationToken
         );
 
-        Assert.Null(result.UnavailableReason);
+        Assert.Null(result.Problem);
         Assert.NotNull(result.Compilation);
     }
 
@@ -175,16 +179,17 @@ public sealed class V8CompilationLoaderTests
         var report = new UpgradeReport();
         var compilation = Compile(ProbeTypeSource);
 
-        SemanticAnalysis result;
-        using (UpgradeConsole.Use(report, TextWriter.Null))
-        {
-            result = await V8CompilationLoader.LoadAsync(() =>
-                Task.FromResult(new SemanticAnalysis(compilation, null))
-            );
-        }
+        var result = await V8CompilationLoader.LoadAsync(
+            report,
+            () => Task.FromResult(new SemanticAnalysis(compilation)),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Same(compilation, result.Compilation);
-        var step = Assert.Single(report.Steps);
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal("analysis.semantic", finding.Code);
+        Assert.Equal(UpgradeFindingKind.Checked, finding.Kind);
+        var step = Assert.Single(report.RenderedSteps);
         Assert.Equal("Semantic analysis", step.Name);
         var message = Assert.Single(step.Messages);
         Assert.Equal(UpgradeMessageStatus.Ok, message.Status);
@@ -196,16 +201,14 @@ public sealed class V8CompilationLoaderTests
     {
         var report = new UpgradeReport();
 
-        SemanticAnalysis result;
-        using (UpgradeConsole.Use(report, TextWriter.Null))
-        {
-            result = await V8CompilationLoader.LoadAsync(() =>
-                Task.FromResult(SemanticAnalysis.Unavailable("the project produced no compilation"))
-            );
-        }
+        var result = await V8CompilationLoader.LoadAsync(
+            report,
+            () => Task.FromResult(SemanticAnalysis.Unavailable("the project produced no compilation")),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Null(result.Compilation);
-        var message = Assert.Single(Assert.Single(report.Steps).Messages);
+        var message = Assert.Single(Assert.Single(report.RenderedSteps).Messages);
         Assert.Equal(UpgradeMessageStatus.Warning, message.Status);
         Assert.Contains("falling back to syntax-based detection", message.Text);
         Assert.Contains("the project produced no compilation", message.Text);
@@ -216,17 +219,15 @@ public sealed class V8CompilationLoaderTests
     {
         var report = new UpgradeReport();
 
-        SemanticAnalysis result;
-        using (UpgradeConsole.Use(report, TextWriter.Null))
-        {
-            result = await V8CompilationLoader.LoadAsync(() =>
-                throw new InvalidOperationException("MSBuild could not be located")
-            );
-        }
+        var result = await V8CompilationLoader.LoadAsync(
+            report,
+            () => throw new InvalidOperationException("MSBuild could not be located"),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Null(result.Compilation);
-        Assert.Equal("MSBuild could not be located", result.UnavailableReason);
-        var message = Assert.Single(Assert.Single(report.Steps).Messages);
+        Assert.Equal("MSBuild could not be located", result.Problem);
+        var message = Assert.Single(Assert.Single(report.RenderedSteps).Messages);
         Assert.Equal(UpgradeMessageStatus.Warning, message.Status);
         Assert.Contains("MSBuild could not be located", message.Text);
     }
@@ -234,11 +235,13 @@ public sealed class V8CompilationLoaderTests
     [Fact]
     public async Task LoadAsync_PropagatesCancellation()
     {
-        using (UpgradeConsole.Use(new UpgradeReport(), TextWriter.Null))
-        {
-            await Assert.ThrowsAsync<OperationCanceledException>(() =>
-                V8CompilationLoader.LoadAsync(() => throw new OperationCanceledException())
-            );
-        }
+        var report = new UpgradeReport();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            V8CompilationLoader.LoadAsync(
+                report,
+                () => throw new OperationCanceledException(),
+                TestContext.Current.CancellationToken
+            )
+        );
     }
 }

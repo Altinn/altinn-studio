@@ -29,10 +29,6 @@ internal sealed class AppResourcesParameterNameMigration
         ["GetPrefillJson"] = "dataModelName",
     };
 
-    private const string RewriteSummary =
-        "The IAppResources methods GetModelJsonSchema, GetXsdSchema and GetPrefillJson name their parameter "
-        + "dataTypeId in v9. Calls that passed it by its old name now pass dataTypeId:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public AppResourcesParameterNameMigration(CSharpSourceScanner scanner)
@@ -42,13 +38,13 @@ internal sealed class AppResourcesParameterNameMigration
 
     public MigrationResult Migrate()
     {
-        var rewrites = new List<string>();
+        var rewrites = new List<(CSharpLocation Location, string Symbol, string Message)>();
 
         // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
         foreach (var file in _scanner.Files.ToArray())
         {
             var receivers = new DeclaredTypeReceiverClassifier(file, InterfaceName);
-            var renames = new Dictionary<NameColonSyntax, string>();
+            var renames = new Dictionary<NameColonSyntax, (CSharpLocation Location, string Symbol, string Message)>();
             foreach (var invocation in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 var receiver = DeclaredTypeReceiverClassifier.ReceiverOf(invocation, out var name);
@@ -66,10 +62,13 @@ internal sealed class AppResourcesParameterNameMigration
                 {
                     if (argument.NameColon is { } nameColon && nameColon.Name.Identifier.Text == oldName)
                     {
-                        renames[nameColon] =
-                            $"{file.RelativePath}:{file.GetLine(invocation)}: "
-                            + $"{name.Identifier.Text}({oldName}:) -> "
-                            + $"{name.Identifier.Text}({NewParameterName}:)";
+                        var site = file.At(invocation);
+                        var method = name.Identifier.Text;
+                        renames[nameColon] = (
+                            site,
+                            method,
+                            $"{site.Format()}: {method}({oldName}:) -> {method}({NewParameterName}:)"
+                        );
                     }
                 }
             }
@@ -88,13 +87,14 @@ internal sealed class AppResourcesParameterNameMigration
             rewrites.AddRange(renames.Values);
         }
 
-        var messages = new List<UpgradeMessage>();
-        if (rewrites.Count > 0)
-        {
-            messages.Warn(RewriteSummary);
-            messages.WarnRange(rewrites);
-        }
-
-        return new MigrationResult(messages);
+        var findings = new List<UpgradeFinding>();
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.renameDataTypeArguments",
+            "The IAppResources methods GetModelJsonSchema, GetXsdSchema and GetPrefillJson name their parameter "
+                + "dataTypeId in v9. Calls that passed it by its old name now pass dataTypeId:",
+            rewrites
+        );
+        return new MigrationResult(findings: findings);
     }
 }

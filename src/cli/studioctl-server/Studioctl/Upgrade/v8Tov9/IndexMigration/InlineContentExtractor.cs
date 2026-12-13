@@ -1,107 +1,50 @@
+using System.Text;
+using Altinn.Studio.Common.Domain.App;
+
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 
-/// <summary>
-/// Extracts inline CSS and JavaScript content to files
-/// </summary>
-internal sealed class InlineContentExtractor
+internal sealed record InlineExtraction(DocumentEdit Edit, string RelativePath);
+
+/// <summary>Proposes new asset files without writing anything before the whole index has been checked.</summary>
+internal sealed class InlineContentExtractor(string projectFolder, CategorizationResult result)
 {
-    private readonly string _projectFolder;
-    private readonly List<string> _inlineStyles;
-    private readonly List<string> _inlineScripts;
+    public IReadOnlyList<InlineExtraction> Styles() => Extract(result.InlineStyles, "custom-css", "styles", ".css");
 
-    public InlineContentExtractor(string projectFolder, CategorizationResult categorizationResult)
+    public IReadOnlyList<InlineExtraction> Scripts() => Extract(result.InlineScripts, "custom-js", "script", ".js");
+
+    private List<InlineExtraction> Extract(List<InlineBlock> blocks, string folder, string name, string extension)
     {
-        _projectFolder = projectFolder;
-        _inlineStyles = categorizationResult
-            .KnownCustomizations.Where(c => c.CustomizationType == CustomizationType.InlineStylesheet)
-            .Select(c => c.ExtractionHint)
-            .ToList();
-        _inlineScripts = categorizationResult
-            .KnownCustomizations.Where(c => c.CustomizationType == CustomizationType.InlineScript)
-            .Select(c => c.ExtractionHint)
-            .ToList();
+        var directory = Path.Combine(projectFolder, AppPaths.WebRoot, folder);
+        var edits = new List<InlineExtraction>(blocks.Count);
+        for (var i = 0; i < blocks.Count; i++)
+        {
+            var stem = blocks.Count == 1 ? name : $"{name}-{i}";
+            var bytes = Encoding.UTF8.GetBytes(blocks[i].Content);
+            if (Destination(directory, stem, extension, bytes) is { } path)
+            {
+                edits.Add(
+                    new InlineExtraction(
+                        new DocumentEdit(path, null, bytes),
+                        UpgradeEvidence.Relative(projectFolder, path)
+                    )
+                );
+            }
+        }
+        return edits;
     }
 
-    /// <summary>
-    /// Extracts all inline content to files
-    /// </summary>
-    /// <returns>Lists of created CSS and JS file paths</returns>
-    public async Task<(List<string> cssFiles, List<string> jsFiles)> Extract()
+    private static string? Destination(string directory, string stem, string extension, byte[] bytes)
     {
-        var cssFiles = await ExtractInlineCss();
-        var jsFiles = await ExtractInlineJs();
-        return (cssFiles, jsFiles);
-    }
-
-    private async Task<List<string>> ExtractInlineCss()
-    {
-        var createdFiles = new List<string>();
-        if (_inlineStyles.Count == 0)
+        var path = Path.Combine(directory, stem + extension);
+        var suffix = 1;
+        while (File.Exists(path) || Directory.Exists(path))
         {
-            return createdFiles;
+            // An interrupted application may have installed this asset before retiring the index.
+            if (File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
+                return null;
+            path = Path.Combine(directory, $"{stem}-{suffix}{extension}");
+            suffix++;
         }
-
-        var cssDir = Path.Combine(_projectFolder, "App", "wwwroot", "custom-css");
-        Directory.CreateDirectory(cssDir);
-
-        for (int i = 0; i < _inlineStyles.Count; i++)
-        {
-            var content = _inlineStyles[i];
-            var fileName = _inlineStyles.Count == 1 ? "styles.css" : $"styles-{i}.css";
-            var filePath = Path.Combine(cssDir, fileName);
-            filePath = GetUniqueFilePath(filePath);
-
-            await File.WriteAllTextAsync(filePath, content);
-            createdFiles.Add(filePath);
-        }
-
-        return createdFiles;
-    }
-
-    private async Task<List<string>> ExtractInlineJs()
-    {
-        var createdFiles = new List<string>();
-        if (_inlineScripts.Count == 0)
-        {
-            return createdFiles;
-        }
-
-        var jsDir = Path.Combine(_projectFolder, "App", "wwwroot", "custom-js");
-        Directory.CreateDirectory(jsDir);
-
-        for (int i = 0; i < _inlineScripts.Count; i++)
-        {
-            var content = _inlineScripts[i];
-            var fileName = _inlineScripts.Count == 1 ? "script.js" : $"script-{i}.js";
-            var filePath = Path.Combine(jsDir, fileName);
-            filePath = GetUniqueFilePath(filePath);
-
-            await File.WriteAllTextAsync(filePath, content);
-            createdFiles.Add(filePath);
-        }
-
-        return createdFiles;
-    }
-
-    private static string GetUniqueFilePath(string filePath)
-    {
-        if (!File.Exists(filePath))
-        {
-            return filePath;
-        }
-
-        var directory = Path.GetDirectoryName(filePath) ?? string.Empty;
-        var fileNameWithoutExtension = Path.GetFileNameWithoutExtension(filePath);
-        var extension = Path.GetExtension(filePath);
-
-        int counter = 1;
-        string uniquePath;
-        do
-        {
-            uniquePath = Path.Combine(directory, $"{fileNameWithoutExtension}-{counter}{extension}");
-            counter++;
-        } while (File.Exists(uniquePath));
-
-        return uniquePath;
+        return path;
     }
 }

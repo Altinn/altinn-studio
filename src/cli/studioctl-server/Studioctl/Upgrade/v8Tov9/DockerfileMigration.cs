@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.RegularExpressions;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -21,39 +23,62 @@ internal static class DockerfileMigration
         TimeSpan.FromSeconds(1)
     );
 
-    /// <returns>
-    /// Returns 0 on success, 3 for manual follow up.
-    /// </returns>
-    internal static async Task<int> Migrate(string projectFolder, string targetFramework)
+    internal static Task<MigrationResult> Plan(
+        string projectFolder,
+        string targetFramework,
+        CancellationToken cancellationToken
+    ) => Plan(new MigrationContext(new AppFiles(projectFolder), cancellationToken), targetFramework);
+
+    internal static async Task<MigrationResult> Plan(MigrationContext context, string targetFramework)
     {
-        var dockerfilePath = Path.Combine(projectFolder, "Dockerfile");
-        if (!File.Exists(dockerfilePath))
-        {
-            UpgradeConsole.Skip("No Dockerfile found");
-            return 0;
-        }
+        if (await context.Files.ReadAsync(AppPaths.Dockerfile, context.CancellationToken) is not { } file)
+            return new MigrationResult(findings: [UpgradeFinding.Skip("project.noDockerfile", "No Dockerfile found")]);
 
         var imageTag = GetImageTag(targetFramework);
-        var lines = await File.ReadAllLinesAsync(dockerfilePath);
-        var updated = Array.ConvertAll(lines, line => ReplaceImageTag(line, imageTag));
-
-        if (!lines.SequenceEqual(updated))
+        using var reader = new StringReader(file.Text);
+        var proposed = new StringBuilder();
+        var changed = new List<UpgradeEvidence>();
+        var current = new List<UpgradeEvidence>();
+        var line = 0;
+        while (await reader.ReadLineAsync(context.CancellationToken) is { } original)
         {
-            await File.WriteAllLinesAsync(dockerfilePath, updated);
-            UpgradeConsole.Ok($"Updated to .NET image tag '{imageTag}'");
-            return 0;
+            line++;
+            var updated = ReplaceImageTag(original, imageTag);
+            proposed.AppendLine(updated);
+            if (updated != original)
+                changed.Add(file.Evidence(line, "FROM"));
+            else if (IsDotnetBaseImage(original))
+                current.Add(file.Evidence(line, "FROM"));
         }
 
-        if (lines.Any(IsDotnetBaseImage))
+        if (changed.Count > 0)
         {
-            UpgradeConsole.Skip($"Already targets .NET image tag '{imageTag}'");
-            return 0;
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Changed(
+                        "project.imageTagUpdated",
+                        $"Updated to .NET image tag '{imageTag}'",
+                        [.. changed]
+                    ),
+                ],
+                edits: [file.Replace(proposed.ToString())]
+            );
         }
 
-        UpgradeConsole.Todo(
-            "No .NET base image found in the Dockerfile. Update the .NET version by hand to match the app."
-        );
-        return 3;
+        var finding =
+            current.Count > 0
+                ? UpgradeFinding.Skip(
+                    "project.imageTagCurrent",
+                    $"Already targets .NET image tag '{imageTag}'",
+                    [.. current]
+                )
+                : UpgradeFinding.Manual(
+                    "project.noDotnetImage",
+                    "No .NET base image found in the Dockerfile. Update the .NET version by hand to match the app.",
+                    [file.Evidence()]
+                );
+        return new MigrationResult(findings: [finding]);
     }
 
     /// <summary>

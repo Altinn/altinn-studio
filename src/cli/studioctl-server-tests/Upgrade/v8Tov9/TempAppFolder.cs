@@ -1,3 +1,8 @@
+using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
+using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
 using LibGit2Sharp;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -9,12 +14,42 @@ namespace Studioctl.Tests.Upgrade.v8Tov9;
 internal sealed class TempAppFolder : IDisposable
 {
     public string Root { get; }
+    public AppFiles Files { get; }
+
+    // Only SDK operations install intermediate revisions while they run.
+    internal static CandidateWriter DirectEdits { get; } = new(FileInstallation.ApplyAll);
+
+    internal MigrationContext Context => new(Files, TestContext.Current.CancellationToken);
+
+    internal static async Task<MigrationResult> ApplyAsync(Task<MigrationResult> proposal) => Apply(await proposal);
+
+    internal static MigrationResult Apply(MigrationResult proposal)
+    {
+        FileInstallation.ApplyAll(proposal.Edits);
+        foreach (var folder in proposal.Retirements)
+            FileInstallation.Retire(folder);
+        return proposal;
+    }
+
+    internal LayoutSetPlan MoveLayouts()
+    {
+        var migrator = new LayoutSetsToTaskUiMigrator(Files);
+        var plan = migrator.ReadLayoutPlan();
+        Apply(migrator.ToResult(plan));
+        return plan;
+    }
+
+    internal CSharpSourceScanner Scan() => new(Path.Combine(Root, AppPaths.App));
+
+    internal MigrationPipeline Pipeline(UpgradeReport report, CancellationToken token) =>
+        new(new ChangeJournal(Root, UpgradeWorkspace.HashFiles(Root, token)), report, token);
 
     public TempAppFolder()
     {
         var path = Path.Combine(Path.GetTempPath(), "studioctl-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         Root = ResolvePhysicalPath(path);
+        Files = new AppFiles(Root);
     }
 
     /// <summary>
@@ -39,11 +74,7 @@ internal sealed class TempAppFolder : IDisposable
         return resolved;
     }
 
-    /// <summary>
-    /// Turns the folder into a Git repository holding everything written so far, so that migrators
-    /// which restore formatting against <c>HEAD</c> have something to compare with. Without this, a
-    /// fixture exercises only the rewrite, never the restoration on top of it.
-    /// </summary>
+    /// <summary>Records the current fixture as the Git baseline for worktree tests.</summary>
     public void CommitEverything()
     {
         Repository.Init(Root);
@@ -53,23 +84,32 @@ internal sealed class TempAppFolder : IDisposable
         repository.Commit("fixture", author, author);
     }
 
+    /// <summary>Copies a complete fixture using paths relative to the repository root.</summary>
+    public void WriteRepository(TestApp app)
+    {
+        foreach (var file in app.Paths)
+        {
+            File.WriteAllBytes(PreparePath(Root, file), app.ReadBytes(file));
+        }
+    }
+
     public string Write(string relativePath, string content)
     {
-        var path = PreparePath(relativePath);
+        var path = PreparePath(Root, "App", relativePath);
         File.WriteAllText(path, content);
         return path;
     }
 
     public string WriteBytes(string relativePath, byte[] content)
     {
-        var path = PreparePath(relativePath);
+        var path = PreparePath(Root, "App", relativePath);
         File.WriteAllBytes(path, content);
         return path;
     }
 
-    private string PreparePath(string relativePath)
+    private static string PreparePath(params ReadOnlySpan<string> segments)
     {
-        var path = Path.Combine(Root, "App", relativePath);
+        var path = Path.Combine(segments);
         if (Path.GetDirectoryName(path) is { } directory)
             Directory.CreateDirectory(directory);
         return path;

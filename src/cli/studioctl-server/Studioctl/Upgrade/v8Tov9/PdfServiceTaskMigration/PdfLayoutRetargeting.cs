@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 
@@ -13,10 +14,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 /// leave the task folder.
 /// </param>
 internal sealed record PdfLayoutRetargetingResult(
-    IReadOnlyList<string> ConvertedSummaries,
+    ValueList<string> ConvertedSummaries,
     bool ConvertedExcludedChildren,
-    IReadOnlyList<string> DroppedProperties,
-    IReadOnlyList<string> Blockers
+    ValueList<string> DroppedProperties,
+    ValueList<string> Blockers
 );
 
 /// <summary>
@@ -97,8 +98,8 @@ internal static class PdfLayoutRetargeting
                 continue;
             }
 
-            var id = StringValue(component["id"]) ?? $"#{index + 1}";
-            var subject = $"component '{id}'";
+            var label = StringValue(component["id"]) ?? $"#{index + 1}";
+            var subject = $"component '{label}'";
             AddReferenceBlockers(component, subject, pageComponentIds, pdfLayoutName, blockers);
 
             switch (StringValue(component["type"]))
@@ -118,7 +119,7 @@ internal static class PdfLayoutRetargeting
 
                     convertedExcludedChildren |= component.ContainsKey("excludedChildren");
                     components[index] = summary2;
-                    convertedSummaries.Add(id);
+                    convertedSummaries.Add(label);
                     break;
                 case { } type when _staticTypes.Contains(type):
                     break;
@@ -131,7 +132,12 @@ internal static class PdfLayoutRetargeting
             }
         }
 
-        return new(convertedSummaries, convertedExcludedChildren, [.. droppedProperties], [.. blockers.Distinct()]);
+        return new(
+            [.. convertedSummaries],
+            convertedExcludedChildren,
+            [.. droppedProperties],
+            [.. blockers.Distinct(StringComparer.Ordinal)]
+        );
     }
 
     /// <summary>
@@ -237,18 +243,19 @@ internal static class PdfLayoutRetargeting
         foreach (var (function, argument) in FindReferences(node))
         {
             var isPageLink = function == "linkToPage";
-            if (StringValue(argument) is not { } name)
+            var target = StringValue(argument);
+            if (target is null)
             {
-                blockers.Add(
-                    $"{subject} refers to a {(isPageLink ? "page" : "component")} through an expression the upgrade "
-                        + "cannot resolve"
-                );
+                var targetKind = isPageLink ? "page" : "component";
+                blockers.Add($"{subject} refers to a {targetKind} through an expression the upgrade cannot resolve");
             }
-            else if (isPageLink ? name != pdfLayoutName : !pageComponentIds.Contains(name))
+            else if (isPageLink && target != pdfLayoutName)
             {
-                blockers.Add(
-                    isPageLink ? $"{subject} links to page '{name}'" : $"{subject} refers to component '{name}'"
-                );
+                blockers.Add($"{subject} links to page '{target}'");
+            }
+            else if (!isPageLink && !pageComponentIds.Contains(target))
+            {
+                blockers.Add($"{subject} refers to component '{target}'");
             }
         }
     }

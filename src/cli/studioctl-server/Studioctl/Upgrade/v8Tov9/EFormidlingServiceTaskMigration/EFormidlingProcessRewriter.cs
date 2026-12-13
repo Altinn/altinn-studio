@@ -2,22 +2,19 @@ using System.Globalization;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.EFormidlingServiceTaskMigration;
 
 /// <summary>
 /// Outcome of the eFormidling service task insertion.
 /// </summary>
-internal enum EFormidlingInsertResult
+internal abstract record EFormidlingInsertResult
 {
-    /// <summary>The service task was inserted; the caller must write the document and may strip the legacy config.</summary>
-    Inserted,
+    internal sealed record Installed(string TaskId, bool Created) : EFormidlingInsertResult;
 
-    /// <summary>The service task already existed (e.g. from a previous run); the legacy config can be stripped.</summary>
-    AlreadyPresent,
-
-    /// <summary>The task could not be inserted; the caller must keep the legacy config so nothing is lost.</summary>
-    Skipped,
+    // The reason for keeping the legacy configuration also explains the missing service task.
+    internal sealed record Blocked(UpgradeFinding Cause) : EFormidlingInsertResult;
 }
 
 /// <summary>
@@ -39,12 +36,13 @@ internal sealed class EFormidlingProcessRewriter
 {
     private readonly XDocument _doc;
     private readonly string _processFile;
-    private readonly XNamespace _altinnNs = "http://altinn.no/process";
-    private readonly XNamespace _bpmnNs = "http://www.omg.org/spec/BPMN/20100524/MODEL";
-    private readonly XNamespace _bpmndiNs = "http://www.omg.org/spec/BPMN/20100524/DI";
-    private readonly XNamespace _dcNs = "http://www.omg.org/spec/DD/20100524/DC";
-    private readonly XNamespace _diNs = "http://www.omg.org/spec/DD/20100524/DI";
-    private readonly List<string> _warnings = new();
+    private readonly byte[] _source;
+    private readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
+    private readonly XNamespace _bpmnNs = FormsProcess.BpmnNamespace;
+    private readonly XNamespace _bpmndiNs = FormsProcess.BpmnDiagramNamespace;
+    private readonly XNamespace _dcNs = FormsProcess.DiagramCoordinatesNamespace;
+    private readonly XNamespace _diNs = FormsProcess.DiagramNamespace;
+    private readonly List<UpgradeFinding> _findings;
     private readonly bool _sourceHadBom;
 
     // Standard bpmn.io task shape size and the vertical gap below the anchor task.
@@ -52,10 +50,12 @@ internal sealed class EFormidlingProcessRewriter
     private const int ShapeHeight = 80;
     private const int ShapeVerticalGap = 60;
 
-    public EFormidlingProcessRewriter(string processFile)
+    public EFormidlingProcessRewriter(string processFile, List<UpgradeFinding> findings)
     {
+        _findings = findings;
         _processFile = processFile;
-        var bytes = File.ReadAllBytes(processFile);
+        _source = File.ReadAllBytes(processFile);
+        var bytes = _source;
         _sourceHadBom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
         // XDocument.Parse rejects a leading BOM character, so decode past it.
         _doc = XDocument.Parse(
@@ -63,14 +63,12 @@ internal sealed class EFormidlingProcessRewriter
         );
     }
 
-    public IReadOnlyList<string> GetWarnings() => _warnings;
-
     /// <summary>
     /// Inserts the eFormidling service task after <paramref name="sendAfterTaskId"/> (or after the
     /// PDF service task the PDF migration inserted for that task). The optional
     /// <paramref name="gatewayDataTypeId"/> (the task's form data model) is used to pin
     /// <c>connectedDataTypeId</c> on downstream gateways whose expressions previously inferred their
-    /// data model from the task. Changes are held in memory until <see cref="Write"/> is called.
+    /// data model from the task. Changes are held in memory until <see cref="PlanEdit"/> is called.
     /// </summary>
     public EFormidlingInsertResult InsertEFormidlingServiceTask(
         string sendAfterTaskId,
@@ -86,27 +84,17 @@ internal sealed class EFormidlingProcessRewriter
         var plane = _doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "BPMNPlane");
 
         var eFormidlingTaskId = $"EFormidlingTask_{sendAfterTaskId}";
-        if (process.Elements().Any(e => e.Attribute("id")?.Value == eFormidlingTaskId))
-        {
-            // Satisfied, not skipped: typically from a previous migration run, so re-running the
-            // migration can safely strip the legacy configuration.
-            _warnings.Add(
-                $"An element with id '{eFormidlingTaskId}' already exists; treating task '{sendAfterTaskId}' "
-                    + "as already migrated."
-            );
-            return EFormidlingInsertResult.AlreadyPresent;
-        }
-
-        WarnAboutExistingEFormidlingTasks(process);
-
         var anchor = process.Elements().SingleOrDefault(e => e.Attribute("id")?.Value == sendAfterTaskId);
         if (anchor is null)
         {
-            _warnings.Add(
-                $"Task '{sendAfterTaskId}' (the legacy eFormidling sendAfterTaskId) was not found in the "
-                    + "process file. Skipped eFormidling service task insertion."
+            return new EFormidlingInsertResult.Blocked(
+                UpgradeFinding.Review(
+                    "eformidling.missingSourceTask",
+                    $"Task '{sendAfterTaskId}' (the legacy eFormidling sendAfterTaskId) was not found in the "
+                        + "process file. Skipped eFormidling service task insertion.",
+                    [new(AppPaths.Metadata, 0, "eFormidling.sendAfterTaskId"), new(AppPaths.Process)]
+                )
             );
-            return EFormidlingInsertResult.Skipped;
         }
 
         // The legacy pipeline generated the task's PDF before sending the eFormidling shipment. If
@@ -130,12 +118,15 @@ internal sealed class EFormidlingProcessRewriter
 
         if (anchorFlows.Count != 1)
         {
-            _warnings.Add(
-                $"Task '{anchorId}' has {anchorFlows.Count} outgoing sequence flows (expected exactly 1). "
-                    + "Skipped automatic eFormidling service task insertion - please add an 'eFormidling' "
-                    + "service task manually."
+            return new EFormidlingInsertResult.Blocked(
+                UpgradeFinding.Review(
+                    "eformidling.outgoingFlows",
+                    $"Task '{anchorId}' has {anchorFlows.Count} outgoing sequence flows (expected exactly 1). "
+                        + "Skipped automatic eFormidling service task insertion - please add an 'eFormidling' "
+                        + "service task manually.",
+                    [new(AppPaths.Process, 0, anchorId)]
+                )
             );
-            return EFormidlingInsertResult.Skipped;
         }
 
         var flow = anchorFlows[0];
@@ -144,7 +135,58 @@ internal sealed class EFormidlingProcessRewriter
             flow.Attribute("targetRef")?.Value
             ?? throw new InvalidOperationException($"sequenceFlow '{flowId}' missing targetRef");
 
+        var taskExtension = new XElement(
+            _altinnNs + "taskExtension",
+            new XElement(_altinnNs + "taskType", "eFormidling"),
+            BuildEFormidlingConfig(config, gate)
+        );
+        var existing = process.Elements().Where(e => e.Attribute("id")?.Value == eFormidlingTaskId).ToList();
+        if (existing.Count > 0)
+        {
+            // An interrupted upgrade left a complete task after the same anchor. An id on its
+            // own says nothing about where the shipment goes or which environments send it.
+            if (
+                originalTarget == eFormidlingTaskId
+                && existing is [var task]
+                && task.Name == _bpmnNs + "serviceTask"
+                && task.Elements(_bpmnNs + "extensionElements").Elements(_altinnNs + "taskExtension").ToList()
+                    is [var extension]
+                && XNode.DeepEquals(extension, taskExtension)
+                && GetOutgoingFlows(process, eFormidlingTaskId).Count == 1
+            )
+            {
+                _findings.Add(
+                    UpgradeFinding.Review(
+                        "eformidling.alreadyPresent",
+                        $"Task '{sendAfterTaskId}' already migrated to '{eFormidlingTaskId}'.",
+                        [new(AppPaths.Process, 0, eFormidlingTaskId)]
+                    )
+                );
+                return new EFormidlingInsertResult.Installed(eFormidlingTaskId, Created: false);
+            }
+
+            return new EFormidlingInsertResult.Blocked(
+                UpgradeFinding.Review(
+                    "eformidling.conflictingTask",
+                    $"The existing element '{eFormidlingTaskId}' does not match the expected eFormidling service task "
+                        + $"after '{anchorId}'. Check its placement and configuration before removing the legacy settings.",
+                    [new(AppPaths.Process, 0, eFormidlingTaskId), new(AppPaths.Process, 0, anchorId)]
+                )
+            );
+        }
+
         var newFlowId = $"Flow_{eFormidlingTaskId}_to_{originalTarget}";
+        if (process.Elements().Any(e => e.Attribute("id")?.Value == newFlowId))
+        {
+            return new EFormidlingInsertResult.Blocked(
+                UpgradeFinding.Review(
+                    "eformidling.flowCollision",
+                    $"The flow id '{newFlowId}' is already in use. Resolve the collision before rerunning.",
+                    [new(AppPaths.Process, 0, newFlowId)]
+                )
+            );
+        }
+        WarnAboutExistingEFormidlingTasks(process);
 
         // 1) Redirect the anchor's existing outgoing flow to the new eFormidling task.
         flow.SetAttributeValue("targetRef", eFormidlingTaskId);
@@ -154,14 +196,7 @@ internal sealed class EFormidlingProcessRewriter
             _bpmnNs + "serviceTask",
             new XAttribute("id", eFormidlingTaskId),
             new XAttribute("name", "Send med eFormidling"),
-            new XElement(
-                _bpmnNs + "extensionElements",
-                new XElement(
-                    _altinnNs + "taskExtension",
-                    new XElement(_altinnNs + "taskType", "eFormidling"),
-                    BuildEFormidlingConfig(config, gate)
-                )
-            ),
+            new XElement(_bpmnNs + "extensionElements", taskExtension),
             new XElement(_bpmnNs + "incoming", flowId),
             new XElement(_bpmnNs + "outgoing", newFlowId)
         );
@@ -197,14 +232,18 @@ internal sealed class EFormidlingProcessRewriter
         if (plane is not null)
         {
             AddDiagramForServiceTask(plane, anchorId, eFormidlingTaskId, flowId, newFlowId, originalTarget);
-            _warnings.Add(
-                "The process has a BPMN diagram. The diagram shape for the inserted eFormidling service task "
-                    + "was added below its source task with best-effort placement - open the process in Altinn "
-                    + "Studio Designer to auto-arrange the layout if desired."
+            _findings.Add(
+                UpgradeFinding.Review(
+                    "eformidling.reviewDiagram",
+                    "The process has a BPMN diagram. The diagram shape for the inserted eFormidling service task "
+                        + "was added below its source task with best-effort placement - open the process in Altinn "
+                        + "Studio Designer to auto-arrange the layout if desired.",
+                    [new(AppPaths.Process, 0, eFormidlingTaskId)]
+                )
             );
         }
 
-        return EFormidlingInsertResult.Inserted;
+        return new EFormidlingInsertResult.Installed(eFormidlingTaskId, Created: true);
     }
 
     /// <summary>
@@ -262,11 +301,21 @@ internal sealed class EFormidlingProcessRewriter
 
         if (missingRequired.Count > 0)
         {
-            _warnings.Add(
-                $"The legacy eFormidling configuration is missing value(s) the v9 service task requires: "
-                    + $"[{string.Join(", ", missingRequired)}]. The service task was added without them and "
-                    + "will fail configuration validation at runtime - set the missing "
-                    + "<altinn:eFormidlingConfig> element(s) in process.bpmn."
+            _findings.Add(
+                UpgradeFinding.Review(
+                    "eformidling.missingRequiredFields",
+                    $"The legacy eFormidling configuration is missing value(s) the v9 service task requires: "
+                        + $"[{string.Join(", ", missingRequired)}]. The service task was added without them and "
+                        + "will fail configuration validation at runtime - set the missing "
+                        + "<altinn:eFormidlingConfig> element(s) in process.bpmn.",
+                    [
+                        .. missingRequired.Select(name => new UpgradeEvidence(
+                            AppPaths.Metadata,
+                            0,
+                            $"eFormidling.{name}"
+                        )),
+                    ]
+                )
             );
         }
 
@@ -293,16 +342,20 @@ internal sealed class EFormidlingProcessRewriter
                 && e.Descendants(_altinnNs + "taskType").Any(t => t.Value.Trim() == "eFormidling")
             )
             .Select(e => e.Attribute("id")?.Value)
-            .Where(id => id is not null)
+            .OfType<string>()
             .ToList();
 
         if (existing.Count > 0)
         {
-            _warnings.Add(
-                $"The process already contains eFormidling service task(s) [{string.Join(", ", existing)}]. "
-                    + "The legacy configuration in applicationmetadata.json would have sent a shipment in "
-                    + "addition to those tasks, so a migrated service task was still inserted - remove one of "
-                    + "them if a single shipment is intended."
+            _findings.Add(
+                UpgradeFinding.Review(
+                    "eformidling.existingTasks",
+                    $"The process already contains eFormidling service task(s) [{string.Join(", ", existing)}]. "
+                        + "The legacy configuration in applicationmetadata.json would have sent a shipment in "
+                        + "addition to those tasks, so a migrated service task was still inserted - remove one of "
+                        + "them if a single shipment is intended.",
+                    [.. existing.Select(id => new UpgradeEvidence(AppPaths.Process, 0, id))]
+                )
             );
         }
     }
@@ -371,12 +424,16 @@ internal sealed class EFormidlingProcessRewriter
             {
                 if (dataTypeId is null)
                 {
-                    _warnings.Add(
-                        $"Gateway '{gatewayId}' evaluates expressions and previously inferred its data model "
-                            + $"from task '{sourceTaskId}', which the inserted eFormidling service task now "
-                            + "precedes. The task's UI settings name no data model, so nothing was pinned - set "
-                            + "<altinn:connectedDataTypeId> on the gateway if its expressions read the data model "
-                            + "without naming a data type."
+                    _findings.Add(
+                        UpgradeFinding.Review(
+                            "eformidling.unknownGatewayModel",
+                            $"Gateway '{gatewayId}' evaluates expressions and previously inferred its data model "
+                                + $"from task '{sourceTaskId}', which the inserted eFormidling service task now "
+                                + "precedes. The task's UI settings name no data model, so nothing was pinned - set "
+                                + "<altinn:connectedDataTypeId> on the gateway if its expressions read the data model "
+                                + "without naming a data type.",
+                            [new(AppPaths.Process, 0, gatewayId)]
+                        )
                     );
                 }
                 else
@@ -394,12 +451,16 @@ internal sealed class EFormidlingProcessRewriter
                     }
 
                     gatewayExtension.Add(new XElement(_altinnNs + "connectedDataTypeId", dataTypeId));
-                    _warnings.Add(
-                        $"Gateway '{gatewayId}' evaluates expressions and previously inferred its data model "
-                            + $"from task '{sourceTaskId}', which the inserted eFormidling service task now "
-                            + $"precedes. Set <altinn:connectedDataTypeId>{dataTypeId}</altinn:connectedDataTypeId> "
-                            + "on the gateway, the data model of the task's UI settings (its layout set in v8), to "
-                            + "preserve that behavior."
+                    _findings.Add(
+                        UpgradeFinding.Review(
+                            "eformidling.pinnedGatewayModel",
+                            $"Gateway '{gatewayId}' evaluates expressions and previously inferred its data model "
+                                + $"from task '{sourceTaskId}', which the inserted eFormidling service task now "
+                                + $"precedes. Set <altinn:connectedDataTypeId>{dataTypeId}</altinn:connectedDataTypeId> "
+                                + "on the gateway, the data model of the task's UI settings (its layout set in v8), to "
+                                + "preserve that behavior.",
+                            [new(AppPaths.Process, 0, gatewayId)]
+                        )
                     );
                 }
             }
@@ -433,10 +494,14 @@ internal sealed class EFormidlingProcessRewriter
         var anchorBounds = GetBounds(FindShape(plane, anchorTaskId));
         if (anchorBounds is null)
         {
-            _warnings.Add(
-                $"Could not find a diagram shape for task '{anchorTaskId}'; skipped adding a shape for "
-                    + $"'{serviceTaskId}'. The process is valid but the diagram is incomplete - regenerate the "
-                    + "layout in Designer."
+            _findings.Add(
+                UpgradeFinding.Review(
+                    "eformidling.missingShape",
+                    $"Could not find a diagram shape for task '{anchorTaskId}'; skipped adding a shape for "
+                        + $"'{serviceTaskId}'. The process is valid but the diagram is incomplete - regenerate the "
+                        + "layout in Designer.",
+                    [new(AppPaths.Process, 0, anchorTaskId)]
+                )
             );
             return;
         }
@@ -535,7 +600,7 @@ internal sealed class EFormidlingProcessRewriter
             new XAttribute("y", y.ToString(CultureInfo.InvariantCulture))
         );
 
-    public async Task Write()
+    public async Task<DocumentEdit> PlanEdit()
     {
         var settings = new XmlWriterSettings
         {
@@ -545,7 +610,9 @@ internal sealed class EFormidlingProcessRewriter
             // Only emit a UTF-8 BOM if the source file had one, so the rewrite does not change encoding.
             Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: _sourceHadBom),
         };
-        await using var writer = XmlWriter.Create(_processFile, settings);
-        await _doc.WriteToAsync(writer, CancellationToken.None);
+        using var buffer = new MemoryStream();
+        await using (var writer = XmlWriter.Create(buffer, settings))
+            await _doc.WriteToAsync(writer, CancellationToken.None);
+        return new DocumentEdit(_processFile, _source, buffer.ToArray());
     }
 }

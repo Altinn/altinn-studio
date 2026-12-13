@@ -1,7 +1,8 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Altinn.Studio.Cli.Upgrade.JsonWhitespaceRestoration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -9,7 +10,7 @@ internal sealed record LayoutMutationResult(int FilesChanged, int Changes);
 
 /// <summary>
 /// Owns the layout-file lifecycle for the v8-to-v9 upgrade. Layout migrations operate on the
-/// already-parsed documents; this type alone discovers, decodes, serializes and writes them.
+/// already-parsed documents; this type alone discovers, decodes, serializes and proposes replacements for them.
 /// </summary>
 internal sealed class LayoutMigrationWorkspace
 {
@@ -20,66 +21,112 @@ internal sealed class LayoutMigrationWorkspace
     };
 
     private readonly List<LayoutDocument> _documents;
-    private readonly List<string> _manualConversionFiles;
-    private readonly List<LayoutFileIssue> _unreadableFiles;
+    private readonly List<LayoutReadFailure> _unreadableFiles;
 
     private LayoutMigrationWorkspace(
         string uiDirectory,
         List<LayoutDocument> documents,
-        List<string> manualConversionFiles,
-        List<LayoutFileIssue> unreadableFiles
+        List<ManualLayout> manualLayouts,
+        List<LayoutReadFailure> unreadableFiles
     )
     {
         UiDirectory = uiDirectory;
         _documents = documents;
-        _manualConversionFiles = manualConversionFiles;
+        ManualLayouts = manualLayouts;
         _unreadableFiles = unreadableFiles;
     }
 
     public string UiDirectory { get; }
     public IReadOnlyList<LayoutDocument> Documents => _documents;
-    public IReadOnlyList<string> ManualConversionFiles => _manualConversionFiles;
-    public IReadOnlyList<LayoutFileIssue> UnreadableFiles => _unreadableFiles;
-    public List<LayoutFileIssue> Conflicts { get; } = [];
+    internal IReadOnlyList<ManualLayout> ManualLayouts { get; }
+    public IEnumerable<string> ManualConversionFiles => ManualLayouts.Select(file => file.FilePath);
+    public IReadOnlyList<LayoutReadFailure> UnreadableFiles => _unreadableFiles;
+    public List<UpgradeFinding> Conflicts { get; } = [];
 
-    public static async Task<LayoutMigrationWorkspace?> Load(string projectFolder)
+    internal void AddBindingConflict(
+        LayoutDocument document,
+        string oldName,
+        string newName,
+        string? componentType = null
+    )
+    {
+        var reason = componentType is not null
+            ? $"Cannot rename {oldName} to {newName}: both properties exist on {componentType}"
+            : $"Cannot rename '{oldName}' to '{newName}' because both properties exist. The component was left unchanged.";
+        Conflicts.Add(
+            UpgradeFinding.Manual(
+                "layouts.bindingConflict",
+                $"{document.FilePath.Replace('/', Path.DirectorySeparatorChar)}: {reason} Resolve the conflicting bindings before rerunning.",
+                [
+                    UpgradeEvidence.File(document.RelativePath, symbol: oldName),
+                    UpgradeEvidence.File(document.RelativePath, symbol: newName),
+                ]
+            )
+        );
+    }
+
+    internal static string? ComponentId(JsonObject component) =>
+        component["id"] is JsonValue id && id.TryGetValue<string>(out var text) ? text : null;
+
+    public static async Task<LayoutMigrationWorkspace?> Load(
+        string projectFolder,
+        CancellationToken cancellationToken = default
+    )
     {
         var uiDirectory = ResolveUiDirectory(projectFolder);
         if (uiDirectory is null)
             return null;
 
         var documents = new List<LayoutDocument>();
-        var manualConversionFiles = new List<string>();
-        var unreadableFiles = new List<LayoutFileIssue>();
+        var manualLayouts = new List<ManualLayout>();
+        var unreadableFiles = new List<LayoutReadFailure>();
         foreach (var path in FindLayoutFiles(uiDirectory))
         {
-            var (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(path));
+            var relative = $"{AppPaths.Ui}/{UpgradeEvidence.Relative(uiDirectory, path)}";
+            var (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(path, cancellationToken));
             JsonNode? root;
             try
             {
-                root = JsonNode.Parse(
-                    text,
-                    new JsonNodeOptions { PropertyNameCaseInsensitive = false },
-                    new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }
-                );
+                root = ParsePage(text);
             }
             catch (JsonException exception)
             {
-                if (text.Contains("MANUAL CONVERSION REQUIRED", StringComparison.Ordinal))
-                    manualConversionFiles.Add(path);
+                if (ManualRuleMarker.IsPresent(text))
+                    manualLayouts.Add(new ManualLayout(path, relative, text));
                 else
-                    unreadableFiles.Add(new LayoutFileIssue(path, exception.Message));
+                    unreadableFiles.Add(
+                        new LayoutReadFailure(
+                            path,
+                            exception.Message,
+                            UpgradeEvidence.File(
+                                relative,
+                                exception.LineNumber is { } line ? checked((int)line + 1) : 0
+                            )
+                        )
+                    );
                 continue;
             }
 
             if (root is null)
                 throw new JsonException($"Layout file does not contain JSON: {path}");
 
-            documents.Add(new LayoutDocument(path, text, hadBom, root));
+            documents.Add(new LayoutDocument(path, relative, text, hadBom, root));
         }
 
-        return new LayoutMigrationWorkspace(uiDirectory, documents, manualConversionFiles, unreadableFiles);
+        return new LayoutMigrationWorkspace(uiDirectory, documents, manualLayouts, unreadableFiles);
     }
+
+    internal static JsonNode? ParsePage(string text) =>
+        JsonNode.Parse(
+            text,
+            new JsonNodeOptions { PropertyNameCaseInsensitive = false },
+            new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true,
+                AllowDuplicateProperties = false,
+            }
+        );
 
     public LayoutMutationResult Apply(Func<JsonNode, int> mutation) =>
         ApplyDocuments(document => mutation(document.Root));
@@ -102,80 +149,36 @@ internal sealed class LayoutMigrationWorkspace
         return new LayoutMutationResult(filesChanged, changes);
     }
 
-    public IEnumerable<LayoutDocument> DocumentsIn(string layoutsDirectory)
-    {
-        var expected = Path.GetFullPath(layoutsDirectory).TrimEnd(Path.DirectorySeparatorChar);
-        return _documents.Where(document =>
-            string.Equals(
-                Path.GetDirectoryName(Path.GetFullPath(document.FilePath))?.TrimEnd(Path.DirectorySeparatorChar),
-                expected,
-                StringComparison.Ordinal
-            )
-        );
-    }
+    public IEnumerable<LayoutDocument> DocumentsIn(string layoutsDirectory) =>
+        InDirectory(_documents, document => document.FilePath, layoutsDirectory);
 
-    public bool HasManualConversionFileIn(string layoutsDirectory)
-    {
-        var expected = Path.GetFullPath(layoutsDirectory).TrimEnd(Path.DirectorySeparatorChar);
-        return _manualConversionFiles.Any(path =>
-            string.Equals(
-                Path.GetDirectoryName(Path.GetFullPath(path))?.TrimEnd(Path.DirectorySeparatorChar),
-                expected,
-                StringComparison.Ordinal
-            )
-        );
-    }
+    internal sealed record ManualLayout(string FilePath, string RelativePath, string Text);
 
-    public bool HasUnreadableFileIn(string layoutsDirectory) =>
-        IsPathInDirectory(_unreadableFiles.Select(issue => issue.FilePath), layoutsDirectory);
+    internal IEnumerable<ManualLayout> ManualLayoutsIn(string layoutsDirectory) =>
+        InDirectory(ManualLayouts, file => file.FilePath, layoutsDirectory);
 
-    public async Task Save()
+    internal IEnumerable<LayoutReadFailure> UnreadableFilesIn(string layoutsDirectory) =>
+        InDirectory(_unreadableFiles, issue => issue.FilePath, layoutsDirectory);
+
+    public bool HasUnreadableFileIn(string layoutsDirectory) => UnreadableFilesIn(layoutsDirectory).Any();
+
+    public IReadOnlyList<DocumentEdit> PlanEdits(CancellationToken cancellationToken = default)
     {
-        var changedFiles = new List<string>();
+        var edits = new List<DocumentEdit>();
         foreach (var document in _documents.Where(static document => document.IsModified))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var text = document.Root.ToJsonString(_jsonOptions);
             text = LayoutJsonComments.Restore(document.OriginalText, text);
-            text = document.AddManualConversionComments(text);
-            text = document.NormalizeLineEndings(text);
-            if (document.HadTrailingNewline)
-                text += document.LineEnding;
-
-            await Utf8TextFile.Write(document.FilePath, text, document.HadBom);
-            changedFiles.Add(document.FilePath);
+            text = ManualRuleMarker.Render(text);
+            edits.Add(Utf8TextFile.ReplaceJson(document.FilePath, text, document.OriginalText, document.HadBom));
         }
-
-        if (changedFiles.Count == 0)
-            return;
-
-        try
-        {
-            new WhitespaceRestorationProcessor(UiDirectory).RestoreWhitespaceOnlyChanges(changedFiles);
-        }
-        catch
-        {
-            // Formatting restoration is best-effort when the app is not in a Git repository.
-        }
-
-        // Whitespace restoration uses the repository version as its source. Reassert the traits of
-        // the file supplied to this run so dirty-worktree upgrades do not change BOM or line endings.
-        foreach (var document in _documents.Where(static document => document.IsModified))
-        {
-            var (text, _) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(document.FilePath));
-            text = document.NormalizeLineEndings(text).TrimEnd('\r', '\n');
-            if (document.HadTrailingNewline)
-                text += document.LineEnding;
-            await Utf8TextFile.Write(document.FilePath, text, document.HadBom);
-        }
+        return edits;
     }
 
     private static string? ResolveUiDirectory(string projectFolder)
     {
-        var appUiDirectory = Path.Combine(projectFolder, "App", "ui");
-        if (Directory.Exists(appUiDirectory))
-            return appUiDirectory;
-
-        var uiDirectory = Path.Combine(projectFolder, "ui");
+        var uiDirectory = AppFiles.UiDirectory(projectFolder);
         return Directory.Exists(uiDirectory) ? uiDirectory : null;
     }
 
@@ -183,98 +186,52 @@ internal sealed class LayoutMigrationWorkspace
         Directory
             .EnumerateFiles(uiDirectory, "*.json", SearchOption.AllDirectories)
             .Where(path =>
-                string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "layouts", StringComparison.Ordinal)
+                string.Equals(
+                    Path.GetFileName(Path.GetDirectoryName(path)),
+                    AppPaths.LayoutsFolderName,
+                    StringComparison.Ordinal
+                )
             )
             .Order(StringComparer.Ordinal);
 
-    private static bool IsPathInDirectory(IEnumerable<string> paths, string directory)
+    private static IEnumerable<T> InDirectory<T>(IEnumerable<T> files, Func<T, string> path, string directory)
     {
-        var expected = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar);
-        return paths.Any(path =>
-            string.Equals(
-                Path.GetDirectoryName(Path.GetFullPath(path))?.TrimEnd(Path.DirectorySeparatorChar),
-                expected,
-                StringComparison.Ordinal
-            )
-        );
+        var expected = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        return files.Where(file => Path.GetDirectoryName(Path.GetFullPath(path(file))) == expected);
     }
 
     internal sealed class LayoutDocument
     {
-        public LayoutDocument(string filePath, string originalText, bool hadBom, JsonNode root)
+        public LayoutDocument(string filePath, string relativePath, string originalText, bool hadBom, JsonNode root)
         {
             FilePath = filePath;
+            RelativePath = relativePath;
             OriginalText = originalText;
             HadBom = hadBom;
             Root = root;
-            HadTrailingNewline = originalText.EndsWith('\n');
-            LineEnding = originalText.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         }
 
         public string FilePath { get; }
+        public string RelativePath { get; }
         public string OriginalText { get; }
         public bool HadBom { get; }
-        public bool HadTrailingNewline { get; }
-        public string LineEnding { get; }
         public JsonNode Root { get; private set; }
         public bool IsModified { get; private set; }
 
-        public void MarkModified() => IsModified = true;
+        public bool RequiresManualConversion { get; private set; }
+
+        public void MarkModified(bool requiresManualConversion = false)
+        {
+            IsModified = true;
+            RequiresManualConversion |= requiresManualConversion;
+        }
 
         public void ReplaceRoot(JsonNode root)
         {
             Root = root;
             IsModified = true;
         }
-
-        public string NormalizeLineEndings(string text) =>
-            LineEnding == "\n"
-                ? text.Replace("\r\n", "\n", StringComparison.Ordinal)
-                : text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal);
-
-        public string AddManualConversionComments(string jsonText)
-        {
-            if (!jsonText.Contains("__MANUAL_CONVERSION_REQUIRED_", StringComparison.Ordinal))
-                return jsonText;
-
-            var lines = jsonText.Split('\n');
-            var output = new List<string>(lines.Length);
-            foreach (var line in lines)
-            {
-                var trimmed = line.TrimStart();
-                var isArrayValue = trimmed.StartsWith("\"__MANUAL_CONVERSION_REQUIRED_", StringComparison.Ordinal);
-                var isHiddenProperty = trimmed.StartsWith(
-                    "\"hidden\": \"__MANUAL_CONVERSION_REQUIRED_",
-                    StringComparison.Ordinal
-                );
-                if (!isArrayValue && !isHiddenProperty)
-                {
-                    output.Add(line);
-                    continue;
-                }
-
-                var markerStart =
-                    line.IndexOf("__MANUAL_CONVERSION_REQUIRED_", StringComparison.Ordinal)
-                    + "__MANUAL_CONVERSION_REQUIRED_".Length;
-                var markerEnd = line.IndexOf("__\"", markerStart, StringComparison.Ordinal);
-                var ruleId = markerEnd > markerStart ? line[markerStart..markerEnd] : "unknown";
-                var indent = line[..(line.Length - line.TrimStart().Length)];
-                output.Add($"{indent}/* TODO: MANUAL CONVERSION REQUIRED for legacy rule '{ruleId}'.");
-                output.Add($"{indent}   Use _conversionFailureInfo above to finish the conversion, then remove it.");
-                output.Add($"{indent}   Replace MANUAL_CONVERSION_REQUIRED with a valid hidden expression.");
-                output.Add($"{indent}   Remove this rule from RuleConfiguration.json before rerunning the upgrade.");
-                output.Add($"{indent}*/");
-                var trailingComma = line.TrimEnd().EndsWith(',') ? "," : "";
-                output.Add(
-                    isArrayValue
-                        ? $"{indent}MANUAL_CONVERSION_REQUIRED{trailingComma}"
-                        : $"{indent}\"hidden\": MANUAL_CONVERSION_REQUIRED{trailingComma}"
-                );
-            }
-
-            return string.Join("\n", output);
-        }
     }
 }
 
-internal sealed record LayoutFileIssue(string FilePath, string Reason);
+internal sealed record LayoutReadFailure(string FilePath, string Diagnostic, UpgradeEvidence Site);

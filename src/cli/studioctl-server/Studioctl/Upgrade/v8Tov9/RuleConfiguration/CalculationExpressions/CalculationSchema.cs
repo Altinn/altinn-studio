@@ -1,27 +1,36 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 
 // The frontend uses the schema to decide whether a null calculation may clear a field.
 // Legacy schemas can omit null even when the corresponding C# property is nullable.
-internal sealed partial class CalculationSchema(string filePath, JsonObject? document, bool missing)
+internal sealed partial class CalculationSchema(
+    string filePath,
+    JsonObject? document,
+    bool missing,
+    byte[]? source = null
+)
 {
     public string FilePath { get; } = filePath;
 
     public static CalculationSchema Load(string projectFolder, string model)
     {
-        var path = Path.Combine(projectFolder, "App", "models", model + ".schema.json");
+        var path = Path.Combine(projectFolder, AppPaths.Models, model + ".schema.json");
         if (!File.Exists(path))
             return new(path, null, true);
         try
         {
+            var bytes = File.ReadAllBytes(path);
             return new(
                 path,
-                JsonNode.Parse(File.ReadAllText(path), documentOptions: new() { AllowDuplicateProperties = false })
+                JsonNode.Parse(AppFiles.DecodeText(bytes), documentOptions: new() { AllowDuplicateProperties = false })
                     as JsonObject,
-                false
+                false,
+                bytes
             );
         }
         catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
@@ -72,7 +81,7 @@ internal sealed partial class CalculationSchema(string filePath, JsonObject? doc
         return unique.Length == 1 && unique[0] is "string" or "number" or "boolean" ? unique[0] : null;
     }
 
-    public string? AllowNull(IEnumerable<string> fields)
+    public DocumentEdit? PlanNullableFields(IEnumerable<string> fields)
     {
         var changed = false;
         foreach (var field in fields.Distinct(StringComparer.Ordinal))
@@ -114,7 +123,10 @@ internal sealed partial class CalculationSchema(string filePath, JsonObject? doc
             }
             changed = true;
         }
-        return changed ? document?.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n" : null;
+        if (!changed || document is null)
+            return null;
+        var updated = document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        return new DocumentEdit(FilePath, source, Encoding.UTF8.GetBytes(updated));
     }
 
     private (JsonObject Properties, string Name, JsonObject Schema)? FindProperty(

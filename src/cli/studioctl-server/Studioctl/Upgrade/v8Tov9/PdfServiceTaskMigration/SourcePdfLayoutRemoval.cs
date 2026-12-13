@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 
@@ -29,36 +30,36 @@ internal static class SourcePdfLayoutRemoval
     };
 
     /// <summary>Removes the task's PDF layout if it is safe to, and says what was done.</summary>
-    /// <returns>A sentence for the upgrade report.</returns>
-    public static async Task<string> Remove(SourceTaskPdfLayout.Custom source, Func<string, string> displayPath)
+    public static async Task<(PdfSourceChange Change, IReadOnlyList<DocumentEdit> Edits)> Plan(
+        SourceTaskPdfLayout.Custom source,
+        Func<string, string> displayPath
+    )
     {
-        var name = source.PdfLayoutName;
-        var settingsFile = Path.Combine(source.UiFolder, "Settings.json");
-        var layoutFile = Path.Combine(source.UiFolder, "layouts", $"{name}.json");
-        var what = $"{PropertyName} and layouts/{name}.json";
-        string Kept(string reason) =>
-            $"Kept {what} in {displayPath(source.UiFolder)}, which the PDF no longer uses, since {reason}.";
+        if (source.RetainForLayoutMigration)
+            return (new(PdfSourceDisposition.RetainedLayoutSet), []);
 
+        var name = source.PdfLayoutName;
+        var settingsFile = Path.Combine(source.UiFolder, AppPaths.TaskSettingsFileName);
+        var layoutFile = Path.Combine(source.UiFolder, AppPaths.LayoutsFolderName, $"{name}.json");
         var (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(settingsFile));
         if (JsonNode.Parse(text, documentOptions: _lenientOptions) is not JsonObject settings)
-            return Kept($"{displayPath(settingsFile)} is not a JSON object");
+            return (new(PdfSourceDisposition.InvalidSettings), []);
 
         if (IsInPageOrder(settings, name))
-            return Kept($"'{name}' is one of the task's pages too");
+            return (new(PdfSourceDisposition.ListedPage), []);
 
         if (FindReference(source) is { } referrer)
-            return Kept($"{displayPath(referrer)} refers to '{name}'");
+            return (new(PdfSourceDisposition.Referenced, displayPath(referrer)), []);
 
         if (WithoutPdfLayoutName(text, settings) is not { } updated)
-            return Kept(
-                $"{PropertyName} cannot be removed from {displayPath(settingsFile)} without changing the rest of it"
-            );
+            return (new(PdfSourceDisposition.UnsafeEdit), []);
 
         // Settings first: should the run stop in between, a layout file nothing names is harmless, while a
         // pdfLayoutName naming a missing layout is not.
-        await Utf8TextFile.Write(settingsFile, updated, hadBom);
-        File.Delete(layoutFile);
-        return $"Removed {what} from {displayPath(source.UiFolder)}, which the PDF no longer uses.";
+        var edits = new List<DocumentEdit> { Utf8TextFile.ReplaceText(settingsFile, text, updated, hadBom) };
+        if (File.Exists(layoutFile))
+            edits.Add(new DocumentEdit(layoutFile, await File.ReadAllBytesAsync(layoutFile), null));
+        return (new(PdfSourceDisposition.Removed), edits);
     }
 
     private static bool IsInPageOrder(JsonObject settings, string page)
@@ -84,7 +85,7 @@ internal static class SourcePdfLayoutRemoval
     private static string? FindReference(SourceTaskPdfLayout.Custom source)
     {
         var literal = $"\"{source.PdfLayoutName}\"";
-        var layoutFile = Path.Combine(source.UiFolder, "layouts", $"{source.PdfLayoutName}.json");
+        var layoutFile = Path.Combine(source.UiFolder, AppPaths.LayoutsFolderName, $"{source.PdfLayoutName}.json");
         var pdfTaskUiFolder = source.PdfTaskUiFolder + Path.DirectorySeparatorChar;
         var uiFolder = Path.GetDirectoryName(source.UiFolder) ?? source.UiFolder;
         var appFolder = Path.GetDirectoryName(uiFolder) ?? uiFolder;
@@ -93,7 +94,7 @@ internal static class SourcePdfLayoutRemoval
             .EnumerateFiles(uiFolder, "*.json", SearchOption.AllDirectories)
             .Where(file =>
                 file != layoutFile
-                && Path.GetFileName(file) != "Settings.json"
+                && Path.GetFileName(file) != AppPaths.TaskSettingsFileName
                 && !file.StartsWith(pdfTaskUiFolder, StringComparison.Ordinal)
             );
 

@@ -1,149 +1,105 @@
-using System.Text;
-using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
-/// Renames the misspelled <c>allowedContributers</c> property on the data types in applicationmetadata.json to
-/// <c>allowedContributors</c>. The v9 app still reads the old spelling, but the application metadata schema
-/// accepts only the new one, so a data type left on the old spelling fails schema validation.
+/// v9 still prefers a nonempty legacy list. The schema accepts only the corrected spelling.
+/// Choosing between multiple declarations could silently change who can contribute.
 /// </summary>
 internal static class AllowedContributorsMigration
 {
-    private const string OldName = "allowedContributers";
-    private const string NewName = "allowedContributors";
-    private const string MetadataPath = "config/applicationmetadata.json";
-
-    private static readonly JsonReaderOptions _readerOptions = new()
+    internal static MigrationResult Plan(MetadataRevision? source)
     {
-        CommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true,
-    };
+        if (source is null)
+            return new MigrationResult();
 
-    public static async Task<MigrationResult> Migrate(string projectFolder)
-    {
-        var messages = new List<UpgradeMessage>();
-
-        var metadataFile = AppFiles.Resolve(projectFolder, MetadataPath);
-        if (metadataFile is null)
-            return new MigrationResult(messages);
-
-        byte[] json;
-        bool hadBom;
-        List<DataType> dataTypes;
-        try
+        var file = AppPaths.ProjectRelative(AppPaths.Metadata);
+        if (source.Document is not { HasInvalidDataTypes: false, HasDuplicateDataTypes: false } document)
         {
-            var decoded = Utf8TextFile.Decode(await File.ReadAllBytesAsync(metadataFile));
-            json = Encoding.UTF8.GetBytes(decoded.Text);
-            hadBom = decoded.HadBom;
-            dataTypes = ReadDataTypes(json);
-        }
-        catch (Exception ex) when (ex is DecoderFallbackException or JsonException)
-        {
-            messages.Todo(
-                $"Could not read {MetadataPath} ({ex.Message}); rename any {OldName} property to {NewName} manually."
-            );
-            return new MigrationResult(messages);
-        }
-
-        var conflicts = dataTypes.Where(dataType => dataType.OldNames.Count > 0 && dataType.HasNewName).ToList();
-        if (conflicts.Count > 0)
-        {
-            messages.Todo(
-                $"Left {MetadataPath} unchanged: data type(s) {Ids(conflicts)} have both {OldName} and {NewName}, and "
-                    + $"the app uses {OldName} when it is not empty. Keep the list you want under {NewName}, remove "
-                    + $"{OldName} and re-run the upgrade."
-            );
-            return new MigrationResult(messages);
-        }
-
-        var renamed = dataTypes.Where(dataType => dataType.OldNames.Count > 0).ToList();
-        if (renamed.Count == 0)
-            return new MigrationResult(messages);
-
-        var replacement = Encoding.UTF8.GetBytes($"\"{NewName}\"");
-        var result = new List<byte>(json.Length);
-        var copied = 0;
-        foreach (var (start, length) in renamed.SelectMany(dataType => dataType.OldNames).OrderBy(name => name.Start))
-        {
-            result.AddRange(json.AsSpan(copied, start - copied));
-            result.AddRange(replacement);
-            copied = start + length;
-        }
-        result.AddRange(json.AsSpan(copied));
-
-        await Utf8TextFile.Write(metadataFile, Encoding.UTF8.GetString([.. result]), hadBom);
-        messages.Warn(
-            $"Renamed {OldName} to {NewName} on data type(s) {Ids(renamed)} in {MetadataPath}, the spelling the "
-                + "application metadata schema accepts."
-        );
-        return new MigrationResult(messages);
-    }
-
-    /// <summary>
-    /// Finds the objects in the root <c>dataTypes</c> array, with the position of every <see cref="OldName"/>
-    /// property name directly on them. Positions are byte ranges covering the quoted name as written, escapes
-    /// included, so a property elsewhere in the file or a mention inside a string value is never among them.
-    /// </summary>
-    private static List<DataType> ReadDataTypes(byte[] json)
-    {
-        var reader = new Utf8JsonReader(json, _readerOptions);
-        var dataTypes = new List<DataType>();
-        string? rootProperty = null;
-        var inDataTypes = false;
-        DataType? current = null;
-
-        while (reader.Read())
-        {
-            switch (reader.TokenType, reader.CurrentDepth)
+            var reason = source.Document switch
             {
-                case (JsonTokenType.PropertyName, 1):
-                    rootProperty = reader.GetString();
-                    break;
-                case (JsonTokenType.StartArray, 1):
-                    inDataTypes = rootProperty == "dataTypes";
-                    break;
-                case (JsonTokenType.EndArray, 1):
-                    inDataTypes = false;
-                    break;
-                case (JsonTokenType.StartObject, 2) when inDataTypes:
-                    current = new DataType();
-                    dataTypes.Add(current);
-                    break;
-                case (JsonTokenType.EndObject, 2):
-                    current = null;
-                    break;
-                case (JsonTokenType.PropertyName, 3) when current is not null:
-                    switch (reader.GetString())
-                    {
-                        case OldName:
-                            current.OldNames.Add(((int)reader.TokenStartIndex, reader.ValueSpan.Length + 2));
-                            break;
-                        case NewName:
-                            current.HasNewName = true;
-                            break;
-                        case "id":
-                            // A non-string id is skipped token by token by the loop; no case matches inside it.
-                            if (reader.Read() && reader.TokenType == JsonTokenType.String)
-                                current.Id = reader.GetString();
-                            break;
-                    }
-                    break;
-            }
+                { HasDuplicateDataTypes: true } => "repeated dataTypes properties",
+                { HasInvalidDataTypes: true } => "expected a dataTypes array",
+                _ when source.InvalidEncoding => "invalid UTF-8",
+                _ => "expected a JSON object",
+            };
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Manual(
+                        "metadata.unreadableContributors",
+                        $"Could not read {file} ({reason}); rename any {ContributorDeclaration.LegacyName} property to {ContributorDeclaration.Name} manually.",
+                        [new(source.Path.Value, 0, "dataTypes")]
+                    ),
+                ]
+            );
         }
 
-        return dataTypes;
-    }
+        var lists = new List<(int Index, string? DataTypeId, int LegacyNames, int CurrentNames)>();
+        for (int index = 0; index < document.DataTypes.Count; index++)
+        {
+            var type = document.DataTypes[index];
+            var legacy = type.Contributors.Count(property => property.IsLegacy);
+            if (legacy > 0)
+                lists.Add((index, type.Id, legacy, type.Contributors.Count - legacy));
+        }
+        if (lists.Count == 0)
+            return new MigrationResult();
 
-    private static string Ids(IEnumerable<DataType> dataTypes) =>
-        string.Join(", ", dataTypes.Select(dataType => $"'{dataType.Id ?? "<unknown>"}'"));
+        UpgradeEvidence At((int Index, string? DataTypeId, int LegacyNames, int CurrentNames) list) =>
+            new(source.Path.Value, 0, $"dataTypes[{list.Index}].{ContributorDeclaration.LegacyName}");
 
-    private sealed class DataType
-    {
-        public string? Id { get; set; }
+        static string ContributorIds(
+            IEnumerable<(int Index, string? DataTypeId, int LegacyNames, int CurrentNames)> items
+        ) => string.Join(", ", items.Select(item => $"'{item.DataTypeId ?? "<unknown>"}'"));
 
-        public bool HasNewName { get; set; }
+        var text = document.RenameLegacyContributors();
+        if (text is null)
+        {
+            var conflicts = lists.Where(l => l.LegacyNames + l.CurrentNames > 1).ToList();
+            var message =
+                $"Left {file} unchanged: data type(s) {ContributorIds(conflicts)} "
+                + (
+                    conflicts.All(x => x.CurrentNames > 0)
+                        ? $"have both {ContributorDeclaration.LegacyName} and {ContributorDeclaration.Name}"
+                        : "have repeated contributor lists"
+                )
+                + $", and the app uses {ContributorDeclaration.LegacyName} when it is not empty. Keep the list you want under {ContributorDeclaration.Name}, remove "
+                + $"{ContributorDeclaration.LegacyName} and re-run the upgrade.";
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Manual("metadata.conflictingContributors", message, [.. conflicts.Select(At)]),
+                ]
+            );
+        }
 
-        public List<(int Start, int Length)> OldNames { get; } = [];
+        bool Valid(FormsMetadata? candidate) =>
+            candidate is not null
+            && document.PreservesTaskBindings(candidate)
+            && document.HasRenamedContributors(candidate);
+
+        if (!Valid(FormsMetadata.Parse(text)))
+        {
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Failed(
+                        "metadata.fileVerificationFailed",
+                        $"The proposed change to {file} did not preserve the expected data type declarations.",
+                        [new(source.Path.Value, 0, "dataTypes")]
+                    ),
+                ]
+            );
+        }
+
+        var changed = UpgradeFinding.Review(
+            "metadata.renamedContributors",
+            $"Renamed {ContributorDeclaration.LegacyName} to {ContributorDeclaration.Name} on data type(s) {ContributorIds(lists)} in {file}, the spelling the "
+                + "application metadata schema accepts.",
+            [.. lists.Select(At)]
+        );
+        var edit = source.Replace(text) with { AcceptsLaterRevision = bytes => Valid(MetadataRevision.Parse(bytes)) };
+        return new MigrationResult(findings: [changed], edits: [edit]);
     }
 }

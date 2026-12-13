@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.EFormidlingServiceTaskMigration;
 
@@ -35,15 +36,17 @@ internal sealed record EFormidlingGate(bool Development, bool Staging, bool Prod
 /// </summary>
 internal sealed class AppSettingsEFormidlingRewriter
 {
-    private readonly string _appFolder;
-    private readonly List<string> _warnings = new();
+    private const string GateKey = "AppSettings:EnableEFormidling";
 
-    /// <summary>
-    /// True when the rewriter left an <c>EnableEFormidling</c> setting in place because it could not
-    /// be removed safely (unusual formatting, or a result that would not parse). The setting is inert
-    /// in v9, so this is a lightweight follow-up rather than a functional gap.
-    /// </summary>
-    public bool ManualActionRequired { get; private set; }
+    private sealed record SettingsFile(string Path, byte[] Content);
+
+    private readonly List<SettingsFile> _files;
+
+    private static readonly HashSet<string> _gateKeys = new(StringComparer.Ordinal) { GateKey };
+
+    // Do not publish settings diagnostics if installing the task was blocked.
+    private readonly List<UpgradeFinding> _findings = [];
+    public IReadOnlyList<UpgradeFinding> Findings => _findings;
 
     // ASPNETCORE_ENVIRONMENT names as they map onto the Altinn hosting environments used by the
     // BPMN 'env' attribute. Keep in sync with AltinnEnvironments in Altinn.App.Core.
@@ -65,12 +68,36 @@ internal sealed class AppSettingsEFormidlingRewriter
         ["produksjon"] = "production",
     };
 
-    public AppSettingsEFormidlingRewriter(string appFolder)
+    private AppSettingsEFormidlingRewriter(List<SettingsFile> files) => _files = files;
+
+    /// <summary>
+    /// Interpret and retire the gate from the same revision. If a setting changes while the
+    /// service task is being planned, its edit must fail verification instead of losing the change.
+    /// </summary>
+    public static async Task<AppSettingsEFormidlingRewriter> Read(string appFolder, bool cleanupOnly = false)
     {
-        _appFolder = appFolder;
+        var files = new List<SettingsFile>();
+        if (!Directory.Exists(appFolder))
+            return new(files);
+
+        foreach (var file in Directory.EnumerateFiles(appFolder, AppPaths.AppSettingsFilePattern))
+        {
+            try
+            {
+                var content = await File.ReadAllBytesAsync(file);
+                if (!cleanupOnly || MentionsGate(content))
+                    files.Add(new SettingsFile(file, content));
+            }
+            catch (Exception ex) when (cleanupOnly && ex is IOException or UnauthorizedAccessException)
+            {
+                // App settings already reports unreadable files. A check for leftover gates
+                // must not block an app that has no legacy shipment configuration.
+            }
+        }
+        return new(files);
     }
 
-    public IReadOnlyList<string> GetWarnings() => _warnings;
+    private static bool MentionsGate(byte[] source) => source.AsSpan().IndexOf("\"EnableEFormidling\""u8) >= 0;
 
     /// <summary>
     /// Computes the effective enablement per hosting environment: an environment-specific
@@ -79,21 +106,19 @@ internal sealed class AppSettingsEFormidlingRewriter
     /// </summary>
     public EFormidlingGate ReadGate()
     {
-        var baseValue = ReadFlag(Path.Combine(_appFolder, "appsettings.json")) ?? false;
-        var buckets = new Dictionary<string, bool?>(StringComparer.Ordinal)
-        {
-            ["development"] = null,
-            ["staging"] = null,
-            ["production"] = null,
-        };
+        var baseFile = _files.Find(file =>
+            Path.GetFileName(file.Path).Equals(AppPaths.AppSettingsFileName, StringComparison.OrdinalIgnoreCase)
+        );
+        var baseValue = baseFile is not null && ReadFlag(baseFile.Path, baseFile.Content) == true;
+        var overrides = new Dictionary<string, (bool Enabled, string File)>(StringComparer.Ordinal);
 
-        foreach (var file in EnumerateAppSettingsFiles())
+        foreach (var (file, source) in _files)
         {
             var environmentName = GetEnvironmentName(file);
             if (environmentName is null)
                 continue; // The base appsettings.json, already handled.
 
-            var value = ReadFlag(file);
+            var value = ReadFlag(file, source);
             if (value is null)
                 continue;
 
@@ -101,112 +126,107 @@ internal sealed class AppSettingsEFormidlingRewriter
             {
                 if (value != baseValue)
                 {
-                    _warnings.Add(
-                        $"{Path.GetFileName(file)} sets AppSettings:EnableEFormidling to {value} but the "
-                            + $"'{environmentName}' environment does not map to a known Altinn hosting environment. "
-                            + "The value was ignored - adjust <altinn:disabled> on the eFormidling service task "
-                            + "manually if needed."
+                    var fileName = Path.GetFileName(file);
+                    _findings.Add(
+                        UpgradeFinding.Review(
+                            "eformidling.unmappedEnvironment",
+                            $"{fileName} sets AppSettings:EnableEFormidling to {value.Value} but the "
+                                + $"'{environmentName}' environment does not map to a known Altinn hosting environment. "
+                                + "The value was ignored - adjust <altinn:disabled> on the eFormidling service task "
+                                + "manually if needed.",
+                            [GateEvidence(file)]
+                        )
                     );
                 }
                 continue;
             }
 
-            if (buckets[bucket] is { } existing && existing != value)
+            if (overrides.TryGetValue(bucket, out var existing) && existing.Enabled != value)
             {
-                _warnings.Add(
-                    $"Multiple appsettings files disagree about AppSettings:EnableEFormidling for the "
-                        + $"'{bucket}' hosting environment. Treated it as enabled - adjust <altinn:disabled> on "
-                        + "the eFormidling service task manually if needed."
+                _findings.Add(
+                    UpgradeFinding.Review(
+                        "eformidling.conflictingEnvironment",
+                        $"Multiple appsettings files disagree about AppSettings:EnableEFormidling for the "
+                            + $"'{bucket}' hosting environment. Treated it as enabled - adjust <altinn:disabled> on "
+                            + "the eFormidling service task manually if needed.",
+                        [GateEvidence(existing.File), GateEvidence(file)]
+                    )
                 );
-                buckets[bucket] = true;
+                if (!existing.Enabled)
+                    overrides[bucket] = (true, file);
                 continue;
             }
 
-            buckets[bucket] = value;
+            overrides[bucket] = (value.Value, file);
         }
 
-        return new EFormidlingGate(
-            buckets["development"] ?? baseValue,
-            buckets["staging"] ?? baseValue,
-            buckets["production"] ?? baseValue
-        );
+        bool Enabled(string environment) =>
+            overrides.TryGetValue(environment, out var setting) ? setting.Enabled : baseValue;
+        return new EFormidlingGate(Enabled("development"), Enabled("staging"), Enabled("production"));
     }
 
     /// <summary>
-    /// Removes every whole-line <c>"EnableEFormidling": true/false</c> property from the app's
-    /// appsettings files, preserving the surrounding formatting (same approach as the
-    /// enablePdfCreation migration). Files where the property has unexpected formatting are left
-    /// unchanged with a warning. Verifies each result still parses.
+    /// Only retire a whole-line switch after its metadata was successfully removed. Look for the
+    /// same blocked edits on a retry, without changing settings in apps that had no legacy block.
     /// </summary>
-    public async Task StripEnableEFormidling()
+    public IReadOnlyList<DocumentEdit> PlanGateCleanup(bool retire)
     {
-        foreach (var file in EnumerateAppSettingsFiles())
+        var edits = new List<DocumentEdit>();
+        foreach (var (file, source) in _files)
         {
-            var original = await File.ReadAllTextAsync(file);
-            if (!original.Contains("\"EnableEFormidling\"", StringComparison.Ordinal))
+            if (!MentionsGate(source))
                 continue;
 
-            var lines = original.Split('\n');
-            var kept = new List<string>(lines.Length);
-
-            for (var i = 0; i < lines.Length; i++)
-            {
-                var line = lines[i];
-                if (!IsEnableEFormidlingLine(line))
-                {
-                    if (line.Contains("\"EnableEFormidling\"", StringComparison.Ordinal))
-                    {
-                        ManualActionRequired = true;
-                        _warnings.Add(
-                            $"Found EnableEFormidling on a line with unexpected formatting in "
-                                + $"{Path.GetFileName(file)} (line {i + 1}); left it in place - the setting has no "
-                                + "effect in v9 and can be removed manually."
-                        );
-                    }
-                    kept.Add(line);
-                    continue;
-                }
-
-                var nextMeaningful = NextMeaningfulLine(lines, i);
-                if (nextMeaningful.StartsWith('}') && kept.Count > 0)
-                {
-                    var prev = kept[^1];
-                    var content = prev.TrimEnd();
-                    if (content.EndsWith(','))
-                        kept[^1] = content[..^1] + prev[content.Length..];
-                }
-            }
-
-            var result = string.Join('\n', kept);
-            if (string.Equals(result, original, StringComparison.Ordinal))
+            // Locate and verify the nested setting with the same editor as the other settings
+            // rules. A comment, a string value or a switch under a different section is unrelated.
+            var edit = AppSettingsDocument.Read(source)?.Remove(_gateKeys, allowTrailingComment: false);
+            if (edit?.Decisions is not [var gate])
                 continue;
 
-            try
+            var fileName = Path.GetFileName(file);
+            // The gate editor accepts only literal true and false, optionally quoted. An unusual
+            // value needs review even if the JSON editor could safely remove its entire line.
+            if (edit.Replacement is null || gate.Flag?.Literal.Trim('"') is not ("true" or "false"))
             {
-                using var _ = JsonDocument.Parse(result);
-            }
-            catch (JsonException ex)
-            {
-                ManualActionRequired = true;
-                _warnings.Add(
-                    $"Removing EnableEFormidling from {Path.GetFileName(file)} would produce invalid JSON "
-                        + $"({ex.Message}). Left the file unchanged - the setting has no effect in v9 and can be "
-                        + "removed manually."
+                _findings.Add(
+                    UpgradeFinding.Review(
+                        "eformidling.retainedGate",
+                        $"Found EnableEFormidling on a line with unexpected formatting in "
+                            + $"{fileName} (line {gate.Line}); left it in place - the setting has no "
+                            + "effect in v9 and can be removed manually.",
+                        [GateEvidence(file, gate.Line)]
+                    )
                 );
                 continue;
             }
 
-            await File.WriteAllTextAsync(file, result);
+            try
+            {
+                // The legacy gate reader expects strict JSON.
+                using var _ = JsonDocument.Parse(Utf8TextFile.Decode(edit.Replacement).Text);
+            }
+            catch (JsonException ex)
+            {
+                _findings.Add(
+                    UpgradeFinding.Review(
+                        "eformidling.invalidGateRewrite",
+                        $"Removing EnableEFormidling from {fileName} would produce invalid JSON "
+                            + $"({ex.Message}). Left the file unchanged - the setting has no effect in v9 and can be "
+                            + "removed manually.",
+                        [GateEvidence(file, gate.Line)]
+                    )
+                );
+                continue;
+            }
+
+            if (retire)
+                edits.Add(new DocumentEdit(file, source, edit.Replacement));
         }
+        return edits;
     }
 
-    private IEnumerable<string> EnumerateAppSettingsFiles()
-    {
-        if (!Directory.Exists(_appFolder))
-            return [];
-
-        return Directory.EnumerateFiles(_appFolder, "appsettings*.json", SearchOption.TopDirectoryOnly);
-    }
+    private static UpgradeEvidence GateEvidence(string file, int line = 0) =>
+        UpgradeEvidence.InApp(Path.GetFileName(file), line, GateKey);
 
     /// <summary>Returns the environment part of appsettings.{Environment}.json, or null for appsettings.json.</summary>
     private static string? GetEnvironmentName(string file)
@@ -220,14 +240,14 @@ internal sealed class AppSettingsEFormidlingRewriter
         return name[prefix.Length..^suffix.Length];
     }
 
-    private bool? ReadFlag(string file)
+    private bool? ReadFlag(string file, byte[] source)
     {
-        if (!File.Exists(file))
-            return null;
-
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            // Match the encoding detection of the legacy reader, including BOMs.
+            using var stream = new MemoryStream(source, writable: false);
+            using var reader = new StreamReader(stream);
+            using var doc = JsonDocument.Parse(reader.ReadToEnd());
             if (
                 doc.RootElement.ValueKind != JsonValueKind.Object
                 || !doc.RootElement.TryGetProperty("AppSettings", out var appSettings)
@@ -249,45 +269,27 @@ internal sealed class AppSettingsEFormidlingRewriter
         }
         catch (JsonException ex)
         {
-            _warnings.Add($"Could not parse {Path.GetFileName(file)} ({ex.Message}); ignored it.");
+            _findings.Add(
+                UpgradeFinding.Review(
+                    "eformidling.unreadableAppSettings",
+                    $"Could not parse {Path.GetFileName(file)} ({ex.Message}); ignored it.",
+                    [GateEvidence(file)]
+                )
+            );
             return null;
         }
     }
 
     private bool? WarnUnparsableFlag(string file, JsonElement flag)
     {
-        _warnings.Add(
-            $"AppSettings:EnableEFormidling in {Path.GetFileName(file)} has an unexpected value "
-                + $"({flag.GetRawText()}); treated it as unset."
+        _findings.Add(
+            UpgradeFinding.Review(
+                "eformidling.invalidGate",
+                $"AppSettings:EnableEFormidling in {Path.GetFileName(file)} has an unexpected value "
+                    + $"({flag.GetRawText()}); treated it as unset.",
+                [GateEvidence(file)]
+            )
         );
         return null;
-    }
-
-    private static string NextMeaningfulLine(string[] lines, int from)
-    {
-        for (var i = from + 1; i < lines.Length; i++)
-        {
-            var trimmed = lines[i].TrimStart();
-            if (trimmed.Length > 0)
-                return trimmed;
-        }
-
-        return string.Empty;
-    }
-
-    private static bool IsEnableEFormidlingLine(string line)
-    {
-        // Match a whole line of the form `"EnableEFormidling": true,` (value true/false, quoted or
-        // not, comma optional) and nothing else, so removing the line cannot take other content.
-        var trimmed = line.Trim();
-        if (!trimmed.StartsWith("\"EnableEFormidling\"", StringComparison.Ordinal))
-            return false;
-
-        var rest = trimmed["\"EnableEFormidling\"".Length..].TrimStart();
-        if (!rest.StartsWith(':'))
-            return false;
-
-        rest = rest[1..].TrimStart().TrimEnd(',').TrimEnd().Trim('"');
-        return rest is "true" or "false";
     }
 }

@@ -1,4 +1,7 @@
 using System.Text.Json;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
+using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -9,9 +12,6 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// </summary>
 internal sealed class TaskUiSettings
 {
-    public const string LayoutSetsFileName = "layout-sets.json";
-    public const string SettingsFileName = "Settings.json";
-
     public static readonly JsonDocumentOptions JsonOptions = new()
     {
         CommentHandling = JsonCommentHandling.Skip,
@@ -19,150 +19,105 @@ internal sealed class TaskUiSettings
     };
 
     private readonly string _projectFolder;
+    private readonly Lazy<LayoutSetRevision?> _layoutSets;
+    private readonly Lazy<ValueList<string>> _verifiedTaskFolders;
 
-    public TaskUiSettings(string projectFolder)
+    internal TaskUiSettings(AppFiles files)
     {
-        _projectFolder = projectFolder;
-        // The same two locations the layout-set migration accepts.
-        UiFolder = Array.Find(
-            [Path.Combine(projectFolder, "App", "ui"), Path.Combine(projectFolder, "ui")],
-            Directory.Exists
-        );
+        _projectFolder = files.Root;
+        _layoutSets = new Lazy<LayoutSetRevision?>(files.ReadLayoutSets);
+        // A retained mapping can describe a partial conversion. Reuse the same collision,
+        // binding and copy checks against this revision, only if a later rule needs proof.
+        _verifiedTaskFolders = new(() => new LayoutSetsToTaskUiMigrator(files).ReadLayoutPlan().VerifiedTaskFolders);
+        var ui = AppFiles.UiDirectory(files.Root);
+        UiFolder = Directory.Exists(ui) ? ui : null;
     }
+
+    // One task or PDF pass may resolve many folders against the same retained v8 mapping.
+    internal LayoutSetRevision? LayoutSets => _layoutSets.Value;
+
+    internal bool CanUseTaskFolder(string taskId) =>
+        LayoutSets is null || _verifiedTaskFolders.Value.Contains(taskId, StringComparer.Ordinal);
+
+    internal static string MappingDiagnostic(LayoutSetRevision mapping) =>
+        mapping switch
+        {
+            { InvalidEncoding: true } => "invalid UTF-8 encoding",
+            { Diagnostic: { } diagnostic } => diagnostic,
+            _ => "invalid layout-sets.json",
+        };
 
     /// <summary>The app's ui folder; null when it has none.</summary>
     public string? UiFolder { get; }
 
     /// <summary>A path as the upgrade reports it: relative to the project folder, with forward slashes.</summary>
-    public string DisplayPath(string path) => Path.GetRelativePath(_projectFolder, path).Replace('\\', '/');
+    public string DisplayPath(string path) => UpgradeEvidence.Relative(_projectFolder, path);
 
     /// <summary>
     /// The data model the task's UI settings name: <c>defaultDataType</c> in the task folder, where the layout-set
     /// migration moves the layout set's <c>dataType</c>, or else the <c>dataType</c> of the task's layout set; null
-    /// when neither names one. A file that is not valid JSON is passed to <paramref name="reportUnreadable"/> and
+    /// when neither names one. A file that is not valid JSON is reported through <paramref name="findings"/> and
     /// skipped.
     /// </summary>
-    public string? FindDataTypeForTask(string taskId, Action<string> reportUnreadable) =>
-        FindDataType(
-            taskId,
-            $"task '{taskId}'",
-            layoutSetsFile => FindLayoutSetForTask(layoutSetsFile, taskId)?.DataType,
-            reportUnreadable
-        );
+    public string? FindDataTypeForTask(string taskId, List<UpgradeFinding>? findings = null) =>
+        FindDataType(taskId, isTask: true, findings);
 
     /// <summary>
     /// The data model of the layout set <paramref name="layoutSetId"/>, as <see cref="FindDataTypeForTask"/> finds
     /// a task's: <c>defaultDataType</c> in the folder the layout-set migration named after the layout set, or else
     /// its <c>dataType</c> in layout-sets.json.
     /// </summary>
-    public string? FindDataTypeForLayoutSet(string layoutSetId, Action<string> reportUnreadable) =>
-        FindDataType(
-            layoutSetId,
-            $"layout set '{layoutSetId}'",
-            layoutSetsFile => FindLayoutSet(layoutSetsFile, set => StringValue(set, "id") == layoutSetId)?.DataType,
-            reportUnreadable
-        );
+    public string? FindDataTypeForLayoutSet(string layoutSetId, List<UpgradeFinding>? findings = null) =>
+        FindDataType(layoutSetId, isTask: false, findings);
 
-    private string? FindDataType(
-        string folderName,
-        string owner,
-        Func<string, string?> fromLayoutSets,
-        Action<string> reportUnreadable
-    )
+    private string? FindDataType(string folderName, bool isTask, List<UpgradeFinding>? findings)
     {
         if (UiFolder is not { } uiFolder)
             return null;
 
-        var settingsFile = Path.Combine(uiFolder, folderName, SettingsFileName);
+        var owner = isTask ? $"task '{folderName}'" : $"layout set '{folderName}'";
+        var settingsFile = Path.Combine(uiFolder, folderName, AppPaths.TaskSettingsFileName);
         if (IsPlainFolderName(folderName) && File.Exists(settingsFile))
         {
-            try
+            var settings = V9TaskSettingsDocument.Parse(File.ReadAllBytes(settingsFile));
+            if (settings is null)
             {
-                using var settings = JsonDocument.Parse(File.ReadAllText(settingsFile), JsonOptions);
-                if (
-                    settings.RootElement.ValueKind == JsonValueKind.Object
-                    && settings.RootElement.TryGetProperty("defaultDataType", out var defaultDataType)
-                    && NonBlankString(defaultDataType) is { } dataType
+                var path = DisplayPath(settingsFile);
+                findings?.Add(
+                    UpgradeFinding.Review(
+                        "process.unreadableModelSettings",
+                        $"{path} is not valid JSON for task settings or has ambiguous declarations, "
+                            + $"so the data model of {owner} was not read from it.",
+                        [new(path, 0, "defaultDataType")]
+                    )
+                );
+            }
+            else if (settings.DefaultDataType is { } dataType)
+            {
+                return dataType;
+            }
+        }
+
+        if (LayoutSets is not { } mapping)
+            return null;
+        if (mapping.Document is not { } document)
+        {
+            var path = DisplayPath(Path.Combine(uiFolder, AppPaths.LayoutSetsFileName));
+            findings?.Add(
+                UpgradeFinding.Review(
+                    "process.unreadableModelMapping",
+                    $"{path} is not valid JSON ({MappingDiagnostic(mapping)}), so the data model of {owner} was not read from it.",
+                    [new(path, 0, "sets")]
                 )
-                {
-                    return dataType;
-                }
-            }
-            catch (JsonException ex)
-            {
-                reportUnreadable(Unreadable(settingsFile, owner, ex));
-            }
-        }
-
-        var layoutSetsFile = Path.Combine(uiFolder, LayoutSetsFileName);
-        if (!File.Exists(layoutSetsFile))
-            return null;
-
-        try
-        {
-            return fromLayoutSets(layoutSetsFile);
-        }
-        catch (JsonException ex)
-        {
-            reportUnreadable(Unreadable(layoutSetsFile, owner, ex));
+            );
             return null;
         }
+
+        var layout = isTask ? document.FirstForTask(folderName) : document.FirstWithId(folderName);
+        return string.IsNullOrWhiteSpace(layout?.DataType) ? null : layout.DataType;
     }
 
     /// <summary>Whether a path built from <paramref name="name"/> stays a folder directly in the ui folder.</summary>
     public static bool IsPlainFolderName(string name) =>
         name.Length > 0 && name is not ("." or "..") && name.IndexOfAny(['/', '\\']) < 0;
-
-    /// <summary>
-    /// The id and data model of the first layout set whose <c>tasks</c> include <paramref name="taskId"/>, which is
-    /// the set the v8 frontend rendered the task with; null when no set does.
-    /// </summary>
-    public static (string? Id, string? DataType)? FindLayoutSetForTask(string layoutSetsFile, string taskId) =>
-        FindLayoutSet(
-            layoutSetsFile,
-            set =>
-                set.TryGetProperty("tasks", out var tasks)
-                && tasks.ValueKind == JsonValueKind.Array
-                && tasks.EnumerateArray().Any(t => t.ValueKind == JsonValueKind.String && t.GetString() == taskId)
-        );
-
-    /// <summary>The id and data model of the first layout set that <paramref name="matches"/>.</summary>
-    private static (string? Id, string? DataType)? FindLayoutSet(string layoutSetsFile, Func<JsonElement, bool> matches)
-    {
-        using var layoutSets = JsonDocument.Parse(File.ReadAllText(layoutSetsFile), JsonOptions);
-        if (
-            layoutSets.RootElement.ValueKind != JsonValueKind.Object
-            || !layoutSets.RootElement.TryGetProperty("sets", out var sets)
-            || sets.ValueKind != JsonValueKind.Array
-        )
-        {
-            return null;
-        }
-
-        foreach (var set in sets.EnumerateArray())
-        {
-            if (set.ValueKind == JsonValueKind.Object && StringValue(set, "id") is { } id && matches(set))
-            {
-                var dataType = set.TryGetProperty("dataType", out var dataTypeValue)
-                    ? NonBlankString(dataTypeValue)
-                    : null;
-                return (id, dataType);
-            }
-        }
-
-        return null;
-    }
-
-    private static string? StringValue(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
-
-    private static string? NonBlankString(JsonElement value) =>
-        value.ValueKind == JsonValueKind.String && value.GetString() is { } text && !string.IsNullOrWhiteSpace(text)
-            ? text
-            : null;
-
-    private string Unreadable(string file, string owner, JsonException ex) =>
-        $"{DisplayPath(file)} is not valid JSON ({ex.Message}), so the data model of {owner} was not read from it.";
 }

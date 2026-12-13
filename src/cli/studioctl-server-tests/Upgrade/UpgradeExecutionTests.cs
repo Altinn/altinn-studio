@@ -1,0 +1,239 @@
+using System.Text.Json;
+using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.StudioctlServer.Studioctl;
+using LibGit2Sharp;
+using Microsoft.AspNetCore.Http;
+using Studioctl.Tests.Upgrade.v8Tov9;
+
+namespace Studioctl.Tests.Upgrade;
+
+public sealed class UpgradeExecutionTests
+{
+    [Fact]
+    public async Task PlanAndApplyAgreeAndStageOnlyTheProposedChanges()
+    {
+        using var app = new TempAppFolder();
+        app.WriteSourceApp();
+        app.CommitEverything();
+        var token = TestContext.Current.CancellationToken;
+        var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        using var service = new AppUpgradeService();
+        var index = Path.Combine(app.Root, ".git", "index");
+        var originalIndex = await File.ReadAllBytesAsync(index, token);
+        using var proposed = await new UpgradeEngine().Plan(
+            new UpgradeRequest(app.Root, UpgradeTarget.V9),
+            cancellationToken: token
+        );
+        Assert.True(proposed.CanApply, proposed.Error);
+        Assert.NotEmpty(proposed.Changes);
+        Assert.Empty(proposed.AppliedPaths);
+        Assert.Equal(originalIndex, await File.ReadAllBytesAsync(index, token));
+        Assert.False(Directory.Exists(Path.Combine(app.Root, "App", "obj")));
+        Assert.Contains("net10.0", app.Read("App.csproj"));
+
+        var events = new List<UpgradeProgress>();
+        void Observe(UpgradeProgress activity)
+        {
+            events.Add(activity);
+            if (activity is { Phase: UpgradePhase.Apply, State: UpgradeActivityState.Started })
+                app.Write("../Sibling.txt", "concurrent");
+        }
+        var result = await service.RunAsync(request, token, Observe);
+        var applied = Assert.IsType<UpgradeSummary>(result.Summary);
+        Assert.Equal(proposed.Outcome, applied.Outcome);
+        Assert.Single(events.Select(e => e.RunId).Distinct());
+        Assert.Equal(Enumerable.Range(1, events.Count), events.Select(e => e.Sequence));
+        Assert.Equal(UpgradeOperation.WaitForService, events[0].Operation);
+        Assert.Equal(UpgradeOperation.Stage, events[^1].Operation);
+        Assert.Equal(UpgradeActivityState.Completed, events[^1].State);
+        foreach (var group in events.GroupBy(e => (e.Operation, e.RuleId)))
+        {
+            var terminal = Assert.Single(group, e => e.State != UpgradeActivityState.Started);
+            if (group.Count() == 1)
+                Assert.True(terminal.State is UpgradeActivityState.Skipped or UpgradeActivityState.Blocked);
+            else
+                Assert.True(
+                    Assert.Single(group, e => e.State == UpgradeActivityState.Started).Sequence < terminal.Sequence
+                );
+        }
+        var finished = events.Where(o => o.State != UpgradeActivityState.Started).ToList();
+        Assert.Equal(finished.Count, applied.Operations.Count);
+        var observedRules = events
+            .Where(e => e.State == UpgradeActivityState.Started)
+            .Select(e => e.RuleId)
+            .OfType<string>()
+            .ToArray();
+        Assert.Equal(
+            observedRules,
+            applied.Operations.Select(op => op.Step).OfType<UpgradeStep>().Select(step => step.RuleId)
+        );
+        Assert.Equal(UpgradeTarget.V9, applied.Target);
+        Assert.Equal(proposed.Outcome, applied.PlanOutcome);
+        var staged = Assert.IsType<UpgradeFinding>(applied.Staging);
+        Assert.Equal("git.staged", staged.Code);
+        Assert.All(applied.Changes, change => Assert.True(change.Applied && change.Staged, change.Path));
+        using var repo = new Repository(app.Root);
+        Assert.Equal(FileStatus.ModifiedInWorkdir, repo.RetrieveStatus("Sibling.txt"));
+        Assert.Equal(FileStatus.ModifiedInIndex, repo.RetrieveStatus("App/App.csproj"));
+    }
+
+    [Fact]
+    public async Task ApplyConflictIdentifiesTheFailurePhaseWithoutStoringTheDiagnostic()
+    {
+        using var app = new TempAppFolder();
+        app.WriteSourceApp();
+        app.CommitEverything();
+        var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        var events = new List<UpgradeProgress>();
+        void Observe(UpgradeProgress activity)
+        {
+            events.Add(activity);
+            if (activity is { Phase: UpgradePhase.Apply, State: UpgradeActivityState.Started })
+                app.Write("App.csproj", "concurrent edit");
+        }
+        using var service = new AppUpgradeService();
+        var result = await service.RunAsync(request, TestContext.Current.CancellationToken, Observe);
+
+        Assert.Equal(1, result.ExitCode);
+        var summary = Assert.IsType<UpgradeSummary>(result.Summary);
+        Assert.Equal(UpgradeOutcome.Completed, summary.PlanOutcome);
+        Assert.Equal(UpgradeOutcome.Failed, summary.Outcome);
+        Assert.Equal(UpgradeOperation.Apply, events[^1].Operation);
+        Assert.Equal(UpgradeActivityState.Failed, events[^1].State);
+        Assert.NotEmpty(summary.Changes);
+        Assert.All(summary.Changes, c => Assert.False(c.Applied || c.Staged, c.Path));
+        Assert.Equal("concurrent edit", app.Read("App.csproj"));
+        Assert.Contains("App/App.csproj", result.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task IgnoredTaskPageCannotLeaveOnlyTheSourceDeletionInGit()
+    {
+        using var app = new TempAppFolder();
+        app.WriteSourceApp();
+        app.Write("config/applicationmetadata.json", """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""");
+        app.Write("ui/layout-sets.json", """{"sets":[{"id":"form","tasks":["Task_1"],"dataType":"model"}]}""");
+        app.Write("ui/form/layouts/Page.json", """{"data":{"layout":[]}}""");
+        const string source = "App/ui/form/layouts/Page.json";
+        const string destination = "App/ui/Task_1/layouts/Page.json";
+        app.Write("../.gitignore", destination + "\n");
+        app.CommitEverything();
+
+        var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        using var service = new AppUpgradeService();
+        var result = await service.RunAsync(request, TestContext.Current.CancellationToken);
+        var summary = Assert.IsType<UpgradeSummary>(result.Summary);
+        Assert.Contains(summary.Changes, c => c.Path == source && c.Proposal.AfterHash is null);
+        Assert.Contains(summary.Changes, c => c.Path == destination && c.Proposal.BeforeHash is null);
+        using var repo = new Repository(app.Root);
+        using var staged = repo.Diff.Compare<TreeChanges>(repo.Head.Tip.Tree, DiffTargets.Index);
+        Assert.Empty(staged);
+        Assert.False(repo.RetrieveStatus().IsDirty);
+        Assert.False(File.Exists(Path.Combine(app.Root, destination)));
+        Assert.True(File.Exists(Path.Combine(app.Root, source)));
+        Assert.Equal(1, result.ExitCode);
+        var problem = Assert.IsType<UpgradeFinding>(summary.Problem);
+        Assert.Equal("git.ignoredDestination", problem.Code);
+        Assert.Equal(destination, Assert.Single(problem.Evidence).Path);
+        Assert.All(summary.Changes, c => Assert.False(c.Applied || c.Staged, c.Path));
+    }
+
+    [Fact]
+    public async Task CancellationBeforePublicationLeavesTheWorkingCopyAndIndexAlone()
+    {
+        using var app = new TempAppFolder();
+        app.WriteSourceApp();
+        app.CommitEverything();
+        var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var events = new List<UpgradeProgress>();
+        void Observe(UpgradeProgress activity)
+        {
+            events.Add(activity);
+            if (activity is { Phase: UpgradePhase.Verify, State: UpgradeActivityState.Started })
+                cancellation.Cancel();
+        }
+        using var service = new AppUpgradeService();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.RunAsync(request, cancellation.Token, Observe)
+        );
+        Assert.True(cancellation.IsCancellationRequested);
+        Assert.Equal(UpgradeOperation.Verify, events[^1].Operation);
+        Assert.Equal(UpgradeActivityState.Cancelled, events[^1].State);
+        using var repo = new Repository(app.Root);
+        Assert.False(repo.RetrieveStatus().IsDirty);
+        Assert.False(Directory.Exists(Path.Combine(app.Root, "App", "obj")));
+    }
+
+    [Fact]
+    public async Task UnavailableTargetLeavesAllApplicationFilesIntact()
+    {
+        using var app = new TempAppFolder();
+        app.Write("../NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>");
+        app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="8.8.0" />
+                <PackageReference Include="Swashbuckle.AspNetCore" Version="6.5.0" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        app.Write("ui/form/layouts/Page.json", """{"data":{"layout":[{"id":"a","type":"Header"}]}}""");
+        app.CommitEverything();
+        using var service = new AppUpgradeService();
+        var result = await service.RunAsync(
+            new AppUpgradeRequest("v9", app.Root, null, false, false),
+            TestContext.Current.CancellationToken
+        );
+        Assert.Equal(1, result.ExitCode);
+        Assert.Empty(Assert.IsType<UpgradeSummary>(result.Summary).Changes);
+        using var repo = new Repository(app.Root);
+        Assert.False(repo.RetrieveStatus().IsDirty);
+    }
+
+    [Fact]
+    public async Task DirtyCheckoutHasAStableRefusalCodeWithoutPersistingLocalDiagnostics()
+    {
+        using var app = new TempAppFolder();
+        app.WriteSourceApp();
+        app.CommitEverything();
+        app.Write("Program.cs", "private work");
+        using var service = new AppUpgradeService();
+        var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        var result = await service.RunAsync(request, TestContext.Current.CancellationToken);
+        Assert.False(result.IsValid);
+        var report = Assert.IsType<UpgradeSummary>(result.Summary);
+        Assert.Equal("checkout.dirty", report.Problem?.Code);
+        Assert.Null(report.PlanOutcome);
+        Assert.Empty(report.Changes);
+        Assert.Empty(report.Findings);
+        Assert.Equal("private work", app.Read("Program.cs"));
+    }
+
+    [Fact]
+    public async Task UnavailableSdkReturnsTheOriginalBadRequest()
+    {
+        using var app = new TempAppFolder();
+        app.Write("App.csproj", "<Project/>");
+        var failure = UpgradeFinding.Failed(
+            "sdk.start",
+            $"dotnet could not be started for {app.Root}: SDK unavailable."
+        );
+        using var service = new AppUpgradeService((_, _, _) => Task.FromResult<UpgradeFinding?>(failure));
+        var request = new AppUpgradeRequest("v9", app.Root, null, false, false);
+        var response = await Endpoints.RunUpgrade(service, request, TestContext.Current.CancellationToken);
+        Assert.Equal(
+            StatusCodes.Status400BadRequest,
+            Assert.IsAssignableFrom<IStatusCodeHttpResult>(response).StatusCode
+        );
+        var value = Assert.IsAssignableFrom<IValueHttpResult>(response).Value;
+        var json = JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
+        Assert.Equal("message", Assert.Single(json.EnumerateObject()).Name);
+        Assert.Contains("SDK unavailable", json.GetProperty("message").GetString(), StringComparison.Ordinal);
+    }
+}
