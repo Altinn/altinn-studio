@@ -27,12 +27,16 @@ internal sealed class AppUpgradeService : IDisposable
         if (UpgradeKinds.Target(request.Kind) is not { } target)
             return AppUpgradeResult.Invalid($"unsupported upgrade kind: {request.Kind}");
 
-        var run = new UpgradeRun(target, progress);
+        var report = new UpgradeReport(progress);
         var projectFolder = Path.GetFullPath(request.ProjectFolder);
         if (!Directory.Exists(projectFolder))
-            return run.Refuse(UpgradeFinding.Failed("checkout.missing", new CheckoutLocation(projectFolder)));
+            return Refuse(
+                target,
+                report,
+                UpgradeFinding.Failed("checkout.missing", new CheckoutLocation(projectFolder))
+            );
 
-        using var wait = run.Trace.Start(UpgradePhase.Inspect, UpgradeOperation.WaitForService, cancellationToken);
+        using var wait = report.Start(UpgradePhase.Inspect, UpgradeOperation.WaitForService, cancellationToken);
         await _upgradeLock.WaitAsync(cancellationToken);
         try
         {
@@ -43,7 +47,7 @@ internal sealed class AppUpgradeService : IDisposable
                 request.StudioRoot,
                 request.ConvertPackageReferences
             );
-            return await ExecuteAsync(upgrade, request.AllowDirty, run, cancellationToken);
+            return await ExecuteAsync(upgrade, request.AllowDirty, report, cancellationToken);
         }
         finally
         {
@@ -54,104 +58,130 @@ internal sealed class AppUpgradeService : IDisposable
     private async Task<AppUpgradeResult> ExecuteAsync(
         UpgradeRequest request,
         bool allowDirty,
-        UpgradeRun run,
+        UpgradeReport report,
         CancellationToken cancellationToken
     )
     {
         var projectFolder = request.ProjectFolder;
+        UpgradePlan? plan = null;
+        var staged = new HashSet<string>(StringComparer.Ordinal);
         var phase = "planning";
         try
         {
-            using var checkout = run.Trace.Start(
-                UpgradePhase.Inspect,
-                UpgradeOperation.CheckCheckout,
-                cancellationToken
-            );
+            using var checkout = report.Start(UpgradePhase.Inspect, UpgradeOperation.CheckCheckout, cancellationToken);
             if (!allowDirty && !GitOperations.IsWorkingTreeClean(projectFolder, out var gitError))
             {
                 checkout.End(UpgradeActivityState.Blocked);
-                return run.Refuse(
+                return Refuse(
+                    request.Target,
+                    report,
                     gitError is null
                         ? UpgradeFinding.Failed("checkout.dirty")
                         : UpgradeFinding.Failed("checkout.statusFailed", new GitDiagnostic(gitError))
                 );
             }
             checkout.End(allowDirty ? UpgradeActivityState.Skipped : UpgradeActivityState.Completed);
-            using var plan = await _engine.Plan(run.Trace, request, cancellationToken);
+            plan = await _engine.Plan(report, request, cancellationToken);
             if (plan.Assessment is { Outcome: UpgradeOutcome.Refused, Problem: { } problem })
+                return Refuse(request.Target, report, problem, plan);
+
+            if (!plan.CanApply)
             {
-                run.Record(plan);
-                return run.Refuse(problem);
+                report.Omit(UpgradePhase.Apply, UpgradeOperation.Apply, UpgradeActivityState.NotRun);
+                report.Omit(UpgradePhase.Finish, UpgradeOperation.Stage, UpgradeActivityState.NotRun);
+                return Finish(plan.Assessment.Outcome);
             }
 
-            // Applying consumes the plan. Keep the decision for staging and the final receipt.
-            var publish = plan.CanApply;
-            UpgradeFinding? blocked = null;
-            try
+            phase = "staging";
+            if (
+                !allowDirty
+                && GitOperations.CheckNewFiles(projectFolder, plan.Assessment.Changes, cancellationToken) is { } blocked
+            )
             {
-                if (publish && !allowDirty)
-                {
-                    phase = "staging";
-                    blocked = GitOperations.CheckNewFiles(projectFolder, plan.Assessment.Changes, cancellationToken);
-                }
-                if (publish && blocked is null)
-                {
-                    phase = "apply";
-                    using var apply = run.Trace.Start(UpgradePhase.Apply, UpgradeOperation.Apply, cancellationToken);
-                    // This host publishes immediately. Leave unrelated concurrent edits alone.
-                    plan.Apply(UpgradeValidation.Destinations, cancellationToken: cancellationToken);
-                    apply.End();
-                }
-                else
-                    run.Trace.Omit(
-                        UpgradePhase.Apply,
-                        UpgradeOperation.Apply,
-                        blocked is null ? UpgradeActivityState.NotRun : UpgradeActivityState.Blocked
-                    );
-            }
-            finally
-            {
-                run.Record(plan);
-            }
-
-            if (blocked is not null)
-            {
-                run.Trace.Omit(UpgradePhase.Finish, UpgradeOperation.Stage, UpgradeActivityState.NotRun);
-                return run.Finish(
+                report.Omit(UpgradePhase.Apply, UpgradeOperation.Apply, UpgradeActivityState.Blocked);
+                report.Omit(UpgradePhase.Finish, UpgradeOperation.Stage, UpgradeActivityState.NotRun);
+                return Finish(
                     UpgradeOutcome.Failed,
                     blocked,
                     new UpgradeCheck("staging", UpgradeCheckStatus.Blocked) { Code = blocked.Code }
                 );
             }
 
-            if (publish && !allowDirty)
+            phase = "apply";
+            using (var apply = report.Start(UpgradePhase.Apply, UpgradeOperation.Apply, cancellationToken))
+            {
+                // This host publishes immediately. Leave unrelated concurrent edits alone.
+                plan.Apply(UpgradeValidation.Destinations, cancellationToken: cancellationToken);
+                apply.End();
+            }
+
+            if (allowDirty)
+                report.Omit(UpgradePhase.Finish, UpgradeOperation.Stage, UpgradeActivityState.Skipped);
+            else
             {
                 phase = "staging";
-                var staging = run.Stage(projectFolder, cancellationToken);
+                var staging = Stage(projectFolder, plan.Assessment.Changes, report, staged, cancellationToken);
                 if (staging.IsFailure)
-                    return run.Finish(
-                        UpgradeOutcome.Failed,
-                        staging,
-                        new UpgradeCheck(phase, UpgradeCheckStatus.Failed)
-                    );
+                    return Finish(UpgradeOutcome.Failed, staging, new UpgradeCheck(phase, UpgradeCheckStatus.Failed));
             }
-            else
-                run.Trace.Omit(
-                    UpgradePhase.Finish,
-                    UpgradeOperation.Stage,
-                    publish ? UpgradeActivityState.Skipped : UpgradeActivityState.NotRun
-                );
-            return run.Finish(plan.Assessment.Outcome);
+            return Finish(plan.Assessment.Outcome);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return run.Finish(
+            return Finish(
                 UpgradeOutcome.Failed,
                 UpgradeFinding.Failed("checkout.publicationFailed", new GitDiagnostic(ex.Message)),
                 new UpgradeCheck(phase, UpgradeCheckStatus.Failed)
             );
         }
+        finally
+        {
+            plan?.Dispose();
+        }
+
+        AppUpgradeResult Finish(UpgradeOutcome outcome, UpgradeFinding? problem = null, UpgradeCheck? failure = null) =>
+            AppUpgradeResult.From(
+                new UpgradeSummary(request.Target, outcome, report, plan, staged, problem, failure),
+                plan?.Output ?? "",
+                plan?.Error ?? "",
+                plan?.Paths
+            );
     }
+
+    // Apply either published every proposed path or threw before reaching this point.
+    private static UpgradeFinding Stage(
+        string projectFolder,
+        IReadOnlyList<UpgradeChange> changes,
+        UpgradeReport report,
+        HashSet<string> staged,
+        CancellationToken token
+    )
+    {
+        const string id = "git.staging";
+        using var activity = report.Start(UpgradePhase.Finish, UpgradeOperation.Stage, token, id);
+        token.ThrowIfCancellationRequested();
+        var finding = GitOperations.StageChanges(projectFolder, changes, path => staged.Add(path), token);
+        var step = new UpgradeStep(id, new MigrationResult([finding]));
+        activity.End(step.State, step: step);
+        return step.Findings.Single();
+    }
+
+    private static AppUpgradeResult Refuse(
+        UpgradeTarget target,
+        UpgradeReport report,
+        UpgradeFinding problem,
+        UpgradePlan? plan = null
+    ) =>
+        AppUpgradeResult.From(
+            new UpgradeSummary(
+                target,
+                UpgradeOutcome.Refused,
+                report,
+                plan,
+                problem: problem,
+                failure: new UpgradeCheck("preflight", UpgradeCheckStatus.Failed) { Code = problem.Code }
+            )
+        );
 
     public void Dispose()
     {
@@ -182,18 +212,3 @@ internal sealed record AppUpgradeRequest(
     bool ConvertPackageReferences,
     bool AllowDirty
 );
-
-internal sealed record AppUpgradeResult(
-    bool IsValid,
-    int ExitCode,
-    string Message,
-    string Output,
-    string Error,
-    IReadOnlyList<UpgradeStep> Steps
-)
-{
-    internal CheckoutPaths? Paths { get; init; }
-    public UpgradeSummary? Summary { get; init; }
-
-    public static AppUpgradeResult Invalid(string message) => new(false, 1, message, "", "", []);
-}

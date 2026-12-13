@@ -116,7 +116,7 @@ yield return Migration.Define(
 | A rule fails unexpectedly | Stop executing rules. Record the remaining registered work as unexamined. |
 | The caller cancels | Propagate cancellation and dispose of the workspace. Publication can have already written files. |
 
-[UpgradeTrace](studioctl-server/Upgrades/Reporting/UpgradeProgress.cs) sends transient starts and retains one terminal observation per operation even without a listener. Each completed rule carries an immutable [step](studioctl-server/Upgrades/Reporting/UpgradeStep.cs). A step can group parts that share an edit batch. The same rule ID connects decisions, progress and file ownership. A consumer can group evidence under an action and subject, then expand individual locations. Rendering never determines whether a rule succeeded.
+[UpgradeReport](studioctl-server/Upgrades/Reporting/UpgradeReport.cs) sends transient starts and retains one terminal observation per operation even without a listener. Each completed rule carries an immutable [step](studioctl-server/Upgrades/Reporting/UpgradeStep.cs). A step can group parts that share an edit batch. The same rule ID connects decisions, progress and file ownership. A consumer can group evidence under an action and subject, then expand individual locations. Rendering never determines whether a rule succeeded.
 
 ## Publication
 
@@ -124,7 +124,7 @@ yield return Migration.Define(
 
 The [older commands](studioctl-server/Upgrades/Migrations/UpgradeMigrations.cs) run their existing importers inside the same private tree. They infer file changes by comparing snapshots. The frontend importer also declares the folder it may move. An empty source folder left behind would be mistaken for a layout set on the next run. The plan records only folders that actually disappeared, and publication preserves any new children.
 
-The [assessment](studioctl-server/Upgrades/Planning/UpgradeAssessment.cs) is the immutable part of the plan. It retains the input and candidate digests, checks, operations, decisions and proposed changes. Only the plan can publish the verified working copy. [UpgradeRun](studioctl-server/Studioctl/UpgradeRun.cs) retains that assessment and adds the host outcome and a receipt per proposed path. If Git staging fails, the caller can still see that planning succeeded and which files reached disk.
+The [assessment](studioctl-server/Upgrades/Planning/UpgradeAssessment.cs) is the immutable part of the plan. It retains the input and candidate digests, checks, operations, decisions and proposed changes. Only the plan can publish the verified working copy. [UpgradeSummary](studioctl-server/Studioctl/UpgradeSummary.cs) retains that assessment and adds the host outcome and a receipt per proposed path. If Git staging fails, the caller can still see that planning succeeded and which files reached disk.
 
 Retained plans revalidate the full source snapshot. The server applies immediately and checks the destinations, allowing unrelated edits to coexist. Both modes check the entire write set before the first write and each destination again before replacement. Replacements precede deletions. Only explicitly retired, still-empty directories are removed. Cancellation or an I/O error can interrupt publication between files. Inspect the receipt and the checkout before retrying. A verified proposal, an applied change and a staged change are separate facts.
 

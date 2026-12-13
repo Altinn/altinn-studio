@@ -34,10 +34,10 @@ internal sealed class UpgradeEngine(
         UpgradeRequest request,
         Action<UpgradeProgress>? progress = null,
         CancellationToken cancellationToken = default
-    ) => Plan(new UpgradeTrace(progress), request, cancellationToken);
+    ) => Plan(new UpgradeReport(progress), request, cancellationToken);
 
     internal async Task<UpgradePlan> Plan(
-        UpgradeTrace trace,
+        UpgradeReport report,
         UpgradeRequest request,
         CancellationToken cancellationToken
     )
@@ -46,7 +46,6 @@ internal sealed class UpgradeEngine(
         ArgumentException.ThrowIfNullOrWhiteSpace(request.ProjectFolder);
         cancellationToken.ThrowIfCancellationRequested();
         var source = Path.GetFullPath(request.ProjectFolder);
-        var report = new UpgradeReport { Trace = trace };
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         var migrations = UpgradeMigrations.For(request, output, error, findSdkProblem);
@@ -56,7 +55,7 @@ internal sealed class UpgradeEngine(
             if (await migrations.Preflight(source, report, cancellationToken) is { } rejection)
                 return new UpgradePlan(rejection, report, "", "");
 
-            using (var copy = trace.Start(UpgradePhase.Inspect, UpgradeOperation.Copy, cancellationToken))
+            using (var copy = report.Start(UpgradePhase.Inspect, UpgradeOperation.Copy, cancellationToken))
             {
                 workspace = UpgradeWorkspace.Create(source, cancellationToken);
                 copy.End();
@@ -66,7 +65,7 @@ internal sealed class UpgradeEngine(
             UpgradeCandidate? candidate = null;
             if (report.CanApply && outcome is UpgradeOutcome.Completed or UpgradeOutcome.Manual)
             {
-                using var verify = trace.Start(UpgradePhase.Verify, UpgradeOperation.Verify, cancellationToken);
+                using var verify = report.Start(UpgradePhase.Verify, UpgradeOperation.Verify, cancellationToken);
                 candidate = workspace.InspectCandidate(cancellationToken, migrations);
                 var problem = migrations.VerifyTarget(
                     report.Library,
@@ -84,7 +83,7 @@ internal sealed class UpgradeEngine(
                     verify.End();
             }
             else
-                trace.Omit(UpgradePhase.Verify, UpgradeOperation.Verify, UpgradeActivityState.NotRun);
+                report.Omit(UpgradePhase.Verify, UpgradeOperation.Verify, UpgradeActivityState.NotRun);
 
             var plan = new UpgradePlan(outcome, report, output.ToString(), error.ToString(), workspace, candidate);
             if (candidate is not null)

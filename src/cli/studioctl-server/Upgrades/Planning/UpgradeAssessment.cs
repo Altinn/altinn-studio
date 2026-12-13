@@ -37,8 +37,8 @@ internal sealed class UpgradeAssessment
         Changes = (candidate?.Changes ?? [])
             .Select(change => change with { Owners = change.Owners.ToImmutableArray() })
             .ToImmutableArray();
-        Operations = report.Trace.Outcomes.ToImmutableArray();
-        Steps = Operations.Select(operation => operation.Step).OfType<UpgradeStep>().ToImmutableArray();
+        Operations = report.Operations;
+        Steps = report.Steps;
         Findings = Steps.SelectMany(step => step.Findings).ToImmutableArray();
         var files = source?.Files ?? FrozenDictionary<string, string>.Empty;
         EvidenceHashes = Findings

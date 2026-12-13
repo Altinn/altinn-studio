@@ -129,27 +129,21 @@ public sealed class UpgradePresentationTests
     [Fact]
     public void SharedLayoutPassKeepsTheOriginalStepOrder()
     {
-        var result = new AppUpgradeResult(
-            true,
-            0,
-            "",
-            "",
-            "",
-            [
-                new UpgradeStep(
-                    "layouts.documents",
-                    MigrationResult.Grouped(
-                        [new UpgradePart("layouts.pages", []), new UpgradePart("layouts.markers", [])],
-                        []
-                    )
-                ),
-                new UpgradeStep("app.requiredIndicatorTexts", new MigrationResult()),
-            ]
-        );
+        UpgradeStep[] steps =
+        [
+            new UpgradeStep(
+                "layouts.documents",
+                MigrationResult.Grouped(
+                    [new UpgradePart("layouts.pages", []), new UpgradePart("layouts.markers", [])],
+                    []
+                )
+            ),
+            new UpgradeStep("app.requiredIndicatorTexts", new MigrationResult()),
+        ];
 
         Assert.Equal(
             ["Layout files", "Required field marker texts", "Required and optional field markers"],
-            UpgradePresentation.Steps(result).Select(step => step.Name)
+            UpgradePresentation.Steps(steps).Select(step => step.Name)
         );
     }
 

@@ -1,14 +1,20 @@
+using System.Collections.Immutable;
+using Altinn.Studio.Common.Domain;
+
 namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
-/// The checks and publication constraints for one proposed upgrade. The trace holds the
-/// terminal observation for every operation. Only operations with a result contribute findings.
+/// Records one run. Starts are transient. Each terminal observation is retained even without
+/// a subscriber. Planning and publication take separate snapshots of the same observations.
 /// </summary>
-internal sealed class UpgradeReport
+internal sealed class UpgradeReport(Action<UpgradeProgress>? observe = null)
 {
+    private readonly Guid _runId = Guid.NewGuid();
+    private readonly List<UpgradeProgress> _outcomes = [];
+    private int _sequence;
     private readonly HashSet<string> _applicationBlockers = new(StringComparer.Ordinal);
 
-    public UpgradeTrace Trace { get; init; } = new();
+    internal IReadOnlyList<UpgradeProgress> Operations => _outcomes.ToImmutableArray();
     internal UpgradeFinding? Problem { get; set; }
     public UpgradeLibrary Library { get; set; } = new();
 
@@ -51,7 +57,7 @@ internal sealed class UpgradeReport
 
     private IEnumerable<(string Cause, string Rule)> BlockedRules()
     {
-        foreach (var operation in Trace.Outcomes)
+        foreach (var operation in _outcomes)
         {
             if (operation is not { Operation: UpgradeOperation.RunRule, RuleId: { } rule })
                 continue;
@@ -63,5 +69,80 @@ internal sealed class UpgradeReport
     public IEnumerable<UpgradeFinding> Findings => Steps.SelectMany(step => step.Findings);
 
     public IReadOnlyList<UpgradeStep> Steps =>
-        [.. Trace.Outcomes.Select(operation => operation.Step).OfType<UpgradeStep>()];
+        _outcomes.Select(operation => operation.Step).OfType<UpgradeStep>().ToImmutableArray();
+
+    internal Activity Start(
+        UpgradePhase phase,
+        UpgradeOperation operation,
+        CancellationToken token,
+        string? ruleId = null
+    )
+    {
+        Publish(phase, operation, UpgradeActivityState.Started, ruleId);
+        return new Activity(this, phase, operation, ruleId, token);
+    }
+
+    /// <summary>An operation that never started has just one observation.</summary>
+    internal UpgradeProgress Omit(
+        UpgradePhase phase,
+        UpgradeOperation operation,
+        UpgradeActivityState state,
+        string? ruleId = null,
+        ValueList<string> blockedBy = default
+    )
+    {
+        if (state is not (UpgradeActivityState.Skipped or UpgradeActivityState.Blocked or UpgradeActivityState.NotRun))
+            throw new ArgumentOutOfRangeException(nameof(state));
+        return Publish(phase, operation, state, ruleId, blockedBy);
+    }
+
+    private UpgradeProgress Publish(
+        UpgradePhase phase,
+        UpgradeOperation operation,
+        UpgradeActivityState state,
+        string? ruleId,
+        ValueList<string> blockedBy = default,
+        UpgradeStep? step = null
+    )
+    {
+        var observation = new UpgradeProgress(_runId, ++_sequence, phase, operation, ruleId, state, blockedBy)
+        {
+            Step = step,
+        };
+        if (state != UpgradeActivityState.Started)
+            _outcomes.Add(observation);
+        observe?.Invoke(observation);
+        return observation;
+    }
+
+    internal sealed class Activity(
+        UpgradeReport report,
+        UpgradePhase phase,
+        UpgradeOperation operation,
+        string? ruleId,
+        CancellationToken token
+    ) : IDisposable
+    {
+        private bool _finished;
+
+        internal UpgradeProgress End(
+            UpgradeActivityState state = UpgradeActivityState.Completed,
+            ValueList<string> blockedBy = default,
+            UpgradeStep? step = null
+        )
+        {
+            if (_finished || state == UpgradeActivityState.Started)
+                throw new InvalidOperationException("An activity must have exactly one terminal state.");
+            if (step is not null && ruleId != step.RuleId)
+                throw new InvalidOperationException("An activity cannot publish another rule's result.");
+            _finished = true;
+            return report.Publish(phase, operation, state, ruleId, blockedBy, step);
+        }
+
+        public void Dispose()
+        {
+            if (!_finished)
+                End(token.IsCancellationRequested ? UpgradeActivityState.Cancelled : UpgradeActivityState.Failed);
+        }
+    }
 }

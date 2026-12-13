@@ -32,7 +32,7 @@ internal sealed class V8Tov9Upgrade(
         CancellationToken token
     )
     {
-        using var sdk = report.Trace.Start(UpgradePhase.Inspect, UpgradeOperation.CheckSdk, token);
+        using var sdk = report.Start(UpgradePhase.Inspect, UpgradeOperation.CheckSdk, token);
         var project = Path.Combine(source, AppPaths.Project);
         if (!File.Exists(project))
         {
@@ -127,7 +127,7 @@ internal sealed class V8Tov9Upgrade(
         token.ThrowIfCancellationRequested();
         SemanticAnalysis? analysis = null;
         if (pipeline.Status == MigrationStatus.Failed)
-            report.Trace.Omit(
+            report.Omit(
                 UpgradePhase.Analyze,
                 UpgradeOperation.CompileSource,
                 UpgradeActivityState.NotRun,
@@ -138,7 +138,7 @@ internal sealed class V8Tov9Upgrade(
             analysis = await V8CompilationLoader.LoadAsync(report, projectFolder, projectFile, token);
         }
         else
-            report.Trace.Omit(
+            report.Omit(
                 UpgradePhase.Analyze,
                 UpgradeOperation.CompileSource,
                 sourceBlocker is null ? UpgradeActivityState.Skipped : UpgradeActivityState.Blocked,

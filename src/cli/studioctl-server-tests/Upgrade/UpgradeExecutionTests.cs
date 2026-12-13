@@ -72,6 +72,7 @@ public sealed class UpgradeExecutionTests
         );
         Assert.Equal(assessment.Changes, applied.Changes.Select(receipt => receipt.Proposal));
         var staged = Assert.IsType<UpgradeFinding>(applied.Staging);
+        Assert.Same(events[^1].Step, applied.StagingStep);
         Assert.Equal("git.staged", staged.Code);
         Assert.True(staged.RequireDetail<StagedChanges>().Count > 0);
         Assert.All(applied.Changes, change => Assert.True(change.Applied && change.Staged, change.Path));
@@ -204,6 +205,7 @@ public sealed class UpgradeExecutionTests
         Assert.Equal("git.concurrentEdit", summary.Problem.Code);
         Assert.Equal("App/App.csproj", summary.Problem.Subject);
         Assert.Same(summary.Staging, summary.Problem);
+        Assert.DoesNotContain(UpgradePresentation.Steps(result), step => step.RuleId == "git.staging");
         Assert.Equal("git.staging", summary.Problem.RuleId);
         Assert.Same(summary.Problem, Assert.Single(Assert.IsType<UpgradeStep>(events[^1].Step).Findings));
         Assert.Equal(UpgradeOperation.Stage, events[^1].Operation);
@@ -294,8 +296,11 @@ public sealed class UpgradeExecutionTests
             }
         );
         Assert.NotEmpty(observed);
-        Assert.Equal(observed, result.Steps.Select(s => s.RuleId).OfType<string>());
         var summary = Assert.IsType<UpgradeSummary>(result.Summary);
+        Assert.Equal(
+            observed,
+            summary.Operations.Select(op => op.Step).OfType<UpgradeStep>().Select(step => step.RuleId)
+        );
         var missing = Assert.Single(summary.Findings, f => f.Code == "task.defaultDataType.missing");
         Assert.Equal(UpgradeSeverity.Manual, missing.Severity);
         Assert.Equal("layouts.tasks", missing.RuleId);

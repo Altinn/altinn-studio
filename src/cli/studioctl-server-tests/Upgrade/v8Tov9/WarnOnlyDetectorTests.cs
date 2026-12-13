@@ -72,7 +72,7 @@ public sealed class WarnOnlyDetectorTests
         const string second = """services.ConfigureMaskinportenClient("private-a");""";
         app.Write("Program.cs", first + second + first);
         var progress = new List<UpgradeProgress>();
-        var report = new UpgradeReport { Trace = new UpgradeTrace(progress.Add) };
+        var report = new UpgradeReport(progress.Add);
 
         var pipeline = app.Pipeline(report, CancellationToken.None);
         await pipeline.Run(new CSharpMigrations(project, null).RemovedApiCheck());

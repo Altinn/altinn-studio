@@ -282,10 +282,11 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             await File.ReadAllTextAsync(Path.Combine(_app.Root, "Dockerfile"), TestContext.Current.CancellationToken),
             StringComparison.Ordinal
         );
+        var steps = Assert.IsType<UpgradeAssessment>(result.Summary?.Assessment).Steps;
         if (apiVersion.StartsWith("9.", StringComparison.Ordinal))
-            Assert.DoesNotContain(result.Steps, step => step.RuleId == "csharp.analysis");
+            Assert.DoesNotContain(steps, step => step.RuleId == "csharp.analysis");
         else
-            Assert.Contains(result.Steps, step => step.RuleId == "csharp.analysis");
+            Assert.Contains(steps, step => step.RuleId == "csharp.analysis");
     }
 
     [Theory]
@@ -347,7 +348,10 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         Assert.Equal(schema, _app.Read("schema.json"));
         var restore = Assert.Single(UpgradePresentation.Steps(result), step => step.RuleId == "project.dependencies");
         Assert.Contains(restore.Messages, message => message.Status == UpgradeMessageStatus.Todo);
-        Assert.Contains(result.Steps, step => step.RuleId == "app.dataTypeTaskIds");
+        Assert.Contains(
+            Assert.IsType<UpgradeAssessment>(result.Summary?.Assessment).Steps,
+            step => step.RuleId == "app.dataTypeTaskIds"
+        );
         Assert.Contains("Kept schema references", Report(result), StringComparison.Ordinal);
     }
 

@@ -33,7 +33,7 @@ internal sealed class MigrationPipeline(
     private async Task<UpgradeProgress> RunRule(Migration rule)
     {
         if (Status == MigrationStatus.Failed)
-            return report.Trace.Omit(UpgradePhase.Plan, UpgradeOperation.RunRule, UpgradeActivityState.NotRun, rule.Id);
+            return report.Omit(UpgradePhase.Plan, UpgradeOperation.RunRule, UpgradeActivityState.NotRun, rule.Id);
 
         var blockers = Blockers(rule);
         if (blockers.Count == 0)
@@ -44,13 +44,7 @@ internal sealed class MigrationPipeline(
                 report.Withhold(blocker);
         return rule.AnalyzeIfBlocked is not null
             ? await Execute(rule, blockers)
-            : report.Trace.Omit(
-                UpgradePhase.Plan,
-                UpgradeOperation.RunRule,
-                UpgradeActivityState.Blocked,
-                rule.Id,
-                blockers
-            );
+            : report.Omit(UpgradePhase.Plan, UpgradeOperation.RunRule, UpgradeActivityState.Blocked, rule.Id, blockers);
     }
 
     internal UpgradeCheck Check(string name, Migration rule)
@@ -106,12 +100,7 @@ internal sealed class MigrationPipeline(
     private async Task<UpgradeProgress> Execute(Migration rule, ValueList<string> blockers)
     {
         var inspect = blockers.Count > 0 ? rule.AnalyzeIfBlocked : null;
-        using var activity = report.Trace.Start(
-            UpgradePhase.Plan,
-            UpgradeOperation.RunRule,
-            cancellationToken,
-            rule.Id
-        );
+        using var activity = report.Start(UpgradePhase.Plan, UpgradeOperation.RunRule, cancellationToken, rule.Id);
         var context = new MigrationContext(_files, cancellationToken);
         MigrationResult result;
         try

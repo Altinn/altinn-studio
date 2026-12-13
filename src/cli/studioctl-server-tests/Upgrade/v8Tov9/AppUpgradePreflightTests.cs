@@ -110,7 +110,7 @@ public sealed class AppUpgradePreflightTests : IDisposable
         Assert.Equal(1, result.ExitCode);
         Assert.Empty(result.Output);
         Assert.Empty(result.Error);
-        Assert.Empty(result.Steps);
+        Assert.Empty(UpgradePresentation.Steps(result));
         var after = Snapshot();
         Assert.Equal(before.Keys.Order(), after.Keys.Order());
         Assert.All(before, file => Assert.Equal(file.Value, after[file.Key]));

@@ -101,7 +101,7 @@ public sealed class MigrationPipelineTests
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
         var path = Path.Join(workspace.Root, "App", "value");
         var trace = new List<string>();
-        var report = new UpgradeReport { Trace = new UpgradeTrace(e => trace.Add($"{e.RuleId}-{e.State}")) };
+        var report = new UpgradeReport(e => trace.Add($"{e.RuleId}-{e.State}"));
         var pipeline = new MigrationPipeline(workspace.Journal, report, CancellationToken.None);
         var manual = UpgradeFinding.Manual("settings.chooseValue");
 
@@ -173,7 +173,7 @@ public sealed class MigrationPipelineTests
     public async Task AGroupPrerequisiteCannotReplaceTheRulesOwnDependencies()
     {
         var events = new List<UpgradeProgress>();
-        var report = new UpgradeReport { Trace = new UpgradeTrace(events.Add) };
+        var report = new UpgradeReport(events.Add);
         using var app = new TempAppFolder();
         var pipeline = app.Pipeline(report, TestContext.Current.CancellationToken);
         static Migration Manual(string id) =>
@@ -256,7 +256,7 @@ public sealed class MigrationPipelineTests
     public async Task AnUnexpectedFailureStopsEvenIndependentRules()
     {
         var events = new List<UpgradeProgress>();
-        var report = new UpgradeReport { Trace = new UpgradeTrace(events.Add) };
+        var report = new UpgradeReport(events.Add);
         using var app = new TempAppFolder();
         var pipeline = app.Pipeline(report, CancellationToken.None);
         var convert = Migration.Define("convert", MigrationResult (_) => throw new IOException("unreadable file"));
@@ -279,7 +279,7 @@ public sealed class MigrationPipelineTests
     public async Task UnavailableInputBlocksOnlyConsumersAndCarriesTheCauseThroughReadOnlyChecks()
     {
         var events = new List<UpgradeProgress>();
-        var report = new UpgradeReport { Trace = new UpgradeTrace(events.Add) };
+        var report = new UpgradeReport(events.Add);
         using var app = new TempAppFolder();
         var pipeline = app.Pipeline(report, TestContext.Current.CancellationToken);
         var target = Migration.Define(

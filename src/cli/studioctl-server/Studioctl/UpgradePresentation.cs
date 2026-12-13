@@ -10,7 +10,15 @@ namespace Altinn.Studio.StudioctlServer.Studioctl;
 /// </summary>
 internal static partial class UpgradePresentation
 {
-    public static IEnumerable<RenderedUpgradeStep> Steps(AppUpgradeResult result) => Steps(result.Steps, result.Paths);
+    public static IEnumerable<RenderedUpgradeStep> Steps(AppUpgradeResult result)
+    {
+        if (result.Summary is not { Assessment.Steps: { Count: > 0 } steps } summary)
+            yield break;
+        foreach (var step in Steps(steps, result.Paths))
+            yield return step;
+        if (summary.StagingStep is { Findings: [{ IsFailure: false }] } staging)
+            yield return Render(staging, result.Paths);
+    }
 
     internal static IEnumerable<RenderedUpgradeStep> Steps(
         IReadOnlyList<UpgradeStep> steps,

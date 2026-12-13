@@ -58,7 +58,7 @@ internal static class V8CompilationLoader
     )
     {
         const string id = "csharp.analysis";
-        using var activity = report.Trace.Start(UpgradePhase.Analyze, UpgradeOperation.CompileSource, token, id);
+        using var activity = report.Start(UpgradePhase.Analyze, UpgradeOperation.CompileSource, token, id);
         var timer = Stopwatch.StartNew();
         SemanticAnalysis result;
         try

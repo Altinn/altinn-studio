@@ -10,7 +10,7 @@ internal static class UpgradeResponseAssertions
     {
         internal void Record(string id, MigrationResult result)
         {
-            using var activity = report.Trace.Start(
+            using var activity = report.Start(
                 UpgradePhase.Plan,
                 UpgradeOperation.RunRule,
                 TestContext.Current.CancellationToken,

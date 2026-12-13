@@ -9,7 +9,7 @@ public sealed class UpgradeReportTests
     public async Task SubscribersReceiveTheRecordedDecisionBeforeTheNextRuleRuns()
     {
         var events = new List<UpgradeProgress>();
-        var report = new UpgradeReport { Trace = new UpgradeTrace(events.Add) };
+        var report = new UpgradeReport(events.Add);
         using var app = new TempAppFolder();
         var pipeline = app.Pipeline(report, TestContext.Current.CancellationToken);
         var site = new UpgradeEvidence("App/Program.cs", 3, "Method");
@@ -56,7 +56,7 @@ public sealed class UpgradeReportTests
     public void AResultMustBelongToTheActiveRule()
     {
         var events = new List<UpgradeProgress>();
-        var trace = new UpgradeTrace(events.Add);
+        var trace = new UpgradeReport(events.Add);
         var step = new UpgradeStep("unrelated", new MigrationResult());
         using (
             var activity = trace.Start(
