@@ -7,7 +7,8 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 
-// Authentication is added at execution time to keep it out of the parent workflow's fingerprint.
+// Authentication is added at execution time to keep it out of the parent workflow's fingerprint. The engine request
+// types it carries reject unknown fields too, except RetryStrategy, which the app also reads from engine responses.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record EnqueueAuxiliaryWorkflowsPayload(WorkflowEnqueueRequest EnqueueRequest) : CommandRequestPayload;
 

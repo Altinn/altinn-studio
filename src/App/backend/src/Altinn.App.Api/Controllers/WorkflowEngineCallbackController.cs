@@ -667,7 +667,7 @@ public class WorkflowEngineCallbackController : ControllerBase
             payload.IsFinalWaitCheck,
             LogSanitizer.Sanitize(reason)
         );
-        activity?.SetStatus(ActivityStatusCode.Error, "Unreadable callback");
+        activity?.SetStatus(ActivityStatusCode.Ok);
 
         DeferredWorkflowEngineCommandResult deferred = UnreadableCallback.Defer(payload, reason);
         return Ok(

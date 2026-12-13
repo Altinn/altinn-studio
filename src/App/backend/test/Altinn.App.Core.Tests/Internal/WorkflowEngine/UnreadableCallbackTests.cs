@@ -6,6 +6,7 @@ using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine;
@@ -37,9 +38,17 @@ public class UnreadableCallbackTests
             .GetCustomAttributes<JsonDerivedTypeAttribute>()
             .Select(derived => derived.DerivedType);
         Type[] stateTypes = [typeof(WorkflowCallbackState), typeof(CarriedMailbox), typeof(FormDataEntry)];
+        Type[] enqueueRequestTypes =
+        [
+            typeof(WorkflowEnqueueRequest),
+            typeof(WorkflowRequest),
+            typeof(StepRequest),
+            typeof(CommandDefinition),
+            typeof(MailboxReference),
+        ];
 
         Assert.All(
-            payloadTypes.Concat(stateTypes),
+            payloadTypes.Concat(stateTypes).Concat(enqueueRequestTypes),
             type =>
                 Assert.Equal(
                     JsonUnmappedMemberHandling.Disallow,
@@ -73,6 +82,9 @@ public class UnreadableCallbackTests
     [InlineData("""{"$type":"mintMailbox","serviceTaskType":"t","stageIndex":0,"fromANewerVersion":true}""")]
     [InlineData("""{"$type":"mintMailbox","serviceTaskType":"t"}""")]
     [InlineData("""{"$type":"fromANewerVersion"}""")]
+    [InlineData(
+        """{"$type":"enqueueAuxiliaryWorkflows","enqueueRequest":{"workflows":[{"operationId":"o","steps":[],"fromANewerVersion":1}]}}"""
+    )]
     public void Payload_ThisPodCannotRead_Throws(string json)
     {
         Assert.ThrowsAny<JsonException>(() => CommandPayloadSerializer.Deserialize<CommandRequestPayload>(json));
