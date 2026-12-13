@@ -95,10 +95,12 @@ internal sealed partial class EngineRepository
                 lease_token  = gen_random_uuid()
             FROM ready r
             WHERE w.id = r.id
-            RETURNING w.id
+            RETURNING w.id, w.lease_token
         )
-        SELECT id AS "Value" FROM updated
+        SELECT id AS "Id", lease_token AS "LeaseToken" FROM updated
         """;
+
+    private sealed record ClaimedLease(Guid Id, Guid LeaseToken);
 
     // Engine configuration is restart-only, so the gate is read once.
     private readonly bool _throttleGate = settings.Value.Throttling.Enabled;
@@ -1394,8 +1396,8 @@ internal sealed partial class EngineRepository
         // The dependency gate is deliberately NOT bypassed: wrapping the NOT EXISTS in an OR turns
         // the planner's per-row anti-join into a hashed subplan over every dependency edge per fetch
         // cycle. A cancelled dependent therefore still waits for its dependency to settle.
-        var ids = await context
-            .Database.SqlQueryRaw<Guid>(
+        var claims = await context
+            .Database.SqlQueryRaw<ClaimedLease>(
                 FetchAndLockSql,
                 new NpgsqlParameter<DateTimeOffset>("now", now),
                 new NpgsqlParameter<int>("count", count),
@@ -1403,18 +1405,32 @@ internal sealed partial class EngineRepository
             )
             .ToListAsync(cancellationToken);
 
-        if (ids.Count == 0)
+        if (claims.Count == 0)
         {
             return [];
         }
 
-        var entities = await context
+        var leaseTokens = claims.ToDictionary(c => c.Id, c => c.LeaseToken);
+        var ids = leaseTokens.Keys.ToList();
+        var loaded = await context
             .Workflows.AsNoTracking()
             .AsSplitQuery()
             .Include(w => w.Steps.OrderBy(s => s.ProcessingOrder))
             .Include(w => w.Dependencies)
             .Where(w => ids.Contains(w.Id))
             .ToListAsync(cancellationToken);
+
+        // A stall past StaleWorkflowThreshold between the claim and the load lets the sweep reclaim a row in between.
+        // Only rows that still hold this claim's token are ours: another claim's token would pass every later lease
+        // check, and a cleared one would break the heartbeat and write-back.
+        var entities = loaded.Where(w => w.LeaseToken == leaseTokens[w.Id]).ToList();
+        if (entities.Count < claims.Count)
+        {
+            int lost = claims.Count - entities.Count;
+            activity?.SetTag(TelemetryAttributes.WorkflowLeaseLostCount, lost);
+            logger.ClaimLeaseLostBeforeLoad(lost, claims.Count);
+            Metrics.WorkflowsLeaseLost.Add(lost);
+        }
 
         await RecordWakeToClaimLatency(context, entities, now, cancellationToken);
 
@@ -1742,6 +1758,7 @@ internal sealed partial class EngineRepository
                         var stepStatuses = new int[allSteps.Count];
                         var stepRequeueCounts = new int[allSteps.Count];
                         var stepFirstFailedAt = new object[allSteps.Count];
+                        var stepInterruptedAt = new object[allSteps.Count];
                         var stepDeferCounts = new int[allSteps.Count];
                         var stepFirstDeferredAt = new object[allSteps.Count];
                         var stepLastDeferredAt = new object[allSteps.Count];
@@ -1758,6 +1775,7 @@ internal sealed partial class EngineRepository
                             stepStatuses[i] = (int)s.Status;
                             stepRequeueCounts[i] = s.RequeueCount;
                             stepFirstFailedAt[i] = s.FirstFailedAt.HasValue ? s.FirstFailedAt.Value : DBNull.Value;
+                            stepInterruptedAt[i] = s.InterruptedAt.HasValue ? s.InterruptedAt.Value : DBNull.Value;
                             stepDeferCounts[i] = s.DeferCount;
                             stepFirstDeferredAt[i] = s.FirstDeferredAt.HasValue
                                 ? s.FirstDeferredAt.Value
@@ -1780,6 +1798,7 @@ internal sealed partial class EngineRepository
                             SET status               = v.status,
                                 requeue_count        = v.requeue_count,
                                 first_failed_at      = v.first_failed_at,
+                                interrupted_at       = v.interrupted_at,
                                 defer_count          = v.defer_count,
                                 first_deferred_at    = v.first_deferred_at,
                                 last_deferred_at     = v.last_deferred_at,
@@ -1791,8 +1810,8 @@ internal sealed partial class EngineRepository
                                 updated_at           = @now
                             FROM (
                                 SELECT *
-                                FROM unnest(@ids, @statuses, @requeue_counts, @first_failed_at, @defer_counts, @first_deferred_at, @last_deferred_at, @last_defer_reasons, @execution_started_at, @error_histories, @engine_trace_contexts, @state_outs)
-                                    AS t(id, status, requeue_count, first_failed_at, defer_count, first_deferred_at, last_deferred_at, last_defer_reason, execution_started_at, error_history, engine_trace_context, state_out)
+                                FROM unnest(@ids, @statuses, @requeue_counts, @first_failed_at, @interrupted_at, @defer_counts, @first_deferred_at, @last_deferred_at, @last_defer_reasons, @execution_started_at, @error_histories, @engine_trace_contexts, @state_outs)
+                                    AS t(id, status, requeue_count, first_failed_at, interrupted_at, defer_count, first_deferred_at, last_deferred_at, last_defer_reason, execution_started_at, error_history, engine_trace_context, state_out)
                                 ORDER BY t.id
                             ) AS v
                             WHERE s.id = v.id
@@ -1806,6 +1825,12 @@ internal sealed partial class EngineRepository
                             new NpgsqlParameter("first_failed_at", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz)
                             {
                                 Value = stepFirstFailedAt,
+                            }
+                        );
+                        cmd.Parameters.Add(
+                            new NpgsqlParameter("interrupted_at", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz)
+                            {
+                                Value = stepInterruptedAt,
                             }
                         );
                         cmd.Parameters.Add(new NpgsqlParameter<int[]>("defer_counts", stepDeferCounts));

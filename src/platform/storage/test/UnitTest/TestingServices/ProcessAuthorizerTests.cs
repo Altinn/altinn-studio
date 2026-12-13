@@ -36,8 +36,7 @@ public class ProcessAuthorizerTests
 
     private ProcessAuthorizer CreateSut() =>
         new(
-            AuthorizationServiceFactory.Create(_pdp, new Mock<IInstanceRepository>(), _httpContext),
-            new ClaimsPrincipalProvider(new HttpContextAccessor { HttpContext = _httpContext })
+            AuthorizationServiceFactory.Create(_pdp, new Mock<IInstanceRepository>(), _httpContext)
         );
 
     private static InstanceInternal CreateInstance(

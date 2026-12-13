@@ -26,7 +26,7 @@ namespace Altinn.Platform.Storage.Controllers;
 /// </summary>
 [Route("storage/api/v1/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/process")]
 [ApiController]
-public class ProcessController : ControllerBase
+public class ProcessController : StorageControllerBase
 {
     private readonly IInstanceRepository _instanceRepository;
     private readonly IInstanceEventRepository _instanceEventRepository;
@@ -95,8 +95,14 @@ public class ProcessController : ControllerBase
     [HttpPut]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -117,11 +123,11 @@ public class ProcessController : ControllerBase
             string? ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult? preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails? preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         InstanceInternal existingInstance = await _instanceRepository.GetOne(
@@ -141,11 +147,13 @@ public class ProcessController : ControllerBase
             && preconditions.InstanceVersion != currentVersions.InstanceVersion
         )
         {
-            return VersionPreconditionHelper.VersionMismatch(
-                Response,
-                new InstanceVersionMismatchException(
-                    currentVersions.InstanceVersion,
-                    currentVersions.ProcessStateVersion
+            return Problem(
+                VersionPreconditionHelper.VersionMismatch(
+                    Response,
+                    new InstanceVersionMismatchException(
+                        currentVersions.InstanceVersion,
+                        currentVersions.ProcessStateVersion
+                    )
                 )
             );
         }
@@ -155,11 +163,13 @@ public class ProcessController : ControllerBase
             && preconditions.ProcessStateVersion != currentVersions.ProcessStateVersion
         )
         {
-            return VersionPreconditionHelper.VersionMismatch(
-                Response,
-                new ProcessStateVersionMismatchException(
-                    currentVersions.InstanceVersion,
-                    currentVersions.ProcessStateVersion
+            return Problem(
+                VersionPreconditionHelper.VersionMismatch(
+                    Response,
+                    new ProcessStateVersionMismatchException(
+                        currentVersions.InstanceVersion,
+                        currentVersions.ProcessStateVersion
+                    )
                 )
             );
         }
@@ -169,7 +179,7 @@ public class ProcessController : ControllerBase
             { } processNextProblem
         )
         {
-            return processNextProblem.ToResult();
+            return Problem(processNextProblem);
         }
 
         UpdateInstance(existingInstance, processState, out var updateProperties);
@@ -187,11 +197,11 @@ public class ProcessController : ControllerBase
         }
         catch (StorageVersionMismatchException e)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, e);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, e));
         }
         catch (ProcessStatusConflictException e)
         {
-            return Conflict(e.Message);
+            return Problem(InstanceProblems.ProcessStatusConflict(e));
         }
 
         if (processState?.CurrentTask?.AltinnTaskType == "signing")
@@ -231,9 +241,18 @@ public class ProcessController : ControllerBase
     [HttpPut("instanceandevents")]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -255,16 +274,19 @@ public class ProcessController : ControllerBase
             string? ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult? preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails? preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         if (processStateUpdate?.State is null)
         {
-            return BadRequest("Invalid instance state");
+            return Problem(
+                detail: "Invalid instance state",
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
 
         InstanceInternal existingInstance = await _instanceRepository.GetOne(
@@ -284,11 +306,13 @@ public class ProcessController : ControllerBase
             && preconditions.InstanceVersion != currentVersions.InstanceVersion
         )
         {
-            return VersionPreconditionHelper.VersionMismatch(
-                Response,
-                new InstanceVersionMismatchException(
-                    currentVersions.InstanceVersion,
-                    currentVersions.ProcessStateVersion
+            return Problem(
+                VersionPreconditionHelper.VersionMismatch(
+                    Response,
+                    new InstanceVersionMismatchException(
+                        currentVersions.InstanceVersion,
+                        currentVersions.ProcessStateVersion
+                    )
                 )
             );
         }
@@ -298,11 +322,13 @@ public class ProcessController : ControllerBase
             && preconditions.ProcessStateVersion != currentVersions.ProcessStateVersion
         )
         {
-            return VersionPreconditionHelper.VersionMismatch(
-                Response,
-                new ProcessStateVersionMismatchException(
-                    currentVersions.InstanceVersion,
-                    currentVersions.ProcessStateVersion
+            return Problem(
+                VersionPreconditionHelper.VersionMismatch(
+                    Response,
+                    new ProcessStateVersionMismatchException(
+                        currentVersions.InstanceVersion,
+                        currentVersions.ProcessStateVersion
+                    )
                 )
             );
         }
@@ -313,7 +339,7 @@ public class ProcessController : ControllerBase
         }
         catch (ProcessStatusConflictException exception)
         {
-            return Conflict(exception.Message);
+            return Problem(InstanceProblems.ProcessStatusConflict(exception));
         }
 
         foreach (InstanceEvent instanceEvent in processStateUpdate.Events ?? [])
@@ -328,16 +354,25 @@ public class ProcessController : ControllerBase
             );
             if (!validUserObject)
             {
-                return BadRequest($"Invalid user object in {nameof(instanceEvent.User)}");
+                return Problem(
+                    detail: $"Invalid user object in {nameof(instanceEvent.User)}",
+                    statusCode: StatusCodes.Status400BadRequest
+                );
             }
 
             if (string.IsNullOrWhiteSpace(instanceEvent.InstanceId))
             {
-                return BadRequest("Missing instance ID in InstanceEvent");
+                return Problem(
+                    detail: "Missing instance ID in InstanceEvent",
+                    statusCode: StatusCodes.Status400BadRequest
+                );
             }
             else if (instanceEvent.InstanceId != $"{instanceOwnerPartyId}/{instanceGuid}")
             {
-                return BadRequest("Instance ID in InstanceEvent does not match the Instance ID");
+                return Problem(
+                    detail: "Instance ID in InstanceEvent does not match the Instance ID",
+                    statusCode: StatusCodes.Status400BadRequest
+                );
             }
 
             instanceEvent.Created ??= DateTime.UtcNow;
@@ -350,7 +385,7 @@ public class ProcessController : ControllerBase
             { } processNextProblem
         )
         {
-            return processNextProblem.ToResult();
+            return Problem(processNextProblem);
         }
 
         // When the instance is entering a task, remove any data elements that were generated by previous
@@ -425,11 +460,11 @@ public class ProcessController : ControllerBase
         }
         catch (StorageVersionMismatchException e)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, e);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, e));
         }
         catch (RepositoryException e) when (e.StatusCodeSuggestion.HasValue)
         {
-            return StatusCode((int)e.StatusCodeSuggestion.Value, e.Message);
+            return Problem(InstanceProblems.Repository(e));
         }
 
         InstanceInternal updatedInstance = applyResult.Instance;
@@ -481,6 +516,10 @@ public class ProcessController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
     )]
@@ -503,7 +542,7 @@ public class ProcessController : ControllerBase
         );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         string[] eventTypes = Enum.GetNames<InstanceEventType>()
@@ -533,7 +572,10 @@ public class ProcessController : ControllerBase
     /// <returns>Authorization info.</returns>
     [HttpGet("authinfo")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ApiExplorerSettings(IgnoreApi = true)]
     public async Task<ActionResult<AuthInfo>> GetForAuth(
@@ -550,6 +592,8 @@ public class ProcessController : ControllerBase
                 false,
                 cancellationToken
             );
+            // Altinn Authorization takes the resource party from the instance id it asks about, so the
+            // process state is only given for the instance's own party.
             if (instance?.InstanceOwner.PartyId == instanceOwnerPartyId.ToString())
             {
                 VersionPreconditionHelper.WriteVersionResponseHeaders(Response, instance);
@@ -561,8 +605,9 @@ public class ProcessController : ControllerBase
             message = e.Message;
         }
 
-        return NotFound(
-            $"Unable to find instance {instanceOwnerPartyId}/{instanceGuid}: {message}"
+        return Problem(
+            detail: $"Unable to find instance {instanceGuid}: {message}",
+            statusCode: StatusCodes.Status404NotFound
         );
     }
 

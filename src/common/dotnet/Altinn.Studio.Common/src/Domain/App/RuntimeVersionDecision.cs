@@ -112,7 +112,12 @@ internal abstract record RuntimeVersionDecision
 /// <summary>
 /// Why the runtime version of a release is not clear, with what explains it. A host words it for its users.
 /// </summary>
-public abstract record RuntimeVersionRefusal
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record RuntimeVersionRefusal
 {
     private RuntimeVersionRefusal() { }
 

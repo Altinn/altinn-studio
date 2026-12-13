@@ -100,7 +100,7 @@ func TestRuntimeConfigurationHasWhatTheContractSays(t *testing.T) {
 
 	for in, overlay := range environments(t) {
 		t.Run(in.String(), func(t *testing.T) {
-			_, files := runtimeConfiguration(t, renderConfigMaps(t, overlay)["app-runtime-9-config"], ":")
+			_, files := runtimeConfiguration(t, renderConfigMaps(t, overlay)["runtime-version-9-runtime-configuration"], ":")
 			for name, key := range keys {
 				want := !slices.Contains(key.UnavailableIn, in)
 				if feature := key.Required.Feature; feature != "" {
@@ -136,7 +136,7 @@ func TestRuntimeConfigurationMatchesTheV8Setup(t *testing.T) {
 	for in, overlay := range environments(t) {
 		t.Run(in.String(), func(t *testing.T) {
 			configMaps := renderConfigMaps(t, overlay)
-			v9, _ := runtimeConfiguration(t, configMaps["app-runtime-9-config"], "__")
+			v9, _ := runtimeConfiguration(t, configMaps["runtime-version-9-runtime-configuration"], "__")
 			variables := configMaps["apps-runtime-common-config-env"]
 			mountable := map[string]string{}
 			for _, file := range []string{"runtime-common.json", "runtime-overrides.json"} {

@@ -228,7 +228,7 @@ test('reject environment names containing path separators', (t) => {
   assert.match(result.stdout, /Invalid environment name/);
 });
 
-function generateOverrides(t) {
+function generateOverrides(t, variables = {}) {
   const overridesStep = pipeline.steps.find(
     (step) => step.displayName === 'Generate overrides file.',
   );
@@ -248,12 +248,19 @@ function generateOverrides(t) {
       APP_REPO: 'my-app',
       RELEASE_NAME: 'ttd-my-app',
       TAGNAME: '9cf6fc1',
+      APP_COMMIT_ID: '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
       DEPLOYMENT_ID: '42',
       BUILD_BUILDID: '1234',
       STUDIO_ENVIRONMENT: 'prod',
+      SUBSCRIPTION_KEY: 'made-up-subscription-key',
+      ...variables,
     },
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
+  const key = variables.SUBSCRIPTION_KEY ?? 'made-up-subscription-key';
+  if (key) {
+    assert.equal((result.stdout + result.stderr).includes(key), false, 'the log shows the key');
+  }
 
   return JSON.parse(
     execFileSync('yq', ['-o=json', '.', join(artifact, pipeline.variables.OVERRIDES_FILE)]),
@@ -267,6 +274,65 @@ test('pod annotations name the Studio deploy that runs', (t) => {
     'altinn.studio/build-id': '1234',
     'altinn.studio/source-environment': 'prod',
   });
+});
+
+for (const environment of ['tt02', 'production']) {
+  test(`a release without a runtime version names the app as one with a runtime version does: ${environment}`, (t) => {
+    const expected = {
+      org: 'ttd',
+      name: 'my-app',
+      version: '9cf6fc1',
+      environment,
+      commit: '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
+    };
+    const overrides = generateOverrides(t, { APP_ENVIRONMENT: environment });
+    assert.deepEqual(overrides.app, expected);
+    // The app's own values cannot change them.
+    const own = {
+      app: { org: 'other', name: 'other', version: 'other', environment: 'other', commit: 'other' },
+    };
+    for (const values of [own, { deployment: own }]) {
+      const files = { 'values.yaml': values, [`values.${environment}.yaml`]: values };
+      assert.deepEqual(successful(deploy(t, files, environment, overrides)).app, expected);
+    }
+  });
+}
+
+// The value stays a string, also when YAML would read the key as a number or a boolean. An empty key gives no Secret.
+for (const key of [
+  '0a1b2c3d4e5f60718293a4b5c6d7e8f9',
+  '12e45678901234567890123456789012',
+  '1234',
+  'true',
+  '',
+]) {
+  test(`a release without a runtime version gives the platform proxy its key: ${JSON.stringify(key)}`, (t) => {
+    const overrides = generateOverrides(t, { SUBSCRIPTION_KEY: key });
+    assert.deepEqual(overrides.platformProxy, { subscriptionKey: key });
+    // The app's own values cannot change it.
+    const own = { platformProxy: { subscriptionKey: 'made-up-app-key' } };
+    for (const values of [own, { deployment: own }]) {
+      const result = deploy(
+        t,
+        { 'values.yaml': values, 'values.tt02.yaml': values },
+        'tt02',
+        overrides,
+      );
+      assert.deepEqual(successful(result).platformProxy, { subscriptionKey: key });
+      if (key) {
+        assert.equal((result.stdout + result.stderr).includes(key), false, 'the log shows the key');
+      }
+    }
+  });
+}
+
+// Azure Pipelines writes the value of a $(NAME) macro into the script, which the log can show. A script reads the key
+// from its environment instead.
+test('no step writes the subscription key into its script', () => {
+  for (const step of pipeline.steps) {
+    const script = step.inputs?.script ?? step.inputs?.inlineScript ?? step.inputs?.Inline ?? '';
+    assert.equal(script.includes('$(SUBSCRIPTION_KEY)'), false, step.displayName);
+  }
 });
 
 test('apps read Application Insights from the cluster, not from the deploy', (t) => {
@@ -354,6 +420,7 @@ switch (args[0]) {
         APP_REPO: 'my-app',
         RELEASE_NAME: 'ttd-my-app',
         TAGNAME: '9cf6fc1',
+        APP_COMMIT_ID: '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
         APP_ENVIRONMENT: 'tt02',
         STUDIO_ENVIRONMENT: 'prod',
         DEPLOYMENT_ID: '42',
@@ -500,6 +567,7 @@ test("the ring's renderer is extracted by digest and run with only its required 
   assert.equal(args[0], 'render');
   assert.ok(args.includes('image-labels.json'));
   assert.ok(args.includes('--deployment-id'));
+  assert.equal(args[args.indexOf('--commit') + 1], '4b825dc642cb6eb9a060e54bf8d69288fbee4904');
   assert.equal(readFileSync(join(result.dir, 'renderer-key'), 'utf8'), 'the-key');
   assert.equal(args.includes('the-key'), false);
   assert.equal((result.stdout + result.stderr).includes('the-key'), false);
@@ -532,14 +600,48 @@ test('renderer validation errors fail the deployment', (t) => {
   assert.equal(result.status, 7);
 });
 
-test('a corrupt registry client download fails before adding it to PATH', (t) => {
-  const fixture = registryFixture(t);
-  fixture.writeTool('curl', '#!/bin/sh\nfor last; do :; done\nprintf corrupt > "$last"\n');
-  const installer = pipeline.steps.find((step) => step.displayName === 'Install registry client');
-  const result = fixture.run(installer.inputs.script);
-  assert.notEqual(result.status, 0);
-  assert.doesNotMatch(result.stdout, /task.prependpath/);
-});
+for (const name of ['Push OCI artifact to ACR', 'Push sync-root OCI artifact to ACR']) {
+  for (const failPush of [false, true]) {
+    test(`${name} uses registry credentials and cleans up (failPush=${failPush})`, (t) => {
+      const fixture = registryFixture(t);
+      mkdirSync(join(fixture.dir, 'gitops'));
+      fixture.writeTool('rsync', '#!/bin/sh\nexit 0\n');
+      fixture.writeTool('git', '#!/bin/sh\necho test-commit\n');
+      fixture.writeTool(
+        'flux',
+        `#!/bin/sh
+set -eu
+test -f "$DOCKER_CONFIG/config.json"
+case " $* " in *" --provider azure "*) exit 2;; esac
+echo "$1" >> operations
+if [ "$1" = push ] && [ "$FAIL_PUSH" = true ]; then exit 7; fi
+`,
+      );
+      const step = pipeline.steps.find((s) => s.displayName === name);
+      const result = fixture.run(step.inputs.inlineScript, {
+        FAIL_PUSH: String(failPush),
+        GITEA_ENVIRONMENT: 'gitea.example',
+      });
+      assert.equal(result.status, failPush ? 7 : 0, result.stderr);
+      assert.equal(
+        readFileSync(join(result.dir, 'operations'), 'utf8'),
+        failPush ? 'push\n' : 'push\ntag\n',
+      );
+      assert.equal(existsSync(readFileSync(join(result.dir, 'auth-dir'), 'utf8')), false);
+    });
+  }
+}
+
+for (const name of ['Install registry client', 'Install Flux CLI']) {
+  test(`${name} rejects a corrupt download before adding it to PATH`, (t) => {
+    const fixture = registryFixture(t);
+    fixture.writeTool('curl', '#!/bin/sh\nfor last; do :; done\nprintf corrupt > "$last"\n');
+    const installer = pipeline.steps.find((step) => step.displayName === name);
+    const result = fixture.run(installer.inputs.script);
+    assert.notEqual(result.status, 0);
+    assert.doesNotMatch(result.stdout, /task.prependpath/);
+  });
+}
 
 test('deploy steps do not invoke Docker or daemon-based ACR login', () => {
   for (const step of pipeline.steps) {

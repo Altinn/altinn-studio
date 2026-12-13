@@ -11,7 +11,12 @@ namespace Altinn.Studio.Common.Domain;
 /// <see cref="RegistryName"/> is <c>production</c>, for code that looks an environment up where that name is used.
 /// It is a struct, so <c>default</c> is an instance that no parsing produced. Reading its name throws.
 /// </remarks>
-public readonly record struct RuntimeEnvironment
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+readonly record struct RuntimeEnvironment
 {
     // The name the runtime uses, and the one this type gives.
     private const string ProductionName = "prod";

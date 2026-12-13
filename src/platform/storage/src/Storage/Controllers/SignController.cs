@@ -20,7 +20,7 @@ namespace Altinn.Platform.Storage.Controllers;
 /// </summary>
 [Route("storage/api/v1/instances")]
 [ApiController]
-public class SignController : ControllerBase
+public class SignController : StorageControllerBase
 {
     private readonly ISigningService _signingService;
     private readonly IAuthorization _authorizationService;
@@ -48,9 +48,19 @@ public class SignController : ControllerBase
     [Authorize]
     [HttpPost("{instanceOwnerPartyId:int}/{instanceGuid:guid}/sign")]
     [ProducesResponseType(StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
@@ -70,11 +80,11 @@ public class SignController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         if (
@@ -105,7 +115,7 @@ public class SignController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         SignDocumentCreateResult result;
@@ -122,15 +132,15 @@ public class SignController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (ProcessStatusConflictException exception)
         {
-            return Conflict(exception.Message);
+            return Problem(InstanceProblems.ProcessStatusConflict(exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
-            return StatusCode((int)exception.StatusCodeSuggestion.Value, exception.Message);
+            return Problem(InstanceProblems.Repository(exception));
         }
 
         if (result.Created)

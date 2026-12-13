@@ -6,9 +6,22 @@ metadata:
   name: ttd-environment-values-deployment
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-environment-values
     heritage: Helm
+---
+# Source: deployment/templates/platformProxySecret.yaml
+# The app's APIM subscription key, which the platform proxy (src/Runtime/platform-proxy) reads by the release's
+# name and adds to the app's requests to Altinn Platform. It lives in the proxy's namespace, so the app's own pods never
+# hold it. The namespace has to exist: a ring gets the proxy before apps that rely on it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ttd-environment-values
+  namespace: runtime-platform-proxy
+type: Opaque
+stringData:
+  apim-subscription-key: "subscription-key"
 ---
 # Source: deployment/templates/secret.yaml
 apiVersion: v1
@@ -19,7 +32,7 @@ metadata:
     "helm.sh/resource-policy": keep
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-environment-values
     heritage: Helm
 type: Opaque
@@ -32,7 +45,7 @@ metadata:
   name: ttd-environment-values-deployment
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-environment-values
     heritage: Helm
 spec:
@@ -58,7 +71,7 @@ metadata:
   name: ttd-environment-values-deployment-v2
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-environment-values
     heritage: Helm
 spec:
@@ -214,7 +227,7 @@ metadata:
   name: ttd-environment-values-deployment
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-environment-values
     heritage: Helm
 spec:
@@ -232,7 +245,7 @@ metadata:
   name: ttd-environment-values-deployment
   labels:
     app: ttd-environment-values-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-environment-values
     heritage: Helm
 spec:

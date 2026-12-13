@@ -286,6 +286,7 @@ internal sealed class WorkflowHandler(
                 step.Status = workflow.CancellationRequestedAt is not null
                     ? PersistentItemStatus.Canceled
                     : PersistentItemStatus.Requeued;
+                step.InterruptedAt = timeProvider.GetUtcNow();
 
                 throw;
             }

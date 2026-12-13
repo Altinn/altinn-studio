@@ -15,6 +15,13 @@ internal interface IWorkflowEngineCommand
     Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context);
 
     /// <summary>
+    /// What follows when an earlier run committed the step's save, without running the handler again: success, unless
+    /// the save carries a verdict to go on from (<see cref="CommittedRunWorkflowEngineCommandResult"/>).
+    /// </summary>
+    Task<WorkflowEngineCommandResult> FollowCommittedRun(WorkflowEngineCommandContext context) =>
+        Task.FromResult<WorkflowEngineCommandResult>(new SuccessfulWorkflowEngineCommandResult());
+
+    /// <summary>
     /// The command's default per-step execution options (timeout / retry strategy). This is the middle
     /// resolution tier: it overrides the engine's global defaults but is itself overridden by the options the
     /// step's handler or pipeline item declared. Null (the default) means

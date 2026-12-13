@@ -15,7 +15,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// <see cref="AppFrontendVersion"/>, or the page names none. Old pages hold malformed markup and Razor, so it scans
 /// tags leniently, skipping HTML and Razor comments and the content of elements that hold text, such as scripts.
 /// </remarks>
-public static class AppFrontendVersionReader
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+static class AppFrontendVersionReader
 {
     /// <summary>The page that loads the app frontend, relative to the app's root.</summary>
     public const string IndexPath = "App/views/Home/Index.cshtml";

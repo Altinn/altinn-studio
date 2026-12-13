@@ -7,7 +7,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// The file is YAML 1.2, so <c>yes</c> is a string, unlike in YAML 1.1. Anchors, aliases and tags make it invalid,
 /// since no setting needs them.
 /// </remarks>
-public abstract record AppSpecFile
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record AppSpecFile
 {
     private AppSpecFile() { }
 
@@ -54,7 +59,12 @@ public abstract record AppSpecFile
 /// Something that makes <c>deployment/app.yaml</c> invalid: where it is, and a case with what explains it. A host words
 /// it for its users.
 /// </summary>
-public abstract record AppSpecProblem
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record AppSpecProblem
 {
     private AppSpecProblem(string path)
     {

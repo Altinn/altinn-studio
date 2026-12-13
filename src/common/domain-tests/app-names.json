@@ -5,7 +5,8 @@
     "abc",
     "a1-b2",
     "abbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "datamodels2"
+    "datamodels2",
+    "claims-archive"
   ],
   "invalid": [
     "ab",
@@ -19,6 +20,8 @@
     "ap_p",
     "app_x",
     "app.x",
+    "claims--archive",
+    "a--b",
     "",
     "apps-test\n"
   ]

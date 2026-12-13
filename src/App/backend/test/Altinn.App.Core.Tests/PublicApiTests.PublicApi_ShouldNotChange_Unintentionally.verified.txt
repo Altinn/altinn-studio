@@ -8,9 +8,11 @@ namespace Altinn.App.Core.Configuration
         public string? AppFrontendAssetBaseUrl { get; set; }
         public string AppOidcProvider { get; set; }
         public string AppVersion { get; set; }
+        public bool? CacheFormDataInWorkflowState { get; set; }
         public int CacheResourceLifeTimeInSeconds { get; set; }
         public bool DisableCsrfCheck { get; set; }
         public string EFormidlingSender { get; set; }
+        public bool? EncryptWorkflowEngineData { get; set; }
         public bool ExpressionValidation { get; set; }
         public string FormLayoutJSONFileName { get; set; }
         public string OpenIdWellKnownEndpoint { get; set; }
@@ -1482,10 +1484,6 @@ namespace Altinn.App.Core.Features
     {
         System.Threading.Tasks.Task ProcessDataWrite(Altinn.App.Core.Features.IInstanceDataMutator instanceDataMutator, string taskId, Altinn.App.Core.Models.DataElementChanges changes, string? language);
     }
-    public interface IEmailNotificationClient
-    {
-        System.Threading.Tasks.Task<Altinn.App.Core.Models.Notifications.Email.EmailOrderResponse> Order(Altinn.App.Core.Models.Notifications.Email.EmailNotification emailNotification, System.Threading.CancellationToken cancellationToken);
-    }
     public interface IFormDataValidator
     {
         string DataType { get; }
@@ -1595,10 +1593,6 @@ namespace Altinn.App.Core.Features
     {
         string GatewayId { get; }
         System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Internal.Process.Elements.SequenceFlow>> Filter(System.Collections.Generic.List<Altinn.App.Core.Internal.Process.Elements.SequenceFlow> outgoingFlows, Altinn.Platform.Storage.Interface.Models.Instance instance, Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, Altinn.App.Core.Models.Process.ProcessGatewayInformation processGatewayInformation);
-    }
-    public interface ISmsNotificationClient
-    {
-        System.Threading.Tasks.Task<Altinn.App.Core.Models.Notifications.Sms.SmsOrderResponse> Order(Altinn.App.Core.Models.Notifications.Sms.SmsNotification smsNotification, System.Threading.CancellationToken cancellationToken);
     }
     public interface ITaskValidator
     {
@@ -2857,11 +2851,6 @@ namespace Altinn.App.Core.Internal.App
         public ApplicationConfigException(string? message) { }
         public ApplicationConfigException(string? message, System.Exception? innerException) { }
     }
-    public interface IAppEvents
-    {
-        System.Threading.Tasks.Task OnEndAppEvent(string endEvent, Altinn.Platform.Storage.Interface.Models.Instance instance);
-        System.Threading.Tasks.Task OnStartAppEvent(string startEvent, Altinn.Platform.Storage.Interface.Models.Instance instance);
-    }
     public interface IAppMetadata
     {
         Altinn.App.Core.Models.ApplicationMetadata ApplicationMetadata { get; }
@@ -3863,6 +3852,8 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand
         public required string CommandKey { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("deferCount")]
         public int DeferCount { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("earlierAttemptUnsettled")]
+        public bool EarlierAttemptUnsettled { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("executionDeadline")]
         public System.DateTimeOffset? ExecutionDeadline { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("executionReferenceTime")]
@@ -4116,6 +4107,8 @@ namespace Altinn.App.Core.Models
         public bool HideOptionalIndicator { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("navigationTitle")]
         public Altinn.App.Core.Models.Expressions.Expression? NavigationTitle { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("requiredIndicatorStyle")]
+        public Altinn.App.Core.Models.RequiredIndicatorStyle RequiredIndicatorStyle { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("showExpandWidthButton")]
         public bool ShowExpandWidthButton { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("showLanguageSelector")]
@@ -4391,6 +4384,7 @@ namespace Altinn.App.Core.Models
         public Altinn.App.Core.Models.Expressions.Expression? NavigationTitle { get; set; }
         public System.Collections.Generic.List<string>? Order { get; set; }
         public string? PdfLayoutName { get; set; }
+        public Altinn.App.Core.Models.RequiredIndicatorStyle? RequiredIndicatorStyle { get; set; }
         public bool? ShowExpandWidthButton { get; set; }
         public bool? ShowLanguageSelector { get; set; }
         public bool? ShowProgress { get; set; }
@@ -4409,6 +4403,14 @@ namespace Altinn.App.Core.Models
         public string Next { get; set; }
         [Newtonsoft.Json.JsonProperty(PropertyName="self")]
         public string Self { get; set; }
+    }
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<Altinn.App.Core.Models.RequiredIndicatorStyle>))]
+    public enum RequiredIndicatorStyle
+    {
+        [System.Text.Json.Serialization.JsonStringEnumMemberName("tag")]
+        Tag = 0,
+        [System.Text.Json.Serialization.JsonStringEnumMemberName("asterisk")]
+        Asterisk = 1,
     }
     public class StylesConfig
     {
@@ -4810,38 +4812,6 @@ namespace Altinn.App.Core.Models.Layout
         public Altinn.App.Core.Models.Layout.Components.PageComponent GetPage(string pageName) { }
     }
 }
-namespace Altinn.App.Core.Models.Notifications.Email
-{
-    public sealed class EmailNotification : System.IEquatable<Altinn.App.Core.Models.Notifications.Email.EmailNotification>
-    {
-        public EmailNotification() { }
-        [System.Text.Json.Serialization.JsonPropertyName("body")]
-        public required string Body { get; init; }
-        [System.Text.Json.Serialization.JsonPropertyName("contentType")]
-        public string ContentType { get; init; }
-        [System.Text.Json.Serialization.JsonPropertyName("recipients")]
-        public required System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Notifications.Email.EmailRecipient> Recipients { get; init; }
-        [System.Text.Json.Serialization.JsonPropertyName("requestedSendTime")]
-        public System.DateTime? RequestedSendTime { get; init; }
-        [System.Text.Json.Serialization.JsonPropertyName("sendersReference")]
-        public required string SendersReference { get; init; }
-        [System.Text.Json.Serialization.JsonPropertyName("subject")]
-        public required string Subject { get; init; }
-    }
-    public sealed class EmailNotificationException : Altinn.App.Core.Exceptions.AltinnException { }
-    public sealed class EmailOrderResponse : System.IEquatable<Altinn.App.Core.Models.Notifications.Email.EmailOrderResponse>
-    {
-        public EmailOrderResponse(string OrderId) { }
-        [System.Text.Json.Serialization.JsonPropertyName("orderId")]
-        public string OrderId { get; init; }
-    }
-    public sealed class EmailRecipient : System.IEquatable<Altinn.App.Core.Models.Notifications.Email.EmailRecipient>
-    {
-        public EmailRecipient(string EmailAddress) { }
-        [System.Text.Json.Serialization.JsonPropertyName("emailAddress")]
-        public string EmailAddress { get; init; }
-    }
-}
 namespace Altinn.App.Core.Models.Notifications.Future
 {
     public sealed class CustomEmail
@@ -5111,40 +5081,6 @@ namespace Altinn.App.Core.Models.Notifications.Future
 namespace Altinn.App.Core.Models.Notifications.Order
 {
     public sealed class NotificationCancelException : Altinn.App.Core.Exceptions.AltinnException { }
-}
-namespace Altinn.App.Core.Models.Notifications.Sms
-{
-    public sealed class SmsNotification : System.IEquatable<Altinn.App.Core.Models.Notifications.Sms.SmsNotification>
-    {
-        public SmsNotification() { }
-        [System.Text.Json.Serialization.JsonPropertyName("body")]
-        public required string Body { get; init; }
-        [System.Text.Json.Serialization.JsonPropertyName("recipients")]
-        public required System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Notifications.Sms.SmsRecipient> Recipients { get; init; }
-        [System.Text.Json.Serialization.JsonPropertyName("requestedSendTime")]
-        public System.DateTime? RequestedSendTime { get; init; }
-        [System.Text.Json.Serialization.JsonPropertyName("senderNumber")]
-        public required string SenderNumber { get; init; }
-        [System.Text.Json.Serialization.JsonPropertyName("sendersReference")]
-        public required string SendersReference { get; init; }
-    }
-    public sealed class SmsNotificationException : Altinn.App.Core.Exceptions.AltinnException { }
-    public sealed class SmsOrderResponse : System.IEquatable<Altinn.App.Core.Models.Notifications.Sms.SmsOrderResponse>
-    {
-        public SmsOrderResponse(string OrderId) { }
-        [System.Text.Json.Serialization.JsonPropertyName("orderId")]
-        public string OrderId { get; init; }
-    }
-    public sealed class SmsRecipient : System.IEquatable<Altinn.App.Core.Models.Notifications.Sms.SmsRecipient>
-    {
-        public SmsRecipient(string MobileNumber, string? OrganizationNumber = null, string? NationalIdentityNumber = null) { }
-        [System.Text.Json.Serialization.JsonPropertyName("mobileNumber")]
-        public string MobileNumber { get; init; }
-        [System.Text.Json.Serialization.JsonPropertyName("nationalIdentityNumber")]
-        public string? NationalIdentityNumber { get; init; }
-        [System.Text.Json.Serialization.JsonPropertyName("organisationNumber")]
-        public string? OrganizationNumber { get; init; }
-    }
 }
 namespace Altinn.App.Core.Models.Process
 {

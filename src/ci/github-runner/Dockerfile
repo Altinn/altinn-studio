@@ -10,6 +10,8 @@ ARG DOTNET_CHANNEL=10.0
 ARG DOTNET_11_VERSION=11.0.100
 # Pin an exact Stable build so the browser changes only on purpose. It lacks the fix for the
 # Cypress renderer stalls; see .github/scripts/run-cypress-with-diagnostics.mjs.
+# Before moving the pin, check that the Cypress version in src/App/frontend/package.json supports
+# the new Chrome. A pull request's Cypress runs use the deployed image, so they cannot catch it.
 ARG CHROME_FOR_TESTING_VERSION=158.0.8127.107
 ARG DOTNET_INSTALL_SCRIPT_COMMIT=6f559c420847ded38591392dafe785ad511f39f5
 ARG DOTNET_INSTALL_SCRIPT_SHA256=082f7685e156738a1b2e2ed8381a621870d4ce8e8c59278034556f05c186eb2e

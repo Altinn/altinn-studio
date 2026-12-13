@@ -843,7 +843,6 @@ public class EFormidlingServiceTaskTests
             new StorageVersionMetadata(InstanceVersion: 12, ProcessStateVersion: 8),
             dataClient.Object,
             mutationClient,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             new ApplicationMetadata("ttd/test-app") { DataTypes = [] },
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),

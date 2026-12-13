@@ -6,7 +6,7 @@ metadata:
   name: ttd-autoscaling-deployment
   labels:
     app: ttd-autoscaling-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-autoscaling
     heritage: Helm
 spec:
@@ -24,9 +24,22 @@ metadata:
   name: ttd-autoscaling-deployment
   labels:
     app: ttd-autoscaling-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-autoscaling
     heritage: Helm
+---
+# Source: deployment/templates/platformProxySecret.yaml
+# The app's APIM subscription key, which the platform proxy (src/Runtime/platform-proxy) reads by the release's
+# name and adds to the app's requests to Altinn Platform. It lives in the proxy's namespace, so the app's own pods never
+# hold it. The namespace has to exist: a ring gets the proxy before apps that rely on it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ttd-autoscaling
+  namespace: runtime-platform-proxy
+type: Opaque
+stringData:
+  apim-subscription-key: "subscription-key"
 ---
 # Source: deployment/templates/secret.yaml
 apiVersion: v1
@@ -37,7 +50,7 @@ metadata:
     "helm.sh/resource-policy": keep
   labels:
     app: ttd-autoscaling-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-autoscaling
     heritage: Helm
 type: Opaque
@@ -50,7 +63,7 @@ metadata:
   name: ttd-autoscaling-deployment
   labels:
     app: ttd-autoscaling-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-autoscaling
     heritage: Helm
 spec:
@@ -76,7 +89,7 @@ metadata:
   name: ttd-autoscaling-deployment-v2
   labels:
     app: ttd-autoscaling-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-autoscaling
     heritage: Helm
 spec:
@@ -267,7 +280,7 @@ metadata:
   name: ttd-autoscaling-deployment
   labels:
     app: ttd-autoscaling-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-autoscaling
     heritage: Helm
 spec:
@@ -285,7 +298,7 @@ metadata:
   name: ttd-autoscaling-deployment
   labels:
     app: ttd-autoscaling-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-autoscaling
     heritage: Helm
 spec:

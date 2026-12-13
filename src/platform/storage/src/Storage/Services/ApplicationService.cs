@@ -2,9 +2,11 @@
 
 using System;
 using System.Threading.Tasks;
+using Altinn.Platform.Storage.Helpers;
 using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Platform.Storage.Models;
 using Altinn.Platform.Storage.Repository;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Altinn.Platform.Storage.Services;
 
@@ -44,28 +46,19 @@ public class ApplicationService : IApplicationService
         );
     }
 
-    /// <summary>
-    /// Wrapper method for getting an application or an error message using the application id.
-    /// </summary>
-    /// <param name="appId">The application id (full {org}/{app} identifier)/</param>
-    public async Task<(
-        Application Application,
-        ServiceError ServiceError
-    )> GetApplicationOrErrorAsync(string appId)
+    /// <inheritdoc/>
+    public async Task<(Application Application, ProblemDetails Problem)> GetApplicationOrErrorAsync(
+        string appId
+    )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(appId);
-
-        ServiceError serviceError = null;
 
         string org = appId.Split("/")[0];
         Application appInfo = await _applicationRepository.FindOne(appId, org);
 
-        if (appInfo == null)
-        {
-            serviceError = new ServiceError(404, $"Did not find application with appId={appId}");
-        }
-
-        return (appInfo, serviceError);
+        return appInfo is null
+            ? (null, InstanceProblems.ApplicationNotFound(appId))
+            : (appInfo, null);
     }
 
     private static bool IsAllowedInTask(DataType dataType, string task)

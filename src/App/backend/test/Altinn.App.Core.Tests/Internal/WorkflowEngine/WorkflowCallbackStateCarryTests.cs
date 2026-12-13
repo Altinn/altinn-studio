@@ -14,6 +14,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -74,7 +75,10 @@ public class WorkflowCallbackStateCarryTests
             null!,
             appMetadata,
             Mock.Of<IAppModel>(),
-            signer ?? CreateSigner()
+            signer ?? CreateSigner(),
+            TestWorkflowDataEncryptor.Create(),
+            Options.Create(new AppSettings()),
+            Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
     }
 
@@ -319,7 +323,6 @@ public class WorkflowCallbackStateCarryTests
         return new InstanceDataUnitOfWorkInitializer(
             metadataClient.Object,
             mutationClient.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
             // Only reached for form data, and every blob here carries none.

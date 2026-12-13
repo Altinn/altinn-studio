@@ -6,7 +6,7 @@ metadata:
   name: ttd-runtime-version-9-deployment
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-runtime-version-9
     heritage: Helm
 spec:
@@ -24,7 +24,7 @@ metadata:
   name: ttd-runtime-version-9-deployment
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-runtime-version-9
     heritage: Helm
 ---
@@ -50,7 +50,7 @@ metadata:
     "helm.sh/resource-policy": keep
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-runtime-version-9
     heritage: Helm
 type: Opaque
@@ -63,7 +63,7 @@ metadata:
   name: ttd-runtime-version-9-deployment
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-runtime-version-9
     heritage: Helm
 spec:
@@ -89,7 +89,7 @@ metadata:
   name: ttd-runtime-version-9-deployment-v2
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-runtime-version-9
     heritage: Helm
 spec:
@@ -150,7 +150,7 @@ spec:
               value: "k8s.pod.uid=$(POD_UID),altinn.service_owner=ttd,altinn.app=runtime-version-9,service.version=release-tag,altinn.app_runtime.version=9"
           envFrom:
             - configMapRef:
-                name: app-runtime-9
+                name: runtime-version-9-startup-values
           ports:
             - containerPort: 5005
               name: http
@@ -218,7 +218,7 @@ spec:
               # Runtime version 9's runtime configuration, from infra/runtime/apps-config. Not optional, so an app
               # whose cluster lacks it does not start.
               - configMap:
-                  name: app-runtime-9-config
+                  name: runtime-version-9-runtime-configuration
                   items:
                     - key: 10-common.json
                       path: runtime-config/10-common.json
@@ -312,7 +312,7 @@ metadata:
   name: ttd-runtime-version-9-deployment
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-runtime-version-9
     heritage: Helm
 spec:
@@ -330,7 +330,7 @@ metadata:
   name: ttd-runtime-version-9-deployment
   labels:
     app: ttd-runtime-version-9-deployment
-    chart: deployment-3.16.0
+    chart: deployment-3.16.2
     release: ttd-runtime-version-9
     heritage: Helm
 spec:

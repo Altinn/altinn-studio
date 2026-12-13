@@ -32,6 +32,13 @@
       }
     },
     "values": {
+      "app": {
+        "commit": "app-commit",
+        "environment": "tt02",
+        "name": "template-app",
+        "org": "ttd",
+        "version": "release-tag"
+      },
       "image": {
         "envFrom": [
           {
@@ -92,6 +99,9 @@
       },
       "liveness": {
         "enabled": true
+      },
+      "platformProxy": {
+        "subscriptionKey": "subscription-key"
       },
       "podAnnotations": {
         "altinn.studio/build-id": "1",

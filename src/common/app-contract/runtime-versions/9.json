@@ -15,6 +15,16 @@
       "localRun": { "value": "Development" }
     },
     {
+      "name": "ASPNETCORE_HTTP_PORTS",
+      "deployed": { "value": "" },
+      "localRun": { "value": "" }
+    },
+    {
+      "name": "Kestrel__EndPoints__Http__Url",
+      "deployed": { "value": "http://*:5005" },
+      "localRun": { "studioctl": { "optional": false } }
+    },
+    {
       "name": "ALTINN_ENVIRONMENT",
       "deployed": { "format": "{environment}" },
       "localRun": { "value": "local" }

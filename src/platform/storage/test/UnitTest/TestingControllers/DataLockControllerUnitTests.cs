@@ -82,7 +82,7 @@ public class DataLockControllerUnitTests
     }
 
     [Fact]
-    public async Task Lock_returns_StatusCode_from_CosmosExpcetion()
+    public async Task Lock_DataElementNotFoundInRepository_ReturnsDataElementNotFoundProblem()
     {
         // Arrange
         var instanceGuid = Guid.NewGuid();
@@ -96,7 +96,7 @@ public class DataLockControllerUnitTests
             expectedPropertiesForPatch,
             dataElementId,
             true,
-            new RepositoryException("NotFound", System.Net.HttpStatusCode.NotFound)
+            new DataElementNotFoundException("Data element was not found.")
         );
 
         // Act
@@ -108,8 +108,12 @@ public class DataLockControllerUnitTests
         );
 
         // Assert
-        Assert.IsType<StatusCodeResult>(result.Result);
-        Assert.Equal(404, ((StatusCodeResult)result.Result).StatusCode);
+        ProblemDetails problem = await ProblemAsserts.AssertProblemAsync(
+            result.Result,
+            StatusCodes.Status404NotFound
+        );
+        Assert.Equal("data_element_not_found", problem.Type);
+        Assert.Equal("Data element was not found.", problem.Detail);
         instanceRepoMock.Verify(
             i => i.GetOne(instanceGuid, true, CancellationToken.None),
             Times.Once
@@ -156,7 +160,12 @@ public class DataLockControllerUnitTests
         );
 
         // Assert
-        Assert.IsType<NotFoundObjectResult>(result.Result);
+        ProblemDetails problem = await ProblemAsserts.AssertProblemAsync(
+            result.Result,
+            StatusCodes.Status404NotFound
+        );
+        Assert.Equal("instance_not_found", problem.Type);
+        Assert.Equal($"Unable to find any instance with id: {instanceGuid}.", problem.Detail);
         instanceRepoMock.Verify(
             i => i.GetOne(instanceGuid, true, CancellationToken.None),
             Times.Once
@@ -202,7 +211,7 @@ public class DataLockControllerUnitTests
     }
 
     [Fact]
-    public async Task UnLock_returns_StatusCode_from_CosmosExpcetion()
+    public async Task UnLock_DataElementNotFoundInRepository_ReturnsDataElementNotFoundProblem()
     {
         // Arrange
         var instanceGuid = Guid.NewGuid();
@@ -216,7 +225,7 @@ public class DataLockControllerUnitTests
             expectedPropertiesForPatch,
             dataElementId,
             true,
-            new RepositoryException("NotFound", System.Net.HttpStatusCode.NotFound)
+            new DataElementNotFoundException("Data element was not found.")
         );
 
         // Act
@@ -228,8 +237,12 @@ public class DataLockControllerUnitTests
         );
 
         // Assert
-        Assert.IsType<StatusCodeResult>(result.Result);
-        Assert.Equal(404, ((StatusCodeResult)result.Result).StatusCode);
+        ProblemDetails problem = await ProblemAsserts.AssertProblemAsync(
+            result.Result,
+            StatusCodes.Status404NotFound
+        );
+        Assert.Equal("data_element_not_found", problem.Type);
+        Assert.Equal("Data element was not found.", problem.Detail);
     }
 
     [Fact]

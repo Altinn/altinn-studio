@@ -11,6 +11,7 @@ using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements;
@@ -31,6 +32,7 @@ using AltinnCore.Authentication.Constants;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -1726,6 +1728,7 @@ public sealed partial class ProcessEngineTest
 
             services.TryAddTransient<IProcessEngine, LegacyProcessEngine>();
             services.TryAddTransient<UserActionService>();
+            services.TryAddSingleton(Moq.Mock.Of<IHostEnvironment>(e => e.EnvironmentName == Environments.Development));
 
             Mock<IProcessReader> processReaderMock = new();
             processReaderMock.Setup(r => r.GetStartEventIds()).Returns(new List<string>() { "StartEvent_1" });
@@ -1881,6 +1884,13 @@ public sealed partial class ProcessEngineTest
             services.TryAddTransient<IAppResources>(_ => appResourcesMock.Object);
             services.TryAddTransient<ITranslationService>(_ => translationServiceMock.Object);
             services.TryAddTransient<InstanceDataUnitOfWorkInitializer>();
+            services.TryAddTransient<TaskFormDataCleaner>();
+            services.TryAddTransient<ILayoutEvaluatorStateInitializer>(_ =>
+                Moq.Mock.Of<ILayoutEvaluatorStateInitializer>(MockBehavior.Strict)
+            );
+            services.TryAddTransient<IDataElementAccessChecker>(_ =>
+                Moq.Mock.Of<IDataElementAccessChecker>(MockBehavior.Strict)
+            );
             services.TryAddTransient<IValidationService>(_ => validationServiceMock.Object);
             var workflowServiceMock = new Mock<IWorkflowEngineService>(MockBehavior.Strict);
             workflowServiceMock
@@ -1932,6 +1942,7 @@ public sealed partial class ProcessEngineTest
             services.TryAddSingleton<IWorkflowCallbackSecretProvider>(_ => secretProviderMock.Object);
 
             services.TryAddTransient<WorkflowStateSigner>();
+            services.TryAddSingleton<WorkflowDataEncryptor>();
             services.TryAddTransient<WorkflowCallbackStateService>();
 
             services.TryAddTransient<ModelSerializationService>();

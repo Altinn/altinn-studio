@@ -85,6 +85,12 @@ export type ValidationSliceState = {
    */
   setShowAllUnboundValidations: (showAllErrors: boolean) => void;
   showAllUnboundValidations: boolean;
+
+  /**
+   * The issues of a process/next that loads the form again. The form store made from the new bootstrap shows them.
+   */
+  issuesAfterReload: BackendValidationIssue[] | undefined;
+  setIssuesAfterReload: (issues: BackendValidationIssue[] | undefined) => void;
 };
 
 export type ValidationState = {
@@ -186,9 +192,11 @@ export type AttachmentValidation<Severity extends ValidationSeverity = Validatio
  */
 export type SubformValidation<Severity extends ValidationSeverity = ValidationSeverity> = BaseValidation<Severity> & {
   subformDataElementIds: string[];
+  // Whether all errors inside the subforms come from validators that do not run on save
+  checkedOnlyOnSubmit: boolean;
 };
 
-export function isSubformValidation(validation: NodeRefValidation): validation is NodeRefValidation<SubformValidation> {
+export function isSubformValidation<V extends BaseValidation>(validation: V): validation is V & SubformValidation {
   return 'subformDataElementIds' in validation;
 }
 

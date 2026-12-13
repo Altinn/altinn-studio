@@ -29,7 +29,7 @@ namespace Altinn.Platform.Storage.Controllers;
 [Route("storage/api/v1/sbl/instances")]
 [ApiController]
 [ExcludeFromPublicStorageApi]
-public class MessageBoxInstancesController : ControllerBase
+public class MessageBoxInstancesController : StorageControllerBase
 {
     private readonly IInstanceRepository _instanceRepository;
     private readonly IInstanceEventRepository _instanceEventRepository;
@@ -178,6 +178,10 @@ public class MessageBoxInstancesController : ControllerBase
     [HttpGet("{instanceOwnerPartyId:int}/{instanceGuid:guid}")]
     [ProducesResponseType<MessageBoxInstance>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
     )]
@@ -208,7 +212,9 @@ public class MessageBoxInstancesController : ControllerBase
 
         if (instance == null)
         {
-            return NotFound($"Could not find instance {instanceOwnerPartyId}/{instanceGuid}");
+            return Problem(
+                InstanceProblems.InstanceNotFound($"Could not find instance {instanceGuid}")
+            );
         }
 
         bool includeInstantiate = false;
@@ -230,12 +236,12 @@ public class MessageBoxInstancesController : ControllerBase
             );
         if (authorizedInstanceList is null)
         {
-            return authorizationProblem!.ToResult();
+            return Problem(authorizationProblem!);
         }
 
         if (authorizedInstanceList.Count <= 0)
         {
-            return AuthorizationProblems.Forbidden().ToResult();
+            return Problem(AuthorizationProblems.Forbidden());
         }
 
         MessageBoxInstance authorizedInstance = authorizedInstanceList[0];
@@ -264,6 +270,10 @@ public class MessageBoxInstancesController : ControllerBase
     [HttpGet("{instanceOwnerPartyId:int}/{instanceGuid:guid}/events")]
     [ProducesResponseType<List<SblInstanceEvent>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
     )]
@@ -286,7 +296,7 @@ public class MessageBoxInstancesController : ControllerBase
         );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         string[] eventTypes =
@@ -333,7 +343,14 @@ public class MessageBoxInstancesController : ControllerBase
     [Authorize]
     [HttpPut("{instanceOwnerPartyId:int}/{instanceGuid:guid}/undelete")]
     [ProducesResponseType<bool>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
@@ -359,12 +376,15 @@ public class MessageBoxInstancesController : ControllerBase
             );
         if (instance is null)
         {
-            return problem!.ToResult();
+            return Problem(problem!);
         }
 
         if (instance.Status.IsHardDeleted)
         {
-            return NotFound("Instance was permanently deleted and cannot be restored.");
+            return Problem(
+                detail: "Instance was permanently deleted and cannot be restored.",
+                statusCode: StatusCodes.Status404NotFound
+            );
         }
         else if (instance.Status.IsSoftDeleted)
         {
@@ -406,7 +426,7 @@ public class MessageBoxInstancesController : ControllerBase
             }
             catch (ProcessStatusConflictException e)
             {
-                return Conflict(e.Message);
+                return Problem(InstanceProblems.ProcessStatusConflict(e));
             }
 
             return Ok(true);
@@ -427,7 +447,14 @@ public class MessageBoxInstancesController : ControllerBase
     [Authorize]
     [HttpDelete("{instanceOwnerPartyId:int}/{instanceGuid:guid}")]
     [ProducesResponseType<bool>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
@@ -454,26 +481,22 @@ public class MessageBoxInstancesController : ControllerBase
             );
         if (instance is null)
         {
-            return problem!.ToResult();
+            return Problem(problem!);
         }
 
         instance.Status ??= new InstanceStatus();
 
-        (Application appInfo, ServiceError appInfoError) =
+        (Application appInfo, ProblemDetails appInfoProblem) =
             await _applicationService.GetApplicationOrErrorAsync(instance.AppId);
 
-        if (appInfoError != null)
+        if (appInfoProblem is not null)
         {
-            return appInfoError.ErrorCode switch
-            {
-                404 => NotFound(appInfoError.ErrorMessage),
-                _ => StatusCode(appInfoError.ErrorCode, appInfoError.ErrorMessage),
-            };
+            return Problem(appInfoProblem);
         }
 
         if (InstanceHelper.IsPreventedFromDeletion(instance.Status, appInfo))
         {
-            return AuthorizationProblems.DeletionPrevented().ToResult();
+            return Problem(AuthorizationProblems.DeletionPrevented());
         }
 
         DateTime now = DateTime.UtcNow;
@@ -529,7 +552,7 @@ public class MessageBoxInstancesController : ControllerBase
         }
         catch (ProcessStatusConflictException e)
         {
-            return Conflict(e.Message);
+            return Problem(InstanceProblems.ProcessStatusConflict(e));
         }
 
         return Ok(true);
@@ -737,7 +760,7 @@ public class MessageBoxInstancesController : ControllerBase
             await _authorizationService.AuthorizeMessageBoxInstances(allInstances, false);
         if (authorizedInstances is null)
         {
-            return authorizationProblem!.ToResult();
+            return Problem(authorizationProblem!);
         }
 
         if (authorizedInstances.Count == 0)

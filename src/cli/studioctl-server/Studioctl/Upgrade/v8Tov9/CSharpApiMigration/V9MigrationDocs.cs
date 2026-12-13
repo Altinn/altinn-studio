@@ -13,4 +13,8 @@ internal static class V9MigrationDocs
     /// <summary>Guide for configuring eFormidling on a BPMN eFormidling service task.</summary>
     public const string EFormidlingServiceTask =
         "https://docs.altinn.studio/nb/altinn-studio/v8/guides/development/eformidling/service-task/";
+
+    /// <summary>Sending email and SMS from an app with <c>INotificationOrderClient</c>.</summary>
+    public const string Notifications =
+        "https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/notifications/";
 }

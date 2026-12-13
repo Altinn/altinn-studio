@@ -2,6 +2,7 @@ import { ValidationMessages } from '@app/form-component';
 
 import { LangReference } from 'src/features/language/Lang';
 import { useUnifiedValidationsForNode } from 'src/features/validation/selectors/unifiedValidationsForNode';
+import { SubmitAgainMark } from 'src/features/validation/SubmitAgainMark';
 import { useCurrentComponentId } from 'src/layout/FormComponentContext';
 import { useIndexedId } from 'src/utils/layout/DataModelLocation';
 import { useComponentConfig } from 'src/utils/layout/hooks';
@@ -71,7 +72,12 @@ export function ComponentValidations({ validations, baseComponentId }: Props) {
       validations={filteredValidations.map((validation) => ({
         id: String(getUniqueKeyFromObject(validation)),
         severity: validation.severity,
-        message: <LangReference reference={validation.message} />,
+        message: (
+          <>
+            <LangReference reference={validation.message} />
+            <SubmitAgainMark validation={validation} />
+          </>
+        ),
       }))}
     />
   );

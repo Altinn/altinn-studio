@@ -20,12 +20,14 @@ public sealed partial class AppNameTests
         Assert.Equal(valid ? value : string.Empty, app.ToString());
     }
 
-    // The rule's $ also matches before a final line break, which TryParse refuses.
+    // The rule's $ also matches before a final line break, which TryParse refuses. The routes take a name with --,
+    // so that a repository with one opens in Studio.
     [Theory]
     [MemberData(nameof(Names))]
     public void TryParse_FollowsDesignersRouteRule(string value, bool valid)
     {
-        Assert.Equal(valid || value.EndsWith('\n'), DesignersRouteRule().IsMatch(value));
+        bool routesOnly = value.EndsWith('\n') || value.Contains("--", System.StringComparison.Ordinal);
+        Assert.Equal(valid || routesOnly, DesignersRouteRule().IsMatch(value));
     }
 
     [Theory]

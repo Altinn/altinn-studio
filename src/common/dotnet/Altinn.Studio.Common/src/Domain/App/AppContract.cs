@@ -15,7 +15,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// know a later runtime version, and says so through <see cref="RuntimeVersionRefusal.UnknownForLibrary"/> or
 /// <see cref="RuntimeVersionRefusal.UnknownInSpecFile"/>.
 /// </remarks>
-public sealed record AppContract
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record AppContract
 {
     internal AppContract(
         ImageLabels imageLabels,
@@ -53,11 +58,32 @@ public sealed record AppContract
         AppContractParser.Parse(contract, runtimeVersionFiles);
 }
 
-/// <summary>The names of the labels that record a release on its image.</summary>
+/// <summary>The names of the labels that record a release, and how its image was built, on the image.</summary>
 /// <param name="RuntimeVersion">The runtime version, which a release without one does not have.</param>
 /// <param name="FormsAppLibraryVersion">The exact version of the forms app library, for a forms app.</param>
 /// <param name="AppSpec">The <see cref="AppSpec.Record"/> of a release with a runtime version.</param>
-public sealed record ImageLabels(string RuntimeVersion, string FormsAppLibraryVersion, string AppSpec);
+/// <param name="FormsAppPackaging">
+/// <c>default</c> on a forms app's image that Studio built with its default Dockerfile, which no other image has.
+/// </param>
+/// <param name="FormsAppBaseImage">The immutable reference of the forms app base image the image was built on.</param>
+/// <param name="FormsAppBaseImageLine">The tag apps name for that base image, such as <c>9-11.0</c>.</param>
+/// <param name="FormsAppBaseImageRevision">
+/// When that base image's source was committed, in UTC as <c>yyyyMMddHHmmss</c>, which sorts within a line.
+/// </param>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record ImageLabels(
+    string RuntimeVersion,
+    string FormsAppLibraryVersion,
+    string AppSpec,
+    string FormsAppPackaging,
+    string FormsAppBaseImage,
+    string FormsAppBaseImageLine,
+    string FormsAppBaseImageRevision
+);
 
 /// <summary>What the runtime gives a deploy of a runtime version.</summary>
 /// <param name="Version">The runtime version.</param>
@@ -68,7 +94,12 @@ public sealed record ImageLabels(string RuntimeVersion, string FormsAppLibraryVe
 /// <param name="RuntimeDirectory">The runtime directory's subdirectories.</param>
 /// <param name="RuntimeConfiguration">The keys of runtime configuration that every app gets, in the file's order.</param>
 /// <param name="FormsApp">What is there for the forms app library, which other apps can leave alone.</param>
-public sealed record RuntimeVersionSetup(
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record RuntimeVersionSetup(
     RuntimeVersion Version,
     ValueList<Port> Ports,
     ValueList<Route> Routes,
@@ -84,7 +115,12 @@ public sealed record RuntimeVersionSetup(
 /// <param name="ProvisionedSecretSections">The configuration section the library reads each provisioned secret as.</param>
 /// <param name="Features">What an app can turn on that needs runtime configuration, in the file's order.</param>
 /// <param name="RuntimeConfiguration">The keys of runtime configuration that only the library reads.</param>
-public sealed record FormsAppSetup(
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record FormsAppSetup(
     ValueList<ConfigurationSource> ConfigurationOrder,
     ValueList<ProvisionedSecretSection> ProvisionedSecretSections,
     ValueList<Feature> Features,
@@ -94,7 +130,12 @@ public sealed record FormsAppSetup(
 /// <summary>The configuration section the forms app library reads a provisioned secret as.</summary>
 /// <param name="FileName">The file in the runtime directory's provisioned secrets.</param>
 /// <param name="Section">The configuration section, such as <c>MaskinportenSettings</c>.</param>
-public sealed record ProvisionedSecretSection(string FileName, string Section);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record ProvisionedSecretSection(string FileName, string Section);
 
 /// <summary>
 /// A port the app listens on. Only apps and services in the runtime reach it, unless a <see cref="Route"/> leads to
@@ -102,29 +143,54 @@ public sealed record ProvisionedSecretSection(string FileName, string Section);
 /// </summary>
 /// <param name="Name">The name that routes and health checks refer to it by, such as <c>http</c>.</param>
 /// <param name="Number">The port number.</param>
-public sealed record Port(string Name, int Number);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record Port(string Name, int Number);
 
 /// <summary>A public path that leads to one of the app's ports. The app gets the requests with the path as it is.</summary>
 /// <param name="Path">The path, with <c>{org}</c> and <c>{app}</c> in it.</param>
 /// <param name="Port">The name of the port.</param>
-public sealed record Route(string Path, string Port);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record Route(string Path, string Port);
 
 /// <summary>How the runtime checks the app's health.</summary>
 /// <param name="Startup">The runtime waits for it to pass before it starts the other checks.</param>
 /// <param name="Readiness">The runtime sends the app traffic only while it passes.</param>
 /// <param name="Liveness">The runtime restarts the app when it fails.</param>
-public sealed record HealthChecks(HealthCheck Startup, HealthCheck Readiness, HealthCheck Liveness);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record HealthChecks(HealthCheck Startup, HealthCheck Readiness, HealthCheck Liveness);
 
 /// <summary>A request the runtime sends to check the app's health, which passes when the app answers with success.</summary>
 /// <param name="Port">The name of the port.</param>
 /// <param name="Path">The path on the port, not under a route.</param>
-public sealed record HealthCheck(string Port, string Path);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record HealthCheck(string Port, string Path);
 
 /// <summary>An environment variable the runtime sets.</summary>
 /// <param name="Name">The variable's name.</param>
 /// <param name="Deployed">Its value in a deploy.</param>
 /// <param name="LocalRun">Its value in a local run, or <c>null</c> when a local run does not set it.</param>
-public sealed record StartupValue(string Name, StartupValueSource Deployed, StartupValueSource? LocalRun);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record StartupValue(string Name, StartupValueSource Deployed, StartupValueSource? LocalRun);
 
 /// <summary>
 /// Where a startup value comes from. A format has the placeholders <c>{org}</c>, <c>{app}</c>, <c>{appVersion}</c> and
@@ -133,7 +199,12 @@ public sealed record StartupValue(string Name, StartupValueSource Deployed, Star
 /// <c>production</c> or <c>tt02</c>, and <c>{instanceId}</c>, the id of the running instance of the app, which differs
 /// between its instances.
 /// </summary>
-public abstract record StartupValueSource
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record StartupValueSource
 {
     private StartupValueSource() { }
 
@@ -162,12 +233,22 @@ public abstract record StartupValueSource
 /// <summary>A value for an environment.</summary>
 /// <param name="Environment">The environment.</param>
 /// <param name="Value">The value.</param>
-public sealed record EnvironmentValue(RuntimeEnvironment Environment, string Value);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record EnvironmentValue(RuntimeEnvironment Environment, string Value);
 
 /// <summary>An OpenTelemetry resource attribute.</summary>
 /// <param name="Name">The attribute's name.</param>
 /// <param name="Template">Its value, with placeholders.</param>
-public sealed record ResourceAttributeTemplate(string Name, string Template);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record ResourceAttributeTemplate(string Name, string Template);
 
 /// <summary>
 /// The runtime directory's subdirectories, which the runtime writes for every app. The forms app library loads
@@ -177,7 +258,12 @@ public sealed record ResourceAttributeTemplate(string Name, string Template);
 /// <param name="RuntimeConfiguration">Runtime configuration, the highest source of configuration.</param>
 /// <param name="AppSecrets">The secrets from the service owner's vault that the app may read.</param>
 /// <param name="ProvisionedSecrets">Secrets we provision for the app.</param>
-public sealed record RuntimeDirectory(
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record RuntimeDirectory(
     RuntimeSubdirectory RuntimeConfiguration,
     RuntimeSubdirectory AppSecrets,
     RuntimeSubdirectory ProvisionedSecrets
@@ -186,12 +272,22 @@ public sealed record RuntimeDirectory(
 /// <summary>A subdirectory of the runtime directory.</summary>
 /// <param name="Name">Its name.</param>
 /// <param name="Files">The files the runtime writes into it.</param>
-public sealed record RuntimeSubdirectory(string Name, ValueList<RuntimeFile> Files);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record RuntimeSubdirectory(string Name, ValueList<RuntimeFile> Files);
 
 /// <summary>A file the runtime writes into the runtime directory.</summary>
 /// <param name="Name">Its name.</param>
 /// <param name="Optional">Whether a deploy may lack it.</param>
-public sealed record RuntimeFile(string Name, bool Optional);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record RuntimeFile(string Name, bool Optional);
 
 /// <summary>
 /// Something an app turns on in its own files, such as eFormidling, which needs runtime configuration only when it is on.
@@ -201,7 +297,12 @@ public sealed record RuntimeFile(string Name, bool Optional);
 /// The only environments that supply its configuration, or empty when every environment and a local run do. An app
 /// that turns it on elsewhere fails its startup check.
 /// </param>
-public sealed record Feature(string Name, ValueList<RuntimeEnvironment> OnlyIn);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record Feature(string Name, ValueList<RuntimeEnvironment> OnlyIn);
 
 /// <summary>A key of runtime configuration, which the runtime supplies and the app does not.</summary>
 /// <param name="Name">The configuration key, such as <c>PlatformSettings:ApiStorageEndpoint</c>.</param>
@@ -210,7 +311,12 @@ public sealed record Feature(string Name, ValueList<RuntimeEnvironment> OnlyIn);
 /// <param name="Deployed">The file of <c>runtime-config</c> that supplies it in a deploy, or <c>null</c> for none.</param>
 /// <param name="LocalRun">Whether studioctl supplies it in a local run.</param>
 /// <param name="UnavailableIn">The environments that do not supply it.</param>
-public sealed record RuntimeConfigurationKey(
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record RuntimeConfigurationKey(
     string Name,
     KeyRequirement Required,
     bool AppliesWhileRunning,
@@ -220,7 +326,12 @@ public sealed record RuntimeConfigurationKey(
 );
 
 /// <summary>When the startup check requires a key.</summary>
-public abstract record KeyRequirement
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record KeyRequirement
 {
     private KeyRequirement() { }
 
@@ -236,7 +347,12 @@ public abstract record KeyRequirement
 }
 
 /// <summary>A file of <c>runtime-config</c> that the deploy writes.</summary>
-public enum RuntimeConfigurationFile
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+enum RuntimeConfigurationFile
 {
     /// <summary><c>10-common.json</c>, the same in every environment.</summary>
     Common,
@@ -246,7 +362,12 @@ public enum RuntimeConfigurationFile
 }
 
 /// <summary>A source of the app's configuration.</summary>
-public enum ConfigurationSource
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+enum ConfigurationSource
 {
     /// <summary>Defaults in the app libraries.</summary>
     LibraryDefaults,
