@@ -7,6 +7,7 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Notifications.Future;
 using Altinn.Common.AccessTokenClient.Services;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 
 namespace Altinn.App.Core.Tests.Features.Notifications.Future;
@@ -16,6 +17,9 @@ namespace Altinn.App.Core.Tests.Features.Notifications.Future;
 /// </summary>
 public class NotificationOrderClientTests
 {
+    // Far from today, so a client that read the system clock instead would fail these tests.
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2030, 6, 1, 12, 0, 0, TimeSpan.Zero));
+
     [Theory]
     [InlineData(SendingTimePolicy.Daytime, 2)]
     [InlineData(SendingTimePolicy.Anytime, 1)]
@@ -83,7 +87,11 @@ public class NotificationOrderClientTests
         Assert.Equal($"{year}-01-01T12:00:00", body.GetProperty("requestedSendTime").GetString());
     }
 
-    private static DateTime Now(DateTimeKind kind) => kind == DateTimeKind.Local ? DateTime.Now : DateTime.UtcNow;
+    private DateTime Now(DateTimeKind kind)
+    {
+        DateTime utcNow = _time.GetUtcNow().UtcDateTime;
+        return kind == DateTimeKind.Local ? utcNow.ToLocalTime() : utcNow;
+    }
 
     private static int SendingTimePolicyOf(JsonElement body) =>
         body.GetProperty("recipient")
@@ -105,7 +113,7 @@ public class NotificationOrderClientTests
             },
         };
 
-    private static async Task<JsonElement> PostedBody(NotificationOrderRequest request)
+    private async Task<JsonElement> PostedBody(NotificationOrderRequest request)
     {
         var handler = new CapturingHandler();
         using var httpClient = new HttpClient(handler);
@@ -120,7 +128,8 @@ public class NotificationOrderClientTests
             httpClient,
             Microsoft.Extensions.Options.Options.Create(new PlatformSettings()),
             appMetadata.Object,
-            accessTokenGenerator.Object
+            accessTokenGenerator.Object,
+            timeProvider: _time
         );
 
         await client.Order(request, default);
