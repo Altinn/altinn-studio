@@ -29,6 +29,11 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: The `TooFewDataElementsOfType` and `TooManyDataElementsOfType` validation issues no longer have the data type in `field`. It is in `customTextParameters.dataType`. ([#22266](https://github.com/Altinn/altinn-studio/pull/22266))
 - Moving the process to the next task, instantiating and resuming a failed task respond as soon as the work behind them has finished, also when that work takes more than a few seconds.
 - Build check `ALTINNAPP0002` reports invalid JSON anywhere in `config/applicationmetadata.json`, such as the number `01` or text after the last `}`, which the app cannot start with. ([#22392](https://github.com/Altinn/altinn-studio/pull/22392))
+- Breaking: Every stage, send and handler of a service task saves its result to Storage when it completes, also when it changed no data. This needs a Storage and LocalTest that keep a save's `callerResult`. With an older one, such a step fails. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
+- Breaking: Finish in-flight workflows on the previous preview version before upgrading. Retrying a step across this change can enqueue a successor twice because the key changed to the step ID. Service task steps saved without a result cannot resume on the new version. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
+- Breaking: A service task step that saves through `OverrideAuthenticationMethod`, with a token that does not carry the organization that owns the instance, now fails. Storage lets only that organization store a step's result. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
+- Breaking: A step that the workflow engine runs again after a failed, timed-out or interrupted attempt first asks Storage whether its save is committed. This needs a Storage and LocalTest that answer that question. With an older one, such a step fails. ([#22336](https://github.com/Altinn/altinn-studio/pull/22336))
+- If an overlapping attempt replaces or deletes a file or model, the workflow follows the matching save even when the handler catches the read error. Without a matching save, the workflow retries when content is missing and fails permanently on a version mismatch. ([#22339](https://github.com/Altinn/altinn-studio/pull/22339))
 
 ### Fixed
 
@@ -41,7 +46,9 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - In local runs, service tasks and other code that acts as the service owner use the app org's organization number instead of Digdir's. Update localtest with `studioctl env down` and `studioctl env up`. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
 - Signing no longer fails in a task with `uniqueFromSignaturesInDataTypes` when a signature data type it names has `actionRequiredToRead`. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 - The signature hash check no longer fails for the archived data of a task whose `dataTypesToSign` names form data bound to the task itself. Row ids and hidden data are removed from that data when the user signs, also when validation then stops the submit. ([#22484](https://github.com/Altinn/altinn-studio/pull/22484))
+- Service task retries use the first committed result and data while Storage retains the save. All callback enqueues use the step ID, so changing the result cannot start a second successor while the engine retains the key. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
 - In apps with more than one pod, notification condition checks and Nets payment webhooks no longer fail shortly after the platform rotates the app's callback codes. Apps start using a new notification or payment code an hour after it is issued. ([#21897](https://github.com/Altinn/altinn-studio/pull/21897))
+- If the engine loses a response after a step commits, a retry skips the handler while Storage retains the save. ([#22336](https://github.com/Altinn/altinn-studio/pull/22336))
 
 ### Removed
 

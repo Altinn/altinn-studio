@@ -41,6 +41,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - If Git starts ignoring a new path during the upgrade, the edits remain unstaged.
   - Unrelated files edited during the upgrade stay unstaged.
 - `studioctl app upgrade backend-v8` refuses to downgrade newer versions of the app library. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- On affected Windows 11 installations, `studioctl app run` no longer times out with "no matching app metadata endpoint was discovered" when the app is already listening. ([#21931](https://github.com/Altinn/altinn-studio/pull/21931))
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
 - Localtest no longer half applies a save, or blocks its idempotency key, when the request is aborted during the save. A step that retries its save is no longer applied twice or refused. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
 

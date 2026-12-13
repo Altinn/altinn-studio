@@ -90,7 +90,6 @@ public class FormBootstrapServiceTests
             new InstanceDataUnitOfWorkInitializer(
                 _metadataDataClient.Object,
                 _mutationClient.Object,
-                _metadataInstanceClient.Object,
                 _appMetadata.Object,
                 _translationService.Object,
                 new ModelSerializationService(resolvedAppModel),
