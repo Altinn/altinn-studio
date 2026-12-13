@@ -787,6 +787,41 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task CleanupAndTaskMovesRespectBothConsumersOfLegacyRules()
+    {
+        var pages = _app.Write("ui/pages/RuleConfiguration.json", """{"data":{"conditionalRendering":{"hide":{}}}}""");
+        var calculations = _app.Write("ui/calc/RuleConfiguration.json", """{"data":{"ruleConnection":{"sum":{}}}}""");
+        var unused = _app.Write("ui/unused/RuleConfiguration.json", "{}");
+        var mapping = _app.Write("ui/layout-sets.json", """{"sets":[]}""");
+        var report = new UpgradeReport();
+
+        await _app.Pipeline(report, TestContext.Current.CancellationToken).Run(new LayoutMigrations(_app.Root).Rules());
+
+        Assert.Contains(report.Findings, f => f.Code == "layouts.conditionalHandler");
+        Assert.Contains(report.Findings, f => f.Code == "layouts.processorHandler");
+        foreach (var code in new[] { "layouts.keptRules", "layouts.keptFolders" })
+        {
+            var finding = Assert.Single(report.Findings, f => f.Code == code);
+            Assert.Equal(["calc", "pages"], finding.RequireDetail<RetainedLayoutSets>().Names);
+        }
+        Assert.True(File.Exists(pages));
+        Assert.True(File.Exists(calculations));
+        Assert.True(File.Exists(mapping));
+        Assert.False(File.Exists(unused));
+    }
+
+    [Theory]
+    [InlineData("layouts.documents", "layouts.cleanup")]
+    [InlineData("layouts.calculations", "layouts.tasks")]
+    public async Task RetirementRequiresBothDecisionsEvenWhenOneConsumerFindsNothing(string consumer, string retirement)
+    {
+        var rules = new LayoutMigrations(_app.Root).Rules().OfType<Migration.Rule>().ToDictionary(rule => rule.Id);
+        await rules[consumer].Plan(_app.Context);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => rules[retirement].Plan(_app.Context));
+    }
+
+    [Fact]
     public async Task FailedLayoutMigrationPreservesAllLegacySources()
     {
         WriteV9Project();

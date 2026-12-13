@@ -4,47 +4,67 @@ using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.NavigationButtonsMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
-/// <summary>
-/// Conversions contribute to one retention set. A legacy input may be retired only when every
-/// consumer has finished and no consumer still needs the layout set for manual work.
-/// </summary>
+internal sealed record LayoutConversion(MigrationResult Proposal, ValueList<string> RetainedSets);
+
+/// <summary>Each conversion decides which legacy sources it still needs. Cleanup requires both decisions.</summary>
 internal sealed class LayoutMigrations(string projectFolder)
 {
-    private LegacyRuleInputs? _inputs;
-
-    private LegacyRuleInputs Inputs(MigrationContext context) => _inputs ??= new LegacyRuleInputs(context.Files);
-
-    private readonly HashSet<string> layoutSetsToKeep = new(StringComparer.Ordinal);
-
     internal IEnumerable<Migration> Rules()
     {
-        var retained = UpgradeFinding.Manual("layouts.keptOnFailure");
-        yield return Migration.Define("layouts.documents", ConvertLayouts) with
+        LegacyRuleInputs? inputs = null;
+        ValueList<string>? pages = null;
+        ValueList<string>? calculations = null;
+
+        var onFailure = UpgradeFinding.Manual("layouts.keptOnFailure");
+        yield return Migration.Define("layouts.documents", PlanPages) with
         {
-            FailureAction = retained,
+            FailureAction = onFailure,
         };
         foreach (var migration in AppMigrations.LayoutSettings(projectFolder))
             yield return migration;
-        yield return Migration.Define(
-            "layouts.calculations",
-            context => DataProcessorMigration.Convert(context, Inputs(context), layoutSetsToKeep)
-        ) with
+        yield return Migration.Define("layouts.calculations", PlanCalculations) with
         {
-            FailureAction = retained,
+            FailureAction = onFailure,
         };
-        yield return Migration.Define("layouts.cleanup", Cleanup);
-        yield return Migration.Define("layouts.tasks", MoveToTasks);
+
+        var retained = new Lazy<IReadOnlySet<string>>(() =>
+            pages is { } pageSets && calculations is { } calculationSets
+                ? pageSets.Concat(calculationSets).ToHashSet(StringComparer.Ordinal)
+                : throw new InvalidOperationException("Layout cleanup requires both page and calculation decisions.")
+        );
+        yield return Migration.Define("layouts.cleanup", context => Cleanup(context, Inputs(context), retained.Value));
+        yield return Migration.Define("layouts.tasks", context => MoveToTasks(context, retained.Value));
+
+        LegacyRuleInputs Inputs(MigrationContext context) => inputs ??= new LegacyRuleInputs(context.Files);
+
+        async Task<MigrationResult> PlanPages(MigrationContext context)
+        {
+            var conversion = await ConvertLayouts(context, Inputs(context));
+            pages = conversion.RetainedSets;
+            return conversion.Proposal;
+        }
+
+        MigrationResult PlanCalculations(MigrationContext context)
+        {
+            var conversion = DataProcessorMigration.Convert(context, Inputs(context));
+            calculations = conversion.RetainedSets;
+            return conversion.Proposal;
+        }
     }
 
-    private async Task<MigrationResult> ConvertLayouts(MigrationContext context)
+    private async Task<LayoutConversion> ConvertLayouts(MigrationContext context, LegacyRuleInputs inputs)
     {
         var workspace = await LayoutMigrationWorkspace.Load(projectFolder, context.CancellationToken);
         if (workspace is null)
-            return ReportLayouts([UpgradeFinding.Skip("layouts.noUi")], new OptionalIndicatorUpdates(0, [], []), []);
+            return new LayoutConversion(
+                ReportLayouts([UpgradeFinding.Skip("layouts.noUi")], new OptionalIndicatorUpdates(0, [], []), []),
+                []
+            );
 
         OrganizationLookupLayoutMigration.Apply(workspace);
         CamelCaseLayoutPropertyMigration.Apply(workspace);
@@ -58,7 +78,7 @@ internal sealed class LayoutMigrations(string projectFolder)
         ShowBackButtonMigrator.Apply(workspace);
         InvalidValidationMaskMigration.Apply(workspace);
         var deprecated = DeprecatedLayoutPropertiesMigrator.Apply(workspace);
-        var rules = new ConditionalRenderingConverter(workspace).ConvertAllLayoutSets(Inputs(context));
+        var rules = new ConditionalRenderingConverter(workspace).ConvertAllLayoutSets(inputs);
         var indicators = OptionalIndicatorLayoutMigration.Apply(workspace);
         var edits = workspace.PlanEdits(context.CancellationToken);
 
@@ -86,23 +106,23 @@ internal sealed class LayoutMigrations(string projectFolder)
         pages.AddRange(properties.Report.Findings);
         if (saveDelay is not null)
             pages.Add(saveDelay);
+        var retained = new HashSet<string>(rules.RetainedSets, StringComparer.Ordinal);
         foreach (var conflict in workspace.Conflicts)
         {
-            layoutSetsToKeep.Add(LayoutSetNameFor(conflict.Subject));
+            retained.Add(LayoutSetNameFor(conflict.Subject));
             pages.Add(conflict);
         }
         if (deprecated.ManualActionRequired)
         {
             foreach (var issue in deprecated.Issues)
-                layoutSetsToKeep.Add(LayoutSetNameFor(issue.Component.Path));
+                retained.Add(LayoutSetNameFor(issue.Component.Path));
             pages.Add(deprecated.ManualReview());
         }
 
-        layoutSetsToKeep.UnionWith(rules.RetainedSets);
         pages.AddRange(rules.Findings);
         foreach (var file in workspace.ManualLayouts)
         {
-            layoutSetsToKeep.Add(LayoutSetNameFor(file.FilePath));
+            retained.Add(LayoutSetNameFor(file.FilePath));
             if (rules.ReportedPages.Contains(file.RelativePath))
                 continue;
 
@@ -111,11 +131,11 @@ internal sealed class LayoutMigrations(string projectFolder)
         }
         foreach (var issue in workspace.UnreadableFiles)
         {
-            layoutSetsToKeep.Add(LayoutSetNameFor(issue.FilePath));
+            retained.Add(LayoutSetNameFor(issue.FilePath));
             pages.Add(UpgradeFinding.Manual("layouts.unreadable", issue.Failure, issue.Site.Path, [issue.Site]));
         }
 
-        return ReportLayouts(pages, indicators, edits);
+        return new LayoutConversion(ReportLayouts(pages, indicators, edits), [.. retained]);
     }
 
     // Both checks work on the same syntax tree and produce one edit per layout.
@@ -160,15 +180,15 @@ internal sealed class LayoutMigrations(string projectFolder)
         Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(layoutFile)))
         ?? throw new InvalidDataException($"Missing layout set for {layoutFile}.");
 
-    private MigrationResult Cleanup(MigrationContext context)
+    private MigrationResult Cleanup(MigrationContext context, LegacyRuleInputs inputs, IReadOnlySet<string> retained)
     {
-        var builder = new MigrationResultBuilder();
+        var findings = new List<UpgradeFinding>();
         var removals = new List<DocumentEdit>();
         var kept = new List<LegacyRuleSet>();
-        foreach (var set in Inputs(context).Sets)
+        foreach (var set in inputs.Sets)
         {
             context.CancellationToken.ThrowIfCancellationRequested();
-            if (layoutSetsToKeep.Contains(set.Name))
+            if (retained.Contains(set.Name))
                 kept.Add(set);
             else
                 removals.AddRange(set.Retire());
@@ -176,7 +196,7 @@ internal sealed class LayoutMigrations(string projectFolder)
         if (removals.Count > 0)
         {
             var configurations = removals.Count(edit => Path.GetFileName(edit.Path) == LegacyRuleSet.ConfigurationName);
-            builder.Findings.Add(
+            findings.Add(
                 UpgradeFinding.Changed(
                     "layouts.retiredRules",
                     new LegacyRulesRetired(configurations, removals.Count - configurations),
@@ -190,31 +210,28 @@ internal sealed class LayoutMigrations(string projectFolder)
             );
         }
         if (kept.Count > 0)
-            builder.Findings.Add(
+            findings.Add(
                 UpgradeFinding.Manual(
                     "layouts.keptRules",
                     new RetainedLayoutSets([.. kept.Select(set => set.Name)]),
                     evidence: [.. kept.Select(set => UpgradeEvidence.File(set.RelativeFolder))]
                 )
             );
-        builder.Edits.AddRange(removals);
-        return builder.Build();
+        return new MigrationResult(findings, removals);
     }
 
-    private MigrationResult MoveToTasks(MigrationContext context)
+    private MigrationResult MoveToTasks(MigrationContext context, IReadOnlySet<string> retained)
     {
-        var builder = new MigrationResultBuilder();
         var uiPath = AppFiles.UiDirectory(projectFolder);
-        if (layoutSetsToKeep.Count > 0 && File.Exists(Path.Combine(uiPath, AppPaths.LayoutSetsFileName)))
+        if (retained.Count > 0 && File.Exists(Path.Combine(uiPath, AppPaths.LayoutSetsFileName)))
         {
-            builder.Findings.Add(
+            return new MigrationResult([
                 UpgradeFinding.Manual(
                     "layouts.keptFolders",
-                    new RetainedLayoutSets([.. layoutSetsToKeep.Order(StringComparer.Ordinal)]),
+                    new RetainedLayoutSets([.. retained.Order(StringComparer.Ordinal)]),
                     evidence: [UpgradeEvidence.File(AppPaths.LayoutSets)]
-                )
-            );
-            return builder.Build();
+                ),
+            ]);
         }
 
         return new LayoutSetsToTaskUiMigrator(context.Files).Plan();

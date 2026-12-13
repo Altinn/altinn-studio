@@ -9,36 +9,27 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 internal static class DataProcessorMigration
 {
-    internal static MigrationResult Convert(
-        MigrationContext context,
-        LegacyRuleInputs inputs,
-        HashSet<string> layoutSetsToKeep
-    )
+    internal static LayoutConversion Convert(MigrationContext context, LegacyRuleInputs inputs)
     {
         // Calculations across different layout sets can write the same model field. Until all
         // inputs can be inspected, preserve the entire set and defer processor generation.
         var unreadable = inputs.Sets.Where(set => set.Rules is null).Select(set => set.Configuration).ToArray();
         if (unreadable.Length > 0)
         {
-            layoutSetsToKeep.UnionWith(inputs.Sets.Select(set => set.Name));
-            return new MigrationResult(
-                findings:
-                [
-                    UpgradeFinding.Decision(
-                        "v9.rules.unreadable",
-                        "Layouts",
-                        "repairConfiguration",
-                        UpgradeSeverity.Manual,
-                        UpgradeDisposition.Manual,
-                        unreadable
-                    ),
-                ]
+            var problem = UpgradeFinding.Decision(
+                "v9.rules.unreadable",
+                "Layouts",
+                "repairConfiguration",
+                UpgradeSeverity.Manual,
+                UpgradeDisposition.Manual,
+                unreadable
             );
+            return new LayoutConversion(new MigrationResult([problem]), [.. inputs.Sets.Select(set => set.Name)]);
         }
 
         context.CancellationToken.ThrowIfCancellationRequested();
         if (!inputs.Sets.Any(set => set.Rules?.RuleConnection is { Count: > 0 }))
-            return new MigrationResult(findings: [UpgradeFinding.Skip("layouts.processorNone")]);
+            return new LayoutConversion(new MigrationResult([UpgradeFinding.Skip("layouts.processorNone")]), []);
 
         var builder = new MigrationResultBuilder();
         var expressions = CalculationMigration.Plan(inputs, builder.Findings.Add);
@@ -61,6 +52,7 @@ internal static class DataProcessorMigration
 
         var program = new ProgramCsUpdater(context.Root);
         var followUps = new List<UpgradeFinding>();
+        var retained = new List<string>();
         foreach (var plan in plans)
         {
             context.CancellationToken.ThrowIfCancellationRequested();
@@ -83,7 +75,7 @@ internal static class DataProcessorMigration
                 GenerateProcessor(program, inputs, plan, peers, builder, followUps);
             }
             if (followUps.Skip(first).Any(finding => finding.RequiresManualWork))
-                layoutSetsToKeep.Add(set.Name);
+                retained.Add(set.Name);
         }
 
         if (program.PlanEdit() is { } registration)
@@ -99,7 +91,7 @@ internal static class DataProcessorMigration
             );
         }
         builder.Findings.AddRange(followUps);
-        return builder.Build();
+        return new LayoutConversion(builder.Build(), [.. retained]);
     }
 
     private static void ReportExpressions(

@@ -782,9 +782,8 @@ public sealed class CalculationExpressionMigrationTests
         app.Write("ui/form/RuleConfiguration.json", """{"data":{},"data":{}}""");
         app.Write("ui/other/RuleConfiguration.json", "{");
         app.Write("ui/clean/RuleConfiguration.json", "{}");
-        var retained = new HashSet<string>(StringComparer.Ordinal);
 
-        var result = DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.Files), retained);
+        var (result, retained) = DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.Files));
 
         Assert.Equal(MigrationStatus.Manual, result.Status);
         var decision = Assert.Single(result.Findings);
@@ -810,11 +809,7 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["a-rule"] = Rule("unsupported", "result") },
             "unsupported: function(obj) { return obj.a.toFixed(2); }"
         );
-        var result = DataProcessorMigration.Convert(
-            app.Context,
-            new LegacyRuleInputs(app.Files),
-            new HashSet<string>(StringComparer.Ordinal)
-        );
+        var result = DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.Files)).Proposal;
 
         var finding = Assert.Single(result.Findings, f => f.Code == "layouts.expressionFallback");
         var fallback = Assert.IsType<CalculationFallback>(finding.Detail);
@@ -848,12 +843,7 @@ public sealed class CalculationExpressionMigrationTests
         WriteRules(app, new() { ["first"] = Rule("round", "result") }, function);
         WriteRules(app, new() { ["second"] = Rule("round", "other") }, function, "other");
 
-        MigrationResult Plan() =>
-            DataProcessorMigration.Convert(
-                app.Context,
-                new LegacyRuleInputs(app.Files),
-                new HashSet<string>(StringComparer.Ordinal)
-            );
+        MigrationResult Plan() => DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.Files)).Proposal;
 
         var program = app.Read("Program.cs");
         var proposal = Plan();
@@ -897,12 +887,9 @@ public sealed class CalculationExpressionMigrationTests
             "round: function(obj) { return Math.floor(obj.a); }"
         );
 
-        var proposal = DataProcessorMigration.Convert(
-            app.Context,
-            new LegacyRuleInputs(app.Files),
-            new HashSet<string>(StringComparer.Ordinal)
-        );
+        var (proposal, retained) = DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.Files));
 
+        Assert.Equal(["form"], retained);
         var action = Assert.Single(proposal.Findings, finding => finding.Code == "layouts.processorRegistration");
         Assert.True(action.RequiresManualWork);
         Assert.Equal("FormDataProcessor", action.RequireDetail<ProcessorClass>().ClassName);
