@@ -1,7 +1,7 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -21,9 +21,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// </summary>
 internal static partial class RemoveHiddenDataSettingMigration
 {
-    private const int MaxListed = 5;
-    private const string SectionName = "AppSettings";
-    private const string SettingName = "RemoveHiddenData";
+    internal const string SectionName = "AppSettings";
+    internal const string SettingName = "RemoveHiddenData";
 
     private static readonly JsonDocumentOptions _options = new()
     {
@@ -36,58 +35,72 @@ internal static partial class RemoveHiddenDataSettingMigration
     [GeneratedRegex("""^(\s*)"AppSettings"\s*:\s*\{\s*(//.*)?$""", RegexOptions.IgnoreCase)]
     private static partial Regex SectionStartLine();
 
-    /// <param name="projectFolder">The repository root holding <c>App/ui</c></param>
-    /// <param name="appFolder">The folder with the app's project file and appsettings files</param>
-    public static async Task<MigrationResult> Migrate(string projectFolder, string appFolder)
+    public static async Task<MigrationResult> Plan(string projectFolder, string appFolder, CancellationToken token)
     {
-        if (AppSettingsSetRemoveHiddenData(appFolder))
+        var file = Path.Combine(appFolder, AppPaths.AppSettingsFileName);
+        var (configured, original) = await ReadSettings(appFolder, file, token);
+        if (configured)
             return new MigrationResult();
 
-        var affected = await FindHiddenBoundData(projectFolder);
+        var affected = await FindHiddenBoundData(projectFolder, token);
         if (affected.Count == 0)
             return new MigrationResult();
 
-        var listed = string.Join(", ", affected.Take(MaxListed));
-        var messages = new List<UpgradeMessage>();
-        if (await TryAddSetting(Path.Combine(appFolder, "appsettings.json")))
+        var path = UpgradeEvidence.Relative(projectFolder, file);
+        UpgradeEvidence[] sites =
+        [
+            new(path, 0, $"{SectionName}:{SettingName}"),
+            .. affected.Select(item => UpgradeEvidence.File(item.File, symbol: item.ComponentId ?? "")),
+        ];
+        var listed = string.Join(", ", affected.Take(5).Select(item => item.Description));
+        var count = affected.Count;
+        if (original is not null && TryAddSetting(file, original) is { } edit)
         {
-            messages.Add(
-                new UpgradeMessage(
-                    "v9 removes data in hidden fields by default when a task ends. This app has hidden fields that "
-                        + $"hold data, such as {listed} ({affected.Count} in total), so the upgrade set "
-                        + $"{SectionName}:{SettingName} to false in appsettings.json to keep the v8 behavior. To use "
-                        + "the v9 behavior, remove the setting or set it to true, and set \"removeWhenHidden\": false "
-                        + "on components whose data must be kept.",
-                    UpgradeMessageStatus.Info
-                )
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Info(
+                        "hiddenData.keep",
+                        "v9 removes data in hidden fields by default when a task ends. This app has hidden fields that "
+                            + $"hold data, such as {listed} ({count} in total), so the upgrade set "
+                            + $"{SectionName}:{SettingName} to false in appsettings.json to keep the v8 behavior. To use "
+                            + "the v9 behavior, remove the setting or set it to true, and set \"removeWhenHidden\": false "
+                            + "on components whose data must be kept.",
+                        sites
+                    ),
+                ],
+                edits: [edit]
             );
         }
-        else
-        {
-            messages.Todo(
-                "v9 removes data in hidden fields by default when a task ends, and this app has hidden fields that "
-                    + $"hold data, such as {listed} ({affected.Count} in total). appsettings.json could not be "
-                    + $"edited safely, so add \"{SectionName}\": {{ \"{SettingName}\": false }} to it to keep the v8 "
-                    + "behavior."
-            );
-        }
-
-        return new MigrationResult(messages);
+        return new MigrationResult(
+            findings:
+            [
+                UpgradeFinding.Manual(
+                    "hiddenData.review",
+                    "v9 removes data in hidden fields by default when a task ends, and this app has hidden fields that "
+                        + $"hold data, such as {listed} ({count} in total). appsettings.json could not be "
+                        + $"edited safely, so add \"{SectionName}\": {{ \"{SettingName}\": false }} to it to keep the v8 "
+                        + "behavior.",
+                    sites
+                ),
+            ]
+        );
     }
 
-    /// <summary>
-    /// The layout files and components whose data v9 removes when hidden, as <c>file: id</c>.
-    /// </summary>
-    private static async Task<List<string>> FindHiddenBoundData(string projectFolder)
+    private static async Task<List<(string File, string? ComponentId, string Description)>> FindHiddenBoundData(
+        string projectFolder,
+        CancellationToken token
+    )
     {
-        var affected = new List<string>();
-        var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
+        var affected = new List<(string File, string? ComponentId, string Description)>();
+        var workspace = await LayoutMigrationWorkspace.Load(projectFolder, token);
         foreach (var document in workspace?.Documents ?? [])
         {
             if ((document.Root as JsonObject)?["data"] is not JsonObject data)
                 continue;
 
-            var file = Path.GetRelativePath(projectFolder, document.FilePath);
+            var file = UpgradeEvidence.Relative(projectFolder, document.FilePath);
+            var displayFile = file.Replace('/', Path.DirectorySeparatorChar);
             var components = (data["layout"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
             var componentsById = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
             foreach (var component in components)
@@ -97,7 +110,7 @@ internal static partial class RemoveHiddenDataSettingMigration
             }
 
             if (IsSet(data["hidden"]) && components.Any(HoldsData))
-                affected.Add($"{file} (hidden page)");
+                affected.Add((file, null, $"{displayFile} (hidden page)"));
 
             foreach (var component in components)
             {
@@ -105,11 +118,20 @@ internal static partial class RemoveHiddenDataSettingMigration
                     continue;
 
                 if (IsSet(component["hidden"]) && RemovesBoundData(component, componentsById, []))
-                    affected.Add($"{file}: {IdOf(component)}");
+                {
+                    var id = IdOf(component);
+                    affected.Add((file, id, $"{displayFile}: {id}"));
+                }
                 else if (IsSet(component["hiddenRow"]))
-                    affected.Add($"{file}: {IdOf(component)} (hidden rows)");
+                {
+                    var id = IdOf(component);
+                    affected.Add((file, id, $"{displayFile}: {id} (hidden rows)"));
+                }
                 else if (KeepsUncheckedRows(component))
-                    affected.Add($"{file}: {IdOf(component)} (unchecked rows)");
+                {
+                    var id = IdOf(component);
+                    affected.Add((file, id, $"{displayFile}: {id} (unchecked rows)"));
+                }
             }
         }
 
@@ -122,17 +144,41 @@ internal static partial class RemoveHiddenDataSettingMigration
     /// second-guessed. Configuration keys are case-insensitive, so they are matched that way. Adding the nested
     /// key next to a flattened one would also stop the app from starting: .NET refuses a duplicate key.
     /// </summary>
-    private static bool AppSettingsSetRemoveHiddenData(string appFolder)
+    private static async Task<(bool Configured, byte[]? Original)> ReadSettings(
+        string appFolder,
+        string baseFile,
+        CancellationToken token
+    )
     {
+        byte[]? original = null;
         if (!Directory.Exists(appFolder))
-            return false;
+            return (false, original);
 
-        foreach (var file in Directory.EnumerateFiles(appFolder, "appsettings*.json", SearchOption.TopDirectoryOnly))
+        foreach (
+            var file in Directory.EnumerateFiles(
+                appFolder,
+                AppPaths.AppSettingsFilePattern,
+                SearchOption.TopDirectoryOnly
+            )
+        )
         {
+            var bytes = await File.ReadAllBytesAsync(file, token);
+            if (
+                string.Equals(
+                    file,
+                    baseFile,
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
+                )
+            )
+                original = bytes;
+
+            if (!AppFile.TryDecodeUtf8(bytes, out var decoded))
+                continue;
+
             JsonNode? root;
             try
             {
-                root = JsonNode.Parse(File.ReadAllText(file), documentOptions: _options);
+                root = JsonNode.Parse(decoded.Text, documentOptions: _options);
             }
             catch (JsonException)
             {
@@ -143,16 +189,16 @@ internal static partial class RemoveHiddenDataSettingMigration
                 continue;
 
             if (rootObject.Any(p => p.Key.Equals($"{SectionName}:{SettingName}", StringComparison.OrdinalIgnoreCase)))
-                return true;
+                return (true, original);
 
             var section =
                 rootObject.FirstOrDefault(p => p.Key.Equals(SectionName, StringComparison.OrdinalIgnoreCase)).Value
                 as JsonObject;
             if (section?.Any(p => p.Key.Equals(SettingName, StringComparison.OrdinalIgnoreCase)) == true)
-                return true;
+                return (true, original);
         }
 
-        return false;
+        return (false, original);
     }
 
     /// <summary>
@@ -160,37 +206,26 @@ internal static partial class RemoveHiddenDataSettingMigration
     /// the first property of the file, and writes the file only when it then parses to the original configuration
     /// plus the setting. Keeps the BOM and line endings.
     /// </summary>
-    private static async Task<bool> TryAddSetting(string file)
+    private static WorkspaceEdit? TryAddSetting(string file, byte[] bytes)
     {
-        if (!File.Exists(file))
-            return false;
-
-        string text;
-        bool hadBom;
-        try
-        {
-            (text, hadBom) = Utf8TextFile.Decode(await File.ReadAllBytesAsync(file));
-        }
-        catch (DecoderFallbackException)
-        {
-            return false;
-        }
+        if (!AppFile.TryDecodeUtf8(bytes, out var decoded))
+            return null;
+        var text = decoded.Text;
 
         if (WithSetting(text) is not { } setting || InsertLines(text, setting.HasSection) is not { } candidate)
-            return false;
+            return null;
 
         try
         {
             if (!JsonNode.DeepEquals(JsonNode.Parse(candidate, documentOptions: _options), setting.Expected))
-                return false;
+                return null;
         }
         catch (JsonException)
         {
-            return false;
+            return null;
         }
 
-        await Utf8TextFile.Write(file, candidate, hadBom);
-        return true;
+        return AppFile.ReplaceSource(file, bytes, candidate);
     }
 
     /// <summary>The file's configuration with the setting added, and whether it had an AppSettings section.</summary>

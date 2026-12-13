@@ -315,10 +315,12 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
         """;
 
     private MigrationResult Migrate() =>
-        new PreviewPipelineMigration(new CSharpSourceScanner(AppFolder)).Migrate(TestContext.Current.CancellationToken);
+        new CSharpSourceScanner(AppFolder).RunAndApply(scanner =>
+            new PreviewPipelineMigration(scanner).Migrate(TestContext.Current.CancellationToken)
+        );
 
     private static IReadOnlyList<string> Oks(MigrationResult result) =>
-        [.. result.Messages.Where(static m => m.Status == UpgradeMessageStatus.Ok).Select(static m => m.Text)];
+        [.. result.Messages.Where(static m => m.Status == "OK").Select(static m => m.Text)];
 
     /// <summary>
     /// The only errors against the current API are the port stubs' own <c>#error</c> lines (CS1029).
@@ -777,14 +779,18 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
         );
         var scanner = new CSharpSourceScanner(AppFolder);
 
-        var result = new PreviewPipelineMigration(scanner).Migrate(TestContext.Current.CancellationToken);
-        var lifecycle = new ProcessTaskLifecycleMigration(scanner).Migrate(TestContext.Current.CancellationToken);
+        var result = scanner.RunAndApply(scan =>
+            new PreviewPipelineMigration(scan).Migrate(TestContext.Current.CancellationToken)
+        );
+        var lifecycle = scanner.RunAndApply(scan =>
+            new ProcessTaskLifecycleMigration(scan).Migrate(TestContext.Current.CancellationToken)
+        );
 
         Assert.Empty(result.Todos);
         Assert.Contains("still stops the build until Start is ported to stages", Assert.Single(Oks(result)));
-        // The lifecycle step counts the rewritten stub as the task's DefineStart instead of adding a second.
-        Assert.Empty(lifecycle.Todos);
-        Assert.Contains("composes DefineStart, which runs instead", Assert.Single(lifecycle.Warnings));
+        // The updated stub still blocks the task. The lifecycle step reports the outstanding work exactly once.
+        Assert.Contains("DefineStart still throws", Assert.Single(lifecycle.Todos));
+        Assert.Empty(lifecycle.Warnings);
         AssertCompilesAgainstCurrent(stubs: 1);
         var migrated = await ReadMigrated(task);
         Assert.Single(migrated.Split("DefineStart(").Skip(1));
@@ -1905,6 +1911,58 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
             result.Todos,
             todo => todo.Contains(":30: MailboxClosedReason", StringComparison.Ordinal)
         );
+
+        var repeated = Migrate();
+        Assert.Equal(migrated, await ReadMigrated(task));
+        static UpgradeFinding TimeoutAction(MigrationResult run) =>
+            Assert.Single(run.Findings, static finding => finding.Code == "csharp.rewrite.preview.step.usesReason");
+        var firstAction = TimeoutAction(result);
+        var action = TimeoutAction(repeated);
+        Assert.True(action.RequiresManualWork);
+        Assert.Equal(firstAction.Message, action.Message);
+        Assert.Equal(
+            new UpgradeEvidence("App/logic/ReasonTasks.cs", 13, "MethodTask.OnClosed"),
+            Assert.Single(action.Evidence)
+        );
+        Assert.Contains(
+            repeated.Todos,
+            todo => todo.Contains("MethodTask.OnClosed uses its MailboxClosedReason", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
+    public async Task CurrentTimeouts_OnlyReportAnUnresolvedHandlerOnce()
+    {
+        var task = Write(
+            "logic/Timeouts.cs",
+            """
+            public class TaskWithTimeouts : IServiceTask
+            {
+                public void DefineExecute(PipelineBuilder.ServiceTask pipeline)
+                {
+                    pipeline.Stage(Begin).ExternalStage(Send, Reply, timeout: TimeSpan.Zero, onTimeout: Pending);
+                    pipeline.Stage(Begin).ExternalStage(Send, Reply, timeout: TimeSpan.Zero, onTimeout: this.Pending);
+                    pipeline.ExternalStage(Send, Reply, timeout: TimeSpan.Zero, onTimeout: Ready);
+                    other.ExternalStage(Send, Reply, timeout: TimeSpan.Zero, onTimeout: Unrelated);
+                }
+
+                private Task<StageResult> Pending(StageContext context, MailboxClosedReason reason) => Close(reason);
+                private Task<ServiceTaskResult> Ready(StageContext context) => Close();
+                private Task<ServiceTaskResult> Unrelated(StageContext context, MailboxClosedReason reason) => Close(reason);
+                private Task<ServiceTaskResult> Unused(StageContext context, MailboxClosedReason reason) => Close(reason);
+            }
+            """
+        );
+        var original = await ReadMigrated(task);
+
+        var result = Migrate();
+
+        var action = Assert.Single(
+            result.Findings,
+            static finding => finding.Code == "csharp.rewrite.preview.step.usesReason"
+        );
+        Assert.Equal("TaskWithTimeouts.Pending", Assert.Single(action.Evidence).Symbol);
+        Assert.Equal(original, await ReadMigrated(task));
     }
 
     [Fact]
@@ -1968,17 +2026,34 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
                 + "            .Stage(Done);\n",
             migrated
         );
-        // The lines are those of the file as the upgrade leaves it, where OptionsTask above has fewer.
+        // The finding points at the rewritten lines (three lines up after OptionsTask shrank).
         var lines = migrated.Split('\n');
         int LineOf(string text) => Array.FindIndex(lines, line => line.Contains(text, StringComparison.Ordinal)) + 1;
-        var differing =
-            Path.Combine("logic", "OptionsTasks.cs")
-            + $":{LineOf("public class DifferingTask") + 4}: DifferingTask.DefineExecute has options at lines "
-            + $"{LineOf("out var handle, Patient)")} and {LineOf("OnGone, Hasty)")} that differ, where ExternalStage "
-            + "takes one for the send and each reply, so it was left as it is.";
-        Assert.Contains(result.Todos, todo => todo.StartsWith(differing, StringComparison.Ordinal));
-        // Three lines up from where it was before the upgrade.
-        Assert.Equal(40, LineOf("public class DifferingTask") + 4);
+        var (method, send, reply) = (
+            LineOf("public class DifferingTask") + 4,
+            LineOf("out var handle, Patient)"),
+            LineOf("OnGone, Hasty)")
+        );
+        Assert.Equal((40, 42, 43), (method, send, reply));
+        var action = Assert.Single(
+            result.Findings,
+            static finding => finding.Code == "csharp.rewrite.preview.blockedComposition"
+        );
+        Assert.True(action.RequiresManualWork);
+        Assert.Contains($":{method}:", action.Message, StringComparison.Ordinal);
+        Assert.Contains($"{send} and {reply}", action.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            result.Findings,
+            static finding => finding.RequiresManualWork && finding.Code == "csharp.rewrite.preview.references"
+        );
+        Assert.Equal(
+            [
+                new UpgradeEvidence("App/logic/OptionsTasks.cs", 43, "DifferingTask.DefineExecute"),
+                new UpgradeEvidence("App/logic/OptionsTasks.cs", 45, "Stage"),
+                new UpgradeEvidence("App/logic/OptionsTasks.cs", 46, ""),
+            ],
+            action.Evidence
+        );
     }
 
     [Fact]

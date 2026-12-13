@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.EnvTopology;
 using Altinn.Studio.StudioctlServer.Discovery;
 using Altinn.Studio.StudioctlServer.HostBridge;
@@ -102,7 +103,7 @@ internal static class Endpoints
         return Results.Accepted(value: new CommandResponse("shutdown requested"));
     }
 
-    private static async Task<IResult> RunUpgrade(
+    internal static async Task<IResult> RunUpgrade(
         AppUpgradeService upgrades,
         AppUpgradeRequest? request,
         CancellationToken cancellationToken
@@ -116,35 +117,47 @@ internal static class Endpoints
             return Results.BadRequest(new CommandResponse(result.Message));
 
         return Results.Ok(
-            new UpgradeResponse(
-                result.Message,
-                result.ExitCode,
-                result.Output,
-                result.Error,
-                [.. result.Steps.Select(ToResponse)]
-            )
+            new UpgradeResponse(result.Message, result.ExitCode, result.Output, result.Error, [.. ProjectSteps(result)])
         );
     }
 
-    private static UpgradeStepResponse ToResponse(UpgradeStep step) =>
-        new(
-            step.Name,
-            [.. step.Messages.Select(message => new UpgradeMessageResponse(message.Text, ToWire(message.Status)))]
-        );
-
-    /// <summary>
-    /// The wire spelling of a message status. Mapped explicitly because no <c>JsonSerializerOptions</c> are
-    /// configured for this app, so a bare enum would serialize as a number.
-    /// </summary>
-    private static string ToWire(UpgradeMessageStatus status) =>
-        status switch
+    internal static IEnumerable<UpgradeStepResponse> ProjectSteps(AppUpgradeResult result)
+    {
+        if (result.RecordedSteps.Count == 0)
+            yield break;
+        foreach (var step in result.RecordedSteps)
         {
-            UpgradeMessageStatus.Ok => "OK",
-            UpgradeMessageStatus.Info => "INFO",
-            UpgradeMessageStatus.Skip => "SKIP",
-            UpgradeMessageStatus.Warning => "WARN",
-            UpgradeMessageStatus.Todo => "TODO",
-            UpgradeMessageStatus.Failed => "FAIL",
+            if (step.OmitWhenEmpty && step.Findings.Count == 0)
+                continue;
+            yield return ToStepResponse(step, result.Paths);
+        }
+        if (result.StagingStep is { Findings: [{ IsFailure: false }] } staging)
+            yield return ToStepResponse(staging, result.Paths);
+    }
+
+    internal static UpgradeStepResponse ToStepResponse(UpgradeStep step, CheckoutPaths? paths = null)
+    {
+        if (step.Findings.Count > 0)
+            return new(step.Name, [.. step.Findings.Select(f => ToMessageResponse(f, paths))]);
+
+        var message =
+            step.EditCount > 0
+                ? new UpgradeMessageResponse($"Updated {step.EditCount} file(s)", "OK")
+                : new UpgradeMessageResponse(step.CleanMessage, "SKIP");
+        return new(step.Name, [message]);
+    }
+
+    internal static UpgradeMessageResponse ToMessageResponse(UpgradeFinding finding, CheckoutPaths? paths = null) =>
+        new(paths?.Local(finding.Message) ?? finding.Message, ToWire(finding.Kind));
+
+    private static string ToWire(UpgradeFindingKind kind) =>
+        kind switch
+        {
+            UpgradeFindingKind.Failed => "FAIL",
+            UpgradeFindingKind.Manual => "TODO",
+            UpgradeFindingKind.Warning => "WARN",
+            UpgradeFindingKind.Changed or UpgradeFindingKind.Checked => "OK",
+            UpgradeFindingKind.Unchanged => "SKIP",
             _ => "INFO",
         };
 
@@ -195,8 +208,8 @@ internal static class Endpoints
         IReadOnlyList<UpgradeStepResponse> Steps
     );
 
-    private sealed record UpgradeStepResponse(string Name, IReadOnlyList<UpgradeMessageResponse> Messages);
+    internal sealed record UpgradeStepResponse(string Name, IReadOnlyList<UpgradeMessageResponse> Messages);
 
     /// <summary>Status carries the wire spelling produced by <see cref="ToWire"/>.</summary>
-    private sealed record UpgradeMessageResponse(string Text, string Status);
+    internal sealed record UpgradeMessageResponse(string Text, string Status);
 }

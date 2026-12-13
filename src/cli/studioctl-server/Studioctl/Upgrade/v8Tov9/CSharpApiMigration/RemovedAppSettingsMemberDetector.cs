@@ -35,14 +35,6 @@ internal sealed class RemovedAppSettingsMemberDetector
         "CALCULATION_CONFIG_FILENAME",
     };
 
-    private const string Summary =
-        "AppSettings.AppBasePath, the AppSettings folder and file name settings (ConfigurationFolder, OptionsFolder, "
-        + "UiFolder, ModelsFolder, TextFolder, ProcessFolder, AuthorizationFolder and the *FileName settings) and "
-        + "the JSON_SCHEMA_FILENAME, VALIDATION_CONFIG_FILENAME and CALCULATION_CONFIG_FILENAME constants are "
-        + "removed in v9. The app files are read from the content root of the host in the folder layout Studio "
-        + "creates, so code that built paths from these settings should read the files through IAppMetadata and "
-        + "IAppResources instead, or use the fixed relative path (config/, models/, options/, ui/). Usages found:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public RemovedAppSettingsMemberDetector(CSharpSourceScanner scanner)
@@ -58,6 +50,6 @@ internal sealed class RemovedAppSettingsMemberDetector
                 : CSharpSyntaxQueries.MemberReferences(file, RemovedMemberNames)
         );
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(ApiAction.ReplaceAppPaths, matches);
     }
 }

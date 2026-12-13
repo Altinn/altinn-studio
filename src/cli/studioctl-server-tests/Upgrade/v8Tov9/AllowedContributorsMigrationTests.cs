@@ -1,15 +1,26 @@
 using System.Text.Json;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
 public sealed class AllowedContributorsMigrationTests : IDisposable
 {
-    private const string MetadataPath = "config/applicationmetadata.json";
+    private static string MetadataPath => AppPaths.ProjectRelative(AppPaths.Metadata);
 
     private readonly TempAppFolder _app = new();
 
     public void Dispose() => _app.Dispose();
+
+    private async Task<MigrationResult> Migrate()
+    {
+        var plan = AllowedContributorsMigration.Plan(
+            await _app.App.ReadMetadata(TestContext.Current.CancellationToken)
+        );
+        UpgradeWorkspace.ApplyDirect(plan.Edits);
+        return plan;
+    }
 
     [Fact]
     public async Task RenamesThePropertyOnEveryDataType()
@@ -32,7 +43,7 @@ public sealed class AllowedContributorsMigrationTests : IDisposable
             """
         );
 
-        var result = await AllowedContributorsMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         var after = _app.Read(MetadataPath);
         Assert.Contains("{ \"id\": \"signatures\", \"allowedContributors\": [\"app:owned\"] }", after);
@@ -42,6 +53,35 @@ public sealed class AllowedContributorsMigrationTests : IDisposable
         var warning = Assert.Single(result.Warnings);
         Assert.Contains("'signatures', 'receipt'", warning);
         Assert.False(result.RequiresManualFollowUp);
+    }
+
+    [Fact]
+    public async Task ProposedRenameProtectsTheOriginalPermissionsAndTaskBindings()
+    {
+        const string original = """
+            {"dataTypes":[{"id":"x","AllowedContributers":["org:test"],"taskIds":["A"]}]}
+            """;
+        _app.Write(MetadataPath, original);
+        var plan = AllowedContributorsMigration.Plan(
+            await _app.App.ReadMetadata(TestContext.Current.CancellationToken)
+        );
+
+        Assert.Equal(original, _app.Read(MetadataPath));
+        var change = Assert.Single(plan.Findings);
+        Assert.Equal("metadata.renamedContributors", change.Code);
+        Assert.Equal(UpgradeFindingKind.Warning, change.Kind);
+        Assert.Equal(
+            new UpgradeEvidence(AppPaths.Metadata, 0, "dataTypes[0].allowedContributers"),
+            Assert.Single(change.Evidence)
+        );
+        Assert.Contains("'x'", change.Message, StringComparison.Ordinal);
+        var verify = Assert.IsType<WorkspaceEdit.WriteFile>(Assert.Single(plan.Edits)).AcceptsLaterRevision;
+        Assert.NotNull(verify);
+        Assert.True(
+            verify("""{"schema":"v9","dataTypes":[{"id":"x","allowedContributors":["org:test"],"taskIds":["A"]}]}"""u8)
+        );
+        Assert.False(verify("""{"dataTypes":[{"id":"x","allowedContributors":[],"taskIds":["A"]}]}"""u8));
+        Assert.False(verify("""{"dataTypes":[{"id":"x","allowedContributors":["org:test"],"taskIds":["B"]}]}"""u8));
     }
 
     [Fact]
@@ -57,7 +97,7 @@ public sealed class AllowedContributorsMigrationTests : IDisposable
             ]
         );
 
-        await AllowedContributorsMigration.Migrate(_app.Root);
+        await Migrate();
 
         var after = _app.ReadBytes(MetadataPath);
         Assert.Equal([0xEF, 0xBB, 0xBF], after[..3]);
@@ -65,27 +105,6 @@ public sealed class AllowedContributorsMigrationTests : IDisposable
             """{ "dataTypes": [{ "id": "a", "allowedContributors": ["app:owned"] }] }""",
             System.Text.Encoding.UTF8.GetString(after[3..])
         );
-    }
-
-    [Fact]
-    public async Task LeavesFileUnchangedWhenADataTypeHasBothSpellings()
-    {
-        var content = """
-            {
-              "dataTypes": [
-                { "id": "a", "allowedContributers": ["org:ttd"], "allowedContributors": ["app:owned"] },
-                { "id": "b", "allowedContributers": ["app:owned"] }
-              ]
-            }
-            """;
-        _app.Write(MetadataPath, content);
-
-        var result = await AllowedContributorsMigration.Migrate(_app.Root);
-
-        Assert.Equal(content, _app.Read(MetadataPath));
-        var todo = Assert.Single(result.Todos);
-        Assert.Contains("'a'", todo);
-        Assert.DoesNotContain("'b'", todo);
     }
 
     [Fact]
@@ -104,7 +123,7 @@ public sealed class AllowedContributorsMigrationTests : IDisposable
             """
         );
 
-        var result = await AllowedContributorsMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Equal(
             """
@@ -124,9 +143,39 @@ public sealed class AllowedContributorsMigrationTests : IDisposable
         var content = """{ "dataTypes": [{ "id": "a", "allowedContributors": ["app:owned"] }] }""";
         _app.Write(MetadataPath, content);
 
-        var result = await AllowedContributorsMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Equal(content, _app.Read(MetadataPath));
         Assert.Empty(result.Messages);
+    }
+
+    [Theory]
+    [InlineData("allowedContributors")]
+    [InlineData("AllowedContributors")]
+    [InlineData("ALLOWEDCONTRIBUTERS")]
+    public async Task ASecondSpellingIsNeverOverwritten(string alternate)
+    {
+        var original = $$"""
+            {
+              "dataTypes": [
+                { "id": "a", "allowedContributers": ["first"], "{{alternate}}": ["second"] },
+                { "id": "b", "allowedContributers": ["app:owned"] }
+              ]
+            }
+            """;
+        _app.Write(MetadataPath, original);
+        var result = await Migrate();
+
+        Assert.Equal(original, _app.Read(MetadataPath));
+        Assert.True(result.RequiresManualFollowUp);
+        var conflict = Assert.Single(result.Findings);
+        Assert.Equal("metadata.conflictingContributors", conflict.Code);
+        Assert.Equal(UpgradeFindingKind.Manual, conflict.Kind);
+        Assert.Equal(
+            new UpgradeEvidence(AppPaths.Metadata, 0, "dataTypes[0].allowedContributers"),
+            Assert.Single(conflict.Evidence)
+        );
+        Assert.Contains("'a'", conflict.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("'b'", conflict.Message, StringComparison.Ordinal);
     }
 }

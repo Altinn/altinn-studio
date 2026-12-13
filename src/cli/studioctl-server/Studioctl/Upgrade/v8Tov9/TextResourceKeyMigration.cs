@@ -1,6 +1,5 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
+using System.Collections.Frozen;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -34,81 +33,127 @@ internal static class TextResourceKeyMigration
         ("pdfPreviewText", "pdf.preview_text"),
     ];
 
-    public static async Task<int> Migrate(string projectFolder)
+    private static readonly FrozenSet<string> _keys = KeyRenames
+        .Select(pair => pair.Old)
+        .Concat(KeyRenames.Select(pair => pair.New))
+        .ToFrozenSet(StringComparer.Ordinal);
+
+    public static async Task<MigrationResult> Plan(string projectFolder, CancellationToken token)
     {
-        var textsDirectory = AppTextResources.ResolveTextsDirectory(projectFolder);
-        if (textsDirectory is null)
-        {
-            UpgradeConsole.Skip("No texts directory found");
-            return 0;
-        }
-
-        var changedFiles = 0;
-        foreach (var resourceFile in Directory.EnumerateFiles(textsDirectory, "resource.*.json"))
-        {
-            var decoded = Utf8TextFile.Decode(await File.ReadAllBytesAsync(resourceFile));
-            var root = JsonNode.Parse(
-                decoded.Text,
-                new JsonNodeOptions { PropertyNameCaseInsensitive = false },
-                new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }
+        token.ThrowIfCancellationRequested();
+        var texts = AppTextResources.ResolveTextsDirectory(projectFolder);
+        if (texts is null)
+            return new MigrationResult(
+                findings: [UpgradeFinding.Skip("texts.noDirectory", "No texts directory found")]
             );
-            if (root?["resources"] is not JsonArray resources)
-            {
-                continue;
-            }
 
-            var migrated = decoded.Text;
-            var fileRenames = 0;
-            foreach (var (oldKey, newKey) in KeyRenames)
-            {
-                var structural = CountIds(resources, oldKey);
-                if (structural == 0)
-                {
-                    continue;
-                }
-
-                if (CountIds(resources, newKey) > 0)
-                {
-                    UpgradeConsole.Todo(
-                        $"{resourceFile} has texts for both '{oldKey}' and '{newKey}'. Only '{newKey}' is used in v9; remove '{oldKey}' when you have checked its text"
-                    );
-                    continue;
-                }
-
-                // The quoted key must occur exactly as often as the structural count says, so a
-                // mention inside a VALUE text cannot be rewritten by accident.
-                var pattern = new Regex($"\"{Regex.Escape(oldKey)}\"");
-                if (pattern.Count(migrated) != structural)
-                {
-                    throw new InvalidOperationException(
-                        $"Could not safely migrate {resourceFile}: '{oldKey}' occurs outside an id field"
-                    );
-                }
-
-                migrated = pattern.Replace(migrated, $"\"{newKey}\"");
-                fileRenames += structural;
-            }
-
-            if (fileRenames == 0)
-            {
-                continue;
-            }
-
-            await Utf8TextFile.Write(resourceFile, migrated, decoded.HadBom);
-            changedFiles++;
-            UpgradeConsole.Ok($"Renamed {fileRenames} text key(s) in {resourceFile}");
-        }
-
-        if (changedFiles == 0)
+        var findings = new List<UpgradeFinding>();
+        var edits = new List<WorkspaceEdit>();
+        foreach (var file in Directory.EnumerateFiles(texts, AppPaths.TextResourceFilePattern))
         {
-            UpgradeConsole.Skip("No overrides of the renamed text keys");
-        }
+            token.ThrowIfCancellationRequested();
+            var input = await AppTextResources.Read(projectFolder, file, token);
+            if (input is TextResourceFile.Unreadable blocked)
+            {
+                findings.Add(blocked.Problem);
+                continue;
+            }
 
-        return 0;
+            var result = PlanFile(projectFolder, file, (TextResourceFile.Readable)input);
+            if (result.Status == MigrationStatus.Failed)
+                return result;
+            findings.AddRange(result.Findings);
+            edits.AddRange(result.Edits);
+        }
+        if (findings.Count == 0)
+            findings.Add(UpgradeFinding.Skip("texts.noOverrides", "No overrides of the renamed text keys"));
+        return new MigrationResult(findings: findings, edits: edits);
     }
 
-    private static int CountIds(JsonArray resources, string key) =>
-        resources.Count(r =>
-            r is JsonObject entry && entry["id"] is JsonValue id && id.TryGetValue<string>(out var v) && v == key
+    // Conflicts are scoped to one language. Other keys in the same file can still be changed.
+    private static MigrationResult PlanFile(string projectFolder, string file, TextResourceFile.Readable input)
+    {
+        var (path, source, document) = input;
+        var matches = BuiltInIds(document);
+        if (!KeyRenames.Any(rename => matches.Contains(rename.Old)))
+            return new MigrationResult();
+
+        var displayFile = Path.Join(projectFolder, path.Replace('/', Path.DirectorySeparatorChar));
+        var findings = new List<UpgradeFinding>();
+        var replacements = new string?[document.Ids.Count];
+        var changes = new List<(string Old, string New, int Count)>();
+        var evidence = new List<UpgradeEvidence>();
+        UpgradeEvidence Site(TextResourceId id) => UpgradeEvidence.File(path, id.Line, id.Value);
+        foreach (var (oldKey, newKey) in KeyRenames)
+        {
+            if (!matches.Contains(oldKey))
+                continue;
+
+            var overrides = matches[oldKey];
+            if (matches.Contains(newKey))
+            {
+                findings.Add(
+                    UpgradeFinding.Manual(
+                        "texts.conflict",
+                        $"{displayFile} has texts for both '{oldKey}' and '{newKey}'. Only '{newKey}' is used in v9; remove '{oldKey}' when you have checked its text",
+                        [.. overrides.Concat(matches[newKey]).Select(entry => Site(entry.Id))]
+                    )
+                );
+                continue;
+            }
+
+            changes.Add((oldKey, newKey, overrides.Count()));
+            foreach (var (id, index) in overrides)
+            {
+                replacements[index] = newKey;
+                evidence.Add(Site(id));
+            }
+        }
+        if (changes.Count == 0)
+            return new MigrationResult(findings: findings);
+
+        var text = document.RenameIds(replacements);
+        if (text is null)
+            return new MigrationResult(
+                findings:
+                [
+                    UpgradeFinding.Failed(
+                        "texts.verificationFailed",
+                        $"Could not verify the renamed text keys in {displayFile}.",
+                        evidence
+                    ),
+                ]
+            );
+
+        var renamed = changes.ToArray();
+        var edit = AppFile.ReplaceSource(file, source, text) with
+        {
+            AcceptsLaterRevision = bytes => PreservesRenames(bytes, renamed),
+        };
+        findings.Add(
+            UpgradeFinding.Changed("texts.renamed", $"Renamed {evidence.Count} text key(s) in {displayFile}", evidence)
         );
+        return new MigrationResult(findings: findings, edits: [edit]);
+    }
+
+    private static ILookup<string, (TextResourceId Id, int Index)> BuiltInIds(FormsTextResources document) =>
+        document
+            .Ids.Select((id, index) => (Id: id, Index: index))
+            .Where(entry => _keys.Contains(entry.Id.Value))
+            .ToLookup(entry => entry.Id.Value, StringComparer.Ordinal);
+
+    // Later migrations may legitimately remove unrelated entries, such as the required-label override.
+    private static bool PreservesRenames(
+        ReadOnlySpan<byte> source,
+        IReadOnlyList<(string Old, string New, int Count)> renamed
+    )
+    {
+        if (!AppFile.TryDecodeUtf8(source, out var decoded))
+            return false;
+        var document = FormsTextResources.Parse(decoded.Text, out _);
+        if (document is null)
+            return false;
+        var matches = BuiltInIds(document);
+        return renamed.All(change => !matches.Contains(change.Old) && matches[change.New].Count() == change.Count);
+    }
 }

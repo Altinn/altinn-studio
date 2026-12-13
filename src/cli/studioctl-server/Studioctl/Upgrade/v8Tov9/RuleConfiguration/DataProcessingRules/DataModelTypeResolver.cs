@@ -1,3 +1,4 @@
+using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -13,8 +14,11 @@ internal sealed class DataModelTypeResolver
     private INamedTypeSymbol? _rootDataModelType;
     private SemanticModel? _semanticModel;
 
-    public DataModelTypeResolver(string appBasePath)
+    private readonly Action<UpgradeFinding>? _warn;
+
+    public DataModelTypeResolver(string appBasePath, Action<UpgradeFinding>? warn = null)
     {
+        _warn = warn;
         _appBasePath = appBasePath;
     }
 
@@ -128,7 +132,13 @@ internal sealed class DataModelTypeResolver
         }
         catch (Exception ex)
         {
-            UpgradeConsole.WriteLine($"[Warning] Failed to load data model type from source: {ex.Message}");
+            _warn?.Invoke(
+                UpgradeFinding.Review(
+                    "layouts.modelLoad",
+                    $"Failed to load data model type from source: {ex.Message}",
+                    [UpgradeEvidence.File(AppPaths.Models)]
+                )
+            );
             return false;
         }
     }
@@ -384,10 +394,16 @@ internal sealed class DataModelTypeResolver
     /// </summary>
     private string? FindModelSourceFile(DataModelInfo dataModelInfo)
     {
-        var modelsDir = Path.Combine(_appBasePath, "App", "models");
+        var modelsDir = Path.Combine(_appBasePath, AppPaths.Models);
         if (!Directory.Exists(modelsDir))
         {
-            UpgradeConsole.WriteLine($"[Warning] Models directory not found: {modelsDir}");
+            _warn?.Invoke(
+                UpgradeFinding.Review(
+                    "layouts.modelDirectory",
+                    $"Models directory not found: {Path.Join(_appBasePath, AppPaths.Models.Replace('/', Path.DirectorySeparatorChar))}",
+                    [UpgradeEvidence.File(AppPaths.Models)]
+                )
+            );
             return null;
         }
 
@@ -415,7 +431,13 @@ internal sealed class DataModelTypeResolver
             return csFiles[0];
         }
 
-        UpgradeConsole.WriteLine($"[Warning] Could not find model source file for class '{className}'");
+        _warn?.Invoke(
+            UpgradeFinding.Review(
+                "layouts.modelSource",
+                $"Could not find model source file for class '{className}'",
+                [UpgradeEvidence.File(AppPaths.Models)]
+            )
+        );
         return null;
     }
 }

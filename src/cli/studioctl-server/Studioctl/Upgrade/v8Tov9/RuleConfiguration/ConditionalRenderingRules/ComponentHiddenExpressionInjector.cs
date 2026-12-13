@@ -7,15 +7,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Injects hidden expressions into layout components
 /// </summary>
-internal sealed class ComponentHiddenExpressionInjector
+internal sealed class ComponentHiddenExpressionInjector(LayoutFileManager layoutManager)
 {
-    private readonly LayoutFileManager _layoutManager;
-
-    public ComponentHiddenExpressionInjector(LayoutFileManager layoutManager)
-    {
-        _layoutManager = layoutManager;
-    }
-
     /// <summary>
     /// Inject a hidden expression into a component
     /// </summary>
@@ -27,153 +20,40 @@ internal sealed class ComponentHiddenExpressionInjector
         string? ruleConfigJson = null
     )
     {
-        // Find the component
-        var componentLocation = _layoutManager.FindComponentById(componentId);
-        if (componentLocation == null)
-        {
-            return new InjectionResult
-            {
-                Success = false,
-                ComponentId = componentId,
-                Status = InjectionStatus.ComponentNotFound,
-                Message = $"Component '{componentId}' not found in any layout file",
-            };
-        }
+        if (layoutManager.FindComponentById(componentId) is not { } location)
+            return new InjectionResult(componentId, InjectionStatus.ComponentNotFound);
 
-        var (layoutFile, component) = componentLocation.Value;
+        var (document, component) = location;
+        var existing = component["hidden"];
+        var manual = conversionResult.Failure is not null;
+        var expression = manual
+            ? ManualRuleMarker.Placeholder(ruleId)
+            : JsonSerializer.SerializeToNode(conversionResult.Expression)
+                ?? throw new InvalidOperationException("Failed to serialize expression");
 
-        // Check for existing hidden property
-        bool hasExistingHidden = _layoutManager.HasProperty(component, "hidden");
-        JsonNode? existingHiddenExpression = null;
-        if (hasExistingHidden)
-        {
-            existingHiddenExpression = component["hidden"]?.DeepClone();
-        }
-
-        // Handle conversion failure
-        if (conversionResult.Status == ConversionStatus.Failed)
-        {
-            var placeholder = $"__MANUAL_CONVERSION_REQUIRED_{ruleId}__";
-            if (ContainsExpression(existingHiddenExpression, JsonValue.Create(placeholder)))
-            {
-                return new InjectionResult
-                {
-                    Success = true,
-                    ComponentId = componentId,
-                    LayoutFile = layoutFile,
-                    Status = InjectionStatus.ConversionFailed,
-                    Message = $"Conversion still requires manual work for component '{componentId}'",
-                    RuleId = ruleId,
-                    JsFunctionBody = jsFunctionBody,
-                };
-            }
-
-            // Store the rule config and JS function in a comment property for developer reference
-            var commentInfo = "";
-            if (!string.IsNullOrEmpty(ruleConfigJson))
-            {
-                commentInfo += $"Rule config: {ruleConfigJson}";
-            }
-            if (!string.IsNullOrEmpty(jsFunctionBody))
-            {
-                if (!string.IsNullOrEmpty(commentInfo))
-                {
-                    commentInfo += " | ";
-                }
-                commentInfo += $"Original JS function: {jsFunctionBody}";
-            }
-
-            component["_conversionFailureInfo"] = commentInfo;
-
-            // Inject placeholder that will be replaced with invalid JSON
-            var placeholderNode = JsonValue.Create(placeholder);
-            if (placeholderNode == null)
-            {
-                throw new InvalidOperationException("Failed to create placeholder node");
-            }
-
-            // If there's an existing hidden expression, combine with 'or'
-            JsonNode finalExpression;
-            if (existingHiddenExpression != null)
-            {
-                var serializedNode = JsonSerializer.SerializeToNode(
-                    new object[] { "or", existingHiddenExpression, placeholderNode }
-                );
-                if (serializedNode == null)
-                {
-                    throw new InvalidOperationException("Failed to serialize combined expression");
-                }
-                finalExpression = serializedNode;
-            }
-            else
-            {
-                finalExpression = placeholderNode;
-            }
-
-            _layoutManager.UpdateComponentProperty(component, "hidden", finalExpression);
-
-            return new InjectionResult
-            {
-                Success = true, // We still injected something (placeholder)
-                ComponentId = componentId,
-                LayoutFile = layoutFile,
-                Status = InjectionStatus.ConversionFailed,
-                Message = $"Conversion failed for component '{componentId}': {conversionResult.FailureReason}",
-                RuleId = ruleId,
-                JsFunctionBody = jsFunctionBody,
-            };
-        }
-
-        // Inject the successfully converted expression
-        var expressionNode = JsonSerializer.SerializeToNode(conversionResult.Expression);
-        if (expressionNode == null)
-        {
-            throw new InvalidOperationException("Failed to serialize expression");
-        }
-
-        if (ContainsExpression(existingHiddenExpression, expressionNode))
-        {
-            return new InjectionResult
-            {
-                Success = true,
-                ComponentId = componentId,
-                LayoutFile = layoutFile,
-                Status = InjectionStatus.AlreadyApplied,
-                Message = $"Hidden expression for component '{componentId}' was already migrated",
-            };
-        }
-
-        // If there's an existing hidden expression, combine with 'or'
-        JsonNode finalHiddenExpression;
-        if (existingHiddenExpression != null)
-        {
-            var serializedNode = JsonSerializer.SerializeToNode(
-                new object[] { "or", existingHiddenExpression, expressionNode }
+        if (ContainsExpression(existing, expression))
+            return new InjectionResult(
+                componentId,
+                manual ? InjectionStatus.PendingConversion : InjectionStatus.AlreadyApplied,
+                document.RelativePath
             );
-            if (serializedNode == null)
-            {
-                throw new InvalidOperationException("Failed to serialize combined expression");
-            }
-            finalHiddenExpression = serializedNode;
-        }
-        else
-        {
-            finalHiddenExpression = expressionNode;
-        }
 
-        _layoutManager.UpdateComponentProperty(component, "hidden", finalHiddenExpression);
+        if (manual)
+            ManualRuleMarker.AttachSource(component, ruleConfigJson, jsFunctionBody);
 
-        var status = hasExistingHidden ? InjectionStatus.ExistingHiddenConflict : InjectionStatus.Success;
-        return new InjectionResult
+        component["hidden"] = existing is null
+            ? expression
+            : JsonSerializer.SerializeToNode(new object[] { "or", existing, expression })
+                ?? throw new InvalidOperationException("Failed to serialize combined expression");
+        document.MarkModified(requiresManualConversion: manual);
+
+        var status = (manual, existing) switch
         {
-            Success = true,
-            ComponentId = componentId,
-            LayoutFile = layoutFile,
-            Status = status,
-            Message = hasExistingHidden
-                ? $"Component '{componentId}' already had 'hidden' property, combined with 'or' expression"
-                : $"Successfully injected hidden expression into component '{componentId}'",
+            (true, _) => InjectionStatus.ConversionFailed,
+            (false, null) => InjectionStatus.Success,
+            _ => InjectionStatus.ExistingHiddenConflict,
         };
+        return new InjectionResult(componentId, status, document.RelativePath);
     }
 
     private static bool ContainsExpression(JsonNode? existing, JsonNode expected)
@@ -191,23 +71,8 @@ internal sealed class ComponentHiddenExpressionInjector
     }
 }
 
-/// <summary>
-/// Result of injecting a hidden expression
-/// </summary>
-internal sealed class InjectionResult
-{
-    public bool Success { get; set; }
-    public string ComponentId { get; set; } = string.Empty;
-    public string? LayoutFile { get; set; }
-    public InjectionStatus Status { get; set; }
-    public string Message { get; set; } = string.Empty;
-    public string? RuleId { get; set; }
-    public string? JsFunctionBody { get; set; }
-}
+internal sealed record InjectionResult(string ComponentId, InjectionStatus Status, string? LayoutFile = null);
 
-/// <summary>
-/// Status of the injection operation
-/// </summary>
 internal enum InjectionStatus
 {
     Success,
@@ -215,4 +80,5 @@ internal enum InjectionStatus
     ExistingHiddenConflict,
     AlreadyApplied,
     ConversionFailed,
+    PendingConversion,
 }

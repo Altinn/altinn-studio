@@ -15,12 +15,6 @@ internal sealed class RemovedPdfFormatterDetector
         "NullPdfFormatter",
     };
 
-    private const string Summary =
-        "IPdfFormatter is removed in v9, so this code no longer compiles. Leave pages or components out of "
-        + "the PDF with excludeFromPdf in the task's Settings.json, or, for conditional logic, use a PDF service "
-        + $"task with a custom layout (pdfLayoutName, see {V9MigrationDocs.Pdf}). Then delete the class and its "
-        + "DI registration. Usages found:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public RemovedPdfFormatterDetector(CSharpSourceScanner scanner)
@@ -36,6 +30,6 @@ internal sealed class RemovedPdfFormatterDetector
                 .Concat(CSharpSyntaxQueries.TypeReferences(file, _removedTypes))
         );
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(ApiAction.ReplaceFormatter, matches);
     }
 }

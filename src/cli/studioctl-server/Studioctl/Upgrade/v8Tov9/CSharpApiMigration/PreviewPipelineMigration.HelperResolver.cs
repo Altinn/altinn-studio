@@ -29,6 +29,8 @@ internal sealed partial class PreviewPipelineMigration
         /// </summary>
         public HashSet<string> BuilderMembers { get; } = new(StringComparer.Ordinal);
 
+        public IEnumerable<StepFunction> Methods => _functionsByType.Values.SelectMany(static methods => methods);
+
         public HelperResolver(IEnumerable<ScannedCSharpFile> files, IEnumerable<PipelineMethod> methods)
         {
             foreach (var file in files)

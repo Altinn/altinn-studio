@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
@@ -77,7 +78,10 @@ public sealed class ConditionalExpressionConversionTests
         var assignments = string.Concat(Enumerable.Repeat("result = result || result;", 30));
         var result = Convert("function(values) { let result = values.answer; " + assignments + " return result; }");
         Assert.Equal(ConversionStatus.Failed, result.Status);
-        Assert.Contains("size limit", result.FailureReason);
+        Assert.Equal(
+            ConditionalSyntaxIssue.ExpansionLimit,
+            Assert.IsType<ConditionalFailure.Syntax>(result.Failure).Issue
+        );
     }
 
     [Theory]
@@ -267,8 +271,21 @@ public sealed class ConditionalExpressionConversionTests
         );
     }
 
+    private static async Task<ConditionalRuleInputMetadata> ReadMetadata(TempAppFolder app)
+    {
+        var workspace = await LayoutMigrationWorkspace.Load(app.Root, TestContext.Current.CancellationToken);
+        Assert.NotNull(workspace);
+        using var reader = RuleLayoutReader.ForConditions(app.Root, _ => { });
+        return new ConditionalRuleInputMetadata(
+            new LegacyRuleInputs(app.App),
+            "form",
+            reader,
+            workspace.Documents.Select(page => page.OriginalText)
+        );
+    }
+
     [Fact]
-    public void InputMetadata_DoesNotTreatTextInputsAsFixedOptionDomains()
+    public async Task InputMetadata_DoesNotTreatTextInputsAsFixedOptionDomains()
     {
         using var app = new TempAppFolder();
         app.Write(
@@ -280,7 +297,7 @@ public sealed class ConditionalExpressionConversionTests
             ] } }
             """
         );
-        var metadata = new ConditionalRuleInputMetadata(app.Root, Path.Combine(app.Root, "App", "ui", "form"));
+        var metadata = await ReadMetadata(app);
         var options = metadata.GetOptions(
             new Dictionary<string, string> { ["answer"] = "choice", ["text"] = "freeText" }
         );
@@ -295,7 +312,7 @@ public sealed class ConditionalExpressionConversionTests
     [InlineData("\"optionsId\":\"choices\",\"queryParameters\":{\"region\":[\"dataModel\",\"region\"]}", false)]
     [InlineData("\"optionsId\":\"choices\",\"options\":[{\"value\":\"inline\"}]", false)]
     [InlineData("\"options\":[{\"value\":\"yes\"},{\"value\":\"no\"}],\"queryParameters\":{\"ignored\":true}", true)]
-    public void InputMetadata_UsesOnlyTheStaticOptionDomainSelectedAtRuntime(string configuration, bool hasDomain)
+    public async Task InputMetadata_UsesOnlyTheStaticOptionDomainSelectedAtRuntime(string configuration, bool hasDomain)
     {
         using var app = new TempAppFolder();
         app.Write("options/choices.json", """[{"value":"yes"},{"value":"no"}]""");
@@ -305,7 +322,7 @@ public sealed class ConditionalExpressionConversionTests
                 + configuration
                 + "}]}}"
         );
-        var metadata = new ConditionalRuleInputMetadata(app.Root, Path.Combine(app.Root, "App", "ui", "form"));
+        var metadata = await ReadMetadata(app);
         var options = metadata.GetOptions(new Dictionary<string, string> { ["answer"] = "choice" });
         Assert.Equal(hasDomain, options.ContainsKey("answer"));
         if (hasDomain)
@@ -313,7 +330,7 @@ public sealed class ConditionalExpressionConversionTests
     }
 
     [Fact]
-    public void InputMetadata_UsesSchemaForEnumTypesAndKeepsKnownCSharpTypes()
+    public async Task InputMetadata_UsesSchemaForEnumTypesAndKeepsKnownCSharpTypes()
     {
         using var app = new TempAppFolder();
         app.Write("ui/layout-sets.json", """{"sets":[{"id":"form","dataType":"model"}]}""");
@@ -329,7 +346,7 @@ public sealed class ConditionalExpressionConversionTests
             "models/model.schema.json",
             """{"type":"object","properties":{"status":{"type":"integer"},"text":{"type":"number"}}}"""
         );
-        var metadata = new ConditionalRuleInputMetadata(app.Root, Path.Combine(app.Root, "App", "ui", "form"));
+        var metadata = await ReadMetadata(app);
         var types = metadata.GetTypes(new Dictionary<string, string> { ["state"] = "status", ["value"] = "text" });
         Assert.Equal("number", types["state"]);
         Assert.Equal("string", types["value"]);
@@ -346,7 +363,7 @@ public sealed class ConditionalExpressionConversionTests
             "Hide",
             new Dictionary<string, string> { ["amount"] = "number" }
         );
-        Assert.True(result.Status == ConversionStatus.Success, string.Join("\n", result.DebugInfo));
+        Assert.Equal(ConversionStatus.Success, result.Status);
     }
 
     [Fact]
@@ -517,7 +534,10 @@ public sealed class ConditionalExpressionConversionTests
             "Hide"
         );
         Assert.Equal(ConversionStatus.Failed, result.Status);
-        Assert.Contains("size limit", result.FailureReason);
+        Assert.Equal(
+            ConditionalExpressionIssue.ExpansionLimit,
+            Assert.IsType<ConditionalFailure.Expression>(result.Failure).Issue
+        );
     }
 
     [Fact]
@@ -636,7 +656,7 @@ public sealed class ConditionalExpressionConversionTests
 
     private static void AssertExpression(string expected, ConversionResult result)
     {
-        Assert.True(result.Status == ConversionStatus.Success, string.Join("\n", result.DebugInfo));
+        Assert.Equal(ConversionStatus.Success, result.Status);
         Assert.True(
             JsonNode.DeepEquals(JsonNode.Parse(expected), JsonSerializer.SerializeToNode(result.Expression)),
             JsonSerializer.Serialize(result.Expression)

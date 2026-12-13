@@ -5,29 +5,23 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Converts string searches and pure calls to other conditional functions.
 /// </summary>
-public class CallExpressionMatcher : IExpressionMatcher
+internal class CallExpressionMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression) => expression is CallExpression;
 
-    public object? Match(Expression expression, ConversionContext context, List<string> debugInfo)
+    public object? Match(Expression expression, ConversionContext context)
     {
         if (expression is not CallExpression call || call.Callee is not MemberExpression { Computed: false } member)
             return null;
         if (IsConditionalCall(call))
-            return InlineConditional(call, context, debugInfo, false);
+            return InlineConditional(call, context, false);
         if (member.Property is not Identifier { Name: "includes" } || call.Arguments.Count != 1)
         {
-            return context.Reject(
-                "Only includes with one argument and pure conditional helper calls are supported",
-                debugInfo
-            );
+            return context.Reject(ConditionalExpressionIssue.CallShape);
         }
         if (context.GetValueType(member.Object) != "string" || !context.HasSafeStringDomain(member.Object))
         {
-            return context.Reject(
-                "String searches require a bounded string domain to preserve reserved text values",
-                debugInfo
-            );
+            return context.Reject(ConditionalExpressionIssue.SearchDomain);
         }
         if (
             context.GetValueType(call.Arguments[0]) != "string"
@@ -35,10 +29,10 @@ public class CallExpressionMatcher : IExpressionMatcher
             || !context.IsDefinitelyNonNull(call.Arguments[0])
         )
         {
-            return context.Reject("String search text must preserve its type and reserved-value casing", debugInfo);
+            return context.Reject(ConditionalExpressionIssue.SearchText);
         }
-        var subject = context.ConvertExpression(member.Object, debugInfo);
-        var search = context.ConvertExpression(call.Arguments[0], debugInfo);
+        var subject = context.ConvertExpression(member.Object);
+        var search = context.ConvertExpression(call.Arguments[0]);
         return subject == null || search == null ? null : new object[] { "contains", subject, search };
     }
 
@@ -51,18 +45,13 @@ public class CallExpressionMatcher : IExpressionMatcher
                 Property: Identifier,
             };
 
-    public static object? InlineConditional(
-        CallExpression call,
-        ConversionContext context,
-        List<string> debugInfo,
-        bool booleanResult
-    )
+    public static object? InlineConditional(CallExpression call, ConversionContext context, bool booleanResult)
     {
         if (call.Callee is not MemberExpression { Property: Identifier method })
             return null;
         if (!context.FunctionDefinitions.TryGetValue(method.Name, out var function))
         {
-            return context.Reject($"Conditional function '{method.Name}' was not found", debugInfo);
+            return context.Reject(ConditionalExpressionIssue.HelperMissing, method.Name);
         }
         if (
             call.Arguments.Count != 1
@@ -70,14 +59,11 @@ public class CallExpressionMatcher : IExpressionMatcher
             || argument.Name != context.ObjectParameterName
         )
         {
-            return context.Reject("Conditional helpers must receive the current input object unchanged", debugInfo);
+            return context.Reject(ConditionalExpressionIssue.HelperArgument);
         }
         if (!context.ActiveFunctions.Add(method.Name))
         {
-            return context.Reject(
-                $"Recursive conditional helper '{method.Name}' requires manual conversion",
-                debugInfo
-            );
+            return context.Reject(ConditionalExpressionIssue.RecursiveHelper, method.Name);
         }
         try
         {
@@ -88,14 +74,16 @@ public class CallExpressionMatcher : IExpressionMatcher
             }
             if (!parsed.Success || parsed.ReturnExpression == null)
             {
-                return context.Reject(parsed.ErrorMessage ?? "Conditional helper could not be parsed", debugInfo);
+                return context.Reject(
+                    parsed.Failure ?? new ConditionalFailure.Expression(ConditionalExpressionIssue.HelperParse)
+                );
             }
             if (
                 parsed.AllStatements?.Any(statement => ContainsInputAssignment(statement, parsed.ObjectParameterName))
                 == true
             )
             {
-                return context.Reject("Conditional helpers that mutate their input object are not pure", debugInfo);
+                return context.Reject(ConditionalExpressionIssue.HelperMutation);
             }
             var nested = new ConversionContext
             {
@@ -114,19 +102,20 @@ public class CallExpressionMatcher : IExpressionMatcher
             };
             if (
                 parsed.EvaluatedExpressions.Any(evaluated =>
-                    !nested.IsPureValue(evaluated) && nested.ConvertExpression(evaluated, debugInfo) == null
+                    !nested.IsPureValue(evaluated) && nested.ConvertExpression(evaluated) == null
                 )
             )
                 return context.Reject(
-                    nested.FailureReason ?? "Conditional helper initializer could not be converted",
-                    debugInfo
+                    nested.Failure ?? new ConditionalFailure.Expression(ConditionalExpressionIssue.HelperInitializer)
                 );
             var result = booleanResult
-                ? nested.ConvertBoolean(parsed.ReturnExpression, debugInfo)
-                : nested.ConvertExpression(parsed.ReturnExpression, debugInfo);
+                ? nested.ConvertBoolean(parsed.ReturnExpression)
+                : nested.ConvertExpression(parsed.ReturnExpression);
             context.RequiresEnvironmentSettings |= nested.RequiresEnvironmentSettings;
             return result
-                ?? context.Reject(nested.FailureReason ?? "Conditional helper could not be converted", debugInfo);
+                ?? context.Reject(
+                    nested.Failure ?? new ConditionalFailure.Expression(ConditionalExpressionIssue.HelperReturn)
+                );
         }
         finally
         {

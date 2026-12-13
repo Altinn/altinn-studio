@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 
@@ -28,26 +29,12 @@ internal sealed class AssetsConfigGenerator
     /// Generates FrontendConfiguration containing external assets with their attributes
     /// </summary>
     /// <returns>Frontend configuration object</returns>
-    public BrowserAssetsConfiguration Generate()
-    {
-        var externalStylesheets = _categorizationResult
-            .KnownCustomizations.Where(c =>
-                c.CustomizationType == CustomizationType.ExternalStylesheet && c.Asset != null
-            )
-            .Select(c => c.Asset)
-            .OfType<BrowserStylesheet>()
-            .Select(ReplaceViewBagPlaceholders)
-            .ToList();
-
-        var externalScripts = _categorizationResult
-            .KnownCustomizations.Where(c => c.CustomizationType == CustomizationType.ExternalScript && c.Asset != null)
-            .Select(c => c.Asset)
-            .OfType<BrowserScript>()
-            .Select(ReplaceViewBagPlaceholders)
-            .ToList();
-
-        return new BrowserAssetsConfiguration { Stylesheets = externalStylesheets, Scripts = externalScripts };
-    }
+    public BrowserAssetsConfiguration Generate() =>
+        new()
+        {
+            Stylesheets = [.. _categorizationResult.Stylesheets.Select(ReplaceViewBagPlaceholders)],
+            Scripts = [.. _categorizationResult.Scripts.Select(ReplaceViewBagPlaceholders)],
+        };
 
     /// <summary>
     /// Replaces @ViewBag.Org and @ViewBag.App placeholders in stylesheet URLs with actual values
@@ -107,25 +94,33 @@ internal sealed class AssetsConfigGenerator
         return url;
     }
 
-    /// <summary>
-    /// Writes the configuration to a JSON file
-    /// </summary>
-    /// <param name="outputPath">Path to write the assets.json file</param>
-    public async Task WriteToFile(string outputPath)
+    public static byte[] Serialize(BrowserAssetsConfiguration config) =>
+        JsonSerializer.SerializeToUtf8Bytes(config, _jsonOptions);
+
+    /// <summary>Compare the whole object. Deserializing to the generated type would drop unknown properties.</summary>
+    public static AssetsConflict? CheckExisting(byte[] existing, BrowserAssetsConfiguration generated)
     {
-        var config = Generate();
-        if (!config.HasContent)
+        if (!AppFile.TryDecodeUtf8(existing, out var decoded))
         {
-            return;
+            return new AssetsConflict(AssetsConflictKind.InvalidEncoding);
         }
 
-        var directory = Path.GetDirectoryName(outputPath);
-        if (!string.IsNullOrEmpty(directory))
+        try
         {
-            Directory.CreateDirectory(directory);
+            var options = new JsonDocumentOptions
+            {
+                AllowDuplicateProperties = false,
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip,
+            };
+            var document = JsonNode.Parse(decoded.Text, documentOptions: options);
+            return JsonNode.DeepEquals(document, JsonSerializer.SerializeToNode(generated, _jsonOptions))
+                ? null
+                : new AssetsConflict(AssetsConflictKind.DifferentContent);
         }
-
-        var json = JsonSerializer.Serialize(config, _jsonOptions);
-        await File.WriteAllTextAsync(outputPath, json);
+        catch (JsonException)
+        {
+            return new AssetsConflict(AssetsConflictKind.InvalidJson);
+        }
     }
 }

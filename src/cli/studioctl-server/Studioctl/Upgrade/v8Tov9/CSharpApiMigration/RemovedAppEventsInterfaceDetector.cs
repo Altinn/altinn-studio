@@ -20,18 +20,6 @@ internal sealed class RemovedAppEventsInterfaceDetector
         "DefaultAppEvents",
     };
 
-    private const string Summary =
-        "The removed IAppEvents interface or its DefaultAppEvents implementation is used by this app. Version 9 "
-        + "never calls it. Move what OnEndAppEvent does to an IOnProcessEndedHandler "
-        + "(Altinn.App.Core.Features.Process). Register only one, make it idempotent, and use "
-        + "context.InstanceDataMutator instead of IDataClient/IInstanceClient. The handler runs after the ended "
-        + "process is saved, so it cannot stop the process from ending. A check that must stop it becomes "
-        + "validation on the task before the end event when the user can correct what it finds. Otherwise it "
-        + "goes in that task's IOnTaskEndingHandler, or its IOnTaskAbandoningHandler when a rejection ends the "
-        + "process. They run on every such exit from the task, also when the process goes on to another task. "
-        + "The libraries delete autoDeleteOnProcessEnd data types themselves. Delete OnStartAppEvent, which "
-        + "version 8 never called. Usages found:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public RemovedAppEventsInterfaceDetector(CSharpSourceScanner scanner)
@@ -49,6 +37,6 @@ internal sealed class RemovedAppEventsInterfaceDetector
                     .Concat(CSharpSyntaxQueries.TypeReferences(file, _removedTypes))
         );
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(ApiAction.PortAppEvents, matches);
     }
 }

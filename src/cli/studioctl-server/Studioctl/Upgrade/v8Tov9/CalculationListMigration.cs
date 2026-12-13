@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -23,16 +24,13 @@ internal static class CalculationListMigration
         AllowTrailingCommas = true,
     };
 
-    public static async Task<MigrationResult> Migrate(string projectFolder)
+    public static async Task<MigrationResult> Plan(string projectFolder)
     {
-        var appFolder = Path.Combine(projectFolder, "App");
-        if (!Directory.Exists(appFolder))
-            appFolder = projectFolder;
-        var modelsFolder = Path.Combine(appFolder, "models");
+        var modelsFolder = Path.Combine(projectFolder, AppPaths.Models);
         if (!Directory.Exists(modelsFolder))
             return new MigrationResult();
 
-        var messages = new List<UpgradeMessage>();
+        var builder = new MigrationResultBuilder();
         // The same files the app reads: directly in models/, with the suffix in this exact case.
         var files = Directory
             .EnumerateFiles(modelsFolder)
@@ -44,7 +42,8 @@ internal static class CalculationListMigration
             .Order(StringComparer.Ordinal);
         foreach (var file in files)
         {
-            var displayPath = Path.GetRelativePath(appFolder, file).Replace(Path.DirectorySeparatorChar, '/');
+            var path = UpgradeEvidence.Relative(projectFolder, file);
+            var site = UpgradeEvidence.File(path, symbol: "calculations");
             var json = await File.ReadAllBytesAsync(file);
             Conversion conversion;
             try
@@ -53,17 +52,27 @@ internal static class CalculationListMigration
             }
             catch (JsonException ex)
             {
-                messages.Todo($"Fix {displayPath} by hand: it is not valid JSON. {ex.Message}");
+                builder.Findings.Add(
+                    UpgradeFinding.Manual(
+                        "layouts.calculationJson",
+                        $"Fix {AppPaths.ProjectRelative(path)} by hand: it is not valid JSON. {ex.Message}",
+                        [UpgradeEvidence.File(path, ex.LineNumber is { } line ? checked((int)line + 1) : 0)]
+                    )
+                );
                 continue;
             }
 
             if (conversion.Problems.Count > 0)
             {
-                messages.Todo(
-                    $"Convert calculations in {displayPath} to a list of {{ \"field\", \"expression\" }} items: "
-                        + string.Join("; ", conversion.Problems)
-                        + ". Fix this and run the upgrade again, or convert the file by hand. "
-                        + "v9 reads calculations only as that list."
+                builder.Findings.Add(
+                    UpgradeFinding.Manual(
+                        "layouts.calculationListProblems",
+                        $"Convert calculations in {AppPaths.ProjectRelative(path)} to a list of {{ \"field\", \"expression\" }} items: "
+                            + string.Join("; ", conversion.Problems)
+                            + ". Fix this and run the upgrade again, or convert the file by hand. "
+                            + "v9 reads calculations only as that list.",
+                        [site]
+                    )
                 );
                 continue;
             }
@@ -71,11 +80,17 @@ internal static class CalculationListMigration
             if (conversion.Converted is null)
                 continue;
 
-            await File.WriteAllBytesAsync(file, conversion.Converted);
-            messages.Ok($"Converted calculations in {displayPath} to a list of field and expression");
+            builder.Edits.Add(WorkspaceEdit.Replace(file, json, conversion.Converted));
+            builder.Findings.Add(
+                UpgradeFinding.Changed(
+                    "layouts.calculationList",
+                    $"Converted calculations in {AppPaths.ProjectRelative(path)} to a list of field and expression",
+                    [site]
+                )
+            );
         }
 
-        return new MigrationResult(messages);
+        return builder.Build();
     }
 
     /// <summary>
@@ -170,17 +185,16 @@ internal static class CalculationListMigration
             // The name as written, quotes and escapes included, so it is copied without re-encoding.
             var name = json.AsSpan(nameStart, reader.ValueSpan.Length + 2);
             var field = reader.GetString() ?? "";
-            var quotedField = $"\"{field}\"";
             reader.Read();
             if (reader.TokenType != JsonTokenType.StartObject)
             {
-                problems.Add($"the calculation for {quotedField} is not an object");
+                problems.Add($"the calculation for \"{field}\" is not an object");
                 reader.Skip();
                 continue;
             }
 
             if (string.IsNullOrWhiteSpace(field))
-                problems.Add($"the calculation for {quotedField} has an empty field name");
+                problems.Add($"the calculation for \"{field}\" has an empty field name");
 
             // Remove the name, the colon and the whitespace after it. Only whitespace can sit between the name
             // and the colon, so a comment after the colon is kept, in front of the new item.
@@ -214,11 +228,9 @@ internal static class CalculationListMigration
             }
 
             if (!hasExpression)
-                problems.Add($"the calculation for {quotedField} has no \"expression\"");
+                problems.Add($"the calculation for \"{field}\" has no \"expression\"");
             if (hasField)
-                problems.Add(
-                    $"the calculation for {quotedField} has a \"field\" property, which v9 reads as its field"
-                );
+                problems.Add($"the calculation for \"{field}\" has a \"field\" property, which v9 reads as its field");
         }
 
         edits.Add(new Edit(bomLength + (int)reader.TokenStartIndex, 1, "]"u8.ToArray()));

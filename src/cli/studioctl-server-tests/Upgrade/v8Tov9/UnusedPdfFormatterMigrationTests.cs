@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
 
@@ -10,6 +11,9 @@ public sealed class UnusedPdfFormatterMigrationTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private string AppFolder => Path.Combine(_app.Root, "App");
+
+    private static MigrationResult Migrate(CSharpSourceScanner scanner) =>
+        scanner.RunAndApply(source => new UnusedPdfFormatterMigration(source).Migrate());
 
     private CSharpSourceScanner Scanner() => SemanticScannerFactory.CreateScanner(AppFolder, _coreStub.Value);
 
@@ -109,7 +113,7 @@ public sealed class UnusedPdfFormatterMigrationTests : IDisposable
         var services = _app.Write("Services.cs", Registration);
         var scanner = Scanner();
 
-        var result = new UnusedPdfFormatterMigration(scanner).Migrate();
+        var result = Migrate(scanner);
 
         Assert.False(File.Exists(formatter));
         Assert.Equal(RegistrationRemoved, File.ReadAllText(services));
@@ -123,7 +127,7 @@ public sealed class UnusedPdfFormatterMigrationTests : IDisposable
     {
         var formatter = _app.Write("logic/Pdf/PdfFormatter.cs", Formatter(WithLogic));
 
-        var result = new UnusedPdfFormatterMigration(Scanner()).Migrate();
+        var result = Migrate(Scanner());
 
         Assert.False(File.Exists(formatter));
         Assert.Contains("never registered", Assert.Single(result.Messages).Text);
@@ -163,7 +167,7 @@ public sealed class UnusedPdfFormatterMigrationTests : IDisposable
         var formatter = _app.Write("logic/Pdf/PdfFormatter.cs", formatterSource);
         _app.Write(otherPath, otherSource);
 
-        var result = new UnusedPdfFormatterMigration(Scanner()).Migrate();
+        var result = Migrate(Scanner());
 
         Assert.Empty(result.Messages);
         Assert.Equal(formatterSource, File.ReadAllText(formatter));
@@ -176,7 +180,7 @@ public sealed class UnusedPdfFormatterMigrationTests : IDisposable
         _app.Write("logic/Pdf/Footer.cs", "namespace Altinn.App.AppLogic.Print { public class Footer { } }");
         var services = _app.Write("Services.cs", Registration);
 
-        new UnusedPdfFormatterMigration(Scanner()).Migrate();
+        Migrate(Scanner());
 
         Assert.Equal("using Altinn.App.AppLogic.Print;\n" + RegistrationRemoved, File.ReadAllText(services));
     }
@@ -186,7 +190,7 @@ public sealed class UnusedPdfFormatterMigrationTests : IDisposable
     {
         var formatter = _app.Write("logic/Pdf/PdfFormatter.cs", Formatter(PassThrough));
 
-        var result = new UnusedPdfFormatterMigration(new CSharpSourceScanner(AppFolder)).Migrate();
+        var result = Migrate(new CSharpSourceScanner(AppFolder));
 
         Assert.Empty(result.Messages);
         Assert.True(File.Exists(formatter));

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -14,16 +15,164 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private async Task<string> Migrate()
+    private async Task<MigrationResult> Migrate()
     {
-        using var output = new StringWriter();
-        using (UpgradeConsole.Use(output, TextWriter.Null))
-        {
-            var exitCode = await TextResourceKeyMigration.Migrate(_app.Root);
-            Assert.Equal(0, exitCode);
-        }
+        var plan = await TextResourceKeyMigration.Plan(_app.Root, TestContext.Current.CancellationToken);
+        UpgradeWorkspace.ApplyDirect(plan.Edits);
+        return plan;
+    }
 
-        return output.ToString();
+    [Fact]
+    public async Task AnEscapedOverrideAndALiteralValue_RenamesOnlyTheId()
+    {
+        const string file = "config/texts/resource.nb.json";
+        const string before = """
+            {"resources":[{"id":"MissingContent\u0054ype","value":"MissingContentType"}]}
+            """;
+        const string after = """
+            {"resources":[{"id":"validation_errors.missing_content_type","value":"MissingContentType"}]}
+            """;
+        _app.Write(file, before);
+
+        await Migrate();
+
+        Assert.Equal(after, _app.Read(file));
+    }
+
+    [Fact]
+    public async Task PlansEachIdOnceWithoutChangingTheOriginalBytes()
+    {
+        const string file = "config/texts/resource.nb.json";
+        const string before = """
+            { /* "pdfPreviewText" */
+              "resources": [
+                {"id":"pdfPreviewText", "value":"tekst"},
+                {"id":"pdfPreviewText", "value":"æøå"},
+                {"id":"PDFPreviewText", "value":"pdfPreviewText"},
+              ],
+            }
+            """;
+        static byte[] Encode(string text) =>
+            [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\r\n"))];
+        var source = Encode(before);
+        _app.WriteBytes(file, source);
+
+        var result = await TextResourceKeyMigration.Plan(_app.Root, TestContext.Current.CancellationToken);
+
+        Assert.Equal(source, _app.ReadBytes(file));
+        var edit = Assert.IsType<WorkspaceEdit.WriteFile>(Assert.Single(result.Edits));
+        Assert.Equal(source, edit.Expected);
+        Assert.Equal(
+            Encode(
+                before.Replace("\"id\":\"pdfPreviewText\"", "\"id\":\"pdf.preview_text\"", StringComparison.Ordinal)
+            ),
+            edit.Proposed
+        );
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("texts.renamed", finding.Code);
+        Assert.Equal(
+            [
+                new UpgradeEvidence("App/" + file, 3, "pdfPreviewText"),
+                new UpgradeEvidence("App/" + file, 4, "pdfPreviewText"),
+            ],
+            finding.Evidence
+        );
+    }
+
+    [Fact]
+    public async Task ConflictsKeepBothLocationsAndDoNotBlockOtherKeysInTheSameFile()
+    {
+        const string file = "config/texts/resource.nb.json";
+        const string before = """
+            {"resources":[
+              {"id":"pdfPreviewText","value":"first"},
+              {"id":"pdf\u002epreview_text","value":"second"},
+              {"id":"backend.xsd_validation","value":"third"}
+            ]}
+            """;
+        _app.Write(file, before);
+
+        var result = await Migrate();
+
+        Assert.Equal(
+            before.Replace("backend.xsd_validation", "validation_errors.xsd", StringComparison.Ordinal),
+            _app.Read(file)
+        );
+        var conflict = Assert.Single(result.Findings, finding => finding.RequiresManualWork);
+        Assert.Equal("texts.conflict", conflict.Code);
+        Assert.Contains("both 'pdfPreviewText' and 'pdf.preview_text'", conflict.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            [
+                new UpgradeEvidence("App/" + file, 2, "pdfPreviewText"),
+                new UpgradeEvidence("App/" + file, 3, "pdf.preview_text"),
+            ],
+            conflict.Evidence
+        );
+        var repeat = await Migrate();
+        Assert.Empty(repeat.Edits);
+        Assert.Equal(conflict.Evidence, Assert.Single(repeat.Findings).Evidence);
+    }
+
+    [Fact]
+    public async Task ARequiredLabelCanBeRemovedLaterWithoutLosingTheRenamedOverride()
+    {
+        const string file = "config/texts/resource.en.json";
+        const string before = """
+            {"resources":[
+              {"id":"form_filler.required_label", "value":"*"},
+              {"id":"backend.pdf_default_file_name", "value":"Report"}
+            ]}
+            """;
+        _app.Write(file, before);
+        var first = await Migrate();
+        var renamed = Assert.IsType<WorkspaceEdit.WriteFile>(Assert.Single(first.Edits));
+        Assert.NotNull(renamed.AcceptsLaterRevision);
+
+        await TempAppFolder.ApplyAsync(RequiredIndicatorTextMigration.Plan(_app.Root));
+
+        var later = _app.ReadBytes(file);
+        Assert.True(renamed.AcceptsLaterRevision(later));
+        Assert.False(renamed.AcceptsLaterRevision(Encoding.UTF8.GetBytes(before)));
+        Assert.False(renamed.AcceptsLaterRevision("""{"resources":[]}"""u8));
+        Assert.DoesNotContain("required_label", _app.Read(file), StringComparison.Ordinal);
+        Assert.Contains("pdf.default_file_name", _app.Read(file), StringComparison.Ordinal);
+        Assert.Contains("Report", _app.Read(file), StringComparison.Ordinal);
+        Assert.Empty((await Migrate()).Edits);
+        await TempAppFolder.ApplyAsync(RequiredIndicatorTextMigration.Plan(_app.Root));
+        Assert.Equal(later, _app.ReadBytes(file));
+    }
+
+    [Fact]
+    public async Task InvalidUtf8AndDuplicateFieldsRequireCleanupButDoNotBlockAnotherLanguage()
+    {
+        const string file = "config/texts/resource.nb.json";
+        const string duplicate = """{"resources":[{"id":"original","id":"pdfPreviewText"}]}""";
+        _app.Write(file, duplicate);
+        _app.WriteBytes("config/texts/resource.nn.json", [0xFF]);
+        _app.Write("config/texts/resource.en.json", """{"resources":[{"id":"pdfPreviewText"}]}""");
+
+        var result = await Migrate();
+
+        Assert.Single(result.Edits);
+        Assert.Equal(duplicate, _app.Read(file));
+        Assert.Equal(
+            ["texts.invalidDocument", "texts.invalidEncoding"],
+            result
+                .Findings.Where(finding => finding.RequiresManualWork)
+                .Select(finding => finding.Code)
+                .Order(StringComparer.Ordinal)
+        );
+        Assert.Null(await AppTextResources.ReadIds(_app.Root, TestContext.Current.CancellationToken));
+        Assert.Contains("pdf.preview_text", _app.Read("config/texts/resource.en.json"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CancellationBeforeDiscoveryProducesNoPlan()
+    {
+        var cancelled = new CancellationToken(canceled: true);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            TextResourceKeyMigration.Plan(_app.Root, cancelled)
+        );
     }
 
     [Fact]
@@ -116,10 +265,11 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
             """;
         _app.Write("config/texts/resource.nb.json", content);
 
-        var output = await Migrate();
+        var result = await Migrate();
 
         Assert.Equal(content, _app.Read("config/texts/resource.nb.json"));
-        Assert.Contains("'DataElementTooLarge'", output, StringComparison.Ordinal);
+        Assert.True(result.RequiresManualFollowUp);
+        Assert.Contains("'DataElementTooLarge'", Assert.Single(result.Messages).Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -137,10 +287,10 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
             """;
         _app.Write("config/texts/resource.nb.json", content);
 
-        var output = await Migrate();
+        var result = await Migrate();
 
         Assert.Equal(content, _app.Read("config/texts/resource.nb.json"));
-        Assert.Contains("'backend.validation_errors.required'", output, StringComparison.Ordinal);
+        Assert.Contains("'backend.validation_errors.required'", Assert.Single(result.Todos), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -40,7 +40,7 @@ internal sealed partial class PreviewPipelineMigration
         List<InvocationExpressionSyntax> handlers,
         MethodRewriter rewriter,
         List<(ArgumentSyntax Argument, StepRole Role)> stepArguments,
-        List<string> unsupported
+        List<CompositionProblem> unsupported
     )
     {
         var file = method.File;
@@ -48,16 +48,30 @@ internal sealed partial class PreviewPipelineMigration
         foreach (var handler in handlers)
         {
             var name = CalledName(handler);
-            var line = CallLine(file, handler);
+            var site = CallSite(file, handler);
             if (Argument(handler, "handle", 0) is not { Expression: IdentifierNameSyntax handle })
             {
-                unsupported.Add($"{name} at line {line}, whose MailboxHandle is not the local a send declares");
+                unsupported.Add(
+                    new(
+                        site,
+                        name,
+                        shift =>
+                            $"{name} at line {shift(site).Line}, whose MailboxHandle is not the local a send declares"
+                    )
+                );
                 continue;
             }
 
             if (sends.FirstOrDefault(send => HandleName(send) == handle.Identifier.ValueText) is not { } answered)
             {
-                unsupported.Add($"{name} at line {line}, whose MailboxHandle does not come from a send in this method");
+                unsupported.Add(
+                    new(
+                        site,
+                        name,
+                        shift =>
+                            $"{name} at line {shift(site).Line}, whose MailboxHandle does not come from a send in this method"
+                    )
+                );
                 continue;
             }
 
@@ -68,28 +82,41 @@ internal sealed partial class PreviewPipelineMigration
             var send in sends.OrderBy(static send => ((MemberAccessExpressionSyntax)send.Expression).Name.SpanStart)
         )
         {
-            var line = CallLine(file, send);
+            var sendSite = CallSite(file, send);
             var outArgument = send.ArgumentList.Arguments.First(static a =>
                 a.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)
             );
             if (HandleName(send) is not { } handleName)
             {
+                var assigned = outArgument.Expression is IdentifierNameSyntax { Identifier.ValueText: not "_" };
                 unsupported.Add(
-                    outArgument.Expression is IdentifierNameSyntax { Identifier.ValueText: not "_" }
-                        ? $"the send at line {line}, whose MailboxHandle goes to a variable declared elsewhere"
-                        : $"the send at line {line}, whose MailboxHandle is discarded, so that nothing handles its replies"
+                    new(
+                        sendSite,
+                        PipelineApi.Stage,
+                        shift =>
+                            assigned
+                                ? $"the send at line {shift(sendSite).Line}, whose MailboxHandle goes to a variable declared elsewhere"
+                                : $"the send at line {shift(sendSite).Line}, whose MailboxHandle is discarded, so that nothing handles its replies"
+                    )
                 );
                 continue;
             }
 
             if (!answers.TryGetValue(send, out var handler))
             {
-                unsupported.Add($"the send at line {line}, whose replies nothing in this method handles");
+                unsupported.Add(
+                    new(
+                        sendSite,
+                        PipelineApi.Stage,
+                        shift =>
+                            $"the send at line {shift(sendSite).Line}, whose replies nothing in this method handles"
+                    )
+                );
                 continue;
             }
 
             var handlerName = CalledName(handler);
-            var handlerLine = CallLine(file, handler);
+            var handlerSite = CallSite(file, handler);
             var handleUses = method
                 .Method.DescendantNodes()
                 .OfType<IdentifierNameSyntax>()
@@ -99,7 +126,7 @@ internal sealed partial class PreviewPipelineMigration
                 .ToList();
             foreach (var use in handleUses)
             {
-                unsupported.Add($"the MailboxHandle {handleName} {HandleUse(use)} at line {Line(file, use)}");
+                unsupported.Add(HandleUse(file, use));
             }
 
             if (handleUses.Count > 0)
@@ -114,8 +141,13 @@ internal sealed partial class PreviewPipelineMigration
             if (!sameChain && nextStatement is null)
             {
                 unsupported.Add(
-                    $"{handlerName} at line {handlerLine}, not directly after its send at line {line}, where one "
-                        + "ExternalStage would change when the send goes out"
+                    new(
+                        handlerSite,
+                        handlerName,
+                        shift =>
+                            $"{handlerName} at line {shift(handlerSite).Line}, not directly after its send at line {shift(sendSite).Line}, where one ExternalStage would change when the send goes out",
+                        sendSite
+                    )
                 );
                 continue;
             }
@@ -125,8 +157,13 @@ internal sealed partial class PreviewPipelineMigration
             if (mailbox is null || timeout is null)
             {
                 unsupported.Add(
-                    $"the MailboxOptions of the send at line {line}, whose timeout is not written in the call as "
-                        + "new MailboxOptions { Timeout = ... }"
+                    new(
+                        sendSite,
+                        PreviewApi.MailboxOptions,
+                        shift =>
+                            $"the MailboxOptions of the send at line {shift(sendSite).Line}, whose timeout is not written in the call as "
+                            + "new MailboxOptions { Timeout = ... }"
+                    )
                 );
                 continue;
             }
@@ -140,8 +177,13 @@ internal sealed partial class PreviewPipelineMigration
             )
             {
                 unsupported.Add(
-                    $"options at lines {line} and {handlerLine} that differ, where ExternalStage takes one for the "
-                        + "send and each reply"
+                    new(
+                        sendSite,
+                        PipelineApi.Stage,
+                        shift =>
+                            $"options at lines {shift(sendSite).Line} and {shift(handlerSite).Line} that differ, where ExternalStage takes one for the send and each reply",
+                        handlerSite
+                    )
                 );
                 continue;
             }
@@ -152,7 +194,15 @@ internal sealed partial class PreviewPipelineMigration
                 || Argument(handler, "onClosed", 2) is not { } onClosed
             )
             {
-                unsupported.Add($"the send at line {line} and its {handlerName}, whose arguments it cannot place");
+                unsupported.Add(
+                    new(
+                        sendSite,
+                        handlerName,
+                        shift =>
+                            $"the send at line {shift(sendSite).Line} and its {handlerName}, whose arguments it cannot place",
+                        handlerSite
+                    )
+                );
                 continue;
             }
 
@@ -169,9 +219,15 @@ internal sealed partial class PreviewPipelineMigration
             );
             if (DroppedTrivia(plan) is { } dropped)
             {
+                var droppedSite = file.AtPosition(dropped.SpanStart);
                 unsupported.Add(
-                    $"a comment or preprocessor directive at line {Line(file, dropped)} between the send at line "
-                        + $"{line} and its {handlerName}, which one ExternalStage has no place for"
+                    new(
+                        droppedSite,
+                        handlerName,
+                        shift =>
+                            $"a comment or preprocessor directive at line {shift(droppedSite).Line} between the send at line {shift(sendSite).Line} and its {handlerName}, which one ExternalStage has no place for",
+                        sendSite
+                    )
                 );
                 continue;
             }
@@ -209,16 +265,26 @@ internal sealed partial class PreviewPipelineMigration
             ? designation.Identifier.ValueText
             : null;
 
-    private static string HandleUse(IdentifierNameSyntax use)
+    private static CompositionProblem HandleUse(ScannedCSharpFile file, IdentifierNameSyntax use)
     {
+        var site = file.At(use);
+        var name = use.Identifier.ValueText;
         if (use.Ancestors().Any(static ancestor => ancestor is AnonymousFunctionExpressionSyntax))
         {
-            return "used in a lambda";
+            return new(site, name, shift => $"the MailboxHandle {name} used in a lambda at line {shift(site).Line}");
         }
 
-        return use.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call }
-            ? $"passed to {call.Expression.WithoutTrivia()}"
-            : "stored";
+        if (use.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call })
+        {
+            var expression = call.Expression.WithoutTrivia().ToString();
+            return new(
+                site,
+                name,
+                shift => $"the MailboxHandle {name} passed to {expression} at line {shift(site).Line}"
+            );
+        }
+
+        return new(site, name, shift => $"the MailboxHandle {name} stored at line {shift(site).Line}");
     }
 
     /// <summary>
@@ -318,7 +384,7 @@ internal sealed partial class PreviewPipelineMigration
     /// A comment or directive that merging the two calls would lose: one between their arguments other than around
     /// the arguments <c>ExternalStage</c> keeps, which go with them.
     /// </summary>
-    private static int? DroppedTrivia(ExternalStagePlan plan)
+    private static SyntaxTrivia? DroppedTrivia(ExternalStagePlan plan)
     {
         var kept = new List<TextSpan>
         {
@@ -352,7 +418,7 @@ internal sealed partial class PreviewPipelineMigration
                 );
             if (IsKept(dropped))
             {
-                return dropped.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                return dropped;
             }
         }
 

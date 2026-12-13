@@ -1,25 +1,44 @@
 using System.Diagnostics;
 using System.Text.Json;
-using Altinn.Studio.StudioctlServer.Platform;
-using NuGet.Versioning;
+using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
+/// <summary>Package discovery may complete successfully without producing a usable target.</summary>
+internal abstract record PackageTarget
+{
+    private PackageTarget() { }
+
+    internal sealed record Available(SemanticVersion Version) : PackageTarget;
+
+    internal sealed record NoCompatibleVersion : PackageTarget;
+
+    internal sealed record SearchFailed(string PackageId, int ExitCode, string Diagnostic) : PackageTarget;
+}
+
 internal static class V9PackageVersionResolver
 {
-    public static async Task<string> ResolveLatestTargetVersion(
+    public static async Task<PackageTarget> Resolve(
         string projectFolder,
         int targetMajorVersion,
         string minimumVersion,
         CancellationToken cancellationToken
     )
     {
-        var apiVersions = await SearchPackageVersions("Altinn.App.Api", projectFolder, cancellationToken);
-        var coreVersions = await SearchPackageVersions("Altinn.App.Core", projectFolder, cancellationToken);
-        return ResolveLatestTargetVersion(apiVersions, coreVersions, targetMajorVersion, minimumVersion);
+        var apiTask = SearchPackageVersions(FormsAppLibrary.ApiPackageName, projectFolder, cancellationToken);
+        var coreTask = SearchPackageVersions(FormsAppLibrary.CorePackageName, projectFolder, cancellationToken);
+        await Task.WhenAll(apiTask, coreTask);
+        var api = await apiTask;
+        if (api.Error is not null)
+            return api.Error;
+        var core = await coreTask;
+        if (core.Error is not null)
+            return core.Error;
+        return Resolve(api.Versions, core.Versions, targetMajorVersion, minimumVersion);
     }
 
-    internal static string ResolveLatestTargetVersion(
+    internal static PackageTarget Resolve(
         IReadOnlyCollection<string> apiVersions,
         IReadOnlyCollection<string> coreVersions,
         int targetMajorVersion,
@@ -27,34 +46,28 @@ internal static class V9PackageVersionResolver
     )
     {
         var coreVersionSet = coreVersions.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var minimum = NuGetVersion.Parse(minimumVersion);
+        var minimum = SemanticVersion.Parse(minimumVersion);
         var latest = apiVersions
             .Where(coreVersionSet.Contains)
-            .Select(value => NuGetVersion.TryParse(value, out var version) ? version : null)
-            .OfType<NuGetVersion>()
+            .Select(value => SemanticVersion.TryParse(value, out var version) ? version : null)
+            .OfType<SemanticVersion>()
             .Where(v => v.Major == targetMajorVersion && v >= minimum)
-            .OrderBy(v => v.IsPrerelease)
+            .OrderBy(v => v.IsPreRelease)
             .ThenByDescending(v => v)
             .FirstOrDefault();
 
         if (latest is null)
-        {
-            throw new InvalidOperationException(
-                $"Could not find a common Altinn.App.Api/Altinn.App.Core version with major version {targetMajorVersion} "
-                    + $"at least {minimumVersion} in the configured NuGet package sources."
-            );
-        }
+            return new PackageTarget.NoCompatibleVersion();
 
-        return latest.OriginalVersion ?? latest.ToNormalizedString();
+        return new PackageTarget.Available(latest);
     }
 
-    private static async Task<IReadOnlyList<string>> SearchPackageVersions(
-        string packageId,
-        string projectFolder,
-        CancellationToken cancellationToken
-    )
+    private static async Task<(
+        IReadOnlyList<string> Versions,
+        PackageTarget.SearchFailed? Error
+    )> SearchPackageVersions(string packageId, string projectFolder, CancellationToken cancellationToken)
     {
-        var startInfo = ProcessUtil.CreateDotnetStartInfo(
+        var startInfo = DotnetProcess.StartInfo(
             "package",
             "search",
             packageId,
@@ -71,18 +84,14 @@ internal static class V9PackageVersionResolver
             Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start dotnet package search.");
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken);
+        await DotnetProcess.WaitForExitOrKillAsync(process, cancellationToken);
         var stdout = await stdoutTask;
         var stderr = await stderrTask;
 
         if (process.ExitCode != 0)
-        {
-            throw new InvalidOperationException(
-                $"dotnet package search failed for {packageId} with exit code {process.ExitCode}: {stderr.Trim()}"
-            );
-        }
+            return ([], new PackageTarget.SearchFailed(packageId, process.ExitCode, stderr.Trim()));
 
-        return ParsePackageSearchResult(stdout, packageId);
+        return (ParsePackageSearchResult(stdout, packageId), null);
     }
 
     internal static IReadOnlyList<string> ParsePackageSearchResult(string json, string packageId)

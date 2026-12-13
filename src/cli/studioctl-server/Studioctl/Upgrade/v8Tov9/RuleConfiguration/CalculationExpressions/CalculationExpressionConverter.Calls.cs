@@ -9,7 +9,7 @@ internal sealed partial class CalculationExpressionConverter
     {
         var key = assignment.Left is Expression target ? Key(target) : null;
         if (key == null || _constants.Contains(key) || _helpers.ContainsKey(key) || IsBuiltin(key))
-            throw new NotSupportedException("Assignment changes an unsupported target or constant.");
+            throw new CalculationRejectedException(CalculationIssue.AssignmentTarget);
         var right = Read(assignment.Right, values);
         var op = assignment.Operator.ToString();
         if (op == "Assignment")
@@ -20,16 +20,16 @@ internal sealed partial class CalculationExpressionConverter
             return;
         }
         if (!values.TryGetValue(key, out var left))
-            throw new NotSupportedException("Compound assignment reads a value before it is assigned.");
+            throw new CalculationRejectedException(CalculationIssue.UnassignedCompound);
         var function = op switch
         {
             "AdditionAssignment" => "plus",
             "SubtractionAssignment" => "minus",
             "MultiplicationAssignment" => "multiply",
-            _ => throw new NotSupportedException("Unsupported compound assignment."),
+            _ => throw new CalculationRejectedException(CalculationIssue.CompoundOperator),
         };
         if (op == "AdditionAssignment" && (left.Kind == Kind.String || right.Kind == Kind.String))
-            throw new NotSupportedException("String addition concatenates values instead of adding numbers.");
+            throw new CalculationRejectedException(CalculationIssue.StringAddition);
         var a = Numeric(left).Expression;
         var b = Numeric(right).Expression;
         values[key] = new(Call(function, a, b), Kind.Number);
@@ -94,7 +94,7 @@ internal sealed partial class CalculationExpressionConverter
         {
             Kind.Number => value.MayBeMissing ? new(Call("plus", value.Expression, 0), Kind.Number) : value,
             Kind.Null => new(JsonValue.Create(0), Kind.Number),
-            _ => throw new NotSupportedException("Expected a numeric value or null."),
+            _ => throw new CalculationRejectedException(CalculationIssue.NumericValue),
         };
 
     private static bool IsZero(Value value) =>
@@ -133,9 +133,9 @@ internal sealed partial class CalculationExpressionConverter
         {
             var field = Read(property, values);
             if (field.Expression is not JsonValue literal || !literal.TryGetValue<string>(out var name))
-                throw new NotSupportedException("Computed input name is not a finite known field.");
+                throw new CalculationRejectedException(CalculationIssue.DynamicInput);
             if (!values.TryGetValue("input:" + name, out var configured))
-                throw new NotSupportedException($"Computed calculation input '{name}' is not configured.");
+                throw new CalculationRejectedException(CalculationIssue.UnconfiguredInput, name);
             result = configured;
             return true;
         }
@@ -156,7 +156,7 @@ internal sealed partial class CalculationExpressionConverter
         if (call.Callee is Identifier builtin && !values.ContainsKey(builtin.Name) && _parameter != builtin.Name)
         {
             if (call.Arguments.Count != 1 || call.Arguments[0] is not Expression argument)
-                throw new NotSupportedException("Unsupported numeric conversion arguments.");
+                throw new CalculationRejectedException(CalculationIssue.NumericArguments);
             var value = Read(argument, values);
             if (
                 builtin.Name == "parseInt"
@@ -179,11 +179,11 @@ internal sealed partial class CalculationExpressionConverter
                     JsonValue.Create(false),
                     Kind.Boolean
                 ),
-                _ => throw new NotSupportedException("Numeric conversion requires a proven finite numeric input."),
+                _ => throw new CalculationRejectedException(CalculationIssue.UnprovenNumber),
             };
         }
         if (call.Callee is not MemberExpression { Computed: false, Property: Identifier method } member)
-            throw new NotSupportedException("Unsupported calculation call.");
+            throw new CalculationRejectedException(CalculationIssue.Call);
         if (member.Object is Identifier owner && !values.ContainsKey(owner.Name) && owner.Name != _parameter)
         {
             if (
@@ -199,9 +199,7 @@ internal sealed partial class CalculationExpressionConverter
                     var floor = Math.Floor(constant);
                     return new(JsonValue.Create(constant - floor < 0.5 ? floor : floor + 1), Kind.Number);
                 }
-                throw new NotSupportedException(
-                    "Rounding requires C# conversion: the frontend and backend round function disagree at ties."
-                );
+                throw new CalculationRejectedException(CalculationIssue.Rounding);
             }
             if (
                 owner.Name == "Number"
@@ -224,9 +222,7 @@ internal sealed partial class CalculationExpressionConverter
         )
             return NumericText(receiver);
         if (method.Name == "toFixed")
-            throw new NotSupportedException(
-                "Rounding requires C# conversion: the frontend and backend round function disagree at ties."
-            );
+            throw new CalculationRejectedException(CalculationIssue.Rounding);
         if (
             method.Name == "includes"
             && call.Arguments.Count == 1
@@ -237,10 +233,10 @@ internal sealed partial class CalculationExpressionConverter
         {
             var needle = Read(searched, values);
             if (needle.Kind != Kind.String || needle.MayBeMissing)
-                throw new NotSupportedException("String membership requires a known string argument.");
+                throw new CalculationRejectedException(CalculationIssue.MembershipType);
             var contains = Call("contains", receiver.Expression, needle.Expression);
             if (receiver.MayBeMissing && !member.Optional && !call.Optional)
-                throw new NotSupportedException("String membership can execute on a missing input.");
+                throw new CalculationRejectedException(CalculationIssue.MissingMember);
             return new(
                 receiver.MayBeMissing
                     ? Call("if", Call("equals", receiver.Expression, null), null, contains)
@@ -250,7 +246,7 @@ internal sealed partial class CalculationExpressionConverter
                 MayBeUndefined: receiver.MayBeMissing
             );
         }
-        throw new NotSupportedException($"Method '{method.Name}' requires C# conversion.");
+        throw new CalculationRejectedException(CalculationIssue.Method, method.Name);
     }
 
     private Dictionary<string, Value>? _helperScope;
@@ -268,7 +264,7 @@ internal sealed partial class CalculationExpressionConverter
             || helper.Params.Count != call.Arguments.Count
             || !_activeHelpers.Add(name)
         )
-            throw new NotSupportedException("Recursive, asynchronous, or mismatched helper call.");
+            throw new CalculationRejectedException(CalculationIssue.HelperCall);
         try
         {
             var locals = new Dictionary<string, Value>(
@@ -278,7 +274,7 @@ internal sealed partial class CalculationExpressionConverter
             for (var index = 0; index < helper.Params.Count; index++)
             {
                 if (helper.Params[index] is not Identifier parameter || parameter.Name == _parameter)
-                    throw new NotSupportedException("Unsupported helper parameter.");
+                    throw new CalculationRejectedException(CalculationIssue.HelperParameter);
                 locals[parameter.Name] = arguments[index];
             }
             if (
@@ -294,13 +290,13 @@ internal sealed partial class CalculationExpressionConverter
             if (helper.Body is BlockStatement body)
             {
                 if (!PureHelperBody(body))
-                    throw new NotSupportedException("Helper has side effects or unsupported statements.");
+                    throw new CalculationRejectedException(CalculationIssue.HelperEffects);
                 ReserveBuiltinBindings(body.Body.ToArray(), locals);
                 return Execute(body.Body.ToArray(), locals);
             }
             if (helper.Body is Expression expression)
                 return Read(expression, locals);
-            throw new NotSupportedException("Unsupported helper body.");
+            throw new CalculationRejectedException(CalculationIssue.HelperBody);
         }
         finally
         {
@@ -353,7 +349,8 @@ internal sealed partial class CalculationExpressionConverter
         for (var index = 0; index < template.Quasis.Count; index++)
         {
             var text =
-                template.Quasis[index].Value.Cooked ?? throw new NotSupportedException("Invalid template literal.");
+                template.Quasis[index].Value.Cooked
+                ?? throw new CalculationRejectedException(CalculationIssue.TemplateLiteral);
             if (text.Length > 0)
             {
                 terms.Add(JsonValue.Create(text));
@@ -363,9 +360,7 @@ internal sealed partial class CalculationExpressionConverter
             {
                 var value = Read(template.Expressions[index], values);
                 if (value.MayBeMissing || value.Kind is not (Kind.Number or Kind.Boolean or Kind.String))
-                    throw new NotSupportedException(
-                        "Template requires string conversion of a missing or unsupported value."
-                    );
+                    throw new CalculationRejectedException(CalculationIssue.TemplateValue);
                 terms.Add(value.Kind == Kind.Number ? NumericText(value).Expression : value.Expression);
             }
         }
@@ -373,11 +368,11 @@ internal sealed partial class CalculationExpressionConverter
         {
             var text = string.Concat(terms.Select(term => term?.GetValue<string>()));
             if (text.ToLowerInvariant() is "null" or "true" or "false")
-                throw new NotSupportedException("Template produces a reserved expression string.");
+                throw new CalculationRejectedException(CalculationIssue.ReservedTemplate);
             return new(JsonValue.Create(text), Kind.String);
         }
         if (!hasSafeLiteral)
-            throw new NotSupportedException("Template may produce a reserved expression string.");
+            throw new CalculationRejectedException(CalculationIssue.PossibleReservedTemplate);
         return new(Call("concat", terms.ToArray()), Kind.String);
     }
 

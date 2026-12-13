@@ -45,22 +45,23 @@ internal sealed class UiFolderFiles
         );
 
     /// <summary>
-    /// Writes every planned file <paramref name="folder"/> does not have yet. Throws if a file there differs
+    /// Proposes every file <paramref name="folder"/> does not have yet. Throws if a file there differs
     /// from its plan, which <see cref="CanWriteTo"/> rules out.
     /// </summary>
-    public void WriteTo(string folder)
+    public IReadOnlyList<WorkspaceEdit> PlanCopies(string folder)
     {
+        var edits = new List<WorkspaceEdit>(_files.Count);
         foreach (var (relativePath, content) in _files)
         {
             var path = Path.Combine(folder, relativePath);
-            if (Path.GetDirectoryName(path) is { } directory)
-                Directory.CreateDirectory(directory);
 
-            if (!File.Exists(path))
-                File.WriteAllBytes(path, content);
-            else if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(content))
+            bool existing = File.Exists(path);
+            if (existing && !File.ReadAllBytes(path).AsSpan().SequenceEqual(content))
                 throw new InvalidOperationException($"Cannot write {path}, because it exists with other content.");
+            if (!existing)
+                edits.Add(WorkspaceEdit.Create(path, content));
         }
+        return edits;
     }
 
     private static string RelativePath(string folder, string file) =>

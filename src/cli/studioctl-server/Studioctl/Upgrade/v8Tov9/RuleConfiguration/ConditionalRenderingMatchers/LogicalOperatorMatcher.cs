@@ -5,17 +5,17 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Preserves JavaScript's operand-returning logical operators outside boolean contexts.
 /// </summary>
-public class LogicalOperatorMatcher : IExpressionMatcher
+internal class LogicalOperatorMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression) => expression is LogicalExpression;
 
-    public object? Match(Expression expression, ConversionContext context, List<string> debugInfo)
+    public object? Match(Expression expression, ConversionContext context)
     {
         if (expression is not LogicalExpression logical)
             return null;
-        var test = context.ConvertBoolean(logical.Left, debugInfo);
-        var left = context.ConvertExpression(logical.Left, debugInfo);
-        var right = context.ConvertExpression(logical.Right, debugInfo);
+        var test = context.ConvertBoolean(logical.Left);
+        var left = context.ConvertExpression(logical.Left);
+        var right = context.ConvertExpression(logical.Right);
         if (test == null || left == null || right == null)
             return null;
         var leftValue = Unwrap(left);

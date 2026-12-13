@@ -1,6 +1,6 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -11,15 +11,17 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// </summary>
 internal sealed class NavigationValidationAdvisor(string projectFolder)
 {
-    private readonly Dictionary<string, SettingsFile> _settings = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string File, JsonObject? Root, string? Error)> _settings = new(
+        StringComparer.Ordinal
+    );
 
     /// <summary>Identifies navigation validation changes for manual review without modifying app files.</summary>
     public async Task<MigrationResult> Analyze()
     {
         var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
-        var messages = new List<UpgradeMessage>();
+        var builder = new MigrationResultBuilder();
         if (workspace is null)
-            return new MigrationResult(messages);
+            return builder.Build();
 
         foreach (var document in workspace.Documents)
         {
@@ -33,12 +35,12 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
             var folder =
                 Path.GetDirectoryName(Path.GetDirectoryName(document.FilePath))
                 ?? throw new InvalidOperationException($"Layout file has no UI folder: {document.FilePath}");
-            var settings = ReadSettings(Path.Combine(folder, "Settings.json"));
+            var settings = ReadSettings(Path.Combine(folder, AppPaths.TaskSettingsFileName));
             var order = PageOrder(settings.Root);
             var page = Path.GetFileNameWithoutExtension(document.FilePath);
             foreach (var component in NavigationComponents(components))
             {
-                foreach (var (property, config, trigger) in ValidationSettings(component))
+                foreach (var (propertyName, propertyDisplay, config, trigger) in ValidationSettings(component))
                 {
                     if (config is null || !CanNavigate(data, component, page, order, trigger))
                         continue;
@@ -47,76 +49,112 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
                     if (inherited is null)
                         continue;
 
-                    AnalyzeSetting(
-                        $"component '{StringValue(component["id"]) ?? "<missing id>"}', {property}",
-                        config,
-                        trigger,
-                        new PageContext(document.FilePath, page, order),
-                        inherited,
-                        messages
-                    );
+                    if (
+                        AnalyzeSetting(
+                            StringValue(component["id"]),
+                            propertyName,
+                            propertyDisplay,
+                            trigger,
+                            config,
+                            document.FilePath,
+                            page,
+                            order,
+                            inherited.Value
+                        ) is
+                        { } finding
+                    )
+                        builder.Findings.Add(finding);
                 }
             }
         }
 
-        // Layout parsing failures must not turn a potentially affected app into a clean result. Other upgrade
-        // jobs also report these files, but this step explains which review could not be completed.
+        // A failed layout read cannot count as a clean navigation check.
         foreach (var issue in workspace.UnreadableFiles)
-            messages.Todo(
-                $"{DisplayPath(issue.FilePath)}: could not check navigation validation because the layout is not valid JSON. Fix the file and run the upgrade again."
+        {
+            var path = UpgradeEvidence.Relative(projectFolder, issue.FilePath);
+            builder.Findings.Add(
+                UpgradeFinding.Manual(
+                    "layouts.navigationUnreadable",
+                    $"{path}: could not check navigation validation because the layout is not valid JSON. Fix the file and run the upgrade again.",
+                    [UpgradeEvidence.File(path)]
+                )
             );
+        }
         foreach (var file in workspace.ManualConversionFiles)
-            messages.Todo(
-                $"{DisplayPath(file)}: finish the layout conversion and run the upgrade again to check navigation validation."
+        {
+            var path = UpgradeEvidence.Relative(projectFolder, file);
+            builder.Findings.Add(
+                UpgradeFinding.Manual(
+                    "layouts.navigationUnconverted",
+                    $"{path}: finish the layout conversion and run the upgrade again to check navigation validation.",
+                    [UpgradeEvidence.File(path)]
+                )
             );
-        return new MigrationResult(messages);
+        }
+        return builder.Build();
     }
 
-    private void AnalyzeSetting(
-        string settingLocation,
+    private UpgradeFinding? AnalyzeSetting(
+        string? componentId,
+        string propertyName,
+        string propertyDisplay,
+        NavigationTrigger trigger,
         JsonNode config,
-        ValidationTrigger trigger,
-        PageContext context,
-        InheritedValidation inherited,
-        List<UpgradeMessage> messages
+        string layoutFile,
+        string page,
+        string[]? order,
+        (JsonNode? Config, string File, string Level, string? Error) inherited
     )
     {
-        var location = $"{DisplayPath(context.File)}, {settingLocation}";
+        var layout = UpgradeEvidence.Relative(projectFolder, layoutFile);
+        var source = UpgradeEvidence.Relative(projectFolder, inherited.File);
+        var setting = $"{layout}, component '{componentId ?? "<missing id>"}', {propertyDisplay}";
+        UpgradeEvidence[] evidence =
+        [
+            UpgradeEvidence.File(layout, symbol: propertyName),
+            UpgradeEvidence.File(source, symbol: "validationOnNavigation"),
+        ];
+
         if (inherited.Error is { } error)
-        {
-            messages.Todo($"{location}: could not determine inherited validation for v9. {error} Settings unchanged.");
-            return;
-        }
+            return UpgradeFinding.Manual(
+                "layouts.navigationSettingsFailed",
+                $"{setting}: could not determine inherited validation for v9. {error} Settings unchanged.",
+                evidence
+            );
 
         if (!TryReadValidation(config, out var after) || !TryReadValidation(inherited.Config, out var before))
-        {
-            messages.Todo(
-                $"{location}: could not compare with {inherited.Level}-level validation in {DisplayPath(inherited.File)}. Expected a valid page scope and validation type list. Settings unchanged."
+            return UpgradeFinding.Manual(
+                "layouts.navigationInvalid",
+                $"{setting}: could not compare with {inherited.Level}-level validation in {source}. Expected a valid page scope and validation type list. Settings unchanged.",
+                evidence
             );
-            return;
-        }
 
-        var beforePages = CheckedPages(before.Page, context.Page, context.Order);
-        var afterPages = CheckedPages(after.Page, context.Page, context.Order);
+        var beforePages = CheckedPages(before.Page, page, order);
+        var afterPages = CheckedPages(after.Page, page, order);
         var samePages =
             before.Page == after.Page
             || (beforePages is not null && afterPages is not null && beforePages.SetEquals(afterPages));
         // Frontend errors with category 0 match every validation mask, including an empty show list.
-        if (trigger != ValidationTrigger.BackwardNavigation && before.Categories == after.Categories && samePages)
-            return;
+        if (trigger != NavigationTrigger.BackwardNavigation && before.Categories == after.Categories && samePages)
+            return null;
 
         var difference =
-            trigger == ValidationTrigger.BackwardNavigation
+            trigger == NavigationTrigger.BackwardNavigation
                 ? $"Backward navigation will now check {DescribeCategories(after.Categories)} on {DescribePages(after.Page)}. Previously, this component allowed backward navigation without validation."
                 : DescribeChange(before, after, samePages, trigger);
-        messages.Todo(
-            $"{location}: overrides {inherited.Level}-level validation in {DisplayPath(inherited.File)} in v9. {difference} Settings unchanged."
+        return UpgradeFinding.Manual(
+            "layouts.navigationOverride",
+            $"{setting}: overrides {inherited.Level}-level validation in {source} in v9. {difference} Settings unchanged.",
+            evidence
         );
     }
 
-    private static IEnumerable<(string Property, JsonNode? Config, ValidationTrigger Trigger)> ValidationSettings(
-        JsonObject component
-    )
+    private static IEnumerable<(
+        string Name,
+        string Display,
+        JsonNode? Config,
+        NavigationTrigger Trigger
+    )> ValidationSettings(JsonObject component)
     {
         var type = StringValue(component["type"]);
         if (string.Equals(type, "CustomButton", StringComparison.OrdinalIgnoreCase))
@@ -130,11 +168,16 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
                 var id = StringValue(action["id"]);
                 var trigger = StringValue(action["type"]) switch
                 {
-                    "ClientAction" when id == "previousPage" => ValidationTrigger.BackwardNavigation,
-                    "ClientAction" when id == "nextPage" => ValidationTrigger.ForwardNavigation,
-                    _ => ValidationTrigger.Action,
+                    "ClientAction" when id == "previousPage" => NavigationTrigger.BackwardNavigation,
+                    "ClientAction" when id == "nextPage" => NavigationTrigger.ForwardNavigation,
+                    _ => NavigationTrigger.Action,
                 };
-                yield return ($"actions[{index}].validation (action '{id}')", action["validation"], trigger);
+                yield return (
+                    "validation",
+                    $"actions[{index}].validation (action '{id}')",
+                    action["validation"],
+                    trigger
+                );
             }
             yield break;
         }
@@ -142,64 +185,77 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
         var properties = string.Equals(type, "NavigationButtons", StringComparison.OrdinalIgnoreCase)
             ? new[]
             {
-                ("validateOnNext", ValidationTrigger.ForwardNavigation),
-                ("validateOnPrevious", ValidationTrigger.BackwardNavigation),
+                ("validateOnNext", NavigationTrigger.ForwardNavigation),
+                ("validateOnPrevious", NavigationTrigger.BackwardNavigation),
             }
             :
             [
-                ("validateOnForward", ValidationTrigger.ForwardNavigation),
-                ("validateOnBackward", ValidationTrigger.BackwardNavigation),
+                ("validateOnForward", NavigationTrigger.ForwardNavigation),
+                ("validateOnBackward", NavigationTrigger.BackwardNavigation),
             ];
         foreach (var (property, trigger) in properties)
-            yield return (property, component[property], trigger);
+            yield return (property, property, component[property], trigger);
     }
 
-    private InheritedValidation? InheritedSetting(JsonObject data, string layout, SettingsFile task, string ui)
+    private (JsonNode? Config, string File, string Level, string? Error)? InheritedSetting(
+        JsonObject data,
+        string layout,
+        (string File, JsonObject? Root, string? Error) task,
+        string ui
+    )
     {
         if (data["validationOnNavigation"] is { } page)
-            return new InheritedValidation(page, layout, "page");
+            return (page, layout, "page", null);
         if (task.Error is not null)
-            return new InheritedValidation(null, task.File, "task", task.Error);
+            return (null, task.File, "task", task.Error);
         if (task.Root?["pages"] is JsonObject pages && pages["validationOnNavigation"] is { } local)
-            return new InheritedValidation(local, task.File, "task");
+            return (local, task.File, "task", null);
 
-        var global = ReadSettings(Path.Combine(ui, "Settings.json"));
+        var global = ReadSettings(Path.Combine(ui, AppPaths.TaskSettingsFileName));
         if (global.Error is not null)
-            return new InheritedValidation(null, global.File, "app", global.Error);
+            return (null, global.File, "app", global.Error);
         if (global.Root?["validationOnNavigation"] is { } app)
-            return new InheritedValidation(app, global.File, "app");
+            return (app, global.File, "app", null);
 
         // The folder migration can be held back by other TODOs. Its legacy app settings still need review.
-        var legacy = ReadSettings(Path.Combine(ui, "layout-sets.json"));
+        var legacy = ReadSettings(Path.Combine(ui, AppPaths.LayoutSetsFileName));
         if (legacy.Error is not null)
-            return new InheritedValidation(null, legacy.File, "app", legacy.Error);
+            return (null, legacy.File, "app", legacy.Error);
         return legacy.Root?["uiSettings"] is JsonObject oldSettings && oldSettings["validationOnNavigation"] is { } old
-            ? new InheritedValidation(old, legacy.File, "app")
+            ? (old, legacy.File, "app", null)
             : null;
     }
 
-    private SettingsFile ReadSettings(string file)
+    private (string File, JsonObject? Root, string? Error) ReadSettings(string file)
     {
         if (_settings.TryGetValue(file, out var cached))
             return cached;
-        SettingsFile result;
+        (string File, JsonObject? Root, string? Error) result;
         try
         {
             if (!File.Exists(file))
-                result = new SettingsFile(file, null);
+                result = (file, null, null);
+            else if (!AppFile.TryDecodeUtf8(File.ReadAllBytes(file), out var decoded))
+                result = (
+                    file,
+                    null,
+                    $"Could not read {UpgradeEvidence.Relative(projectFolder, file)}: The file is not valid UTF-8."
+                );
             else
             {
-                var text = Utf8TextFile.Decode(File.ReadAllBytes(file)).Text;
-                var root = JsonNode.Parse(text, documentOptions: TaskUiSettings.JsonOptions) as JsonObject;
+                var root = JsonNode.Parse(decoded.Text, documentOptions: TaskUiSettings.JsonOptions) as JsonObject;
                 result = root is not null
-                    ? new SettingsFile(file, root)
-                    : new SettingsFile(file, null, $"{DisplayPath(file)} must contain a JSON object.");
+                    ? (file, root, null)
+                    : (file, null, $"{UpgradeEvidence.Relative(projectFolder, file)} must contain a JSON object.");
             }
         }
-        catch (Exception exception)
-            when (exception is IOException or UnauthorizedAccessException or JsonException or DecoderFallbackException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
-            result = new SettingsFile(file, null, $"Could not read {DisplayPath(file)}: {exception.Message}");
+            result = (
+                file,
+                null,
+                $"Could not read {UpgradeEvidence.Relative(projectFolder, file)}: {exception.Message}"
+            );
         }
         _settings.Add(file, result);
         return result;
@@ -239,23 +295,23 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
         JsonObject component,
         string page,
         string[]? order,
-        ValidationTrigger trigger
+        NavigationTrigger trigger
     )
     {
         if (IsTrue(data["hidden"]) || IsTrue(component["hidden"]))
             return false;
         if (
-            trigger == ValidationTrigger.BackwardNavigation
+            trigger == NavigationTrigger.BackwardNavigation
             && string.Equals(StringValue(component["type"]), "NavigationButtons", StringComparison.OrdinalIgnoreCase)
             && component["showBackButton"] is JsonValue back
             && back.TryGetValue<bool>(out var showBack)
             && !showBack
         )
             return false;
-        if (trigger == ValidationTrigger.Action || order is null)
+        if (trigger == NavigationTrigger.Action || order is null)
             return true;
         var index = Array.IndexOf(order, page);
-        return index >= 0 && (trigger == ValidationTrigger.ForwardNavigation ? index < order.Length - 1 : index > 0);
+        return index >= 0 && (trigger == NavigationTrigger.ForwardNavigation ? index < order.Length - 1 : index > 0);
     }
 
     private static bool IsTrue(JsonNode? node) =>
@@ -289,33 +345,38 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
             _ => new HashSet<string>(order.Take(Array.IndexOf(order, page) + 1), StringComparer.Ordinal),
         };
 
-    private static bool TryReadValidation(JsonNode? node, out Validation validation)
+    private static bool TryReadValidation(JsonNode? node, out (string Page, NavigationCategories Categories) validation)
     {
-        validation = new Validation("current", Categories.None);
+        validation = ("current", NavigationCategories.None);
         if (node is not JsonObject obj || obj["show"] is not JsonArray show)
             return false;
         var page = obj["page"] is null ? "current" : StringValue(obj["page"]);
         if (page is not ("current" or "currentAndPrevious" or "all"))
             return false;
-        var categories = Categories.None;
+        var categories = NavigationCategories.None;
         foreach (var item in show)
         {
             if (
                 StringValue(item) is not { } name
-                || !Enum.TryParse<Categories>(name, out var category)
+                || !Enum.TryParse<NavigationCategories>(name, out var category)
                 || Enum.GetName(category) != name
-                || category == Categories.None
+                || category == NavigationCategories.None
             )
                 return false;
             categories |= category;
         }
-        validation = new Validation(page, categories);
+        validation = (page, categories);
         return true;
     }
 
-    private static string DescribeChange(Validation before, Validation after, bool samePages, ValidationTrigger trigger)
+    private static string DescribeChange(
+        (string Page, NavigationCategories Categories) before,
+        (string Page, NavigationCategories Categories) after,
+        bool samePages,
+        NavigationTrigger trigger
+    )
     {
-        var subject = trigger == ValidationTrigger.Action ? "This action" : "Forward navigation";
+        var subject = trigger == NavigationTrigger.Action ? "This action" : "Forward navigation";
         var changes = new List<string>();
         if (!samePages)
             changes.Add(
@@ -323,9 +384,9 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
             );
         var added = after.Categories & ~before.Categories;
         var removed = before.Categories & ~after.Categories;
-        if (added != Categories.None)
+        if (added != NavigationCategories.None)
             changes.Add($"{subject} will also check {DescribeCategories(added)}.");
-        if (removed != Categories.None)
+        if (removed != NavigationCategories.None)
             changes.Add($"{subject} will no longer check {DescribeCategories(removed)}.");
         return string.Join(" ", changes);
     }
@@ -338,53 +399,43 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
             _ => "all pages in this task",
         };
 
-    private static string DescribeCategories(Categories categories)
+    private static string DescribeCategories(NavigationCategories categories)
     {
-        if (categories == Categories.All)
+        if (categories == NavigationCategories.All)
             return "missing required values and other validation errors";
-        if (categories == Categories.AllExceptRequired)
+        if (categories == NavigationCategories.AllExceptRequired)
             return "validation errors other than missing required values";
-        if (categories == Categories.None)
+        if (categories == NavigationCategories.None)
             return "validation errors shown immediately";
         var names = new List<string>();
         foreach (
             var (category, name) in new[]
             {
-                (Categories.Required, "missing required values"),
-                (Categories.Schema, "values that do not match the data model"),
-                (Categories.Invalid, "values that cannot be saved"),
-                (Categories.Component, "component validation errors"),
-                (Categories.Expression, "expression validation errors"),
-                (Categories.CustomBackend, "custom backend validation errors"),
-                (Categories.Backend, "other backend validation errors"),
+                (NavigationCategories.Required, "missing required values"),
+                (NavigationCategories.Schema, "values that do not match the data model"),
+                (NavigationCategories.Invalid, "values that cannot be saved"),
+                (NavigationCategories.Component, "component validation errors"),
+                (NavigationCategories.Expression, "expression validation errors"),
+                (NavigationCategories.CustomBackend, "custom backend validation errors"),
+                (NavigationCategories.Backend, "other backend validation errors"),
             }
         )
-            if ((categories & category) != Categories.None)
+            if ((categories & category) != NavigationCategories.None)
                 names.Add(name);
         return string.Join(", ", names);
     }
 
-    private string DisplayPath(string file) => Path.GetRelativePath(projectFolder, file).Replace('\\', '/');
-
-    private enum ValidationTrigger
+    private enum NavigationTrigger
     {
         ForwardNavigation,
         BackwardNavigation,
         Action,
     }
 
-    private sealed record SettingsFile(string File, JsonObject? Root, string? Error = null);
-
-    private sealed record InheritedValidation(JsonNode? Config, string File, string Level, string? Error = null);
-
-    private sealed record Validation(string Page, Categories Categories);
-
-    private sealed record PageContext(string File, string Page, string[]? Order);
-
     // Expand the collections into actual categories: All and an explicit list of all categories perform
     // the same checks, even though the frontend's bit masks reserve additional bits for future categories.
     [Flags]
-    private enum Categories
+    private enum NavigationCategories
     {
         None = 0,
         Schema = 1,

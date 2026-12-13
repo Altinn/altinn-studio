@@ -50,6 +50,8 @@ internal sealed partial class PreviewPipelineMigration
 
         public const string MailboxOptions = "MailboxOptions";
 
+        public const string MailboxClosedReason = "MailboxClosedReason";
+
         public const string StageExchangeResult = "StageExchangeResult";
 
         public const string ServiceTaskExchangeResult = "ServiceTaskExchangeResult";
@@ -103,7 +105,7 @@ internal sealed partial class PreviewPipelineMigration
             ["MailboxHandle"] =
                 "Compose the send and its reply handler as one ExternalStage(send, onReply, timeout: ..., onTimeout: ...)",
             [MailboxOptions] = "Give ExternalStage the timeout as timeout:",
-            ["MailboxClosedReason"] = "onTimeout takes only the StageContext, and runs when the timeout passes",
+            [MailboxClosedReason] = "onTimeout takes only the StageContext, and runs when the timeout passes",
             [StageExchangeResult] = "A reply handler returns ServiceTaskReplyResult",
             [ServiceTaskExchangeResult] = "A reply handler returns ServiceTaskReplyResult",
             [ServiceTaskOpeningStageResult] =
@@ -159,21 +161,24 @@ internal sealed partial class PreviewPipelineMigration
             RegexOptions.CultureInvariant
         );
 
-        /// <summary>
-        /// What became of a name <see cref="MemberOrType"/> matched, for a to-do.
-        /// </summary>
-        public static string WhatBecameOf(string match)
+        /// <summary>The removed type or renamed reference found in a disabled branch.</summary>
+        public static (CSharpLocation Location, string Symbol, string Text) DisabledReference(
+            CSharpLocation site,
+            string match
+        )
         {
             var name = Regex.Replace(match, @"\s", "", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
             if (RemovedTypes.TryGetValue(name, out var instead))
-            {
-                return $"{name} was removed. {instead}.";
-            }
+                return (site, name, $"{name} was removed. {instead}.");
 
             var renamed = RenamedTypes.TryGetValue(name, out var type)
                 ? type
                 : RenamedMembers.First(member => $"{member.Type}.{member.Member}" == name).Renamed;
-            return $"{name} is {renamed} now. Rename it in this code, which a preprocessor directive disables.";
+            return (
+                site,
+                name,
+                $"{name} is {renamed} now. Rename it in this code, which a preprocessor directive disables."
+            );
         }
 
         /// <summary>
@@ -294,13 +299,21 @@ internal sealed partial class PreviewPipelineMigration
     /// <see cref="MarkHeldResults"/> marked and each creation of a type that cannot be created now, which it leaves as
     /// they are.
     /// </summary>
-    private void RenameEverywhere(ScannedCSharpFile file, TypeNames names, List<UpgradeMessage> messages)
+    private void RenameEverywhere(ScannedCSharpFile file, TypeNames names, List<UpgradeFinding> findings)
     {
-        var rewriter = new RenameRewriter(names);
+        var rewriter = new RenameRewriter(file, names);
         var renamed = MethodRewriter.Kept(rewriter.Visit(file.Root), file.Root);
-        foreach (var (node, todo) in rewriter.Left)
+        foreach (var call in rewriter.Left)
         {
-            messages.Todo($"{file.RelativePath}:{file.GetLine(node)}: {todo}");
+            findings.Add(
+                UpgradeFinding.Manual(
+                    "csharp.rewrite.preview.heldResult",
+                    $"{call.Location.Format()}: {call.Type}.{call.Member} returned the {call.ReturnType} this code holds, so it was left as "
+                        + $"it is. {call.Type}.{call.Replacement} returns a {call.Type}: keep what you read "
+                        + "from the result in a variable of its own.",
+                    [call.Location.Evidence($"{call.Type}.{call.Member}")]
+                )
+            );
         }
 
         if (rewriter.Renamed.Count == 0)
@@ -309,7 +322,13 @@ internal sealed partial class PreviewPipelineMigration
         }
 
         _scanner.Update(file, renamed);
-        messages.Ok($"{file.RelativePath}: {string.Join(", ", rewriter.Renamed)}, as the current API names them.");
+        findings.Add(
+            UpgradeFinding.Changed(
+                "csharp.rewrite.preview.rename",
+                $"{file.RelativePath}: {string.Join(", ", rewriter.Renamed.Select(static s => s.Description).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))}, as the current API names them.",
+                [.. rewriter.Renamed.Select(static s => s.Location.Evidence(s.Symbol)).Distinct()]
+            )
+        );
     }
 
     /// <summary>
@@ -317,14 +336,21 @@ internal sealed partial class PreviewPipelineMigration
     /// <c>ServiceTaskMailbox</c> is <c>ReplyAddress</c>, the reply forwarder says reply address where it said
     /// mailbox, and so on. Doc comment references are renamed with them. A method left as it is is not changed.
     /// </summary>
-    private sealed class RenameRewriter(TypeNames names) : CSharpSyntaxRewriter(visitIntoStructuredTrivia: true)
+    private sealed class RenameRewriter(ScannedCSharpFile file, TypeNames names)
+        : CSharpSyntaxRewriter(visitIntoStructuredTrivia: true)
     {
-        public SortedSet<string> Renamed { get; } = new(StringComparer.Ordinal);
+        public List<(CSharpLocation Location, string Symbol, string Description)> Renamed { get; } = [];
 
         /// <summary>
-        /// What was left as it is, and the to-do for it.
+        /// The calls whose return types prevent renaming them.
         /// </summary>
-        public List<(SyntaxNode Node, string Todo)> Left { get; } = [];
+        public List<(
+            CSharpLocation Location,
+            string Type,
+            string Member,
+            string Replacement,
+            string ReturnType
+        )> Left { get; } = [];
 
         public override SyntaxNode? Visit(SyntaxNode? node) =>
             node?.HasAnnotation(_leftAsItIs) == true ? node : base.Visit(node);
@@ -337,7 +363,8 @@ internal sealed partial class PreviewPipelineMigration
                 && names.IsAltinn(node)
             )
             {
-                Renamed.Add($"{node.Identifier.ValueText} is {renamed}");
+                var symbol = node.Identifier.ValueText;
+                Renamed.Add((file.At(node), symbol, $"{symbol} is {renamed}"));
                 return node.WithIdentifier(SyntaxFactory.Identifier(renamed).WithTriviaFrom(node.Identifier));
             }
 
@@ -365,18 +392,12 @@ internal sealed partial class PreviewPipelineMigration
                     && call.HasAnnotation(_heldAsReturned)
                 )
                 {
-                    Left.Add(
-                        (
-                            call,
-                            $"{rename.Type}.{rename.Member} returned the {returned} this code holds, so it was left as "
-                                + $"it is. {rename.Type}.{rename.Renamed} returns a {rename.Type}: keep what you read "
-                                + "from the result in a variable of its own."
-                        )
-                    );
+                    Left.Add((file.At(call), rename.Type, rename.Member, rename.Renamed, returned));
                     return visited;
                 }
 
-                Renamed.Add($"{rename.Type}.{rename.Member} is {rename.Renamed}");
+                var symbol = $"{rename.Type}.{rename.Member}";
+                Renamed.Add((file.At(node), symbol, $"{symbol} is {rename.Renamed}"));
                 return visited.WithName(SyntaxFactory.IdentifierName(rename.Renamed).WithTriviaFrom(visited.Name));
             }
 
@@ -395,7 +416,8 @@ internal sealed partial class PreviewPipelineMigration
             {
                 if (member.Identifier.ValueText == from && NamesAltinnType(node.Container, type, names))
                 {
-                    Renamed.Add($"{type}.{from} is {to}");
+                    var symbol = $"{type}.{from}";
+                    Renamed.Add((file.At(node), symbol, $"{symbol} is {to}"));
                     return visited.WithMember(
                         SyntaxFactory.NameMemberCref(SyntaxFactory.IdentifierName(to)).WithTriviaFrom(visited.Member)
                     );
@@ -416,7 +438,13 @@ internal sealed partial class PreviewPipelineMigration
                     is { } renamed
             )
             {
-                Renamed.Add($"{renamed.Method}'s {renamed.Parameter} is {renamed.Renamed}");
+                Renamed.Add(
+                    (
+                        file.At(node),
+                        $"{renamed.Type}.{renamed.Method}",
+                        $"{renamed.Method}'s {renamed.Parameter} is {renamed.Renamed}"
+                    )
+                );
                 return visited.WithNameColon(
                     nameColon.WithName(SyntaxFactory.IdentifierName(renamed.Renamed).WithTriviaFrom(nameColon.Name))
                 );
@@ -438,7 +466,8 @@ internal sealed partial class PreviewPipelineMigration
                     is { } renamed
             )
             {
-                Renamed.Add($"{renamed.Type}.{renamed.Member} is {renamed.Renamed}");
+                var symbol = $"{renamed.Type}.{renamed.Member}";
+                Renamed.Add((file.At(node), symbol, $"{symbol} is {renamed.Renamed}"));
                 return visited.WithNameColon(
                     nameColon.WithName(SyntaxFactory.IdentifierName(renamed.Renamed).WithTriviaFrom(nameColon.Name))
                 );
@@ -700,7 +729,7 @@ internal sealed partial class PreviewPipelineMigration
     /// in the current vocabulary, as <c>&lt;see cref="PipelineBuilder.Finally"/&gt;</c> becomes
     /// <c>&lt;c&gt;Stage&lt;/c&gt;</c>, and a removed type as it is written.
     /// </summary>
-    private void RewriteDocReferences(ScannedCSharpFile file, TypeNames names, List<UpgradeMessage> messages)
+    private void RewriteDocReferences(ScannedCSharpFile file, TypeNames names, List<UpgradeFinding> findings)
     {
         var replacements = new Dictionary<XmlNodeSyntax, XmlNodeSyntax>();
         var crefs = file
@@ -752,10 +781,14 @@ internal sealed partial class PreviewPipelineMigration
         }
 
         _scanner.Update(file, file.Root.ReplaceNodes(replacements.Keys, (original, _) => replacements[original]));
-        messages.Ok(
-            $"{file.RelativePath}: doc comments name the previews' pipeline API, which the current one does not have, "
-                + "in code spans instead of references, with Finally as Stage and HandleReplies and ConcludeOnReplies "
-                + "as ExternalStage."
+        findings.Add(
+            UpgradeFinding.Changed(
+                "csharp.rewrite.preview.docReferences",
+                $"{file.RelativePath}: doc comments name the previews' pipeline API, which the current one does not have, "
+                    + "in code spans instead of references, with Finally as Stage and HandleReplies and ConcludeOnReplies "
+                    + "as ExternalStage.",
+                [new CSharpLocation(file.RelativePath, 0, 0).Evidence()]
+            )
         );
     }
 
@@ -772,18 +805,22 @@ internal sealed partial class PreviewPipelineMigration
     /// upgrade cannot tell whether it is the App library's. A method reported as a whole is skipped, since its to-do
     /// covers it.
     /// </summary>
-    private static void ReportLeftovers(ScannedCSharpFile file, TypeNames names, List<UpgradeMessage> messages)
+    private static void ReportLeftovers(ScannedCSharpFile file, TypeNames names, List<UpgradeFinding> findings)
     {
-        var found = new SortedSet<(int Line, string Todo)>();
+        var found = new HashSet<(CSharpLocation Location, string Symbol, string Text)>();
         bool Visible(SyntaxNode node) => !node.HasAnnotation(_leftAsItIs);
         var nodes = file.Root.DescendantNodes(Visible).ToList();
         var identifiers = nodes.OfType<IdentifierNameSyntax>().ToList();
         foreach (var identifier in identifiers)
         {
             var name = identifier.Identifier.ValueText;
-            if (PreviewApi.RemovedTypes.ContainsKey(name) && IsTypeReference(identifier) && names.IsAltinn(identifier))
+            if (
+                PreviewApi.RemovedTypes.TryGetValue(name, out var replacement)
+                && IsTypeReference(identifier)
+                && names.IsAltinn(identifier)
+            )
             {
-                found.Add((file.GetLine(identifier), PreviewApi.WhatBecameOf(name)));
+                found.Add((file.At(identifier), name, $"{name} was removed. {replacement}."));
             }
             else if (
                 PreviewApi.CreatedByFactories.TryGetValue(name, out var instead)
@@ -794,7 +831,8 @@ internal sealed partial class PreviewPipelineMigration
             {
                 found.Add(
                     (
-                        file.GetLine(identifier),
+                        file.At(identifier),
+                        name,
                         $"if this creates or holds a {name}, it has no public constructor now. {instead}."
                     )
                 );
@@ -809,13 +847,7 @@ internal sealed partial class PreviewPipelineMigration
         {
             foreach (Match match in PreviewApi.MemberOrType.Matches(disabled.ToString()))
             {
-                var line = disabled.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-                found.Add(
-                    (
-                        line + disabled.ToString()[..match.Index].Count(static c => c == '\n'),
-                        PreviewApi.WhatBecameOf(match.Value)
-                    )
-                );
+                found.Add(PreviewApi.DisabledReference(file.AtPosition(disabled.SpanStart + match.Index), match.Value));
             }
         }
 
@@ -841,7 +873,8 @@ internal sealed partial class PreviewPipelineMigration
                 {
                     found.Add(
                         (
-                            file.GetLine(node),
+                            file.At(node),
+                            $"{rename.Type}.{rename.Member}",
                             $"if this reads {rename.Type}.{rename.Member}, it is {rename.Renamed} now."
                         )
                     );
@@ -866,18 +899,29 @@ internal sealed partial class PreviewPipelineMigration
                 {
                     found.Add(
                         (
-                            file.GetLine(argument),
-                            $"if this calls {rename.Type}.{rename.Method}, its {rename.Parameter}: is "
-                                + $"{rename.Renamed}: now."
+                            file.At(argument),
+                            $"{rename.Type}.{rename.Method}",
+                            $"if this calls {rename.Type}.{rename.Method}, its {rename.Parameter}: is {rename.Renamed}: now."
                         )
                     );
                 }
             }
         }
 
-        foreach (var (line, todo) in found)
+        // Keep the existing line and local text ordering at the command boundary.
+        foreach (
+            var entry in found
+                .OrderBy(static item => item.Location.Line)
+                .ThenBy(static item => item.Text, StringComparer.CurrentCulture)
+        )
         {
-            messages.Todo($"{file.RelativePath}:{line}: {todo}");
+            findings.Add(
+                UpgradeFinding.Manual(
+                    "csharp.rewrite.preview.references",
+                    $"{entry.Location.Format()}: {entry.Text}",
+                    [entry.Location.Evidence(entry.Symbol)]
+                )
+            );
         }
     }
 }

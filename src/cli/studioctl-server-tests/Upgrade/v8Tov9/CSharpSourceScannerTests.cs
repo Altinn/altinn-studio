@@ -1,10 +1,29 @@
+using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
 public sealed class CSharpSourceScannerTests
 {
+    [Fact]
+    public void Remove_InvalidatesReferencesInUnchangedCallers()
+    {
+        using var app = new TempAppFolder();
+        app.Write("Base.cs", "public class Base { }");
+        app.Write("Derived.cs", "public class Derived : Base { }");
+        var scanner = SemanticScannerFactory.CreateScanner(Path.Combine(app.Root, "App"));
+        var derived = scanner.Files.Single(f => f.RelativePath == "Derived.cs");
+        Assert.NotNull(derived.SemanticModel?.Compilation.GetTypeByMetadataName("Base"));
+
+        scanner.Remove(scanner.Files.Single(f => f.RelativePath == "Base.cs"));
+
+        Assert.NotNull(derived.SemanticModel);
+        Assert.Null(derived.SemanticModel.Compilation.GetTypeByMetadataName("Base"));
+    }
+
     [Fact]
     public void SyntaxScan_ParsesCSharp15Unions()
     {
@@ -20,5 +39,174 @@ public sealed class CSharpSourceScannerTests
             file.Root.GetDiagnostics(),
             static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error
         );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AStaleSyntaxTreeCannotReplaceOrRemoveANewerRevision(bool remove)
+    {
+        using var app = new TempAppFolder();
+        var path = app.Write("Model.cs", "using System; class Model {}");
+        var scanner = app.Scan();
+        var original = Assert.Single(scanner.Files);
+        File.WriteAllText(path, "class Changed {}");
+
+        if (remove)
+            scanner.Remove(original);
+        else
+            scanner.Update(original, original.Root.WithUsings(default));
+
+        var edit = Assert.Single(scanner.Complete().Edits);
+        if (remove)
+        {
+            var delete = Assert.IsType<WorkspaceEdit.DeleteFile>(edit);
+            Assert.Equal(original.Content, delete.Expected);
+        }
+        else
+        {
+            var write = Assert.IsType<WorkspaceEdit.WriteFile>(edit);
+            Assert.Equal(original.Content, write.Expected);
+        }
+        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect([edit]));
+        Assert.Equal("class Changed {}", app.Read("Model.cs"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RewritesMatchTheExistingUtf8OutputAndLocateEvidenceInTheInput(bool semantic)
+    {
+        using var app = new TempAppFolder();
+        var file = app.Write("Review.cs", "");
+        File.WriteAllText(
+            file,
+            "using System;\nusing System.Linq;\n\n// Keep this line\nclass Review : IProcessTaskEnd { }\ninterface IProcessTaskEnd { }",
+            new System.Text.UTF8Encoding(true)
+        );
+        var appFolder = Path.Combine(app.Root, "App");
+        var scanner = semantic ? SemanticScannerFactory.CreateScanner(appFolder) : new CSharpSourceScanner(appFolder);
+        var original = Assert.Single(scanner.Files);
+        var first = scanner.Update(original, original.Root.WithUsings(original.Root.Usings.RemoveAt(0)));
+        var second = scanner.Update(first, first.Root.WithUsings(default));
+        var declaration = Assert.Single(second.Root.DescendantNodes().OfType<ClassDeclarationSyntax>());
+        Assert.Equal(new CSharpLocation("Review.cs", 3, 5), second.At(declaration));
+        var result = new RemovedTaskEventInterfaceDetector(scanner).Detect();
+        Assert.Equal(2, result.Findings.Count);
+        var location = Assert.Single(result.Messages, message => message.Status == "WARN");
+        Assert.Equal("Review.cs:3: Review : IProcessTaskEnd", location.Text);
+        Assert.All(
+            result.Findings,
+            finding =>
+                Assert.Equal(
+                    new UpgradeEvidence("App/Review.cs", 5, "Review : IProcessTaskEnd"),
+                    Assert.Single(finding.Evidence)
+                )
+        );
+        var edit = Assert.IsType<WorkspaceEdit.WriteFile>(Assert.Single(scanner.Complete().Edits));
+        Assert.Empty(scanner.Complete().Edits);
+        Assert.Equal(original.Content, File.ReadAllBytes(file));
+        Assert.Equal(original.Content, edit.Expected);
+        Assert.Equal(second.Content, edit.Proposed);
+        UpgradeWorkspace.ApplyDirect([edit]);
+        Assert.Equal(second.Content, File.ReadAllBytes(file));
+        Assert.False(File.ReadAllBytes(file).AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble));
+    }
+
+    [Fact]
+    public void CompletingARuleCombinesItsEditsAndStartsTheNextRuleAtTheAcceptedRevision()
+    {
+        using var app = new TempAppFolder();
+        var path = app.Write("Model.cs", "using System; class Model {}");
+        var scanner = app.Scan();
+        var original = Assert.Single(scanner.Files);
+        var changed = scanner.Update(original, original.Root.WithUsings(default));
+        var companion = WorkspaceEdit.Create(Path.Combine(app.Root, "model.json"), "{}"u8.ToArray());
+
+        var proposal = scanner.Complete(new MigrationResult(edits: [companion]));
+
+        Assert.Equal([companion.Path, path], proposal.Edits.Select(edit => edit.Path));
+        Assert.False(File.Exists(companion.Path));
+        Assert.Equal(original.Content, File.ReadAllBytes(path));
+        TempAppFolder.Apply(proposal);
+        Assert.Equal(changed.Content, File.ReadAllBytes(path));
+        Assert.Empty(scanner.Complete().Edits);
+
+        scanner.Remove(changed);
+        var removal = Assert.IsType<WorkspaceEdit.DeleteFile>(Assert.Single(scanner.Complete().Edits));
+        Assert.Equal(changed.Content, removal.Expected);
+        UpgradeWorkspace.ApplyDirect([removal]);
+        Assert.False(File.Exists(path));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AsciiRewritesKeepTheOriginalBytesAroundTheEdit(bool semantic)
+    {
+        using var app = new TempAppFolder();
+        const string code = "// Før\nclass Model { string Example() => \"ø\"; } // Etter å\n";
+        var encoding = System.Text.Encoding.Latin1;
+        var path = app.WriteBytes("Model.cs", encoding.GetBytes(code));
+        var dir = Path.Join(app.Root, "App");
+        var scanner = semantic ? SemanticScannerFactory.CreateScanner(dir) : new CSharpSourceScanner(dir);
+        var file = Assert.Single(scanner.Files);
+        var method = Assert.Single(file.Root.DescendantNodes().OfType<MethodDeclarationSyntax>());
+        var root = file.Root.ReplaceToken(
+            method.Identifier,
+            Microsoft.CodeAnalysis.CSharp.SyntaxFactory.Identifier("ReadAsync")
+        );
+        var updated = scanner.Update(file, root);
+        UpgradeWorkspace.ApplyDirect(scanner.Complete().Edits);
+
+        Assert.Equal(
+            encoding.GetBytes(code.Replace("Example", "ReadAsync", StringComparison.Ordinal)),
+            File.ReadAllBytes(path)
+        );
+        Assert.Equal(semantic, updated.SemanticModel is not null);
+        Assert.Empty(scanner.UnsupportedEncoding);
+        Assert.Empty(new CSharpSourceScanner(dir).UnsupportedEncoding);
+    }
+
+    [Fact]
+    public void AnEditCannotRewriteAnOpaqueByteAsAReplacementCharacter()
+    {
+        using var app = new TempAppFolder();
+        var bytes = System.Text.Encoding.Latin1.GetBytes("class Model { string Example() => \"ø\"; }");
+        var path = app.WriteBytes("Model.cs", bytes);
+        var scanner = app.Scan();
+        var file = Assert.Single(scanner.Files);
+        var type = Assert.Single(file.Root.Members.OfType<ClassDeclarationSyntax>());
+        var proposal = file.Root.ReplaceNode(type, type.WithMembers(default));
+        Assert.Throws<InvalidDataException>(() => scanner.Update(file, proposal));
+        Assert.Throws<InvalidDataException>(() => scanner.Remove(file));
+        Assert.Empty(scanner.Complete().Edits);
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public async Task UnreadableSourceIsLeftForManualReviewWhileSafeEditsProceed()
+    {
+        using var app = new TempAppFolder();
+        app.Write("App.csproj", "<Project/>");
+        var file = app.WriteBytes("Review.cs", [.. "using System;\n// "u8, 0xff, 0x00, .. "\nclass Handler { }"u8]);
+        var before = app.ReadBytes("Review.cs");
+        app.Write("Program.cs", "using Microsoft.OpenApi.Models;\nclass Program { }");
+        var source = new CSharpMigrations(app.App);
+        var report = new UpgradeReport();
+        var pipeline = app.Pipeline(report, TestContext.Current.CancellationToken);
+        await pipeline.Run(source.BeforeRestore());
+        Assert.Equal(MigrationStatus.Manual, pipeline.Status);
+        var manual = Assert.Single(report.Findings, finding => finding.RequiresManualWork);
+        Assert.Equal("v9.csharp.encoding", manual.Code);
+        Assert.Equal("App/Review.cs", Assert.Single(manual.Evidence).Path);
+        var changed = Assert.Single(report.Findings, finding => finding.RuleId == "csharp.openApiNamespace");
+        Assert.Equal("csharp.rewrite.moveNamespace", changed.Code);
+        Assert.Equal(
+            new UpgradeEvidence("App/Program.cs", 0, "Microsoft.OpenApi.Models"),
+            Assert.Single(changed.Evidence)
+        );
+        Assert.Equal(before, await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken));
+        Assert.Contains("using Microsoft.OpenApi;", app.Read("Program.cs"));
     }
 }

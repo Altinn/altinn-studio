@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
 
@@ -22,7 +23,8 @@ public sealed class OnProcessEndConfirmMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private async Task<MigrationResult> Migrate() => await OnProcessEndConfirmMigration.Migrate(_app.Root);
+    private async Task<MigrationResult> Migrate() =>
+        await TempAppFolder.ApplyAsync(OnProcessEndConfirmMigration.Plan(_app.Root));
 
     public static TheoryData<string, string, string> ConfirmedInV8 =>
         new()
@@ -143,6 +145,26 @@ public sealed class OnProcessEndConfirmMigrationTests : IDisposable
         var result = await Migrate();
 
         Assert.Contains("\"onProcessEnd\"", _app.Read(MetadataPath), StringComparison.Ordinal);
+        Assert.Equal(
+            ["process.confirmationOverrides", "process.enabledConfirmation"],
+            result.Findings.Select(f => f.Code)
+        );
+        var offFile = inBase is null ? "appsettings.json" : "appsettings.Staging.json";
+        var onFile = inBase is null ? "appsettings.Staging.json" : "appsettings.json";
+        Assert.Equal(
+            new UpgradeEvidence($"App/{offFile}", 0, "SuccessHandling:MarkInstanceComplete"),
+            Assert.Single(result.Findings[0].Evidence)
+        );
+        Assert.Equal(
+            [
+                new UpgradeEvidence("App/config/applicationmetadata.json", 0, "onProcessEnd.confirm"),
+                new UpgradeEvidence("App/config/process/process.bpmn", 0, "Task_Fiks"),
+                new UpgradeEvidence($"App/{onFile}", 0, "SuccessHandling:MarkInstanceComplete"),
+            ],
+            result.Findings[1].Evidence
+        );
+        Assert.Contains("Fiks Arkiv task 'Task_Fiks'", result.Findings[1].Message, StringComparison.Ordinal);
+        Assert.Contains(onFile, result.Findings[1].Message, StringComparison.Ordinal);
         var warning = Assert.Single(result.Warnings);
         Assert.Contains(offWhere, warning, StringComparison.Ordinal);
     }

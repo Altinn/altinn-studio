@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
@@ -33,11 +34,50 @@ public sealed class ValidationDescriptionTextKeyMigrationTests : IDisposable
         var scanner = semantic
             ? SemanticScannerFactory.CreateScanner(appFolder, _coreStub.Value)
             : new CSharpSourceScanner(appFolder);
-        var textIds = await AppTextResources.ReadIds(_app.Root);
+        var textIds = await AppTextResources.ReadIds(_app.Root, TestContext.Current.CancellationToken);
+        Assert.NotNull(textIds);
         var renamed = TextResourceKeyMigration.KeyRenames.ToDictionary(r => r.Old, r => r.New);
 
-        var result = new ValidationDescriptionTextKeyMigration(scanner, textIds, renamed).Migrate();
+        var result = scanner.RunAndApply(scan =>
+            new ValidationDescriptionTextKeyMigration(scan, textIds, renamed).Migrate()
+        );
         return (_app.Read("logic/Validator.cs"), result);
+    }
+
+    [Fact]
+    public async Task AnUnreadableLanguageCannotAuthorizeChangingAValidationInitializer()
+    {
+        const string file = "config/texts/resource.en.json";
+        const string validator = """
+            class Validator
+            {
+                public object Run() => new ValidationIssue { Description = "date_picker.min_date_exeeded" };
+            }
+            """;
+        _app.Write("App.csproj", "<Project/>");
+        _app.Write("logic/Validator.cs", validator);
+        _app.Write(file, """{"resources":[{"id":"date_picker.min_date_exeeded"}""");
+
+        var blocked = await new CSharpMigrations(_app.App).ValidationTextKeys(
+            _app.Root,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Empty(blocked.Edits);
+        Assert.Contains(blocked.Findings, item => item.Code == "texts.incompleteCatalog");
+        Assert.Equal(validator, _app.Read("logic/Validator.cs"));
+
+        _app.Write(file, """{"resources":[{"id":"date_picker.min_date\u005fexeeded"}]}""");
+        var resolved = await new CSharpMigrations(_app.App).ValidationTextKeys(
+            _app.Root,
+            TestContext.Current.CancellationToken
+        );
+        UpgradeWorkspace.ApplyDirect(resolved.Edits);
+        Assert.Contains(
+            "CustomTextKey = \"date_picker.min_date_exeeded\"",
+            _app.Read("logic/Validator.cs"),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -252,7 +292,29 @@ public sealed class ValidationDescriptionTextKeyMigrationTests : IDisposable
 
         Assert.Contains("new ValidationIssue { CustomTextKey = \"my.error\" }", migrated);
         Assert.Contains("new() { Description = \"my.error\" }", migrated);
-        Assert.Contains(result.Warnings, w => w.Contains("(unverified"));
+        Assert.Equal(2, result.Findings.Count);
+        Assert.All(
+            result.Findings,
+            finding =>
+            {
+                Assert.Equal("csharp.rewrite.moveValidationTextKey", finding.Code);
+                Assert.Equal(
+                    new UpgradeEvidence("App/logic/Validator.cs", 4, "Description"),
+                    Assert.Single(finding.Evidence)
+                );
+                Assert.DoesNotContain(
+                    "my.error",
+                    System.Text.Json.JsonSerializer.Serialize(finding.Evidence),
+                    StringComparison.Ordinal
+                );
+            }
+        );
+        Assert.Contains(
+            result.Warnings,
+            w =>
+                w.Contains("Description = \"my.error\" -> CustomTextKey", StringComparison.Ordinal)
+                && w.Contains("(unverified", StringComparison.Ordinal)
+        );
     }
 
     [Fact]

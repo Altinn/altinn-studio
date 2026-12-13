@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
 /// <summary>
 /// Root structure of RuleConfiguration.json
 /// </summary>
-public class RuleConfigurationModel
+internal class RuleConfigurationModel
 {
     [JsonPropertyName("data")]
     public RuleConfigurationData? Data { get; set; }
@@ -14,7 +14,7 @@ public class RuleConfigurationModel
 /// <summary>
 /// Data section containing rule connections and conditional rendering
 /// </summary>
-public class RuleConfigurationData
+internal class RuleConfigurationData
 {
     [JsonPropertyName("ruleConnection")]
     public Dictionary<string, DataProcessingRule>? RuleConnection { get; set; }
