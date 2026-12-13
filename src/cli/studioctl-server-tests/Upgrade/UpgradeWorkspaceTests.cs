@@ -73,6 +73,28 @@ public sealed class UpgradeWorkspaceTests
     }
 
     [Fact]
+    public void OnlyLegacyImportersMayProposeUnownedWrites()
+    {
+        using var app = new TempAppFolder();
+        using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
+        File.WriteAllText(Path.Join(workspace.Root, "unowned"), "output");
+        foreach (var target in Enum.GetValues<UpgradeTarget>())
+        {
+            var request = new UpgradeRequest(app.Root, target);
+            var migrations = UpgradeMigrations.For(request, TextWriter.Null, TextWriter.Null, null);
+            if (target is UpgradeTarget.FrontendV4 or UpgradeTarget.BackendV8)
+                Assert.Equal(
+                    "unowned",
+                    Assert.Single(workspace.InspectCandidate(CancellationToken.None, migrations).Changes).Path
+                );
+            else
+                Assert.Throws<InvalidDataException>(() =>
+                    workspace.InspectCandidate(CancellationToken.None, migrations)
+                );
+        }
+    }
+
+    [Fact]
     public void PreviewUsesTheWorkingTreeAndDiscardsAllWrites()
     {
         using var app = new TempAppFolder();
@@ -94,9 +116,10 @@ public sealed class UpgradeWorkspaceTests
             Assert.False(Directory.Exists(Path.Join(scratch, "App", "obj")));
             var file = Path.Join(scratch, "App", "Program.cs");
             Assert.Equal("local edit", File.ReadAllText(file));
-            File.WriteAllText(file, "proposed edit");
-            File.Delete(Path.Join(scratch, "App", "untracked.json"));
-            var plan = workspace.InspectCandidate(CancellationToken.None, requireOwnership: false);
+            var writer = workspace.Journal.For("preview");
+            writer.Write(file, "proposed edit");
+            writer.Delete(Path.Join(scratch, "App", "untracked.json"));
+            var plan = workspace.InspectCandidate(CancellationToken.None);
             Assert.NotEqual(workspace.Source.Digest, plan.Digest);
             Assert.Equal(["replace", "delete"], plan.Changes.Select(change => change.Operation));
         }
@@ -115,13 +138,12 @@ public sealed class UpgradeWorkspaceTests
         app.Write("App.csproj", "<Project/>");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
         var file = Path.Join(workspace.Root, "App", "App.csproj");
+        var writer = workspace.Journal.For("project");
         if (invalid is null)
-            File.Delete(file);
+            writer.Delete(file);
         else
-            File.WriteAllText(file, invalid);
-        Assert.Throws<InvalidDataException>(() =>
-            workspace.InspectCandidate(CancellationToken.None, requireOwnership: false)
-        );
+            writer.Write(file, invalid);
+        Assert.Throws<InvalidDataException>(() => workspace.InspectCandidate(CancellationToken.None));
         Assert.Equal("<Project/>", app.Read("App.csproj"));
     }
 
@@ -132,9 +154,10 @@ public sealed class UpgradeWorkspaceTests
         app.Write("a", "original");
         app.Write("z", "original");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        File.Delete(Path.Join(workspace.Root, "App", "a"));
-        File.WriteAllText(Path.Join(workspace.Root, "App", "z"), "candidate");
-        var plan = workspace.InspectCandidate(CancellationToken.None, requireOwnership: false);
+        var writer = workspace.Journal.For("edit");
+        writer.Delete(Path.Join(workspace.Root, "App", "a"));
+        writer.Write(Path.Join(workspace.Root, "App", "z"), "candidate");
+        var plan = workspace.InspectCandidate(CancellationToken.None);
         app.Write("z", "concurrent");
         Assert.Throws<IOException>(() => workspace.Apply(plan, CancellationToken.None));
         Assert.Equal("concurrent", app.Read("z"));
@@ -148,9 +171,10 @@ public sealed class UpgradeWorkspaceTests
         app.Write("a", "original");
         var file = app.Write("z", "original");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        File.WriteAllText(Path.Join(workspace.Root, "App", "a"), "first");
-        File.WriteAllText(Path.Join(workspace.Root, "App", "z"), "last");
-        var plan = workspace.InspectCandidate(CancellationToken.None, requireOwnership: false);
+        var writer = workspace.Journal.For("edit");
+        writer.Write(Path.Join(workspace.Root, "App", "a"), "first");
+        writer.Write(Path.Join(workspace.Root, "App", "z"), "last");
+        var plan = workspace.InspectCandidate(CancellationToken.None);
         var attributes = File.GetAttributes(file);
         try
         {
@@ -175,8 +199,10 @@ public sealed class UpgradeWorkspaceTests
         using var app = new TempAppFolder();
         app.Write("old", "original");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        File.Move(Path.Join(workspace.Root, "App", "old"), Path.Join(workspace.Root, "App", "new"));
-        var plan = workspace.InspectCandidate(CancellationToken.None, requireOwnership: false);
+        var writer = workspace.Journal.For("move");
+        writer.Delete(Path.Join(workspace.Root, "App", "old"));
+        writer.Write(Path.Join(workspace.Root, "App", "new"), "original");
+        var plan = workspace.InspectCandidate(CancellationToken.None);
         var applied = new List<string>();
         workspace.Apply(plan, CancellationToken.None, applied.Add);
         Assert.Equal(["App/new", "App/old"], applied);
@@ -184,6 +210,6 @@ public sealed class UpgradeWorkspaceTests
         Assert.Equal("original", app.Read("new"));
         using var second = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
         Assert.Equal(plan.Digest, second.Source.Digest);
-        Assert.Empty(second.InspectCandidate(CancellationToken.None, requireOwnership: false).Changes);
+        Assert.Empty(second.InspectCandidate(CancellationToken.None).Changes);
     }
 }

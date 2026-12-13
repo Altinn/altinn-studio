@@ -1,6 +1,4 @@
 using System.Globalization;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
-using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
@@ -24,21 +22,10 @@ internal sealed record UpgradeRequest(
 /// Plans against a private copy of the working files. No upgrade writes back to the source until
 /// the caller explicitly applies the returned plan. Dispose the plan after inspection or application.
 /// </summary>
-internal sealed class UpgradeEngine
+internal sealed class UpgradeEngine(
+    Func<string, string, CancellationToken, Task<UpgradeFinding?>>? findSdkProblem = null
+)
 {
-    public const string MinimumV9SdkVersion = "11.0.100";
-    private readonly Func<string, string, CancellationToken, Task<UpgradeFinding?>> _findSdkProblem;
-
-    public UpgradeEngine()
-        : this(V9SdkRequirement.FindProblem) { }
-
-    /// <summary>Return a diagnostic if the selected SDK cannot satisfy the requested upgrade.</summary>
-    public UpgradeEngine(Func<string, string, CancellationToken, Task<UpgradeFinding?>> findSdkProblem)
-    {
-        ArgumentNullException.ThrowIfNull(findSdkProblem);
-        _findSdkProblem = findSdkProblem;
-    }
-
     /// <summary>
     /// Inspect the working files and compute a proposal without modifying the checkout. The caller
     /// owns the returned plan and must dispose it even if a prerequisite prevents application.
@@ -57,49 +44,31 @@ internal sealed class UpgradeEngine
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.ProjectFolder);
-        if (!Enum.IsDefined(request.Target))
-            throw new ArgumentOutOfRangeException(nameof(request), request.Target, "Unsupported upgrade target.");
         cancellationToken.ThrowIfCancellationRequested();
         var source = Path.GetFullPath(request.ProjectFolder);
         var report = new UpgradeReport { Trace = trace };
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
+        var migrations = UpgradeMigrations.For(request, output, error, findSdkProblem);
         UpgradeWorkspace? workspace = null;
         try
         {
-            if (request.Target == UpgradeTarget.V9)
-            {
-                using var sdk = trace.Start(UpgradePhase.Inspect, UpgradeOperation.CheckSdk, cancellationToken);
-                var project = Path.Combine(source, AppPaths.Project);
-                if (!File.Exists(project))
-                {
-                    report.Problem = UpgradeFinding.Failed("checkout.missingProject", new CheckoutLocation(project));
-                    sdk.End(UpgradeActivityState.Failed);
-                    return new UpgradePlan(UpgradeOutcome.Failed, report, "", "");
-                }
-                if (await CheckSdk(source, project, cancellationToken) is { } problem)
-                {
-                    report.Problem = problem;
-                    sdk.End(UpgradeActivityState.Unavailable);
-                    return new UpgradePlan(UpgradeOutcome.Refused, report, "", "");
-                }
-                sdk.End();
-            }
+            if (await migrations.Preflight(source, report, cancellationToken) is { } rejection)
+                return new UpgradePlan(rejection, report, "", "");
 
             using (var copy = trace.Start(UpgradePhase.Inspect, UpgradeOperation.Copy, cancellationToken))
             {
                 workspace = UpgradeWorkspace.Create(source, cancellationToken);
                 copy.End();
             }
-            var outcome = await UpgradeMigrations.Run(request, workspace, output, error, report, cancellationToken);
+            var outcome = await migrations.Run(workspace, report, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             UpgradeCandidate? candidate = null;
             if (report.CanApply && outcome is UpgradeOutcome.Completed or UpgradeOutcome.Manual)
             {
                 using var verify = trace.Start(UpgradePhase.Verify, UpgradeOperation.Verify, cancellationToken);
-                candidate = workspace.InspectCandidate(cancellationToken, request.Target == UpgradeTarget.V9);
-                var problem = UpgradeMigrations.VerifyTarget(
-                    request.Target,
+                candidate = workspace.InspectCandidate(cancellationToken, migrations);
+                var problem = migrations.VerifyTarget(
                     report.Library,
                     workspace.Source.Description,
                     candidate.Description
@@ -131,16 +100,5 @@ internal sealed class UpgradeEngine
         {
             workspace?.Dispose();
         }
-    }
-
-    private async Task<UpgradeFinding?> CheckSdk(string source, string project, CancellationToken cancellationToken)
-    {
-        // SDK selection can differ between the upgrade and the directory used to run the app.
-        foreach (var directory in new[] { source, Path.GetDirectoryName(project) ?? source })
-        {
-            if (await _findSdkProblem(directory, MinimumV9SdkVersion, cancellationToken) is { } problem)
-                return problem;
-        }
-        return null;
     }
 }

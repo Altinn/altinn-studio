@@ -49,7 +49,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
         }
     }
 
-    public UpgradeCandidate InspectCandidate(CancellationToken cancellationToken, bool requireOwnership = true)
+    public UpgradeCandidate InspectCandidate(CancellationToken cancellationToken, UpgradeMigrations? migrations = null)
     {
         var proposed = Capture(Root, null, cancellationToken);
         if (
@@ -57,13 +57,18 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
             && proposed.Description.AppProject is not ProjectDescription.WellFormed
         )
             throw new InvalidDataException("The upgrade removed the app project or made it unreadable.");
-        if (requireOwnership)
-            return new UpgradeCandidate(proposed.Description, proposed.Digest, Journal.Verify(proposed.Files))
-            {
-                RetiredDirectories = Journal.RetiredDirectories(),
-            };
 
-        // The frontend-v4 and backend-v8 importers have no individual v9 rules.
+        // Every rule must account for its writes. Only the legacy adapter predates the journal.
+        var changes = migrations is LegacyImport ? LegacyChanges(proposed) : Journal.Verify(proposed.Files);
+        return new UpgradeCandidate(proposed.Description, proposed.Digest, changes)
+        {
+            TargetVersion = migrations?.ReadTargetVersion(proposed.Description),
+            RetiredDirectories = Journal.RetiredDirectories(),
+        };
+    }
+
+    private List<UpgradeChange> LegacyChanges(UpgradeSnapshot proposed)
+    {
         var changes = new List<UpgradeChange>();
         foreach (var path in Source.Files.Keys.Union(proposed.Files.Keys).Order(StringComparer.Ordinal))
         {
@@ -72,11 +77,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
             if (before != after)
                 changes.Add(new UpgradeChange(path, before, after));
         }
-
-        return new UpgradeCandidate(proposed.Description, proposed.Digest, changes)
-        {
-            RetiredDirectories = Journal.RetiredDirectories(),
-        };
+        return changes;
     }
 
     internal static Dictionary<string, string> HashFiles(string root, CancellationToken cancellationToken) =>
@@ -259,6 +260,7 @@ internal sealed record UpgradeSnapshot(
 
 internal sealed record UpgradeCandidate(AppDescription Description, string Digest, IReadOnlyList<UpgradeChange> Changes)
 {
+    internal string? TargetVersion { get; init; }
     internal IReadOnlyList<string> RetiredDirectories { get; init; } = [];
 }
 

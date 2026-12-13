@@ -37,7 +37,7 @@ public sealed class AppUpgradePreflightTests : IDisposable
         var calls = new List<(string Directory, string MinimumVersion, CancellationToken CancellationToken)>();
         var sdkProblem = UpgradeFinding.Failed(
             "sdk.start",
-            new SdkSelection(_app.Root, UpgradeEngine.MinimumV9SdkVersion, StartError: "SDK requirement failed.")
+            new SdkSelection(_app.Root, V9SdkRequirement.MinimumVersion, StartError: "SDK requirement failed.")
         );
         var before = Snapshot();
 
@@ -58,7 +58,7 @@ public sealed class AppUpgradePreflightTests : IDisposable
             calls,
             call =>
             {
-                Assert.Equal(AppUpgradeService.MinimumV9SdkVersion, call.MinimumVersion);
+                Assert.Equal(V9SdkRequirement.MinimumVersion, call.MinimumVersion);
                 Assert.Equal(TestContext.Current.CancellationToken, call.CancellationToken);
             }
         );

@@ -334,7 +334,7 @@ public sealed class UpgradeExecutionTests
         app.Write("App.csproj", "<Project/>");
         var failure = UpgradeFinding.Failed(
             "sdk.start",
-            new SdkSelection(app.Root, UpgradeEngine.MinimumV9SdkVersion, StartError: "SDK unavailable")
+            new SdkSelection(app.Root, V9SdkRequirement.MinimumVersion, StartError: "SDK unavailable")
         );
         using var service = new AppUpgradeService((_, _, _) => Task.FromResult<UpgradeFinding?>(failure));
         var request = new AppUpgradeRequest("v9", app.Root, null, false, false);

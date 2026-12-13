@@ -7,8 +7,10 @@ namespace Studioctl.Tests.Upgrade;
 /// <summary>Runs the file and syntax rules without loading a project or resolving dependencies.</summary>
 internal static class OfflineUpgrade
 {
+    internal static readonly V8Tov9Upgrade Migrations = new(new V9UpgradeMode.FilesOnly());
+
     public static Task<UpgradeOutcome> Run(UpgradeWorkspace workspace, UpgradeReport report, CancellationToken token) =>
-        V8Tov9Upgrade.Run(workspace, new V9UpgradeMode.FilesOnly(), report, token);
+        Migrations.Run(workspace, report, token);
 
     public static async Task<UpgradeOutcome> Run(string folder, UpgradeReport? report = null, TextWriter? error = null)
     {

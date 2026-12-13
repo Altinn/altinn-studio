@@ -1,6 +1,5 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
-using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
@@ -32,7 +31,7 @@ internal sealed class UpgradeAssessment
         SourceDigest = source?.Digest;
         CandidateDigest = candidate?.Digest;
         Library = report.Library;
-        TargetVersion = (candidate?.Description as AppDescription.FormsApp.V9)?.Library.Version;
+        TargetVersion = candidate?.TargetVersion;
 
         // Keep the observations independent of both the mutable collector and the private write set.
         Changes = (candidate?.Changes ?? [])

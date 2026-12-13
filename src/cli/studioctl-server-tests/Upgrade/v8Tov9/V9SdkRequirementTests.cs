@@ -31,7 +31,7 @@ public sealed class V9SdkRequirementTests : IDisposable
 
         Assert.NotNull(problem);
         Assert.Contains(sdk, problem);
-        Assert.Contains(UpgradeEngine.MinimumV9SdkVersion, problem);
+        Assert.Contains(V9SdkRequirement.MinimumVersion, problem);
         Assert.Contains("https://dotnet.microsoft.com/download/dotnet/11.0", problem);
     }
 
@@ -75,7 +75,7 @@ public sealed class V9SdkRequirementTests : IDisposable
             $"dotnet stderr:{Environment.NewLine}{stderr}{Environment.NewLine}{Environment.NewLine}dotnet stdout:{Environment.NewLine}{stdout}",
             problem
         );
-        Assert.Contains(UpgradeEngine.MinimumV9SdkVersion, problem);
+        Assert.Contains(V9SdkRequirement.MinimumVersion, problem);
         Assert.DoesNotContain("not installed", problem);
         Assert.DoesNotContain("Set sdk.version", problem);
     }
@@ -89,7 +89,7 @@ public sealed class V9SdkRequirementTests : IDisposable
 
         Assert.NotNull(problem);
         Assert.Contains(_app.Root, problem);
-        Assert.Contains(UpgradeEngine.MinimumV9SdkVersion, problem);
+        Assert.Contains(V9SdkRequirement.MinimumVersion, problem);
         if (stdout.Length > 0)
             Assert.Contains(stdout, problem);
     }
@@ -122,7 +122,7 @@ public sealed class V9SdkRequirementTests : IDisposable
     {
         var failure = await V9SdkRequirement.FindProblem(
             _app.Root,
-            UpgradeEngine.MinimumV9SdkVersion,
+            V9SdkRequirement.MinimumVersion,
             (_, _, _) => throw new Win32Exception(2),
             TestContext.Current.CancellationToken
         );
@@ -130,7 +130,7 @@ public sealed class V9SdkRequirementTests : IDisposable
         Assert.NotNull(failure);
         Assert.Equal("sdk.start", failure.Code);
         var problem = UpgradePresentation.Problem(failure);
-        Assert.Contains(UpgradeEngine.MinimumV9SdkVersion, problem);
+        Assert.Contains(V9SdkRequirement.MinimumVersion, problem);
         Assert.Contains("https://dotnet.microsoft.com/download/dotnet/11.0", problem);
     }
 
@@ -159,7 +159,7 @@ public sealed class V9SdkRequirementTests : IDisposable
     {
         var problem = await V9SdkRequirement.FindProblem(
             directory ?? _app.Root,
-            UpgradeEngine.MinimumV9SdkVersion,
+            V9SdkRequirement.MinimumVersion,
             (workingDirectory, argument, cancellationToken) =>
             {
                 Assert.Equal(directory ?? _app.Root, workingDirectory);

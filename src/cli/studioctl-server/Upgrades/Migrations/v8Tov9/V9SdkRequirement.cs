@@ -18,6 +18,8 @@ internal sealed record SdkSelection(
 
 internal static class V9SdkRequirement
 {
+    internal const string MinimumVersion = "11.0.100";
+
     public static Task<UpgradeFinding?> FindProblem(
         string projectFolder,
         string minimumVersion,

@@ -4,7 +4,6 @@ namespace Altinn.Studio.StudioctlServer.Studioctl;
 
 internal sealed class AppUpgradeService : IDisposable
 {
-    internal const string MinimumV9SdkVersion = UpgradeEngine.MinimumV9SdkVersion;
     private readonly SemaphoreSlim _upgradeLock = new(1, 1);
     private readonly UpgradeEngine _engine;
 

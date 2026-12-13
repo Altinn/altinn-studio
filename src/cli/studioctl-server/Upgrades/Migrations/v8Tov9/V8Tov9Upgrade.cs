@@ -21,11 +21,69 @@ internal abstract record V9UpgradeMode
 /// <summary>
 /// Orders the v9 phases and their prerequisites. File edits and diagnostics belong to the rules.
 /// </summary>
-internal static class V8Tov9Upgrade
+internal sealed class V8Tov9Upgrade(
+    V9UpgradeMode mode,
+    Func<string, string, CancellationToken, Task<UpgradeFinding?>>? findSdkProblem = null
+) : UpgradeMigrations
 {
-    internal static async Task<UpgradeOutcome> Run(
+    internal override async Task<UpgradeOutcome?> Preflight(
+        string source,
+        UpgradeReport report,
+        CancellationToken token
+    )
+    {
+        using var sdk = report.Trace.Start(UpgradePhase.Inspect, UpgradeOperation.CheckSdk, token);
+        var project = Path.Combine(source, AppPaths.Project);
+        if (!File.Exists(project))
+        {
+            report.Problem = UpgradeFinding.Failed("checkout.missingProject", new CheckoutLocation(project));
+            sdk.End(UpgradeActivityState.Failed);
+            return UpgradeOutcome.Failed;
+        }
+
+        // SDK selection can differ between the upgrade and the directory used to run the app.
+        var probe = findSdkProblem ?? V9SdkRequirement.FindProblem;
+        foreach (var directory in new[] { source, Path.GetDirectoryName(project) ?? source })
+        {
+            if (await probe(directory, V9SdkRequirement.MinimumVersion, token) is { } problem)
+            {
+                report.Problem = problem;
+                sdk.End(UpgradeActivityState.Unavailable);
+                return UpgradeOutcome.Refused;
+            }
+        }
+        sdk.End();
+        return null;
+    }
+
+    internal override string? ReadTargetVersion(AppDescription candidate) =>
+        (candidate as AppDescription.FormsApp.V9)?.Library.Version;
+
+    /// <summary>Check the final snapshot against the target that the migration actually selected.</summary>
+    internal override UpgradeFinding? VerifyTarget(
+        UpgradeLibrary library,
+        AppDescription source,
+        AppDescription candidate
+    )
+    {
+        if (library.Selected is not { } selected)
+            return null;
+        if (new ProjectChecks(source).PreservesPackageTarget(candidate, selected))
+            return null;
+
+        var declaration = UpgradeEvidence.File(AppPaths.Project) with
+        {
+            PackageTarget = new PackageTargetLocation(selected.Major, selected.Value, null, null),
+        };
+        return UpgradeFinding.Failed(
+            "project.packageTargetMismatch",
+            subject: AppPaths.Project,
+            evidence: [declaration]
+        );
+    }
+
+    internal override async Task<UpgradeOutcome> Run(
         UpgradeWorkspace workspace,
-        V9UpgradeMode mode,
         UpgradeReport report,
         CancellationToken token
     )

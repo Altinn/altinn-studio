@@ -61,7 +61,8 @@ public sealed class ProjectChecksTests
         var source = Describe(sourceVersion, sourceVersion, false);
         var candidate = Describe(api, core, true);
         var library = new UpgradeLibrary(Selected: SemanticVersion.Parse("9.0.5"));
-        var problem = UpgradeMigrations.VerifyTarget(UpgradeTarget.V9, library, source, candidate);
+        var upgrade = new V8Tov9Upgrade(new V9UpgradeMode.UpdateProject());
+        var problem = upgrade.VerifyTarget(library, source, candidate);
         if (accepted)
         {
             Assert.Null(problem);

@@ -547,7 +547,7 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         var report = new UpgradeReport();
         var outcome = await OfflineUpgrade.Run(copy, report, token);
         copy.EnsureSourceUnchanged(token);
-        var candidate = copy.InspectCandidate(token, requireOwnership: true);
+        var candidate = copy.InspectCandidate(token, OfflineUpgrade.Migrations);
         var assessment = new UpgradeAssessment(outcome, report, copy.Source, candidate);
         var hasTodo = assessment.Findings.Any(f => f.RequiresManualWork);
         if (

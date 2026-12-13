@@ -9,7 +9,45 @@ namespace Altinn.Studio.Cli.Upgrade;
 /// Adapts the version-specific entry points, including their legacy return codes, to the planning API.
 /// Only the private workspace is passed to migrations as an editable project.
 /// </summary>
-internal static class UpgradeMigrations
+internal abstract class UpgradeMigrations
+{
+    internal static UpgradeMigrations For(
+        UpgradeRequest request,
+        TextWriter output,
+        TextWriter error,
+        Func<string, string, CancellationToken, Task<UpgradeFinding?>>? findSdkProblem
+    ) =>
+        request.Target switch
+        {
+            UpgradeTarget.FrontendV4 or UpgradeTarget.BackendV8 => new LegacyImport(request.Target, output, error),
+            UpgradeTarget.V9 => new V8Tov9Upgrade(
+                request.ConvertPackageReferences
+                    ? new V9UpgradeMode.UseStudioProjects(request.StudioRoot)
+                    : new V9UpgradeMode.UpdateProject(),
+                findSdkProblem
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(request), request.Target, "Unsupported upgrade target."),
+        };
+
+    internal virtual Task<UpgradeOutcome?> Preflight(string source, UpgradeReport report, CancellationToken token) =>
+        Task.FromResult<UpgradeOutcome?>(null);
+
+    internal abstract Task<UpgradeOutcome> Run(
+        UpgradeWorkspace workspace,
+        UpgradeReport report,
+        CancellationToken token
+    );
+
+    internal virtual UpgradeFinding? VerifyTarget(
+        UpgradeLibrary library,
+        AppDescription source,
+        AppDescription candidate
+    ) => null;
+
+    internal virtual string? ReadTargetVersion(AppDescription candidate) => null;
+}
+
+internal sealed class LegacyImport(UpgradeTarget target, TextWriter output, TextWriter error) : UpgradeMigrations
 {
     private const string DefaultBackendTargetFramework = "net8.0";
     private const string DefaultFrontendTargetVersion = "4";
@@ -17,53 +55,16 @@ internal static class UpgradeMigrations
     private const string DefaultLayoutSetName = "form";
     private const string DefaultReceiptLayoutSetName = "receipt";
 
-    /// <summary>Check the final snapshot against the target that the migration actually selected.</summary>
-    internal static UpgradeFinding? VerifyTarget(
-        UpgradeTarget target,
-        UpgradeLibrary library,
-        AppDescription source,
-        AppDescription candidate
-    )
-    {
-        if (target != UpgradeTarget.V9 || library.Selected is not { } selected)
-            return null;
-        if (new ProjectChecks(source).PreservesPackageTarget(candidate, selected))
-            return null;
-
-        var declaration = UpgradeEvidence.File(AppPaths.Project) with
-        {
-            PackageTarget = new PackageTargetLocation(selected.Major, selected.Value, null, null),
-        };
-        return UpgradeFinding.Failed(
-            "project.packageTargetMismatch",
-            subject: AppPaths.Project,
-            evidence: [declaration]
-        );
-    }
-
-    internal static async Task<UpgradeOutcome> Run(
-        UpgradeRequest request,
+    internal override async Task<UpgradeOutcome> Run(
         UpgradeWorkspace workspace,
-        TextWriter output,
-        TextWriter error,
         UpgradeReport report,
-        CancellationToken cancellationToken
+        CancellationToken token
     )
     {
-        if (request.Target == UpgradeTarget.V9)
-            return await V8Tov9Upgrade.Run(
-                workspace,
-                request.ConvertPackageReferences
-                    ? new V9UpgradeMode.UseStudioProjects(request.StudioRoot)
-                    : new V9UpgradeMode.UpdateProject(),
-                report,
-                cancellationToken
-            );
-
-        if (request.Target == UpgradeTarget.FrontendV4)
+        if (target == UpgradeTarget.FrontendV4)
             workspace.Journal.TrackLegacyMove(AppPaths.Ui + "/" + AppPaths.LayoutsFolderName);
 
-        var code = request.Target switch
+        var code = target switch
         {
             UpgradeTarget.FrontendV4 => await FrontendUpgrade.RunAsync(
                 new FrontendUpgradeOptions(
@@ -86,7 +87,7 @@ internal static class UpgradeMigrations
                     SkipChecks: false,
                     Output: output,
                     Error: error,
-                    CancellationToken: cancellationToken
+                    CancellationToken: token
                 )
             ),
             UpgradeTarget.BackendV8 => await BackendUpgrade.RunAsync(
@@ -104,10 +105,10 @@ internal static class UpgradeMigrations
                     SkipAppSettingsUpgrade: false,
                     Output: output,
                     Error: error,
-                    CancellationToken: cancellationToken
+                    CancellationToken: token
                 )
             ),
-            _ => throw new InvalidOperationException($"Unsupported upgrade kind: {request.Target}"),
+            _ => throw new InvalidOperationException($"Unsupported upgrade kind: {target}"),
         };
         return code switch
         {
