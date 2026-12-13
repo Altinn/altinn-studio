@@ -6,6 +6,9 @@ namespace Studioctl.Tests.Upgrade;
 /// <summary>Exercise the public message contract from the same decisions used for planning.</summary>
 internal static class UpgradeResponseAssertions
 {
+    internal static T RequireDetail<T>(this UpgradeFinding finding)
+        where T : UpgradeDetail => Assert.IsAssignableFrom<T>(finding.Detail);
+
     extension(UpgradeReport report)
     {
         internal void Record(string id, MigrationResult result)

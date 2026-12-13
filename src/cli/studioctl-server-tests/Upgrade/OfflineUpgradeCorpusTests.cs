@@ -399,7 +399,7 @@ public sealed class OfflineUpgradeCorpusTests(ITestOutputHelper output)
                 PdfFolderCopy copy => copy with { Original = null, Transfers = default },
                 PdfModels models => models with { CreationSites = [.. models.CreationSites.Select(WithoutLines)] },
                 CSharpSites changes => changes.MapLocations(WithoutLines),
-                RemovedApiSites sites => new RemovedApiSites([.. sites.Matches.Select(WithoutLines)]),
+                RemovedApiSites sites => sites with { Matches = [.. sites.Matches.Select(WithoutLines)] },
                 BlockedPipeline blocked => blocked.MapLocations(WithoutLines),
                 SignatureDecision change => change with
                 {

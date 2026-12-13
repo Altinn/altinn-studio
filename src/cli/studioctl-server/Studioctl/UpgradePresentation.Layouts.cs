@@ -161,6 +161,8 @@ internal static partial class UpgradePresentation
                     + "and fields that are not required are marked 'Valgfritt' by default. Set "
                     + "labelSettings.optionalIndicator to false on a component to hide the optional marker, and "
                     + "\"requiredIndicatorStyle\": \"asterisk\" in App/ui/Settings.json to mark required fields with '*'.",
+            ("layouts.keptOnFailure", _) =>
+                "Kept all legacy rule files and layout-set folders because a migration failed. Resolve the reported error before rerunning.",
             ("layouts.keptRules", RetainedLayoutSets kept) =>
                 $"Kept legacy rule files in {kept.Names.Count} layout set(s) that still need manual work.",
             ("layouts.keptFolders", RetainedLayoutSets kept) =>

@@ -6,7 +6,32 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 internal sealed record SettingChange(string File, SettingFlag? Flag);
 
-internal sealed record SettingChanges(ValueList<SettingChange> Files) : UpgradeDetail;
+internal sealed record SettingChanges(string Key, UpgradeDisposition Disposition, ValueList<SettingChange> Files)
+    : UpgradeDetail
+{
+    internal UpgradeFinding Finding()
+    {
+        var (id, severity) = Disposition switch
+        {
+            UpgradeDisposition.Manual => ("remove", UpgradeSeverity.Manual),
+            UpgradeDisposition.Advisory => ("review", UpgradeSeverity.Review),
+            UpgradeDisposition.Verified => ("removed", UpgradeSeverity.Info),
+            _ => throw new ArgumentOutOfRangeException(nameof(Disposition)),
+        };
+        return UpgradeFinding.Decision(
+            $"v9.settings.{Key}.{id}",
+            "Settings",
+            id,
+            severity,
+            Disposition,
+            [.. Files.Select(file => UpgradeEvidence.InApp(file.File, 0, Key))]
+        ) with
+        {
+            Subject = Key,
+            Detail = this,
+        };
+    }
+}
 
 /// <summary>
 /// Independent rules on appsettings share a source revision and produce at most one edit per file.
@@ -20,6 +45,15 @@ internal static class AppSettingsMigration
 
     private sealed record Rule(string Id, string Key)
     {
+        internal UpgradeFinding Describe(IGrouping<UpgradeDisposition, (string File, SettingDecision Decision)> group)
+        {
+            var files = group.Select(match => new SettingChange(
+                match.File,
+                Key == HostName ? null : match.Decision.Flag
+            ));
+            return new SettingChanges(Key, group.Key, [.. files]).Finding();
+        }
+
         internal UpgradeDisposition Decide(SettingDecision decision)
         {
             if (!decision.Removed)
@@ -89,7 +123,7 @@ internal static class AppSettingsMigration
         {
             var matches = actions.Where(a => a.Decision.Key.Equals(rule.Key, StringComparison.OrdinalIgnoreCase));
             var groups = matches.GroupBy(match => rule.Decide(match.Decision));
-            steps.Add(new UpgradePart(rule.Id, [.. groups.Select(group => Describe(rule, group))]));
+            steps.Add(new UpgradePart(rule.Id, groups.Select(rule.Describe)));
         }
         if (unreadable.Count != 0)
             steps.Add(
@@ -108,36 +142,5 @@ internal static class AppSettingsMigration
                 )
             );
         return MigrationResult.Grouped(steps, edits);
-    }
-
-    private static UpgradeFinding Describe(
-        Rule rule,
-        IGrouping<UpgradeDisposition, (string File, SettingDecision Decision)> group
-    )
-    {
-        var (id, severity) = group.Key switch
-        {
-            UpgradeDisposition.Manual => ("remove", UpgradeSeverity.Manual),
-            UpgradeDisposition.Advisory => ("review", UpgradeSeverity.Review),
-            UpgradeDisposition.Verified => ("removed", UpgradeSeverity.Info),
-            _ => throw new ArgumentOutOfRangeException(nameof(group)),
-        };
-        return UpgradeFinding.Decision(
-            $"v9.settings.{rule.Key}.{id}",
-            "Settings",
-            id,
-            severity,
-            group.Key,
-            [.. group.Select(match => UpgradeEvidence.InApp(match.File, 0, rule.Key))]
-        ) with
-        {
-            Subject = rule.Key,
-            Detail = new SettingChanges([
-                .. group.Select(match => new SettingChange(
-                    match.File,
-                    rule.Key == HostName ? null : match.Decision.Flag
-                )),
-            ]),
-        };
     }
 }

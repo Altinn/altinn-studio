@@ -1,5 +1,6 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
@@ -92,13 +93,15 @@ internal static partial class UpgradePresentation
 
     private static IEnumerable<UpgradeMessage> GroupedMessages(IReadOnlyList<UpgradeFinding> findings, string? root)
     {
-        // Settings groups keep one ordering across outcomes for different files. A standalone
-        // failure or a different kind of decision must never be consumed by a group renderer.
-        if (
-            findings.Count > 1
-            && (findings.All(f => f.Detail is SettingChanges) || findings.All(f => f.Detail is ObsoletePathSettings))
-        )
-            return SettingsMessages(findings);
+        // Sort like settings together without consuming a failure or any other decision.
+        if (findings.Count > 1 && findings[0].Detail is SettingChanges or ObsoletePathSettings)
+        {
+            var details = findings.Select(f => f.Detail);
+            if (findings.All(f => f.Detail is SettingChanges))
+                return SettingsMessages(details.OfType<SettingChanges>());
+            if (findings.All(f => f.Detail is ObsoletePathSettings))
+                return ObsoletePathMessages(details.OfType<ObsoletePathSettings>());
+        }
 
         return HasPendingLayoutRules(findings)
             ? PendingLayoutMessages(findings, root)
@@ -120,30 +123,28 @@ internal static partial class UpgradePresentation
 
     private static IEnumerable<UpgradeMessage> Messages(UpgradeFinding finding, string? checkoutRoot)
     {
-        var code = finding.Code;
-        var separator = code.IndexOf('.');
-        var family = separator < 0 ? code.AsSpan() : code.AsSpan(0, separator);
-        return family switch
+        // A topic can span families. For example, a removed API can concern app settings.
+        return finding switch
         {
-            "v9" when code.StartsWith("v9.api.", StringComparison.Ordinal) => RemovedApiMessages(finding),
-            "v9" when code.StartsWith("v9.settings.", StringComparison.Ordinal) => SettingsMessages([finding]),
-            "v9" when code == "v9.csharp.encoding" => CSharpRewriteMessages(finding, checkoutRoot),
-            "v9" when code == "v9.rules.unreadable" => LayoutMessages(finding, checkoutRoot),
-            "v9" when finding.Detail is RemovedUsings removed => removed.Files.Select(file => new UpgradeMessage(
+            { Detail: RemovedApiSites sites } => RemovedApiMessages(sites, Status(finding)),
+            { Detail: SettingChanges changes } => SettingsMessages([changes]),
+            { Detail: ObsoletePathSettings paths } => ObsoletePathMessages([paths]),
+            { Code: "v9.settings.unreadable" } => [UnreadableSettings(finding)],
+            { Detail: RemovedUsings removed } => removed.Files.Select(file => new UpgradeMessage(
                 $"Removed {file.Count} redundant using directive(s) in {CheckoutFile(checkoutRoot, AppPaths.App, file.Path)}",
                 Status(finding)
             )),
-            "csharp" when code.StartsWith("csharp.rewrite.", StringComparison.Ordinal) => CSharpRewriteMessages(
+            { Topic: "csharp" or "C#" } => CSharpRewriteMessages(finding, checkoutRoot),
+            { Topic: "launch" or "validation" or "hiddenData" or "schema" } => AppDocumentMessages(
                 finding,
                 checkoutRoot
             ),
-            "launch" or "validation" or "hiddenData" or "schema" => AppDocumentMessages(finding, checkoutRoot),
-            "texts" => [new UpgradeMessage(TextResourceText(finding, checkoutRoot), Status(finding))],
-            "policy" => PolicyMessages(finding),
-            "maskinporten" => MaskinportenMessages(finding),
-            "layouts" when code != "layouts.keptOnFailure" => LayoutMessages(finding, checkoutRoot),
-            "project" => ProjectMessages(finding),
-            "app" when code == "app.fileNameCase" => FileNameMessages(finding),
+            { Topic: "texts" } => [new UpgradeMessage(TextResourceText(finding, checkoutRoot), Status(finding))],
+            { Topic: "policy" } => PolicyMessages(finding),
+            { Topic: "maskinporten" } => MaskinportenMessages(finding),
+            { Topic: "layouts" or "Layouts" } => LayoutMessages(finding, checkoutRoot),
+            { Topic: "project" } => ProjectMessages(finding),
+            { Code: "app.fileNameCase" } => FileNameMessages(finding),
             _ => [new UpgradeMessage(Text(finding), Status(finding))],
         };
     }
@@ -201,28 +202,24 @@ internal static partial class UpgradePresentation
         };
 
     private static string Text(UpgradeFinding finding) =>
-        finding.Code switch
+        finding switch
         {
-            _ when finding.Code.StartsWith("analysis.", StringComparison.Ordinal) => AnalysisText(finding),
-            _ when finding.Code.StartsWith("fiksArkiv.", StringComparison.Ordinal) => FiksArkivText(finding),
-            "migration.failed" => FileError(finding.RequireDetail<FileFailure>()),
-            "layouts.keptOnFailure" =>
-                "Kept all legacy rule files and layout-set folders because a migration failed. Resolve the reported error before rerunning.",
-            "git.noRepository" => "Not a git repository - leaving changes unstaged",
-            "git.staged" =>
-                $"Staged the {finding.RequireDetail<StagedChanges>().Count} updated file(s) - run 'git status' for overview and 'git diff --cached' to review them",
-            "process.customTaskTypes" => CustomTaskTypes(finding),
-            "csharp.noGlobalUsings" => "The project file declares no global usings",
-            "csharp.noRedundantUsings" => "No using directive duplicates the project's global usings",
-            "csharp.asciiEdits" =>
-                $"Limited C# edits to ASCII in {finding.Evidence.Count} file(s) with a legacy encoding.",
-            _ when finding.Code.StartsWith("assets.", StringComparison.Ordinal)
-                    || finding.Code == "v9.assets.conflict" => AssetsText(finding),
-            "pdf.reviewLayout" when finding.Evidence is [{ Pdf: { } pdf }] =>
+            { Topic: "analysis" } => AnalysisText(finding),
+            { Topic: "fiksArkiv" } => FiksArkivText(finding),
+            { Code: "migration.failed", Detail: FileFailure failure } => FileError(failure),
+            { Code: "git.noRepository" } => "Not a git repository - leaving changes unstaged",
+            { Detail: StagedChanges staged } =>
+                $"Staged the {staged.Count} updated file(s) - run 'git status' for overview and 'git diff --cached' to review them",
+            { Code: "process.customTaskTypes" } => CustomTaskTypes(finding),
+            { Topic: "assets" } => AssetsText(finding),
+            { Code: "pdf.reviewLayout", Evidence: [{ Pdf: { } pdf }] } =>
                 $"Review the custom PDF layout '{pdf.LayoutName}' for task '{pdf.TaskId}'. It cannot be moved automatically to its own service task layout.",
-            _ when finding.Code.StartsWith("metadata.", StringComparison.Ordinal) => MetadataText(finding),
-            _ when finding.RuleId == "layouts.tasks" => LayoutText(finding),
-            _ => ProcessText(finding) ?? PdfText(finding) ?? EFormidlingText(finding) ?? Fallback(finding),
+            { Topic: "metadata" } => MetadataText(finding),
+            { Topic: "Task settings" } => LayoutText(finding),
+            { Topic: "process" } => ProcessText(finding) ?? Fallback(finding),
+            { Topic: "pdf" } => PdfText(finding) ?? Fallback(finding),
+            { Topic: "eformidling" } => EFormidlingText(finding) ?? Fallback(finding),
+            _ => Fallback(finding),
         };
 
     private static string LayoutText(UpgradeFinding finding)

@@ -1,5 +1,6 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
@@ -9,25 +10,24 @@ internal static partial class UpgradePresentation
     private static IEnumerable<UpgradeMessage> MaskinportenMessages(UpgradeFinding finding)
     {
         var status = Status(finding);
-        switch (finding.Code)
+        switch (finding.Detail)
         {
-            case "maskinporten.boundSections":
-            case "maskinporten.unboundSections":
+            case MaskinportenSections sections:
                 yield return new UpgradeMessage(
                     finding.Code == "maskinporten.boundSections" ? BoundSummary : LeftoverSummary,
                     status
                 );
-                foreach (var section in finding.RequireDetail<MaskinportenSections>().Items)
+                foreach (var section in sections.Items)
                     yield return new UpgradeMessage(SectionPath(section), status);
                 break;
 
-            case "maskinporten.identifyScopes":
+            case CSharpSites:
                 yield return new UpgradeMessage(UnreadableScopes, status);
                 break;
 
-            case "maskinporten.reviewScopes":
+            case MaskinportenScopes scopes:
                 yield return new UpgradeMessage(ScopesSummary, status);
-                foreach (var scope in finding.RequireDetail<MaskinportenScopes>().Items)
+                foreach (var scope in scopes.Items)
                 {
                     // The installed CLI sorts displayed sites and names the process once even when several
                     // tasks call Fiks. Clients of the report still get every task and its ID.

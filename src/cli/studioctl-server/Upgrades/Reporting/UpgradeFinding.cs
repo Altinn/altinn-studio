@@ -43,10 +43,6 @@ internal sealed record UpgradeFinding(
     // must explicitly select which of these fields can be persisted or sent to a client.
     internal UpgradeDetail? Detail { get; init; }
 
-    internal T RequireDetail<T>()
-        where T : UpgradeDetail =>
-        Detail as T ?? throw new InvalidDataException($"Expected {typeof(T).Name} for {Code}.");
-
     // A blocked proposal can still require a manual decision. Keep severity and
     // disposition independent and use this same test in the engine and the corpus.
     internal bool RequiresManualWork => Severity == UpgradeSeverity.Manual || Disposition == UpgradeDisposition.Manual;

@@ -1,17 +1,12 @@
-using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
 
 internal static partial class UpgradePresentation
 {
-    private static IEnumerable<UpgradeMessage> RemovedApiMessages(UpgradeFinding finding)
+    private static IEnumerable<UpgradeMessage> RemovedApiMessages(RemovedApiSites sites, UpgradeMessageStatus status)
     {
-        if (finding.Detail is not RemovedApiSites sites)
-            throw new InvalidDataException("Missing removed API locations.");
-
-        var action = new ApiAction(finding.Topic, finding.ActionId);
-        yield return new UpgradeMessage(_removedApiSummaries[action], Status(finding));
+        yield return new UpgradeMessage(_removedApiSummaries[sites.Action], status);
 
         // Multiple calls on one line can differ only by a local argument. Keep their previous
         // display order without letting the rendered label decide the identity of the evidence.

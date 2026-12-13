@@ -25,6 +25,26 @@ public sealed class WarnOnlyDetectorTests
     }
 
     [Fact]
+    public void RemovedApiAndSettingEditShareATopicButKeepTheirOwnPresentations()
+    {
+        var api = Assert.Single(WarnOnlyDetector.Report(ApiAction.ReplaceAppPaths, _matches).Findings);
+        var setting = new SettingChanges(
+            AppSettingsMigration.HostName,
+            UpgradeDisposition.Verified,
+            [new SettingChange("appsettings.json", null)]
+        ).Finding();
+
+        Assert.Equal(setting.Topic, api.Topic);
+        Assert.Same(ApiAction.ReplaceAppPaths, api.RequireDetail<RemovedApiSites>().Action);
+        Assert.Collection(
+            UpgradePresentation.RenderFindings([api, setting]),
+            message => Assert.StartsWith("AppSettings.AppBasePath", message.Text, StringComparison.Ordinal),
+            message => Assert.Equal("A.cs:1: Symbol", message.Text),
+            message => Assert.Contains(AppSettingsMigration.HostName, message.Text, StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
     public void Advise_KeepsWorkingAppsOutOfManualFollowUp()
     {
         var advised = WarnOnlyDetector.Advise(ApiAction.ReviewClientPackage, _matches);

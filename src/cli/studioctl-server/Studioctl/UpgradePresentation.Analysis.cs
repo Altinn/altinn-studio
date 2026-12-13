@@ -6,26 +6,27 @@ namespace Altinn.Studio.StudioctlServer.Studioctl;
 internal static partial class UpgradePresentation
 {
     private static string AnalysisText(UpgradeFinding finding) =>
-        finding.Code switch
+        finding switch
         {
-            "analysis.semantic" =>
-                $"Compiled the app against its current packages in {finding.RequireDetail<SourceAnalysis>().Elapsed.TotalSeconds:0.0}s - detection uses exact symbol information.",
-            "analysis.syntax" when finding.Detail is SourceAnalysis { Problem: { } issue } source =>
+            { Detail: SourceAnalysis { Problem: { } issue } source } =>
                 $"Semantic analysis unavailable after {source.Elapsed.TotalSeconds:0.0}s - falling back to "
                     + $"syntax-based detection ({CompilationText(issue)}). The upgrade still runs; detection may over-report.",
-            "analysis.namesDisabled" => "Kept generated type names qualified because semantic analysis is disabled.",
-            "analysis.targetUnavailable" =>
-                $"Kept generated type names qualified: target analysis is unavailable ({CompilationText(finding.RequireDetail<CompilationIssue>())}).",
-            "analysis.noTargetCompilation" =>
+            { Detail: SourceAnalysis source } =>
+                $"Compiled the app against its current packages in {source.Elapsed.TotalSeconds:0.0}s - detection uses exact symbol information.",
+            { Code: "analysis.namesDisabled" } =>
+                "Kept generated type names qualified because semantic analysis is disabled.",
+            { Code: "analysis.targetUnavailable", Detail: CompilationIssue problem } =>
+                $"Kept generated type names qualified: target analysis is unavailable ({CompilationText(problem)}).",
+            { Code: "analysis.noTargetCompilation" } =>
                 "Kept generated type names qualified because the target project did not provide a compilation.",
-            "analysis.conditionalCompilation" =>
+            { Code: "analysis.conditionalCompilation" } =>
                 "Kept generated type names qualified because the app uses conditional compilation, so names cannot be verified for every set of preprocessor symbols.",
-            "analysis.namesUnverified" =>
+            { Code: "analysis.namesUnverified" } =>
                 "Kept generated type names qualified where simplification could not be verified.",
-            "analysis.namesSimplified" =>
+            { Code: "analysis.namesSimplified" } =>
                 $"Simplified generated type names in {finding.Evidence.Count} file(s) against the upgraded project's Debug and Release configurations.",
-            "analysis.namesFailed" =>
-                $"Could not finish simplifying generated type names ({finding.RequireDetail<CompilationIssue.Load>().Diagnostic}). Remaining names were kept qualified.",
+            { Code: "analysis.namesFailed", Detail: CompilationIssue.Load failure } =>
+                $"Could not finish simplifying generated type names ({failure.Diagnostic}). Remaining names were kept qualified.",
             _ => Fallback(finding),
         };
 

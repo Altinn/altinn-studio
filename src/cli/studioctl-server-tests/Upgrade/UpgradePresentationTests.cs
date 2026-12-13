@@ -104,16 +104,12 @@ public sealed class UpgradePresentationTests
     public void SettingsAcrossFilesStayInFileOrderWithoutHidingAnIndependentFailure()
     {
         const string key = AppSettingsMigration.HostName;
-        var later = UpgradeFinding.Manual($"v9.settings.{key}.remove") with
-        {
-            Subject = key,
-            Detail = new SettingChanges([new SettingChange("z.json", null)]),
-        };
-        var earlier = UpgradeFinding.Changed($"v9.settings.{key}.removed") with
-        {
-            Subject = key,
-            Detail = new SettingChanges([new SettingChange("a.json", null)]),
-        };
+        var later = new SettingChanges(key, UpgradeDisposition.Manual, [new SettingChange("z.json", null)]).Finding();
+        var earlier = new SettingChanges(
+            key,
+            UpgradeDisposition.Verified,
+            [new SettingChange("a.json", null)]
+        ).Finding();
         var failure = UpgradeFinding.Failed("migration.failed", new FileFailure("file missing", false));
 
         var settings = UpgradePresentation.RenderFindings([later, earlier]).ToArray();

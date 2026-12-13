@@ -27,4 +27,10 @@ internal abstract record CompilationIssue : UpgradeDetail
     internal sealed record Configuration(string Name, CompilationIssue Issue) : CompilationIssue;
 }
 
-internal sealed record SourceAnalysis(TimeSpan Elapsed, CompilationIssue? Problem) : UpgradeDetail;
+internal sealed record SourceAnalysis(TimeSpan Elapsed, CompilationIssue? Problem) : UpgradeDetail
+{
+    internal UpgradeFinding Finding() =>
+        Problem is null
+            ? UpgradeFinding.Checked("analysis.semantic", this)
+            : UpgradeFinding.Review("analysis.syntax", this);
+}

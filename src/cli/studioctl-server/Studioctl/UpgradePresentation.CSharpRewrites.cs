@@ -45,6 +45,10 @@ internal static partial class UpgradePresentation
     private static string? CSharpRewriteSummary(UpgradeFinding finding) =>
         finding.Code switch
         {
+            "csharp.noGlobalUsings" => "The project file declares no global usings",
+            "csharp.noRedundantUsings" => "No using directive duplicates the project's global usings",
+            "csharp.asciiEdits" =>
+                $"Limited C# edits to ASCII in {finding.Evidence.Count} file(s) with a legacy encoding.",
             "v9.csharp.encoding" =>
                 "Save the listed files as UTF-8 and rerun the upgrade. Their C# rewrites and API checks were skipped. Files: "
                     + string.Join(", ", finding.Evidence.Select(e => AppPaths.ProjectRelative(e.Path))),

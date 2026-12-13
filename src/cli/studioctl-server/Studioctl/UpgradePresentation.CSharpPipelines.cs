@@ -14,7 +14,8 @@ internal static partial class UpgradePresentation
             yield break;
         }
 
-        var sites = finding.RequireDetail<CSharpSites>().Items;
+        if (finding.Detail is not CSharpSites { Items: var sites })
+            throw new InvalidDataException($"Missing C# sites for {finding.Code}.");
         if (finding.Code == "csharp.rewrite.preview.references")
         {
             // Keep the existing line and local text ordering at the command boundary.

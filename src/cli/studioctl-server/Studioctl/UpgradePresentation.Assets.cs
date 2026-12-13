@@ -13,12 +13,12 @@ internal static partial class UpgradePresentation
             "assets.parseFailed" => "Failed to parse Index.cshtml, document is null",
             "assets.reviewIndex" when finding.Disposition == UpgradeDisposition.Blocked =>
                 $"Review {AppPaths.Index}. The browser assets cannot be migrated automatically.",
-            "assets.reviewIndex" => IndexReviewText(finding.RequireDetail<IndexIssue>()),
+            "assets.reviewIndex" when finding.Detail is IndexIssue issue => IndexReviewText(issue),
             "assets.matchingConfig" => "Kept the matching assets.json",
             "assets.generatedConfig" when finding.Detail is ExternalAssets counts =>
                 $"Generated assets.json with {counts.Stylesheets + counts.Scripts} external URL(s)",
-            "assets.extractedStyles" => ExtractedFilesText(finding, "CSS"),
-            "assets.extractedScripts" => ExtractedFilesText(finding, "JS"),
+            "assets.extractedStyles" when finding.Detail is ExtractedAssets assets => ExtractedFilesText(assets, "CSS"),
+            "assets.extractedScripts" when finding.Detail is ExtractedAssets assets => ExtractedFilesText(assets, "JS"),
             "assets.removedIndex" => "Deleted Index.cshtml",
             "v9.assets.conflict" => (
                 finding.Disposition == UpgradeDisposition.Blocked
@@ -29,9 +29,9 @@ internal static partial class UpgradePresentation
             _ => throw new InvalidDataException($"Unknown browser assets finding {finding.Code}."),
         };
 
-    private static string ExtractedFilesText(UpgradeFinding finding, string language)
+    private static string ExtractedFilesText(ExtractedAssets assets, string language)
     {
-        var files = finding.RequireDetail<ExtractedAssets>().Files;
+        var files = assets.Files;
         var path = files[0].Path;
         return $"Extracted {files.Count} inline {language} block(s) to /{path[..path.LastIndexOf('/')]}/";
     }

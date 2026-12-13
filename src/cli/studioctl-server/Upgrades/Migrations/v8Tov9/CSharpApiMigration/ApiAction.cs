@@ -1,8 +1,13 @@
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>Stable identifiers shared by removed API checks and their presentation.</summary>
-internal readonly record struct ApiAction(string Topic, string Id)
+internal sealed record ApiAction
 {
+    private ApiAction(string topic, string id) => (Topic, Id) = (topic, id);
+
+    internal string Topic { get; }
+    internal string Id { get; }
+
     public static ApiAction RemoveFields { get; } = new("Correspondence", "removeFields");
     public static ApiAction ReplaceAuthorisation { get; } = new("Correspondence", "replaceAuthorisation");
     public static ApiAction UpdateRecipients { get; } = new("Correspondence", "updateRecipients");

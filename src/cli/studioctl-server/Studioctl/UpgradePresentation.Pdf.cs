@@ -10,8 +10,6 @@ internal static partial class UpgradePresentation
 {
     private static string? PdfText(UpgradeFinding finding)
     {
-        if (!finding.Code.StartsWith("pdf.", StringComparison.Ordinal))
-            return null;
         var taskId = finding.Subject;
         return (finding.Code, finding.Detail) switch
         {

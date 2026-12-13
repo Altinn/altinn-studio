@@ -3,7 +3,7 @@ using Altinn.Studio.Common.Domain;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>Occurrences in the scanned revision. Local arguments may contain private app data.</summary>
-internal sealed record RemovedApiSites(ValueList<CSharpApiMatch> Matches) : UpgradeDetail;
+internal sealed record RemovedApiSites(ApiAction Action, ValueList<CSharpApiMatch> Matches) : UpgradeDetail;
 
 /// <summary>Additional facts about a usage, separate from the symbol recorded in source evidence.</summary>
 internal abstract record ApiUsage

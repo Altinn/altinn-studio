@@ -180,7 +180,7 @@ public sealed class V8CompilationLoaderTests
 
         var result = await V8CompilationLoader.LoadAsync(
             report,
-            () => Task.FromResult(new SemanticAnalysis(compilation, null)),
+            () => Task.FromResult(new SemanticAnalysis(compilation)),
             TestContext.Current.CancellationToken
         );
 

@@ -8,8 +8,6 @@ internal static partial class UpgradePresentation
 {
     private static string? ProcessText(UpgradeFinding finding)
     {
-        if (!finding.Code.StartsWith("process.", StringComparison.Ordinal))
-            return null;
         var process = AppPaths.ProjectRelative(AppPaths.Process);
         return (finding.Code, finding.Detail) switch
         {

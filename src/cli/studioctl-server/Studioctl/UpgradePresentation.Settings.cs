@@ -5,35 +5,25 @@ namespace Altinn.Studio.StudioctlServer.Studioctl;
 
 internal static partial class UpgradePresentation
 {
-    private static IEnumerable<UpgradeMessage> SettingsMessages(IReadOnlyList<UpgradeFinding> findings)
+    // Keep the public order by file, including when a single key has different outcomes across files.
+    private static IEnumerable<UpgradeMessage> SettingsMessages(IEnumerable<SettingChanges> groups) =>
+        groups
+            .SelectMany(group => group.Files.Select(file => (group, file)))
+            .OrderBy(pair => pair.file.File, StringComparer.Ordinal)
+            .Select(pair => SettingMessage(pair.group, pair.file));
+
+    private static UpgradeMessage UnreadableSettings(UpgradeFinding finding)
     {
-        // Keep the public order by file, including when a single key has different outcomes across files.
-        if (findings[0].Detail is SettingChanges)
-            return findings
-                .SelectMany(finding => finding.RequireDetail<SettingChanges>().Files.Select(file => (finding, file)))
-                .OrderBy(pair => pair.file.File, StringComparer.Ordinal)
-                .Select(pair => SettingMessage(pair.finding, pair.file));
-
-        if (findings[0].Detail is ObsoletePathSettings)
-            return ObsoletePathMessages(
-                findings
-                    .SelectMany(finding => finding.RequireDetail<ObsoletePathSettings>().Settings)
-                    .OrderBy(setting => setting.Order)
-            );
-
-        var paths = string.Join(", ", findings[0].Evidence.Select(file => file.Path));
-        return
-        [
-            new UpgradeMessage(
-                $"Could not check {paths}. Check for invalid UTF-8, duplicate keys or malformed JSON. Save a JSON object in each file and rerun the upgrade.",
-                UpgradeMessageStatus.Warning
-            ),
-        ];
+        var paths = string.Join(", ", finding.Evidence.Select(file => file.Path));
+        return new UpgradeMessage(
+            $"Could not check {paths}. Check for invalid UTF-8, duplicate keys or malformed JSON. Save a JSON object in each file and rerun the upgrade.",
+            UpgradeMessageStatus.Warning
+        );
     }
 
-    private static UpgradeMessage SettingMessage(UpgradeFinding finding, SettingChange change)
+    private static UpgradeMessage SettingMessage(SettingChanges group, SettingChange change)
     {
-        var key = finding.Subject;
+        var key = group.Key;
         var (explanation, whenDisabled) = key switch
         {
             AppSettingsMigration.HostName => ("the platform and studioctl set it", null),
@@ -50,7 +40,7 @@ internal static partial class UpgradePresentation
             _ => throw new InvalidDataException("Unknown app setting."),
         };
 
-        if (finding.RequiresManualWork)
+        if (group.Disposition == UpgradeDisposition.Manual)
         {
             var reason = whenDisabled is null ? explanation : $"v9 no longer reads it and {explanation}";
             return new(
@@ -59,7 +49,7 @@ internal static partial class UpgradePresentation
             );
         }
 
-        var review = finding.Disposition == UpgradeDisposition.Advisory;
+        var review = group.Disposition == UpgradeDisposition.Advisory;
         var show = review || key == AppSettingsMigration.EnforceTaskId;
         var value = show && change.Flag is { } flag ? $" = {flag.Literal}" : "";
         var advice = review ? $" {whenDisabled}" : "";
@@ -67,7 +57,7 @@ internal static partial class UpgradePresentation
         return new($"Removed {key}{value} from {change.File}: {message}.{advice}", UpgradeMessageStatus.Warning);
     }
 
-    private static IEnumerable<UpgradeMessage> ObsoletePathMessages(IEnumerable<ObsoletePathSetting> settings)
+    private static IEnumerable<UpgradeMessage> ObsoletePathMessages(IEnumerable<ObsoletePathSettings> groups)
     {
         yield return new UpgradeMessage(
             "These AppSettings keys are no longer read in v9 and can be deleted: the app files are read from the "
@@ -75,7 +65,7 @@ internal static partial class UpgradePresentation
                 + "is marked, since the app's files may then be somewhere v9 does not look. Keys found:",
             UpgradeMessageStatus.Warning
         );
-        foreach (var setting in settings)
+        foreach (var setting in groups.SelectMany(group => group.Settings).OrderBy(setting => setting.Order))
             yield return new UpgradeMessage(
                 setting.Override is null
                     ? $"{setting.File}: {setting.Key}"

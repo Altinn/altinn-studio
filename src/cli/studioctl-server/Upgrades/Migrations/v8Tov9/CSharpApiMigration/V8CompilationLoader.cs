@@ -7,9 +7,16 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// The outcome of trying to compile the app against its current (v8) packages: either a usable
 /// <see cref="Compilation"/>, or the reason there is none and detection falls back to syntax.
 /// </summary>
-internal sealed record SemanticAnalysis(Compilation? Compilation, CompilationIssue? Problem)
+internal sealed class SemanticAnalysis
 {
-    public static SemanticAnalysis Unavailable(CompilationIssue problem) => new(null, problem);
+    internal SemanticAnalysis(Compilation compilation) => Compilation = compilation;
+
+    private SemanticAnalysis(CompilationIssue problem) => Problem = problem;
+
+    internal Compilation? Compilation { get; }
+    internal CompilationIssue? Problem { get; }
+
+    public static SemanticAnalysis Unavailable(CompilationIssue problem) => new(problem);
 }
 
 /// <summary>
@@ -75,16 +82,13 @@ internal static class V8CompilationLoader
         }
         timer.Stop();
 
-        var analysis = new SourceAnalysis(timer.Elapsed, result.Problem);
-        var finding = result.Compilation is null
-            ? UpgradeFinding.Review("analysis.syntax", analysis)
-            : UpgradeFinding.Checked("analysis.semantic", analysis);
+        var finding = new SourceAnalysis(timer.Elapsed, result.Problem).Finding();
         var step = new UpgradeStep(id, new MigrationResult([finding]));
-        report.Analysis = result.Compilation is null
-            ? new UpgradeCheck("analysis", UpgradeCheckStatus.Unavailable) { Code = finding.Code }
-            : new UpgradeCheck("analysis", UpgradeCheckStatus.Passed);
+        report.Analysis = result.Problem is null
+            ? new UpgradeCheck("analysis", UpgradeCheckStatus.Passed)
+            : new UpgradeCheck("analysis", UpgradeCheckStatus.Unavailable) { Code = finding.Code };
         activity.End(
-            result.Compilation is null ? UpgradeActivityState.Unavailable : UpgradeActivityState.Completed,
+            result.Problem is null ? UpgradeActivityState.Completed : UpgradeActivityState.Unavailable,
             step: step
         );
         return result;
@@ -148,6 +152,6 @@ internal static class V8CompilationLoader
             );
         }
 
-        return new SemanticAnalysis(compilation, null);
+        return new SemanticAnalysis(compilation);
     }
 }

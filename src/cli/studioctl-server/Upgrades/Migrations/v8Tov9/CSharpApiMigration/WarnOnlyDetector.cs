@@ -44,7 +44,7 @@ internal static class WarnOnlyDetector
             evidence
         ) with
         {
-            Detail = new RemovedApiSites(sites),
+            Detail = new RemovedApiSites(action, sites),
         };
         return new MigrationResult(findings: [finding]);
     }

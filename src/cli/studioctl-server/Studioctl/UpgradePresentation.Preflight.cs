@@ -6,27 +6,28 @@ namespace Altinn.Studio.StudioctlServer.Studioctl;
 internal static partial class UpgradePresentation
 {
     internal static string Problem(UpgradeFinding problem) =>
-        problem.Code switch
+        problem switch
         {
-            "checkout.missing" => $"projectFolder does not exist: {problem.RequireDetail<CheckoutLocation>().Path}",
-            "checkout.publicationFailed" => problem.RequireDetail<GitDiagnostic>().Diagnostic,
-            "git.ignoredDestination" =>
+            { Code: "checkout.missing", Detail: CheckoutLocation detail } =>
+                $"projectFolder does not exist: {detail.Path}",
+            { Code: "checkout.publicationFailed", Detail: GitDiagnostic detail } => detail.Diagnostic,
+            { Code: "git.ignoredDestination" } =>
                 $"Git ignores {problem.Subject}. No upgrade changes were staged. Check the ignore rules for this path.",
-            "git.concurrentEdit" => $"Cannot stage {problem.Subject} because it changed during the upgrade.",
-            "checkout.dirty" =>
+            { Code: "git.concurrentEdit" } => $"Cannot stage {problem.Subject} because it changed during the upgrade.",
+            { Code: "checkout.dirty" } =>
                 "The git repository has local changes. Commit or stash them before upgrading or run with --allow-dirty to ignore the check.",
-            "checkout.statusFailed" =>
-                $"Could not determine whether the git repository has local changes: {problem.RequireDetail<GitDiagnostic>().Diagnostic}. Fix the repository before upgrading.",
-            "checkout.missingProject" =>
-                $"Project file does not exist: {problem.RequireDetail<CheckoutLocation>().Path}",
-            "project.packageTargetMismatch" when problem.Evidence is [{ PackageTarget: { } target }] =>
+            { Code: "checkout.statusFailed", Detail: GitDiagnostic detail } =>
+                $"Could not determine whether the git repository has local changes: {detail.Diagnostic}. Fix the repository before upgrading.",
+            { Code: "checkout.missingProject", Detail: CheckoutLocation detail } =>
+                $"Project file does not exist: {detail.Path}",
+            { Code: "project.packageTargetMismatch", Evidence: [{ PackageTarget: { } target }] } =>
                 $"The planned {problem.Subject} does not preserve the app package references at version {target.MinimumVersion} or later within v{target.MajorVersion}. Check Altinn.App.Api and Altinn.App.Core. No changes were applied.",
-            "project.unsupportedSource" =>
-                $"Version(s) in project file {problem.RequireDetail<CheckoutLocation>().Path} are not supported for the 'v8Tov9' upgrade. "
+            { Code: "project.unsupportedSource", Detail: CheckoutLocation detail } =>
+                $"Version(s) in project file {detail.Path} are not supported for the 'v8Tov9' upgrade. "
                     + "This upgrade starts with apps on version 8.x.x and can resume apps already moved to 9.x.x. "
                     + "Please ensure Altinn.App.Api and any explicit Altinn.App.Core reference use the same supported major version.",
-            "upgrade.interrupted" => FileError(problem.RequireDetail<FileFailure>()),
-            _ when problem.Detail is SdkSelection sdk => SdkMessage(problem.Code, sdk),
+            { Code: "upgrade.interrupted", Detail: FileFailure detail } => FileError(detail),
+            { Detail: SdkSelection sdk } => SdkMessage(problem.Code, sdk),
             _ => Fallback(problem),
         };
 
