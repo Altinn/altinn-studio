@@ -472,12 +472,15 @@ internal sealed class FleetIndex : IDisposable
         private static DescriptionColumns Columns(AppDescription description) =>
             description switch
             {
-                AppDescription.FormsApp.LibraryV8OrEarlier v8 => FormsApp(v8, v8.Library?.Major, "v8", null),
-                AppDescription.FormsApp.LibraryV9OrLater v9 => FormsApp(v9, v9.Library.Major, "v9", null),
-                AppDescription.FormsApp.Inconsistent inconsistent => FormsApp(
-                    inconsistent,
-                    inconsistent.Library.Major,
-                    "inconsistent",
+                AppDescription.FormsApp.LegacyFrontend legacy => FormsApp(legacy, null, "v8", null),
+                // Existing queries group by the package's lower bound, including 0 when none was specified.
+                // A generation is coarser than the library major that determines how to read or edit an app.
+                AppDescription.FormsApp.WithLibrary app => FormsApp(
+                    app,
+                    app.Library.LowestMajor ?? 0,
+                    app is AppDescription.FormsApp.Inconsistent ? "inconsistent"
+                        : app.Library.LowestMajor is > AppDescription.FormsApp.LastLibraryWithCdnFrontend ? "v9"
+                        : "v8",
                     null
                 ),
                 AppDescription.FormsApp.UnknownGeneration unknown => FormsApp(

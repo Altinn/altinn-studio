@@ -9,6 +9,10 @@ It also has the Altinn Studio domain model, which every component uses for the c
 - [dotnet/Altinn.Studio.Common](dotnet/Altinn.Studio.Common/Altinn.Studio.Common.csproj) has .NET hosting and
   assertion helpers. Designer, the gateway, the workflow engine and kubernetes-wrapper reference the project. The App
   backend compiles single source files from it into its own assembly.
+- [Domain/App](dotnet/Altinn.Studio.Common/src/Domain/App) describes app files and checks their relationships.
+  The caller owns file access and decides what to do with the facts.
+- [Altinn.Studio.Common.AppTesting](dotnet/Altinn.Studio.Common.AppTesting) supplies immutable repository files for tests.
+  Each test host provides its own disk, compiler or in-memory adapter.
 - [dotnet/Altinn.Studio.Common.Telemetry](dotnet/Altinn.Studio.Common.Telemetry/Altinn.Studio.Common.Telemetry.csproj)
   has the OpenTelemetry setup that .NET services share.
 - [app-contract](app-contract/README.md) has the contract between an app and the runtime it runs in.

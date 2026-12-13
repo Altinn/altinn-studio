@@ -250,6 +250,21 @@ public sealed class StoreTests
         context.Altinn.Deploy(
             "prod",
             "ttd",
+            "mixed",
+            "1",
+            archive: new TarBuilder("mixed").File(
+                "App/App.csproj",
+                """
+                <Project><ItemGroup>
+                  <PackageReference Include="Altinn.App.Api" Version="9.0.0" />
+                  <PackageReference Include="Altinn.App.Core" Version="8.11.0" />
+                </ItemGroup></Project>
+                """
+            )
+        );
+        context.Altinn.Deploy(
+            "prod",
+            "ttd",
             "wrapped",
             "1",
             archive: new TarBuilder("wrapped")
@@ -334,6 +349,7 @@ public sealed class StoreTests
                     "4",
                 ],
                 ["known", "forms-app", "v8", "NULL", "absent", "NULL", "Altinn.App.Api", "8.5.0", "8", "4"],
+                ["mixed", "forms-app", "v9", "NULL", "absent", "NULL", "Altinn.App.Api", "9.0.0", "9", "NULL"],
                 ["not-a-forms-app", "unrecognized", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL"],
                 [
                     "ranged",
@@ -365,6 +381,31 @@ public sealed class StoreTests
                 "SELECT app, kind, generation, generation_unknown, spec_file, spec, library_package, "
                     + "library_version, library_major, frontend_version FROM apps ORDER BY app"
             )
+        );
+    }
+
+    [Theory]
+    [InlineData("7.1.0", "7", "v8")]
+    [InlineData("10.0.0", "10", "v9")]
+    [InlineData("[8,10)", "8", "v8")]
+    [InlineData("[9,)", "9", "v9")]
+    [InlineData("(,9)", "0", "v8")]
+    public async Task Index_PreservesTheGenerationAndLowerBoundForExistingQueries(
+        string version,
+        string lowerBound,
+        string generation
+    )
+    {
+        using var context = new FleetTestContext();
+        context.Altinn.Deploy("prod", "ttd", "app", "1", archive: TarBuilder.App("app", "1", version));
+
+        await context.SyncProd();
+
+        Assert.Equal(
+            [
+                [version, lowerBound, generation],
+            ],
+            context.Query("SELECT library_version, library_major, generation FROM apps")
         );
     }
 

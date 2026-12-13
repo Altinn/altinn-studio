@@ -32,6 +32,22 @@ public sealed class RuntimeVersionDecisionTests
         Assert.Equal(_nine, OnRuntimeVersion(Accept(WithoutRuntimeVersion, FormsApp(library))).RuntimeVersion);
     }
 
+    [Fact]
+    public void Accept_UsesThePrimaryLibraryForReleaseEvenWhenTheProjectMixesMajors()
+    {
+        const string project = """
+            <Project><ItemGroup>
+              <PackageReference Include="Altinn.App.Api" Version="9.0.0" />
+              <PackageReference Include="Altinn.App.Core" Version="8.11.0" />
+            </ItemGroup></Project>
+            """;
+
+        var app = TestAppSource.Describe((AppPaths.Project, project));
+
+        Assert.IsType<AppDescription.FormsApp.MixedReferences>(app);
+        Assert.Equal(_nine, OnRuntimeVersion(app.AcceptRelease(TestContract.Value)).RuntimeVersion);
+    }
+
     [Theory]
     [InlineData("8.11.0")]
     [InlineData("7.15.2")]

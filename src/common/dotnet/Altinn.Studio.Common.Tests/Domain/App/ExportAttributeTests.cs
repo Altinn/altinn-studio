@@ -54,7 +54,7 @@ public sealed class ExportAttributeTests
             )
         );
 
-        Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(app);
+        Assert.IsType<AppDescription.FormsApp.V8>(app);
         Assert.Equal(
             [(".gitattributes", "export-ignore"), ("App/.gitattributes", "export-subst")],
             app.ExportAttributes.Select(use => (use.File.Value, use.Name))

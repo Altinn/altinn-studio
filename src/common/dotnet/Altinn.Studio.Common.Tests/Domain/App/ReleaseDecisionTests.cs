@@ -1,4 +1,4 @@
-using System;
+using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Xunit;
@@ -76,10 +76,10 @@ public sealed class ReleaseDecisionTests
     [Fact]
     public void Accept_RefusesAFileThatIsNotUtf8()
     {
-        var reader = new AppDescriptionReader();
-        reader.Read(TestAppSource.Path(AppSpec.FilePath), new ReadOnlyMemory<byte>([0x61, 0xff, 0x0a]));
+        var app = TestApp.Empty().WithFile(AppSpec.FilePath, [0x61, 0xff, 0x0a]);
+        var description = TestAppSource.Describe(app);
 
-        var refused = Assert.IsType<ReleaseDecision.RefusedSpec>(reader.Build().AcceptRelease(TestContract.Value));
+        var refused = Assert.IsType<ReleaseDecision.RefusedSpec>(description.AcceptRelease(TestContract.Value));
         Assert.IsType<AppSpecProblem.NotUtf8>(Assert.Single(refused.Problems));
     }
 
