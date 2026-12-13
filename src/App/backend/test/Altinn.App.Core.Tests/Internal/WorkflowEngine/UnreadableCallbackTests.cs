@@ -85,6 +85,9 @@ public class UnreadableCallbackTests
     [InlineData(
         """{"$type":"enqueueAuxiliaryWorkflows","enqueueRequest":{"workflows":[{"operationId":"o","steps":[],"fromANewerVersion":1}]}}"""
     )]
+    [InlineData(
+        """{"$type":"enqueueAuxiliaryWorkflows","enqueueRequest":{"workflows":[{"operationId":"o","steps":[{"operationId":"s","command":{"type":"app"},"retryStrategy":{"fromANewerVersion":1}}]}]}}"""
+    )]
     public void Payload_ThisPodCannotRead_Throws(string json)
     {
         Assert.ThrowsAny<JsonException>(() => CommandPayloadSerializer.Deserialize<CommandRequestPayload>(json));

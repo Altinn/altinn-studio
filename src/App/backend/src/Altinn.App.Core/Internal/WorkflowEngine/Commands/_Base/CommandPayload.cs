@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskStart;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 using Altinn.App.Core.Models.Notifications.Future;
 using Altinn.App.Core.Models.Process;
 
@@ -67,6 +69,21 @@ internal partial class CommandPayloadJsonContext : JsonSerializerContext { }
 /// </summary>
 internal static class CommandPayloadSerializer
 {
+    /// <summary>
+    /// Reads <see cref="RetryStrategy"/> strictly too, as the payload types are. It has no attribute for that because
+    /// the app also reads it from the engine's step status responses, which a newer engine may add fields to.
+    /// </summary>
+    private static readonly JsonSerializerOptions _readOptions = new(CommandPayloadJsonContext.Default.Options)
+    {
+        TypeInfoResolver = CommandPayloadJsonContext.Default.WithAddedModifier(typeInfo =>
+        {
+            if (typeInfo.Type == typeof(RetryStrategy))
+            {
+                typeInfo.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
+            }
+        }),
+    };
+
     public static string? Serialize<T>(T? payload)
         where T : CommandRequestPayload
     {
@@ -84,6 +101,6 @@ internal static class CommandPayloadSerializer
     {
         return string.IsNullOrWhiteSpace(json)
             ? null
-            : JsonSerializer.Deserialize<CommandRequestPayload>(json, CommandPayloadJsonContext.Default.Options) as T;
+            : JsonSerializer.Deserialize<CommandRequestPayload>(json, _readOptions) as T;
     }
 }
