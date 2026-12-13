@@ -20,25 +20,10 @@ public class UnreadableCallbackTests
     [InlineData(100, 300)]
     public void Defer_WaitsLongerWithEachDeferralOfTheStep(int deferCount, int expectedSeconds)
     {
-        WorkflowEngineCommandResult result = UnreadableCallback.Defer(Payload(deferCount: deferCount), "reason");
+        DeferredWorkflowEngineCommandResult deferred = UnreadableCallback.Defer(Payload(deferCount), "reason");
 
-        var deferred = Assert.IsType<DeferredWorkflowEngineCommandResult>(result);
         Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), deferred.Delay);
         Assert.Equal("reason", deferred.Reason);
-    }
-
-    /// <summary>
-    /// A deferral on the final wait check would fail the step, so the step gets its retries instead.
-    /// </summary>
-    [Fact]
-    public void Defer_OnTheFinalWaitCheck_FailsRetryably()
-    {
-        WorkflowEngineCommandResult result = UnreadableCallback.Defer(Payload(isFinalWaitCheck: true), "reason");
-
-        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.False(failed.NonRetryable);
-        Assert.Equal(UnreadableCallback.ExceptionType, failed.ExceptionType);
-        Assert.Equal("reason", failed.ErrorMessage);
     }
 
     /// <summary>
@@ -150,7 +135,7 @@ public class UnreadableCallbackTests
             )
         );
 
-    private static AppCallbackPayload Payload(int deferCount = 0, bool isFinalWaitCheck = false) =>
+    private static AppCallbackPayload Payload(int deferCount) =>
         new()
         {
             CommandKey = "AnyCommand",
@@ -159,6 +144,5 @@ public class UnreadableCallbackTests
             State = "state",
             ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
             DeferCount = deferCount,
-            IsFinalWaitCheck = isFinalWaitCheck,
         };
 }

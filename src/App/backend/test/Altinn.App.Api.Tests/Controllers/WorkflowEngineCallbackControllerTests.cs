@@ -491,20 +491,16 @@ public class WorkflowEngineCallbackControllerTests
     }
 
     /// <summary>
-    /// A deferral on the final wait check would fail the step, so the pod answers with an error the engine retries.
+    /// On the final wait check the pod still defers, so the engine fails the step once its wait budget runs out.
     /// </summary>
     [Fact]
-    public async Task ExecuteCommand_CommandThisPodDoesNotHave_OnTheFinalWaitCheck_AnswersRetryable()
+    public async Task ExecuteCommand_CommandThisPodDoesNotHave_OnTheFinalWaitCheck_StillDefers()
     {
         await using ControllerSetup setup = CreateSetup(_ => { });
 
         IActionResult result = await setup.Execute("CommandFromANewerVersion", Guid.NewGuid(), isFinalWaitCheck: true);
 
-        var error = Assert.IsType<ObjectResult>(result);
-        Assert.Equal(StatusCodes.Status500InternalServerError, error.StatusCode);
-        var problem = Assert.IsType<ProblemDetails>(error.Value);
-        Assert.Equal(UnreadableCallback.ExceptionType, problem.Title);
-        Assert.False(problem.Extensions.ContainsKey("nonRetryable"));
+        AssertDeferredWithTheStateAsItCame(result, setup.State);
     }
 
     [Fact]

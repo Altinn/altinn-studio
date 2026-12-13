@@ -370,8 +370,7 @@ know, without a field it needs, or that is not JSON. The pod hands the state bac
 - The first deferral waits 5 seconds, and each next one twice as long, up to 5 minutes.
 - A deferral is not a retry, so a step with no retries left waits too, such as a receive step that a late reply
   releases.
-- When the step's wait budget runs out, a day by default, the pod answers with an error the engine retries for as long
-  as the step's retry strategy allows, a day by default. Then the step fails, and a resume runs it again.
+- When the step's wait budget runs out, a day by default, the engine fails the step, and a resume runs it again.
 
 The library changes what it writes in these ways only:
 

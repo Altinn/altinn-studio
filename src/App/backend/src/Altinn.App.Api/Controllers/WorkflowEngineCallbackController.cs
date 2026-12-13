@@ -650,21 +650,13 @@ public class WorkflowEngineCallbackController : ControllerBase
         );
         activity?.SetStatus(ActivityStatusCode.Error, "Unreadable callback");
 
-        if (UnreadableCallback.Defer(payload, reason) is DeferredWorkflowEngineCommandResult deferred)
-        {
-            return Ok(
-                new AppCallbackResponse
-                {
-                    State = payload.State,
-                    Defer = new AppCallbackDeferral { Delay = deferred.Delay, Reason = deferred.Reason },
-                }
-            );
-        }
-
-        return Problem(
-            title: UnreadableCallback.ExceptionType,
-            detail: reason,
-            statusCode: StatusCodes.Status500InternalServerError
+        DeferredWorkflowEngineCommandResult deferred = UnreadableCallback.Defer(payload, reason);
+        return Ok(
+            new AppCallbackResponse
+            {
+                State = payload.State,
+                Defer = new AppCallbackDeferral { Delay = deferred.Delay, Reason = deferred.Reason },
+            }
         );
     }
 

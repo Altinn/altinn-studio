@@ -1160,38 +1160,6 @@ public class WorkflowHandlerTests
         Assert.Equal(PersistentItemStatus.Completed, step.Status);
     }
 
-    /// <summary>
-    /// The step's retries count from its last deferral, so a step that waited for days still has its retries for a
-    /// failure after the wait.
-    /// </summary>
-    [Fact]
-    public async Task Handle_RetryableErrorAfterADeferral_OfAStepWhoseRetryWindowRanOut_IsRetried()
-    {
-        var executor = MockExecutor(
-            ExecutionResult.Defer(TimeSpan.FromMinutes(5)),
-            ExecutionResult.RetryableError("not yet")
-        );
-        var time = new FakeTimeProvider(_t0);
-        var handler = CreateHandler(executor.Object, timeProvider: time);
-        var step = new Step
-        {
-            OperationId = "receive",
-            ProcessingOrder = 0,
-            Command = CommandDefinition.Create("webhook"),
-            RetryStrategy = RetryStrategy.Constant(TimeSpan.FromMinutes(1), maxDuration: TimeSpan.FromDays(1)),
-            CreatedAt = _t0.AddDays(-3),
-        };
-        var workflow = CreateWorkflow(step);
-
-        await handler.Handle(workflow, TestContext.Current.CancellationToken);
-        time.SetUtcNow(Assert.IsType<DateTimeOffset>(workflow.BackoffUntil));
-        workflow.Status = PersistentItemStatus.Processing;
-        await handler.Handle(workflow, TestContext.Current.CancellationToken);
-
-        Assert.Equal(PersistentItemStatus.Requeued, step.Status);
-        Assert.Equal(1, step.RequeueCount);
-    }
-
     [Fact]
     public async Task Handle_ErrorsAfterDeferral_RetryMaxDurationStillBinds()
     {

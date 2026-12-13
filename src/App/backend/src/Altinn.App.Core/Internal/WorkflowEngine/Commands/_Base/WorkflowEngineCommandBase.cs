@@ -30,7 +30,7 @@ internal abstract class WorkflowEngineCommandBase<TRequestPayload> : IWorkflowEn
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
-            return Task.FromResult(
+            return Task.FromResult<WorkflowEngineCommandResult>(
                 UnreadableCallback.Defer(context.Payload, $"This pod cannot read the {GetKey()} payload: {ex.Message}")
             );
         }

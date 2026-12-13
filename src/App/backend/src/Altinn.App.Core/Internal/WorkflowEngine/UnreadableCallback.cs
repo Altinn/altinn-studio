@@ -10,23 +10,17 @@ namespace Altinn.App.Core.Internal.WorkflowEngine;
 /// </summary>
 /// <remarks>
 /// A deferral, not a retryable error: a step may set a retry strategy with few retries or none, and a receive step
-/// that a late reply releases counts its retries from its creation. A deferral resets the step's retries, and its wait
-/// budget, a day by default, counts from the first one. On the step's final wait check a deferral would fail it, so
-/// the pod reports a retryable failure instead, and the step's retry strategy, a day by default, counts from its last
-/// deferral. Then the step fails and needs a resume.
+/// that a late reply releases counts its retries from its creation. A deferral uses none of the step's retries. The
+/// step's wait budget, a day by default, counts from its first deferral. When it runs out, the engine fails the step,
+/// which then needs a resume.
 /// </remarks>
 internal static class UnreadableCallback
 {
-    /// <summary>The exception type a pod reports when it cannot read a callback on its final wait check.</summary>
-    public const string ExceptionType = "UnreadableCallback";
-
     /// <summary>
-    /// The deferral for a callback this pod cannot read, or a retryable failure on the step's final wait check.
+    /// The deferral for a callback this pod cannot read.
     /// </summary>
-    public static WorkflowEngineCommandResult Defer(AppCallbackPayload payload, string reason) =>
-        payload.IsFinalWaitCheck
-            ? FailedWorkflowEngineCommandResult.Retryable(reason, ExceptionType)
-            : new DeferredWorkflowEngineCommandResult { Delay = Delay(payload.DeferCount), Reason = reason };
+    public static DeferredWorkflowEngineCommandResult Defer(AppCallbackPayload payload, string reason) =>
+        new() { Delay = Delay(payload.DeferCount), Reason = reason };
 
     /// <summary>
     /// Starts at 5 seconds, since a rolling deploy usually ends within minutes, and doubles with each deferral up to
