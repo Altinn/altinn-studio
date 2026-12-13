@@ -159,7 +159,7 @@ public class ExecuteServiceTaskTests
         var context = CreateContext(CreateInstance(), "myServiceTask");
 
         // Act
-        var result = (await ((IWorkflowEngineCommand)command).Execute(context)).AfterCommit();
+        var result = (await ((IInstanceCommand)command).Execute(context)).AfterCommit();
 
         // Assert
         var success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
@@ -179,7 +179,7 @@ public class ExecuteServiceTaskTests
         var command = CreateCommand(Succeeding());
         var context = CreateContext(CreateInstance(), "myServiceTask", stepId: Guid.NewGuid());
 
-        var result = (await ((IWorkflowEngineCommand)command).Execute(context)).AfterCommit();
+        var result = (await ((IInstanceCommand)command).Execute(context)).AfterCommit();
 
         var success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.NotNull(success.ProcessNextContinuation);
@@ -196,7 +196,7 @@ public class ExecuteServiceTaskTests
         var context = CreateContext(CreateInstance(), "myServiceTask");
 
         // Act
-        await ((IWorkflowEngineCommand)command).Execute(context);
+        await ((IInstanceCommand)command).Execute(context);
 
         // Assert
         Assert.NotNull(serviceTask.Observed);
@@ -217,7 +217,7 @@ public class ExecuteServiceTaskTests
             executionReferenceTime
         );
 
-        var result = (await ((IWorkflowEngineCommand)command).Execute(context)).AfterCommit();
+        var result = (await ((IInstanceCommand)command).Execute(context)).AfterCommit();
 
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.NotNull(serviceTask.Observed);
@@ -254,7 +254,7 @@ public class ExecuteServiceTaskTests
         var command = CreateCommand(serviceTask);
         var context = CreateContext(CreateInstance(), "myServiceTask");
 
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
@@ -269,7 +269,7 @@ public class ExecuteServiceTaskTests
         var command = CreateCommand(serviceTask);
         var context = CreateContext(CreateInstance(), "myServiceTask");
 
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
@@ -288,7 +288,7 @@ public class ExecuteServiceTaskTests
         var context = CreateContext(CreateInstance(), "myServiceTask");
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         // Assert
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
@@ -440,7 +440,7 @@ public class ExecuteServiceTaskTests
         var command = CreateCommand(serviceTask);
         var context = CreateContext(CreateInstance(), "myServiceTask");
 
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.Equal("Service task 'myServiceTask' failed: Try again", failed.ErrorMessage);
@@ -456,7 +456,7 @@ public class ExecuteServiceTaskTests
         var context = CreateContext(CreateInstance(), "nonExistentType");
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         // Assert
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
@@ -473,7 +473,7 @@ public class ExecuteServiceTaskTests
         var context = CreateContext(CreateInstance(), "myServiceTask");
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         // Assert
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
@@ -500,7 +500,7 @@ public class ExecuteServiceTaskTests
         var command = CreateCommand(serviceTask);
 
         // Act
-        var result = (await ((IWorkflowEngineCommand)command).Execute(context)).AfterCommit();
+        var result = (await ((IInstanceCommand)command).Execute(context)).AfterCommit();
 
         // Assert
         var success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);

@@ -42,7 +42,7 @@ public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase
     /// Stands in for whichever command the callback resolves: reports the carry it was handed and, on request,
     /// records a mailbox the way the mint does.
     /// </summary>
-    private sealed class CarryProbeCommand : IWorkflowEngineCommand
+    private sealed class CarryProbeCommand : IInstanceCommand
     {
         public static string Key => "CarryProbe";
 

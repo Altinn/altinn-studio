@@ -7,7 +7,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.ProcessEn
 /// its own before <see cref="ReleaseProcessingStatus"/>, because Storage refuses a confirmation in the save that
 /// hard-deletes the instance, as the release does with <c>autoDeleteOnProcessEnd</c>.
 /// </summary>
-internal sealed class ConfirmCompleteOnProcessEnd : IWorkflowEngineCommand
+internal sealed class ConfirmCompleteOnProcessEnd : IInstanceCommand
 {
     public static string Key => "ConfirmCompleteOnProcessEnd";
 

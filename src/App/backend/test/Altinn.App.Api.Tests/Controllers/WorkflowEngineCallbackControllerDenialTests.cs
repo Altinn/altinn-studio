@@ -33,7 +33,7 @@ public class WorkflowEngineCallbackControllerDenialTests : ApiTestBase
     /// Stands in for any command whose platform call is refused. The status code is all the app has to
     /// go on, which is why the diagnosis is broad and its message states its own precondition.
     /// </summary>
-    private sealed class ForbiddenCommand : IWorkflowEngineCommand
+    private sealed class ForbiddenCommand : IInstanceCommand
     {
         internal const string Key = "test-forbidden-command";
 

@@ -93,7 +93,7 @@ public class CleanupGeneratedFromTaskTests
         var (context, mutatorMock) = CreateContextWithMutator(instance);
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         // Assert
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
@@ -115,7 +115,7 @@ public class CleanupGeneratedFromTaskTests
         var (context, mutatorMock) = CreateContextWithMutator(instance);
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         // Assert
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
@@ -133,7 +133,7 @@ public class CleanupGeneratedFromTaskTests
         var (context, mutatorMock) = CreateContextWithMutator(instance);
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         // Assert
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);

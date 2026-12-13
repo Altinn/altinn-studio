@@ -13,7 +13,7 @@ using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskEnd;
 
-internal sealed class CommonTaskFinalization : IWorkflowEngineCommand
+internal sealed class CommonTaskFinalization : IInstanceCommand
 {
     public static string Key => "CommonTaskFinalization";
 

@@ -40,18 +40,18 @@ public class EnqueueAuxiliaryWorkflowsTests
             ],
         };
 
-    private static WorkflowEngineCommandContext CreateContext() =>
+    private static SnapshotCommandContext CreateContext(CommandRequestPayload? payload = null) =>
         new()
         {
-            StateCarry = new(),
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = _instanceId,
-            InstanceDataMutator = null!,
+            Instance = new() { Id = _instanceId.ToString() },
             CancellationToken = CancellationToken.None,
             Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = EnqueueAuxiliaryWorkflows.Key,
+                Payload = CommandPayloadSerializer.Serialize(payload),
                 WorkflowId = _primaryWorkflowId,
                 StepId = Guid.NewGuid(),
                 State = SignedTestState,
@@ -99,11 +99,11 @@ public class EnqueueAuxiliaryWorkflowsTests
                 }
             );
         var tokens = new RecordingCallbackTokenGenerator();
-        var command = new EnqueueAuxiliaryWorkflows(client.Object, tokens);
+        ISnapshotCommand command = new EnqueueAuxiliaryWorkflows(client.Object, tokens);
         var payload = new EnqueueAuxiliaryWorkflowsPayload(CreateEmbeddedRequest());
 
-        var commandContext = CreateContext();
-        WorkflowEngineCommandResult result = await command.Execute(commandContext, payload);
+        var commandContext = CreateContext(payload);
+        WorkflowEngineCommandResult result = await command.Execute(commandContext);
 
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Equal("ttd/test-app", capturedNs);

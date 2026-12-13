@@ -15,7 +15,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskStart
 /// task that is still visible at task start was created by this same transition (i.e. a retried
 /// attempt), which is exactly what idempotent task-start logic wants to see.
 /// </summary>
-internal sealed class CleanupGeneratedFromTask : IWorkflowEngineCommand
+internal sealed class CleanupGeneratedFromTask : IInstanceCommand
 {
     public static string Key => "CleanupGeneratedFromTask";
 

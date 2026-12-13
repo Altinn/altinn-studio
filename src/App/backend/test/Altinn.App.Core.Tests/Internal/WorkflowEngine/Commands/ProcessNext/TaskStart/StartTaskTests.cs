@@ -55,7 +55,7 @@ public class StartTaskTests
         };
     }
 
-    private static IWorkflowEngineCommand CreateCommand(IProcessTask processTask)
+    private static IInstanceCommand CreateCommand(IProcessTask processTask)
     {
         var services = new ServiceCollection();
         services.AddSingleton<AppImplementationFactory>();

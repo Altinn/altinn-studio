@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskStart;
 
-internal sealed class OnTaskStartingHook : IWorkflowEngineCommand
+internal sealed class OnTaskStartingHook : IInstanceCommand
 {
     public static string Key => "OnTaskStartingHook";
 

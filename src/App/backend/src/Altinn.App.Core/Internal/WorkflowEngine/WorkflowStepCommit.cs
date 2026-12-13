@@ -2,7 +2,6 @@ using System.Diagnostics;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
-using Altinn.App.Core.Internal.WorkflowEngine.Commands.AltinnEvents;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
@@ -21,7 +20,7 @@ internal sealed class WorkflowStepCommit(ILogger logger)
 
     internal async Task<StepOutcome> Run(StepRun run)
     {
-        if (run.ShouldLookUpSave && await TryFollow(run) is { } previous)
+        if (run.Payload.EarlierAttemptUnsettled && await TryFollow(run) is { } previous)
             return previous;
 
         WorkflowEngineCommandResult result;
@@ -254,7 +253,7 @@ internal sealed class WorkflowStepCommit(ILogger logger)
 }
 
 internal sealed record StepRun(
-    IWorkflowEngineCommand Command,
+    IInstanceCommand Command,
     AppIdentifier AppId,
     InstanceIdentifier InstanceId,
     InstanceDataUnitOfWork UnitOfWork,
@@ -265,18 +264,6 @@ internal sealed record StepRun(
 )
 {
     internal string CommandKey { get; } = Command.GetKey();
-
-    // Events and notifications can be enqueued or retried after Storage has deleted the instance.
-    internal bool ShouldLookUpSave =>
-        Payload.EarlierAttemptUnsettled
-        && Command
-            is not (
-                EnqueueAuxiliaryWorkflows
-                or InstanceCreatedAltinnEvent
-                or MovedToAltinnEvent
-                or CompletedAltinnEvent
-                or NotifyInstanceOwnerOnInstantiation
-            );
 
     // A replay can replace the instance and its current task.
     internal string? TaskId { get; } = UnitOfWork.Instance.Process?.CurrentTask?.ElementId;

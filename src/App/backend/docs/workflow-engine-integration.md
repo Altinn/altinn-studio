@@ -47,8 +47,12 @@ these rules:
 
 ## Callbacks
 
-A callback checks the callback token, restores the callback state, runs the command, saves what it staged in one save,
-and returns the re-signed state.
+A callback checks the token and verifies the signed state for the instance. An instance command stages changes on a
+unit of work. The callback saves them in one Storage request and returns the re-signed state.
+
+A snapshot command runs from the verified instance and returns the incoming state unchanged. The primary step that
+enqueues [auxiliary workflows](#auxiliary-workflows) and every step in those workflows run this way. They never
+contact Storage, even on retry, since the instance may have moved on or been deleted.
 
 | Response                | Meaning                                                                                          |
 | ----------------------- | ------------------------------------------------------------------------------------------------ |
@@ -68,8 +72,8 @@ and returns the re-signed state.
 - Every command is idempotent, because the engine retries steps.
 - An exception escaping a command normally gives the engine a retryable 500. If the callback's unit of work reports a
   missing or replaced element, the callback first [looks up the committed save](#saving-to-storage).
-- Commands and app hooks stage changes on the instance data unit of work and never write to Storage. While the
-  instance is processing, Storage rejects data and process writes that do not come from the workflow's own save.
+- Instance commands and app hooks leave the write to the callback. While the instance is processing, Storage rejects
+  data and process writes that do not come from the workflow's own save.
 - A deferral saves nothing and returns the incoming state, so the next attempt starts where this one did. A deferring
   step that changed data fails with a 422.
 
@@ -94,17 +98,16 @@ acquiring.
 
 ## Saving to Storage
 
-Each callback saves through Storage's aggregate mutation endpoint, with the engine's step ID as the `Idempotency-Key`.
+Instance commands save through Storage's aggregate mutation endpoint, with the step ID as the `Idempotency-Key`.
 Storage replays a save with the same key and previous instance version without comparing the body, since a retry can
 produce different bytes. On replay the callback discards its staged changes and uses the instance and versions
 returned with the committed save. A separate instance read could pick up a later write.
 
 The engine sets `earlierAttemptUnsettled` when a previous attempt failed, timed out or was interrupted. That
 attempt may have committed before the engine lost contact. The flag stays set across deferrals. Without it,
-the callback skips the initial lookup. Enqueuing auxiliary workflows, registering events and sending notifications
-also skip it. These steps can run from callback state after Storage has deleted the instance.
+the callback skips the initial lookup.
 
-For other flagged steps, the callback asks Storage for a save matching the step ID and the versions it would
+For a flagged instance command, the callback asks Storage for a save matching the step ID and the versions it would
 send on a write. On a match, the callback uses the committed result without running the handler or saving
 again. If there is no match, including when Storage returns 412 because the instance has advanced, the command
 runs. A read-only step can finish, and Storage checks the versions again on any write. Other lookup failures

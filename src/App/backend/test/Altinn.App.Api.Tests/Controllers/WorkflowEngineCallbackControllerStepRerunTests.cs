@@ -696,7 +696,7 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
             );
     }
 
-    private sealed class UncaughtReadCommand : IWorkflowEngineCommand
+    private sealed class UncaughtReadCommand : IInstanceCommand
     {
         public const string Key = "ReadsTheFileWithoutCatching";
 

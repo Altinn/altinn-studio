@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.ProcessEnd;
 
-internal sealed class OnProcessEndedHook : IWorkflowEngineCommand
+internal sealed class OnProcessEndedHook : IInstanceCommand
 {
     public static string Key => "OnProcessEndedHook";
 

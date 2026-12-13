@@ -168,7 +168,7 @@ public class CommonTaskInitializationTests
         var (context, mutatorMock) = CreateContextWithMutator(instance, new CommonTaskInitializationPayload(null));
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         // Assert
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
@@ -234,7 +234,7 @@ public class CommonTaskInitializationTests
         var context = CreateContext(unitOfWork, new CommonTaskInitializationPayload(null));
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         // Assert
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
@@ -299,7 +299,7 @@ public class CommonTaskInitializationTests
         var context = CreateContext(unitOfWork, new CommonTaskInitializationPayload(null));
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         // Assert: the created element is calculated before it is saved, so the form loads with the value
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
@@ -355,7 +355,7 @@ public class CommonTaskInitializationTests
         dataClient.Setup(x => x.GetDataBytes(1337, instanceGuid, dataGuid)).ReturnsAsync(expectedBytes);
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         // Assert
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
@@ -389,7 +389,7 @@ public class CommonTaskInitializationTests
         var (context, mutatorMock) = CreateContextWithMutator(instance, new CommonTaskInitializationPayload(null));
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         // Assert
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
@@ -427,7 +427,7 @@ public class CommonTaskInitializationTests
         var (context, mutatorMock) = CreateContextWithMutator(instance, new CommonTaskInitializationPayload(null));
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         // Assert
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
@@ -465,7 +465,7 @@ public class CommonTaskInitializationTests
         var (context, mutatorMock) = CreateContextWithMutator(instance, new CommonTaskInitializationPayload(prefill));
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         // Assert
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
@@ -514,7 +514,7 @@ public class CommonTaskInitializationTests
         var (context, mutatorMock) = CreateContextWithMutator(instance, new CommonTaskInitializationPayload(null));
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IInstanceCommand)command).Execute(context);
 
         // Assert
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);

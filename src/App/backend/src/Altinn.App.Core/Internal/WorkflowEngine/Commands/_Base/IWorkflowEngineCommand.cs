@@ -12,15 +12,6 @@ internal interface IWorkflowEngineCommand
 {
     string GetKey();
 
-    Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context);
-
-    /// <summary>
-    /// What follows when an earlier run committed the step's save, without running the handler again: success, unless
-    /// the save carries a verdict to go on from (<see cref="CommittedRunWorkflowEngineCommandResult"/>).
-    /// </summary>
-    Task<WorkflowEngineCommandResult> FollowCommittedRun(WorkflowEngineCommandContext context) =>
-        Task.FromResult<WorkflowEngineCommandResult>(new SuccessfulWorkflowEngineCommandResult());
-
     /// <summary>
     /// The command's default per-step execution options (timeout / retry strategy). This is the middle
     /// resolution tier: it overrides the engine's global defaults but is itself overridden by the options the
@@ -30,15 +21,38 @@ internal interface IWorkflowEngineCommand
     ProcessStepOptions? DefaultStepOptions => null;
 }
 
-/// <summary>
-/// Represents a command that can be executed by the workflow engine with a typed request payload.
-/// </summary>
-/// <typeparam name="TRequestPayload">The type of the request payload this command expects.</typeparam>
-/// <remarks>
-/// <strong>IMPORTANT: All implementations MUST be idempotent - commands may be retried on failure.</strong>
-/// </remarks>
-internal interface IWorkflowEngineCommand<in TRequestPayload> : IWorkflowEngineCommand
-    where TRequestPayload : CommandRequestPayload
+internal interface IInstanceCommand : IWorkflowEngineCommand
 {
-    Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context, TRequestPayload payload);
+    Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context);
+
+    /// <summary>
+    /// What follows when an earlier run committed the step's save, without running the handler again: success, unless
+    /// the save carries a verdict to go on from (<see cref="CommittedRunWorkflowEngineCommandResult"/>).
+    /// </summary>
+    Task<WorkflowEngineCommandResult> FollowCommittedRun(WorkflowEngineCommandContext context) =>
+        Task.FromResult<WorkflowEngineCommandResult>(new SuccessfulWorkflowEngineCommandResult());
+}
+
+/// <summary>
+/// Runs from verified callback state because the instance may have moved on or been deleted.
+/// Return plain success or failure. The callback forwards the original state unchanged on success.
+/// </summary>
+internal interface ISnapshotCommand : IWorkflowEngineCommand
+{
+    static abstract string Key { get; }
+
+    Task<WorkflowEngineCommandResult> Execute(SnapshotCommandContext context);
+}
+
+internal interface ISnapshotCommand<TPayload> : ISnapshotCommand
+    where TPayload : CommandRequestPayload
+{
+    Task<WorkflowEngineCommandResult> ISnapshotCommand.Execute(SnapshotCommandContext context) =>
+        CommandExecution.WithPayload(
+            GetKey(),
+            () => CommandPayloadSerializer.Deserialize<CommandRequestPayload>(context.Payload.Payload) as TPayload,
+            payload => Execute(context, payload)
+        );
+
+    Task<WorkflowEngineCommandResult> Execute(SnapshotCommandContext context, TPayload payload);
 }

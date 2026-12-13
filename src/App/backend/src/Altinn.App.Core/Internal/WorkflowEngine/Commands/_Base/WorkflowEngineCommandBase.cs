@@ -8,7 +8,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 /// Handles deserialization and validation of the payload before delegating to the typed Execute method.
 /// </summary>
 /// <typeparam name="TRequestPayload">The type of the request payload this command expects.</typeparam>
-internal abstract class WorkflowEngineCommandBase<TRequestPayload> : IWorkflowEngineCommand<TRequestPayload>
+internal abstract class WorkflowEngineCommandBase<TRequestPayload> : IInstanceCommand
     where TRequestPayload : CommandRequestPayload
 {
     public abstract string GetKey();
@@ -21,21 +21,46 @@ internal abstract class WorkflowEngineCommandBase<TRequestPayload> : IWorkflowEn
     /// </summary>
     public virtual ProcessStepOptions? DefaultStepOptions => null;
 
-    Task<WorkflowEngineCommandResult> IWorkflowEngineCommand.Execute(WorkflowEngineCommandContext context) =>
-        WithPayload(context, Execute);
+    Task<WorkflowEngineCommandResult> IInstanceCommand.Execute(WorkflowEngineCommandContext context) =>
+        CommandExecution.WithPayload(GetKey(), () => ResolvePayload(context), payload => Execute(context, payload));
 
-    Task<WorkflowEngineCommandResult> IWorkflowEngineCommand.FollowCommittedRun(WorkflowEngineCommandContext context) =>
-        WithPayload(context, FollowCommittedRun);
+    Task<WorkflowEngineCommandResult> IInstanceCommand.FollowCommittedRun(WorkflowEngineCommandContext context) =>
+        CommandExecution.WithPayload(
+            GetKey(),
+            () => ResolvePayload(context),
+            payload => FollowCommittedRun(context, payload)
+        );
 
-    private Task<WorkflowEngineCommandResult> WithPayload(
+    protected virtual TRequestPayload? ResolvePayload(WorkflowEngineCommandContext context) =>
+        CommandPayloadSerializer.Deserialize<CommandRequestPayload>(context.Payload.Payload) is TRequestPayload payload
+            ? payload
+            : null;
+
+    public abstract Task<WorkflowEngineCommandResult> Execute(
         WorkflowEngineCommandContext context,
-        Func<WorkflowEngineCommandContext, TRequestPayload, Task<WorkflowEngineCommandResult>> run
+        TRequestPayload payload
+    );
+
+    /// <inheritdoc cref="IInstanceCommand.FollowCommittedRun"/>
+    public virtual Task<WorkflowEngineCommandResult> FollowCommittedRun(
+        WorkflowEngineCommandContext context,
+        TRequestPayload payload
+    ) => Task.FromResult<WorkflowEngineCommandResult>(new SuccessfulWorkflowEngineCommandResult());
+}
+
+internal static class CommandExecution
+{
+    public static Task<WorkflowEngineCommandResult> WithPayload<TPayload>(
+        string commandKey,
+        Func<TPayload?> resolve,
+        Func<TPayload, Task<WorkflowEngineCommandResult>> run
     )
+        where TPayload : CommandRequestPayload
     {
-        TRequestPayload? payload;
+        TPayload? payload;
         try
         {
-            payload = ResolvePayload(context);
+            payload = resolve();
         }
         catch (JsonException)
         {
@@ -48,7 +73,6 @@ internal abstract class WorkflowEngineCommandBase<TRequestPayload> : IWorkflowEn
 
         if (payload is null)
         {
-            string commandKey = GetKey();
             return Task.FromResult<WorkflowEngineCommandResult>(
                 FailedWorkflowEngineCommandResult.Permanent(
                     $"{commandKey} payload is missing or invalid",
@@ -57,22 +81,6 @@ internal abstract class WorkflowEngineCommandBase<TRequestPayload> : IWorkflowEn
             );
         }
 
-        return run(context, payload);
+        return run(payload);
     }
-
-    protected virtual TRequestPayload? ResolvePayload(WorkflowEngineCommandContext context) =>
-        CommandPayloadSerializer.Deserialize<CommandRequestPayload>(context.Payload.Payload) is TRequestPayload payload
-            ? payload
-            : null;
-
-    public abstract Task<WorkflowEngineCommandResult> Execute(
-        WorkflowEngineCommandContext context,
-        TRequestPayload payload
-    );
-
-    /// <inheritdoc cref="IWorkflowEngineCommand.FollowCommittedRun"/>
-    public virtual Task<WorkflowEngineCommandResult> FollowCommittedRun(
-        WorkflowEngineCommandContext context,
-        TRequestPayload payload
-    ) => Task.FromResult<WorkflowEngineCommandResult>(new SuccessfulWorkflowEngineCommandResult());
 }

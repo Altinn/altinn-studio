@@ -12,17 +12,13 @@ namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Commands.AltinnEvents;
 
 public class InstanceCreatedAltinnEventTests
 {
-    private static WorkflowEngineCommandContext CreateContext(Instance instance)
+    private static SnapshotCommandContext CreateContext(Instance instance)
     {
-        var mutatorMock = new Mock<IInstanceDataMutator>();
-        mutatorMock.Setup(x => x.Instance).Returns(instance);
-
-        return new WorkflowEngineCommandContext
+        return new SnapshotCommandContext
         {
-            StateCarry = new(),
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
-            InstanceDataMutator = mutatorMock.Object,
+            Instance = instance,
             CancellationToken = CancellationToken.None,
             Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload

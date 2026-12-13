@@ -445,7 +445,7 @@ public class MintMailboxTests
     public async Task Execute_WithAMissingPayload_FailsPermanently()
     {
         var minter = new RecordingMailboxMinter();
-        IWorkflowEngineCommand command = CreateCommand(new ArchivingTask(), minter);
+        IInstanceCommand command = CreateCommand(new ArchivingTask(), minter);
         WorkflowEngineCommandContext context = CreateContext();
         context = context with { Payload = context.Payload with { Payload = null } };
 

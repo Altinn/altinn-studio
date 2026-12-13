@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskAbandon;
 
-internal sealed class OnTaskAbandonHook : IWorkflowEngineCommand
+internal sealed class OnTaskAbandonHook : IInstanceCommand
 {
     public static string Key => "OnTaskAbandonHook";
 

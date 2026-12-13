@@ -2,8 +2,19 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
+using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
+
+internal sealed record SnapshotCommandContext
+{
+    public required Instance Instance { get; init; }
+    public required AppIdentifier AppId { get; init; }
+    public required InstanceIdentifier InstanceId { get; init; }
+    public required Actor Actor { get; init; }
+    public required AppCallbackPayload Payload { get; init; }
+    public required CancellationToken CancellationToken { get; init; }
+}
 
 internal struct WorkflowEngineCommandContext
 {
@@ -11,7 +22,7 @@ internal struct WorkflowEngineCommandContext
     public InstanceIdentifier InstanceId { get; init; }
 
     /// <summary>
-    /// The unit of work every command reads and writes instance data through. <c>required</c> because a struct's
+    /// The unit of work the command reads and writes instance data through. <c>required</c> because a struct's
     /// fields default to <c>null</c> however non-nullable their type reads, so a construction site that forgets one
     /// would hand the command a <see cref="NullReferenceException"/> at first use instead of a compile error.
     /// </summary>
