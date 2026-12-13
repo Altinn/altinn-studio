@@ -110,8 +110,9 @@ retries:
 The step's error names the deadline and keeps the step's last error, so a caller can still tell what went wrong.
 
 A [deferral](#deferral-durable-yield) ends the deadline: the workflow parks as usual, and the step waits as long as its
-wait budget allows. A caller that waits for a workflow has its answer once the workflow parks, and the deadline only
-bounds that wait.
+wait budget allows. The workflow is then `Waiting`, which a wait for a settled workflow does not count as settled. A
+caller that should have its answer once the workflow parks, as instance creation does, watches for `Waiting` and ends
+its own wait there.
 
 A caller sets the deadline inside its own wait, so a workflow the engine can run has failed, completed or parked by the
 time the caller gives up. A workflow that waits for a dependency, a later `startAt` or a mailbox message does not run
