@@ -6,6 +6,61 @@ namespace Altinn.Studio.StudioctlServer.Studioctl;
 
 internal static partial class UpgradePresentation
 {
+    private static string TaskBindingText(UpgradeFinding finding, TaskBindingDecision action)
+    {
+        var file = AppPaths.ProjectRelative(AppPaths.Metadata);
+        var bindings = finding.Evidence.Select(e => e.Binding).OfType<TaskBindingLocation>();
+        var ids = string.Join(", ", bindings.Select(b => $"'{b.DataTypeId ?? "<unknown>"}'").Distinct());
+        if (finding.Disposition == UpgradeDisposition.Blocked)
+            return $"Skipped taskId migration for data type(s) {ids} in {file}. Resolve the prerequisite and rerun the upgrade.";
+
+        return action switch
+        {
+            TaskBindingDecision.ConvertTaskId =>
+                $"Replaced taskId with taskIds on data type(s) {ids} in {file}; v9 reads only taskIds.",
+            TaskBindingDecision.RedundantTaskId =>
+                $"Removed taskId from data type(s) {ids} in {file}: their taskIds lists the same task, and v9 reads only taskIds.",
+            TaskBindingDecision.EmptyTaskId =>
+                $"Removed the empty taskId from data type(s) {ids} in {file}: it bound them to no task.",
+            TaskBindingDecision.InvalidTaskId =>
+                $"Data type(s) {ids} in {file} have a taskId that is not a string, and v9 cannot read the file with it. Replace it with \"taskIds\": [\"<task id>\"], or remove it.",
+            TaskBindingDecision.InvalidTaskIds =>
+                $"Data type(s) {WithTasks(bindings)} in {file} have a taskIds that is not a list of task ids. Make taskIds the list of their tasks, and remove taskId.",
+            TaskBindingDecision.ConflictingBinding =>
+                $"Data type(s) {WithTasks(bindings)} in {file} have conflicting task bindings. Keep the intended tasks in taskIds and remove taskId.",
+            TaskBindingDecision.DuplicateBinding =>
+                $"Data type(s) {ids} in {file} have repeated task bindings. Keep one taskIds property per data type and remove the old taskId declarations.",
+            TaskBindingDecision.AmbiguousDataType =>
+                $"Give each data type in {file} one unique ID before migrating task bindings for {ids}.",
+            _ => throw new ArgumentOutOfRangeException(nameof(action)),
+        };
+    }
+
+    private static string MetadataText(UpgradeFinding finding)
+    {
+        if (finding.Detail is TaskBindingDecision decision)
+            return TaskBindingText(finding, decision);
+
+        var file = AppPaths.ProjectRelative(AppPaths.Metadata);
+        return finding.Code switch
+        {
+            "metadata.repeatedId" =>
+                $"More than one data type in {file} is named '{finding.Subject}'. Review the declarations and their references together.",
+            "metadata.duplicateDataTypes" => $"Combine the declarations in {file} into one dataTypes array.",
+            "metadata.unreadable" =>
+                $"Could not read {file}. Check the UTF-8 encoding, JSON syntax and dataTypes array.",
+            "metadata.verificationFailed" =>
+                $"The proposed edit to {file} did not preserve the intended task bindings.",
+            "metadata.duplicateEFormidling" => $"Keep one eFormidling configuration in {file} and rerun the upgrade.",
+            "metadata.pdfBinding" =>
+                $"Check enablePdfCreation, appLogic and the task declarations in {file}. The original PDF flags and process were kept.",
+            _ => MetadataFileText(finding) ?? Fallback(finding),
+        };
+    }
+
+    private static string WithTasks(IEnumerable<TaskBindingLocation> bindings) =>
+        string.Join(", ", bindings.Select(b => $"'{b.DataTypeId ?? "<unknown>"}' (taskId '{b.TaskId}')"));
+
     private static string? MetadataFileText(UpgradeFinding finding)
     {
         const string legacy = ContributorDeclaration.LegacyName;

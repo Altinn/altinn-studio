@@ -122,6 +122,7 @@ public sealed class DataTypeTaskIdsMigrationTests : AppSource
         var result = Plan(TaskBindingApps.Legacy, canEdit: false);
         Assert.Empty(result.Edits);
         var finding = Assert.Single(result.Findings);
+        Assert.IsType<TaskBindingDecision.ConvertTaskId>(finding.Detail);
         Assert.Equal(UpgradeDisposition.Blocked, finding.Disposition);
         Assert.Equal("ALTINNAPP0603", Assert.Single(finding.Evidence).Binding?.DiagnosticId);
     }
@@ -132,6 +133,7 @@ public sealed class DataTypeTaskIdsMigrationTests : AppSource
         var result = Plan(TaskBindingApps.Conflicting);
         Assert.Empty(result.Edits);
         var finding = Assert.Single(result.Findings);
+        Assert.IsType<TaskBindingDecision.ConflictingBinding>(finding.Detail);
         Assert.Equal("metadata.conflictingBinding", finding.Code);
         Assert.Equal(UpgradeSeverity.Manual, finding.Severity);
         var location = Assert.IsType<TaskBindingLocation>(Assert.Single(finding.Evidence).Binding);

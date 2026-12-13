@@ -19,8 +19,7 @@ internal static class DataTypeTaskIdsMigration
         if (document.HasDuplicateDataTypes)
             return DocumentIssue(source.Path, "metadata.duplicateDataTypes");
 
-        var actions = TaskBindingPolicy.Decide(document);
-        var findings = Describe(source.Path, document, actions, canEdit);
+        var (edits, findings) = InspectBindings(source.Path, document, canEdit);
         foreach (var duplicate in new DataTypeDeclarations(document).Duplicates)
         {
             findings.Add(
@@ -37,12 +36,9 @@ internal static class DataTypeTaskIdsMigration
                 }
             );
         }
-        if (!canEdit || actions.All(a => a.Edit == TaskIdEdit.Keep))
+        if (!canEdit || edits.All(edit => edit == TaskIdEdit.Keep))
             return new MigrationResult(findings: findings);
 
-        var edits = new TaskIdEdit[document.DataTypes.Count];
-        foreach (var action in actions)
-            edits[action.Index] = action.Edit;
         var text = document.ApplyTaskIdEdits(edits);
         if (!TaskBindingPolicy.Preserves(document, FormsMetadata.Parse(text), edits))
             return DocumentIssue(source.Path, "metadata.verificationFailed", failed: true);
@@ -55,24 +51,28 @@ internal static class DataTypeTaskIdsMigration
         return new MigrationResult(findings: findings, edits: [updated]);
     }
 
-    private static List<UpgradeFinding> Describe(
+    private static (TaskIdEdit[] Edits, List<UpgradeFinding> Findings) InspectBindings(
         AppFilePath path,
         FormsMetadata document,
-        List<TaskBindingPolicy.Decision> actions,
         bool canEdit
     )
     {
         var cursor = 0;
         var line = 1;
-        var groups = new Dictionary<string, List<UpgradeEvidence>>(StringComparer.Ordinal);
-        foreach (var action in actions)
+        var edits = new TaskIdEdit[document.DataTypes.Count];
+        var groups = new OrderedDictionary<TaskBindingDecision, List<UpgradeEvidence>>();
+        for (var index = 0; index < document.DataTypes.Count; index++)
         {
-            if (!groups.TryGetValue(action.Code, out var locations))
+            var binding = document.DataTypes[index];
+            if (TaskBindingPolicy.Decide(binding) is not { } decision)
+                continue;
+
+            edits[index] = decision.Edit;
+            if (!groups.TryGetValue(decision, out var locations))
             {
                 locations = [];
-                groups.Add(action.Code, locations);
+                groups.Add(decision, locations);
             }
-            var binding = document.DataTypes[action.Index];
             var check = V9TaskIdFinding.Check(binding);
             foreach (var declaration in binding.TaskIdDeclarations)
             {
@@ -88,7 +88,7 @@ internal static class DataTypeTaskIdsMigration
                     new UpgradeEvidence(path.Value, line, "") with
                     {
                         Binding = new TaskBindingLocation(
-                            action.Index,
+                            index,
                             binding.Id,
                             declaration.Value,
                             diagnostic,
@@ -103,24 +103,7 @@ internal static class DataTypeTaskIdsMigration
             }
         }
 
-        return
-        [
-            .. actions
-                .DistinctBy(a => a.Code)
-                .Select(action =>
-                {
-                    var manual = action.Edit == TaskIdEdit.Keep;
-                    var automatic = canEdit ? UpgradeDisposition.Verified : UpgradeDisposition.Blocked;
-                    return UpgradeFinding.Decision(
-                        action.Code,
-                        "metadata",
-                        manual ? "resolveBinding" : "migrateBinding",
-                        manual ? UpgradeSeverity.Manual : UpgradeSeverity.Info,
-                        manual ? UpgradeDisposition.Manual : automatic,
-                        groups[action.Code]
-                    );
-                }),
-        ];
+        return (edits, [.. groups.Select(group => group.Key.Report(group.Value, canEdit))]);
     }
 
     private static MigrationResult DocumentIssue(AppFilePath path, string code, bool failed = false) =>

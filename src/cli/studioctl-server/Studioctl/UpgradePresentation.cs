@@ -220,54 +220,10 @@ internal static partial class UpgradePresentation
                     || finding.Code == "v9.assets.conflict" => AssetsText(finding),
             "pdf.reviewLayout" when finding.Evidence is [{ Pdf: { } pdf }] =>
                 $"Review the custom PDF layout '{pdf.LayoutName}' for task '{pdf.TaskId}'. It cannot be moved automatically to its own service task layout.",
-            _ when finding.Code.StartsWith("metadata.", StringComparison.Ordinal) => MetadataFileText(finding)
-                ?? MetadataText(finding),
+            _ when finding.Code.StartsWith("metadata.", StringComparison.Ordinal) => MetadataText(finding),
             _ when finding.RuleId == "layouts.tasks" => LayoutText(finding),
             _ => ProcessText(finding) ?? PdfText(finding) ?? EFormidlingText(finding) ?? Fallback(finding),
         };
-
-    private static string MetadataText(UpgradeFinding finding)
-    {
-        var file = AppPaths.ProjectRelative(AppPaths.Metadata);
-        var bindings = finding.Evidence.Select(e => e.Binding).OfType<TaskBindingLocation>();
-        var ids = string.Join(", ", bindings.Select(b => $"'{b.DataTypeId ?? "<unknown>"}'").Distinct());
-        if (finding.Disposition == UpgradeDisposition.Blocked)
-            return $"Skipped taskId migration for data type(s) {ids} in {file}. Resolve the prerequisite and rerun the upgrade.";
-
-        return finding.Code switch
-        {
-            "metadata.convertTaskId" =>
-                $"Replaced taskId with taskIds on data type(s) {ids} in {file}; v9 reads only taskIds.",
-            "metadata.redundantTaskId" =>
-                $"Removed taskId from data type(s) {ids} in {file}: their taskIds lists the same task, and v9 reads only taskIds.",
-            "metadata.emptyTaskId" =>
-                $"Removed the empty taskId from data type(s) {ids} in {file}: it bound them to no task.",
-            "metadata.invalidTaskId" =>
-                $"Data type(s) {ids} in {file} have a taskId that is not a string, and v9 cannot read the file with it. Replace it with \"taskIds\": [\"<task id>\"], or remove it.",
-            "metadata.invalidTaskIds" =>
-                $"Data type(s) {WithTasks(bindings)} in {file} have a taskIds that is not a list of task ids. Make taskIds the list of their tasks, and remove taskId.",
-            "metadata.conflictingBinding" =>
-                $"Data type(s) {WithTasks(bindings)} in {file} have conflicting task bindings. Keep the intended tasks in taskIds and remove taskId.",
-            "metadata.duplicateBinding" =>
-                $"Data type(s) {ids} in {file} have repeated task bindings. Keep one taskIds property per data type and remove the old taskId declarations.",
-            "metadata.repeatedId" =>
-                $"More than one data type in {file} is named '{finding.Subject}'. Review the declarations and their references together.",
-            "metadata.ambiguousDataType" =>
-                $"Give each data type in {file} one unique ID before migrating task bindings for {ids}.",
-            "metadata.duplicateDataTypes" => $"Combine the declarations in {file} into one dataTypes array.",
-            "metadata.unreadable" =>
-                $"Could not read {file}. Check the UTF-8 encoding, JSON syntax and dataTypes array.",
-            "metadata.verificationFailed" =>
-                $"The proposed edit to {file} did not preserve the intended task bindings.",
-            "metadata.duplicateEFormidling" => $"Keep one eFormidling configuration in {file} and rerun the upgrade.",
-            "metadata.pdfBinding" =>
-                $"Check enablePdfCreation, appLogic and the task declarations in {file}. The original PDF flags and process were kept.",
-            _ => Fallback(finding),
-        };
-    }
-
-    private static string WithTasks(IEnumerable<TaskBindingLocation> bindings) =>
-        string.Join(", ", bindings.Select(b => $"'{b.DataTypeId ?? "<unknown>"}' (taskId '{b.TaskId}')"));
 
     private static string LayoutText(UpgradeFinding finding)
     {

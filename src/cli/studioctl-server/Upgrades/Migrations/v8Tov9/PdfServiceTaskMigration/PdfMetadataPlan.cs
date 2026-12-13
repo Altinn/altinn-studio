@@ -35,7 +35,7 @@ internal sealed record PdfMetadataPlan(
 
             // Retiring a flag while its task is unresolved would lose the link needed to move PDF generation.
             if (
-                TaskBindingPolicy.TasksForPdf(i, binding) is not { } taskIds
+                TaskBindingPolicy.TasksForPdf(binding) is not { } taskIds
                 || binding.HasInvalidId
                 || binding.HasDuplicateId
                 || (binding.Id is { } id && string.IsNullOrWhiteSpace(id))

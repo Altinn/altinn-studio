@@ -6,52 +6,39 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// <summary>Task and PDF plans must agree about the bindings that can safely move from v8 to v9.</summary>
 internal static class TaskBindingPolicy
 {
-    internal readonly record struct Decision(int Index, string Code, TaskIdEdit Edit = TaskIdEdit.Keep);
-
-    internal static List<Decision> Decide(FormsMetadata document)
-    {
-        var actions = new List<Decision>();
-        for (var i = 0; i < document.DataTypes.Count; i++)
-        {
-            if (Decide(i, document.DataTypes[i]) is { } action)
-                actions.Add(action);
-        }
-        return actions;
-    }
-
-    private static Decision? Decide(int index, DataTypeDeclaration binding)
+    internal static TaskBindingDecision? Decide(DataTypeDeclaration binding)
     {
         if (binding.TaskId is null)
             return null;
         // Two array entries with the same ID keep their own bindings. Two ID properties on one entry
         // are ambiguous even if the app can read the last one.
         if (string.IsNullOrEmpty(binding.Id) || binding.HasDuplicateId)
-            return new(index, "metadata.ambiguousDataType");
+            return new TaskBindingDecision.AmbiguousDataType();
         if (binding.TaskIdDeclarations.Count > 1 || binding.HasDuplicateTaskIds)
-            return new(index, "metadata.duplicateBinding");
+            return new TaskBindingDecision.DuplicateBinding();
 
         var source = new V8TaskBinding(binding);
         if (!source.IsReadable)
-            return new(index, "metadata.invalidTaskId");
+            return new TaskBindingDecision.InvalidTaskId();
         if (binding.TaskIdsKind is not (TaskIdsKind.Missing or TaskIdsKind.Array))
-            return new(index, "metadata.invalidTaskIds");
+            return new TaskBindingDecision.InvalidTaskIds();
         if (source.TaskId is null)
-            return new(index, "metadata.emptyTaskId", TaskIdEdit.Remove);
+            return new TaskBindingDecision.EmptyTaskId();
         if (binding.TaskIdsKind == TaskIdsKind.Missing)
-            return new(index, "metadata.convertTaskId", TaskIdEdit.ReplaceWithList);
+            return new TaskBindingDecision.ConvertTaskId();
         return new V9TaskBinding(binding).IsBoundTo(source.TaskId)
-            ? new(index, "metadata.redundantTaskId", TaskIdEdit.Remove)
-            : new(index, "metadata.conflictingBinding");
+            ? new TaskBindingDecision.RedundantTaskId()
+            : new TaskBindingDecision.ConflictingBinding();
     }
 
     // The PDF migration can run before conversion, after it, or on a partially upgraded app. It must
     // never erase a flag when the two versions disagree about which task needs the PDF.
-    internal static ValueList<string>? TasksForPdf(int index, DataTypeDeclaration binding)
+    internal static ValueList<string>? TasksForPdf(DataTypeDeclaration binding)
     {
         if (
             binding.HasDuplicateTaskIds
             || binding.TaskIdsKind is not (TaskIdsKind.Missing or TaskIdsKind.Array)
-            || Decide(index, binding) is { Edit: TaskIdEdit.Keep }
+            || Decide(binding) is { Edit: TaskIdEdit.Keep }
         )
             return null;
 
@@ -83,7 +70,7 @@ internal static class TaskBindingPolicy
             var after = candidate.DataTypes[i];
             var expectedKind = edits[i] == TaskIdEdit.ReplaceWithList ? TaskIdsKind.Array : before.TaskIdsKind;
             if (
-                Decide(i, before)?.Edit != edits[i]
+                Decide(before)?.Edit != edits[i]
                 || after.TaskId is not null
                 || after.HasDuplicateTaskIds
                 || after.TaskIdsKind != expectedKind
@@ -92,5 +79,47 @@ internal static class TaskBindingPolicy
                 return false;
         }
         return true;
+    }
+}
+
+/// <summary>A decision determines both the permitted edit and its stable reporting code.</summary>
+internal abstract record TaskBindingDecision : UpgradeDetail
+{
+    private TaskBindingDecision(string code, TaskIdEdit edit = TaskIdEdit.Keep) => (Code, Edit) = (code, edit);
+
+    private string Code { get; }
+    internal TaskIdEdit Edit { get; }
+
+    internal sealed record ConvertTaskId() : TaskBindingDecision("metadata.convertTaskId", TaskIdEdit.ReplaceWithList);
+
+    internal sealed record EmptyTaskId() : TaskBindingDecision("metadata.emptyTaskId", TaskIdEdit.Remove);
+
+    internal sealed record RedundantTaskId() : TaskBindingDecision("metadata.redundantTaskId", TaskIdEdit.Remove);
+
+    internal sealed record InvalidTaskId() : TaskBindingDecision("metadata.invalidTaskId");
+
+    internal sealed record InvalidTaskIds() : TaskBindingDecision("metadata.invalidTaskIds");
+
+    internal sealed record ConflictingBinding() : TaskBindingDecision("metadata.conflictingBinding");
+
+    internal sealed record DuplicateBinding() : TaskBindingDecision("metadata.duplicateBinding");
+
+    internal sealed record AmbiguousDataType() : TaskBindingDecision("metadata.ambiguousDataType");
+
+    internal UpgradeFinding Report(IReadOnlyList<UpgradeEvidence> sites, bool canEdit)
+    {
+        var manual = Edit == TaskIdEdit.Keep;
+        var automatic = canEdit ? UpgradeDisposition.Verified : UpgradeDisposition.Blocked;
+        return UpgradeFinding.Decision(
+            Code,
+            "metadata",
+            manual ? "resolveBinding" : "migrateBinding",
+            manual ? UpgradeSeverity.Manual : UpgradeSeverity.Info,
+            manual ? UpgradeDisposition.Manual : automatic,
+            sites
+        ) with
+        {
+            Detail = this,
+        };
     }
 }
