@@ -6,7 +6,7 @@ Run `studioctl app upgrade v9` in an app checkout. By default the command requir
 
 ## Review the design
 
-Start with [one task binding](#a-task-binding). Follow it through the [executable example](studioctl-server-tests/Upgrade/MetadataUpgradeTests.cs), then read the [entry point](studioctl-server/Studioctl/Upgrade/v8Tov9/V8Tov9Upgrade.cs) and the [execution tests](studioctl-server-tests/Upgrade/UpgradeExecutionTests.cs). Three questions drive the design.
+Start with [one task binding](#a-task-binding). Follow it through the [executable example](studioctl-server-tests/Upgrade/MetadataUpgradeTests.cs), then read the [entry point](studioctl-server/Upgrades/Migrations/v8Tov9/V8Tov9Upgrade.cs) and the [execution tests](studioctl-server-tests/Upgrade/UpgradeExecutionTests.cs). Three questions drive the design.
 
 1. Can a caller ask what a document means in two library versions without running an upgrade?
 2. Can a rule propose an edit or explain a problem without taking responsibility for writing the checkout?
@@ -20,14 +20,14 @@ The server owns execution. The CLI still uses its buffered response. Preview, st
 | --- | --- |
 | [Domain/App](../common/dotnet/Altinn.Studio.Common/src/Domain/App) | Pure read-side model of app files and cross-document relationships without file access, Roslyn or MSBuild. |
 | [Common.AppTesting](../common/dotnet/Altinn.Studio.Common.AppTesting) | Supply immutable app fixtures for tests. |
-| [Planning](studioctl-server/Studioctl/Upgrade/Planning) | Define a rule and its inputs, edit proposals and single-use plan. |
-| [Execution](studioctl-server/Studioctl/Upgrade/Execution) | Read files, run tools, check prerequisites, verify changes through the journal and publish them. |
-| [Migrations](studioctl-server/Studioctl/Upgrade) | Decide which changes take an app from one version to another, including v8→v9 surgical JSON editors. |
-| [Reporting](studioctl-server/Studioctl/Upgrade/Reporting) | Record activities, steps, flat findings and evidence. |
+| [Planning](studioctl-server/Upgrades/Planning) | Define a rule and its inputs, edit proposals and single-use plan. |
+| [Execution](studioctl-server/Upgrades/Execution) | Read files, run tools, check prerequisites, verify changes through the journal and publish them. |
+| [Migrations](studioctl-server/Upgrades/Migrations) | Decide which changes take an app from one version to another, including v8→v9 surgical JSON editors. |
+| [Reporting](studioctl-server/Upgrades/Reporting) | Record activities, steps, flat findings and evidence. |
 | [AppUpgradeService](studioctl-server/Studioctl/AppUpgradeService.cs) | Check the checkout, request a plan, apply it once and stage verified paths. |
 | [UpgradePresentation](studioctl-server/Studioctl/UpgradePresentation.cs) | Thin adapter projecting steps and co-located finding messages onto the existing [CLI](internal/cmd/app.go) response. |
 
-A forms app has several independent versions. Its backend library determines how the app interprets metadata. Its frontend and deployment contract answer different questions. Common owns the read-side rules for each supported library major. The server owns the transition between majors, surgical document edits and SDK dependencies. [UpgradeMigrations.For](studioctl-server/Studioctl/Upgrade/UpgradeMigrations.cs) selects one migration family. A new target supplies its prerequisites, rule order, final checks and interpretation of the resulting project version. For example, [v9](studioctl-server/Studioctl/Upgrade/v8Tov9/V8Tov9Upgrade.cs) checks SDK selection before copying the checkout and verifies the package references after the last edit.
+A forms app has several independent versions. Its backend library determines how the app interprets metadata. Its frontend and deployment contract answer different questions. Common owns the read-side rules for each supported library major. The server owns the transition between majors, surgical document edits and SDK dependencies. [UpgradeMigrations.For](studioctl-server/Upgrades/Migrations/UpgradeMigrations.cs) selects one migration family. A new target supplies its prerequisites, rule order, final checks and interpretation of the resulting project version. For example, [v9](studioctl-server/Upgrades/Migrations/v8Tov9/V8Tov9Upgrade.cs) checks SDK selection before copying the checkout and verifies the package references after the last edit.
 
 [AppPaths](../common/dotnet/Altinn.Studio.Common/src/Domain/App/AppPaths.cs) defines where a file belongs. [AppFilePath](../common/dotnet/Altinn.Studio.Common/src/Domain/App/AppFilePath.cs) describes an observed file. Use the latter for edits and evidence. A missing file under `App/` must never redirect an edit to a similarly named file at the repository root.
 
@@ -39,11 +39,11 @@ The domain distinguishes v7, v8 and v9 when the evidence establishes a major. Pr
 
 Read each forms document once per revision. Keep the declaration, its location and any repetitions. Share that representation across versions. Give each major its own interpretation where the meaning changes. The migration can then check that the target preserves what the source meant.
 
-[ProjectChecks](studioctl-server/Studioctl/Upgrade/v8Tov9/ProjectChecks.cs) decides which declarations this editor can change. Common may resolve a property from an imported file even when the editor cannot safely change the reference.
+[ProjectChecks](studioctl-server/Upgrades/Migrations/v8Tov9/ProjectChecks.cs) decides which declarations this editor can change. Common may resolve a property from an imported file even when the editor cannot safely change the reference.
 
 The package editor preserves the spelling of the MSBuild `Version` attribute. When several dependency paths require different versions, restore repair uses the highest reported floor and preserves higher pins. Before publication the engine reads the resulting declarations from the candidate snapshot. If a direct API or Core reference disappeared, fell below its previous pin or the selected floor, or moved to a different major, the plan cannot be applied. [Project checks and tests](studioctl-server-tests/Upgrade/v8Tov9/ProjectChecksTests.cs) exercise this independently of restore.
 
-[Schema planning](studioctl-server/Studioctl/Upgrade/v8Tov9/SchemaRefMigration.cs) uses [RestoredApi](studioctl-server/Studioctl/Upgrade/v8Tov9/RestoredApi.cs). The assets must belong to this project and agree on the API package across targets, within the selected major and at or above its floor. Missing or inconclusive evidence leaves the schema references alone and explains why.
+[Schema planning](studioctl-server/Upgrades/Migrations/v8Tov9/SchemaRefMigration.cs) uses [RestoredApi](studioctl-server/Upgrades/Migrations/v8Tov9/RestoredApi.cs). The assets must belong to this project and agree on the API package across targets, within the selected major and at or above its floor. Missing or inconclusive evidence leaves the schema references alone and explains why.
 
 ## Follow a change
 
@@ -52,16 +52,16 @@ The package editor preserves the spelling of the MSBuild `Version` attribute. Wh
 Suppose a data type declares `{"id":"model","taskId":"Task_1"}`.
 
 1. [FormsMetadata](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/Metadata/FormsMetadata.cs) retains declarations and value positions. The [v8 view](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/V8/V8TaskBinding.cs) reads the scalar. The [v9 view](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/V9/V9TaskBinding.cs) reads only the list. Its [diagnostic](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/V9/V9TaskIdFinding.cs) identifies the scalar the app ignores without loading an analyzer.
-2. [TaskBindingPolicy](studioctl-server/Studioctl/Upgrade/v8Tov9/TaskBindingPolicy.cs) returns a `TaskBindingAction` enum value. `ConvertTaskId` proposes a one-element list and emits finding `metadata.convertTaskId`. If a list already includes the task, the scalar is redundant. If the list excludes it, keep both declarations for review. [PDF planning](studioctl-server/Studioctl/Upgrade/v8Tov9/PdfServiceTaskMigration/PdfMetadataPlan.cs) observes the same conflict before removing flags.
-3. [MetadataEditor](studioctl-server/Studioctl/Upgrade/v8Tov9/MetadataEditor.cs) performs surgical JSON edits on the document. [The rule](studioctl-server/Studioctl/Upgrade/v8Tov9/DataTypeTaskIdsMigration.cs) checks the resulting model and task assignments. Deleting the model would silence the diagnostic and fail verification. Later edits must satisfy the same check.
+2. [TaskBindingPolicy](studioctl-server/Upgrades/Migrations/v8Tov9/TaskBindingPolicy.cs) returns a `TaskBindingAction` enum value. `ConvertTaskId` proposes a one-element list and emits finding `metadata.convertTaskId`. If a list already includes the task, the scalar is redundant. If the list excludes it, keep both declarations for review. [PDF planning](studioctl-server/Upgrades/Migrations/v8Tov9/PdfServiceTaskMigration/PdfMetadataPlan.cs) observes the same conflict before removing flags.
+3. [MetadataEditor](studioctl-server/Upgrades/Migrations/v8Tov9/MetadataEditor.cs) performs surgical JSON edits on the document. [The rule](studioctl-server/Upgrades/Migrations/v8Tov9/DataTypeTaskIdsMigration.cs) checks the resulting model and task assignments. Deleting the model would silence the diagnostic and fail verification. Later edits must satisfy the same check.
 
-`app.dataTypeTaskIds` connects progress, findings and changed files. [AppFiles](studioctl-server/Studioctl/Upgrade/Execution/AppFiles.cs) reuses the parsed metadata while the bytes match.
+`app.dataTypeTaskIds` connects progress, findings and changed files. [AppFiles](studioctl-server/Upgrades/Execution/AppFiles.cs) reuses the parsed metadata while the bytes match.
 
 ### A shared layout and a PDF
 
-[V8LayoutSets](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/V8/V8LayoutSets.cs) describes the mappings in `layout-sets.json`. Data processor generation, task-folder conversion, service pages and PDF planning all use this representation. [LayoutMigrations](studioctl-server/Studioctl/Upgrade/v8Tov9/LayoutMigrations.cs) shares the captured legacy inputs between consumers. Page conversion and calculation planning each return their proposal and the layout sets they still need. Cleanup needs both answers, including an explicit empty answer. It can retire a set only if neither consumer needs it. The [layout tests](studioctl-server-tests/Upgrade/v8Tov9/V8Tov9LayoutPipelineTests.cs) cover two consumers retaining different sets. [LayoutSetMigration](studioctl-server/Studioctl/Upgrade/v8Tov9/LayoutSetsMigration/LayoutSetMigration.cs) computes task copies and checks collisions.
+[V8LayoutSets](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/V8/V8LayoutSets.cs) describes the mappings in `layout-sets.json`. Data processor generation, task-folder conversion, service pages and PDF planning all use this representation. [LayoutMigrations](studioctl-server/Upgrades/Migrations/v8Tov9/LayoutMigrations.cs) shares the captured legacy inputs between consumers. Page conversion and calculation planning each return their proposal and the layout sets they still need. Cleanup needs both answers, including an explicit empty answer. It can retire a set only if neither consumer needs it. The [layout tests](studioctl-server-tests/Upgrade/v8Tov9/V8Tov9LayoutPipelineTests.cs) cover two consumers retaining different sets. [LayoutSetMigration](studioctl-server/Upgrades/Migrations/v8Tov9/LayoutSetsMigration/LayoutSetMigration.cs) computes task copies and checks collisions.
 
-An interrupted upgrade can have both a v8 mapping and v9 task folders. [TaskUiSettings](studioctl-server/Studioctl/Upgrade/v8Tov9/TaskUiSettings.cs) knows when to consult the retained mapping. [V9TaskSettingsEdit](studioctl-server/Studioctl/Upgrade/v8Tov9/V9TaskSettingsEdit.cs) and [v9 model binding checks](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/V9/V9UiBindings.cs) validate and update task settings losslessly.
+An interrupted upgrade can have both a v8 mapping and v9 task folders. [TaskUiSettings](studioctl-server/Upgrades/Migrations/v8Tov9/TaskUiSettings.cs) knows when to consult the retained mapping. [V9TaskSettingsEdit](studioctl-server/Upgrades/Migrations/v8Tov9/V9TaskSettingsEdit.cs) and [v9 model binding checks](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/V9/V9UiBindings.cs) validate and update task settings losslessly.
 
 For example, one layout set might have a complete data model and a custom PDF while another lacks a binding. The PDF rule can use the first task folder if the same layout checks confirm that its settings and files already match the expected conversion. It keeps the old page and settings so that both copies still agree on the next run. A missing page or a conflicting edit in the task folder blocks that conversion. See [the partial conversion tests](studioctl-server-tests/Upgrade/v8Tov9/PdfServiceTaskMigratorTests.cs).
 
@@ -69,11 +69,11 @@ For example, one layout set might have a complete data model and a custom PDF wh
 
 [LayoutBinding](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/Layouts/LayoutBinding.cs) describes every control bound to a field, including repeated declarations and model-qualified references. Inline and file-backed lists use the same [option values](../common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/Layouts/LayoutOptionSource.cs). Common keeps the spelling, source range, query parameters and malformed entries visible. The server resolves files.
 
-[Conditional rendering](studioctl-server/Studioctl/Upgrade/v8Tov9/RuleConfiguration/ConditionalRenderingRules/ConditionalRuleInputMetadata.cs) reads the original page text held by the layout workspace. [Calculations](studioctl-server/Studioctl/Upgrade/v8Tov9/RuleConfiguration/CalculationExpressions/CalculationInputOptions.cs) read the accepted pages after layout changes. Each step owns a [reader](studioctl-server/Studioctl/Upgrade/v8Tov9/RuleConfiguration/RuleLayoutReader.cs) that reuses option files within that step. [These tests](studioctl-server-tests/Upgrade/v8Tov9/RuleLayoutReaderTests.cs) exercise both revisions.
+[Conditional rendering](studioctl-server/Upgrades/Migrations/v8Tov9/RuleConfiguration/ConditionalRenderingRules/ConditionalRuleInputMetadata.cs) reads the original page text held by the layout workspace. [Calculations](studioctl-server/Upgrades/Migrations/v8Tov9/RuleConfiguration/CalculationExpressions/CalculationInputOptions.cs) read the accepted pages after layout changes. Each step owns a [reader](studioctl-server/Upgrades/Migrations/v8Tov9/RuleConfiguration/RuleLayoutReader.cs) that reuses option files within that step. [These tests](studioctl-server-tests/Upgrade/v8Tov9/RuleLayoutReaderTests.cs) exercise both revisions.
 
 ### A removed C# API
 
-[CSharpMigrations](studioctl-server/Studioctl/Upgrade/v8Tov9/CSharpMigrations.cs) binds the source against the app's original dependencies before replacing them. [The scanner](studioctl-server/Studioctl/Upgrade/v8Tov9/CSharpApiMigration/CSharpSourceScanner.cs) keeps the bytes it parsed. If a rewrite removes two imports, a usage on line 5 may now appear on line 3. [API matches](studioctl-server/Studioctl/Upgrade/v8Tov9/CSharpApiMigration/CSharpSyntaxQueries.cs) preserve line 5 for source evidence and report line 3 in the edited file.
+[CSharpMigrations](studioctl-server/Upgrades/Migrations/v8Tov9/CSharpMigrations.cs) binds the source against the app's original dependencies before replacing them. [The scanner](studioctl-server/Upgrades/Migrations/v8Tov9/CSharpApiMigration/CSharpSourceScanner.cs) keeps the bytes it parsed. If a rewrite removes two imports, a usage on line 5 may now appear on line 3. [API matches](studioctl-server/Upgrades/Migrations/v8Tov9/CSharpApiMigration/CSharpSyntaxQueries.cs) preserve line 5 for source evidence and report line 3 in the edited file.
 
 On a v9 rerun the v8 compilation is unavailable. A syntax-only detector still needs to find outstanding work in the edited code. For example, both `settings.FooterFileName` and `settings?.FooterFileName` refer to a removed setting. Test both the original symbol and the syntax the user will see on retry.
 
@@ -81,7 +81,7 @@ On a v9 rerun the v8 compilation is unavailable. A syntax-only detector still ne
 
 Adding a new v9 migration touches only **the migration file, its test, and one registration line** — no central presentation switch, no finding detail subclass and no changes to `UpgradeEvidence`.
 
-Put reusable read-side app facts in Common. Put the transition in the appropriate [v9 rule family](studioctl-server/Studioctl/Upgrade/v8Tov9). For example, [AppMigrations](studioctl-server/Studioctl/Upgrade/v8Tov9/AppMigrations.cs) registers the binding rule with its display name, clean message and read-only fallback:
+Put reusable read-side app facts in Common. Put the transition in the appropriate [v9 rule family](studioctl-server/Upgrades/Migrations/v8Tov9). For example, [AppMigrations](studioctl-server/Upgrades/Migrations/v8Tov9/AppMigrations.cs) registers the binding rule with its display name, clean message and read-only fallback:
 
 ```csharp
 yield return Migration.Define(
@@ -96,17 +96,17 @@ yield return Migration.Define(
 };
 ```
 
-- Return a [MigrationResult](studioctl-server/Studioctl/Upgrade/Planning/MigrationResult.cs) with a [DocumentEdit](studioctl-server/Studioctl/Upgrade/Planning/DocumentEdit.cs) for each changed path. Read workspace files through `context.Files.ReadAsync(...)` and call `.Replace(...)` or `.Delete()` so expected bytes and path checks stay automatic. Absence differs from an empty file.
-- Compose helpers before returning. A rule can use a local [MigrationResultBuilder](studioctl-server/Studioctl/Upgrade/Planning/MigrationResultBuilder.cs) for findings, document edits and folders to retire when empty. Multiple changes to a single document produce one replacement against the original bytes. See [project edits](studioctl-server/Studioctl/Upgrade/ProjectFile/ProjectFileRewriter.cs) and [C# source edits](studioctl-server/Studioctl/Upgrade/v8Tov9/CSharpApiMigration/CSharpSourceScanner.cs).
+- Return a [MigrationResult](studioctl-server/Upgrades/Planning/MigrationResult.cs) with a [DocumentEdit](studioctl-server/Upgrades/Planning/DocumentEdit.cs) for each changed path. Read workspace files through `context.Files.ReadAsync(...)` and call `.Replace(...)` or `.Delete()` so expected bytes and path checks stay automatic. Absence differs from an empty file.
+- Compose helpers before returning. A rule can use a local [MigrationResultBuilder](studioctl-server/Upgrades/Planning/MigrationResultBuilder.cs) for findings, document edits and folders to retire when empty. Multiple changes to a single document produce one replacement against the original bytes. See [project edits](studioctl-server/Upgrades/Migrations/ProjectFile/ProjectFileRewriter.cs) and [C# source edits](studioctl-server/Upgrades/Migrations/v8Tov9/CSharpApiMigration/CSharpSourceScanner.cs).
 - Use `Migration.CheckSource` for an independent inspection. Only `Migration.RunTool` receives a writer. Use it when the SDK must observe intermediate revisions on disk, such as retrying restore after a package repair.
-- Emit a flat [UpgradeFinding](studioctl-server/Studioctl/Upgrade/Reporting/UpgradeFinding.cs) with a stable lowercase `topic.action` code, kind, co-located message and repository-relative `UpgradeEvidence(Path, Line, Symbol)`.
+- Emit a flat [UpgradeFinding](studioctl-server/Upgrades/Reporting/UpgradeFinding.cs) with a stable lowercase `topic.action` code, kind, co-located message and repository-relative `UpgradeEvidence(Path, Line, Symbol)`.
 - Declare the prerequisite that actually supplies the input. A missing target version prevents application. Independent checks can continue if the journal is intact. Unexpected failures stop execution.
-- For JSON rewrites prefer a targeted edit to the source document. When serialization is necessary, [JSON formatting](studioctl-server/Studioctl/Upgrade/Execution/JsonFormatting.cs) can reuse spacing between matching keys and elements.
+- For JSON rewrites prefer a targeted edit to the source document. When serialization is necessary, [JSON formatting](studioctl-server/Upgrades/Execution/JsonFormatting.cs) can reuse spacing between matching keys and elements.
 - Test the proposed bytes, a conflicting destination, a second run and the existing JSON projection. See the [pipeline tests](studioctl-server-tests/Upgrade/MigrationPipelineTests.cs) and [journal tests](studioctl-server-tests/Upgrade/ChangeJournalTests.cs).
 
 ## Progress and failures
 
-[MigrationPipeline](studioctl-server/Studioctl/Upgrade/Execution/MigrationPipeline.cs) validates unique IDs and prerequisite order before each batch. It runs the rules sequentially. `Requires` adds prerequisites. A rule can depend on earlier batches. The caller can choose project upgrade, local Studio references or a file-only run. All three use the same pipeline and journal.
+[MigrationPipeline](studioctl-server/Upgrades/Execution/MigrationPipeline.cs) validates unique IDs and prerequisite order before each batch. It runs the rules sequentially. `Requires` adds prerequisites. A rule can depend on earlier batches. The caller can choose project upgrade, local Studio references or a file-only run. All three use the same pipeline and journal.
 
 | Situation | Work the engine can still do |
 | --- | --- |
@@ -116,15 +116,15 @@ yield return Migration.Define(
 | A rule fails unexpectedly | Stop executing rules. Record the remaining registered work as unexamined. |
 | The caller cancels | Propagate cancellation and dispose of the workspace. Publication can have already written files. |
 
-[UpgradeReport](studioctl-server/Studioctl/Upgrade/Reporting/UpgradeReport.cs) sends transient starts and retains one terminal observation per operation even without a listener. Each completed rule carries an immutable [step](studioctl-server/Studioctl/Upgrade/Reporting/UpgradeStep.cs). The same rule ID connects decisions, progress and file ownership. Rendering never determines whether a rule succeeded.
+[UpgradeReport](studioctl-server/Upgrades/Reporting/UpgradeReport.cs) sends transient starts and retains one terminal observation per operation even without a listener. Each completed rule carries an immutable [step](studioctl-server/Upgrades/Reporting/UpgradeStep.cs). The same rule ID connects decisions, progress and file ownership. Rendering never determines whether a rule succeeded.
 
 ## Publication
 
-[UpgradeEngine](studioctl-server/Studioctl/Upgrade/Planning/UpgradeEngine.cs) creates a private tree from the working files. [ChangeJournal](studioctl-server/Studioctl/Upgrade/Execution/ChangeJournal.cs) checks ownership and expected input revisions. By default the final tree must match the journal, including after tools run. Unexpected writes outside excluded build directories invalidate the proposal. Disposing an unapplied [plan](studioctl-server/Studioctl/Upgrade/Planning/UpgradePlan.cs) discards it.
+[UpgradeEngine](studioctl-server/Upgrades/Planning/UpgradeEngine.cs) creates a private tree from the working files. [ChangeJournal](studioctl-server/Upgrades/Execution/ChangeJournal.cs) checks ownership and expected input revisions. By default the final tree must match the journal, including after tools run. Unexpected writes outside excluded build directories invalidate the proposal. Disposing an unapplied [plan](studioctl-server/Upgrades/Planning/UpgradePlan.cs) discards it.
 
-The [older commands](studioctl-server/Studioctl/Upgrade/UpgradeMigrations.cs) run their existing importers inside the same private tree. Only the legacy adapter infers file changes by comparing snapshots. The frontend importer also declares the folder it may move. The plan records only folders that actually disappeared, and publication preserves any new children.
+The [older commands](studioctl-server/Upgrades/Migrations/UpgradeMigrations.cs) run their existing importers inside the same private tree. Only the legacy adapter infers file changes by comparing snapshots. The frontend importer also declares the folder it may move. The plan records only folders that actually disappeared, and publication preserves any new children.
 
-The [plan](studioctl-server/Studioctl/Upgrade/Planning/UpgradePlan.cs) carries the verified findings and proposed edits, and only the plan can publish the working copy. [UpgradeSummary](studioctl-server/Studioctl/UpgradeSummary.cs) snapshots those findings after apply and adds the host outcome and a receipt per proposed path. If Git staging fails, the caller can still see that planning succeeded and which files reached disk.
+The [plan](studioctl-server/Upgrades/Planning/UpgradePlan.cs) carries the verified findings and proposed edits, and only the plan can publish the working copy. [UpgradeSummary](studioctl-server/Studioctl/UpgradeSummary.cs) snapshots those findings after apply and adds the host outcome and a receipt per proposed path. If Git staging fails, the caller can still see that planning succeeded and which files reached disk.
 
 Publication checks the entire write set before the first write and each destination again before replacement. Replacements precede deletions. Only explicitly retired, still-empty directories are removed. With automatic staging the host checks new paths against Git's ignore rules before applying any change, and checks again when preparing the index. `--allow-dirty` skips automatic staging and both checks.
 
