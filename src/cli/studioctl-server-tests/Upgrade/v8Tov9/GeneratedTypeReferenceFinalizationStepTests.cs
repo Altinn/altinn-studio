@@ -18,7 +18,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
         UpgradeReport report,
         CSharpSourceScanner scanner,
         bool skipSemanticAnalysis,
-        Func<CancellationToken, Task<TargetProjectAnalysis>> loadTarget,
+        Func<CancellationToken, Task<AppTarget>> loadTarget,
         CancellationToken token
     ) =>
         _app.Pipeline(report, token)
@@ -30,7 +30,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
         var scanner = _app.Scan();
         if (markReference)
         {
-            var file = Assert.Single(scanner.Files);
+            var file = scanner.Files.Single(f => f.RelativePath == "Types.cs");
             var type = Assert.Single(file.Root.DescendantNodes().OfType<VariableDeclarationSyntax>()).Type;
             scanner.Update(
                 file,
@@ -86,7 +86,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
             _ =>
                 throwDuringLoad
                     ? throw new InvalidOperationException("Target SDK unavailable")
-                    : Task.FromResult(TargetProjectAnalysis.Unavailable("Target SDK unavailable")),
+                    : Task.FromResult(AppTarget.Unavailable("Target SDK unavailable")),
             TestContext.Current.CancellationToken
         );
 
@@ -114,7 +114,29 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
             report,
             scanner,
             skipSemanticAnalysis: false,
-            _ => Task.FromResult(new TargetProjectAnalysis([project], null)),
+            _ => Task.FromResult(new AppTarget([project], null)),
+            TestContext.Current.CancellationToken
+        );
+
+        var message = Assert.Single(Assert.Single(report.RenderedSteps).Messages);
+        Assert.Equal(UpgradeMessageStatus.Skip, message.Status);
+        Assert.Contains("conditional compilation", message.Text);
+        Assert.Equal(original, _app.Read("Types.cs"));
+    }
+
+    [Fact]
+    public async Task ConditionalCompilationInAppSource_SkipsTargetLoading()
+    {
+        _app.Write("Conditional.cs", "#if DEBUG\nclass DebugOnly { }\n#endif\n");
+        var scanner = CreateScanner(markReference: true);
+        var original = _app.Read("Types.cs");
+        var report = new UpgradeReport();
+
+        await Run(
+            report,
+            scanner,
+            skipSemanticAnalysis: false,
+            _ => throw new InvalidOperationException("Target loading must not run when source uses #if"),
             TestContext.Current.CancellationToken
         );
 
@@ -141,7 +163,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
                 {
                     cancellation.Cancel();
                     token.ThrowIfCancellationRequested();
-                    return Task.FromResult(TargetProjectAnalysis.Unavailable("Not reached"));
+                    return Task.FromResult(AppTarget.Unavailable("Not reached"));
                 },
                 cancellation.Token
             )

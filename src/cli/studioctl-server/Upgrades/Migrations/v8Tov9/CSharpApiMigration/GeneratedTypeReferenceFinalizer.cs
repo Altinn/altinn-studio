@@ -39,12 +39,19 @@ internal static class GeneratedTypeReferenceFinalizer
     public static bool HasReferences(CSharpSourceScanner scanner) =>
         scanner.Files.Any(static file => file.Root.GetAnnotatedNodes(MarkerKind).Any());
 
+    internal static bool HasConditionalCompilation(CSharpSourceScanner scanner) =>
+        scanner.Files.Any(static file => HasConditionalCompilation(file.Root));
+
+    private static bool HasConditionalCompilation(SyntaxNode root) =>
+        root.DescendantTrivia(descendIntoTrivia: true)
+            .Any(static trivia => trivia.IsKind(SyntaxKind.IfDirectiveTrivia));
+
     // Lack of a target compilation only affects readability. Publication errors still fail the
     // migration like any other rule, outside this optional analysis.
     internal static Migration Rule(
         CSharpSourceScanner scanner,
         bool skipSemanticAnalysis,
-        Func<CancellationToken, Task<TargetProjectAnalysis>> loadTarget
+        Func<CancellationToken, Task<AppTarget>> loadTarget
     ) =>
         Migration.Define(
             "csharp.names",
@@ -63,6 +70,16 @@ internal static class GeneratedTypeReferenceFinalizer
                             ),
                         ]
                     );
+                if (HasConditionalCompilation(scanner))
+                    return new MigrationResult(
+                        findings:
+                        [
+                            UpgradeFinding.Skip(
+                                "analysis.conditionalCompilation",
+                                "Kept generated type names qualified because the app uses conditional compilation, so names cannot be verified for every set of preprocessor symbols."
+                            ),
+                        ]
+                    );
 
                 try
                 {
@@ -78,7 +95,7 @@ internal static class GeneratedTypeReferenceFinalizer
                             ]
                         );
 
-                    var result = await PlanAsync(scanner, target.Projects, context.CancellationToken);
+                    var result = await Plan(scanner, target.Projects, context.CancellationToken);
                     if (result.Edits.Count == 0)
                     {
                         var (code, message) = result.Reason switch
@@ -107,7 +124,7 @@ internal static class GeneratedTypeReferenceFinalizer
                         [
                             UpgradeFinding.Changed(
                                 "analysis.namesSimplified",
-                                $"Simplified generated type names in {sites.Length} file(s) against the upgraded project's Debug and Release configurations.",
+                                $"Simplified generated type names in {sites.Length} file(s) against the upgraded project.",
                                 sites
                             ),
                         ],
@@ -138,7 +155,7 @@ internal static class GeneratedTypeReferenceFinalizer
     /// arbitrary application-defined preprocessor symbols, so conditional source stays qualified.
     /// This is the last pass. The scanner still represents the source before simplification.
     /// </summary>
-    internal static async Task<TypeReferenceFinalizationResult> PlanAsync(
+    internal static async Task<TypeReferenceFinalizationResult> Plan(
         CSharpSourceScanner scanner,
         IReadOnlyList<Project> targetProjects,
         CancellationToken cancellationToken
@@ -163,10 +180,7 @@ internal static class GeneratedTypeReferenceFinalizer
             foreach (var tree in compilation.SyntaxTrees)
             {
                 var root = await tree.GetRootAsync(cancellationToken);
-                if (
-                    root.DescendantTrivia(descendIntoTrivia: true)
-                        .Any(static trivia => trivia.IsKind(SyntaxKind.IfDirectiveTrivia))
-                )
+                if (HasConditionalCompilation(root))
                 {
                     return new([], NameVerification.ConditionalCompilation);
                 }
@@ -205,7 +219,7 @@ internal static class GeneratedTypeReferenceFinalizer
                 var document = documentIds[i].TryGetValue(file.Path, out var id) ? projects[i].GetDocument(id) : null;
                 if (
                     document is null
-                    || await ProposeAsync(document, originalText, references, cancellationToken) is not { } proposal
+                    || await Propose(document, originalText, references, cancellationToken) is not { } proposal
                 )
                 {
                     break;
@@ -237,7 +251,7 @@ internal static class GeneratedTypeReferenceFinalizer
         return new(edits);
     }
 
-    private static async Task<Document?> ProposeAsync(
+    private static async Task<Document?> Propose(
         Document document,
         string originalText,
         IReadOnlyList<SyntaxNode> references,
@@ -304,7 +318,7 @@ internal static class GeneratedTypeReferenceFinalizer
         );
         var formatImports = new SyntaxAnnotation();
         var needsFormatting = false;
-        if (await PreservesBindingsAsync(document, imported, existingUsing, cancellationToken))
+        if (await PreservesBindings(document, imported, existingUsing, cancellationToken))
         {
             var importedRoot =
                 await imported.GetSyntaxRootAsync(cancellationToken)
@@ -334,7 +348,7 @@ internal static class GeneratedTypeReferenceFinalizer
         var formatted = await Formatter.FormatAsync(
             document,
             formatImports,
-            await FileFormattingOptionsAsync(document, root, cancellationToken),
+            await FileFormattingOptions(document, root, cancellationToken),
             cancellationToken
         );
         var unformattedRoot =
@@ -363,7 +377,7 @@ internal static class GeneratedTypeReferenceFinalizer
     /// the file passes it; this compares the whole file, so such an import is dropped and the reference stays
     /// qualified.
     /// </summary>
-    private static async Task<bool> PreservesBindingsAsync(
+    private static async Task<bool> PreservesBindings(
         Document before,
         Document after,
         SyntaxAnnotation existingUsing,
@@ -445,7 +459,7 @@ internal static class GeneratedTypeReferenceFinalizer
     );
 
     /// <summary>Format new directives with the file's newline, using document settings as the fallback.</summary>
-    private static async Task<OptionSet> FileFormattingOptionsAsync(
+    private static async Task<OptionSet> FileFormattingOptions(
         Document document,
         CompilationUnitSyntax original,
         CancellationToken cancellationToken

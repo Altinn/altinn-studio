@@ -9,7 +9,7 @@ namespace Studioctl.Tests.Upgrade.v8Tov9;
 /// real packages: SDK surface stubs are compiled into in-memory assemblies whose <em>names</em> match
 /// the real ones (<c>Altinn.App.Core</c>), which is what the
 /// semantic queries key on. Production takes the same path with the real assemblies via
-/// <c>V8CompilationLoader</c>; these tests pin the query logic, not the loader.
+/// <c>AppCSharp.HydrateSource</c>; these tests pin the query logic, not the hydration.
 /// </summary>
 internal static class SemanticScannerFactory
 {

@@ -439,6 +439,7 @@ public sealed class DependentProjectsMigrationTests : IDisposable
     public async Task Migrate_OnAnAppProjectItCannotRead_AsksForManualFollowUp()
     {
         _app.Write("App.csproj", """<Project Sdk="Missing.Sdk" />""");
+        WriteFile(Path.Combine("Tests", "Tests.csproj"), TestProject("<TargetFramework>net8.0</TargetFramework>"));
 
         var result = await Migrate();
 

@@ -5,7 +5,7 @@ using Altinn.Studio.Common.Domain.App;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>Dependency and framework prerequisites for the remainder of the upgrade.</summary>
-internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks projectChecks, V9UpgradeMode mode)
+internal sealed class ProjectMigrations(UpgradeApp app, ProjectChecks projectChecks, V9UpgradeMode mode)
 {
     // Namespace the v9 app template imports globally. It holds the interfaces app code implements.
     private const string FeaturesNamespace = "Altinn.App.Core.Features";
@@ -14,12 +14,22 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
     private const string MinimumPackageVersion = "9.0.0-preview.10";
 
     private readonly UpgradeEvidence _project = UpgradeEvidence.File(AppPaths.Project);
-    private readonly string _projectFile = Path.Combine(paths.Workspace, AppPaths.Project);
     private PackageTarget.Available? _selected;
+    private Task<PackageTarget>? _prefetchedTarget;
 
     internal SemanticVersion? SelectedVersion => _selected?.Version;
 
     internal RestoredApi? RestoredApi { get; private set; }
+
+    internal bool Restored { get; private set; }
+
+    internal Task<PackageTarget> PrefetchPackageTarget(CancellationToken token) =>
+        _prefetchedTarget ??= V9PackageVersionResolver.Resolve(
+            app.Root,
+            TargetMajorVersion,
+            MinimumPackageVersion,
+            token
+        );
 
     internal Migration UneditableVersion(string version)
     {
@@ -43,7 +53,7 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
         Migration.Define(
             "project.assemblyName",
             "Assembly name",
-            context => AssemblyNameMigration.Plan(paths.Workspace, _projectFile, context.CancellationToken)
+            context => AssemblyNameMigration.Plan(app.Root, app.ProjectFile, context.CancellationToken)
         );
 
     internal Migration Framework() =>
@@ -93,7 +103,7 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
         AppTargetFrameworkMigration.Inspection inspection;
         try
         {
-            inspection = AppTargetFrameworkMigration.Inspect(_projectFile, TargetFramework, _project.Path);
+            inspection = AppTargetFrameworkMigration.Inspect(app.ProjectFile, TargetFramework, _project.Path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
         {
@@ -121,7 +131,7 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
             sourceRoot = Path.GetFullPath(studio.Root);
             if (!Directory.Exists(Path.Combine(sourceRoot, "src", "App")))
                 return Failure("project.studioRootMissingApp", $"studioRoot does not contain src/App: {sourceRoot}");
-            if (!IsSubPathOf(sourceRoot, paths.Source))
+            if (!IsSubPathOf(sourceRoot, app.Paths.Source))
                 return Failure(
                     "project.outsideStudioRoot",
                     "convertPackageReferences is only valid for apps inside the Altinn Studio repo root"
@@ -129,11 +139,14 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
         }
         else if (!projectChecks.HasAltinnProjectReferences())
         {
-            var target = await V9PackageVersionResolver.ResolveLatestTargetVersion(
-                paths.Workspace,
-                TargetMajorVersion,
-                MinimumPackageVersion,
-                context.CancellationToken
+            var target = await (
+                _prefetchedTarget
+                ?? V9PackageVersionResolver.Resolve(
+                    app.Root,
+                    TargetMajorVersion,
+                    MinimumPackageVersion,
+                    context.CancellationToken
+                )
             );
             if (target is not PackageTarget.Available available)
                 return TargetUnavailable(target);
@@ -141,13 +154,13 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
         }
 
         var builder = new MigrationResultBuilder();
-        var rewriter = new ProjectFileRewriter(_projectFile);
+        var rewriter = new ProjectFileRewriter(app.ProjectFile);
         if (sourceRoot is not null)
         {
             var missing = rewriter.ConvertToProjectReferences(
                 sourceRoot,
                 framework.TargetFramework,
-                Path.Combine(paths.Source, AppPaths.Project)
+                Path.Combine(app.Paths.Source, AppPaths.Project)
             );
             if (missing is not null)
                 return Failure(
@@ -226,7 +239,6 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
     {
         if (mode is not V9UpgradeMode.FilesOnly)
         {
-            var projectFolder = paths.Workspace;
             var targetFramework = AppTargetFrameworkMigration.BaseFramework(TargetFramework);
             yield return Migration.Define(
                 "project.dockerfile",
@@ -236,7 +248,7 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
             yield return Migration.RunTool(
                 "project.dependentProjects",
                 "Dependent projects",
-                (_, writer) => DependentProjectsMigration.Migrate(projectFolder, _projectFile, writer)
+                (_, writer) => DependentProjectsMigration.Migrate(app.Root, app.ProjectFile, writer)
             );
         }
         yield return RemovePackage("project.swashbuckle", "Swashbuckle package", "Swashbuckle.AspNetCore");
@@ -251,7 +263,7 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
             context =>
             {
                 var builder = new MigrationResultBuilder();
-                var rewriter = new ProjectFileRewriter(_projectFile);
+                var rewriter = new ProjectFileRewriter(app.ProjectFile);
                 var change = rewriter.EnableImplicitUsings(FeaturesNamespace);
                 builder.Edits.AddRange(rewriter.PlanEdits(context.CancellationToken));
                 if (!change.Any)
@@ -285,7 +297,7 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
             name,
             context =>
             {
-                var rewriter = new ProjectFileRewriter(_projectFile);
+                var rewriter = new ProjectFileRewriter(app.ProjectFile);
                 if (!rewriter.RemovePackageReference(package))
                     return new MigrationResult();
 
@@ -311,13 +323,14 @@ internal sealed class ProjectMigrations(CheckoutPaths paths, ProjectChecks proje
             async (context, writer) =>
             {
                 var target = _selected ?? throw new InvalidOperationException("Expected a selected package target.");
-                var resolution = await new NuGetDowngradeResolver(target).ResolveAsync(
-                    paths.Workspace,
-                    _projectFile,
+                var resolution = await new NuGetDowngradeResolver(target).Resolve(
+                    app.Root,
+                    app.ProjectFile,
                     writer,
                     context.CancellationToken
                 );
                 RestoredApi = resolution.Api;
+                Restored = resolution.Restored;
                 return resolution.Result;
             },
             cleanMessage: "No package downgrades against the v9 dependency floors"

@@ -3,7 +3,12 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using NuGet.Versioning;
 
-namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
+namespace Altinn.Studio.Cli.Upgrade;
+
+/// <summary>The dependency graph requires a higher version than the one NuGet resolved.</summary>
+internal sealed record PackageDowngrade(string PackageId, string RequiredVersion, string CurrentVersion);
+
+internal sealed record RestoreFailure(int ExitCode, string? Diagnostic);
 
 /// <summary>Runs <c>dotnet restore</c> for the upgrade, and finds the error in its output.</summary>
 internal static class DotnetRestore
@@ -33,7 +38,7 @@ internal static class DotnetRestore
         CancellationToken cancellationToken
     )
     {
-        var (output, exitCode) = await RunAsync(
+        var (output, exitCode) = await Run(
             projectFolder,
             projectFile,
             configuration: null,
@@ -77,7 +82,7 @@ internal static class DotnetRestore
     /// <param name="configuration">The configuration to restore for, or null for the project's default.</param>
     /// <param name="edits">The dependency rule owns lock changes. Analysis restores discard them.</param>
     /// <param name="language">An optional locale for a diagnostic parser in this adapter.</param>
-    public static async Task<(string Output, int ExitCode)> RunAsync(
+    public static async Task<(string Output, int ExitCode)> Run(
         string projectFolder,
         string projectFile,
         string? configuration,

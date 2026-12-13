@@ -1,4 +1,4 @@
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Cli.Upgrade;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -141,14 +141,14 @@ public sealed class DotnetRestoreTests
     }
 
     [Fact]
-    public async Task RunAsync_PrintsEachErrorOnOneLineWhenTheAppTurnsOnTheTerminalLogger()
+    public async Task Run_PrintsEachErrorOnOneLineWhenTheAppTurnsOnTheTerminalLogger()
     {
         using var app = new TempAppFolder();
         app.Write("../NuGet.Config", "<configuration><packageSources><clear /></packageSources></configuration>");
         app.Write("Directory.Build.rsp", "-tl:on");
         var projectFile = app.Write("App.csproj", "<Project Sdk=\"Missing.Sdk\" />");
 
-        var (output, exitCode) = await DotnetRestore.RunAsync(
+        var (output, exitCode) = await DotnetRestore.Run(
             app.Root,
             projectFile,
             configuration: null,

@@ -14,12 +14,13 @@ namespace Studioctl.Tests.Upgrade.v8Tov9;
 internal sealed class TempAppFolder : IDisposable
 {
     public string Root { get; }
-    public AppFiles Files { get; }
+    internal UpgradeApp App { get; }
+    public AppFiles Files => App.Files;
 
     // Only SDK operations install intermediate revisions while they run.
     internal static CandidateWriter DirectEdits { get; } = new(FileInstallation.ApplyAll);
 
-    internal MigrationContext Context => new(Files, TestContext.Current.CancellationToken);
+    internal MigrationContext Context => new(App, TestContext.Current.CancellationToken);
 
     internal static async Task<MigrationResult> ApplyAsync(Task<MigrationResult> proposal) => Apply(await proposal);
 
@@ -49,7 +50,7 @@ internal sealed class TempAppFolder : IDisposable
         var path = Path.Combine(Path.GetTempPath(), "studioctl-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         Root = ResolvePhysicalPath(path);
-        Files = new AppFiles(Root);
+        App = UpgradeApp.Open(Root);
     }
 
     /// <summary>

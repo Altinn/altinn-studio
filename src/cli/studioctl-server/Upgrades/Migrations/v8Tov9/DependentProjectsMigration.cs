@@ -60,13 +60,32 @@ internal static class DependentProjectsMigration
 
     internal static Task<MigrationResult> Migrate(string projectFolder, string appProjectFile, CandidateWriter edits)
     {
+        var root = Path.GetFullPath(projectFolder);
+        var appProjectPath = Path.GetFullPath(appProjectFile);
+        var appFile = UpgradeEvidence.Relative(root, appProjectPath);
+        var candidates = FindProjectFiles(root).Where(path => !SamePath(path, appProjectPath)).ToArray();
+        if (candidates.Length == 0)
+        {
+            return Task.FromResult(
+                new MigrationResult(
+                    findings:
+                    [
+                        UpgradeFinding.Skip(
+                            "project.noDependents",
+                            "No other projects reference the app project",
+                            [UpgradeEvidence.File(appFile)]
+                        ),
+                    ]
+                )
+            );
+        }
+
         try
         {
             MSBuildRegistration.EnsureRegistered();
         }
         catch (InvalidOperationException ex)
         {
-            var project = UpgradeEvidence.Relative(projectFolder, appProjectFile);
             return Task.FromResult(
                 new MigrationResult(
                     findings:
@@ -74,7 +93,7 @@ internal static class DependentProjectsMigration
                         UpgradeFinding.Manual(
                             "project.sdkUnavailable",
                             $"Could not find a .NET SDK to read the projects with ({ex.Message}). Make sure every project referencing the app project targets the app's framework.",
-                            [UpgradeEvidence.File(project)]
+                            [UpgradeEvidence.File(appFile)]
                         ),
                     ]
                 )
@@ -82,19 +101,18 @@ internal static class DependentProjectsMigration
         }
 
         // MSBuild types may only be loaded once the locator has registered them.
-        return MigrateWithMSBuild(projectFolder, appProjectFile, edits);
+        return MigrateWithMSBuild(root, appProjectPath, appFile, candidates, edits);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static async Task<MigrationResult> MigrateWithMSBuild(
-        string projectFolder,
-        string appProjectFile,
+        string root,
+        string appProjectPath,
+        string appFile,
+        IReadOnlyList<string> candidates,
         CandidateWriter edits
     )
     {
-        var root = Path.GetFullPath(projectFolder);
-        var appProjectPath = Path.GetFullPath(appProjectFile);
-        var appFile = UpgradeEvidence.Relative(root, appProjectPath);
         using var projects = new ProjectCollection();
 
         Project app;
@@ -131,7 +149,7 @@ internal static class DependentProjectsMigration
 
         var findings = new List<UpgradeFinding>();
         var loaded = new Dictionary<string, Project>(StringComparer.OrdinalIgnoreCase);
-        foreach (var path in FindProjectFiles(root).Where(path => !SamePath(path, appProjectPath)))
+        foreach (var path in candidates)
         {
             try
             {

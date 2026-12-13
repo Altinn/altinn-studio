@@ -14,7 +14,7 @@ internal sealed class AppFiles(string root) : AppSource
 
     internal string Root => root;
 
-    internal async Task<AppFile?> ReadAsync(string relativePath, CancellationToken token)
+    internal async Task<AppFile?> Read(string relativePath, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         return Find(root, relativePath) is { } file

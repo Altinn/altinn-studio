@@ -7,13 +7,16 @@ namespace Altinn.Studio.Cli.Upgrade;
 /// independent checks remain available. An unexpected failure invalidates the working copy itself.
 /// </summary>
 internal sealed class MigrationPipeline(
+    UpgradeApp app,
     ChangeJournal journal,
     UpgradeReport report,
     CancellationToken cancellationToken
 )
 {
-    private readonly AppFiles _files = new(journal.Root);
     private readonly Dictionary<string, UpgradeProgress> _rules = new(StringComparer.Ordinal);
+
+    internal MigrationPipeline(ChangeJournal journal, UpgradeReport report, CancellationToken cancellationToken)
+        : this(UpgradeApp.Open(journal.Root), journal, report, cancellationToken) { }
 
     public MigrationStatus Status { get; private set; }
 
@@ -86,19 +89,19 @@ internal sealed class MigrationPipeline(
     {
         var inspect = blockers.Count > 0 ? rule.AnalyzeIfBlocked : null;
         using var activity = report.Start(UpgradePhase.Plan, UpgradeOperation.RunRule, cancellationToken, rule.Id);
-        var context = new MigrationContext(_files, cancellationToken);
+        var context = new MigrationContext(app, cancellationToken);
         MigrationResult result;
         try
         {
             if (inspect is not null)
             {
-                result = new MigrationResult(findings: await inspect(_files, cancellationToken));
+                result = new MigrationResult(findings: await inspect(app.Files, cancellationToken));
             }
             else
                 result = rule switch
                 {
                     Migration.Rule transformation => await transformation.Plan(context),
-                    Migration.SourceCheck check => await check.Inspect(_files),
+                    Migration.SourceCheck check => await check.Inspect(app.Files),
                     Migration.Tool tool => await tool.Run(context, journal.For(rule.Id)),
                     _ => throw new InvalidOperationException($"Unknown migration {rule.Id}."),
                 };

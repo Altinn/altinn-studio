@@ -1,8 +1,10 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
 using Altinn.Studio.Common.Domain.App;
+using Microsoft.CodeAnalysis;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -41,13 +43,109 @@ internal sealed class CSharpMigrations
         ("Altinn.Common.EFormidlingClient.Models.SBD", "Altinn.App.Core.EFormidling.Models.SBD"),
     ];
 
+    // A public v8 type removed in v9. Resolving it proves both that the compilation has real
+    // references and that those references are the v8 surface.
+    private const string V8ProbeTypeMetadataName = "Altinn.App.Core.Features.IProcessTaskEnd";
+
     private readonly string projectFile;
     private readonly CSharpSourceScanner scanner;
 
-    internal CSharpMigrations(string projectFile, Microsoft.CodeAnalysis.Compilation? compilation)
+    internal CSharpMigrations(UpgradeApp app)
+        : this(app.ProjectFile, app.CSharp.SourceCompilation) { }
+
+    internal CSharpMigrations(string projectFile, Compilation? compilation)
     {
         this.projectFile = projectFile;
         scanner = CSharpSourceScanner.ForProject(projectFile, compilation);
+    }
+
+    /// <summary>
+    /// Decides whether a hydrated compilation is usable for exact v8 symbol detection.
+    /// Returns null when usable, or an actionable reason to fall back to syntax-based detection.
+    /// </summary>
+    internal static string? ValidateV8Source(
+        Compilation? compilation,
+        IReadOnlyList<string> loadFailures,
+        string? restoreError,
+        CancellationToken cancellationToken
+    )
+    {
+        if (compilation is null)
+            return "the project produced no compilation";
+
+        if (compilation.GetTypeByMetadataName(V8ProbeTypeMetadataName) is null)
+        {
+            var cause = loadFailures.Count > 0 ? loadFailures[0] : restoreError;
+            return "the compilation does not resolve the Altinn.App v8 API ("
+                + (cause ?? "is the app on v8 packages, and is the SDK the app targets installed?")
+                + ")";
+        }
+
+        var errors = compilation
+            .GetDiagnostics(cancellationToken)
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToList();
+        if (errors.Count > 0)
+        {
+            var first = errors[0];
+            return $"the app does not compile before the upgrade ({errors.Count} error(s), first: {first.Id} "
+                + $"{first.GetMessage(CultureInfo.InvariantCulture)}); "
+                + "fix the build or proceed with syntax-based detection";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Decides whether an upgraded target compilation resolves the v9 API and complete references.
+    /// Unrelated source errors from a partial upgrade are permitted.
+    /// </summary>
+    internal static string? ValidateV9Target(
+        Compilation? compilation,
+        string? restoreError,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (restoreError is not null)
+            return restoreError;
+        if (compilation is null)
+            return "the target project produced no compilation";
+
+        var cancellationTokenType = compilation.GetTypeByMetadataName("System.Threading.CancellationToken");
+        if (
+            compilation.GetSpecialType(SpecialType.System_Object).TypeKind == TypeKind.Error
+            || cancellationTokenType is null
+        )
+            return "the target framework references are unavailable";
+
+        // Assembly versions are not reliable for source ProjectReferences. This signature changed in
+        // v9 and proves the actual target surface, whereas the Correspondence type also exists in v8.
+        var calculator = compilation.GetTypeByMetadataName("Altinn.App.Core.Features.Payment.IOrderDetailsCalculator");
+        if (
+            !CSharpSemanticQueries.IsAltinnAppSymbol(calculator)
+            || calculator
+                ?.GetMembers("CalculateOrderDetails")
+                .OfType<IMethodSymbol>()
+                .Any(method =>
+                    method.Parameters.Length == 3
+                    && SymbolEqualityComparer.Default.Equals(method.Parameters[2].Type, cancellationTokenType)
+                ) != true
+        )
+            return "the compilation does not resolve the Altinn.App v9 API";
+
+        // Source errors can be useful TODOs after migration. Missing framework/assembly references
+        // are different: they make name lookup incomplete even when the v9 probe happens to resolve.
+        var referenceError = compilation
+            .GetDiagnostics(cancellationToken)
+            .FirstOrDefault(diagnostic =>
+                diagnostic.Severity == DiagnosticSeverity.Error
+                && diagnostic.Id is "CS0006" or "CS0012" or "CS0518" or "CS1069" or "CS1070" or "CS1705" or "CS7069"
+            );
+        return referenceError is null
+            ? null
+            : $"the target references are incomplete ({referenceError.Id}: "
+                + $"{referenceError.GetMessage(CultureInfo.InvariantCulture)})";
     }
 
     public CSharpSourceScanner Scanner => scanner;

@@ -94,18 +94,18 @@ public sealed class SdkIsolationTests
         Assert.DoesNotContain("MSBuildExtensionsPath", startInfo.Environment.Keys);
         Assert.Equal(registeredSdk, Environment.GetEnvironmentVariable("MSBuildSDKsPath"));
 
-        var (downgrades, api) = await new NuGetDowngradeResolver(
+        var (downgrades, api, restored) = await new NuGetDowngradeResolver(
             new PackageTarget.Available(SemanticVersion.Parse("9.0.0-preview.10"))
-        ).ResolveAsync(app.Root, projectFile, TempAppFolder.DirectEdits, TestContext.Current.CancellationToken);
+        ).Resolve(app.Root, projectFile, TempAppFolder.DirectEdits, TestContext.Current.CancellationToken);
         Assert.Null(api);
+        Assert.True(restored);
         Assert.Empty(downgrades.Messages);
 
         foreach (var configuration in new[] { "Debug", "Release" })
         {
-            using var loaded = await ProjectCompilationLoader.LoadAsync(
-                app.Root,
-                projectFile,
+            using var loaded = await app.App.CSharp.OpenProject(
                 configuration,
+                skipRestore: false,
                 TestContext.Current.CancellationToken
             );
             Assert.Null(loaded.RestoreError);

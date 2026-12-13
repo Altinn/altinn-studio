@@ -86,6 +86,20 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
                 StringComparer.Ordinal
             );
 
+    internal static AppDescription ReadDescription(string root)
+    {
+        var reader = new AppDescriptionReader();
+        if (!Directory.Exists(root))
+            return reader.Build();
+        foreach (var file in Enumerate(root, null, CancellationToken.None))
+        {
+            var relative = Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/');
+            if (TryCreatePath(relative, out var path) && reader.Needs(path))
+                reader.Read(path, File.ReadAllBytes(file));
+        }
+        return reader.Build();
+    }
+
     // A blocked plan never reaches InspectCandidate. Recheck the journal before reading anything
     // else from a workspace where an external tool or a failed rule may have left partial changes.
     internal static void VerifyRecovery(ChangeJournal journal, string failedRule, CancellationToken cancellationToken)

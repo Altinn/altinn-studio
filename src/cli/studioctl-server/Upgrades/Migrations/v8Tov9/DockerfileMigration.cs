@@ -27,11 +27,11 @@ internal static class DockerfileMigration
         string projectFolder,
         string targetFramework,
         CancellationToken cancellationToken
-    ) => Plan(new MigrationContext(new AppFiles(projectFolder), cancellationToken), targetFramework);
+    ) => Plan(new MigrationContext(UpgradeApp.Open(projectFolder), cancellationToken), targetFramework);
 
     internal static async Task<MigrationResult> Plan(MigrationContext context, string targetFramework)
     {
-        if (await context.Files.ReadAsync(AppPaths.Dockerfile, context.CancellationToken) is not { } file)
+        if (await context.App.Read(AppPaths.Dockerfile, context.CancellationToken) is not { } file)
             return new MigrationResult(findings: [UpgradeFinding.Skip("project.noDockerfile", "No Dockerfile found")]);
 
         var imageTag = GetImageTag(targetFramework);

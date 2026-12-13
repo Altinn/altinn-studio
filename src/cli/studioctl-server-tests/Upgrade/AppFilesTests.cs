@@ -83,14 +83,14 @@ public sealed class AppFilesTests
     }
 
     [Fact]
-    public async Task ReadAsyncCreatesRevisionCheckedReplaceAndDeleteEdits()
+    public async Task ReadCreatesRevisionCheckedReplaceAndDeleteEdits()
     {
         using var app = new TempAppFolder();
         var token = TestContext.Current.CancellationToken;
-        Assert.Null(await app.Files.ReadAsync(AppPaths.Dockerfile, token));
+        Assert.Null(await app.App.Read(AppPaths.Dockerfile, token));
 
         app.Write("../Dockerfile", "FROM mcr.microsoft.com/dotnet/sdk:8.0\n");
-        var file = Assert.IsType<AppFile>(await app.Files.ReadAsync(AppPaths.Dockerfile, token));
+        var file = Assert.IsType<AppFile>(await app.App.Read(AppPaths.Dockerfile, token));
         Assert.Equal(AppPaths.Dockerfile, file.RelativePath);
         Assert.Equal("FROM mcr.microsoft.com/dotnet/sdk:8.0\n", file.Text);
         Assert.Equal(new UpgradeEvidence(AppPaths.Dockerfile, 1, "FROM"), file.Evidence(1, "FROM"));
@@ -101,11 +101,28 @@ public sealed class AppFilesTests
         Assert.Equal("FROM mcr.microsoft.com/dotnet/sdk:11.0\n", app.Read("../Dockerfile"));
         Assert.Throws<IOException>(() => FileInstallation.ApplyAll([stale]));
 
-        var updated = Assert.IsType<AppFile>(await app.Files.ReadAsync(AppPaths.Dockerfile, token));
+        var updated = Assert.IsType<AppFile>(await app.App.Read(AppPaths.Dockerfile, token));
         FileInstallation.ApplyAll([updated.Delete()]);
-        Assert.Null(await app.Files.ReadAsync(AppPaths.Dockerfile, token));
+        Assert.Null(await app.App.Read(AppPaths.Dockerfile, token));
 
-        FileInstallation.ApplyAll([app.Files.Create(AppPaths.Dockerfile, "FROM scratch\n")]);
-        Assert.Equal("FROM scratch\n", app.Files.Read(AppPaths.Dockerfile)?.Text);
+        FileInstallation.ApplyAll([app.App.Create(AppPaths.Dockerfile, "FROM scratch\n")]);
+        Assert.Equal("FROM scratch\n", (await app.App.Read(AppPaths.Dockerfile, token))?.Text);
+    }
+
+    [Fact]
+    public void UpgradeAppWrapsDomainDescriptionFilesAndCSharpHandle()
+    {
+        using var folder = new TempAppFolder();
+        folder.WriteRepository(TestApp.MinimalV8());
+        var token = TestContext.Current.CancellationToken;
+        using var workspace = UpgradeWorkspace.Create(folder.Root, token);
+
+        var fromWorkspace = UpgradeApp.From(workspace);
+        Assert.Same(workspace.Source.Description, fromWorkspace.Description);
+        Assert.Equal(Path.Combine(workspace.Root, AppPaths.Project), fromWorkspace.ProjectFile);
+        Assert.NotNull(fromWorkspace.CSharp);
+
+        var standalone = UpgradeApp.Open(folder.Root);
+        Assert.IsType<ProjectDescription.WellFormed>(standalone.Description.AppProject);
     }
 }

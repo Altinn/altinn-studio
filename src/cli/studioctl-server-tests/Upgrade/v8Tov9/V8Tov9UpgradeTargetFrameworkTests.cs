@@ -542,11 +542,12 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         );
         var before = _app.Read("App.csproj");
 
-        var (result, api) = await new NuGetDowngradeResolver(
+        var (result, api, restored) = await new NuGetDowngradeResolver(
             new PackageTarget.Available(SemanticVersion.Parse("9.0.0-preview.10"))
-        ).ResolveAsync(_app.Root, project, TempAppFolder.DirectEdits, TestContext.Current.CancellationToken);
+        ).Resolve(_app.Root, project, TempAppFolder.DirectEdits, TestContext.Current.CancellationToken);
 
         Assert.Null(api);
+        Assert.False(restored);
         Assert.True(result.RequiresManualFollowUp);
         Assert.Equal(before, _app.Read("App.csproj"));
         Assert.Equal(["project.addPackage", "project.restoreFailed"], result.Findings.Select(f => f.Code));

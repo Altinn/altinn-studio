@@ -21,7 +21,7 @@ The server owns execution. The CLI still uses its buffered response. Preview, st
 | [Domain/App](../common/dotnet/Altinn.Studio.Common/src/Domain/App) | Pure read-side model of app files and cross-document relationships without file access, Roslyn or MSBuild. |
 | [Common.AppTesting](../common/dotnet/Altinn.Studio.Common.AppTesting) | Supply immutable app fixtures for tests. |
 | [Planning](studioctl-server/Upgrades/Planning) | Define a rule and its inputs, edit proposals and single-use plan. |
-| [Execution](studioctl-server/Upgrades/Execution) | Read files, run tools, check prerequisites, verify changes through the journal and publish them. |
+| [Execution](studioctl-server/Upgrades/Execution) | Wrap the live app in [UpgradeApp](studioctl-server/Upgrades/Execution/UpgradeApp.cs) (domain description, files and [AppCSharp](studioctl-server/Upgrades/Execution/AppCSharp.cs)), run tools, check prerequisites, verify changes through the journal and publish them. |
 | [Migrations](studioctl-server/Upgrades/Migrations) | Decide which changes take an app from one version to another, including v8→v9 surgical JSON editors. |
 | [Reporting](studioctl-server/Upgrades/Reporting) | Record activities, steps, flat findings and evidence. |
 | [AppUpgradeService](studioctl-server/Studioctl/AppUpgradeService.cs) | Check the checkout, request a plan, apply it once and stage verified paths. |
@@ -96,7 +96,7 @@ yield return Migration.Define(
 };
 ```
 
-- Return a [MigrationResult](studioctl-server/Upgrades/Planning/MigrationResult.cs) with a [DocumentEdit](studioctl-server/Upgrades/Planning/DocumentEdit.cs) for each changed path. Read workspace files through `context.Files.ReadAsync(...)` and call `.Replace(...)` or `.Delete()` so expected bytes and path checks stay automatic. Absence differs from an empty file.
+- Return a [MigrationResult](studioctl-server/Upgrades/Planning/MigrationResult.cs) with a [DocumentEdit](studioctl-server/Upgrades/Planning/DocumentEdit.cs) for each changed path. Read workspace files through `context.App.Read(...)` and call `.Replace(...)` or `.Delete()` so expected bytes and path checks stay automatic. Absence differs from an empty file.
 - Compose helpers before returning. A rule can use a local [MigrationResultBuilder](studioctl-server/Upgrades/Planning/MigrationResultBuilder.cs) for findings, document edits and folders to retire when empty. Multiple changes to a single document produce one replacement against the original bytes. See [project edits](studioctl-server/Upgrades/Migrations/ProjectFile/ProjectFileRewriter.cs) and [C# source edits](studioctl-server/Upgrades/Migrations/v8Tov9/CSharpApiMigration/CSharpSourceScanner.cs).
 - Use `Migration.CheckSource` for an independent inspection. Only `Migration.RunTool` receives a writer. Use it when the SDK must observe intermediate revisions on disk, such as retrying restore after a package repair.
 - Emit a flat [UpgradeFinding](studioctl-server/Upgrades/Reporting/UpgradeFinding.cs) with a stable lowercase `topic.action` code, kind, co-located message and repository-relative `UpgradeEvidence(Path, Line, Symbol)`.

@@ -24,7 +24,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         CancellationToken cancellationToken
     )
     {
-        var plan = await GeneratedTypeReferenceFinalizer.PlanAsync(scanner, projects, cancellationToken);
+        var plan = await GeneratedTypeReferenceFinalizer.Plan(scanner, projects, cancellationToken);
         FileInstallation.ApplyAll(plan.Edits);
         return plan;
     }
@@ -206,7 +206,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         var scanner = Rewrite();
 
         var before = _app.Read("First.cs");
-        var result = await GeneratedTypeReferenceFinalizer.PlanAsync(
+        var result = await GeneratedTypeReferenceFinalizer.Plan(
             scanner,
             [Project(null, "DEBUG"), Project()],
             CancellationToken

@@ -4,9 +4,11 @@ using Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>Rules ordered by the app documents they consume.</summary>
-internal sealed class AppMigrations(string projectFolder, string projectFile, CSharpMigrations source)
+internal sealed class AppMigrations(UpgradeApp app, CSharpMigrations source)
 {
-    private readonly string _appFolder = Path.GetDirectoryName(projectFile) ?? projectFile;
+    private readonly string _projectFolder = app.Root;
+    private readonly string _projectFile = app.ProjectFile;
+    private readonly string _appFolder = Path.GetDirectoryName(app.ProjectFile) ?? app.ProjectFile;
 
     public IEnumerable<Migration> BeforeLayouts()
     {
@@ -14,13 +16,13 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         yield return Migration.Define(
             "app.serviceTaskElements",
             "Service task elements",
-            _ => ServiceTaskElementMigration.Plan(projectFolder),
+            _ => ServiceTaskElementMigration.Plan(_projectFolder),
             cleanMessage: "No built-in service task type on a bpmn:task element"
         );
         yield return Migration.Define(
             "app.maskinportenSettingsSection",
             "Maskinporten settings and scopes",
-            _ => MaskinportenScopeInventory.Inspect(scanner, projectFolder),
+            _ => MaskinportenScopeInventory.Inspect(scanner, _projectFolder),
             cleanMessage: "No obsolete MaskinportenSettings configuration and no Maskinporten scopes found"
         );
         yield return Migration.Define(
@@ -38,17 +40,17 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         yield return Migration.Define(
             "app.launchSettings",
             "Launch settings",
-            context => LaunchSettingsMigration.Plan(projectFolder, projectFile, context.CancellationToken)
+            context => LaunchSettingsMigration.Plan(_projectFolder, _projectFile, context.CancellationToken)
         );
         yield return Migration.Define(
             "app.textResourceKeys",
             "Renamed text keys",
-            context => TextResourceKeyMigration.Plan(projectFolder, context.CancellationToken)
+            context => TextResourceKeyMigration.Plan(_projectFolder, context.CancellationToken)
         );
         yield return Migration.Define(
             "app.validationDescriptionTextKeys",
             "Validation issue text keys",
-            context => source.ValidationTextKeys(projectFolder, context.CancellationToken),
+            context => source.ValidationTextKeys(_projectFolder, context.CancellationToken),
             cleanMessage: "No validation issue sets Description to a text key or next to CustomTextKey"
         );
     }
@@ -75,18 +77,19 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         yield return Migration.Define(
             "app.subformPdfConfig",
             "Subform PDF tasks",
-            context => SubformPdfConfigMigration.Plan(projectFolder, context.CancellationToken),
+            context => SubformPdfConfigMigration.Plan(_projectFolder, context.CancellationToken),
             cleanMessage: "No subform PDF tasks to migrate"
         );
         yield return Migration.Define(
             "app.invalidValidationMasks",
             "Invalid input validation lists",
-            context => InvalidValidationMaskMigration.Plan(projectFolder, context.CancellationToken, settingsOnly: true)
+            context =>
+                InvalidValidationMaskMigration.Plan(_projectFolder, context.CancellationToken, settingsOnly: true)
         );
         yield return Migration.Define(
             "app.indexCshtml",
             "Index.cshtml",
-            context => new IndexCshtmlMigrator(projectFolder).Plan(context.CancellationToken)
+            context => new IndexCshtmlMigrator(_projectFolder).Plan(context.CancellationToken)
         ) with
         {
             AnalyzeIfBlocked = IndexCshtmlMigrator.InspectSource,
@@ -100,7 +103,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         yield return Migration.Define(
             "app.navigationValidation",
             "Navigation validation",
-            _ => new NavigationValidationAdvisor(projectFolder).Analyze(),
+            _ => new NavigationValidationAdvisor(_projectFolder).Analyze(),
             cleanMessage: "No navigation validation changes need review"
         );
         yield return Migration.Define(
@@ -128,7 +131,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         yield return Migration.Define(
             "app.serviceOwnerPolicy",
             "Service-owner policy",
-            _ => new PolicyMigration.ServiceOwnerPolicyMigrator(projectFolder).Plan(),
+            _ => new PolicyMigration.ServiceOwnerPolicyMigrator(_projectFolder).Plan(),
             cleanMessage: "policy.xml already grants the service owner the required process-transition rights"
         );
         yield return Migration.Define(
@@ -140,37 +143,37 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         yield return Migration.Define(
             "app.insertedServiceTaskPolicy",
             "User access to inserted service tasks",
-            _ => new PolicyMigration.InsertedServiceTaskPolicyMigrator(projectFolder).Plan(),
+            _ => new PolicyMigration.InsertedServiceTaskPolicyMigrator(_projectFolder).Plan(),
             cleanMessage: "No user rule needs extending to the inserted service tasks"
         );
         yield return Migration.CheckSource(
             "app.feedbackTasksBehindServiceTasks",
             "Feedback tasks",
-            _ => new ProcessAdvisories.FeedbackAfterServiceTaskAdvisor(projectFolder).Analyze(),
+            _ => new ProcessAdvisories.FeedbackAfterServiceTaskAdvisor(_projectFolder).Analyze(),
             cleanMessage: "No feedback tasks found"
         );
         yield return Migration.Define(
             "app.onProcessEndConfirm",
             "Confirmation at process end",
-            _ => OnProcessEndConfirmMigration.Plan(projectFolder),
+            _ => OnProcessEndConfirmMigration.Plan(_projectFolder),
             cleanMessage: "No eFormidling or Fiks Arkiv task confirmed instances in v8"
         );
         yield return Migration.CheckSource(
             "app.customTaskTypes",
             "Custom task types",
-            _ => ProcessAdvisories.CustomTaskTypeAdvisor.Analyze(projectFolder),
+            _ => ProcessAdvisories.CustomTaskTypeAdvisor.Analyze(_projectFolder),
             cleanMessage: "No custom task types in the process"
         );
         yield return Migration.Define(
             "app.removeHiddenDataSetting",
             "Hidden data removal",
-            context => RemoveHiddenDataSettingMigration.Plan(projectFolder, _appFolder, context.CancellationToken),
+            context => RemoveHiddenDataSettingMigration.Plan(_projectFolder, _appFolder, context.CancellationToken),
             cleanMessage: "No hidden fields hold data, or RemoveHiddenData is already set"
         );
         yield return Migration.Define(
             "app.fiksArkivSettings",
             "Fiks Arkiv settings",
-            _ => new FiksArkivSettingsMigration.FiksArkivSettingsMigrator(projectFolder).Plan(),
+            _ => new FiksArkivSettingsMigration.FiksArkivSettingsMigrator(_projectFolder).Plan(),
             cleanMessage: "No Fiks Arkiv settings to migrate"
         );
         yield return Migration.Define(
@@ -189,7 +192,7 @@ internal sealed class AppMigrations(string projectFolder, string projectFile, CS
         var schemas = Migration.Define(
             "app.schemaRefs",
             "Schema references",
-            context => SchemaRefMigration.Plan(projectFolder, api, context.CancellationToken)
+            context => SchemaRefMigration.Plan(_projectFolder, api, context.CancellationToken)
         ) with
         {
             AnalyzeIfBlocked = (_, _) =>

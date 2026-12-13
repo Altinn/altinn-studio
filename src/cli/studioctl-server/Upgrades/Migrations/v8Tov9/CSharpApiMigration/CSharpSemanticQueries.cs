@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
 /// <summary>
 /// Shared queries for detectors running against a semantic model from the app's v8 compilation (see
-/// <see cref="V8CompilationLoader"/>). Where <see cref="CSharpSyntaxQueries"/> matches simple names and
+/// <see cref="AppCSharp.HydrateSource(UpgradeReport, Func{Compilation?, IReadOnlyList{string}, string?, CancellationToken, string?}, CancellationToken)"/>). Where <see cref="CSharpSyntaxQueries"/> matches simple names and
 /// accepts over-reporting, these bind the name to its symbol and check which assembly declared it —
 /// so an app's own type that happens to share a name with an SDK type no longer matches, and an SDK
 /// member reached through an alias, variable or fully-qualified spelling no longer escapes.

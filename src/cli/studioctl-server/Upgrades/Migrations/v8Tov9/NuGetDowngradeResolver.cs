@@ -4,13 +4,8 @@ using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
-/// <summary>The dependency graph requires a higher version than the one NuGet resolved.</summary>
-internal sealed record PackageDowngrade(string PackageId, string RequiredVersion, string CurrentVersion);
-
-internal sealed record RestoreFailure(int ExitCode, string? Diagnostic);
-
 /// <summary>Restore can succeed without resolving an API package, for example when an item was inactive.</summary>
-internal sealed record DependencyResolution(MigrationResult Result, RestoredApi? Api);
+internal sealed record DependencyResolution(MigrationResult Result, RestoredApi? Api, bool Restored);
 
 /// <summary>Raises explicit package references to the floors reported by restore and verifies the result.</summary>
 internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
@@ -18,7 +13,7 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
     // Raising one floor can surface another. The final restore verifies the last allowed repair.
     private const int MaxIterations = 5;
 
-    public async Task<DependencyResolution> ResolveAsync(
+    public async Task<DependencyResolution> Resolve(
         string projectFolder,
         string projectFile,
         CandidateWriter edits,
@@ -30,6 +25,7 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
 
         // A project can keep reporting the same downgrade when there is no direct reference to edit.
         var attempted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var restored = false;
 
         for (var iteration = 0; iteration <= MaxIterations; iteration++)
         {
@@ -50,6 +46,8 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
                             [site]
                         )
                     );
+                else
+                    restored = true;
                 break;
             }
 
@@ -97,7 +95,7 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
 
         var result = builder.Build();
         var api = result.Status == MigrationStatus.Completed ? RestoredApi.Read(projectFile, target) : null;
-        return new DependencyResolution(result, api);
+        return new DependencyResolution(result, api, restored);
     }
 
     // Different dependency paths can report different floors. NuGet version order matters

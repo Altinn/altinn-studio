@@ -351,7 +351,7 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
         );
         using var workspace = new AdhocWorkspace();
 
-        var finalized = await GeneratedTypeReferenceFinalizer.PlanAsync(
+        var finalized = await GeneratedTypeReferenceFinalizer.Plan(
             scanner,
             [V9Project(workspace)],
             TestContext.Current.CancellationToken

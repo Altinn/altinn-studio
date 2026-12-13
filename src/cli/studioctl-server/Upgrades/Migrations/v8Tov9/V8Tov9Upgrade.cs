@@ -94,16 +94,15 @@ internal sealed class V8Tov9Upgrade(
             return outcome;
         }
 
-        var projectFolder = workspace.Root;
-        var projectFile = Path.Combine(projectFolder, AppPaths.Project);
-        if (!File.Exists(projectFile))
-            return Reject("checkout.missingProject", $"Project file does not exist: {projectFile}");
+        var app = UpgradeApp.From(workspace);
+        if (!File.Exists(app.ProjectFile))
+            return Reject("checkout.missingProject", $"Project file does not exist: {app.ProjectFile}");
 
-        var projectChecks = new ProjectChecks(workspace.Source.Description);
-        var project = new ProjectMigrations(workspace.Paths, projectChecks, mode);
+        var projectChecks = new ProjectChecks(app.Description);
+        var project = new ProjectMigrations(app, projectChecks, mode);
         var alreadyTargetsV9 = projectChecks.IsTargetVersion();
         var filesOnly = mode is V9UpgradeMode.FilesOnly;
-        var pipeline = new MigrationPipeline(workspace.Journal, report, token);
+        var pipeline = new MigrationPipeline(app, workspace.Journal, report, token);
 
         Migration? sourceBlocker = null;
         if (!projectChecks.SupportedSourceVersion() && !alreadyTargetsV9)
@@ -111,7 +110,7 @@ internal sealed class V8Tov9Upgrade(
             if (projectChecks.UneditableSourceVersion is not { } version)
                 return Reject(
                     "project.unsupportedSource",
-                    $"Version(s) in project file {projectFile} are not supported for the 'v8Tov9' upgrade. "
+                    $"Version(s) in project file {app.ProjectFile} are not supported for the 'v8Tov9' upgrade. "
                         + "This upgrade starts with apps on version 8.x.x and can resume apps already moved to 9.x.x. "
                         + "Please ensure Altinn.App.Api and any explicit Altinn.App.Core reference use the same supported major version.",
                     UpgradeOutcome.Unsupported
@@ -124,75 +123,105 @@ internal sealed class V8Tov9Upgrade(
         await pipeline.Run(project.AssemblyName().Requires(sourceBlocker));
 
         // The original references are needed for semantic analysis. A resumed v9 project no longer
-        // has a v8 compilation and uses syntax-only detection.
+        // has a v8 compilation and uses syntax-only detection. When we hydrate v8 source, overlap
+        // NuGet package target discovery with the v8 restore and compilation.
         token.ThrowIfCancellationRequested();
-        SemanticAnalysis? analysis = null;
-        if (pipeline.Status == MigrationStatus.Failed)
-            report.Omit(
-                UpgradePhase.Analyze,
-                UpgradeOperation.CompileSource,
-                UpgradeActivityState.NotRun,
-                "csharp.analysis"
-            );
-        else if (sourceBlocker is null && !alreadyTargetsV9 && !filesOnly)
+        using var prefetchCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Task<PackageTarget>? prefetchedTarget = null;
+        try
         {
-            analysis = await V8CompilationLoader.LoadAsync(report, projectFolder, projectFile, token);
+            if (pipeline.Status == MigrationStatus.Failed)
+                report.Omit(
+                    UpgradePhase.Analyze,
+                    UpgradeOperation.CompileSource,
+                    UpgradeActivityState.NotRun,
+                    "csharp.analysis"
+                );
+            else if (sourceBlocker is null && !alreadyTargetsV9 && !filesOnly)
+            {
+                if (mode is V9UpgradeMode.UpdateProject && !projectChecks.HasAltinnProjectReferences())
+                    prefetchedTarget = project.PrefetchPackageTarget(prefetchCancellation.Token);
+                await app.CSharp.HydrateSource(report, CSharpMigrations.ValidateV8Source, token);
+            }
+            else
+                report.Omit(
+                    UpgradePhase.Analyze,
+                    UpgradeOperation.CompileSource,
+                    sourceBlocker is null ? UpgradeActivityState.Skipped : UpgradeActivityState.Blocked,
+                    "csharp.analysis",
+                    sourceBlocker is null ? [] : [sourceBlocker.Id]
+                );
+
+            var source = new CSharpMigrations(app);
+            var appMigrations = new AppMigrations(app, source);
+            var framework = filesOnly ? null : project.Framework().Requires(sourceBlocker);
+            var restore =
+                mode is V9UpgradeMode.UpdateProject && !projectChecks.HasAltinnProjectReferences()
+                    ? project.ResolveDependencies().Requires(framework)
+                    : null;
+
+            await pipeline.Run(ProjectRules());
+            await StopPrefetch();
+            _selectedVersion = project.SelectedVersion;
+
+            // The selected package floor is enough for the other conversions. Only schema URLs
+            // need the actual API version from the last successful restore.
+            if (restore is not null)
+                await pipeline.Run(restore);
+            await pipeline.Run(
+                TargetRules()
+                    .Select(rule => rule is Migration.SourceCheck ? rule : rule.Requires(framework ?? sourceBlocker))
+            );
+            return sourceBlocker is not null && pipeline.Status is MigrationStatus.Completed or MigrationStatus.Manual
+                ? UpgradeOutcome.Unsupported
+                : Outcome(pipeline.Status);
+
+            IEnumerable<Migration> ProjectRules()
+            {
+                if (framework is not null)
+                    yield return framework;
+                foreach (var rule in project.References().Concat(source.BeforeRestore()))
+                    yield return rule.Requires(framework ?? sourceBlocker);
+            }
+
+            IEnumerable<Migration> TargetRules()
+            {
+                foreach (var rule in source.AfterRestore())
+                    yield return rule;
+                foreach (var rule in appMigrations.BeforeLayouts())
+                    yield return rule;
+                foreach (var rule in new LayoutMigrations(app.Root).Rules())
+                    yield return rule;
+                foreach (var rule in appMigrations.AfterLayouts(project.RestoredApi, restore))
+                    yield return rule;
+                yield return GeneratedTypeReferenceFinalizer.Rule(
+                    source.Scanner,
+                    filesOnly,
+                    ct => app.CSharp.HydrateTarget(project.Restored, CSharpMigrations.ValidateV9Target, ct)
+                );
+            }
         }
-        else
-            report.Omit(
-                UpgradePhase.Analyze,
-                UpgradeOperation.CompileSource,
-                sourceBlocker is null ? UpgradeActivityState.Skipped : UpgradeActivityState.Blocked,
-                "csharp.analysis",
-                sourceBlocker is null ? [] : [sourceBlocker.Id]
-            );
-        var source = new CSharpMigrations(projectFile, analysis?.Compilation);
-
-        var app = new AppMigrations(projectFolder, projectFile, source);
-        var framework = filesOnly ? null : project.Framework().Requires(sourceBlocker);
-        var restore =
-            mode is V9UpgradeMode.UpdateProject && !projectChecks.HasAltinnProjectReferences()
-                ? project.ResolveDependencies().Requires(framework)
-                : null;
-
-        await pipeline.Run(ProjectRules());
-        _selectedVersion = project.SelectedVersion;
-
-        // The selected package floor is enough for the other conversions. Only schema URLs
-        // need the actual API version from the last successful restore.
-        if (restore is not null)
-            await pipeline.Run(restore);
-        await pipeline.Run(
-            TargetRules()
-                .Select(rule => rule is Migration.SourceCheck ? rule : rule.Requires(framework ?? sourceBlocker))
-        );
-        return sourceBlocker is not null && pipeline.Status is MigrationStatus.Completed or MigrationStatus.Manual
-            ? UpgradeOutcome.Unsupported
-            : Outcome(pipeline.Status);
-
-        IEnumerable<Migration> ProjectRules()
+        finally
         {
-            if (framework is not null)
-                yield return framework;
-            foreach (var rule in project.References().Concat(source.BeforeRestore()))
-                yield return rule.Requires(framework ?? sourceBlocker);
+            await StopPrefetch();
         }
 
-        IEnumerable<Migration> TargetRules()
+        async Task StopPrefetch()
         {
-            foreach (var rule in source.AfterRestore())
-                yield return rule;
-            foreach (var rule in app.BeforeLayouts())
-                yield return rule;
-            foreach (var rule in new LayoutMigrations(projectFolder).Rules())
-                yield return rule;
-            foreach (var rule in app.AfterLayouts(project.RestoredApi, restore))
-                yield return rule;
-            yield return GeneratedTypeReferenceFinalizer.Rule(
-                source.Scanner,
-                filesOnly,
-                ct => TargetProjectLoader.LoadAsync(projectFolder, projectFile, ct)
-            );
+            if (prefetchedTarget is null)
+                return;
+            var pending = prefetchedTarget;
+            prefetchedTarget = null;
+            if (!pending.IsCompleted)
+                await prefetchCancellation.CancelAsync();
+            try
+            {
+                await pending;
+            }
+            catch (Exception)
+            {
+                // Observed when project.framework returned early or the run was canceled.
+            }
         }
     }
 

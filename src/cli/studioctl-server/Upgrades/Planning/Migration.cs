@@ -1,11 +1,14 @@
 using System.Collections.Immutable;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>A stable input revision. Only the returned proposal can change it.</summary>
-internal sealed record MigrationContext(AppFiles Files, CancellationToken CancellationToken)
+internal sealed record MigrationContext(UpgradeApp App, CancellationToken CancellationToken)
 {
-    internal string Root => Files.Root;
+    internal string Root => App.Root;
+    internal AppFiles Files => App.Files;
+    internal AppDescription Description => App.Description;
 }
 
 /// <summary>A blocked rule may inspect inputs and return findings, with no edit batch or writer.</summary>

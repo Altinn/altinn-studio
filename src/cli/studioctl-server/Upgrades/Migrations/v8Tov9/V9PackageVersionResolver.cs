@@ -19,23 +19,26 @@ internal abstract record PackageTarget
 
 internal static class V9PackageVersionResolver
 {
-    public static async Task<PackageTarget> ResolveLatestTargetVersion(
+    public static async Task<PackageTarget> Resolve(
         string projectFolder,
         int targetMajorVersion,
         string minimumVersion,
         CancellationToken cancellationToken
     )
     {
-        var api = await SearchPackageVersions(FormsAppLibrary.ApiPackageName, projectFolder, cancellationToken);
+        var apiTask = SearchPackageVersions(FormsAppLibrary.ApiPackageName, projectFolder, cancellationToken);
+        var coreTask = SearchPackageVersions(FormsAppLibrary.CorePackageName, projectFolder, cancellationToken);
+        await Task.WhenAll(apiTask, coreTask);
+        var api = await apiTask;
         if (api.Error is not null)
             return api.Error;
-        var core = await SearchPackageVersions(FormsAppLibrary.CorePackageName, projectFolder, cancellationToken);
+        var core = await coreTask;
         if (core.Error is not null)
             return core.Error;
-        return ResolveLatestTargetVersion(api.Versions, core.Versions, targetMajorVersion, minimumVersion);
+        return Resolve(api.Versions, core.Versions, targetMajorVersion, minimumVersion);
     }
 
-    internal static PackageTarget ResolveLatestTargetVersion(
+    internal static PackageTarget Resolve(
         IReadOnlyCollection<string> apiVersions,
         IReadOnlyCollection<string> coreVersions,
         int targetMajorVersion,
