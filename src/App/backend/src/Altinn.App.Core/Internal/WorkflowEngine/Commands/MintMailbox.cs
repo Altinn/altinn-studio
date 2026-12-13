@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Text.Json.Serialization;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
-using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.WorkflowEngine.Http;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 
@@ -36,12 +35,13 @@ internal sealed class MintMailbox(
         MintMailboxPayload payload
     )
     {
+        if (appImplementationFactory.FindServiceTask(payload.ServiceTaskType) is not { } serviceTask)
+        {
+            return UnreadableCallback.Defer(context.Payload, ExecuteServiceTask.NoServiceTask(payload.ServiceTaskType));
+        }
+
         try
         {
-            IServiceTask serviceTask =
-                appImplementationFactory.FindServiceTask(payload.ServiceTaskType)
-                ?? throw new ProcessException($"No service task found for type {payload.ServiceTaskType}");
-
             ServiceTaskPipeline pipeline = serviceTask.ResolvePipeline();
 
             if (pipeline.Items.ElementAtOrDefault(payload.StageIndex) is not ServiceTaskItem.ExternalStage stage)

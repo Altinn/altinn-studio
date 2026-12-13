@@ -405,8 +405,8 @@ command keys, payloads and step lists that the enqueueing version wrote. During 
 on either version, and after a rollback the older one.
 
 A pod that cannot read a callback defers the step, so the engine runs it again until a pod that can read it answers.
-It cannot read a command key it has no command for, or callback state or a command payload with a field it does not
-know, without a field it needs, or that is not JSON. The pod hands the state back as it came, without reading it.
+It cannot read a command key it has no command for, a service task type it has no service task for, or callback state
+or a command payload with a field it does not know, without a field it needs, or that is not JSON. The pod hands the state back as it came, without reading it.
 
 - The first deferral waits 5 seconds, and each next one twice as long, up to 5 minutes.
 - A deferral is not a retry, so a step with no retries left waits too, such as a receive step that a late reply
@@ -426,9 +426,15 @@ The library changes what it writes in these ways only:
 - The callback token's actor, the signed envelope and the format of encrypted values stay readable by the previous
   version, since a pod reads them before it can tell whether it reads the rest.
 
-Two limits remain. During a deploy, a command whose meaning changed but whose shape did not can run with the old
-meaning. After a rollback, steps that the newer version wrote wait until the budget runs out, and need a resume once a
-version that reads them runs.
+Some limits remain:
+
+- During a deploy, a command whose meaning changed but whose shape did not can run with the old meaning.
+- After a rollback, steps that the newer version wrote wait until the budget runs out, and need a resume once a version
+  that reads them runs.
+- A command or service task that no running version has any more waits out the budget too, where it used to fail at
+  once.
+- Only pods with this rule defer. A pod on an earlier v9 version fails a callback it cannot read, so the first rollout
+  from such a version can still fail steps that the newer version wrote.
 
 A step names its pipeline item by position, so reshaping an app's own pipeline in flight is a problem of the same
 kind. The [authoring guide](service-task-pipelines.md#redeploys-and-in-flight-workflows) leaves it to the app
