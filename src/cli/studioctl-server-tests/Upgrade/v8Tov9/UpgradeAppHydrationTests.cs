@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.StudioctlServer.Studioctl;
@@ -241,30 +242,6 @@ public sealed class UpgradeAppHydrationTests
     }
 
     [Fact]
-    public void UsesConfigurationCondition_DetectsPlainVsConditionedBuildFiles()
-    {
-        using var app = new TempAppFolder();
-        var projectFile = app.Write(
-            "App.csproj",
-            """<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"""
-        );
-        Assert.False(UpgradeApp.UsesConfigurationCondition(app.Root, projectFile));
-
-        var props = Path.Combine(app.Root, "Directory.Build.props");
-        File.WriteAllText(
-            props,
-            """<Project><PropertyGroup Condition="'$(Configuration)' == 'Release'"><DefineConstants>PROD</DefineConstants></PropertyGroup></Project>"""
-        );
-        Assert.True(UpgradeApp.UsesConfigurationCondition(app.Root, projectFile));
-
-        File.Delete(props);
-        Assert.False(UpgradeApp.UsesConfigurationCondition(app.Root, projectFile));
-
-        app.Write("App.csproj", """<Project Sdk="Microsoft.NET.Sdk.Web"><Import Project="Extra.props" /></Project>""");
-        Assert.True(UpgradeApp.UsesConfigurationCondition(app.Root, projectFile));
-    }
-
-    [Fact]
     public async Task MissingUnusedAssembly_IsReportedByMsbuild_AndPreventsSimplification()
     {
         using var app = new TempAppFolder();
@@ -347,7 +324,7 @@ public sealed class UpgradeAppHydrationTests
         // Both configurations stay alive until AppTarget is disposed.
         using var debug1 = new TrackingWorkspace();
         using var release1 = new TrackingWorkspace();
-        var seen = new List<string>();
+        var seen = new ConcurrentBag<string>();
         using var ok = await UpgradeApp.HydrateTarget(
             ["Debug", "Release"],
             (config, _) =>
@@ -358,7 +335,7 @@ public sealed class UpgradeAppHydrationTests
             CSharpMigrations.ValidateV9Target,
             token
         );
-        Assert.Equal(["Debug", "Release"], seen);
+        Assert.Equal(["Debug", "Release"], seen.OrderBy(static c => c, StringComparer.Ordinal));
         Assert.Equal(2, ok.Projects.Count);
         Assert.Null(ok.Problem);
         Assert.False(debug1.IsDisposed);

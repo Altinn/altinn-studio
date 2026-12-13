@@ -12,14 +12,6 @@ namespace Altinn.Studio.Cli.Upgrade;
 /// </summary>
 internal sealed class UpgradeApp : AppSource
 {
-    private static readonly string[] _msbuildFiles =
-    [
-        "Directory.Build.props",
-        "Directory.Build.targets",
-        "Directory.Packages.props",
-        "Directory.Build.rsp",
-    ];
-
     private readonly Lazy<AppDescription> _description;
     private MetadataRevision? _metadata;
     private LayoutSetRevision? _layoutSets;
@@ -167,20 +159,28 @@ internal sealed class UpgradeApp : AppSource
     }
 
     /// <summary>
-    /// Opens the upgraded project for generated type-name simplification. When neither the project
-    /// nor enclosing MSBuild build files condition on <c>Configuration</c> or custom <c>&lt;Import&gt;</c>s,
-    /// only <c>Debug</c> is opened and an already-completed restore is reused.
+    /// Opens the upgraded project in both <c>Debug</c> and <c>Release</c> configurations in parallel for
+    /// generated type-name simplification, reusing an already-completed restore when assets are present.
     /// </summary>
-    internal Task<AppTarget> HydrateTarget(
+    internal async Task<AppTarget> HydrateTarget(
         bool alreadyRestored,
         Func<Compilation?, string?, CancellationToken, string?> validate,
         CancellationToken token
     )
     {
-        var usesConfig = UsesConfigurationCondition();
-        return HydrateTarget(
-            usesConfig ? ["Debug", "Release"] : ["Debug"],
-            (config, ct) => OpenProject(config, skipRestore: alreadyRestored && !usesConfig, ct),
+        try
+        {
+            if (!(alreadyRestored && HasRestoredAssets()) && await Restore(configuration: null, token) is { } error)
+                return AppTarget.Unavailable(error);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return AppTarget.Unavailable(exception.Message);
+        }
+
+        return await HydrateTarget(
+            ["Debug", "Release"],
+            (config, ct) => OpenProject(config, skipRestore: true, ct),
             validate,
             token
         );
@@ -193,20 +193,29 @@ internal sealed class UpgradeApp : AppSource
         CancellationToken token
     )
     {
-        var loaded = new List<LoadedProject>();
+        async Task<LoadedProject> Load(string configuration)
+        {
+            token.ThrowIfCancellationRequested();
+            return await openProject(configuration, token);
+        }
+
+        var tasks = configurations.Select(Load).ToArray();
+        LoadedProject[]? loaded = null;
         var completed = false;
         try
         {
-            foreach (var configuration in configurations)
+            loaded = await Task.WhenAll(tasks);
+            for (var i = 0; i < configurations.Count; i++)
             {
-                token.ThrowIfCancellationRequested();
-                var project = await openProject(configuration, token);
-                loaded.Add(project);
-                if (project.LoadFailures.Count > 0)
-                    return AppTarget.Unavailable($"{configuration}: {project.LoadFailures[0]}");
-                var compilation = await project.Project.GetCompilationAsync(token);
-                if (validate(compilation, project.RestoreError, token) is { } reason)
-                    return AppTarget.Unavailable($"{configuration}: {reason}");
+                if (loaded[i].LoadFailures.Count > 0)
+                    return AppTarget.Unavailable($"{configurations[i]}: {loaded[i].LoadFailures[0]}");
+            }
+
+            var compilations = await Task.WhenAll(loaded.Select(p => p.Project.GetCompilationAsync(token)));
+            for (var i = 0; i < configurations.Count; i++)
+            {
+                if (validate(compilations[i], loaded[i].RestoreError, token) is { } reason)
+                    return AppTarget.Unavailable($"{configurations[i]}: {reason}");
             }
 
             completed = true;
@@ -214,19 +223,33 @@ internal sealed class UpgradeApp : AppSource
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
+            token.ThrowIfCancellationRequested();
             return AppTarget.Unavailable(exception.Message);
         }
         finally
         {
             if (!completed)
-                foreach (var project in loaded)
-                    project.Dispose();
+            {
+                if (loaded is not null)
+                {
+                    foreach (var project in loaded)
+                        project.Dispose();
+                }
+                else
+                {
+                    foreach (var task in tasks)
+                    {
+                        if (task.IsCompletedSuccessfully)
+                            task.Result.Dispose();
+                    }
+                }
+            }
         }
     }
 
     internal async Task<LoadedProject> OpenProject(string? configuration, bool skipRestore, CancellationToken token)
     {
-        var restoreError = skipRestore && HasRestoredAssets() ? null : await Restore(configuration, token);
+        var restoreError = skipRestore ? null : await Restore(configuration, token);
         MSBuildRegistration.EnsureRegistered();
 
         // Unsilence assembly resolution so missing unused plain References surface as load failures.
@@ -264,44 +287,6 @@ internal sealed class UpgradeApp : AppSource
     internal bool HasRestoredAssets() =>
         Path.GetDirectoryName(Path.GetFullPath(ProjectFile, Root)) is { } dir
         && File.Exists(Path.Combine(dir, "obj", "project.assets.json"));
-
-    internal bool UsesConfigurationCondition() => UsesConfigurationCondition(Root, ProjectFile);
-
-    internal static bool UsesConfigurationCondition(string root, string projectFile)
-    {
-        var fullRoot = Path.GetFullPath(root);
-        var fullProject = Path.GetFullPath(projectFile, fullRoot);
-        if (!File.Exists(fullProject))
-            return true;
-
-        try
-        {
-            var files = new List<string> { fullProject };
-            for (var dir = Path.GetDirectoryName(fullProject); dir is not null; dir = Path.GetDirectoryName(dir))
-            {
-                var rel = Path.GetRelativePath(fullRoot, dir);
-                if (rel != "." && (rel.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(rel)))
-                    break;
-                files.AddRange(
-                    Directory
-                        .EnumerateFiles(dir)
-                        .Where(f => _msbuildFiles.Contains(Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))
-                );
-                if (rel == ".")
-                    break;
-            }
-            return files.Any(f =>
-            {
-                var text = File.ReadAllText(f);
-                return text.Contains("Configuration", StringComparison.OrdinalIgnoreCase)
-                    || text.Contains("<Import", StringComparison.OrdinalIgnoreCase);
-            });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return true;
-        }
-    }
 
     private async Task<string?> Restore(string? configuration, CancellationToken token)
     {
