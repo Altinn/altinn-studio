@@ -10,7 +10,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.EFormidlingServiceTaskMigration;
 /// strips the legacy block and setting. See <see cref="ApplicationMetadataEFormidlingRewriter"/> for
 /// the legacy semantics.
 /// </summary>
-internal sealed class EFormidlingServiceTaskMigrator(AppFiles files)
+internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
 {
     /// <summary>
     /// Runs the migration. The result carries any warnings, plus a to-do when manual follow-up is
@@ -22,7 +22,7 @@ internal sealed class EFormidlingServiceTaskMigrator(AppFiles files)
     {
         var findings = new List<UpgradeFinding>();
         var edits = new List<DocumentEdit>();
-        var metadataFile = AppFiles.Find(files.Root, AppPaths.Metadata);
+        var metadataFile = UpgradeApp.Find(files.Root, AppPaths.Metadata);
         if (metadataFile is null)
         {
             // Nothing to migrate and no block left behind, so no manual follow-up is implied.
@@ -92,7 +92,7 @@ internal sealed class EFormidlingServiceTaskMigrator(AppFiles files)
             return new MigrationResult(findings: findings);
         }
 
-        var processFile = AppFiles.Find(files.Root, AppPaths.Process);
+        var processFile = UpgradeApp.Find(files.Root, AppPaths.Process);
         if (processFile is null)
         {
             findings.Add(

@@ -178,7 +178,7 @@ internal sealed class LayoutMigrationWorkspace
 
     private static string? ResolveUiDirectory(string projectFolder)
     {
-        var uiDirectory = AppFiles.UiDirectory(projectFolder);
+        var uiDirectory = UpgradeApp.UiDirectory(projectFolder);
         return Directory.Exists(uiDirectory) ? uiDirectory : null;
     }
 

@@ -95,13 +95,13 @@ internal sealed class MigrationPipeline(
         {
             if (inspect is not null)
             {
-                result = new MigrationResult(findings: await inspect(app.Files, cancellationToken));
+                result = new MigrationResult(findings: await inspect(app, cancellationToken));
             }
             else
                 result = rule switch
                 {
                     Migration.Rule transformation => await transformation.Plan(context),
-                    Migration.SourceCheck check => await check.Inspect(app.Files),
+                    Migration.SourceCheck check => await check.Inspect(app),
                     Migration.Tool tool => await tool.Run(context, journal.For(rule.Id)),
                     _ => throw new InvalidOperationException($"Unknown migration {rule.Id}."),
                 };

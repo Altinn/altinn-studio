@@ -124,104 +124,99 @@ internal sealed class V8Tov9Upgrade(
 
         // The original references are needed for semantic analysis. A resumed v9 project no longer
         // has a v8 compilation and uses syntax-only detection. When we hydrate v8 source, overlap
-        // NuGet package target discovery with the v8 restore and compilation.
+        // NuGet target discovery with the v8 restore and compilation.
         token.ThrowIfCancellationRequested();
-        using var prefetchCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-        Task<PackageTarget>? prefetchedTarget = null;
-        try
+        CSharpMigrations source;
+        Migration? framework;
+        using (var prefetchCts = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
-            if (pipeline.Status == MigrationStatus.Failed)
-                report.Omit(
-                    UpgradePhase.Analyze,
-                    UpgradeOperation.CompileSource,
-                    UpgradeActivityState.NotRun,
-                    "csharp.analysis"
-                );
-            else if (sourceBlocker is null && !alreadyTargetsV9 && !filesOnly)
-            {
-                if (mode is V9UpgradeMode.UpdateProject && !projectChecks.HasAltinnProjectReferences())
-                    prefetchedTarget = project.PrefetchPackageTarget(prefetchCancellation.Token);
-                await app.CSharp.HydrateSource(report, CSharpMigrations.ValidateV8Source, token);
-            }
-            else
-                report.Omit(
-                    UpgradePhase.Analyze,
-                    UpgradeOperation.CompileSource,
-                    sourceBlocker is null ? UpgradeActivityState.Skipped : UpgradeActivityState.Blocked,
-                    "csharp.analysis",
-                    sourceBlocker is null ? [] : [sourceBlocker.Id]
-                );
-
-            var source = new CSharpMigrations(app);
-            var appMigrations = new AppMigrations(app, source);
-            var framework = filesOnly ? null : project.Framework().Requires(sourceBlocker);
-            var restore =
-                mode is V9UpgradeMode.UpdateProject && !projectChecks.HasAltinnProjectReferences()
-                    ? project.ResolveDependencies().Requires(framework)
-                    : null;
-
-            await pipeline.Run(ProjectRules());
-            await StopPrefetch();
-            _selectedVersion = project.SelectedVersion;
-
-            // The selected package floor is enough for the other conversions. Only schema URLs
-            // need the actual API version from the last successful restore.
-            if (restore is not null)
-                await pipeline.Run(restore);
-            await pipeline.Run(
-                TargetRules()
-                    .Select(rule => rule is Migration.SourceCheck ? rule : rule.Requires(framework ?? sourceBlocker))
-            );
-            return sourceBlocker is not null && pipeline.Status is MigrationStatus.Completed or MigrationStatus.Manual
-                ? UpgradeOutcome.Unsupported
-                : Outcome(pipeline.Status);
-
-            IEnumerable<Migration> ProjectRules()
-            {
-                if (framework is not null)
-                    yield return framework;
-                foreach (var rule in project.References().Concat(source.BeforeRestore()))
-                    yield return rule.Requires(framework ?? sourceBlocker);
-            }
-
-            IEnumerable<Migration> TargetRules()
-            {
-                foreach (var rule in source.AfterRestore())
-                    yield return rule;
-                foreach (var rule in appMigrations.BeforeLayouts())
-                    yield return rule;
-                foreach (var rule in new LayoutMigrations(app.Root).Rules())
-                    yield return rule;
-                foreach (var rule in appMigrations.AfterLayouts(project.RestoredApi, restore))
-                    yield return rule;
-                yield return GeneratedTypeReferenceFinalizer.Rule(
-                    source.Scanner,
-                    filesOnly,
-                    ct => app.CSharp.HydrateTarget(project.Restored, CSharpMigrations.ValidateV9Target, ct)
-                );
-            }
-        }
-        finally
-        {
-            await StopPrefetch();
-        }
-
-        async Task StopPrefetch()
-        {
-            if (prefetchedTarget is null)
-                return;
-            var pending = prefetchedTarget;
-            prefetchedTarget = null;
-            if (!pending.IsCompleted)
-                await prefetchCancellation.CancelAsync();
+            Task<PackageTarget>? prefetched = null;
             try
             {
-                await pending;
+                if (pipeline.Status == MigrationStatus.Failed)
+                    report.Omit(
+                        UpgradePhase.Analyze,
+                        UpgradeOperation.CompileSource,
+                        UpgradeActivityState.NotRun,
+                        "csharp.analysis"
+                    );
+                else if (sourceBlocker is null && !alreadyTargetsV9 && !filesOnly)
+                {
+                    if (mode is V9UpgradeMode.UpdateProject && !projectChecks.HasAltinnProjectReferences())
+                        prefetched = project.PrefetchPackageTarget(prefetchCts.Token);
+                    await app.HydrateSource(report, CSharpMigrations.ValidateV8Source, token);
+                }
+                else
+                    report.Omit(
+                        UpgradePhase.Analyze,
+                        UpgradeOperation.CompileSource,
+                        sourceBlocker is null ? UpgradeActivityState.Skipped : UpgradeActivityState.Blocked,
+                        "csharp.analysis",
+                        sourceBlocker is null ? [] : [sourceBlocker.Id]
+                    );
+
+                source = new CSharpMigrations(app);
+                framework = filesOnly ? null : project.Framework().Requires(sourceBlocker);
+                await pipeline.Run(ProjectRules());
             }
-            catch (Exception)
+            finally
             {
-                // Observed when project.framework returned early or the run was canceled.
+                if (prefetched is not null)
+                {
+                    if (!prefetched.IsCompleted)
+                        await prefetchCts.CancelAsync();
+                    try
+                    {
+                        await prefetched;
+                    }
+                    catch (Exception)
+                    {
+                        // Observed when project.framework returned early or the run was canceled.
+                    }
+                }
             }
+        }
+
+        _selectedVersion = project.SelectedVersion;
+        var restore =
+            mode is V9UpgradeMode.UpdateProject && !projectChecks.HasAltinnProjectReferences()
+                ? project.ResolveDependencies().Requires(framework)
+                : null;
+        if (restore is not null)
+            await pipeline.Run(restore);
+
+        var appMigrations = new AppMigrations(app, source);
+        await pipeline.Run(
+            TargetRules()
+                .Select(rule => rule is Migration.SourceCheck ? rule : rule.Requires(framework ?? sourceBlocker))
+        );
+        return sourceBlocker is not null && pipeline.Status is MigrationStatus.Completed or MigrationStatus.Manual
+            ? UpgradeOutcome.Unsupported
+            : Outcome(pipeline.Status);
+
+        IEnumerable<Migration> ProjectRules()
+        {
+            if (framework is not null)
+                yield return framework;
+            foreach (var rule in project.References().Concat(source.BeforeRestore()))
+                yield return rule.Requires(framework ?? sourceBlocker);
+        }
+
+        IEnumerable<Migration> TargetRules()
+        {
+            foreach (var rule in source.AfterRestore())
+                yield return rule;
+            foreach (var rule in appMigrations.BeforeLayouts())
+                yield return rule;
+            foreach (var rule in new LayoutMigrations(app.Root).Rules())
+                yield return rule;
+            foreach (var rule in appMigrations.AfterLayouts(project.RestoredApi, restore))
+                yield return rule;
+            yield return GeneratedTypeReferenceFinalizer.Rule(
+                source.Scanner,
+                filesOnly,
+                ct => app.HydrateTarget(project.Restored, CSharpMigrations.ValidateV9Target, ct)
+            );
         }
     }
 

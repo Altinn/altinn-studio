@@ -40,7 +40,7 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
     {
         var findings = new List<UpgradeFinding>();
 
-        var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
+        var processFile = UpgradeApp.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
             return new MigrationResult(findings: findings);
 

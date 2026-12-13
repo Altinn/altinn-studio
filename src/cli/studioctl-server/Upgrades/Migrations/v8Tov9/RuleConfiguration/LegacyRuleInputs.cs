@@ -9,7 +9,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 /// Conditional expressions, calculations and generated processors consume the same revisions.
 /// Never rediscover files during cleanup. Only documents in this snapshot may be retired.
 /// </summary>
-internal sealed class LegacyRuleInputs(AppFiles files)
+internal sealed class LegacyRuleInputs(UpgradeApp files)
 {
     internal string Root => files.Root;
 
@@ -36,7 +36,7 @@ internal sealed class LegacyRuleInputs(AppFiles files)
 
     private static LegacyRuleSet[] ReadSets(string projectFolder)
     {
-        var ui = AppFiles.UiDirectory(projectFolder);
+        var ui = UpgradeApp.UiDirectory(projectFolder);
         if (!Directory.Exists(ui))
             return [];
         return

@@ -52,7 +52,7 @@ internal sealed class ProjectFileRewriter
     {
         _projectFilePath = projectFilePath;
         _originalBytes = File.ReadAllBytes(projectFilePath);
-        _originalDoc = XDocument.Parse(AppFiles.DecodeText(_originalBytes));
+        _originalDoc = XDocument.Parse(UpgradeApp.DecodeText(_originalBytes));
         _doc = new XDocument(_originalDoc);
     }
 

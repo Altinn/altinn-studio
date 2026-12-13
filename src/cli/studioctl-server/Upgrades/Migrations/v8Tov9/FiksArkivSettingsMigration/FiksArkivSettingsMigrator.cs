@@ -210,7 +210,7 @@ internal sealed class FiksArkivSettingsMigrator
     /// </summary>
     private void AdviseOnProcessShape(List<UpgradeFinding> findings)
     {
-        var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
+        var processFile = UpgradeApp.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
             return;
 

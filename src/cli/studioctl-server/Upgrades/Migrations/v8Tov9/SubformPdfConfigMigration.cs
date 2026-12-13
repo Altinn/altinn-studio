@@ -52,7 +52,7 @@ internal static class SubformPdfConfigMigration
     {
         var builder = new MigrationResultBuilder();
 
-        var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
+        var processFile = UpgradeApp.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
             return builder.Build();
 
@@ -82,7 +82,7 @@ internal static class SubformPdfConfigMigration
         if (tasks.Count == 0)
             return builder.Build();
 
-        var uiPath = AppFiles.UiDirectory(projectFolder);
+        var uiPath = UpgradeApp.UiDirectory(projectFolder);
         if (File.Exists(Path.Combine(uiPath, AppPaths.LayoutSetsFileName)))
         {
             builder.Findings.Add(

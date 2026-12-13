@@ -246,7 +246,7 @@ public sealed class DataTypeTaskIdsMigrationTests : AppSource
         app.Write(path, source);
         var token = TestContext.Current.CancellationToken;
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
-        var result = DataTypeTaskIdsMigration.Plan(await new AppFiles(workspace.Root).ReadMetadata(token));
+        var result = DataTypeTaskIdsMigration.Plan(await UpgradeApp.Open(workspace.Root).ReadMetadata(token));
         workspace.Journal.For("bindings").Apply(result.Edits);
         var file = Assert.Single(result.Edits).Path;
 

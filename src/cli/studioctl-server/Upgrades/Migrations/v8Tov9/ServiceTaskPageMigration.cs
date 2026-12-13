@@ -79,11 +79,11 @@ internal static class ServiceTaskPageMigration
     /// Runs the migration. A warning names each page and folder removed; a to-do names the pages a service task's
     /// folder still lists, or settings that could not be read. No messages means no service task lists a page.
     /// </summary>
-    public static async Task<MigrationResult> Plan(AppFiles files)
+    public static async Task<MigrationResult> Plan(UpgradeApp files)
     {
         var builder = new MigrationResultBuilder();
 
-        var processFile = AppFiles.Find(files.Root, AppPaths.Process);
+        var processFile = UpgradeApp.Find(files.Root, AppPaths.Process);
         if (processFile is null)
             return builder.Build();
 
@@ -109,7 +109,7 @@ internal static class ServiceTaskPageMigration
         if (tasks.Count == 0)
             return builder.Build();
 
-        var uiPath = AppFiles.UiDirectory(files.Root);
+        var uiPath = UpgradeApp.UiDirectory(files.Root);
         var mapping = files.ReadLayoutSets();
         if (
             mapping is not null

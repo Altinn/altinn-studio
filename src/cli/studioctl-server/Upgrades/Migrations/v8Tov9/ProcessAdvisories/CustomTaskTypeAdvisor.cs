@@ -19,7 +19,7 @@ internal static class CustomTaskTypeAdvisor
     /// </summary>
     public static async Task<MigrationResult> Analyze(string projectFolder)
     {
-        var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
+        var processFile = UpgradeApp.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
             return new MigrationResult();
 

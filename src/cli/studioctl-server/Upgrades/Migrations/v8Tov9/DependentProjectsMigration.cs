@@ -65,20 +65,7 @@ internal static class DependentProjectsMigration
         var appFile = UpgradeEvidence.Relative(root, appProjectPath);
         var candidates = FindProjectFiles(root).Where(path => !SamePath(path, appProjectPath)).ToArray();
         if (candidates.Length == 0)
-        {
-            return Task.FromResult(
-                new MigrationResult(
-                    findings:
-                    [
-                        UpgradeFinding.Skip(
-                            "project.noDependents",
-                            "No other projects reference the app project",
-                            [UpgradeEvidence.File(appFile)]
-                        ),
-                    ]
-                )
-            );
-        }
+            return Task.FromResult(new MigrationResult(findings: [NoDependents(appFile)]));
 
         try
         {
@@ -103,6 +90,13 @@ internal static class DependentProjectsMigration
         // MSBuild types may only be loaded once the locator has registered them.
         return MigrateWithMSBuild(root, appProjectPath, appFile, candidates, edits);
     }
+
+    private static UpgradeFinding NoDependents(string appFile) =>
+        UpgradeFinding.Skip(
+            "project.noDependents",
+            "No other projects reference the app project",
+            [UpgradeEvidence.File(appFile)]
+        );
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static async Task<MigrationResult> MigrateWithMSBuild(
@@ -172,13 +166,7 @@ internal static class DependentProjectsMigration
         if (dependents.Count == 0)
         {
             if (findings.Count == 0)
-                findings.Add(
-                    UpgradeFinding.Skip(
-                        "project.noDependents",
-                        "No other projects reference the app project",
-                        [UpgradeEvidence.File(appFile)]
-                    )
-                );
+                findings.Add(NoDependents(appFile));
             return new MigrationResult(findings: findings);
         }
 

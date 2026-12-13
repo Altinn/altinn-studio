@@ -16,10 +16,10 @@ internal static class GeneratedFileContentTypesMigration
         + "the file's content type: application/pdf for a payment receipt, a signing PDF and ref-data-as-pdf, and "
         + "application/json for signee states.";
 
-    internal static async Task<MigrationResult> Plan(AppFiles files, CancellationToken token)
+    internal static async Task<MigrationResult> Plan(UpgradeApp files, CancellationToken token)
     {
         if (
-            AppFiles.Find(files.Root, AppPaths.Process) is not { } path
+            UpgradeApp.Find(files.Root, AppPaths.Process) is not { } path
             || await files.ReadMetadata(token) is not { } source
         )
             return new MigrationResult();

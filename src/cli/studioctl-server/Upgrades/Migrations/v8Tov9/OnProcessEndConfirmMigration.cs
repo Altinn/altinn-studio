@@ -46,7 +46,7 @@ internal static class OnProcessEndConfirmMigration
             return builder.Build();
         }
 
-        var metadataFile = AppFiles.Find(projectFolder, AppPaths.Metadata);
+        var metadataFile = UpgradeApp.Find(projectFolder, AppPaths.Metadata);
         if (metadataFile is null)
         {
             builder.Findings.Add(
@@ -146,7 +146,7 @@ internal static class OnProcessEndConfirmMigration
 
     private static async Task<bool> AlreadyConfirms(string projectFolder)
     {
-        var metadataFile = AppFiles.Find(projectFolder, AppPaths.Metadata);
+        var metadataFile = UpgradeApp.Find(projectFolder, AppPaths.Metadata);
         if (metadataFile is null)
             return false;
         try
@@ -167,7 +167,7 @@ internal static class OnProcessEndConfirmMigration
         MigrationResultBuilder builder
     )
     {
-        var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
+        var processFile = UpgradeApp.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
             return null;
 

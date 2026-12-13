@@ -22,14 +22,14 @@ internal sealed class TaskUiSettings
     private readonly Lazy<LayoutSetRevision?> _layoutSets;
     private readonly Lazy<ValueList<string>> _verifiedTaskFolders;
 
-    internal TaskUiSettings(AppFiles files)
+    internal TaskUiSettings(UpgradeApp files)
     {
         _projectFolder = files.Root;
         _layoutSets = new Lazy<LayoutSetRevision?>(files.ReadLayoutSets);
         // A retained mapping can describe a partial conversion. Reuse the same collision,
         // binding and copy checks against this revision, only if a later rule needs proof.
         _verifiedTaskFolders = new(() => new LayoutSetsToTaskUiMigrator(files).ReadLayoutPlan().VerifiedTaskFolders);
-        var ui = AppFiles.UiDirectory(files.Root);
+        var ui = UpgradeApp.UiDirectory(files.Root);
         UiFolder = Directory.Exists(ui) ? ui : null;
     }
 

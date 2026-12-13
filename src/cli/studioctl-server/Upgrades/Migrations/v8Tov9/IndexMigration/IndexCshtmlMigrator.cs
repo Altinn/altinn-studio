@@ -32,7 +32,7 @@ internal sealed class IndexCshtmlMigrator
 
     // Run the same collision and markup checks without applying the proposed assets or
     // claiming their success. Only a conversion that needs intervention is actionable here.
-    internal static async Task<IReadOnlyList<UpgradeFinding>> InspectSource(AppFiles files, CancellationToken token)
+    internal static async Task<IReadOnlyList<UpgradeFinding>> InspectSource(UpgradeApp files, CancellationToken token)
     {
         var plan = await new IndexCshtmlMigrator(files.Root).Plan(token);
         return

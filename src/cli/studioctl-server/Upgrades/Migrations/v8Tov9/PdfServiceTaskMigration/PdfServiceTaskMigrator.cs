@@ -38,7 +38,7 @@ internal readonly record struct PdfSourceChange(PdfSourceDisposition Disposition
 /// </summary>
 internal sealed class PdfServiceTaskMigrator
 {
-    private readonly AppFiles _files;
+    private readonly UpgradeApp _files;
     private string ProjectFolder => _files.Root;
     private readonly CSharpSourceScanner _code;
 
@@ -47,7 +47,7 @@ internal sealed class PdfServiceTaskMigrator
     /// The app's C# source, on the pristine view (<see cref="CSharpSourceScanner.PristineView"/>), which the v8
     /// compilation binds before the other steps rewrite the code.
     /// </param>
-    public PdfServiceTaskMigrator(AppFiles files, CSharpSourceScanner code)
+    public PdfServiceTaskMigrator(UpgradeApp files, CSharpSourceScanner code)
     {
         _files = files;
         _code = code;
@@ -55,7 +55,7 @@ internal sealed class PdfServiceTaskMigrator
 
     // When the target is unavailable, inspect the original pages without constructing task
     // folders, rewriting the process or suggesting that a service task was already installed.
-    internal static async Task<IReadOnlyList<UpgradeFinding>> InspectSource(AppFiles files, CancellationToken token)
+    internal static async Task<IReadOnlyList<UpgradeFinding>> InspectSource(UpgradeApp files, CancellationToken token)
     {
         var revision = await files.ReadMetadata(token);
         if (revision?.Document is not { } metadata || PdfMetadataPlan.Create(metadata) is not { } plan)
@@ -372,7 +372,7 @@ internal sealed class PdfServiceTaskMigrator
     // An unreadable process prevents inserting required tasks. A recheck alone has no such requirement.
     private PdfProcessRewriter? ReadProcess(MigrationResultBuilder? builder)
     {
-        var processFile = AppFiles.Find(ProjectFolder, AppPaths.Process);
+        var processFile = UpgradeApp.Find(ProjectFolder, AppPaths.Process);
         if (processFile is null)
         {
             builder?.Findings.Add(

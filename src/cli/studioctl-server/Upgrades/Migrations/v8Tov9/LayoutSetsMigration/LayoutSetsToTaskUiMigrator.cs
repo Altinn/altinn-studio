@@ -6,7 +6,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 /// Captures the documents at the time of the layout conversion. Earlier steps may have edited both
 /// the process and the layouts since source analysis. Planning itself requires no checkout.
 /// </summary>
-internal sealed class LayoutSetsToTaskUiMigrator(AppFiles app) : AppSource
+internal sealed class LayoutSetsToTaskUiMigrator(UpgradeApp app) : AppSource
 {
     public MigrationResult Plan() => ToResult(ReadLayoutPlan());
 
@@ -15,13 +15,13 @@ internal sealed class LayoutSetsToTaskUiMigrator(AppFiles app) : AppSource
         if (app.ReadLayoutSets() is not { } mapping)
             return new LayoutSetPlan();
 
-        var ui = AppFiles.UiDirectory(app.Root);
+        var ui = UpgradeApp.UiDirectory(app.Root);
         return LayoutSetMigration.Plan(ReadUi(ui), app.ReadBindings(), mapping);
     }
 
     internal MigrationResult ToResult(LayoutSetPlan plan)
     {
-        var ui = AppFiles.UiDirectory(app.Root);
+        var ui = UpgradeApp.UiDirectory(app.Root);
         var findings = new List<UpgradeFinding>(plan.Findings);
         if (plan.LayoutSetsDeleted)
         {

@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
@@ -7,13 +6,11 @@ namespace Altinn.Studio.Cli.Upgrade;
 internal sealed record MigrationContext(UpgradeApp App, CancellationToken CancellationToken)
 {
     internal string Root => App.Root;
-    internal AppFiles Files => App.Files;
-    internal AppDescription Description => App.Description;
 }
 
 /// <summary>A blocked rule may inspect inputs and return findings, with no edit batch or writer.</summary>
 internal delegate Task<IReadOnlyList<UpgradeFinding>> InspectSource(
-    AppFiles files,
+    UpgradeApp app,
     CancellationToken cancellationToken
 );
 
@@ -36,7 +33,7 @@ internal abstract record Migration
     internal sealed record Rule(string Id, string Name, Func<MigrationContext, Task<MigrationResult>> Plan)
         : Migration(Id, Name);
 
-    internal sealed record SourceCheck(string Id, string Name, Func<AppFiles, Task<MigrationResult>> Inspect)
+    internal sealed record SourceCheck(string Id, string Name, Func<UpgradeApp, Task<MigrationResult>> Inspect)
         : Migration(Id, Name);
 
     internal sealed record Tool(
@@ -84,14 +81,14 @@ internal abstract record Migration
     public static Migration CheckSource(
         string id,
         string name,
-        Func<AppFiles, MigrationResult> inspect,
+        Func<UpgradeApp, MigrationResult> inspect,
         string cleanMessage = "No changes"
-    ) => CheckSource(id, name, files => Task.FromResult(inspect(files)), cleanMessage);
+    ) => CheckSource(id, name, app => Task.FromResult(inspect(app)), cleanMessage);
 
     public static Migration CheckSource(
         string id,
         string name,
-        Func<AppFiles, Task<MigrationResult>> inspect,
+        Func<UpgradeApp, Task<MigrationResult>> inspect,
         string cleanMessage = "No changes"
     ) => new SourceCheck(id, name, inspect) { CleanMessage = cleanMessage };
 

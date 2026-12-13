@@ -39,6 +39,11 @@ internal static class GeneratedTypeReferenceFinalizer
     public static bool HasReferences(CSharpSourceScanner scanner) =>
         scanner.Files.Any(static file => file.Root.GetAnnotatedNodes(MarkerKind).Any());
 
+    private static readonly UpgradeFinding _conditionalCompilation = UpgradeFinding.Skip(
+        "analysis.conditionalCompilation",
+        "Kept generated type names qualified because the app uses conditional compilation, so names cannot be verified for every set of preprocessor symbols."
+    );
+
     internal static bool HasConditionalCompilation(CSharpSourceScanner scanner) =>
         scanner.Files.Any(static file => HasConditionalCompilation(file.Root));
 
@@ -71,15 +76,7 @@ internal static class GeneratedTypeReferenceFinalizer
                         ]
                     );
                 if (HasConditionalCompilation(scanner))
-                    return new MigrationResult(
-                        findings:
-                        [
-                            UpgradeFinding.Skip(
-                                "analysis.conditionalCompilation",
-                                "Kept generated type names qualified because the app uses conditional compilation, so names cannot be verified for every set of preprocessor symbols."
-                            ),
-                        ]
-                    );
+                    return new MigrationResult(findings: [_conditionalCompilation]);
 
                 try
                 {
@@ -98,22 +95,19 @@ internal static class GeneratedTypeReferenceFinalizer
                     var result = await Plan(scanner, target.Projects, context.CancellationToken);
                     if (result.Edits.Count == 0)
                     {
-                        var (code, message) = result.Reason switch
+                        var finding = result.Reason switch
                         {
-                            NameVerification.NoCompilation => (
+                            NameVerification.NoCompilation => UpgradeFinding.Skip(
                                 "analysis.noTargetCompilation",
                                 "Kept generated type names qualified because the target project did not provide a compilation."
                             ),
-                            NameVerification.ConditionalCompilation => (
-                                "analysis.conditionalCompilation",
-                                "Kept generated type names qualified because the app uses conditional compilation, so names cannot be verified for every set of preprocessor symbols."
-                            ),
-                            _ => (
+                            NameVerification.ConditionalCompilation => _conditionalCompilation,
+                            _ => UpgradeFinding.Skip(
                                 "analysis.namesUnverified",
                                 "Kept generated type names qualified where simplification could not be verified."
                             ),
                         };
-                        return new MigrationResult(findings: [UpgradeFinding.Skip(code, message)]);
+                        return new MigrationResult(findings: [finding]);
                     }
 
                     var sites = result

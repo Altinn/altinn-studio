@@ -22,7 +22,7 @@ internal static class ServiceTaskElementMigration
 
     public static async Task<MigrationResult> Plan(string projectFolder)
     {
-        var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
+        var processFile = UpgradeApp.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
             return new MigrationResult();
 

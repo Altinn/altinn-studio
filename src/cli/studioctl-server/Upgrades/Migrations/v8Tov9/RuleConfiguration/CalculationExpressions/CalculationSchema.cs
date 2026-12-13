@@ -27,8 +27,10 @@ internal sealed partial class CalculationSchema(
             var bytes = File.ReadAllBytes(path);
             return new(
                 path,
-                JsonNode.Parse(AppFiles.DecodeText(bytes), documentOptions: new() { AllowDuplicateProperties = false })
-                    as JsonObject,
+                JsonNode.Parse(
+                    UpgradeApp.DecodeText(bytes),
+                    documentOptions: new() { AllowDuplicateProperties = false }
+                ) as JsonObject,
                 false,
                 bytes
             );

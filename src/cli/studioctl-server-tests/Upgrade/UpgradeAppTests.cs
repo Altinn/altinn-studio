@@ -6,7 +6,7 @@ using Studioctl.Tests.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade;
 
-public sealed class AppFilesTests
+public sealed class UpgradeAppTests
 {
     [Fact]
     public async Task AnAppNeverBorrowsDocumentsFromItsParentRepository()
@@ -26,7 +26,7 @@ public sealed class AppFilesTests
         Assert.Null(bindings.Metadata);
         Assert.Null(bindings.Process);
         Assert.Null(await app.Files.ReadMetadata(token));
-        Assert.Null(AppFiles.Find(app.Root, AppPaths.Policy));
+        Assert.Null(UpgradeApp.Find(app.Root, AppPaths.Policy));
         Assert.Null(AppTextResources.ResolveTextsDirectory(app.Root));
         Assert.Null(new TaskUiSettings(app.Files).UiFolder);
 
@@ -110,7 +110,7 @@ public sealed class AppFilesTests
     }
 
     [Fact]
-    public void UpgradeAppWrapsDomainDescriptionFilesAndCSharpHandle()
+    public void UpgradeAppWrapsDomainDescriptionAndFiles()
     {
         using var folder = new TempAppFolder();
         folder.WriteRepository(TestApp.MinimalV8());
@@ -120,7 +120,6 @@ public sealed class AppFilesTests
         var fromWorkspace = UpgradeApp.From(workspace);
         Assert.Same(workspace.Source.Description, fromWorkspace.Description);
         Assert.Equal(Path.Combine(workspace.Root, AppPaths.Project), fromWorkspace.ProjectFile);
-        Assert.NotNull(fromWorkspace.CSharp);
 
         var standalone = UpgradeApp.Open(folder.Root);
         Assert.IsType<ProjectDescription.WellFormed>(standalone.Description.AppProject);

@@ -21,7 +21,7 @@ The server owns execution. The CLI still uses its buffered response. Preview, st
 | [Domain/App](../common/dotnet/Altinn.Studio.Common/src/Domain/App) | Pure read-side model of app files and cross-document relationships without file access, Roslyn or MSBuild. |
 | [Common.AppTesting](../common/dotnet/Altinn.Studio.Common.AppTesting) | Supply immutable app fixtures for tests. |
 | [Planning](studioctl-server/Upgrades/Planning) | Define a rule and its inputs, edit proposals and single-use plan. |
-| [Execution](studioctl-server/Upgrades/Execution) | Wrap the live app in [UpgradeApp](studioctl-server/Upgrades/Execution/UpgradeApp.cs) (domain description, files and [AppCSharp](studioctl-server/Upgrades/Execution/AppCSharp.cs)), run tools, check prerequisites, verify changes through the journal and publish them. |
+| [Execution](studioctl-server/Upgrades/Execution) | Wrap the live app in [UpgradeApp](studioctl-server/Upgrades/Execution/UpgradeApp.cs) (domain description, files and Roslyn/MSBuild hydration), run tools, check prerequisites, verify changes through the journal and publish them. |
 | [Migrations](studioctl-server/Upgrades/Migrations) | Decide which changes take an app from one version to another, including v8→v9 surgical JSON editors. |
 | [Reporting](studioctl-server/Upgrades/Reporting) | Record activities, steps, flat findings and evidence. |
 | [AppUpgradeService](studioctl-server/Studioctl/AppUpgradeService.cs) | Check the checkout, request a plan, apply it once and stage verified paths. |
@@ -55,7 +55,7 @@ Suppose a data type declares `{"id":"model","taskId":"Task_1"}`.
 2. [TaskBindingPolicy](studioctl-server/Upgrades/Migrations/v8Tov9/TaskBindingPolicy.cs) returns a `TaskBindingAction` enum value. `ConvertTaskId` proposes a one-element list and emits finding `metadata.convertTaskId`. If a list already includes the task, the scalar is redundant. If the list excludes it, keep both declarations for review. [PDF planning](studioctl-server/Upgrades/Migrations/v8Tov9/PdfServiceTaskMigration/PdfMetadataPlan.cs) observes the same conflict before removing flags.
 3. [MetadataEditor](studioctl-server/Upgrades/Migrations/v8Tov9/MetadataEditor.cs) performs surgical JSON edits on the document. [The rule](studioctl-server/Upgrades/Migrations/v8Tov9/DataTypeTaskIdsMigration.cs) checks the resulting model and task assignments. Deleting the model would silence the diagnostic and fail verification. Later edits must satisfy the same check.
 
-`app.dataTypeTaskIds` connects progress, findings and changed files. [AppFiles](studioctl-server/Upgrades/Execution/AppFiles.cs) reuses the parsed metadata while the bytes match.
+`app.dataTypeTaskIds` connects progress, findings and changed files. [UpgradeApp](studioctl-server/Upgrades/Execution/UpgradeApp.cs) reuses the parsed metadata while the bytes match.
 
 ### A shared layout and a PDF
 
@@ -87,12 +87,12 @@ Put reusable read-side app facts in Common. Put the transition in the appropriat
 yield return Migration.Define(
     "app.dataTypeTaskIds",
     "Data type taskIds",
-    async context => DataTypeTaskIdsMigration.Plan(await context.Files.ReadMetadata(context.CancellationToken)),
+    async context => DataTypeTaskIdsMigration.Plan(await context.App.ReadMetadata(context.CancellationToken)),
     "No data type has a taskId"
 ) with
 {
-    AnalyzeIfBlocked = async (files, token) =>
-        DataTypeTaskIdsMigration.Plan(await files.ReadMetadata(token), canEdit: false).Findings,
+    AnalyzeIfBlocked = async (app, token) =>
+        DataTypeTaskIdsMigration.Plan(await app.ReadMetadata(token), canEdit: false).Findings,
 };
 ```
 

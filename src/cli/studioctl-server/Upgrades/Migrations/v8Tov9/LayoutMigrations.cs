@@ -56,7 +56,7 @@ internal sealed class LayoutMigrations(string projectFolder)
             "No layout-sets.json found"
         );
 
-        LegacyRuleInputs Inputs(MigrationContext context) => inputs ??= new LegacyRuleInputs(context.Files);
+        LegacyRuleInputs Inputs(MigrationContext context) => inputs ??= new LegacyRuleInputs(context.App);
 
         async Task<MigrationResult> PlanPages(MigrationContext context)
         {
@@ -289,7 +289,7 @@ internal sealed class LayoutMigrations(string projectFolder)
 
     private MigrationResult MoveToTasks(MigrationContext context, IReadOnlySet<string> retained)
     {
-        var uiPath = AppFiles.UiDirectory(projectFolder);
+        var uiPath = UpgradeApp.UiDirectory(projectFolder);
         if (retained.Count > 0 && File.Exists(Path.Combine(uiPath, AppPaths.LayoutSetsFileName)))
         {
             return new MigrationResult([
@@ -303,6 +303,6 @@ internal sealed class LayoutMigrations(string projectFolder)
             ]);
         }
 
-        return new LayoutSetsToTaskUiMigrator(context.Files).Plan();
+        return new LayoutSetsToTaskUiMigrator(context.App).Plan();
     }
 }

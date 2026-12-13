@@ -58,7 +58,7 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// </summary>
     public async Task<MigrationResult> Plan()
     {
-        var policyFile = AppFiles.Find(_projectFolder, AppPaths.Policy);
+        var policyFile = UpgradeApp.Find(_projectFolder, AppPaths.Policy);
         if (policyFile is null)
         {
             // There is no policy edit to finish when the file is absent.
@@ -280,7 +280,7 @@ internal sealed class ServiceOwnerPolicyMigrator
 
     private async Task<(string? Org, string? App, bool AutoDelete)> GetOrgAndAppFromApplicationMetadata()
     {
-        var metadataFile = AppFiles.Find(_projectFolder, AppPaths.Metadata);
+        var metadataFile = UpgradeApp.Find(_projectFolder, AppPaths.Metadata);
         if (metadataFile is null)
             return (null, null, false);
 
@@ -522,7 +522,7 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// </summary>
     private IReadOnlySet<string>? EndEventIds()
     {
-        var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
+        var processFile = UpgradeApp.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
             return null;
 

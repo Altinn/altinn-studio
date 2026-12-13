@@ -175,7 +175,7 @@ internal static partial class CalculationMigration
 
             var filePath = Path.Combine(projectFolder, AppPaths.Models, group.Key + ".calculation.json");
             var original = File.Exists(filePath) ? File.ReadAllBytes(filePath) : null;
-            var sourceText = original is null ? null : AppFiles.DecodeText(original);
+            var sourceText = original is null ? null : UpgradeApp.DecodeText(original);
             var originalContent = sourceText;
             JsonObject document;
             try

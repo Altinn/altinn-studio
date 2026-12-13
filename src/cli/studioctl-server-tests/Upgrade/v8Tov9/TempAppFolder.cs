@@ -15,7 +15,7 @@ internal sealed class TempAppFolder : IDisposable
 {
     public string Root { get; }
     internal UpgradeApp App { get; }
-    public AppFiles Files => App.Files;
+    internal UpgradeApp Files => App;
 
     // Only SDK operations install intermediate revisions while they run.
     internal static CandidateWriter DirectEdits { get; } = new(FileInstallation.ApplyAll);

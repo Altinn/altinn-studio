@@ -15,7 +15,7 @@ internal static class InvalidValidationMaskMigration
         bool settingsOnly = false
     )
     {
-        var ui = AppFiles.UiDirectory(projectFolder);
+        var ui = UpgradeApp.UiDirectory(projectFolder);
         if (!Directory.Exists(ui))
             return new MigrationResult(findings: [UpgradeFinding.Skip("validation.noUi", "No UI directory found")]);
 

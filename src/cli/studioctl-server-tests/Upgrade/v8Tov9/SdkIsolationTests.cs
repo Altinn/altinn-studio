@@ -103,7 +103,7 @@ public sealed class SdkIsolationTests
 
         foreach (var configuration in new[] { "Debug", "Release" })
         {
-            using var loaded = await app.App.CSharp.OpenProject(
+            using var loaded = await app.App.OpenProject(
                 configuration,
                 skipRestore: false,
                 TestContext.Current.CancellationToken

@@ -62,7 +62,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
         if (insertedTasks.Count == 0)
             return new MigrationResult();
 
-        var policyFile = AppFiles.Find(_projectFolder, AppPaths.Policy);
+        var policyFile = UpgradeApp.Find(_projectFolder, AppPaths.Policy);
         if (policyFile is null)
         {
             return new MigrationResult(
@@ -211,7 +211,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
     private Dictionary<string, IReadOnlyList<string>> FindInsertedServiceTasks()
     {
         var result = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-        var processFile = AppFiles.Find(_projectFolder, AppPaths.Process);
+        var processFile = UpgradeApp.Find(_projectFolder, AppPaths.Process);
         if (processFile is null)
             return result;
 

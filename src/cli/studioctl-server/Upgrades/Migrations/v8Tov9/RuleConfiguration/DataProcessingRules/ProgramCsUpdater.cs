@@ -41,7 +41,7 @@ internal sealed class ProgramCsUpdater(string root)
 
     private static Source? Read(string root)
     {
-        if (AppFiles.Find(root, AppPaths.Program) is not { } path)
+        if (UpgradeApp.Find(root, AppPaths.Program) is not { } path)
             return null;
         var input = File.ReadAllBytes(path);
         if (!System.Text.Unicode.Utf8.IsValid(input))

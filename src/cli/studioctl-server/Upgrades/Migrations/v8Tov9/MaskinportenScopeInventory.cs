@@ -215,7 +215,7 @@ internal static class MaskinportenScopeInventory
     // An unreadable process is no evidence. A C# registration may still establish Fiks use.
     private static IEnumerable<string?> FiksTasks(string projectFolder)
     {
-        var processFile = AppFiles.Find(projectFolder, AppPaths.Process);
+        var processFile = UpgradeApp.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
             return [];
 
