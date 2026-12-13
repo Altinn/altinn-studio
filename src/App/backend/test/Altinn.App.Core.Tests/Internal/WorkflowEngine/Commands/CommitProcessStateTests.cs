@@ -33,7 +33,7 @@ public class CommitProcessStateTests
 
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         setup.MutationClient.VerifyNoOtherCalls();
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, await Save(setup));
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, (await Save(setup)).Kind);
         StorageInstanceMutationRequest mutation = Assert.Single(mutations);
         Assert.Equal("Task_2", mutation.ProcessState?.State?.CurrentTask?.ElementId);
         Assert.Equal(ProcessStatus.Processing, mutation.ExpectedProcessStatus);
@@ -41,6 +41,20 @@ public class CommitProcessStateTests
         Assert.Equal("process_StartTask", Assert.Single(mutation.ProcessState!.Events!).EventType);
         Assert.Equal("Task_2", setup.UnitOfWork.Instance.Process?.CurrentTask?.ElementId);
         Assert.Equal(ProcessStatus.Processing, setup.UnitOfWork.Instance.Process?.Status);
+    }
+
+    [Fact]
+    public async Task FollowCommittedRun_SucceedsWithoutStagingTheProcessStateChange()
+    {
+        CommandSetup setup = CreateCommandSetup(CreateInstance("Task_1"));
+
+        WorkflowEngineCommandResult result = await ((IWorkflowEngineCommand)CreateCommand()).FollowCommittedRun(
+            CreateContext(setup.UnitOfWork, CreateProcessStateChangePayload(setup.UnitOfWork.Instance, "Task_2"))
+        );
+
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        Assert.Equal("Task_1", setup.UnitOfWork.Instance.Process?.CurrentTask?.ElementId);
+        Assert.Equal(WorkflowAggregateSaveKind.NothingToSave, (await Save(setup)).Kind);
     }
 
     [Fact]
@@ -144,7 +158,7 @@ public class CommitProcessStateTests
 
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
-        Assert.Equal(WorkflowAggregateSaveOutcome.NothingToSave, await Save(setup));
+        Assert.Equal(WorkflowAggregateSaveKind.NothingToSave, (await Save(setup)).Kind);
     }
 
     [Fact]
@@ -280,12 +294,15 @@ public class CommitProcessStateTests
         Assert.Equal(ProcessStatus.Processing, setup.UnitOfWork.Instance.Process?.Status);
         Assert.Same(dataElement, Assert.Single(setup.UnitOfWork.Instance.Data));
         Assert.Equal(
-            WorkflowAggregateSaveOutcome.NothingToSave,
-            await setup.UnitOfWork.SaveWorkflowOwnedAggregate(
-                setup.UnitOfWork.GetDataElementChanges(false),
-                Guid.NewGuid().ToString(),
-                CancellationToken.None
-            )
+            WorkflowAggregateSaveKind.NothingToSave,
+            (
+                await setup.UnitOfWork.SaveWorkflowOwnedAggregate(
+                    setup.UnitOfWork.GetDataElementChanges(false),
+                    Guid.NewGuid().ToString(),
+                    callerResult: null,
+                    CancellationToken.None
+                )
+            ).Kind
         );
         setup.MutationClient.VerifyNoOtherCalls();
     }
@@ -469,6 +486,7 @@ public class CommitProcessStateTests
         setup.UnitOfWork.SaveWorkflowOwnedAggregate(
             setup.UnitOfWork.GetDataElementChanges(false),
             Guid.NewGuid().ToString(),
+            callerResult: null,
             CancellationToken.None
         );
 
@@ -539,7 +557,6 @@ public class CommitProcessStateTests
             new StorageVersionMetadata(InstanceVersion: 12, ProcessStateVersion: 8),
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             applicationMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),

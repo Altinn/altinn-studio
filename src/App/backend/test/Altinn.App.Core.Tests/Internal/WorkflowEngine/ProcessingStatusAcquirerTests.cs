@@ -144,7 +144,6 @@ public class ProcessingStatusAcquirerTests
             var rejected = Assert.IsType<ProcessingStatusAcquisition.Rejected>(result);
             Assert.Equal(exception.GetType().Name, rejected.ExceptionType);
         }
-        setup.InstanceClient.VerifyNoOtherCalls();
         setup.WorkflowEngineService.VerifyNoOtherCalls();
     }
 
@@ -207,7 +206,6 @@ public class ProcessingStatusAcquirerTests
         Assert.Equal(13, state.InstanceVersion);
         Assert.Equal(9, state.ProcessStateVersion);
         Assert.Equal("mutation-response", state.Instance.DataValues["source"]);
-        setup.InstanceClient.VerifyNoOtherCalls();
         Assert.Equal(acquired.State, setup.EnqueuedState);
         Assert.Equal(2, setup.EnqueuedTransitions.Count);
         Assert.Equal(
@@ -282,7 +280,6 @@ public class ProcessingStatusAcquirerTests
         );
 
         setup.WorkflowEngineService.VerifyNoOtherCalls();
-        setup.InstanceClient.VerifyNoOtherCalls();
     }
 
     [Theory]
@@ -402,7 +399,6 @@ public class ProcessingStatusAcquirerTests
             var unitOfWorkInitializer = new InstanceDataUnitOfWorkInitializer(
                 dataClient.As<IDataClientWithStorageMetadata>().Object,
                 MutationClient.Object,
-                InstanceClient.Object,
                 appMetadata.Object,
                 Mock.Of<ITranslationService>(),
                 new ModelSerializationService(null!),
@@ -428,7 +424,7 @@ public class ProcessingStatusAcquirerTests
                         It.IsAny<string>(),
                         It.IsAny<string>(),
                         It.IsAny<Actor>(),
-                        null,
+                        It.IsAny<string>(),
                         It.IsAny<CancellationToken>()
                     )
                 )
@@ -471,8 +467,6 @@ public class ProcessingStatusAcquirerTests
         public string InstanceId => $"{PartyId}/{InstanceGuid}";
 
         public Mock<IInstanceMutationClient> MutationClient { get; } = new(MockBehavior.Strict);
-
-        public Mock<IInstanceClientWithStorageMetadata> InstanceClient { get; } = new(MockBehavior.Strict);
 
         public Instance CreateInstance(ProcessStatus status) =>
             new()

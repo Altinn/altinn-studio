@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using Altinn.App.Api.Infrastructure.Authentication;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
@@ -26,10 +27,12 @@ namespace Altinn.App.Api.Controllers;
 public class WorkflowEngineCallbackController : ControllerBase
 {
     private const string CollectionKeyHeader = "Collection-Key";
+    private const string ServiceOwnerDenied = "Service owner authorization denied";
 
     private readonly IServiceProvider _serviceProvider;
     private readonly WorkflowCallbackStateService _workflowCallbackStateService;
     private readonly WorkflowDataEncryptor _encryptor;
+    private readonly WorkflowStepCommit _stepCommit;
     private readonly ILogger<WorkflowEngineCallbackController> _logger;
     private readonly Telemetry? _telemetry;
 
@@ -45,6 +48,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         _serviceProvider = serviceProvider;
         _workflowCallbackStateService = serviceProvider.GetRequiredService<WorkflowCallbackStateService>();
         _encryptor = serviceProvider.GetRequiredService<WorkflowDataEncryptor>();
+        _stepCommit = new WorkflowStepCommit(logger);
         _logger = logger;
         _telemetry = telemetry;
     }
@@ -85,6 +89,16 @@ public class WorkflowEngineCallbackController : ControllerBase
             return NonRetryableProblem(
                 "Missing State",
                 "State blob is missing from callback payload.",
+                StatusCodes.Status422UnprocessableEntity
+            );
+        }
+
+        if (payload.StepId == Guid.Empty)
+        {
+            activity?.SetStatus(ActivityStatusCode.Error, "Missing step ID");
+            return NonRetryableProblem(
+                "StepIdMissing",
+                "A workflow callback requires a step ID to identify its save and successor.",
                 StatusCodes.Status422UnprocessableEntity
             );
         }
@@ -177,150 +191,44 @@ public class WorkflowEngineCallbackController : ControllerBase
             );
         }
 
-        string? currentTaskId = instanceDataUnitOfWork.Instance.Process?.CurrentTask?.ElementId;
-        WorkflowEngineCommandResult result;
+        var run = new StepRun(
+            command,
+            appId,
+            instanceId,
+            instanceDataUnitOfWork,
+            stateCarry,
+            payload,
+            actor,
+            cancellationToken
+        );
+        StepOutcome outcome;
         try
         {
-            result = await command.Execute(
-                new WorkflowEngineCommandContext
-                {
-                    AppId = appId,
-                    InstanceId = instanceId,
-                    InstanceDataMutator = instanceDataUnitOfWork,
-                    CancellationToken = cancellationToken,
-                    Payload = payload,
-                    Actor = actor,
-                    StateCarry = stateCarry,
-                }
-            );
+            outcome = await _stepCommit.Run(run);
         }
-        // A command that lets a 403 escape, such as from app code it runs, gets the same diagnosis as one that
-        // reports it. The exception still reaches the engine as a retryable 500, like any other a command throws.
         catch (Exception ex) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(ex))
         {
             ReportServiceOwnerDenial(command.GetKey(), instanceId, activity);
-            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            activity?.SetStatus(ActivityStatusCode.Error, ServiceOwnerDenied);
             throw;
         }
 
+        return outcome is StepOutcome.Done done
+            ? await Answer(done.Result, run, activity)
+            : OutcomeProblem(outcome, run, activity);
+    }
+
+    private async Task<IActionResult> Answer(WorkflowEngineCommandResult result, StepRun run, Activity? activity)
+    {
         switch (result)
         {
             case SuccessfulWorkflowEngineCommandResult success:
             {
-                //TODO: Consider rewriting IInstanceDataMutator so that we can construct one that doesn't allow abandonment in this scenario. Don't think it makes sense when the workflow engine is the caller.
-                if (instanceDataUnitOfWork.HasAbandonIssues)
-                {
-                    _logger.LogError(
-                        "Data abandonment detected during callback. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
-                        commandKey,
-                        instanceId,
-                        currentTaskId
-                    );
+                string updatedState = await _workflowCallbackStateService.CaptureState(run.UnitOfWork, run.Carry);
 
-                    activity?.SetStatus(ActivityStatusCode.Error, "Data abandonment detected");
-
-                    return NonRetryableProblem(
-                        "Data Abandonment",
-                        "Data abandonment detected during callback.",
-                        StatusCodes.Status422UnprocessableEntity
-                    );
-                }
-
-                try
-                {
-                    DataElementChanges changes = instanceDataUnitOfWork.GetDataElementChanges(false);
-                    // StepId is stable across retries and prevents duplicate Storage mutations.
-                    WorkflowAggregateSaveOutcome saveOutcome = await instanceDataUnitOfWork.SaveWorkflowOwnedAggregate(
-                        changes,
-                        payload.StepId.ToString(),
-                        cancellationToken
-                    );
-                    if (saveOutcome == WorkflowAggregateSaveOutcome.NothingToSave)
-                    {
-                        _logger.LogDebug(
-                            "Workflow callback had no Storage mutation to save. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
-                            commandKey,
-                            instanceId,
-                            currentTaskId
-                        );
-                    }
-                }
-                catch (InstanceMutationReplayedException ex)
-                {
-                    _logger.LogInformation(
-                        ex,
-                        "Storage replayed workflow callback mutation. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
-                        commandKey,
-                        instanceId,
-                        currentTaskId
-                    );
-                }
-                catch (InstanceChangeNotSavableException ex)
-                {
-                    return InstanceChangeNotSavableProblem(ex, commandKey, instanceId, currentTaskId, activity);
-                }
-                catch (InstanceDataStaleException ex)
-                {
-                    _logger.LogError(
-                        ex,
-                        "Storage rejected workflow callback save with 412 Precondition Failed. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
-                        commandKey,
-                        instanceId,
-                        currentTaskId
-                    );
-                    activity?.SetStatus(ActivityStatusCode.Error, "Stale callback state");
-                    return NonRetryableProblem(
-                        "StoragePreconditionFailedException",
-                        "Storage rejected workflow callback save with 412 Precondition Failed. The workflow callback state is stale.",
-                        StatusCodes.Status422UnprocessableEntity
-                    );
-                }
-                catch (PlatformHttpException ex) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(ex))
-                {
-                    const string rejection = "Storage rejected workflow callback save with 403 Forbidden.";
-                    _logger.LogError(
-                        ex,
-                        rejection + " CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
-                        command.GetKey(),
-                        instanceId,
-                        currentTaskId
-                    );
-                    ReportServiceOwnerDenial(command.GetKey(), instanceId, activity);
-                    activity?.SetStatus(ActivityStatusCode.Error, rejection);
-
-                    // Retryable, like a 403 inside a command. Storage also answers 403 when Altinn Authorization
-                    // fails to reach a decision, and its response does not distinguish that from a missing grant, so
-                    // a permanent failure would fail every in-flight step during an Authorization outage. Storage
-                    // authorizes before it commits anything, so the same step saves once the cause is gone. The
-                    // answer is a 500 and not Storage's 403 because the engine's default retry strategy stops on
-                    // a 403.
-                    return Problem(
-                        title: ex.GetType().Name,
-                        detail: rejection,
-                        statusCode: StatusCodes.Status500InternalServerError
-                    );
-                }
-
-                string updatedState = await _workflowCallbackStateService.CaptureState(
-                    instanceDataUnitOfWork,
-                    stateCarry
-                );
-
-                // Successors need the saved, signed state, including Storage-assigned IDs.
                 if (success.ServiceTaskContinuation is { } continuation)
                 {
-                    await RunServiceTaskRelay(
-                        continuation,
-                        appId,
-                        instanceId,
-                        payload,
-                        actor,
-                        instanceDataUnitOfWork,
-                        updatedState,
-                        success.ProcessNextContinuation?.Action,
-                        cancellationToken
-                    );
-
+                    await RunServiceTaskRelay(continuation, run, updatedState, success.ProcessNextContinuation?.Action);
                     activity?.SetStatus(ActivityStatusCode.Ok);
                     return Ok(new AppCallbackResponse { State = updatedState });
                 }
@@ -329,20 +237,21 @@ public class WorkflowEngineCallbackController : ControllerBase
                 {
                     if (GetCollectionKey() is not { } collectionKey)
                     {
-                        return MissingCollectionKey(commandKey, instanceId, activity);
+                        return MissingCollectionKey(run.CommandKey, run.InstanceId, activity);
                     }
 
                     await _serviceProvider
                         .GetRequiredService<IProcessEngine>()
                         .EnqueueProcessNext(
-                            instanceDataUnitOfWork,
-                            actor,
-                            payload.WorkflowId,
+                            run.UnitOfWork,
+                            run.Actor,
+                            run.Payload.WorkflowId,
                             collectionKey,
                             updatedState,
-                            payload.ExecutionReferenceTime,
+                            run.Payload.ExecutionReferenceTime,
                             processNextContinuation.Action,
-                            cancellationToken: cancellationToken
+                            run.Payload.StepId.ToString(),
+                            run.CancellationToken
                         );
                 }
 
@@ -352,15 +261,15 @@ public class WorkflowEngineCallbackController : ControllerBase
 
             case DeferredWorkflowEngineCommandResult deferred:
                 // Deferrals echo the incoming state, so staged writes would be lost.
-                DataElementChanges deferredChanges = instanceDataUnitOfWork.GetDataElementChanges(false);
+                DataElementChanges deferredChanges = run.UnitOfWork.GetDataElementChanges(false);
                 bool hasInstanceFieldChanges;
                 try
                 {
-                    hasInstanceFieldChanges = instanceDataUnitOfWork.HasInstanceFieldChanges();
+                    hasInstanceFieldChanges = run.UnitOfWork.HasInstanceFieldChanges();
                 }
                 catch (InstanceChangeNotSavableException ex)
                 {
-                    return InstanceChangeNotSavableProblem(ex, commandKey, instanceId, currentTaskId, activity);
+                    return InstanceChangeNotSavableProblem(ex, run.CommandKey, run.InstanceId, run.TaskId, activity);
                 }
 
                 if (deferredChanges.AllChanges.Count > 0 || hasInstanceFieldChanges)
@@ -370,9 +279,9 @@ public class WorkflowEngineCallbackController : ControllerBase
                             + "A deferral is stateless: move the work that records data into its own step. "
                             + "CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
                         deferredChanges.AllChanges.Count,
-                        command.GetKey(),
-                        instanceId,
-                        currentTaskId
+                        run.CommandKey,
+                        run.InstanceId,
+                        run.TaskId
                     );
                     activity?.SetStatus(ActivityStatusCode.Error, "Deferring handler modified instance data");
                     return NonRetryableProblem(
@@ -383,12 +292,11 @@ public class WorkflowEngineCallbackController : ControllerBase
                     );
                 }
 
-                // The resolved command's own key, so nothing route-derived reaches the log.
                 _logger.LogInformation(
                     "Callback handler deferred. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}, Delay: {Delay}",
-                    command.GetKey(),
-                    instanceId,
-                    currentTaskId,
+                    run.CommandKey,
+                    run.InstanceId,
+                    run.TaskId,
                     deferred.Delay
                 );
                 activity?.SetStatus(ActivityStatusCode.Ok);
@@ -396,7 +304,7 @@ public class WorkflowEngineCallbackController : ControllerBase
                 return Ok(
                     new AppCallbackResponse
                     {
-                        State = payload.State,
+                        State = run.Payload.State,
                         Defer = new AppCallbackDeferral { Delay = deferred.Delay, Reason = deferred.Reason },
                     }
                 );
@@ -408,22 +316,21 @@ public class WorkflowEngineCallbackController : ControllerBase
                     return Conflict(InstanceStateConflictResult.Create(contentConflict));
                 }
 
-                // The resolved command's own key, as in the deferral branch above.
                 _logger.LogError(
                     "Callback handler failed. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}, Error: {ErrorMessage}, ExceptionType: {ExceptionType}",
-                    command.GetKey(),
-                    instanceId,
-                    currentTaskId,
+                    run.CommandKey,
+                    run.InstanceId,
+                    run.TaskId,
                     failed.ErrorMessage,
                     failed.ExceptionType
                 );
 
                 if (failed.ServiceOwnerAuthorizationDenied)
                 {
-                    ReportServiceOwnerDenial(command.GetKey(), instanceId, activity);
+                    ReportServiceOwnerDenial(run.CommandKey, run.InstanceId, activity);
                 }
 
-                activity?.SetStatus(ActivityStatusCode.Error, failed.ErrorMessage);
+                activity?.SetStatus(ActivityStatusCode.Error, "Workflow command failed");
 
                 if (failed.NonRetryable)
                 {
@@ -444,10 +351,127 @@ public class WorkflowEngineCallbackController : ControllerBase
                 _logger.LogError(
                     "Unexpected callback result type: {ResultType}. CommandKey: {CommandKey}, Instance: {InstanceId}",
                     result.GetType().Name,
-                    commandKey,
-                    instanceId
+                    run.CommandKey,
+                    run.InstanceId
                 );
                 throw new InvalidOperationException($"Unexpected result type: {result.GetType().Name}");
+        }
+    }
+
+    private IActionResult OutcomeProblem(StepOutcome outcome, StepRun run, Activity? activity)
+    {
+        switch (outcome)
+        {
+            case StepOutcome.UnresolvedRead { Failure: var readFailure }:
+                if (readFailure.StatusCode == HttpStatusCode.NotFound)
+                {
+                    activity?.SetStatus(ActivityStatusCode.Error, "Data element unavailable");
+                    return Problem(
+                        title: "Data element unavailable",
+                        detail: $"Storage could not return data element {readFailure.Element.Id} and has no matching save for this step.",
+                        statusCode: StatusCodes.Status500InternalServerError
+                    );
+                }
+
+                activity?.SetStatus(ActivityStatusCode.Error, "Stale read");
+                activity?.SetTag("error.type", "stale_read");
+                return NonRetryableProblem(
+                    "Stale Read",
+                    $"Data element {readFailure.Element.Id} changed after the callback state was captured and Storage has no matching save for this step.",
+                    StatusCodes.Status422UnprocessableEntity
+                );
+
+            case StepOutcome.ServiceTaskResultTooLong:
+                _logger.LogError(
+                    "Service task result exceeds {Limit} characters. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+                    ServiceTaskVerdictFormat.MaxLength,
+                    run.CommandKey,
+                    run.InstanceId,
+                    run.TaskId
+                );
+                activity?.SetStatus(ActivityStatusCode.Error, "Service task result too long");
+                activity?.SetTag("error.type", "service_task_result_too_long");
+                return NonRetryableProblem(
+                    "ServiceTaskResultTooLong",
+                    $"The serialized service task result exceeds Storage's limit of {ServiceTaskVerdictFormat.MaxLength} characters. Use a shorter EndTask action.",
+                    StatusCodes.Status422UnprocessableEntity
+                );
+
+            case StepOutcome.DataAbandoned:
+                _logger.LogError(
+                    "Data abandonment detected during callback. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+                    run.CommandKey,
+                    run.InstanceId,
+                    run.TaskId
+                );
+                activity?.SetStatus(ActivityStatusCode.Error, "Data abandonment detected");
+                return NonRetryableProblem(
+                    "Data Abandonment",
+                    "Data abandonment detected during callback.",
+                    StatusCodes.Status422UnprocessableEntity
+                );
+
+            case StepOutcome.ChangeNotSavable notSavable:
+                return InstanceChangeNotSavableProblem(
+                    notSavable.Exception,
+                    run.CommandKey,
+                    run.InstanceId,
+                    run.TaskId,
+                    activity
+                );
+
+            case StepOutcome.StaleSave staleSave:
+                _logger.LogError(
+                    staleSave.Exception,
+                    "Storage rejected workflow callback save with 412 Precondition Failed. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+                    run.CommandKey,
+                    run.InstanceId,
+                    run.TaskId
+                );
+                activity?.SetStatus(ActivityStatusCode.Error, "Stale callback state");
+                return NonRetryableProblem(
+                    "StoragePreconditionFailedException",
+                    "Storage rejected workflow callback save with 412 Precondition Failed. The workflow callback state is stale.",
+                    StatusCodes.Status422UnprocessableEntity
+                );
+
+            case StepOutcome.CallerResultForbidden callerResultForbidden:
+                _logger.LogError(
+                    "Storage refused a workflow callback save with 403 Forbidden after an authentication override. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+                    run.CommandKey,
+                    run.InstanceId,
+                    run.TaskId
+                );
+                activity?.SetStatus(
+                    ActivityStatusCode.Error,
+                    "Step result sent with an overridden authentication method"
+                );
+                return NonRetryableProblem(
+                    nameof(InstanceMutationCallerResultForbiddenException),
+                    callerResultForbidden.Exception.Message,
+                    StatusCodes.Status422UnprocessableEntity
+                );
+
+            case StepOutcome.StorageForbidden forbidden:
+                _logger.LogError(
+                    "{Rejection} CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+                    forbidden.Rejection,
+                    run.CommandKey,
+                    run.InstanceId,
+                    run.TaskId
+                );
+                ReportServiceOwnerDenial(run.CommandKey, run.InstanceId, activity);
+                activity?.SetStatus(ActivityStatusCode.Error, forbidden.Rejection);
+
+                // Authorization outages can also produce a denial. The engine stops retrying on 403.
+                return Problem(
+                    title: nameof(PlatformHttpException),
+                    detail: forbidden.Rejection,
+                    statusCode: StatusCodes.Status500InternalServerError
+                );
+
+            default:
+                throw new UnreachableException($"Unknown step outcome: {outcome.GetType().Name}");
         }
     }
 
@@ -457,6 +481,7 @@ public class WorkflowEngineCallbackController : ControllerBase
     private void ReportServiceOwnerDenial(string commandKey, InstanceIdentifier instanceId, Activity? activity)
     {
         activity?.SetTag(Telemetry.InternalLabels.ServiceOwnerAuthorizationDenied, true);
+        activity?.SetTag("error.type", "service_owner_authorization_denied");
 
         ApplicationMetadata appMetadata = _serviceProvider.GetRequiredService<IAppMetadata>().ApplicationMetadata;
 
@@ -515,7 +540,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         catch (Exception e) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(e))
         {
             ReportServiceOwnerDenial(ProcessingStatusAcquirer.Key, instanceId, activity);
-            activity?.SetStatus(ActivityStatusCode.Error, e.Message);
+            activity?.SetStatus(ActivityStatusCode.Error, ServiceOwnerDenied);
             throw;
         }
 
@@ -578,32 +603,26 @@ public class WorkflowEngineCallbackController : ControllerBase
 
     private Task RunServiceTaskRelay(
         ServiceTaskContinuation continuation,
-        AppIdentifier appId,
-        InstanceIdentifier instanceId,
-        AppCallbackPayload payload,
-        Actor actor,
-        InstanceDataUnitOfWork unitOfWork,
+        StepRun run,
         string state,
-        string? autoAdvanceAction,
-        CancellationToken cancellationToken
-    )
-    {
-        var relay = _serviceProvider.GetRequiredService<ServiceTaskRelay>();
-        return relay.Continue(
-            continuation,
-            new ServiceTaskRelayRequest
-            {
-                AppId = appId,
-                InstanceId = instanceId,
-                Payload = payload,
-                Actor = actor,
-                DataAccessor = unitOfWork,
-                State = state,
-                AutoAdvanceAction = autoAdvanceAction,
-            },
-            cancellationToken
-        );
-    }
+        string? autoAdvanceAction
+    ) =>
+        _serviceProvider
+            .GetRequiredService<ServiceTaskRelay>()
+            .Continue(
+                continuation,
+                new ServiceTaskRelayRequest
+                {
+                    AppId = run.AppId,
+                    InstanceId = run.InstanceId,
+                    Payload = run.Payload,
+                    Actor = run.Actor,
+                    DataAccessor = run.UnitOfWork,
+                    State = state,
+                    AutoAdvanceAction = autoAdvanceAction,
+                },
+                run.CancellationToken
+            );
 
     // A retry runs the same code and makes the same change, so the failure is reported as non-retryable.
     private ObjectResult InstanceChangeNotSavableProblem(
