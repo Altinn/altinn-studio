@@ -664,6 +664,20 @@ public class WorkflowHandlerTests
     }
 
     [Fact]
+    public async Task Handle_RetryableErrorWithNoRetriesLeft_FailsWithoutCalculatingABackoff()
+    {
+        var executor = MockExecutor(ExecutionResult.RetryableError("oops"));
+        var handler = CreateHandler(executor.Object);
+        var step = CreateStep(retryStrategy: RetryStrategy.Constant(TimeSpan.FromDays(10_000_000), maxRetries: 0));
+        var workflow = CreateWorkflow(step);
+
+        await handler.Handle(workflow, CancellationToken.None);
+
+        Assert.Equal(PersistentItemStatus.Failed, step.Status);
+        Assert.Equal(PersistentItemStatus.Failed, workflow.Status);
+    }
+
+    [Fact]
     public async Task Handle_RetryableError_BackoffCalculation_UsesStepRetryStrategy()
     {
         var executor = MockExecutor(ExecutionResult.RetryableError("oops"));

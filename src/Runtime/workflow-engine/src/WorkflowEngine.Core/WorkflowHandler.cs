@@ -395,12 +395,15 @@ internal sealed class WorkflowHandler(
         // The rule is shared with the throttle sweep's deadline clamp via ResolveRetryAnchor.
         var initialStartTime = currentStep.ResolveRetryAnchor(previousStep, workflow.ResumedAt);
 
-        var retryBackoff = timeProvider.GetUtcNow().Add(retryStrategy.CalculateDelay(currentStep.RequeueCount + 1));
         var canRetry = retryStrategy.CanRetry(currentStep.RequeueCount + 1, initialStartTime, timeProvider);
+        DateTimeOffset? retryBackoff = canRetry
+            ? timeProvider.GetUtcNow().Add(retryStrategy.CalculateDelay(currentStep.RequeueCount + 1))
+            : null;
         var deadlinePassed = IsAtOrPastDeadline(workflow, timeProvider.GetUtcNow());
-        var retryMissesDeadline = deadlinePassed || (canRetry && IsAtOrPastDeadline(workflow, retryBackoff));
+        var retryMissesDeadline =
+            deadlinePassed || (retryBackoff is { } nextAttempt && IsAtOrPastDeadline(workflow, nextAttempt));
 
-        if (canRetry && !retryMissesDeadline)
+        if (retryBackoff is { } backoffUntil && !retryMissesDeadline)
         {
             // PostgreSQL keeps FirstFailedAt to the microsecond, while the error history's JSON keeps every
             // tick. Cut to the microsecond here, so the two read as the same instant after a round trip.
@@ -414,7 +417,7 @@ internal sealed class WorkflowHandler(
             currentStep.ErrorHistory.Add(
                 new ErrorEntry(failedAt, result.Message ?? "Unknown error", result.HttpStatusCode, WasRetryable: true)
             );
-            workflow.BackoffUntil = retryBackoff;
+            workflow.BackoffUntil = backoffUntil;
             ParkIfNamespaceThrottled(workflow, retryStrategy, initialStartTime);
 
             Metrics.StepsRequeued.Add(1);
