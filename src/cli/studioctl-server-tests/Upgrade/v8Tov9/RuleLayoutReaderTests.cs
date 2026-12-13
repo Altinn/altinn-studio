@@ -29,7 +29,7 @@ public sealed class RuleLayoutReaderTests
 
         var workspace = await LayoutMigrationWorkspace.Load(app.Root, TestContext.Current.CancellationToken);
         Assert.NotNull(workspace);
-        var inputs = new LegacyRuleInputs(app.Files);
+        var inputs = new LegacyRuleInputs(app.App);
         var set = Assert.Single(inputs.Sets);
         Assert.Equal(1, DeprecatedLayoutPropertiesMigrator.Apply(workspace).FilesChanged);
         using var conditions = RuleLayoutReader.ForConditions(app.Root, _ => Assert.Fail());
@@ -64,7 +64,7 @@ public sealed class RuleLayoutReaderTests
             ]}}
             """
         );
-        var set = Assert.Single(new LegacyRuleInputs(app.Files).Sets);
+        var set = Assert.Single(new LegacyRuleInputs(app.App).Sets);
         using var reader = RuleLayoutReader.ForCalculations(app.Root);
         var before = CalculationInputOptions.Load(reader, set.Folder, "model");
         Assert.True(before.ForField("rows[{0}].x").Numeric);

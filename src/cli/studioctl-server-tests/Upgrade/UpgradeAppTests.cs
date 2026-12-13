@@ -22,13 +22,13 @@ public sealed class UpgradeAppTests
         app.WriteRepository(files);
         var token = TestContext.Current.CancellationToken;
 
-        var bindings = app.Files.ReadBindings();
+        var bindings = app.App.ReadBindings();
         Assert.Null(bindings.Metadata);
         Assert.Null(bindings.Process);
-        Assert.Null(await app.Files.ReadMetadata(token));
+        Assert.Null(await app.App.ReadMetadata(token));
         Assert.Null(UpgradeApp.Find(app.Root, AppPaths.Policy));
         Assert.Null(AppTextResources.ResolveTextsDirectory(app.Root));
-        Assert.Null(new TaskUiSettings(app.Files).UiFolder);
+        Assert.Null(new TaskUiSettings(app.App).UiFolder);
 
         var report = new UpgradeReport();
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
@@ -49,18 +49,18 @@ public sealed class UpgradeAppTests
         var path = AppPaths.ProjectRelative(AppPaths.Metadata);
         const string source = """{"dataTypes":[{"id":"first","taskId":"A"}]}""";
         var file = app.Write(path, source);
-        var before = Assert.IsType<MetadataRevision>(await app.Files.ReadMetadata(token));
-        var bindings = app.Files.ReadBindings();
+        var before = Assert.IsType<MetadataRevision>(await app.App.ReadMetadata(token));
+        var bindings = app.App.ReadBindings();
         Assert.Same(before.Path, bindings.Metadata);
-        Assert.Same(before, await app.Files.ReadMetadata(token));
+        Assert.Same(before, await app.App.ReadMetadata(token));
         Assert.Null(bindings.CheckDefaultDataType(null, "first"));
 
         // Neither size nor timestamp can identify a revision.
         var timestamp = File.GetLastWriteTimeUtc(file);
         app.Write(path, source.Replace("first", "other", StringComparison.Ordinal));
         File.SetLastWriteTimeUtc(file, timestamp);
-        var after = app.Files.ReadBindings();
-        var current = Assert.IsType<MetadataRevision>(await app.Files.ReadMetadata(token));
+        var after = app.App.ReadBindings();
+        var current = Assert.IsType<MetadataRevision>(await app.App.ReadMetadata(token));
         Assert.Same(current.Path, after.Metadata);
         Assert.NotSame(before, current);
         Assert.Equal(V9UiBindingIssue.UndeclaredDataType, after.CheckDefaultDataType(null, "first"));
@@ -73,13 +73,10 @@ public sealed class UpgradeAppTests
         Assert.Equal("other", location.Symbol);
 
         File.Delete(file);
-        Assert.Null(await app.Files.ReadMetadata(token));
-        Assert.Null(app.Files.ReadBindings().Metadata);
+        Assert.Null(await app.App.ReadMetadata(token));
+        Assert.Null(app.App.ReadBindings().Metadata);
         app.WriteBytes(path, [0xFF]);
-        Assert.Equal(
-            V9UiBindingIssue.MetadataUnavailable,
-            app.Files.ReadBindings().CheckDefaultDataType(null, "other")
-        );
+        Assert.Equal(V9UiBindingIssue.MetadataUnavailable, app.App.ReadBindings().CheckDefaultDataType(null, "other"));
     }
 
     [Fact]

@@ -18,7 +18,7 @@ public sealed class GeneratedFileContentTypesMigrationTests : IDisposable
 
     private async Task<MigrationResult> Migrate()
     {
-        var plan = await GeneratedFileContentTypesMigration.Plan(_app.Files, TestContext.Current.CancellationToken);
+        var plan = await GeneratedFileContentTypesMigration.Plan(_app.App, TestContext.Current.CancellationToken);
         FileInstallation.ApplyAll(plan.Edits);
         return plan;
     }
@@ -95,7 +95,7 @@ public sealed class GeneratedFileContentTypesMigrationTests : IDisposable
         _app.Write(ProcessPath, Process(PaymentTask("First", "out"), PaymentTask("Second", "out")));
         _app.Write(MetadataPath, json);
 
-        var plan = await GeneratedFileContentTypesMigration.Plan(_app.Files, TestContext.Current.CancellationToken);
+        var plan = await GeneratedFileContentTypesMigration.Plan(_app.App, TestContext.Current.CancellationToken);
 
         Assert.Equal(json, _app.Read(MetadataPath));
         var decision = Assert.Single(plan.Findings);

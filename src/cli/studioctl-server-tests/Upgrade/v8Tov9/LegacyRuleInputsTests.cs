@@ -15,8 +15,8 @@ public sealed class LegacyRuleInputsTests
         using var app = new TempAppFolder();
         app.WriteRepository(TaskBindingApps.FormLayout);
         app.Write("ui/form/Settings.json", """{"pages":{"pdfLayoutName":"print"}}""");
-        var inputs = new LegacyRuleInputs(app.Files);
-        var settings = new TaskUiSettings(app.Files);
+        var inputs = new LegacyRuleInputs(app.App);
+        var settings = new TaskUiSettings(app.App);
         var model = inputs.Model("form");
         Assert.NotNull(model);
         Assert.Equal("TestModels.Root", model.FullClassRef);
@@ -31,15 +31,15 @@ public sealed class LegacyRuleInputsTests
         Assert.Equal("print", pending.Source?.PdfLayoutName);
 
         var original = Assert.IsType<LayoutSetRevision>(settings.LayoutSets);
-        Assert.Same(original, app.Files.ReadLayoutSets());
+        Assert.Same(original, app.App.ReadLayoutSets());
         var updated = TaskBindingApps
             .FormLayout.ReadText(AppPaths.LayoutSets)
             .Replace("model", "Model", StringComparison.Ordinal);
         var file = app.Write("ui/layout-sets.json", updated);
-        var next = new TaskUiSettings(app.Files);
+        var next = new TaskUiSettings(app.App);
         Assert.NotSame(original, next.LayoutSets);
         Assert.Equal("Model", next.FindDataTypeForTask("Task_1"));
-        Assert.Equal("Other.Model", new LegacyRuleInputs(app.Files).Model("form")?.FullClassRef);
+        Assert.Equal("Other.Model", new LegacyRuleInputs(app.App).Model("form")?.FullClassRef);
         Assert.Equal("model", settings.FindDataTypeForTask("Task_1"));
         Assert.Equal("TestModels.Root", inputs.Model("form")?.FullClassRef);
         var retirement = original.Retire() with { Path = file };
@@ -52,7 +52,7 @@ public sealed class LegacyRuleInputsTests
     {
         using var app = new TempAppFolder();
         app.Write("ui/form/RuleConfiguration.json", """{"data":{},"data":{}}""");
-        var form = Assert.Single(new LegacyRuleInputs(app.Files).Sets);
+        var form = Assert.Single(new LegacyRuleInputs(app.App).Sets);
         Assert.Null(form.Rules);
         Assert.Throws<InvalidOperationException>(() => form.Retire().ToArray());
     }
@@ -63,7 +63,7 @@ public sealed class LegacyRuleInputsTests
         using var app = new TempAppFolder();
         app.Write("ui/form/RuleConfiguration.json", """{"data":{"ruleConnection":{"sum":{}}}}""");
         app.Write("ui/form/RuleHandler.js", "// original");
-        var inputs = new LegacyRuleInputs(app.Files);
+        var inputs = new LegacyRuleInputs(app.App);
         var form = Assert.Single(inputs.Sets);
         app.Write("ui/form/RuleHandler.js", "// edited");
         app.Write("ui/form/RuleConfiguration.json", "{}");
@@ -90,7 +90,7 @@ public sealed class LegacyRuleInputsTests
             """;
         app.Write(config, "{}");
         app.Write(handler, original);
-        var form = Assert.Single(new LegacyRuleInputs(app.Files).Sets);
+        var form = Assert.Single(new LegacyRuleInputs(app.App).Sets);
 
         // Equal lengths let a stale offset look valid against the newer source.
         var changed = original.Replace("10", "99", StringComparison.Ordinal);

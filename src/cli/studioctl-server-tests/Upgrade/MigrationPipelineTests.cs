@@ -15,7 +15,7 @@ public sealed class MigrationPipelineTests
         var token = TestContext.Current.CancellationToken;
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
         var file = Path.Combine(workspace.Root, "App", "value");
-        var pipeline = new MigrationPipeline(workspace.Journal, new UpgradeReport(), token);
+        var pipeline = new MigrationPipeline(UpgradeApp.From(workspace), workspace.Journal, new UpgradeReport(), token);
         string? observed = null;
         var rule = Migration.Define(
             "batch",
@@ -44,7 +44,7 @@ public sealed class MigrationPipelineTests
         using var app = new TempAppFolder();
         var token = TestContext.Current.CancellationToken;
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
-        var pipeline = new MigrationPipeline(workspace.Journal, new UpgradeReport(), token);
+        var pipeline = new MigrationPipeline(UpgradeApp.From(workspace), workspace.Journal, new UpgradeReport(), token);
         var path = Path.Join(workspace.Root, "value");
         var rule = Migration.RunTool(
             "restore",
@@ -74,7 +74,12 @@ public sealed class MigrationPipelineTests
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
         var path = Path.Join(workspace.Root, "App", "value");
         var report = new UpgradeReport();
-        var pipeline = new MigrationPipeline(workspace.Journal, report, CancellationToken.None);
+        var pipeline = new MigrationPipeline(
+            UpgradeApp.From(workspace),
+            workspace.Journal,
+            report,
+            CancellationToken.None
+        );
         var manual = UpgradeFinding.Manual("settings.chooseValue", "Choose a value");
 
         Migration Increment(string id, bool requiresReview) =>
@@ -109,7 +114,7 @@ public sealed class MigrationPipelineTests
         var token = TestContext.Current.CancellationToken;
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
         var report = new UpgradeReport();
-        var pipeline = new MigrationPipeline(workspace.Journal, report, token);
+        var pipeline = new MigrationPipeline(UpgradeApp.From(workspace), workspace.Journal, report, token);
         var convert = Migration.Define(
             "convert",
             "Convert",
@@ -205,7 +210,7 @@ public sealed class MigrationPipelineTests
         var token = TestContext.Current.CancellationToken;
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
         var report = new UpgradeReport();
-        var pipeline = new MigrationPipeline(workspace.Journal, report, token);
+        var pipeline = new MigrationPipeline(UpgradeApp.From(workspace), workspace.Journal, report, token);
         var failed = Migration.Define(
             "resolve",
             "Resolve",
@@ -233,7 +238,12 @@ public sealed class MigrationPipelineTests
         using var app = new TempAppFolder();
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
         using var cancellation = new CancellationTokenSource();
-        var pipeline = new MigrationPipeline(workspace.Journal, new UpgradeReport(), cancellation.Token);
+        var pipeline = new MigrationPipeline(
+            UpgradeApp.From(workspace),
+            workspace.Journal,
+            new UpgradeReport(),
+            cancellation.Token
+        );
         var migration = Migration.Define(
             "create",
             "Create",

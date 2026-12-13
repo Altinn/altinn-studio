@@ -246,7 +246,7 @@ public sealed class DataTypeTaskIdsMigrationTests : AppSource
         app.Write(path, source);
         var token = TestContext.Current.CancellationToken;
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
-        var result = DataTypeTaskIdsMigration.Plan(await UpgradeApp.Open(workspace.Root).ReadMetadata(token));
+        var result = DataTypeTaskIdsMigration.Plan(await UpgradeApp.From(workspace).ReadMetadata(token));
         workspace.Journal.For("bindings").Apply(result.Edits);
         var file = Assert.Single(result.Edits).Path;
 
@@ -277,7 +277,7 @@ public sealed class DataTypeTaskIdsMigrationTests : AppSource
     {
         using var app = new TempAppFolder();
         app.WriteRepository(TaskBindingApps.Commented);
-        var result = DataTypeTaskIdsMigration.Plan(await app.Files.ReadMetadata(TestContext.Current.CancellationToken));
+        var result = DataTypeTaskIdsMigration.Plan(await app.App.ReadMetadata(TestContext.Current.CancellationToken));
         var path = AppPaths.ProjectRelative(AppPaths.Metadata);
         Assert.Equal(TaskBindingApps.Commented.ReadText(AppPaths.Metadata), app.Read(path));
         app.Write(path, "{}");

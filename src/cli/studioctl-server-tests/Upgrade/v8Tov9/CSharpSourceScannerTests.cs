@@ -182,11 +182,11 @@ public sealed class CSharpSourceScannerTests
     public async Task UnreadableSourceIsLeftForManualReviewWhileSafeEditsProceed()
     {
         using var app = new TempAppFolder();
-        var project = app.Write("App.csproj", "<Project/>");
+        app.Write("App.csproj", "<Project/>");
         var file = app.WriteBytes("Review.cs", [.. "using System;\n// "u8, 0xff, 0x00, .. "\nclass Handler { }"u8]);
         var before = app.ReadBytes("Review.cs");
         app.Write("Program.cs", "using Microsoft.OpenApi.Models;\nclass Program { }");
-        var source = new CSharpMigrations(project, null);
+        var source = new CSharpMigrations(app.App);
         var report = new UpgradeReport();
         var pipeline = app.Pipeline(report, TestContext.Current.CancellationToken);
         await pipeline.Run(source.BeforeRestore());

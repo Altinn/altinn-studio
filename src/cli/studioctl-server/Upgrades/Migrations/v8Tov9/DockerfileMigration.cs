@@ -23,12 +23,6 @@ internal static class DockerfileMigration
         TimeSpan.FromSeconds(1)
     );
 
-    internal static Task<MigrationResult> Plan(
-        string projectFolder,
-        string targetFramework,
-        CancellationToken cancellationToken
-    ) => Plan(new MigrationContext(UpgradeApp.Open(projectFolder), cancellationToken), targetFramework);
-
     internal static async Task<MigrationResult> Plan(MigrationContext context, string targetFramework)
     {
         if (await context.App.Read(AppPaths.Dockerfile, context.CancellationToken) is not { } file)

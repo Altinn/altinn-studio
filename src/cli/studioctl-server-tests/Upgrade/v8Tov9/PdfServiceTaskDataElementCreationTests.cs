@@ -101,7 +101,7 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
 
     private async Task<MigrationResult> Migrate(CSharpSourceScanner? code = null) =>
         await TempAppFolder.ApplyAsync(
-            new PdfServiceTaskMigrator(_app.Files, code ?? SyntaxScanner()).Plan(TestContext.Current.CancellationToken)
+            new PdfServiceTaskMigrator(_app.App, code ?? SyntaxScanner()).Plan(TestContext.Current.CancellationToken)
         );
 
     private IReadOnlyList<string> PdfTasks()
@@ -295,7 +295,7 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
             "logic/Creator.cs",
             "class Creator { void Add(string id) => mutator.AddFormDataElement(id, data); }"
         );
-        var revision = await _app.Files.ReadMetadata(TestContext.Current.CancellationToken);
+        var revision = await _app.App.ReadMetadata(TestContext.Current.CancellationToken);
         FileInstallation.ApplyAll(DataTypeTaskIdsMigration.Plan(revision).Edits);
 
         var first = await Migrate();

@@ -12,7 +12,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// The C# rules share a compilation and the latest syntax trees. Each rule returns one final
 /// edit per affected document, even if it transformed several nodes in that document.
 /// </summary>
-internal sealed class CSharpMigrations
+internal sealed class CSharpMigrations(UpgradeApp app)
 {
     private static readonly Regex _programCsPathMatcher = new(
         @"^Program\.cs$",
@@ -47,17 +47,10 @@ internal sealed class CSharpMigrations
     // references and that those references are the v8 surface.
     private const string V8ProbeTypeMetadataName = "Altinn.App.Core.Features.IProcessTaskEnd";
 
-    private readonly string projectFile;
-    private readonly CSharpSourceScanner scanner;
-
-    internal CSharpMigrations(UpgradeApp app)
-        : this(app.ProjectFile, app.SourceCompilation) { }
-
-    internal CSharpMigrations(string projectFile, Compilation? compilation)
-    {
-        this.projectFile = projectFile;
-        scanner = CSharpSourceScanner.ForProject(projectFile, compilation);
-    }
+    private readonly CSharpSourceScanner scanner = CSharpSourceScanner.ForProject(
+        app.ProjectFile,
+        app.SourceCompilation
+    );
 
     internal static string? ValidateV8Source(
         Compilation? compilation,
@@ -226,7 +219,7 @@ internal sealed class CSharpMigrations
             {
                 var migration = new EFormidlingHookSignatureMigration(
                     scanner,
-                    EFormidlingHookSignatureMigration.ProjectEnablesNullableAnnotations(projectFile)
+                    EFormidlingHookSignatureMigration.ProjectEnablesNullableAnnotations(app.ProjectFile)
                 );
                 return migration.Migrate(context.CancellationToken);
             }
@@ -345,7 +338,7 @@ internal sealed class CSharpMigrations
             "csharp.removeRedundantUsingDirectives",
             "Redundant using directives",
             "No changes",
-            _ => RedundantUsingDirectiveMigration.Run(scanner, ProjectGlobalUsings.Read(projectFile))
+            _ => RedundantUsingDirectiveMigration.Run(scanner, ProjectGlobalUsings.Read(app.ProjectFile))
         );
         yield return RemovedApiCheck();
     }
@@ -355,7 +348,7 @@ internal sealed class CSharpMigrations
         Migration.CheckSource(
             "csharp.removedApis",
             "Removed v9 C# APIs",
-            _ => RemovedApis(scanner, projectFile),
+            _ => RemovedApis(scanner, app.ProjectFile),
             "No removed or changed v9 C# APIs in use"
         );
 

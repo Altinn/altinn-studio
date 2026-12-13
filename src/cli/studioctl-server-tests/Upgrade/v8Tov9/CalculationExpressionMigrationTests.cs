@@ -783,7 +783,7 @@ public sealed class CalculationExpressionMigrationTests
         app.Write("ui/other/RuleConfiguration.json", "{");
         app.Write("ui/clean/RuleConfiguration.json", "{}");
 
-        var (result, retained) = DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.Files));
+        var (result, retained) = DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.App));
 
         Assert.Equal(MigrationStatus.Manual, result.Status);
         var decision = Assert.Single(result.Findings);
@@ -805,7 +805,7 @@ public sealed class CalculationExpressionMigrationTests
             new() { ["a-rule"] = Rule("unsupported", "result") },
             "unsupported: function(obj) { return obj.a.toFixed(2); }"
         );
-        var result = DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.Files)).Proposal;
+        var result = DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.App)).Proposal;
 
         var finding = Assert.Single(result.Findings, f => f.Code == "layouts.expressionFallback");
         Assert.Equal(UpgradeFindingKind.Info, finding.Kind);
@@ -838,7 +838,7 @@ public sealed class CalculationExpressionMigrationTests
         WriteRules(app, new() { ["first"] = Rule("round", "result") }, function);
         WriteRules(app, new() { ["second"] = Rule("round", "other") }, function, "other");
 
-        MigrationResult Plan() => DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.Files)).Proposal;
+        MigrationResult Plan() => DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.App)).Proposal;
 
         var program = app.Read("Program.cs");
         var proposal = Plan();
@@ -875,7 +875,7 @@ public sealed class CalculationExpressionMigrationTests
             "round: function(obj) { return Math.floor(obj.a); }"
         );
 
-        var (proposal, retained) = DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.Files));
+        var (proposal, retained) = DataProcessorMigration.Convert(app.Context, new LegacyRuleInputs(app.App));
 
         Assert.Equal(["form"], retained);
         var action = Assert.Single(proposal.Findings, finding => finding.Code == "layouts.processorRegistration");
@@ -1277,7 +1277,7 @@ public sealed class CalculationExpressionMigrationTests
         Assert.Contains("if (data is Root model)", processor);
         var settings = V9TaskSettingsDocument.Parse(app.Read("ui/Task_1/Settings.json"));
         Assert.Equal("model", settings?.DefaultDataType);
-        Assert.Null(app.Files.ReadLayoutSets());
+        Assert.Null(app.App.ReadLayoutSets());
     }
 
     [Fact]
@@ -1304,7 +1304,7 @@ public sealed class CalculationExpressionMigrationTests
         );
         Assert.Equal(handler, app.ReadBytes("ui/form/RuleHandler.js"));
         Assert.Equal(config, app.ReadBytes("ui/form/RuleConfiguration.json"));
-        Assert.NotNull(app.Files.ReadLayoutSets());
+        Assert.NotNull(app.App.ReadLayoutSets());
         Assert.False(File.Exists(CalculationPath(app)));
     }
 
@@ -1526,7 +1526,7 @@ public sealed class CalculationExpressionMigrationTests
 
     private static CalculationMigrationResult Migrate(TempAppFolder app)
     {
-        var plan = CalculationMigration.Plan(new LegacyRuleInputs(app.Files));
+        var plan = CalculationMigration.Plan(new LegacyRuleInputs(app.App));
         FileInstallation.ApplyAll(plan.Edits);
         return plan;
     }

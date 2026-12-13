@@ -44,7 +44,7 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => TempAppFolder.ApplyAsync(ServiceTaskPageMigration.Plan(_app.Files));
+    private Task<MigrationResult> Migrate() => TempAppFolder.ApplyAsync(ServiceTaskPageMigration.Plan(_app.App));
 
     [Theory]
     [InlineData("PDF")]
@@ -388,7 +388,7 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
         _app.Write(ProcessPath, Process(ServiceTask("Service", "subformPdf")));
         var settings = _app.Write("ui/Service/Settings.json", """{ "pages": { "order": ["ServiceTask"] } }""");
         var page = _app.Write("ui/Service/layouts/ServiceTask.json", """{ "data": { "layout": [] } }""");
-        var result = await ServiceTaskPageMigration.Plan(_app.Files);
+        var result = await ServiceTaskPageMigration.Plan(_app.App);
 
         Assert.Equal([settings, page], result.Edits.Select(edit => edit.Path));
         Assert.All(result.Edits, edit => Assert.Null(edit.Proposed));

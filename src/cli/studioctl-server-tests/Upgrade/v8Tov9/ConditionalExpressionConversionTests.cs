@@ -277,7 +277,7 @@ public sealed class ConditionalExpressionConversionTests
         Assert.NotNull(workspace);
         using var reader = RuleLayoutReader.ForConditions(app.Root, _ => { });
         return new ConditionalRuleInputMetadata(
-            new LegacyRuleInputs(app.Files),
+            new LegacyRuleInputs(app.App),
             "form",
             reader,
             workspace.Documents.Select(page => page.OriginalText)

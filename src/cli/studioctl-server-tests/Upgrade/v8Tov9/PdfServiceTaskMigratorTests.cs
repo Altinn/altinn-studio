@@ -16,7 +16,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
 
     private async Task<MigrationResult> MigrateResult() =>
         await TempAppFolder.ApplyAsync(
-            new PdfServiceTaskMigrator(_app.Files, _app.Scan()).Plan(TestContext.Current.CancellationToken)
+            new PdfServiceTaskMigrator(_app.App, _app.Scan()).Plan(TestContext.Current.CancellationToken)
         );
 
     private async Task<IReadOnlyList<string>> Migrate() => (await MigrateResult()).Warnings;
@@ -395,7 +395,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         second.Write("config/process/process.bpmn", bpmn);
 
         await TempAppFolder.ApplyAsync(
-            new PdfServiceTaskMigrator(second.Files, second.Scan()).Plan(TestContext.Current.CancellationToken)
+            new PdfServiceTaskMigrator(second.App, second.Scan()).Plan(TestContext.Current.CancellationToken)
         );
         Assert.False(
             second.ReadBytes("config/process/process.bpmn") is [0xEF, 0xBB, 0xBF, ..],
@@ -1318,7 +1318,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         Assert.Equal(original, _app.ReadBytes($"{DataTaskFolder}/layouts/pdfReceipt.json"));
         Assert.Equal(copyRequired, result.RequiresManualFollowUp);
         Assert.Empty(_app.MoveLayouts().Edits);
-        var servicePages = await ServiceTaskPageMigration.Plan(_app.Files);
+        var servicePages = await ServiceTaskPageMigration.Plan(_app.App);
         Assert.Empty(servicePages.Findings);
         Assert.Empty(servicePages.Edits);
         var repeat = await MigrateResult();

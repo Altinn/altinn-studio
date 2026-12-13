@@ -21,7 +21,7 @@ public sealed class DockerfileMigrationTests
         app.WriteRepository(input);
         var token = TestContext.Current.CancellationToken;
 
-        var result = await DockerfileMigration.Plan(app.Root, "net11.0", token);
+        var result = await DockerfileMigration.Plan(app.Context, "net11.0");
 
         var edit = Assert.Single(result.Edits);
         Assert.Equal([1, 3], Assert.Single(result.Findings).Evidence.Select(site => site.Line));
@@ -33,6 +33,6 @@ public sealed class DockerfileMigrationTests
         Assert.Equal(expected.ReplaceLineEndings(), Encoding.UTF8.GetString(edit.Proposed));
 
         FileInstallation.ApplyAll(result.Edits);
-        Assert.Empty((await DockerfileMigration.Plan(app.Root, "net11.0", token)).Edits);
+        Assert.Empty((await DockerfileMigration.Plan(app.Context, "net11.0")).Edits);
     }
 }

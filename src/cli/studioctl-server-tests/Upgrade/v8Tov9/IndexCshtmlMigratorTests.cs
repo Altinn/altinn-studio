@@ -147,7 +147,7 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
 
         var planned = Assert.Single((await Plan()).Findings);
         var inspected = Assert.Single(
-            await IndexCshtmlMigrator.InspectSource(_app.Files, TestContext.Current.CancellationToken)
+            await IndexCshtmlMigrator.InspectSource(_app.App, TestContext.Current.CancellationToken)
         );
 
         Assert.Equal(UpgradeFindingKind.Manual, inspected.Kind);

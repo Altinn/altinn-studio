@@ -15,9 +15,6 @@ internal sealed class MigrationPipeline(
 {
     private readonly Dictionary<string, UpgradeProgress> _rules = new(StringComparer.Ordinal);
 
-    internal MigrationPipeline(ChangeJournal journal, UpgradeReport report, CancellationToken cancellationToken)
-        : this(UpgradeApp.Open(journal.Root), journal, report, cancellationToken) { }
-
     public MigrationStatus Status { get; private set; }
 
     public async Task Run(IEnumerable<Migration> migrations)

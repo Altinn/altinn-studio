@@ -16,7 +16,7 @@ public sealed class AllowedContributorsMigrationTests : IDisposable
     private async Task<MigrationResult> Migrate()
     {
         var plan = AllowedContributorsMigration.Plan(
-            await _app.Files.ReadMetadata(TestContext.Current.CancellationToken)
+            await _app.App.ReadMetadata(TestContext.Current.CancellationToken)
         );
         FileInstallation.ApplyAll(plan.Edits);
         return plan;
@@ -63,7 +63,7 @@ public sealed class AllowedContributorsMigrationTests : IDisposable
             """;
         _app.Write(MetadataPath, original);
         var plan = AllowedContributorsMigration.Plan(
-            await _app.Files.ReadMetadata(TestContext.Current.CancellationToken)
+            await _app.App.ReadMetadata(TestContext.Current.CancellationToken)
         );
 
         Assert.Equal(original, _app.Read(MetadataPath));

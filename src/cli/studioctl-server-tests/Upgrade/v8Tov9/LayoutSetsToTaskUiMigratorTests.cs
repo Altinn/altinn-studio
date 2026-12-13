@@ -158,7 +158,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         WriteBinding("data");
         const string edit = """{"pages":{"order":["Second"]}}""";
         _app.Write("ui/form/Settings.json", "{}");
-        var migrator = new LayoutSetsToTaskUiMigrator(_app.Files);
+        var migrator = new LayoutSetsToTaskUiMigrator(_app.App);
         var proposal = migrator.Plan();
         _app.Write("ui/form/Settings.json", edit);
 

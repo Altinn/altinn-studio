@@ -54,11 +54,11 @@ public sealed class ValidationDescriptionTextKeyMigrationTests : IDisposable
                 public object Run() => new ValidationIssue { Description = "date_picker.min_date_exeeded" };
             }
             """;
-        var project = _app.Write("App.csproj", "<Project/>");
+        _app.Write("App.csproj", "<Project/>");
         _app.Write("logic/Validator.cs", validator);
         _app.Write(file, """{"resources":[{"id":"date_picker.min_date_exeeded"}""");
 
-        var blocked = await new CSharpMigrations(project, null).ValidationTextKeys(
+        var blocked = await new CSharpMigrations(_app.App).ValidationTextKeys(
             _app.Root,
             TestContext.Current.CancellationToken
         );
@@ -68,7 +68,7 @@ public sealed class ValidationDescriptionTextKeyMigrationTests : IDisposable
         Assert.Equal(validator, _app.Read("logic/Validator.cs"));
 
         _app.Write(file, """{"resources":[{"id":"date_picker.min_date\u005fexeeded"}]}""");
-        var resolved = await new CSharpMigrations(project, null).ValidationTextKeys(
+        var resolved = await new CSharpMigrations(_app.App).ValidationTextKeys(
             _app.Root,
             TestContext.Current.CancellationToken
         );

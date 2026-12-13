@@ -67,7 +67,7 @@ public sealed class WarnOnlyDetectorTests
     public async Task DistinctConfigurationArgumentsAreLocalDetailsOfOneSourceLocation()
     {
         using var app = new TempAppFolder();
-        var project = app.Write("App.csproj", "<Project />");
+        app.Write("App.csproj", "<Project />");
         const string first = """services.ConfigureMaskinportenClient("private-z");""";
         const string second = """services.ConfigureMaskinportenClient("private-a");""";
         app.Write("Program.cs", first + second + first);
@@ -75,7 +75,7 @@ public sealed class WarnOnlyDetectorTests
         var report = new UpgradeReport(progress.Add);
 
         var pipeline = app.Pipeline(report, CancellationToken.None);
-        await pipeline.Run(new CSharpMigrations(project, null).RemovedApiCheck());
+        await pipeline.Run(new CSharpMigrations(app.App).RemovedApiCheck());
 
         Assert.Equal(MigrationStatus.Manual, pipeline.Status);
         Assert.Equal(

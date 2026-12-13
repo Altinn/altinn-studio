@@ -15,7 +15,6 @@ internal sealed class TempAppFolder : IDisposable
 {
     public string Root { get; }
     internal UpgradeApp App { get; }
-    internal UpgradeApp Files => App;
 
     // Only SDK operations install intermediate revisions while they run.
     internal static CandidateWriter DirectEdits { get; } = new(FileInstallation.ApplyAll);
@@ -34,7 +33,7 @@ internal sealed class TempAppFolder : IDisposable
 
     internal LayoutSetPlan MoveLayouts()
     {
-        var migrator = new LayoutSetsToTaskUiMigrator(Files);
+        var migrator = new LayoutSetsToTaskUiMigrator(App);
         var plan = migrator.ReadLayoutPlan();
         Apply(migrator.ToResult(plan));
         return plan;
@@ -43,7 +42,7 @@ internal sealed class TempAppFolder : IDisposable
     internal CSharpSourceScanner Scan() => new(Path.Combine(Root, AppPaths.App));
 
     internal MigrationPipeline Pipeline(UpgradeReport report, CancellationToken token) =>
-        new(new ChangeJournal(Root, UpgradeWorkspace.HashFiles(Root, token)), report, token);
+        new(App, new ChangeJournal(Root, UpgradeWorkspace.HashFiles(Root, token)), report, token);
 
     public TempAppFolder()
     {
