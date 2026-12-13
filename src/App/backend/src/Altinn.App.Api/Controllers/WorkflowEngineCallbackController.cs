@@ -662,10 +662,10 @@ public class WorkflowEngineCallbackController : ControllerBase
         _logger.LogWarning(
             cause,
             "This pod cannot read the workflow callback and leaves it to a pod that can. CommandKey: {CommandKey}, Instance: {InstanceId}, FinalWaitCheck: {FinalWaitCheck}, Reason: {Reason}",
-            commandKey,
+            LogSanitizer.Sanitize(commandKey),
             instanceId,
             payload.IsFinalWaitCheck,
-            reason
+            LogSanitizer.Sanitize(reason)
         );
         activity?.SetStatus(ActivityStatusCode.Error, "Unreadable callback");
 
