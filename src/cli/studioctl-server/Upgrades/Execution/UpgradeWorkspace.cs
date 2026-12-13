@@ -73,7 +73,10 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
                 changes.Add(new UpgradeChange(path, before, after));
         }
 
-        return new UpgradeCandidate(proposed.Description, proposed.Digest, changes);
+        return new UpgradeCandidate(proposed.Description, proposed.Digest, changes)
+        {
+            RetiredDirectories = Journal.RetiredDirectories(),
+        };
     }
 
     internal static Dictionary<string, string> HashFiles(string root, CancellationToken cancellationToken) =>

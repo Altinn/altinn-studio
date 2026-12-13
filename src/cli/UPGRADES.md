@@ -120,7 +120,9 @@ yield return Migration.Define(
 
 ## Publication
 
-[UpgradeEngine](studioctl-server/Upgrades/Planning/UpgradeEngine.cs) creates a private tree from the working files. [ChangeJournal](studioctl-server/Upgrades/Execution/ChangeJournal.cs) checks ownership and expected input revisions. The final tree must match the journal, including after tools run. Unexpected writes outside excluded build directories invalidate the proposal. Disposing an unapplied [plan](studioctl-server/Upgrades/Planning/UpgradePlan.cs) discards it.
+[UpgradeEngine](studioctl-server/Upgrades/Planning/UpgradeEngine.cs) creates a private tree from the working files. [ChangeJournal](studioctl-server/Upgrades/Execution/ChangeJournal.cs) checks ownership and expected input revisions. For v9 the final tree must match the journal, including after tools run. Unexpected writes outside excluded build directories invalidate the proposal. Disposing an unapplied [plan](studioctl-server/Upgrades/Planning/UpgradePlan.cs) discards it.
+
+The [older commands](studioctl-server/Upgrades/Migrations/UpgradeMigrations.cs) run their existing importers inside the same private tree. They infer file changes by comparing snapshots. The frontend importer also declares the folder it may move. An empty source folder left behind would be mistaken for a layout set on the next run. The plan records only folders that actually disappeared, and publication preserves any new children.
 
 The [assessment](studioctl-server/Upgrades/Planning/UpgradeAssessment.cs) is the immutable part of the plan. It retains the input and candidate digests, checks, operations, decisions and proposed changes. Only the plan can publish the verified working copy. [UpgradeRun](studioctl-server/Studioctl/UpgradeRun.cs) retains that assessment and adds the host outcome and a receipt per proposed path. If Git staging fails, the caller can still see that planning succeeded and which files reached disk.
 

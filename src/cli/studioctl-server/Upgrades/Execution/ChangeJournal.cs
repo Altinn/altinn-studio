@@ -45,6 +45,19 @@ internal sealed class ChangeJournal(string root, IReadOnlyDictionary<string, str
         }
     }
 
+    // Legacy importers move entire directories in the private tree. Remember only the
+    // original folders under a declared source. A skipped move retires nothing.
+    internal void TrackLegacyMove(string sourceDirectory)
+    {
+        var sourcePath = SafePath.Resolve(root, sourceDirectory);
+        if (!Directory.Exists(sourcePath))
+            return;
+
+        _retired.Add(sourceDirectory);
+        foreach (var child in Directory.EnumerateDirectories(sourcePath, "*", SearchOption.AllDirectories))
+            _retired.Add(Path.GetRelativePath(root, child).Replace(Path.DirectorySeparatorChar, '/'));
+    }
+
     // A later migration may have reused a folder. Apply only net retirements, deepest first.
     public IReadOnlyList<string> RetiredDirectories() =>
         [

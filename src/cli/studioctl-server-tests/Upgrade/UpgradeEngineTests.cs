@@ -194,6 +194,53 @@ public sealed class UpgradeEngineTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FrontendUpgradeRetiresOnlyTheMovedLayoutsFolderWhenEmpty(bool newChild)
+    {
+        using var app = new TempAppFolder();
+        app.Write(
+            "views/Home/Index.cshtml",
+            """<script src="/altinn-app-frontend/3/altinn-app-frontend.js"></script>"""
+        );
+        app.Write("config/texts/resource.nb.json", """{"resources":[]}""");
+        app.Write(
+            "config/applicationmetadata.json",
+            """{"dataTypes":[{"id":"model","taskId":"Task_1","appLogic":{"classRef":"Example.Model"}}]}"""
+        );
+        var page = app.Write("ui/layouts/Page.json", """{"data":{"layout":[]}}""");
+        app.Write("ui/layouts/assets/notes.txt", "keep");
+        var layouts = Path.GetDirectoryName(page);
+        Assert.NotNull(layouts);
+        var unrelated = Directory.CreateDirectory(Path.Join(app.Root, "other"));
+        var token = TestContext.Current.CancellationToken;
+        var engine = new UpgradeEngine();
+        var request = new UpgradeRequest(app.Root, UpgradeTarget.FrontendV4);
+        using var plan = await engine.Plan(request, cancellationToken: token);
+
+        Assert.True(plan.CanApply, plan.Error);
+        Assert.True(File.Exists(page));
+        if (newChild)
+            Directory.CreateDirectory(Path.Join(layouts, "local"));
+
+        plan.Apply(cancellationToken: token);
+
+        Assert.True(File.Exists(Path.Join(app.Root, "App/ui/form/layouts/Page.json")));
+        Assert.Equal("keep", app.Read("ui/form/layouts/assets/notes.txt"));
+        Assert.False(File.Exists(page));
+        Assert.False(Directory.Exists(Path.Join(layouts, "assets")));
+        Assert.True(Directory.Exists(unrelated.FullName));
+        Assert.Equal(newChild, Directory.Exists(Path.Join(layouts, "local")));
+        Assert.Equal(newChild, Directory.Exists(layouts));
+        if (!newChild)
+        {
+            using var repeat = await engine.Plan(request, cancellationToken: token);
+            Assert.True(repeat.CanApply, repeat.Error);
+            Assert.DoesNotContain("No layouts folder found", repeat.Output, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
     [InlineData(UpgradeTarget.BackendV8, UpgradeOutcome.Unsupported)]
     [InlineData(UpgradeTarget.FrontendV4, UpgradeOutcome.Failed)]
     [InlineData(UpgradeTarget.V9, UpgradeOutcome.Refused)]

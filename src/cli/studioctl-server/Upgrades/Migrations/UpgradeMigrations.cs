@@ -60,6 +60,9 @@ internal static class UpgradeMigrations
                 cancellationToken
             );
 
+        if (request.Target == UpgradeTarget.FrontendV4)
+            workspace.Journal.TrackLegacyMove(AppPaths.Ui + "/" + AppPaths.LayoutsFolderName);
+
         var code = request.Target switch
         {
             UpgradeTarget.FrontendV4 => await FrontendUpgrade.RunAsync(
