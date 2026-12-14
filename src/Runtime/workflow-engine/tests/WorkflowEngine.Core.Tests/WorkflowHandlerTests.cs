@@ -1166,6 +1166,35 @@ public class WorkflowHandlerTests
     }
 
     [Fact]
+    public async Task Handle_AttemptCutOffByTheDeadlineAfterAnEarlierTimeout_KeepsTheLastAnswersProblemDetailsLast()
+    {
+        const string answer =
+            "AppCommand execution failed with status code InternalServerError: "
+            + "{\"title\":\"Internal Server Error\",\"status\":500,\"detail\":\"Scenario task start keeps failing.\"}";
+        var time = new FakeTimeProvider(_t0);
+        var executor = new Mock<IWorkflowExecutor>();
+        executor
+            .Setup(e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                time.Advance(TimeSpan.FromSeconds(10));
+                return ExecutionResult.RetryableError("The attempt ran out of time.");
+            });
+        var handler = CreateHandler(executor.Object, timeProvider: time);
+        var step = CreateStep();
+        // The app answered with its problem details, then the next attempt timed out before the deadline.
+        step.ErrorHistory.Add(new ErrorEntry(_t0.AddSeconds(-40), answer, 500, WasRetryable: true));
+        step.ErrorHistory.Add(new ErrorEntry(_t0.AddSeconds(-5), "The attempt ran out of time.", null, true));
+        var workflow = CreateWorkflowWithDeadline(_t0.AddSeconds(5), step);
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        var message = step.ErrorHistory[^1].Message;
+        using var problem = JsonDocument.Parse(message[message.IndexOf('{', StringComparison.Ordinal)..]);
+        Assert.Equal("Scenario task start keeps failing.", problem.RootElement.GetProperty("detail").GetString());
+    }
+
+    [Fact]
     public async Task Handle_AnswerAfterTheDeadline_KeepsItsOwnProblemDetailsLast()
     {
         const string earlierError =

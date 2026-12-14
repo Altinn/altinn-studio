@@ -432,11 +432,11 @@ internal sealed class WorkflowHandler(
         // In front: a callback's error ends with its problem details, which the app reads from the first '{' to the end.
         if (retryMissesDeadline)
         {
-            // An attempt that got no answer, such as one that ran out of time, tells the caller little; the step's
-            // last error tells it more. An answer can carry its own problem details, which must stay last.
+            // An attempt that got no answer, such as one that ran out of time, tells the caller little; an earlier
+            // error tells it more. An answer can carry its own problem details, which must stay last.
             if (result.HttpStatusCode is null)
             {
-                message = WithLastAttemptError(message, currentStep);
+                message = WithEarlierError(message, currentStep);
             }
 
             message = deadlinePassed
@@ -597,11 +597,16 @@ internal sealed class WorkflowHandler(
     private RetryStrategy GetRetryStrategy(Step step) => step.RetryStrategy ?? _settings.DefaultStepRetryStrategy;
 
     /// <summary>
-    /// The message with the step's last recorded error after it, so that a failure at the deadline still names what
-    /// went wrong before.
+    /// The message with an earlier error of the step after it, so that a failure at the deadline still names what went
+    /// wrong before: the latest one that came with an answer, whose problem details the app reads, or else the latest.
     /// </summary>
-    private static string WithLastAttemptError(string message, Step step) =>
-        step.ErrorHistory.Count > 0 ? $"{message} An earlier attempt failed: {step.ErrorHistory[^1].Message}" : message;
+    private static string WithEarlierError(string message, Step step)
+    {
+        var earlier =
+            step.ErrorHistory.LastOrDefault(e => e.HttpStatusCode is not null) ?? step.ErrorHistory.LastOrDefault();
+
+        return earlier is null ? message : $"{message} An earlier attempt failed: {earlier.Message}";
+    }
 
     private static bool IsAtOrPastDeadline(Workflow workflow, DateTimeOffset instant) =>
         workflow.Deadline is { } deadline && instant >= deadline;
@@ -617,7 +622,7 @@ internal sealed class WorkflowHandler(
         step.ErrorHistory.Add(
             new ErrorEntry(
                 now,
-                WithLastAttemptError(
+                WithEarlierError(
                     $"The workflow's deadline {workflow.Deadline:O} passed before the step could run.",
                     step
                 ),
