@@ -104,10 +104,16 @@ public class InstanceDataAccessorFake : IInstanceDataAccessor, IEnumerable<KeyVa
         return Task.FromResult(FormDataWrapperFactory.Create(_dataById[dataElementIdentifier], dataType, dataElement));
     }
 
-    public ICleanInstanceDataAccessor GetCleanAccessor()
-    {
-        throw new NotImplementedException("GetCleanAccessor is not yet implemented for InstanceDataAccessorFake");
-    }
+    private CleanInstanceDataAccessor? _cleanAccessor;
+
+    public ICleanInstanceDataAccessor GetCleanAccessor() =>
+        _cleanAccessor ??= new CleanInstanceDataAccessor(
+            this,
+            _translationService
+                ?? throw new InvalidOperationException("InstanceDataAccessorFake needs a translation service"),
+            _frontEndSettings ?? new FrontEndSettings(),
+            telemetry: null
+        );
 
     public IInstanceDataAccessor GetPreviousDataAccessor()
     {

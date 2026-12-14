@@ -25,6 +25,7 @@ internal sealed class CleanInstanceDataAccessor : ICleanInstanceDataAccessor
     {
         _dataAccessor = dataAccessor;
         _telemetry = telemetry;
+        _layoutEvaluatorState = new(() => dataAccessor.GetLayoutEvaluatorState().WithDataAccessor(this));
 
         var layouts = dataAccessor.Layout;
         if (layouts is null)
@@ -58,6 +59,8 @@ internal sealed class CleanInstanceDataAccessor : ICleanInstanceDataAccessor
     private readonly DataElementCache<IFormDataWrapper> _cleanCache = new();
 
     private readonly Lazy<Task<HiddenData>> _hiddenData;
+
+    private readonly Lazy<LayoutEvaluatorState> _layoutEvaluatorState;
 
     /// <summary>
     /// The fields removed from the cleaned data, and the repeating group rows among them, which are deleted
@@ -262,12 +265,11 @@ internal sealed class CleanInstanceDataAccessor : ICleanInstanceDataAccessor
         return _dataAccessor.GetDataElement(dataElementIdentifier);
     }
 
-    public LayoutEvaluatorState GetLayoutEvaluatorState()
-    {
-        throw new NotImplementedException(
-            "GetLayoutEvaluatorState is not implemented in CleanInstanceDataAccessor, because LayoutEvaluatorState will be deprecated."
-        );
-    }
+    /// <summary>
+    /// The state of the original accessor over the cleaned data, so that expressions read the data without hidden data,
+    /// with the rows of the cleaned data
+    /// </summary>
+    public LayoutEvaluatorState GetLayoutEvaluatorState() => _layoutEvaluatorState.Value;
 
     public void OverrideAuthenticationMethod(DataType dataType, StorageAuthenticationMethod method)
     {
