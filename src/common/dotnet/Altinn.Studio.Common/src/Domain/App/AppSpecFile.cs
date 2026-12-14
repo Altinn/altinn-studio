@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
 
@@ -92,11 +93,18 @@ abstract record AppSpecProblem
     /// <summary>The file is not YAML.</summary>
     public sealed record NotYaml : AppSpecProblem
     {
-        internal NotYaml(string path, TextRange? range, string parserMessage)
+        internal NotYaml(string path, TextRange? range, NanoReadErrorKind reason, string parserMessage)
             : base(path, range)
         {
+            Reason = reason;
             ParserMessage = parserMessage;
         }
+
+        /// <summary>
+        /// What kind of problem the parser found, which is <see cref="NanoReadErrorKind.Syntax"/> when it has no
+        /// kind of its own.
+        /// </summary>
+        public NanoReadErrorKind Reason { get; }
 
         /// <summary>The YAML parser's own description, in English, for logs rather than for users.</summary>
         public string ParserMessage { get; }
@@ -262,6 +270,19 @@ abstract record AppSpecProblem
 
         /// <summary>The fields this place can have, which may be none.</summary>
         public ValueList<string> Known { get; }
+    }
+
+    /// <summary>A field that a mapping has more than once. The problem is where it is repeated.</summary>
+    public sealed record DuplicateField : AppSpecProblem
+    {
+        internal DuplicateField(string path, TextRange? range, string name)
+            : base(path, range)
+        {
+            Name = name;
+        }
+
+        /// <summary>The field.</summary>
+        public string Name { get; }
     }
 
     /// <summary>A field the file has to have.</summary>

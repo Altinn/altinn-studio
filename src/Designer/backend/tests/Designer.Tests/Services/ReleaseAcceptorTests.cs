@@ -329,6 +329,21 @@ public class ReleaseAcceptorTests
         Assert.Equal("replicaCount", problem.Values["name"]);
     }
 
+    // The frontend picks the text for a file that is not YAML by the name of the reason.
+    [Fact]
+    public async Task Accept_SaysWhyADeploymentFileIsNotYaml()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _files["deployment/app.yaml"] = DeploymentHeader + "spec:\n\tsecrets:\n\t\tall: true\n";
+
+        var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
+
+        Assert.Equal(ReleaseErrorCodes.AppSpecInvalid, ex.Code);
+        ReleaseProblem problem = Assert.Single(ex.Problems);
+        Assert.Equal("NotYaml", problem.Kind);
+        Assert.Equal("TabIndentation", problem.Values["reason"]);
+    }
+
     // The YAML library Designer uses builds its tree by recursion, so a file this deep would end the process.
     [Fact]
     public async Task Accept_StopsForADeploymentFileNestedTooDeep()

@@ -58,8 +58,9 @@ internal sealed class AppSpecParser
 
     public static AppSpecFile.Present Read(string text)
     {
-        // The spec is built from the reader's values before the reader goes.
-        using var reader = new NanoYamlReader(maxDepth: MaxDepth);
+        // The spec is built from the reader's values before the reader goes. A field that is there twice is a problem
+        // the parser gives, so the reader does not stop at it and the file's other problems are found too.
+        using var reader = new NanoYamlReader(maxDepth: MaxDepth, allowDuplicateKeys: true);
         var parser = new AppSpecParser(text);
         AppSpec? spec;
         try
@@ -102,7 +103,7 @@ internal sealed class AppSpecParser
                 (p, r) =>
                     error.Kind == NanoReadErrorKind.DepthExceeded
                         ? new AppSpecProblem.TooDeep(p, r, MaxDepth)
-                        : new AppSpecProblem.NotYaml(p, r, error.ToString())
+                        : new AppSpecProblem.NotYaml(p, r, error.Kind, error.ToString())
             );
             return null;
         }
@@ -191,6 +192,7 @@ internal sealed class AppSpecParser
         }
 
         var environments = new List<EnvironmentSettings>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
         bool valid = true;
         foreach (NanoYamlProperty entry in mapping.EnumerateObject())
         {
@@ -206,6 +208,13 @@ internal sealed class AppSpecParser
             {
                 valid = false;
                 Add(environmentPath, entry.Key, (p, r) => new AppSpecProblem.UnknownEnvironment(p, r, name));
+                continue;
+            }
+
+            if (!names.Add(name))
+            {
+                valid = false;
+                Add(environmentPath, entry.Key, (p, r) => new AppSpecProblem.DuplicateField(p, r, name));
                 continue;
             }
 
@@ -563,17 +572,19 @@ internal sealed class AppSpecParser
                 continue;
             }
 
+            string fieldPath = $"{path}/{Escape(name)}";
             if (Array.IndexOf(known, name) < 0)
             {
-                Add(
-                    $"{path}/{Escape(name)}",
-                    entry.Key,
-                    (p, r) => new AppSpecProblem.UnknownField(p, r, name, [.. known])
-                );
-                continue;
+                Add(fieldPath, entry.Key, (p, r) => new AppSpecProblem.UnknownField(p, r, name, [.. known]));
             }
-
-            fields[name] = entry.Value;
+            else if (fields.ContainsKey(name))
+            {
+                Add(fieldPath, entry.Key, (p, r) => new AppSpecProblem.DuplicateField(p, r, name));
+            }
+            else
+            {
+                fields[name] = entry.Value;
+            }
         }
 
         return fields;

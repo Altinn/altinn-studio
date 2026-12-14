@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
+using Altinn.Studio.Common.Serialization;
 using Altinn.Studio.Designer.Services.Models;
 using Xunit;
 
@@ -46,11 +47,36 @@ public class ReleaseProblemTests
             problem =>
             {
                 string key = $"api_errors.problems.{problem.Kind}";
-                foreach (string text in texts.Where(t => t.Key == key || t.Key == $"{key}_empty").Select(t => t.Value))
+                foreach (
+                    string text in texts
+                        .Where(t => t.Key == key || t.Key.StartsWith($"{key}_", StringComparison.Ordinal))
+                        .Select(t => t.Value)
+                )
                 {
                     Assert.Subset(problem.Values.Keys.ToHashSet(), Placeholders(text).ToHashSet());
                 }
             }
+        );
+    }
+
+    // A file that is not YAML has a text for each reason the parser can give. Without one, the frontend shows the
+    // text of the kind, which says only that the file is not YAML.
+    [Fact]
+    public void EveryReasonAFileIsNotYaml_HasATextInTheFrontend()
+    {
+        IReadOnlyDictionary<string, string> texts = Texts("nb.json");
+        // None is no reason, Syntax has the text of the kind, and the parser gives the last two as other problems.
+        NanoReadErrorKind[] withoutText =
+        [
+            NanoReadErrorKind.None,
+            NanoReadErrorKind.Syntax,
+            NanoReadErrorKind.DepthExceeded,
+            NanoReadErrorKind.DuplicateKey,
+        ];
+
+        Assert.All(
+            Enum.GetValues<NanoReadErrorKind>().Except(withoutText),
+            reason => Assert.Contains($"api_errors.problems.NotYaml_{reason}", texts.Keys)
         );
     }
 
@@ -108,6 +134,7 @@ public class ReleaseProblemTests
         : type == typeof(int) ? 1
         : type == typeof(ValueList<string>) ? (ValueList<string>)["value"]
         : type == typeof(TextRange?) ? new TextRange(new TextPosition(1, 1), new TextPosition(1, 2))
+        : type == typeof(NanoReadErrorKind) ? NanoReadErrorKind.Syntax
         : throw new NotSupportedException($"The test makes no {type.Name} for a problem.");
 
     private static IEnumerable<string> Placeholders(string text) =>

@@ -37,7 +37,8 @@ export function ReleaseRefusal({ error }: ReleaseRefusalProps) {
   );
 }
 
-// A list is joined for the text, and a text can have a variant for an empty list, `{kind}_empty`.
+// A list is joined for the text. A text can have a variant for an empty list, `{kind}_empty`, and one for each
+// reason, `{kind}_{reason}`. Without a variant for the reason, the text of the kind is shown.
 const problemText = (problem: ApiProblem, t: TFunction): string => {
   const values: Record<string, string | number> = {};
   let hasEmptyList = false;
@@ -49,9 +50,10 @@ const problemText = (problem: ApiProblem, t: TFunction): string => {
       values[name] = value;
     }
   }
+  const reason = problem.values?.reason;
   return t(`api_errors.problems.${problem.kind}`, {
     ...values,
-    context: hasEmptyList ? 'empty' : undefined,
+    context: hasEmptyList ? 'empty' : typeof reason === 'string' ? reason : undefined,
     // React escapes the text, and paths and versions have characters that i18next would escape again.
     interpolation: { escapeValue: false },
   });

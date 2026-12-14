@@ -364,6 +364,7 @@ describe('CreateRelease', () => {
         path: '/spec/scaling/single/replicas',
         values: { name: 'replicas', known: [] },
       },
+      { kind: 'NotYaml', path: '/', values: { reason: 'TabIndentation' } },
     ];
     renderCreateRelease(
       {
@@ -399,6 +400,12 @@ describe('CreateRelease', () => {
         {
           exact: false,
         },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        problemText('NotYaml', { reason: 'TabIndentation', context: 'TabIndentation' }),
+        { exact: false },
       ),
     ).toBeInTheDocument();
     expect(

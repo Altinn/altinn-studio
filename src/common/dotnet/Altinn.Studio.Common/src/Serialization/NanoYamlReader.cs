@@ -298,7 +298,7 @@ sealed partial class NanoYamlReader : IDisposable
 
             if (indent == 0 && _input[_pos] == '%')
             {
-                return Fail("YAML directives are not supported.", _pos);
+                return Fail(NanoReadErrorKind.Unsupported, "YAML directives are not supported.", _pos);
             }
 
             if (indent == 0 && IsDocumentEndMarker())
@@ -381,9 +381,11 @@ sealed partial class NanoYamlReader : IDisposable
     // Problems
 
     // Records the first problem. A method that reads a node gives this as the node.
-    private int NoNode(string message, int index)
+    private int NoNode(string message, int index) => NoNode(NanoReadErrorKind.Syntax, message, index);
+
+    private int NoNode(NanoReadErrorKind kind, string message, int index)
     {
-        Fail(NanoReadErrorKind.Syntax, message, index);
+        Fail(kind, message, index);
         return Failed;
     }
 
@@ -684,7 +686,7 @@ sealed partial class NanoYamlReader : IDisposable
             }
             else if (tab >= 0)
             {
-                return NoNode("Tabs cannot be used for indentation.", tab);
+                return NoNode(NanoReadErrorKind.TabIndentation, "Tabs cannot be used for indentation.", tab);
             }
             else
             {
