@@ -137,7 +137,7 @@ var _ = Describe("appsecretsync", Ordered, func() {
 				}
 			}
 			g.Expect(name).NotTo(BeEmpty(), "no ready pod of %s", release)
-		}).WithTimeout(5 * time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+		}).WithTimeout(5 * time.Minute).WithPolling(500 * time.Millisecond).Should(Succeed())
 		return name
 	}
 
@@ -211,7 +211,7 @@ var _ = Describe("appsecretsync", Ordered, func() {
 		// The latest listing can be up to a poll interval old, so the Secret may first lack the secrets put just before
 		// the deploy.
 		Eventually(func() string { return file("ttd-" + appName) }).
-			WithTimeout(vaultTimeout).WithPolling(10 * time.Second).
+			WithTimeout(vaultTimeout).WithPolling(2 * time.Second).
 			Should(MatchJSON(`{"Section":{"Key":"own-value-e2e"},"Shared":"shared-value-e2e"}`))
 
 		secret := &corev1.Secret{}
@@ -239,7 +239,7 @@ var _ = Describe("appsecretsync", Ordered, func() {
 		putSecret(appName+"--Section--Key", "changed-value-e2e")
 
 		Eventually(func() string { return file("ttd-" + appName) }).
-			WithTimeout(vaultTimeout).WithPolling(10 * time.Second).
+			WithTimeout(vaultTimeout).WithPolling(2 * time.Second).
 			Should(MatchJSON(changedFile))
 	})
 
@@ -266,20 +266,21 @@ var _ = Describe("appsecretsync", Ordered, func() {
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(logs).To(ContainSubstring("appsecretsync_vault"))
 			g.Expect(logs).To(ContainSubstring("vault_unreachable"))
-		}).WithTimeout(2 * time.Minute).WithPolling(5 * time.Second).Should(Succeed())
-		Consistently(existingKept).WithTimeout(90 * time.Second).WithPolling(5 * time.Second).Should(Succeed())
+		}).WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+		// Spans more than two 10s poll intervals of config/local-minimal without clearing the Secret.
+		Consistently(existingKept).WithTimeout(25 * time.Second).WithPolling(2 * time.Second).Should(Succeed())
 
 		By("writing a new app's Secret from the last listing")
 		apply(helmRelease(newAppName, ""))
 		Eventually(func() string { return file("ttd-" + newAppName) }).
-			WithTimeout(vaultTimeout).WithPolling(10 * time.Second).
+			WithTimeout(vaultTimeout).WithPolling(2 * time.Second).
 			Should(MatchJSON(`{"Key":"new-value-e2e"}`))
 		existingKept(Default)
 
 		By("writing what changed once the vault answers again")
 		vault(http.MethodDelete, "list-error", nil)
 		Eventually(func() string { return file("ttd-" + appName) }).
-			WithTimeout(vaultTimeout).WithPolling(10 * time.Second).
+			WithTimeout(vaultTimeout).WithPolling(2 * time.Second).
 			Should(MatchJSON(`{"Section":{"Key":"unseen-value-e2e"},"Shared":"shared-value-e2e"}`))
 	})
 
@@ -288,6 +289,6 @@ var _ = Describe("appsecretsync", Ordered, func() {
 		Expect(k8s.Delete(ctx, release)).To(Succeed())
 
 		Eventually(func() bool { return noSecret("ttd-" + appName) }).
-			WithTimeout(3 * time.Minute).WithPolling(5 * time.Second).Should(BeTrue())
+			WithTimeout(3 * time.Minute).WithPolling(2 * time.Second).Should(BeTrue())
 	})
 })

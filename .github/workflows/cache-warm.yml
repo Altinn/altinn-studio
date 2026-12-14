@@ -89,9 +89,9 @@ jobs:
           - { module: src/tools/releaser, runner: ubuntu-latest }
           - { module: src/tools/health, runner: self-hosted-ubuntu }
           - { module: src/Runtime/devenv, runner: self-hosted-ubuntu }
-          - { module: src/Runtime/gateway, runner: ubuntu-latest }
-          - { module: src/Runtime/operator, runner: ubuntu-latest }
-          - { module: src/Runtime/pdf3, runner: ubuntu-latest }
+          - { module: src/Runtime/gateway, runner: self-hosted-ubuntu }
+          - { module: src/Runtime/operator, runner: self-hosted-ubuntu }
+          - { module: src/Runtime/pdf3, runner: self-hosted-ubuntu }
           - { module: src/common/go, runner: ubuntu-latest }
           - { module: charts/app/test, runner: self-hosted-ubuntu }
           - { module: src/ci/sandbox-node, runner: ubuntu-latest }
