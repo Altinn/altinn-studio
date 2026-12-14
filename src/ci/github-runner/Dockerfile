@@ -1,6 +1,7 @@
 FROM ghcr.io/actions/actions-runner:2.338.2@sha256:6d0b2d80d80f143f77dcb676e50920100bbb547e39e883454d57f45ab8c31300
 
 ARG GO_VERSION=1.27.3
+# renovate: datasource=github-releases depName=kubernetes/kubernetes
 ARG KUBECTL_VERSION=1.35.9
 ARG NODE_CHANNEL=22
 ARG YARN_CHANNEL=stable
