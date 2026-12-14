@@ -18,8 +18,10 @@ clusters: Kubernetes, Flux and the platform team's charts. Change them when the 
 releases.
 
 - The charts are in the platform team's packages in
-  [dis-way/gitops-manifests](https://github.com/dis-way/gitops-manifests), where `oci/releaseconfig.json` has each
-  package's version per ring.
+  [dis-way/gitops-manifests](https://github.com/dis-way/gitops-manifests), which reach the runtime clusters ring by
+  ring. `make update-runtime-cluster` takes the versions of the file's ring, and prints the packages' changelogs for
+  the pull request. A package without a chart is one the fixture has its own objects for. Compare those with the
+  changelog.
 - Kubernetes' minor version is `kubernetesversion` in the platform team's
   [Terraform modules](https://dev.azure.com/brreg/altinn-apps-ops/_git/terraform-modules) for the runtime clusters.
   Flux has no such source: it is the AKS extension there, which Azure upgrades. Read both from the clusters with
