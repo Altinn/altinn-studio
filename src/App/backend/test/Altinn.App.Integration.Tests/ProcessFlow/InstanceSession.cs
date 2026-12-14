@@ -105,12 +105,6 @@ internal sealed class InstanceSession : IDisposable
         return await Read<AppProcessState>(response);
     }
 
-    public async Task<ApiResult<AppProcessState>> GetProcess()
-    {
-        using var response = await Fixture.Instances.GetProcess(Token, _created);
-        return await Read<AppProcessState>(response);
-    }
-
     public async Task<Instance> Reload()
     {
         using var response = await Fixture.Instances.Get(Token, _created);
@@ -121,29 +115,6 @@ internal sealed class InstanceSession : IDisposable
     {
         using var response = await Fixture.Instances.ValidateInstance(Token, _created);
         return await Read<List<ValidationIssueWithSource>>(response);
-    }
-
-    /// <summary>The form data as Storage holds it, read through the app.</summary>
-    public async Task<JsonElement> ReadModel()
-    {
-        using var download = await Fixture.Instances.Download(Token, _created);
-        var form = (InstanceDataDownload.Form)download.Data.Single(d => d.DataType == "model");
-        Assert.NotNull(form.Data.Data.Body);
-        return JsonElement.Parse(form.Data.Data.Body);
-    }
-
-    public async Task<ApiResult<DataPostResponse>> Upload(string dataType, string fileName, string content)
-    {
-        using var response = await Fixture.Instances.PostData(
-            Token,
-            _created,
-            dataType,
-            System.Text.Encoding.UTF8.GetBytes(content),
-            "text/plain",
-            fileName,
-            useNewEndpoint: true
-        );
-        return await Read<DataPostResponse>(response);
     }
 
     private static async Task<ApiResult<T>> Read<T>(AppFixture.ApiResponse response)
