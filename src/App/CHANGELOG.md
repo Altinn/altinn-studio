@@ -53,6 +53,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- Late payment updates can no longer overwrite a newer payment status or confirm the wrong task. ([#22566](https://github.com/Altinn/altinn-studio/pull/22566))
+- If Nets completes a charge after you close the form, the app can now finish the submission. The service owner needs `confirm` permission. ([#22566](https://github.com/Altinn/altinn-studio/pull/22566))
 - You can go back to change an unpaid order or retry a cancelled payment. After payment, the form keeps the order intact and asks you to continue. Nets orders count as paid only when the full amount has been charged. ([#22565](https://github.com/Altinn/altinn-studio/pull/22565))
 - Two simultaneous Pay requests now return only one checkout. Retrying a free order also keeps a single payment record. ([#22565](https://github.com/Altinn/altinn-studio/pull/22565))
 - Confirming a payment too early no longer leaves the form stuck. The app returns HTTP 409 with `PaymentNotCompleted`, so you can pay and confirm again. Full validation also reports this issue. API clients should refresh the status with `GET /payment` before confirming. ([#22563](https://github.com/Altinn/altinn-studio/pull/22563))
