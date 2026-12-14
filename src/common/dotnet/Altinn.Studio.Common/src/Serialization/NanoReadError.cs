@@ -33,7 +33,7 @@ enum NanoReadErrorKind
     /// <summary>A quoted string has no closing quote.</summary>
     UnterminatedString,
 
-    /// <summary>An object, an array, or a YAML mapping or sequence in brackets has no closing bracket.</summary>
+    /// <summary>A YAML mapping or sequence in brackets has no closing bracket.</summary>
     UnterminatedCollection,
 
     /// <summary>A key has no colon after it.</summary>
