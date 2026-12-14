@@ -172,7 +172,6 @@ func (r *Reconciler) fetchState(ctx context.Context, req Request) (*ClientState,
 	var mpClient *ClientResponse
 	var jwks *crypto.Jwks
 	var secretStateContent *SecretStateContent
-	var duplicateClientIds []string
 	statusClientId := strings.TrimSpace(req.Instance.Status.ClientId)
 
 	if secret != nil {
@@ -236,13 +235,6 @@ func (r *Reconciler) fetchState(ctx context.Context, req Request) (*ClientState,
 					err.Error(),
 				)
 			}
-			if match != nil && clientNamesUsingOldest[clientName] {
-				for _, c := range allClients {
-					if c.ClientName != nil && *c.ClientName == clientName && c.ClientId != match.ClientId {
-						duplicateClientIds = append(duplicateClientIds, c.ClientId)
-					}
-				}
-			}
 			if match != nil {
 				logger.Info("Found preexisting matching client in Maskinporten API", "clientId", match.ClientId)
 				mpClient, jwks, err = r.effects.GetClient(ctx, match.ClientId)
@@ -276,7 +268,6 @@ func (r *Reconciler) fetchState(ctx context.Context, req Request) (*ClientState,
 	if err != nil {
 		return nil, fmt.Errorf("fetchCurrentState: error creating client state domain model: %w", err)
 	}
-	clientState.DuplicateClientIds = duplicateClientIds
 
 	return clientState, nil
 }
