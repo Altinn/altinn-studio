@@ -217,33 +217,9 @@ internal class ProcessEngine : IProcessEngine
             return result.Instance;
         }
 
-        InstanceCreationAbortOutcome? creationAbort = null;
-        if (result.UnfinishedCreationWorkflowId is { } creationWorkflowId)
-        {
-            InstanceCreationAbortResult abort = await _instanceCreationAborter.Abort(
-                result.Instance,
-                versions,
-                creationWorkflowId,
-                cancellationToken
-            );
-            if (abort is { Outcome: InstanceCreationAbortOutcome.Created, CreatedInstance: { } createdInstance })
-            {
-                return createdInstance;
-            }
-
-            creationAbort = abort.Outcome;
-            if (abort is { Outcome: InstanceCreationAbortOutcome.CreatedButStopped, CreatedInstance: { } stopped })
-            {
-                throw new WorkflowExecutionFailedException(
-                    stopped,
-                    failure.WorkflowFailure,
-                    processStateChanged: true,
-                    CreateWorkflowFailureMessage(failure.WorkflowFailure),
-                    creationAbort
-                );
-            }
-        }
-
+        InstanceCreationAbortOutcome? creationAbort = result.UnfinishedCreationWorkflowId is { } creationWorkflowId
+            ? await _instanceCreationAborter.Abort(result.Instance, versions, creationWorkflowId, cancellationToken)
+            : null;
         throw new WorkflowExecutionFailedException(
             result.Instance,
             failure.WorkflowFailure,

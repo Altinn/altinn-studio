@@ -1252,17 +1252,11 @@ public sealed partial class ProcessEngineTest
         exception.Message.Should().Be("Notification failed");
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SubmitInitialProcessState_WhenTheInstanceWasNotCreated_AbortsTheCreation(
-        bool workflowCompletedAfterAll
-    )
+    [Fact]
+    public async Task SubmitInitialProcessState_WhenTheWorkflowFailedBeforeCreatingTheInstance_DeletesIt()
     {
-        PersistentItemStatus workflowStatus = workflowCompletedAfterAll
-            ? PersistentItemStatus.Completed
-            : PersistentItemStatus.Failed;
         Instance instance = CreateTask1Instance();
+        var versions = new StorageVersionMetadata(InstanceVersion: 1, ProcessStateVersion: 1);
         Guid workflowId = Guid.NewGuid();
         Mock<IWorkflowEngineService> workflowEngineService = new(MockBehavior.Strict);
         workflowEngineService
@@ -1292,23 +1286,18 @@ public sealed partial class ProcessEngineTest
             );
         Mock<IWorkflowEngineClient> workflowEngineClient = new(MockBehavior.Strict);
         workflowEngineClient
-            .Setup(client => client.GetWorkflow("org/app", workflowId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-                new WorkflowStatusResponse
-                {
-                    DatabaseId = workflowId,
-                    OperationId = "Process next: StartEvent_1 -> Task_1",
-                    IdempotencyKey = "creation",
-                    Namespace = "org/app",
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    OverallStatus = workflowStatus,
-                    Role = WorkflowRole.Primary,
-                    Steps = [],
-                }
-            );
-        workflowEngineClient
             .Setup(client => client.AbandonWorkflow("org/app", workflowId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AbandonWorkflowResponse(workflowId, DateTimeOffset.UtcNow));
+        Mock<IInstanceClientWithStorageMetadata> instanceClient = new(MockBehavior.Strict);
+        instanceClient
+            .Setup(client =>
+                client.GetInstanceWithStorageMetadata(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new InstanceWithStorageMetadata(instance, versions));
         Mock<IInstanceMutationClient> mutationClient = new(MockBehavior.Strict);
         mutationClient
             .Setup(client =>
@@ -1323,17 +1312,38 @@ public sealed partial class ProcessEngineTest
                 )
             )
             .ReturnsAsync(new InstanceMutationWithStorageMetadata(instance, StorageVersionMetadata.Empty));
+        Mock<IAuthorizationService> authorization = new(MockBehavior.Strict);
+        authorization
+            .Setup(a =>
+                a.AuthorizeAction(
+                    It.IsAny<AppIdentifier>(),
+                    It.IsAny<InstanceIdentifier>(),
+                    It.IsAny<ClaimsPrincipal>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true);
 
         var services = new ServiceCollection();
         services.AddSingleton(workflowEngineService.Object);
         services.AddSingleton(workflowEngineClient.Object);
+        services.AddSingleton(instanceClient.Object);
         services.AddSingleton(mutationClient.Object);
+        services.AddSingleton(authorization.Object);
+        services.AddSingleton<IHttpContextAccessor>(
+            new HttpContextAccessor
+            {
+                HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity("test")) },
+            }
+        );
         await using var fixture = Fixture.Create(services);
 
-        Task<Instance> Submit() =>
+        WorkflowExecutionFailedException exception = await Assert.ThrowsAsync<WorkflowExecutionFailedException>(() =>
             fixture.ProcessEngine.SubmitInitialProcessState(
                 instance,
-                new StorageVersionMetadata(InstanceVersion: 1, ProcessStateVersion: 1),
+                versions,
                 new ProcessStateChange
                 {
                     OldProcessState = null,
@@ -1341,16 +1351,9 @@ public sealed partial class ProcessEngineTest
                     Events = [],
                 },
                 isInstantiation: true
-            );
+            )
+        );
 
-        if (workflowCompletedAfterAll)
-        {
-            (await Submit()).Should().BeSameAs(instance);
-            mutationClient.VerifyNoOtherCalls();
-            return;
-        }
-
-        WorkflowExecutionFailedException exception = await Assert.ThrowsAsync<WorkflowExecutionFailedException>(Submit);
         exception.CreationAbort.Should().Be(InstanceCreationAbortOutcome.Deleted);
     }
 

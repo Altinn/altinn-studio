@@ -35,7 +35,7 @@ public class WorkflowEngineInstantiationRetriedFailureTests(
         stopwatch.Stop();
         using var readProblem = await instantiationResponse.Read<ProblemDetails>();
 
-        // A creation that the request gave up itself would answer workflowTimedOut, without the step's error.
+        // The engine fails the step at the creation's deadline, a minute after the workflow was built.
         Assert.Equal(HttpStatusCode.InternalServerError, readProblem.Response.StatusCode);
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(90), $"Instantiation answered after {stopwatch.Elapsed}");
 
