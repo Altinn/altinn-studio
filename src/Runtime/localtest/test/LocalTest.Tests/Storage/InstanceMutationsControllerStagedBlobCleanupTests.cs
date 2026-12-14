@@ -29,12 +29,20 @@ public sealed class InstanceMutationsControllerStagedBlobCleanupTests
         Instance instance = await storage.CreateInstance();
         var authorization = new Mock<IAuthorization>();
         authorization
-            .SetupSequence(service =>
-                service.AuthorizeInstanceAction(It.IsAny<Instance>(), "write", It.IsAny<string>())
+            .Setup(service =>
+                service.AuthorizeInstanceAction(
+                    It.IsAny<Instance>(),
+                    "write",
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                )
             )
-            .ReturnsAsync(true)
-            .ThrowsAsync(new OperationCanceledException());
-        Mock<IBlobRepository> blobRepository = CreateBlobRepository(out List<string> writtenPaths);
+            .ReturnsAsync(true);
+        // The request is cancelled while the second attachment is written, after the first one is staged.
+        Mock<IBlobRepository> blobRepository = CreateBlobRepository(
+            out List<string> writtenPaths,
+            cancelOnWriteNumber: 2
+        );
         InstanceMutationsController controller = CreateController(
             storage,
             authorization.Object,
@@ -61,7 +69,12 @@ public sealed class InstanceMutationsControllerStagedBlobCleanupTests
         var authorization = new Mock<IAuthorization>();
         authorization
             .Setup(service =>
-                service.AuthorizeInstanceAction(It.IsAny<Instance>(), "write", It.IsAny<string>())
+                service.AuthorizeInstanceAction(
+                    It.IsAny<Instance>(),
+                    "write",
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                )
             )
             .ReturnsAsync(true);
         Mock<IBlobRepository> blobRepository = CreateBlobRepository(out List<string> writtenPaths);
@@ -97,9 +110,13 @@ public sealed class InstanceMutationsControllerStagedBlobCleanupTests
         );
     }
 
-    private static Mock<IBlobRepository> CreateBlobRepository(out List<string> writtenPaths)
+    private static Mock<IBlobRepository> CreateBlobRepository(
+        out List<string> writtenPaths,
+        int? cancelOnWriteNumber = null
+    )
     {
         List<string> paths = [];
+        int writes = 0;
         var blobRepository = new Mock<IBlobRepository>();
         blobRepository
             .Setup(repository =>
@@ -110,10 +127,18 @@ public sealed class InstanceMutationsControllerStagedBlobCleanupTests
                     It.IsAny<int?>()
                 )
             )
-            .Callback(
-                (string _, Stream _, string blobStoragePath, int? _) => paths.Add(blobStoragePath)
-            )
-            .ReturnsAsync((4L, DateTimeOffset.UtcNow));
+            .Returns(
+                (string _, Stream _, string blobStoragePath, int? _) =>
+                {
+                    if (++writes == cancelOnWriteNumber)
+                    {
+                        throw new OperationCanceledException();
+                    }
+
+                    paths.Add(blobStoragePath);
+                    return Task.FromResult((4L, DateTimeOffset.UtcNow));
+                }
+            );
         blobRepository
             .Setup(repository =>
                 repository.DeleteBlob(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>())
@@ -173,7 +198,13 @@ public sealed class InstanceMutationsControllerStagedBlobCleanupTests
             settings,
             authorization,
             Mock.Of<Microsoft.AspNetCore.Authorization.IAuthorizationService>(),
-            new ProcessAuthorizer(authorization, settings)
+            new ProcessAuthorizer(
+                authorization,
+                Mock.Of<IClaimsPrincipalProvider>(provider =>
+                    provider.GetUser() == httpContext.User
+                ),
+                settings
+            )
         )
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
