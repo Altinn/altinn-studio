@@ -28,6 +28,7 @@ import (
 	kubernetesbackend "altinn.studio/devenv/pkg/resource/executor/kubernetes"
 	localbackend "altinn.studio/devenv/pkg/resource/executor/local"
 	ocibackend "altinn.studio/devenv/pkg/resource/executor/oci"
+	"altinn.studio/devenv/pkg/runtimecluster"
 	"altinn.studio/devenv/pkg/runtimes/kind/manifests"
 )
 
@@ -193,6 +194,7 @@ func (r *KindContainerRuntime) Graph() (*resource.Graph, error) {
 
 	fluxInstall := &resource.FluxInstallation{
 		Name:       r.clusterName,
+		Version:    runtimecluster.Current().Flux.Version,
 		Cluster:    resource.Ref(cluster),
 		Components: fluxComponents(r.options),
 	}
