@@ -86,11 +86,11 @@ Mutation admission:
 
 Storage returns three versions, and callers send them back as preconditions. A mismatch gets 412.
 
-| Version | Changes on | Response / request header |
-| --- | --- | --- |
-| Instance version | every guarded write to the instance or its data elements | `Instance-Version` / `If-Instance-Version-Match` |
-| Process-state version | process changes only | `Process-State-Version` / `If-Process-State-Version-Match` |
-| Blob version, per data element | content writes to that element | `ETag` / `If-Match`, `expectedCurrentBlobVersion` |
+| Version                        | Changes on                                               | Response / request header                                  |
+| ------------------------------ | -------------------------------------------------------- | ---------------------------------------------------------- |
+| Instance version               | every guarded write to the instance or its data elements | `Instance-Version` / `If-Instance-Version-Match`           |
+| Process-state version          | process changes only                                     | `Process-State-Version` / `If-Process-State-Version-Match` |
+| Blob version, per data element | content writes to that element                           | `ETag` / `If-Match`, `expectedCurrentBlobVersion`          |
 
 Read status and the standalone data-values endpoint are outside the model: they change neither the instance version nor the process-state version, and ignore the process status.
 
