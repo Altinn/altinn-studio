@@ -1,9 +1,4 @@
-"""The agentic loop step: builds the prompt and tool registry, runs the loop,
-bridges its events to the EventSink, and reflects the outcome onto AgentState.
-
-`state.allow_app_changes` gates the write tools, so a read-only run can still
-scan, read, load skills and fetch docs.
-"""
+"""The agentic loop step, which runs the loop and gives its events to the EventSink and its result to AgentState."""
 
 from __future__ import annotations
 

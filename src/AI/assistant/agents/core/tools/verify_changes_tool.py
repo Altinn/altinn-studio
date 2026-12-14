@@ -1,28 +1,4 @@
-"""`verify_changes` — validate files modified this session.
-
-Dispatches each changed file to the appropriate in-process validator
-(from `agents.altinn`) based on its path:
-
-  * `App/ui/**/layouts/*.json` → layout schema validation
-  * `App/config/texts/resource.*.json` → text-resource validation
-  * any other `.json` → JSON parseability only
-  * anything else (`.cs`, `.xml`, …) → noted, no automated check
-
-Successful verification records the file in `ctx.extras["verified_files"]`
-so `save_changes` can refuse to save any changed file that
-hasn't been verified since its last edit (the set is reset whenever a
-file is edited or written — see `utils.repo_files.mark_changed`).
-
-Only the errors that the turn caused stop the save.  A check that
-returns findings goes through `_compare_with_start`, which does the check
-on disk and at the baseline commit of the turn.  An error that the
-baseline also has is old: the result shows it in `old_errors` and does not
-fail.  Only the text resource check and the text key check return
-findings.  The other checks fail for each error.
-
-Validation runs in-process — no network round-trip except the (cached)
-v8 schema fetches from altinncdn.no.  v9 schemas are read from disk.
-"""
+"""`verify_changes` — validate the files that the turn changed."""
 
 from __future__ import annotations
 

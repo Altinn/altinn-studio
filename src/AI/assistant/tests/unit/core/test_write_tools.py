@@ -1,13 +1,4 @@
-"""Tests for the write tools: the read-only refusal of every tool that
-needs write mode, and the behavior of verify_changes and
-save_changes.
-
-The behavior of the file tools is tested in `test_file_tools.py`.
-
-External services (the CDN schema fetches)
-are monkeypatched or stubbed — nothing in here touches the network.  The
-v9 tests read the in-repo v9 schema and use real git repos in tmp_path.
-"""
+"""Tests for the write tools: the refusal in read-only mode, and the behavior of verify_changes and save_changes."""
 
 from __future__ import annotations
 

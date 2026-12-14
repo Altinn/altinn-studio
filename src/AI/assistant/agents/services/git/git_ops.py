@@ -1,9 +1,4 @@
-"""The working copy of one turn: the app files from Designer, in a git repository with no remote.
-
-The first commit holds the files as Designer sent them. It is the baseline of
-the turn. `save` commits on top of it, and the change set is the difference
-between the baseline and the last save.
-"""
+"""The working copy of one turn: the app files from Designer, in a git repository with no remote."""
 
 import base64
 import hashlib

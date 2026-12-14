@@ -1,10 +1,4 @@
-"""`save_changes`: commit the edits in the working copy of the turn.
-
-The working copy has no remote. When the turn ends, the final message carries
-the saved changes to Designer, which writes them into the developer's app.
-
-The tool requires `ctx.allow_app_changes`.
-"""
+"""`save_changes`: commit the edits in the working copy of the turn."""
 
 from __future__ import annotations
 

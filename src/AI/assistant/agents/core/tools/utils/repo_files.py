@@ -1,9 +1,4 @@
-"""Path safety and read/change tracking shared by the file tools.
-
-Read-before-write is enforced: the model cannot edit or overwrite an
-existing file it hasn't read.  This forces a "stabilize state, then
-modify" rhythm to prevent blind retries.
-"""
+"""Path safety and read/change tracking shared by the file tools."""
 
 from __future__ import annotations
 

@@ -1,28 +1,4 @@
-"""The agentic turn loop.
-
-A single async function `run_loop` drives a conversation to termination.
-It is the *only* place that decides what happens next — every other
-piece of the core (tool registry, adapter, compaction) is a passive
-service it composes.
-
-Control flow:
-
-    1.  Append user goal.
-    2.  Optionally compact the message list for size.
-    3.  Send to LLM, append the assistant response.
-    4.  If response has no tool_use blocks → COMPLETED.
-    5.  Otherwise validate + dispatch the tools:
-            - concurrency-safe tools run in a parallel batch;
-            - the first unsafe tool in the response acts as a barrier
-              (runs after safe ones, blocks the rest of that batch).
-    6.  Append a synthetic user message holding all tool_result blocks.
-    7.  Goto 2.  Bail on max_turns / cancellation / unrecoverable error.
-
-The loop never raises on tool failures: validation errors, permission
-denials, and even unhandled exceptions in `tool.run` become
-`ToolResultBlock(is_error=True)` so the model sees and can adapt to
-them.  Only adapter-level failures (network, auth) propagate.
-"""
+"""The agentic turn loop: `run_loop` calls the model and runs its tools until the turn ends."""
 
 from __future__ import annotations
 

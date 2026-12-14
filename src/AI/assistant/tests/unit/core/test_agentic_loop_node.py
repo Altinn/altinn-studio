@@ -1,8 +1,4 @@
-"""Tests for the agentic_loop_node.
-
-`run_loop` and `build_adapter` are monkeypatched so the node runs end-to-end
-without a real LLM.
-"""
+"""Tests for the agentic_loop_node, with `run_loop` and `build_adapter` replaced, so no real model runs."""
 
 from __future__ import annotations
 

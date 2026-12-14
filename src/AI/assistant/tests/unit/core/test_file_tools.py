@@ -1,10 +1,4 @@
-"""Tests for the CC-style file tools: read_file / edit_file / write_file /
-discard_file_changes.
-
-These tools operate on a real filesystem (tmp_path) — that's the point.
-Each test gets its own tmp_path so they don't interfere.  The tests of
-discard_file_changes use a real repository.
-"""
+"""Tests for the file tools read_file, edit_file, write_file and discard_file_changes, on a real filesystem."""
 
 from __future__ import annotations
 

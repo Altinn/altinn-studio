@@ -1,5 +1,4 @@
-"""What the decision model is asked about each request. The model reads the context, then answers each
-question with the probability that it holds."""
+"""The questions about each request, which the decision model answers with a probability."""
 
 CONTEXT = (
     "You judge one request to Studio Assistant, an AI agent that develops Altinn apps by editing files in "

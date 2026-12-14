@@ -1,9 +1,4 @@
-"""`discard_file_changes` — reset one file to the user's version.
-
-A narrow replacement for the old broad rollback: the model undoes one
-file at a time instead of wiping all progress.  The tool deletes a file
-that the baseline of the turn does not have.
-"""
+"""`discard_file_changes` — reset one file to the user's version, or delete a file that the turn made."""
 
 from __future__ import annotations
 

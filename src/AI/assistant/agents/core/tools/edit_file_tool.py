@@ -1,8 +1,4 @@
-"""`edit_file` — replace a literal string in one file.
-
-When the exact text is not found, the tool tries once more and ignores
-whitespace around punctuation.
-"""
+"""`edit_file` — replace a literal string in one file."""
 
 from __future__ import annotations
 

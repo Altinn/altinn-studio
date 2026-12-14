@@ -1,9 +1,4 @@
-"""Concrete `Tool` implementations for the agentic loop.
-
-Small atomic operations rather than one big patch-bundle tool: the model makes
-one focused move per call, results land on disk immediately, and a failure
-points at a specific thing to fix on the next call.
-"""
+"""Concrete `Tool` implementations for the agentic loop."""
 
 from .datamodel_sync_tool import DatamodelSyncTool
 from .discard_file_changes_tool import DiscardFileChangesTool

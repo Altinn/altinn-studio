@@ -1,9 +1,4 @@
-"""Send the change set of an answer to Designer, which writes it into the developer's app.
-
-Designer answers with the files that the app has from the change set, or with a sentence for the developer that
-says why it wrote nothing. Designer writes a change set only once, so the client sends it again when it cannot
-reach Designer or Designer fails, for example during a deploy.
-"""
+"""Send the change set of an answer to Designer, which writes it into the developer's app."""
 
 from __future__ import annotations
 

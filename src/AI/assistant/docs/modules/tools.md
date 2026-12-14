@@ -2,7 +2,7 @@
 
 Code: `src/AI/assistant/agents/core/tool.py`, `src/AI/assistant/agents/core/registry.py`, `src/AI/assistant/agents/core/tools/`
 
-Each tool is a class with a name, a description, a Pydantic input schema and a `run` method. A tool that changes the app inherits `WriteTool`. This base class refuses the call when the session is read-only, and marks the refusal as one the user can lift. The loop node registers the tools in `_internal_tools()` in `src/AI/assistant/agents/graph/nodes/agentic_loop_node.py`.
+Each tool is a class with a name, a description, a Pydantic input schema and a `run` method. A tool that changes the app inherits `WriteTool`. This base class refuses the call when the session is read-only, and marks the refusal as one the user can lift. Each tool does one small step, so the result is on disk at once, and an error points to one thing to correct. The loop node registers the tools in `_internal_tools()` in `src/AI/assistant/agents/graph/nodes/agentic_loop_node.py`.
 
 | Tool                     | Job                                                 | Parallel | Needs write mode |
 | ------------------------ | --------------------------------------------------- | -------- | ---------------- |
@@ -12,7 +12,7 @@ Each tool is a class with a name, a description, a Pydantic input schema and a `
 | `write_file`             | Make or replace a whole file                        | No       | Yes              |
 | `discard_file_changes`   | Reset one file to the user's version                | No       | Yes              |
 | `verify_changes`         | Validate all changed files                          | Yes      | Yes              |
-| `save_changes`           | Save the changes for the final message              | No       | Yes              |
+| `save_changes`           | Save the changes for Designer                       | No       | Yes              |
 | `skill`                  | Load the full text of one skill                     | Yes      | No               |
 | `altinn_layout_props`    | Get the allowed properties of a component type      | Yes      | No               |
 | `altinn_policy_subjects` | Look up the access packages and roles Studio offers | Yes      | No               |
@@ -23,7 +23,7 @@ The loop cuts every tool result at a fixed size, and the model cannot get the cu
 
 `web_fetch` lists each page in the chat with its browser URL, also when the model read it as Markdown. If the model searched the docs index in the session and the index lists the page, the title comes from the index. If not, the title comes from the page: the HTML title, or the heading on the first line of the Markdown. A page without a title gets the last part of its URL. The index itself is not a source.
 
-There is no automatic rollback. The model undoes a change with `discard_file_changes`, one file at a time. The file tools refuse absolute paths and `..`, so the model cannot leave the repository. They also refuse paths in the `.git` folder, as Designer's file APIs do. `edit_file` and `write_file` refuse to change an existing file that the model did not read first. They save a valid `.json` file in the format that Studio uses, with two-space indentation. `altinn_datamodel_sync` gets the files from the Designer API at `DESIGNER_BASE_URL`. The model must read a file that this tool wrote again before it changes the file. `altinn_policy_subjects` gets the lists of Studio's policy editor from the same API, without an API key.
+There is no automatic rollback. The model undoes a change with `discard_file_changes`, one file at a time. For a file that the turn made, the tool deletes the file. The file tools refuse absolute paths and `..`, so the model cannot leave the repository. They also refuse paths in the `.git` folder, as Designer's file APIs do. `edit_file` and `write_file` refuse to change an existing file that the model did not read first. If `edit_file` does not find the exact text, it tries again and ignores the whitespace around punctuation. They save a valid `.json` file in the format that Studio uses, with two-space indentation. `altinn_datamodel_sync` gets the files from the Designer API at `DESIGNER_BASE_URL`. The model must read a file that this tool wrote again before it changes the file. `altinn_policy_subjects` gets the lists of Studio's policy editor from the same API, without an API key.
 
 ```mermaid
 flowchart LR

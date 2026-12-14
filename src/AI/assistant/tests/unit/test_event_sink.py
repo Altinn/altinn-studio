@@ -1,12 +1,4 @@
-"""Tests for EventSink cancellation semantics.
-
-After ``cancel_session`` the sink must drop progress-narration events
-(status, chunks, permission requests) for that session: the terminal
-"cancelled" error event has already been delivered, and a trailing status
-would resurrect the workflow activity indicator in the frontend with
-nothing left to turn it off. Result-bearing events still flow, and a new
-run on the same session (``mark_session_started``) lifts the suppression.
-"""
+"""Tests for the events that EventSink drops after a cancel."""
 
 import threading
 
