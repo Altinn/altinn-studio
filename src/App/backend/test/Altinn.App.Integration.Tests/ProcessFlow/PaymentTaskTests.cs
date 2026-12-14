@@ -141,10 +141,7 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         await using var scope = await GetFixture();
         using var session = await InstanceSession.Start(scope.Fixture);
         await EnterPayment(session);
-        using var race = await session
-            .Fixture.GetDirectAppClient()
-            .PostAsync($"/test/payment/race/{session.Created.Id}", null);
-        race.EnsureSuccessStatusCode();
+        await SynchronizeCheckouts(session);
 
         var results = await Task.WhenAll(
             session.PostAction<UserActionResponse>("pay"),
@@ -155,6 +152,31 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         Assert.Single(results, r => r.Status == HttpStatusCode.Conflict);
         var payment = (await session.Get<PaymentInformation>("payment")).Ok();
         Assert.Equal(Assert.IsType<Uri>(checkout).AbsoluteUri, payment.PaymentDetails?.RedirectUrl);
+    }
+
+    [Fact]
+    public async Task ConcurrentPayThroughProcessNextStoresOnlyOneCheckoutAndKeepsTheTaskOpen()
+    {
+        await using var scope = await GetFixture();
+        using var session = await InstanceSession.Start(scope.Fixture);
+        await EnterPayment(session);
+        await SynchronizeCheckouts(session);
+
+        var results = await Task.WhenAll(session.Next("pay"), session.Next("pay"));
+
+        // One request loses the version check. The other still needs a completed payment to advance.
+        Assert.All(results, result => Assert.Equal(HttpStatusCode.Conflict, result.Status));
+        var instance = await session.Reload();
+        Assert.Single(instance.Data, d => d.DataType == "paymentInformation");
+        Assert.Equal("Task_Payment", instance.Process.CurrentTask.ElementId);
+    }
+
+    private static async Task SynchronizeCheckouts(InstanceSession session)
+    {
+        using var race = await session
+            .Fixture.GetDirectAppClient()
+            .PostAsync($"/test/payment/race/{session.Created.Id}", null);
+        race.EnsureSuccessStatusCode();
     }
 
     [Fact]

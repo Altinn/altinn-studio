@@ -5,7 +5,7 @@ import { getInstanceWithProcessMock } from 'src/__mocks__/getInstanceDataMock';
 import { paymentResponsePayload } from 'src/__mocks__/getPaymentPayloadMock';
 import { createHttpErrorMock } from 'src/__mocks__/httpErrorMock';
 import { PaymentInformationProvider } from 'src/core/queries/payment';
-import { PaymentContext } from 'src/features/payment/PaymentProvider';
+import { PaymentProvider } from 'src/features/payment/PaymentProvider';
 import { PaymentStatus } from 'src/features/payment/types';
 import { PaymentComponent } from 'src/layout/Payment/PaymentComponent';
 import { renderGenericComponentTest } from 'src/test/renderWithProviders';
@@ -17,11 +17,11 @@ const render = async ({ component, queries, mutations }: Partial<RenderGenericCo
     queries,
     mutations,
     renderer: (props) => (
-      <PaymentContext.Provider value={{ performPayment: () => {}, paymentError: null }}>
-        <PaymentInformationProvider>
+      <PaymentInformationProvider>
+        <PaymentProvider>
           <PaymentComponent {...props} />
-        </PaymentInformationProvider>
-      </PaymentContext.Provider>
+        </PaymentProvider>
+      </PaymentInformationProvider>
     ),
     component: {
       textResourceBindings: { title: 'The payment title' },
@@ -29,7 +29,36 @@ const render = async ({ component, queries, mutations }: Partial<RenderGenericCo
     },
   });
 
+const getPaymentInstance = async () =>
+  getInstanceWithProcessMock((process) => {
+    process.currentTask!.altinnTaskType = 'payment';
+  });
+
 describe('PaymentComponent', () => {
+  it('offers only Next when Pay conflicts with a completed checkout', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, 'logError').mockImplementation(() => {});
+    let status = PaymentStatus.Created;
+    await render({
+      queries: {
+        getInstance: getPaymentInstance,
+        fetchPaymentInformationForTask: async () => ({ ...paymentResponsePayload, status }),
+      },
+      mutations: {
+        doPerformAction: async () => {
+          status = PaymentStatus.Paid;
+          throw createHttpErrorMock(409, { error: { code: 'PaymentAlreadyCompleted' } });
+        },
+      },
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Betal' }));
+    expect(await screen.findByRole('button', { name: 'Neste' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Betal' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tilbake' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Betalingen feilet/)).not.toBeInTheDocument();
+  });
+
   it('offers Next when Back discovers payment has already completed', async () => {
     const user = userEvent.setup();
     const doProcessNext = vi
@@ -49,10 +78,7 @@ describe('PaymentComponent', () => {
       .mockRejectedValue(createHttpErrorMock(409, { processNextState: 'retrying' }));
     await render({
       queries: {
-        getInstance: async () =>
-          getInstanceWithProcessMock((process) => {
-            process.currentTask!.altinnTaskType = 'payment';
-          }),
+        getInstance: getPaymentInstance,
         fetchPaymentInformationForTask: async () => ({
           ...paymentResponsePayload,
           status: doProcessNext.mock.calls.length ? PaymentStatus.Paid : PaymentStatus.Created,
@@ -73,10 +99,7 @@ describe('PaymentComponent', () => {
   it.each([PaymentStatus.Cancelled, PaymentStatus.Failed])('allows retry and back after %s', async (status) => {
     await render({
       queries: {
-        getInstance: async () =>
-          getInstanceWithProcessMock((process) => {
-            process.currentTask!.altinnTaskType = 'payment';
-          }),
+        getInstance: getPaymentInstance,
         fetchPaymentInformationForTask: async () => ({ ...paymentResponsePayload, status }),
       },
     });
