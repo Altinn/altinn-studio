@@ -59,7 +59,7 @@ internal sealed record PackageVersionRange
     public SemanticVersion? Exact =>
         Lowest is not null && LowestIncluded && HighestIncluded && Lowest.CompareTo(Highest) == 0 ? Lowest : null;
 
-    // 9.0.0-0 is the first version of v9. An exclusive upper bound of 9.0.0 still admits v9 pre-releases.
+    // Floating ranges like 8.* use 9.0.0-0 as the conventional v9 lower bound; an exclusive 9.0.0 still admits v9 pre-releases.
     public int? SingleMajor =>
         Lowest is { } low && Highest is { } high && (low.Major == high.Major || IsNextMajorBoundary("0"))
             ? low.Major

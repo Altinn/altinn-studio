@@ -359,7 +359,7 @@ abstract record ProjectDescription
         /// <summary>Reference declarations in the project, before expansion or evaluation.</summary>
         public ProjectReferenceItems Declarations { get; }
 
-        /// <summary>Reference declarations in its nearest readable <c>Directory.Build.props</c>, if any.</summary>
+        /// <summary>Reference declarations in the nearest <c>Directory.Build.props</c>, if it exists and parses.</summary>
         public ProjectReferenceItems? BuildPropsReferences { get; }
 
         /// <summary>From <c>TargetFramework</c> or <c>TargetFrameworks</c>.</summary>
