@@ -16,13 +16,20 @@ Not decided. The direction follows from the answer to the core question below:
 ## Problem context
 
 Service owners want subject experts to build surveys themselves. When an expert changes a survey, the receiver of
-the data should not need to change a mapping or do other work.
+the data should not need to change a mapping or do other work. The receiver is the service owner's system that fetches
+the submitted data element and reads it, for example into a statistics database.
 
-The app builder makes a static Likert table, `UnstableStaticLikert`, behind a feature flag
-([#22156](https://github.com/Altinn/altinn-studio/pull/22156),
-[#22413](https://github.com/Altinn/altinn-studio/pull/22413)). The author writes a heading, picks a scale and writes
-the questions. The questions are in the layout, not in the data model. This ADR decides how the answers are stored in
-the data model.
+The app builder makes a static Likert table, `UnstableStaticLikert`, behind a feature flag. The author writes a
+heading, picks a scale and writes the questions. The questions are in the layout, not in the data model. This ADR
+decides how the answers are stored in the data model.
+
+[#22156](https://github.com/Altinn/altinn-studio/pull/22156) and
+[#22413](https://github.com/Altinn/altinn-studio/pull/22413) implement A1. The review of #22156 proposed A3, and asked
+whether A1 was chosen because a receiver reads surveys from many apps in one format. The same review named A2 as the
+smallest fix if the shared list stays, and A4 as a way to give such a receiver one place to look.
+
+All examples below store the same page: two tables, answered in Norwegian. "Hvor enig er du i dette?" has two
+questions on a five-point scale with "Vet ikke" last. "Anbefaling" has one question answered Ja, Kanskje or Nei.
 
 ### The core question
 
@@ -75,12 +82,58 @@ and D5 are met with existing code when the data model describes the survey (A3).
 
 The app builder adds the list `likert` with the first table, and questions never change the schema. Each element is a
 table, found by `category`. Each question is a row, found by `id`. The app builder makes both keys from the text the
-first time and keeps them when the text is reworded.
+first time and keeps them when the text is reworded. App-frontend writes the question and answer texts in the language
+in use.
+
+Data model:
+
+```json
+"properties": {
+  "likert": { "type": "array", "items": { "$ref": "#/$defs/Likert" } }
+},
+"$defs": {
+  "Likert": { "type": "object", "properties": {
+    "category":  { "type": "string" },
+    "language":  { "type": "string" },
+    "questions": { "type": "array", "items": { "$ref": "#/$defs/LikertQuestion" } }
+  }},
+  "LikertQuestion": { "type": "object", "properties": {
+    "id":         { "type": "string" },
+    "text":       { "type": "string" },
+    "answer":     { "type": "string" },
+    "answerText": { "type": "string" }
+  }}
+}
+```
+
+Layout. Both tables bind the whole list:
+
+```json
+{ "id": "UnstableStaticLikert-fTBZ1W", "type": "UnstableStaticLikert",
+  "category": "hvor-enig-er-du-i",
+  "dataModelBindings": { "group": "likert" },
+  "questions": [
+    { "key": "det-var-lett-a-finne", "title": "...question.det-var-lett-a-finne" },
+    { "key": "jeg-fikk-svar-raskt",  "title": "...question.jeg-fikk-svar-raskt" } ] },
+{ "id": "UnstableStaticLikert-k2Qx9P", "type": "UnstableStaticLikert",
+  "category": "anbefaling",
+  "dataModelBindings": { "group": "likert" },
+  "questions": [
+    { "key": "ville-du-anbefalt-tjenesten-til", "title": "...question.ville-du-anbefalt-tjenesten-til" } ] }
+```
+
+Submitted data:
 
 ```xml
 <likert>
   <category>hvor-enig-er-du-i</category>
   <language>nb</language>
+  <questions>
+    <id>det-var-lett-a-finne</id>
+    <text>Det var lett å finne frem i tjenesten</text>
+    <answer>1</answer>
+    <answerText>Helt enig</answerText>
+  </questions>
   <questions>
     <id>jeg-fikk-svar-raskt</id>
     <text>Jeg fikk svar raskt</text>
@@ -90,40 +143,148 @@ first time and keeps them when the text is reworded.
 </likert>
 <likert>
   <category>anbefaling</category>
-  ...
+  <language>nb</language>
+  <questions>
+    <id>ville-du-anbefalt-tjenesten-til</id>
+    <text>Ville du anbefalt tjenesten til andre?</text>
+    <answer>ja</answer>
+    <answerText>Ja</answerText>
+  </questions>
 </likert>
 ```
 
 ### A2: One list per table
 
-As A1, but each table gets its own field, so `category` is not needed. A new table changes the schema, a new question
-does not.
+As A1, but each table gets its own field, so `category` is not needed. The app builder adds the field when the author
+adds a table. A new table changes the schema, a new question does not.
+
+Data model. The two types are the same as in A1, without `category`:
+
+```json
+"properties": {
+  "hvorEnigErDuIDette": { "$ref": "#/$defs/Likert" },
+  "anbefaling":         { "$ref": "#/$defs/Likert" }
+}
+```
+
+Layout. Each table binds its own field:
+
+```json
+{ "id": "UnstableStaticLikert-fTBZ1W", "type": "UnstableStaticLikert",
+  "dataModelBindings": {
+    "questions": "hvorEnigErDuIDette.questions",
+    "language":  "hvorEnigErDuIDette.language" },
+  "questions": [ ...as in A1 ] }
+```
+
+Submitted data:
 
 ```xml
 <hvorEnigErDuIDette>
   <language>nb</language>
   <questions>
+    <id>det-var-lett-a-finne</id>
+    <text>Det var lett å finne frem i tjenesten</text>
+    <answer>1</answer>
+    <answerText>Helt enig</answerText>
+  </questions>
+  <questions>
     <id>jeg-fikk-svar-raskt</id>
-    ...
+    <text>Jeg fikk svar raskt</text>
+    <answer>dontKnow</answer>
+    <answerText>Vet ikke</answerText>
   </questions>
 </hvorEnigErDuIDette>
+<anbefaling>
+  <language>nb</language>
+  <questions>
+    <id>ville-du-anbefalt-tjenesten-til</id>
+    <text>Ville du anbefalt tjenesten til andre?</text>
+    <answer>ja</answer>
+    <answerText>Ja</answerText>
+  </questions>
+</anbefaling>
 ```
 
 ### A3: One field per question
 
 Each table is an object in the schema, and each question is a field in it. Each table has one type that all its
-questions refer to, so the allowed answers are defined once, as an `enum`. Each question has its own binding to its
-`svar` field, and the table has a `group` binding to the object. The app builder adds a field when the author adds a
-question, and removes it when the author removes the question.
+questions refer to, so the allowed answers are defined once, as an `enum`. The app builder adds a field when the author
+adds a question, and removes it when the author removes the question. It names the field from the first text and keeps
+the name when the text is reworded.
+
+Data model:
+
+```json
+"properties": {
+  "hvorEnigErDuIDette": { "type": "object", "properties": {
+    "detVarLettAaFinneFremITjenesten": { "$ref": "#/$defs/HvorEnigErDuIDetteSporsmal" },
+    "jegFikkSvarRaskt":                { "$ref": "#/$defs/HvorEnigErDuIDetteSporsmal" }
+  }},
+  "anbefaling": { "type": "object", "properties": {
+    "villeDuAnbefaltTjenestenTilAndre": { "$ref": "#/$defs/AnbefalingSporsmal" }
+  }}
+},
+"$defs": {
+  "HvorEnigErDuIDetteSporsmal": { "type": "object", "properties": {
+    "svar":      { "type": "string", "enum": ["1", "2", "3", "4", "5", "dontKnow"] },
+    "svartekst": { "type": "string" },
+    "sporsmal":  { "type": "string" }
+  }},
+  "AnbefalingSporsmal": { "type": "object", "properties": {
+    "svar":      { "type": "string", "enum": ["ja", "kanskje", "nei"] },
+    "svartekst": { "type": "string" },
+    "sporsmal":  { "type": "string" }
+  }}
+}
+```
+
+Layout. Each question has its own binding to its `svar` field, and the table has a `group` binding to the object.
+`answerTextField` and `questionTextField` name the fields under each question where app-frontend writes the texts:
+
+```json
+{
+  "id": "UnstableStaticLikert-fTBZ1W",
+  "type": "UnstableStaticLikert",
+  "dataModelBindings": {
+    "group": "hvorEnigErDuIDette",
+    "detVarLettAaFinneFremITjenesten": "hvorEnigErDuIDette.detVarLettAaFinneFremITjenesten.svar",
+    "jegFikkSvarRaskt": "hvorEnigErDuIDette.jegFikkSvarRaskt.svar"
+  },
+  "answerTextField": "svartekst",
+  "questionTextField": "sporsmal",
+  "questions": [
+    {
+      "field": "detVarLettAaFinneFremITjenesten",
+      "title": "...question.detVarLettAaFinneFremITjenesten"
+    },
+    { "field": "jegFikkSvarRaskt", "title": "...question.jegFikkSvarRaskt" }
+  ]
+}
+```
+
+Submitted data:
 
 ```xml
 <hvorEnigErDuIDette>
+  <detVarLettAaFinneFremITjenesten>
+    <svar>1</svar>
+    <svartekst>Helt enig</svartekst>
+    <sporsmal>Det var lett å finne frem i tjenesten</sporsmal>
+  </detVarLettAaFinneFremITjenesten>
   <jegFikkSvarRaskt>
     <svar>dontKnow</svar>
     <svartekst>Vet ikke</svartekst>
     <sporsmal>Jeg fikk svar raskt</sporsmal>
   </jegFikkSvarRaskt>
 </hvorEnigErDuIDette>
+<anbefaling>
+  <villeDuAnbefaltTjenestenTilAndre>
+    <svar>ja</svar>
+    <svartekst>Ja</svartekst>
+    <sporsmal>Ville du anbefalt tjenesten til andre?</sporsmal>
+  </villeDuAnbefaltTjenestenTilAndre>
+</anbefaling>
 ```
 
 ### A4: One field per question under one fixed element
@@ -131,7 +292,70 @@ question, and removes it when the author removes the question.
 As A3, but all tables sit under one fixed `likert` element. The receiver has one place to look, and the schema still
 names each question.
 
+Data model. The question types are the same as in A3:
+
+```json
+"properties": {
+  "likert": { "type": "object", "properties": {
+    "hvorEnigErDuIDette": { "type": "object", "properties": {
+      "detVarLettAaFinneFremITjenesten": { "$ref": "#/$defs/HvorEnigErDuIDetteSporsmal" },
+      "jegFikkSvarRaskt":                { "$ref": "#/$defs/HvorEnigErDuIDetteSporsmal" }
+    }},
+    "anbefaling": { "type": "object", "properties": {
+      "villeDuAnbefaltTjenestenTilAndre": { "$ref": "#/$defs/AnbefalingSporsmal" }
+    }}
+  }}
+}
+```
+
+Layout. As A3, with `likert.` in front of every binding, such as
+`"jegFikkSvarRaskt": "likert.hvorEnigErDuIDette.jegFikkSvarRaskt.svar"`.
+
+Submitted data:
+
+```xml
+<likert>
+  <hvorEnigErDuIDette>
+    <detVarLettAaFinneFremITjenesten>
+      <svar>1</svar>
+      <svartekst>Helt enig</svartekst>
+      <sporsmal>Det var lett å finne frem i tjenesten</sporsmal>
+    </detVarLettAaFinneFremITjenesten>
+    <jegFikkSvarRaskt>
+      <svar>dontKnow</svar>
+      <svartekst>Vet ikke</svartekst>
+      <sporsmal>Jeg fikk svar raskt</sporsmal>
+    </jegFikkSvarRaskt>
+  </hvorEnigErDuIDette>
+  <anbefaling>
+    <villeDuAnbefaltTjenestenTilAndre>
+      <svar>ja</svar>
+      <svartekst>Ja</svartekst>
+      <sporsmal>Ville du anbefalt tjenesten til andre?</sporsmal>
+    </villeDuAnbefaltTjenestenTilAndre>
+  </anbefaling>
+</likert>
+```
+
 ## Pros and cons
+
+### At a glance
+
+|                                      | A1: one shared list                           | A2: one list per table                        | A3: one field per question              | A4: fields under one element                      |
+| ------------------------------------ | --------------------------------------------- | --------------------------------------------- | --------------------------------------- | ------------------------------------------------- |
+| Where a question's identity is       | In values (`category`, `id`)                  | Table in element name, question in `id`       | In element names                        | In element names                                  |
+| What an element is                   | Explicit, fixed element names                 | Table implicit, question explicit             | Implicit, from the level in tree        | Container explicit, tables and questions implicit |
+| New question                         | New row, same schema                          | New row, same schema                          | New field, new schema                   | New field, new schema                             |
+| New table                            | New list element, same schema                 | New field, new schema                         | New object, new schema                  | New object, new schema                            |
+| Receiver work on a change            | None                                          | On a new table                                | On a new table or question              | On a new table or question                        |
+| Allowed questions and answers        | Only in the layout                            | Only in the layout                            | In the schema                           | In the schema                                     |
+| Removing a hidden table's answers    | Needs a component class                       | Works with existing code                      | Works with existing code                | Works with existing code                          |
+| Required per question in app-backend | Needs a validator or a `BaseComponent` change | Needs a validator or a `BaseComponent` change | Works with existing code                | Works with existing code                          |
+| Allowed answer values in app-backend | Needs a validator                             | Needs a validator                             | Only with XSD validation on             | Only with XSD validation on                       |
+| Expressions that use an answer       | Not possible, the path is not stable          | Not possible, the path is not stable          | Possible                                | Possible                                          |
+| Order in the data                    | The order of the answers                      | Tables fixed, questions as answered           | Fixed, by the schema                    | Fixed, by the schema                              |
+| Language stored                      | Per table                                     | Per table                                     | No                                      | No                                                |
+| New platform code                    | Mostly in app-backend                         | App-backend (validation) and app builder      | Mostly in app builder and layout schema | Mostly in app builder and layout schema           |
 
 ### A1: One list that all tables share
 
