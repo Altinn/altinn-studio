@@ -61,13 +61,13 @@ internal sealed class ExecuteServiceTask(
             return MissingItemIndex(serviceTaskType);
         }
 
-        if (appImplementationFactory.FindServiceTask(serviceTaskType) is not { } serviceTask)
-        {
-            return UnreadableCallback.Defer(context.Payload, NoServiceTask(serviceTaskType));
-        }
-
         try
         {
+            if (appImplementationFactory.FindServiceTask(serviceTaskType) is not { } serviceTask)
+            {
+                return UnreadableCallback.Defer(context.Payload, NoServiceTask(serviceTaskType));
+            }
+
             ServiceTaskPipeline pipeline = serviceTask.ResolvePipeline();
 
             return ResolveItem(context, pipeline, itemIndex, serviceTaskType) switch

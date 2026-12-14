@@ -35,13 +35,16 @@ internal sealed class MintMailbox(
         MintMailboxPayload payload
     )
     {
-        if (appImplementationFactory.FindServiceTask(payload.ServiceTaskType) is not { } serviceTask)
-        {
-            return UnreadableCallback.Defer(context.Payload, ExecuteServiceTask.NoServiceTask(payload.ServiceTaskType));
-        }
-
         try
         {
+            if (appImplementationFactory.FindServiceTask(payload.ServiceTaskType) is not { } serviceTask)
+            {
+                return UnreadableCallback.Defer(
+                    context.Payload,
+                    ExecuteServiceTask.NoServiceTask(payload.ServiceTaskType)
+                );
+            }
+
             ServiceTaskPipeline pipeline = serviceTask.ResolvePipeline();
 
             if (pipeline.Items.ElementAtOrDefault(payload.StageIndex) is not ServiceTaskItem.ExternalStage stage)
