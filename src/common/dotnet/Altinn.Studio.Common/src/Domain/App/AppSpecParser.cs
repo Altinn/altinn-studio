@@ -32,7 +32,7 @@ internal sealed class AppSpecParser
 
     private readonly List<AppSpecProblem> _problems = [];
     private readonly string _text;
-    private TextLines? _lines;
+    private TextLines _lines;
 
     private AppSpecParser(string text)
     {
@@ -61,7 +61,16 @@ internal sealed class AppSpecParser
         // The spec is built from the reader's values before the reader goes.
         using var reader = new NanoYamlReader(maxDepth: MaxDepth);
         var parser = new AppSpecParser(text);
-        AppSpec? spec = parser.Document(reader);
+        AppSpec? spec;
+        try
+        {
+            spec = parser.Document(reader);
+        }
+        finally
+        {
+            parser._lines.Dispose();
+        }
+
         if (parser._problems.Count > 0)
         {
             // The parser reads a mapping's fields before what is in them, so it does not find the problems in the
@@ -736,7 +745,15 @@ internal sealed class AppSpecParser
     private void Add(string path, TextRange? range, Func<string, TextRange?, AppSpecProblem> problem) =>
         _problems.Add(problem(Display(path), range));
 
-    private TextRange Range(int start, int end) => (_lines ??= new TextLines(_text)).Range(start, end);
+    private TextRange Range(int start, int end)
+    {
+        if (!_lines.HasText)
+        {
+            _lines = new TextLines(_text);
+        }
+
+        return _lines.Range(start, end);
+    }
 
     private static string Display(string path) => path.Length == 0 ? "/" : path;
 

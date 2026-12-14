@@ -1,3 +1,6 @@
+using System;
+using System.Globalization;
+using System.Linq;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Serialization;
 using Xunit;
@@ -18,13 +21,51 @@ public sealed class TextLinesTests
     [InlineData("a\rb\r")]
     [InlineData("\n\n\r\r\n\n\r")]
     [InlineData("\r\n")]
-    [InlineData("﻿")]
-    [InlineData("﻿a: 1\r\nb: 2")]
-    [InlineData("﻿\na")]
-    [InlineData("a﻿b\n﻿c")]
+    [InlineData("\uFEFF")]
+    [InlineData("\uFEFFa: 1\r\nb: 2")]
+    [InlineData("\uFEFF\na")]
+    [InlineData("a\uFEFFb\n\uFEFFc")]
     public void Position_IsTheLineAndColumnAReadersErrorGives(string source)
     {
-        var lines = new TextLines(source);
+        AssertSameAsAReadersError(source);
+    }
+
+    // More lines than the first array it rents has room for.
+    [Fact]
+    public void Position_IsTheLineAndColumnAReadersErrorGives_InATextOfManyLines()
+    {
+        AssertSameAsAReadersError(_manyLines);
+    }
+
+    [Fact]
+    public void ReadingATextAgain_AllocatesNothing()
+    {
+        for (int i = 0; i < 10; i++)
+        {
+            LastPosition(_manyLines);
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        TextPosition last = LastPosition(_manyLines);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(new TextPosition(1501, 1), last);
+        Assert.Equal(0, allocated);
+    }
+
+    private static readonly string _manyLines = string.Concat(
+        Enumerable.Range(0, 500).Select(i => $"a: {i.ToString(CultureInfo.InvariantCulture)}\n\r\nb\r")
+    );
+
+    private static TextPosition LastPosition(string source)
+    {
+        using var lines = new TextLines(source);
+        return lines.Position(source.Length);
+    }
+
+    private static void AssertSameAsAReadersError(string source)
+    {
+        using var lines = new TextLines(source);
 
         // One past the end too, which an index after the text is read as.
         for (int index = 0; index <= source.Length + 1; index++)
