@@ -27,6 +27,7 @@ public class DataController_ContentDispositionTests : ApiTestBase
     [InlineData("text/html", null)]
     [InlineData("image/svg+xml", null)]
     [InlineData("text/html", "page.html")]
+    [InlineData("text/html", "r\u00e5port \"a\".html")]
     public async Task GetBinaryData_AlwaysSendsContentDispositionAttachment(string contentType, string? filename)
     {
         Guid instanceGuid = new("0fc98a23-fe31-4ef5-8fb9-dd3f479354ce");
@@ -64,7 +65,8 @@ public class DataController_ContentDispositionTests : ApiTestBase
         response.Content.Headers.ContentType?.MediaType.Should().Be(contentType);
         response.Content.Headers.ContentDisposition.Should().NotBeNull();
         response.Content.Headers.ContentDisposition!.DispositionType.Should().Be("attachment");
-        response.Content.Headers.ContentDisposition.FileName.Should().Be(filename);
+        // filename is an ASCII fallback; filename* carries the exact name, UTF-8 percent-encoded
+        response.Content.Headers.ContentDisposition.FileNameStar.Should().Be(filename);
     }
 
     [Fact]
