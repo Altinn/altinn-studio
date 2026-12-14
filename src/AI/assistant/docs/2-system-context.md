@@ -21,7 +21,7 @@ flowchart LR
   A -->|model calls| L["Azure AI models"]
 ```
 
-_The main path. The assistant service has no access to Gitea. Azure OpenAI and Azure AI Foundry host the models._
+_The main path. Azure OpenAI and Azure AI Foundry host the models._
 
 ```mermaid
 flowchart LR
@@ -53,7 +53,7 @@ _Connection setup. The assistant service sends events by developer, not by tab._
 
 ## Start a run
 
-Designer sends the files of the developer's working copy in the start request, also the changes that are not committed. It leaves out `.git` and the files that git ignores, and refuses an app with more than 20 MB of files. Designer also makes an API key for each run, which expires after 20 minutes. The assistant service uses the key only to let the Designer API generate data model files.
+Designer sends the files of the developer's working copy in the start request, also the changes that are not committed. It leaves out `.git` and the files that git ignores, and refuses an app whose files are too large. Designer also makes a short-lived API key for each run. The assistant service uses the key to send the change set, and to let the Designer API generate data model files.
 
 Designer also selects the organization that the model usage of the run is recorded on, and sends it as `cost_org`. In a repository of an organization, it is that organization. In the developer's own repository, it is the one organization with access to the assistant that the developer is a member of. If the developer is a member of more than one, it is `unattributed`.
 
@@ -66,7 +66,7 @@ sequenceDiagram
   participant A as Assistant service
   B->>D: POST .../assistant/threads/ID/workflow with the message and files
   D->>D: Check feature access and thread owner
-  D->>D: Make an API key that expires after 20 min, and read the working copy
+  D->>D: Make an API key, and read the working copy
   D->>A: POST /api/agent/start with the app files, X-Api-Key and X-Developer
   A->>A: Commit the app files as the baseline
   A-->>D: accepted, mode is chat or workflow
@@ -99,26 +99,11 @@ _Event flow from the assistant service to the user._
 
 ## Changes come back
 
-When a run ends, the assistant service sends the change set to `POST /designer/api/{org}/{app}/assistant/threads/{threadId}/changes` before it sends the final answer. It calls with the API key that Designer made for the run. Designer checks that the developer of the key owns the thread in that app. The other endpoints of `AssistantWorkflowController` refuse API keys, so the key cannot start or steer a run.
+When a run ends, and before it sends the final answer, the assistant service sends the change set to Designer with the API key of the run. Designer checks that the developer of the key owns the thread in that app. The other endpoints of `AssistantWorkflowController` refuse API keys, so the key cannot start or steer a run.
 
-Designer writes the change set into the working copy. If the working copy is on another branch, or a file no longer has the content that the assistant started from, Designer writes nothing and answers with the reason: the files that changed, or that the branch changed. If a write fails, Designer puts back the files it wrote. When Designer has written the change set, it tells each open tab of the developer to get the data of its app again, through the hub that also tells the tabs about deployments. The assistant service puts the files that Designer wrote, or a sentence that gives the reason, in the final answer.
+Designer writes the change set into the working copy. If the working copy is on another branch, or a file no longer has the content that the assistant started from, Designer writes nothing and answers with the reason: the files that changed, or that the branch changed. If a write fails, Designer puts back the files it wrote. When Designer has written the change set, it tells each open tab of the developer to get the data of its app again, through the hub that also tells the tabs about deployments. The assistant service puts the files that Designer wrote, or a sentence that gives the reason, in the final answer. The next commit in Studio names the assistant as co-author: Designer marks the working copy with the file `.git/studio-assistant-changes`, and adds a `Co-authored-by: Studio Assistant` trailer to the next commit message.
 
-The change set does not go on the WebSocket, because the assistant service sends each event there at most once. A Designer deploy during a run would lose the changes, and the runner deletes the working copy of the turn when the turn ends. The HTTP call gets an answer, so the assistant service sends the change set again for up to five minutes when it cannot reach Designer or Designer fails. Designer finds a change set that it already wrote and gives the same answer, so a second call changes nothing.
-
-```mermaid
-sequenceDiagram
-  participant A as Assistant service
-  participant D as Designer backend
-  participant B as Browser tabs
-  A->>D: POST the change set with the API key of the run
-  D->>D: Check the thread, write the change set into the working copy
-  D-->>B: EntityUpdated: get the app data again
-  D-->>A: The files that Designer wrote, or why it wrote nothing
-```
-
-_The change set of a run. The assistant service sends it again if it gets no answer._
-
-The next commit in Studio names the assistant as co-author: Designer marks the working copy with the file `.git/studio-assistant-changes`, and adds a `Co-authored-by: Studio Assistant` trailer to the next commit message.
+The change set does not go on the WebSocket, because the assistant service sends each event there at most once. A Designer deploy during a run would lose the changes, and the runner deletes the working copy of the turn when the turn ends. The HTTP call gets an answer, so the assistant service sends the change set again, within a time limit, when it cannot reach Designer or Designer fails. Designer finds a change set that it already wrote and gives the same answer, so a second call changes nothing.
 
 ## Permission prompt and cancel
 
