@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { StudioAlert, StudioHeading, StudioList } from '@designer/components';
 import type { ApiError, ApiProblem } from 'app-shared/types/api/ApiError';
 import type { HttpError } from 'app-shared/utils/networking';
+import classes from './ReleaseRefusal.module.css';
 
 export type ReleaseRefusalProps = {
   error: HttpError<ApiError>;
@@ -25,7 +26,7 @@ export function ReleaseRefusal({ error }: ReleaseRefusalProps) {
               <StudioList.Item key={`${index}-${problem.kind}`}>
                 {line}
                 {line && problem.path && ', '}
-                {problem.path && <code>{problem.path}</code>}
+                {problem.path && <code className={classes.path}>{problem.path}</code>}
                 {(line || problem.path) && ': '}
                 {problemText(problem, t)}
               </StudioList.Item>
