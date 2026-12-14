@@ -111,6 +111,7 @@ public class InstancesController : ControllerBase
         IHostEnvironment env,
         ModelSerializationService serializationService,
         ITranslationService translationService,
+        Core.Internal.Auth.IAuthorizationService authorizationService,
         IServiceProvider serviceProvider
     )
     {
@@ -118,7 +119,7 @@ public class InstancesController : ControllerBase
         _instanceClient = instanceClient;
         _instanceClientWithStorageMetadata = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
         _instanceMutationClient = serviceProvider.GetRequiredService<IInstanceMutationClient>();
-        _authorizationService = serviceProvider.GetRequiredService<Core.Internal.Auth.IAuthorizationService>();
+        _authorizationService = authorizationService;
         _dataClient = dataClient;
         _appMetadata = appMetadata;
         _altinnPartyClient = altinnPartyClient;
