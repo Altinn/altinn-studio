@@ -495,6 +495,7 @@ internal sealed class AppSpecParser
         }
 
         var names = new List<string>();
+        var listed = new HashSet<string>(StringComparer.Ordinal);
         bool valid = true;
         int i = 0;
         foreach (NanoYamlValue item in value.EnumerateArray())
@@ -510,7 +511,7 @@ internal sealed class AppSpecParser
                 valid = false;
                 Add(itemPath, item, (p, r) => new AppSpecProblem.NotASecretName(p, r, secret));
             }
-            else if (names.Contains(secret, StringComparer.Ordinal))
+            else if (!listed.Add(secret))
             {
                 valid = false;
                 Add(itemPath, item, (p, r) => new AppSpecProblem.DuplicateSecretName(p, r, secret));
