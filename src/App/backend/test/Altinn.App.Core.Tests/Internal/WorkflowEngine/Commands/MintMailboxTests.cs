@@ -8,7 +8,6 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
 using Xunit;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Commands;
@@ -25,11 +24,8 @@ public class MintMailboxTests
     /// <summary>The item index of the external stage whose mailbox the mint step opens.</summary>
     private const int SendStageIndex = 0;
 
-    /// <summary>Answers mints idempotently on the key, so a test can tell "minted twice" from "replayed".</summary>
     private sealed class RecordingMailboxMinter : IWorkflowEngineClient
     {
-        private readonly Dictionary<string, MailboxResponse> _byKey = new(StringComparer.Ordinal);
-
         public List<(string Namespace, MailboxCreateRequest Request)> Mints { get; } = [];
 
         public MailboxMintResult? Answer { get; init; }
@@ -54,24 +50,20 @@ public class MintMailboxTests
                 return Task.FromResult(scripted);
             }
 
-            if (!_byKey.TryGetValue(request.IdempotencyKey, out MailboxResponse? mailbox))
+            DateTimeOffset createdAt = new(2026, 8, 19, 10, 0, 0, TimeSpan.Zero);
+            var mailbox = new MailboxResponse
             {
-                DateTimeOffset createdAt = new(2026, 8, 19, 10, 0, 0, TimeSpan.Zero);
-                mailbox = new MailboxResponse
-                {
-                    Id = Guid.NewGuid(),
-                    Namespace = ns,
-                    IdempotencyKey = request.IdempotencyKey,
-                    CollectionKey = request.CollectionKey,
-                    Timeout = request.Timeout,
-                    Deadline = createdAt + request.Timeout,
-                    Status = MailboxStatus.Open,
-                    NextIdx = 0,
-                    NextSeq = 0,
-                    CreatedAt = createdAt,
-                };
-                _byKey[request.IdempotencyKey] = mailbox;
-            }
+                Id = Guid.NewGuid(),
+                Namespace = ns,
+                IdempotencyKey = request.IdempotencyKey,
+                CollectionKey = request.CollectionKey,
+                Timeout = request.Timeout,
+                Deadline = createdAt + request.Timeout,
+                Status = MailboxStatus.Open,
+                NextIdx = 0,
+                NextSeq = 0,
+                CreatedAt = createdAt,
+            };
 
             return Task.FromResult<MailboxMintResult>(new MailboxMintResult.Minted(mailbox));
         }
@@ -204,24 +196,13 @@ public class MintMailboxTests
         return new MintMailbox(sp.GetRequiredService<AppImplementationFactory>(), client);
     }
 
-    private static UnitOfWorkCommandContext CreateContext(Guid? stepId = null, WorkflowCallbackStateCarry? carry = null)
+    private static SnapshotCommandContext CreateContext(Guid? stepId = null, WorkflowCallbackStateCarry? carry = null)
     {
-        var instance = new Instance
-        {
-            Id = $"1337/{_instanceGuid}",
-            Org = "ttd",
-            AppId = "ttd/test-app",
-            InstanceOwner = new InstanceOwner { PartyId = "1337" },
-            Process = new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = "Task_1" } },
-        };
-        var mutatorMock = new Mock<IInstanceDataMutator>();
-        mutatorMock.Setup(x => x.Instance).Returns(instance);
-
-        return new UnitOfWorkCommandContext
+        return new SnapshotCommandContext
         {
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, _instanceGuid),
-            InstanceDataMutator = mutatorMock.Object,
+            Instance = new Instance { Id = $"1337/{_instanceGuid}" },
             CancellationToken = CancellationToken.None,
             StateCarry = carry ?? new WorkflowCallbackStateCarry(),
             Actor = new Actor { UserId = 1337 },
@@ -265,7 +246,7 @@ public class MintMailboxTests
     {
         var minter = new RecordingMailboxMinter();
         var carry = new WorkflowCallbackStateCarry();
-        UnitOfWorkCommandContext context = CreateContext(carry: carry);
+        SnapshotCommandContext context = CreateContext(carry: carry);
 
         await CreateCommand(new DefaultTimeoutTask(), minter).Execute(context, Payload());
 
@@ -311,23 +292,6 @@ public class MintMailboxTests
         Assert.NotNull(carry.FindMailbox(1));
         Assert.NotNull(carry.Mailboxes);
         Assert.Equal("1", Assert.Single(carry.Mailboxes).Key);
-    }
-
-    [Fact]
-    public async Task FollowCommittedRun_RestoresTheOriginalMailboxAndDeadline()
-    {
-        var minter = new RecordingMailboxMinter();
-        Guid stepId = Guid.NewGuid();
-        var first = new WorkflowCallbackStateCarry();
-        var retry = new WorkflowCallbackStateCarry();
-
-        await CreateCommand(new ArchivingTask(), minter).Execute(CreateContext(stepId, first), Payload());
-        var result = await CreateCommand(new ArchivingTask(), minter)
-            .FollowCommittedRun(CreateContext(stepId, retry), Payload());
-
-        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
-        var original = Assert.IsType<CarriedMailbox>(first.FindMailbox(SendStageIndex));
-        Assert.Equal(original, retry.FindMailbox(SendStageIndex));
     }
 
     [Fact]
@@ -442,11 +406,9 @@ public class MintMailboxTests
     public async Task Execute_WithAMissingPayload_FailsPermanently()
     {
         var minter = new RecordingMailboxMinter();
-        IUnitOfWorkCommand command = CreateCommand(new ArchivingTask(), minter);
-        UnitOfWorkCommandContext context = CreateContext();
-        context = context with { Payload = context.Payload with { Payload = null } };
+        ISnapshotCommand command = CreateCommand(new ArchivingTask(), minter);
 
-        WorkflowEngineCommandResult result = await command.Execute(context);
+        WorkflowEngineCommandResult result = await command.Execute(CreateContext());
 
         FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);

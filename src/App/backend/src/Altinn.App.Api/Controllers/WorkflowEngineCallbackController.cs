@@ -179,14 +179,15 @@ public class WorkflowEngineCallbackController : ControllerBase
 
             var context = new SnapshotCommandContext
             {
-                Instance = state.Instance,
+                Instance = state.CopyInstance(),
+                StateCarry = new WorkflowCallbackStateCarry(state),
                 AppId = appId,
                 InstanceId = instanceId,
                 Actor = actor,
                 Payload = payload,
                 CancellationToken = cancellationToken,
             };
-            return await ExecuteSnapshot(snapshot, context, activity);
+            return await ExecuteSnapshot(snapshot, context, state, activity);
         }
 
         if (command is not IUnitOfWorkCommand unitOfWorkCommand)
@@ -239,6 +240,7 @@ public class WorkflowEngineCallbackController : ControllerBase
     private async Task<IActionResult> ExecuteSnapshot(
         ISnapshotCommand command,
         SnapshotCommandContext context,
+        WorkflowCallbackState state,
         Activity? activity
     )
     {
@@ -246,8 +248,11 @@ public class WorkflowEngineCallbackController : ControllerBase
         switch (result)
         {
             case SuccessfulWorkflowEngineCommandResult { ProcessNextContinuation: null, ServiceTaskContinuation: null }:
+                string? signedState = context.StateCarry.HasChanges
+                    ? _workflowCallbackStateService.SealState(state with { Mailboxes = context.StateCarry.Mailboxes })
+                    : context.Payload.State;
                 activity?.SetStatus(ActivityStatusCode.Ok);
-                return Ok(new AppCallbackResponse { State = context.Payload.State });
+                return Ok(new AppCallbackResponse { State = signedState });
             case FailedWorkflowEngineCommandResult failed:
                 return CommandFailure(
                     failed,

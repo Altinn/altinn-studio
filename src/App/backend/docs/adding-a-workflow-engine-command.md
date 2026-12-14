@@ -4,9 +4,10 @@ A workflow step runs a command. A command follows the rules in [callbacks](workf
 and [in-flight workflows](workflow-engine-integration.md#in-flight-workflows). Paths below are relative to
 [`Internal/WorkflowEngine`](../src/Altinn.App.Core/Internal/WorkflowEngine/README.md).
 
-1. Create the command class under `Commands/`. Use `IUnitOfWorkCommand` or `UnitOfWorkCommandBase<TPayload>` for
-   work that needs a unit of work or changes callback state. For work that runs from the signed instance alone,
-   implement `ISnapshotCommand` or `ISnapshotCommand<TPayload>`. Auxiliary steps require a snapshot command.
+1. Create the command class under `Commands/`. Use `IUnitOfWorkCommand` or `UnitOfWorkCommandBase<TPayload>` to
+   read or stage changes through a unit of work. Use `ISnapshotCommand` or `ISnapshotCommand<TPayload>` for
+   work that needs no Storage access. A snapshot command can update only the workflow bookkeeping in
+   `StateCarry`. Auxiliary steps require a snapshot command.
    A payload record derives from `CommandRequestPayload`. Set `DefaultStepOptions` to override the engine's
    timeout or retry strategy.
 2. For a payload, register it in `Commands/_Base/CommandPayload.cs`: a `[JsonDerivedType]` with a type discriminator

@@ -37,8 +37,8 @@ internal interface IUnitOfWorkCommand : IWorkflowEngineCommand
 }
 
 /// <summary>
-/// Runs from verified callback state because the instance may have moved on or been deleted.
-/// Return plain success or failure. The callback forwards the original state unchanged on success.
+/// Runs from verified callback state without a unit of work or Storage access.
+/// Return plain success or failure. Only changes to the carry survive a successful run.
 /// </summary>
 internal interface ISnapshotCommand : IWorkflowEngineCommand
 {

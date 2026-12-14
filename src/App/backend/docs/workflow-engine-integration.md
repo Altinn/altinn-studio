@@ -50,9 +50,11 @@ these rules:
 A callback checks the token and verifies the signed state for the instance. A unit-of-work command can stage
 changes to the instance. The callback saves them in one Storage request and returns the re-signed state.
 
-A snapshot command runs from the verified instance and returns the incoming state unchanged. The primary step that
-enqueues [auxiliary workflows](#auxiliary-workflows) and every step in those workflows run this way. They never
-contact Storage, even on retry, since the instance may have moved on or been deleted.
+A snapshot command runs from verified state without contacting Storage, even on retry. It can change only the
+workflow bookkeeping. `MintMailbox` adds the [mailbox](#mailboxes) to the state, and the callback signs it again
+with the original instance, versions and form data. When the bookkeeping is unchanged, the callback returns the
+incoming state byte for byte. The step that enqueues [auxiliary workflows](#auxiliary-workflows) and every step
+in those workflows rely on this path because the instance may have moved on or been deleted.
 
 | Response                | Meaning                                                                                          |
 | ----------------------- | ------------------------------------------------------------------------------------------------ |
@@ -405,6 +407,10 @@ delivers messages.
 A workflow runs its later steps on whatever app version is running then, with the callback token, callback state,
 command keys, payloads and step lists that the enqueueing version wrote. A change to any of them decides whether those
 workflows keep working or fail with a permanent error that names the problem.
+
+Finish pending mailbox mints on the previous preview before upgrading. If a mint saved fields derived from cached
+forms and its response was lost, a retry on the new version recovers the mailbox but keeps the old instance version.
+Storage can then reject the send's save.
 
 A step names its pipeline item by position, so reshaping a pipeline in flight is the same problem. The
 [authoring guide](service-task-pipelines.md#redeploys-and-in-flight-workflows) leaves it to the app developer, and the

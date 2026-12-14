@@ -969,16 +969,87 @@ public class WorkflowEngineCallbackControllerTests
     public async Task ExecuteCommand_CompletionEvent_WithStaleDerivedValue_EchoesStateWithoutStorage(bool retry)
     {
         var events = new Mock<IEventsClient>();
+        await using ControllerSetup setup = CreateSetupWithStaleDerivedValue(
+            services => services.AddSingleton<IWorkflowEngineCommand>(new CompletedAltinnEvent(events.Object)),
+            new ProcessState { EndEvent = "EndEvent_1", Status = ProcessStatus.Idle }
+        );
+
+        IActionResult result = await setup.Execute(
+            CompletedAltinnEvent.Key,
+            Guid.NewGuid(),
+            earlierAttemptUnsettled: retry
+        );
+
+        Assert.Single(events.Invocations);
+        Assert.Empty(setup.Services.Storage.RequestsResponses);
+        var response = Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(result).Value);
+        Assert.Equal(setup.State, response.State);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_MintMailbox_AfterLostResponse_RecoversTheSameMailboxWithoutStorage()
+    {
+        var task = new ExternalStageTask();
+        await using ControllerSetup setup = CreateSetupWithStaleDerivedValue(
+            services =>
+            {
+                services.AddSingleton<IServiceTask>(task);
+                services.AddSingleton<IWorkflowEngineClient, FakeWorkflowEngineClient>();
+                services.AddSingleton<IWorkflowEngineCommand, MintMailbox>();
+            },
+            new ProcessState
+            {
+                Status = ProcessStatus.Processing,
+                CurrentTask = new ProcessElementInfo { ElementId = "ServiceTask_1", AltinnTaskType = task.Type },
+            }
+        );
+        Guid stepId = Guid.NewGuid();
+        string? payload = CommandPayloadSerializer.Serialize(new MintMailboxPayload(task.Type, 0));
+
+        async Task<WorkflowCallbackState> Mint(bool retry)
+        {
+            var result = await setup.Execute(MintMailbox.Key, stepId, payload, earlierAttemptUnsettled: retry);
+            var response = Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(result).Value);
+            Assert.NotNull(response.State);
+            return setup.DeserializeState(response.State);
+        }
+
+        WorkflowCallbackState first = await Mint(retry: false);
+        WorkflowCallbackState retried = await Mint(retry: true);
+
+        Assert.Empty(setup.Services.Storage.RequestsResponses);
+        Assert.NotNull(new WorkflowCallbackStateCarry(first).FindMailbox(0));
+        var original = setup.DeserializeState(setup.State);
+        Assert.Equal(JsonSerializer.Serialize(original), JsonSerializer.Serialize(first with { Mailboxes = null }));
+        Assert.Equal(JsonSerializer.Serialize(first), JsonSerializer.Serialize(retried));
+    }
+
+    private sealed class ExternalStageTask : IServiceTask
+    {
+        public string Type => "external";
+
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
+            pipeline.ExternalStage(
+                (_, _) => throw new NotSupportedException(),
+                (_, _) => throw new NotSupportedException()
+            );
+    }
+
+    private static ControllerSetup CreateSetupWithStaleDerivedValue(
+        Action<IServiceCollection> configureServices,
+        ProcessState process
+    )
+    {
         var form = new FormDataEntry
         {
             Id = Guid.NewGuid().ToString(),
             DataType = "form",
             Data = JsonSerializer.SerializeToElement(new CachedForm { Status = "completed" }),
         };
-        await using ControllerSetup setup = CreateSetup(
+        return CreateSetup(
             services =>
             {
-                services.Services.AddSingleton<IWorkflowEngineCommand>(new CompletedAltinnEvent(events.Object));
+                configureServices(services.Services);
                 services.AddDataType<CachedForm>(form.DataType, [ContentType]);
                 services.AppMetadata.DataFields =
                 [
@@ -992,7 +1063,7 @@ public class WorkflowEngineCallbackControllerTests
             },
             (_, instance) =>
             {
-                instance.Process = new ProcessState { EndEvent = "EndEvent_1", Status = ProcessStatus.Idle };
+                instance.Process = process;
                 instance.DataValues = new() { ["status"] = "draft" };
                 instance.Data.Add(
                     new DataElement
@@ -1005,17 +1076,6 @@ public class WorkflowEngineCallbackControllerTests
             },
             formData: [form]
         );
-
-        IActionResult result = await setup.Execute(
-            CompletedAltinnEvent.Key,
-            Guid.NewGuid(),
-            earlierAttemptUnsettled: retry
-        );
-
-        Assert.Single(events.Invocations);
-        Assert.Empty(setup.Services.Storage.RequestsResponses);
-        var response = Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(result).Value);
-        Assert.Equal(setup.State, response.State);
     }
 
     [Fact]

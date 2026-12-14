@@ -9,6 +9,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 internal sealed record SnapshotCommandContext
 {
     public required Instance Instance { get; init; }
+    public required WorkflowCallbackStateCarry StateCarry { get; init; }
     public required AppIdentifier AppId { get; init; }
     public required InstanceIdentifier InstanceId { get; init; }
     public required Actor Actor { get; init; }

@@ -20,6 +20,7 @@ public class CompletedAltinnEventTests
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
             Instance = instance,
             CancellationToken = CancellationToken.None,
+            StateCarry = new(),
             Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {

@@ -47,6 +47,7 @@ public class EnqueueAuxiliaryWorkflowsTests
             InstanceId = _instanceId,
             Instance = new() { Id = _instanceId.ToString() },
             CancellationToken = CancellationToken.None,
+            StateCarry = new(),
             Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
