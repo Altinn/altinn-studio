@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
-import { act } from '@testing-library/react';
-import type { WorkflowEvent } from '@designer/assistant';
+import { act, waitFor } from '@testing-library/react';
+import type { UserMessage, WorkflowEvent } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
 import { app, org } from '@designer/testing/testids';
+import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
+import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
+import { repoStatus, repository } from 'app-shared/mocks/mocks';
+import { QueryKey } from 'app-shared/types/QueryKey';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
 import { createThreadState, renderUseAssistantWorkflow } from './testUtils';
 
@@ -176,5 +180,83 @@ describe('useAssistantWorkflow', () => {
     });
 
     expect(respondToPermission).not.toHaveBeenCalled();
+  });
+
+  describe('when the user has changes to share', () => {
+    const appChangeMessage = (allowAppChanges: boolean): UserMessage => ({
+      role: MessageAuthor.User,
+      content: 'Oversett tekstene til engelsk',
+      createdAt: new Date().toISOString(),
+      allowAppChanges,
+    });
+
+    const renderWithChangesToShare = (
+      startWorkflow: ServicesContextProps['startAssistantWorkflow'],
+    ) => {
+      mockUseAssistantWebSocket.mockReturnValue({
+        connectionStatus: 'connected',
+        onAgentMessage: vi.fn(),
+      });
+      const status = {
+        ...repoStatus,
+        contentStatus: [
+          { filePath: 'App/config/texts/resource.nb.json', fileStatus: 'ModifiedInWorkdir' },
+        ],
+      };
+      const queryClient = createQueryClientMock();
+      queryClient.setQueryData([QueryKey.RepoStatus, org, app], status);
+      queryClient.setQueryData([QueryKey.RepoMetadata, org, app], {
+        ...repository,
+        permissions: { ...repository.permissions, push: true },
+      });
+      return renderUseAssistantWorkflow(
+        createThreadState(),
+        { startAssistantWorkflow: startWorkflow, getRepoStatus: vi.fn().mockResolvedValue(status) },
+        queryClient,
+      );
+    };
+
+    it('holds a message that may change the app', async () => {
+      const startWorkflow = vi.fn().mockResolvedValue(undefined);
+      const { result } = renderWithChangesToShare(startWorkflow);
+
+      await act(() => result.current.onSubmitMessage(appChangeMessage(true)));
+
+      expect(result.current.isMessageHeld).toBe(true);
+      expect(startWorkflow).not.toHaveBeenCalled();
+    });
+
+    it('sends a message that may not change the app', async () => {
+      const startWorkflow = vi.fn().mockResolvedValue(undefined);
+      const { result } = renderWithChangesToShare(startWorkflow);
+
+      await act(() => result.current.onSubmitMessage(appChangeMessage(false)));
+
+      expect(result.current.isMessageHeld).toBe(false);
+      expect(startWorkflow).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends the held message when the user goes on', async () => {
+      const startWorkflow = vi.fn().mockResolvedValue(undefined);
+      const { result } = renderWithChangesToShare(startWorkflow);
+      await act(() => result.current.onSubmitMessage(appChangeMessage(true)));
+
+      act(() => result.current.sendHeldMessage());
+
+      expect(result.current.isMessageHeld).toBe(false);
+      await waitFor(() => expect(startWorkflow).toHaveBeenCalledTimes(1));
+    });
+
+    it('gives the text of the held message back to the composer when the user cancels', async () => {
+      const startWorkflow = vi.fn().mockResolvedValue(undefined);
+      const { result } = renderWithChangesToShare(startWorkflow);
+      await act(() => result.current.onSubmitMessage(appChangeMessage(true)));
+
+      act(() => result.current.returnHeldMessage());
+
+      expect(result.current.isMessageHeld).toBe(false);
+      expect(result.current.cancelledMessageContent).toBe('Oversett tekstene til engelsk');
+      expect(startWorkflow).not.toHaveBeenCalled();
+    });
   });
 });

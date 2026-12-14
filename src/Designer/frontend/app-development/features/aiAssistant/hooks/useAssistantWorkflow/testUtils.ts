@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import type { QueryClient } from '@tanstack/react-query';
 import type { WorkflowEvent } from '@designer/assistant';
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
@@ -33,8 +34,9 @@ export const createThreadState = (
 export const renderUseAssistantWorkflow = (
   threads: AssistantThreadState,
   queries: Partial<ServicesContextProps> = {},
+  queryClient: QueryClient = createQueryClientMock(),
 ) =>
-  renderHookWithProviders(queries, createQueryClientMock())(() => useAssistantWorkflow(threads))
+  renderHookWithProviders(queries, queryClient)(() => useAssistantWorkflow(threads))
     .renderHookResult;
 
 /** Renders the hook and gives a function that sends an agent event to it. The caller mocks the WebSocket hook. */
