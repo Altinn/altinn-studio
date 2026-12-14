@@ -18,6 +18,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `AppSettings.EncryptWorkflowEngineData` encrypts the state, command payloads and mailbox messages an app hands the workflow engine, so its database holds none in readable form. The request context stays readable. When not set, it is off in development and on elsewhere, TT02 included. Apps read encrypted and plain values, so changing it does not break running workflows. ([#22187](https://github.com/Altinn/altinn-studio/issues/22187))
 - New setting `requiredIndicatorStyle` marks required fields with `*` and a banner that explains it, instead of the "Må fylles ut" tag. Set it to `asterisk` in `App/ui/Settings.json` for the whole app, or under `pages` in `App/ui/<folder>/Settings.json` for a task or subform. ([#22356](https://github.com/Altinn/altinn-studio/issues/22356))
 - `ValidateWithoutHiddenData` in `AppSettings` validates the data model and XSD as if data from hidden components were removed, but keeps the data. Use it when `RemoveHiddenData` is off. The removed data can cause new errors, such as a missing element the XSD requires, or `0` in a hidden number field. ([Altinn/app-lib-dotnet#1913](https://github.com/Altinn/app-lib-dotnet/issues/1913))
+- `PaymentStatus` and `GET .../payment` have a new status `Authorized`: reserved but not yet charged. The form shows it as being processed, and a custom `IPaymentProcessor` can return it. ([#21478](https://github.com/Altinn/altinn-studio/pull/21478))
 
 ### Changed
 
@@ -43,6 +44,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: A service task step that saves through `OverrideAuthenticationMethod`, with a token that does not carry the organization that owns the instance, now fails. Storage lets only that organization store a step's result. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
 - Breaking: A step that the workflow engine runs again after a failed, timed-out or interrupted attempt first asks Storage whether its save is committed. This needs a Storage and LocalTest that answer that question. With an older one, such a step fails. ([#22336](https://github.com/Altinn/altinn-studio/pull/22336))
 - If an overlapping attempt replaces or deletes a file or model, the workflow follows the matching save even when the handler catches the read error. Without a matching save, the workflow retries when content is missing and fails permanently on a version mismatch. ([#22339](https://github.com/Altinn/altinn-studio/pull/22339))
+- `PUT .../process/next` with `reject` on a payment task cancels the payment at Nets first. It answers `409 Conflict` with the validation issue `PaymentAlreadyCompleted` when the payment has gone through, and `500` when Nets cannot cancel it right now; try again. ([#21478](https://github.com/Altinn/altinn-studio/pull/21478))
+- `GET .../payment` reports `Cancelled` for a payment that was cancelled at Nets. For a cancelled or failed payment, the form offers to pay again or go back. ([#21478](https://github.com/Altinn/altinn-studio/pull/21478))
 
 ### Fixed
 
@@ -59,6 +62,12 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Service task retries use the first committed result and data while Storage retains the save. All callback enqueues use the step ID, so changing the result cannot start a second successor while the engine retains the key. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
 - In apps with more than one pod, notification condition checks and Nets payment webhooks no longer fail shortly after the platform rotates the app's callback codes. Apps start using a new notification or payment code an hour after it is issued. ([#21897](https://github.com/Altinn/altinn-studio/pull/21897))
 - If the engine loses a response after a step commits, a retry skips the handler while Storage retains the save. ([#22336](https://github.com/Altinn/altinn-studio/pull/22336))
+- A payment task no longer leaves the instance stuck in `processing` when `PUT .../process/next` confirms before the payment is paid, or rejects just after the user paid. An early `confirm` answers `409 Conflict` with the validation issue `PaymentNotCompleted`. ([#21478](https://github.com/Altinn/altinn-studio/pull/21478))
+- The `pay` action no longer fails when a payment the user started earlier has since been paid at Nets. It answers `409` with `PaymentAlreadyCompleted`, as for any paid payment. ([#21478](https://github.com/Altinn/altinn-studio/pull/21478))
+- A Nets payment charged after the checkout completed now moves the process on. A Nets webhook that arrives after the process has ended no longer fails with `400`, so Nets does not keep retrying it. ([#21478](https://github.com/Altinn/altinn-studio/pull/21478))
+- A payment the Nets webhook confirms no longer stays on the payment task when `config/authorization/policy.xml` does not give the app owner `confirm` on it. The webhook needs no rule, and records its process events as the app owner with authentication level 0. ([#21478](https://github.com/Altinn/altinn-studio/pull/21478))
+- A payment's stored status, such as `Paid`, no longer goes back to an earlier one when a Nets webhook arrives at the same time as another webhook, the form's status check (`GET .../payment`) or the `pay` action. ([#21478](https://github.com/Altinn/altinn-studio/pull/21478))
+- The payment receipt PDF is now in the language of the user who paid when the Nets webhook moves the process on. ([#21478](https://github.com/Altinn/altinn-studio/pull/21478))
 
 ### Removed
 

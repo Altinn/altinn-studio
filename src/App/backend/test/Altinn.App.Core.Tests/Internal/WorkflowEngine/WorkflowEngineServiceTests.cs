@@ -502,6 +502,254 @@ public partial class WorkflowEngineServiceTests
     }
 
     [Fact]
+    public async Task EnqueueAndWaitForAcquire_SubmitsTheAcquireAsTheActorUnderProcessNextsKey_AndWaitsForItOnly()
+    {
+        var instance = CreateInstance(Guid.NewGuid());
+        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
+        var versions = new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3);
+        var actor = new Actor { OrgId = Org, Language = "en" };
+        Guid acquireId = Guid.NewGuid();
+        Guid transitionId = Guid.NewGuid();
+        string? submittedKey = null;
+        WorkflowEnqueueRequest? submittedRequest = null;
+        // Strict, with only the enqueue, the stream and the workflow read set up: the wait must not list the chain.
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c =>
+                c.EnqueueWorkflows(
+                    Namespace,
+                    It.IsAny<string>(),
+                    collectionKey,
+                    It.IsAny<WorkflowEnqueueRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<string, string, string?, WorkflowEnqueueRequest, CancellationToken>(
+                (_, key, _, request, _) =>
+                {
+                    submittedKey = key;
+                    submittedRequest = request;
+                }
+            )
+            .ReturnsAsync(
+                new WorkflowEnqueueResponse.Accepted
+                {
+                    Workflows = [new WorkflowResult { DatabaseId = acquireId, Namespace = Namespace }],
+                }
+            );
+        // The acquire runs, then the transition it started heads the collection and is still running.
+        var time = new FakeTimeProvider();
+        int snapshots = 0;
+        ServeEventStream(
+            client,
+            collectionKey,
+            () =>
+                ++snapshots == 1
+                    ? CreateCollection(collectionKey, acquireId, PersistentItemStatus.Processing)
+                    : CreateCollection(collectionKey, transitionId, PersistentItemStatus.Processing),
+            time
+        );
+        int reads = 0;
+        client
+            .Setup(c => c.GetWorkflow(Namespace, acquireId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                reads++;
+                return CreateWorkflowStatus(
+                    DateTimeOffset.UtcNow,
+                    PersistentItemStatus.Completed,
+                    databaseId: acquireId
+                );
+            });
+        var fresh = new InstanceWithStorageMetadata(
+            CreateInstance(Guid.NewGuid()),
+            versions with
+            {
+                InstanceVersion = 8,
+            }
+        );
+        StorageAuthenticationMethod? refetchAuthentication = null;
+        var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
+        instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    instance,
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<Instance, StorageAuthenticationMethod?, CancellationToken>(
+                (_, authentication, _) => refetchAuthentication = authentication
+            )
+            .ReturnsAsync(fresh);
+        var service = CreateService(client, instanceClient.Object, timeProvider: time);
+        service.WorkflowWaitTimeoutMs = 8_000;
+
+        AcquireWorkflowResult result = await RunOnFakeClock(
+            time,
+            () =>
+                service.EnqueueAndWaitForAcquire(instance, versions, "state", CreateProcessStateChange(instance), actor)
+        );
+
+        Assert.Same(fresh, Assert.IsType<AcquireWorkflowResult.Completed>(result).Instance);
+        Assert.Equal(2, snapshots);
+        Assert.Equal(1, reads);
+        Assert.Equivalent(StorageAuthenticationMethod.ServiceOwner(), refetchAuthentication);
+        Assert.Equal(WorkflowEngineService.CreateProcessNextIdempotencyKey(instance, versions), submittedKey);
+        WorkflowEnqueueRequest request = Assert.IsType<WorkflowEnqueueRequest>(submittedRequest);
+        Assert.Equal(ProcessingStatusAcquirer.Key, Assert.Single(Assert.Single(request.Workflows).Steps).OperationId);
+        Assert.Equal(actor, TokenActor(request));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EnqueueAndWaitForAcquire_ReportsATimeout_WhenTheAcquireHasNotFinishedInTheWaitBudget(
+        bool acquireHeadsTheCollection
+    )
+    {
+        var instance = CreateInstance(Guid.NewGuid());
+        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
+        Guid acquireId = Guid.NewGuid();
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c =>
+                c.EnqueueWorkflows(
+                    Namespace,
+                    It.IsAny<string>(),
+                    collectionKey,
+                    It.IsAny<WorkflowEnqueueRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(
+                new WorkflowEnqueueResponse.Accepted
+                {
+                    Workflows = [new WorkflowResult { DatabaseId = acquireId, Namespace = Namespace }],
+                }
+            );
+        // While the acquire heads the collection as active, the wait reads nothing, so the strict mock has no workflow
+        // read. Otherwise it reads the acquire on each snapshot and keeps waiting while the read says it is active.
+        var time = new FakeTimeProvider();
+        int snapshots = 0;
+        ServeEventStream(
+            client,
+            collectionKey,
+            () =>
+            {
+                snapshots++;
+                return acquireHeadsTheCollection
+                    ? CreateCollection(collectionKey, acquireId, PersistentItemStatus.Enqueued)
+                    : CreateCollection(collectionKey, Guid.NewGuid(), PersistentItemStatus.Completed);
+            },
+            time
+        );
+        if (!acquireHeadsTheCollection)
+        {
+            client
+                .Setup(c => c.GetWorkflow(Namespace, acquireId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(
+                    CreateWorkflowStatus(DateTimeOffset.UtcNow, PersistentItemStatus.Enqueued, databaseId: acquireId)
+                );
+        }
+        // Strict without setups: an acquire that has not finished is not followed by a read of the instance.
+        var service = CreateService(
+            client,
+            Mock.Of<IInstanceClientWithStorageMetadata>(MockBehavior.Strict),
+            timeProvider: time
+        );
+        service.WorkflowWaitTimeoutMs = 12_000;
+
+        AcquireWorkflowResult result = await RunOnFakeClock(
+            time,
+            () =>
+                service.EnqueueAndWaitForAcquire(
+                    instance,
+                    new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3),
+                    "state",
+                    CreateProcessStateChange(instance),
+                    new Actor { OrgId = Org, Language = "nb" }
+                )
+        );
+
+        WorkflowFailure failure = Assert.IsType<AcquireWorkflowResult.NotCompleted>(result).Failure;
+        Assert.Equal(WorkflowFailureKind.Timeout, failure.Kind);
+        Assert.Equal(3, snapshots);
+    }
+
+    [Theory]
+    [InlineData(false, WorkflowFailureKind.StepFailed)]
+    [InlineData(true, WorkflowFailureKind.DependencyFailed)]
+    public async Task EnqueueAndWaitForAcquire_ReportsHowTheAcquireFailed_WithoutReadingTheInstance(
+        bool condemnedByAnEarlierFailure,
+        WorkflowFailureKind expectedKind
+    )
+    {
+        var instance = CreateInstance(Guid.NewGuid());
+        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
+        Guid acquireId = Guid.NewGuid();
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c =>
+                c.EnqueueWorkflows(
+                    Namespace,
+                    It.IsAny<string>(),
+                    collectionKey,
+                    It.IsAny<WorkflowEnqueueRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(
+                new WorkflowEnqueueResponse.Accepted
+                {
+                    Workflows = [new WorkflowResult { DatabaseId = acquireId, Namespace = Namespace }],
+                }
+            );
+        // Rejected by the acquirer, or condemned by an earlier failed workflow: either way the instance stays idle on
+        // the same task, as after an acquire that lost to a change.
+        PersistentItemStatus status = condemnedByAnEarlierFailure
+            ? PersistentItemStatus.DependencyFailed
+            : PersistentItemStatus.Failed;
+        var time = new FakeTimeProvider();
+        ServeEventStream(client, collectionKey, () => CreateCollection(collectionKey, acquireId, status), time);
+        client
+            .Setup(c => c.GetWorkflow(Namespace, acquireId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                condemnedByAnEarlierFailure
+                    ? CreateWorkflowStatus(DateTimeOffset.UtcNow, status, databaseId: acquireId)
+                    : CreateFailedWorkflow(
+                        acquireId,
+                        ProcessingStatusAcquirer.Key,
+                        processingOrder: 0,
+                        httpStatusCode: 422,
+                        wasRetryable: false
+                    )
+            );
+        // Strict without setups: a failed acquire is not followed by a read of the instance.
+        var service = CreateService(
+            client,
+            Mock.Of<IInstanceClientWithStorageMetadata>(MockBehavior.Strict),
+            timeProvider: time
+        );
+
+        AcquireWorkflowResult result = await RunOnFakeClock(
+            time,
+            () =>
+                service.EnqueueAndWaitForAcquire(
+                    instance,
+                    new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3),
+                    "state",
+                    CreateProcessStateChange(instance),
+                    new Actor { OrgId = Org, Language = "nb" }
+                )
+        );
+
+        WorkflowFailure failure = Assert.IsType<AcquireWorkflowResult.NotCompleted>(result).Failure;
+        Assert.Equal(expectedKind, failure.Kind);
+        Assert.Equal(acquireId, failure.WorkflowId);
+    }
+
+    [Fact]
     public async Task EnqueueAndWaitForInitialProcessState_SameVersionReusesKeyWhileTransitionAndActorRemainInRequest()
     {
         var instance = CreateInstance(Guid.NewGuid());
