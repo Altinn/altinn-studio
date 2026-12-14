@@ -443,6 +443,27 @@ public class WorkflowExecutorTests
     }
 
     [Fact]
+    public async Task Execute_CancellationThatIsNotTheAttempts_IsNotATimeOut()
+    {
+        // Such as an HttpClient's own timeout: the attempt still had time left.
+        var command = new TestDelegateCommand();
+        command.SetAction((_, _, _) => throw new TaskCanceledException("The HttpClient's own timeout elapsed."));
+        using var fixture = WorkflowEngineTestFixture.Create(services =>
+        {
+            services.AddSingleton<ICommand>(command);
+        });
+        var executor = fixture.ServiceProvider.GetRequiredService<IWorkflowExecutor>();
+        var step = WorkflowEngineTestFixture.CreateStep(
+            new CommandDefinition { Type = "test-delegate", MaxExecutionTime = TimeSpan.FromMinutes(3) }
+        );
+
+        var result = await executor.Execute(WorkflowWith(step), step, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExecutionStatus.RetryableError, result.Status);
+        Assert.Equal("The HttpClient's own timeout elapsed.", result.Message);
+    }
+
+    [Fact]
     public async Task Execute_ShutdownDuringTheCommand_StillThrows()
     {
         // The attempt's token is linked to the caller's, so it has fired too; a shutdown must not read as a time-out.

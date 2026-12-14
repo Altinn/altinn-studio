@@ -145,6 +145,39 @@ public class WorkflowExecutorMailboxTests
     }
 
     [Fact]
+    public async Task Execute_WhenTheStepTimeoutPassesDuringTheReceiptRead_DoesNotCallTheCommand()
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var time = new FakeTimeProvider(start);
+        var command = new ReceiptCapturingCommand();
+        using var fixture = WorkflowEngineTestFixture.Create(services =>
+        {
+            services.AddSingleton<TimeProvider>(time);
+            services.AddSingleton<ICommand>(command);
+        });
+        var executor = fixture.ServiceProvider.GetRequiredService<IWorkflowExecutor>();
+        var step = new Step
+        {
+            OperationId = "step-0",
+            ProcessingOrder = 0,
+            Command = CommandDefinition.Create("receipt-capture") with { MaxExecutionTime = TimeSpan.FromSeconds(10) },
+        };
+        var workflow = CreateWorkflow(_mailboxId, step);
+        fixture
+            .RepositoryMock.Setup(r => r.ReadMailboxReceipt(workflow.DatabaseId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                time.Advance(TimeSpan.FromSeconds(11));
+                return new MailboxReceiptResult.Resolved(Delivered);
+            });
+
+        var result = await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+
+        Assert.Empty(command.Captured);
+        Assert.Equal("The attempt ran out of time before the command was called.", result.Message);
+    }
+
+    [Fact]
     public async Task Execute_WhenTheAttemptTimesOutDuringTheReceiptRead_RanOutOfTime()
     {
         var command = new ReceiptCapturingCommand();
