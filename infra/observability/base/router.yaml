@@ -10,8 +10,8 @@ spec:
   serviceAccount: otel-collector
   upgradeStrategy: automatic
   # All of a cluster's telemetry passes through this collector, so a second pod keeps it flowing
-  # while one is evicted or cannot be scheduled on a full node. The spread below puts them in
-  # different zones where it can.
+  # while one is evicted or cannot be scheduled on a full node. The constraints below spread them
+  # over the nodes, and over the zones where they can.
   replicas: 2
   podDisruptionBudget:
     maxUnavailable: 1
@@ -22,13 +22,32 @@ spec:
     limits:
       cpu: 200m
       memory: 256Mi
+  # As in gateway.yaml.
   topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      nodeTaintsPolicy: Honor
+      labelSelector:
+        matchLabels:
+          altinn.studio/otel-collector: otel-router
+      matchLabelKeys:
+        - pod-template-hash
     - maxSkew: 1
       topologyKey: topology.kubernetes.io/zone
       whenUnsatisfiable: ScheduleAnyway
       labelSelector:
         matchLabels:
           altinn.studio/otel-collector: otel-router
+  tolerations:
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+      effect: NoExecute
+      tolerationSeconds: 60
+    - key: node.kubernetes.io/unreachable
+      operator: Exists
+      effect: NoExecute
+      tolerationSeconds: 60
   # On deletion the pod first leaves the Service and the gateway's headless DNS and keeps
   # working, retries included, while its queues drain; then the Collector shuts down and
   # flushes, with one attempt per remaining batch. Telemetry can wait, so both are generous.
