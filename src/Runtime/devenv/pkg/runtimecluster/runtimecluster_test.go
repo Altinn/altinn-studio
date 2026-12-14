@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -44,8 +45,27 @@ func TestNodeImageHasTheKubernetesVersion(t *testing.T) {
 	}
 }
 
+// The modules with Kubernetes clients that run in the runtime clusters, or that talk to them or to the fixture.
+var runtimeClusterModules = []string{
+	"charts/app/test",
+	"src/Runtime/devenv",
+	"src/Runtime/gateway/test",
+	"src/Runtime/operator",
+	"src/Runtime/operator/test",
+	"src/Runtime/pdf3/test",
+	"src/Runtime/platform-proxy",
+	"src/tools/health",
+}
+
+// The modules with Kubernetes clients for another cluster, whose version is not in runtime-cluster.json.
+var otherClusterModules = []string{
+	// The Studio cluster.
+	"src/ci/runner-org-sync",
+	"src/ci/sandbox-node",
+}
+
 // A client more than one minor version from the cluster is outside the version skew that Kubernetes supports for
-// kubectl. We hold the clients in our services and tools to the same, so that a client update cannot outrun the
+// kubectl. We hold the clients in runtimeClusterModules to the same, so that a client update cannot outrun the
 // runtime clusters.
 func TestKubernetesClientsAreWithinOneMinorOfTheCluster(t *testing.T) {
 	cluster := clusterMinor(t)
@@ -54,14 +74,30 @@ func TestKubernetesClientsAreWithinOneMinorOfTheCluster(t *testing.T) {
 		t.Fatalf("find the repository root: %v", err)
 	}
 
-	clients := 0
+	checked := 0
 	for _, goMod := range goModFiles(t, root) {
 		data, readErr := os.ReadFile(filepath.Clean(goMod))
 		if readErr != nil {
 			t.Fatalf("read %s: %v", goMod, readErr)
 		}
-		for _, match := range kubernetesModule.FindAllStringSubmatch(string(data), -1) {
-			clients++
+		clients := kubernetesModule.FindAllStringSubmatch(string(data), -1)
+		if len(clients) == 0 {
+			continue
+		}
+		module, relErr := filepath.Rel(root, filepath.Dir(goMod))
+		if relErr != nil {
+			t.Fatalf("path of %s from %s: %v", goMod, root, relErr)
+		}
+		module = filepath.ToSlash(module)
+		if slices.Contains(otherClusterModules, module) {
+			continue
+		}
+		if !slices.Contains(runtimeClusterModules, module) {
+			t.Errorf("%s has Kubernetes clients: add it to runtimeClusterModules or otherClusterModules", module)
+			continue
+		}
+		checked++
+		for _, match := range clients {
 			minor, convErr := strconv.Atoi(match[3])
 			if convErr != nil {
 				t.Fatalf("minor version of %s %s: %v", match[1], match[2], convErr)
@@ -69,13 +105,13 @@ func TestKubernetesClientsAreWithinOneMinorOfTheCluster(t *testing.T) {
 			if minor < cluster-1 || minor > cluster+1 {
 				t.Errorf(
 					"%s has %s %s, more than one minor version from Kubernetes %s in runtime-cluster.json",
-					goMod, match[1], match[2], Current().Kubernetes.Version,
+					module, match[1], match[2], Current().Kubernetes.Version,
 				)
 			}
 		}
 	}
-	if clients == 0 {
-		t.Fatalf("found no Kubernetes module in a go.mod under %s", root)
+	if checked != len(runtimeClusterModules) {
+		t.Errorf("found Kubernetes clients in %d of the %d runtimeClusterModules", checked, len(runtimeClusterModules))
 	}
 }
 
