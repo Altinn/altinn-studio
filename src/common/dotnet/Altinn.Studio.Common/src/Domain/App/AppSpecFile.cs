@@ -76,8 +76,9 @@ abstract record AppSpecProblem
     public string Path { get; }
 
     /// <summary>
-    /// Where in the file's text: the value or the name of the field that is wrong, or the mapping that lacks or
-    /// combines fields. <c>null</c> when the problem is the file as a whole.
+    /// Where in the file's text: the value, field name, anchor or tag that is wrong, the mapping that lacks or
+    /// combines fields, or the place where the file stops being YAML. <c>null</c> when the problem is not at one
+    /// place, as in an empty file.
     /// </summary>
     public TextRange? Range { get; }
 
