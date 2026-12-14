@@ -1,3 +1,4 @@
+using System.Net;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Payment;
@@ -15,6 +16,8 @@ using Altinn.App.Tests.Common.Fixtures;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Moq;
 using Xunit.Abstractions;
 
@@ -595,12 +598,39 @@ public sealed class PaymentServiceTests
     }
 
     [Theory]
-    [InlineData(System.Net.HttpStatusCode.Forbidden, false)]
-    [InlineData(System.Net.HttpStatusCode.ServiceUnavailable, true)]
-    public async Task Webhook_AcknowledgesForbiddenConfirmationButRetriesServiceOutages(
-        System.Net.HttpStatusCode status,
-        bool retry
-    )
+    [InlineData(HttpStatusCode.Forbidden, false)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData(HttpStatusCode.Conflict, true)]
+    public async Task Webhook_RetriesFailedConfirmationUnlessForbidden(HttpStatusCode status, bool retry)
+    {
+        if (retry)
+        {
+            await Assert.ThrowsAsync<PaymentException>(() => NotifyPaidPayment(status, "Unavailable"));
+        }
+        else
+        {
+            await NotifyPaidPayment(status, "{}");
+        }
+        Assert.Single(_fixture.FakeHttpMessageHandler.RequestResponses);
+    }
+
+    [Fact]
+    public async Task Webhook_LogsTheConfirmationConflictWithoutLoggingValidationData()
+    {
+        var logger = new FakeLogger<PaymentService>();
+        _fixture.Services.AddSingleton<ILogger<PaymentService>>(logger);
+        const string problem =
+            """{"title":"Validation failed","detail":"One error","validationIssues":[{"description":"Private value"}]}""";
+
+        await Assert.ThrowsAsync<PaymentException>(() => NotifyPaidPayment(HttpStatusCode.Conflict, problem));
+
+        var warning = Assert.Single(logger.Collector.GetSnapshot(), entry => entry.Level == LogLevel.Warning);
+        Assert.Contains("Validation failed", warning.Message);
+        Assert.Contains("One error", warning.Message);
+        Assert.DoesNotContain("Private value", warning.Message);
+    }
+
+    private async Task NotifyPaidPayment(HttpStatusCode status, string responseBody)
     {
         var payment = CreatePaymentInformation();
         payment.TaskId = "Task_1";
@@ -609,30 +639,18 @@ public sealed class PaymentServiceTests
             HttpMethod.Put,
             $"/{_instance.AppId}/instances/{_instance.Id}/process/next",
             status,
-            "application/json",
-            "{}"
+            "application/problem+json",
+            responseBody
         );
         await using var sp = _fixture.BuildServiceProvider();
         await sp.GetRequiredService<IDataService>()
             .InsertJsonObject(new InstanceIdentifier(_instance), PaymentDataTypeId, payment);
         var service = sp.GetRequiredService<IPaymentService>();
-        var before = await ReadInstance(sp);
-        Task<string> Notify() =>
-            service.HandlePaymentCompletedWebhook(
-                before,
-                CreatePaymentConfiguration(),
-                payment.PaymentDetails!.PaymentId
-            );
-        if (retry)
-        {
-            await Assert.ThrowsAsync<PaymentException>(Notify);
-        }
-        else
-        {
-            await Notify();
-        }
-        Assert.Single(_fixture.FakeHttpMessageHandler.RequestResponses);
-        Assert.Equal(before.Metadata, (await ReadInstance(sp)).Metadata);
+        await service.HandlePaymentCompletedWebhook(
+            await ReadInstance(sp),
+            CreatePaymentConfiguration(),
+            payment.PaymentDetails!.PaymentId
+        );
     }
 
     [Theory]

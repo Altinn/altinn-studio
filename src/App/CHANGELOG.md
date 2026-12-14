@@ -53,7 +53,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- A stale payment update cannot overwrite a newer status. If the process advances during a user action, `process/next` returns a conflict instead of applying that action to the next task. ([#22566](https://github.com/Altinn/altinn-studio/pull/22566))
+- A stale payment update cannot overwrite a newer status. ([#22566](https://github.com/Altinn/altinn-studio/pull/22566))
+- If the process advances during a user action, `process/next` returns a conflict instead of applying that action to the next task. ([#22566](https://github.com/Altinn/altinn-studio/pull/22566))
 - New Nets checkouts can finish after the form closes if the app policy grants the service owner `confirm` on the payment task. Otherwise the payer must return and confirm. ([#22566](https://github.com/Altinn/altinn-studio/pull/22566))
 - You can go back to change an unpaid order or retry a cancelled payment. After payment, the form keeps the order intact and asks you to continue. Nets orders count as paid only when the full amount has been charged. ([#22565](https://github.com/Altinn/altinn-studio/pull/22565))
 - Two simultaneous Pay requests now return only one checkout. Retrying a free order also keeps a single payment record. ([#22565](https://github.com/Altinn/altinn-studio/pull/22565))

@@ -1,7 +1,10 @@
+using System.Net;
+using System.Text.Json;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features.Payment.Exceptions;
 using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Features.Payment.Processors;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
@@ -9,6 +12,7 @@ using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -349,15 +353,32 @@ internal class PaymentService : IPaymentService
             "application/json"
         );
         using var response = await client.PutAsync($"instances/{instance.Id}/process/next", content, cancellationToken);
-        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        if (response.StatusCode == HttpStatusCode.Forbidden)
         {
             // Payment is already stored. Repeated delivery cannot grant permission to confirm the task.
-            _logger.LogWarning(
+            _logger.LogInformation(
                 "Payment was recorded for {InstanceId}, but the service owner could not confirm task {TaskId}. Check the app policy for the confirm action. The payer can still confirm in the form.",
                 instance.Id,
                 instance.Process.CurrentTask.ElementId
             );
             return;
+        }
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            try
+            {
+                var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(cancellationToken);
+                _logger.LogWarning(
+                    "Payment confirmation conflicted for {InstanceId}. {Title} {Detail}",
+                    instance.Id,
+                    LogSanitizer.Sanitize(problem?.Title),
+                    LogSanitizer.Sanitize(problem?.Detail)
+                );
+            }
+            catch (JsonException)
+            {
+                // A non-JSON response must not mask the original confirmation failure.
+            }
         }
         if (!response.IsSuccessStatusCode)
         {

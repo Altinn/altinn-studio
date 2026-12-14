@@ -122,7 +122,7 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
     [Theory]
     [InlineData(false, HttpStatusCode.OK)]
     [InlineData(true, HttpStatusCode.Forbidden)]
-    public async Task AutomaticConfirmationRequiresTheCurrentVersionAndPermissionOnThePaymentTask(
+    public async Task ServiceOwnerConfirmationRequiresTheCurrentVersionAndPermissionOnTheTask(
         bool restricted,
         HttpStatusCode expected
     )
