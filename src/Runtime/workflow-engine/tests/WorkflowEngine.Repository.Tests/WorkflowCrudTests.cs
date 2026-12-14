@@ -423,6 +423,33 @@ public sealed class WorkflowCrudTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EnqueueWorkflow_WithTimesInAnotherOffset_StoresTheSameInstants()
+    {
+        // The caller picks the offset, and Npgsql refuses to write any but UTC to a timestamp with time zone column.
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var startAt = new DateTimeOffset(2099, 6, 1, 9, 0, 0, TimeSpan.FromHours(1));
+        var deadline = startAt.AddMinutes(5);
+        var (request, metadata, _, _) = WorkflowTestHelper.CreateRequest(startAt: startAt);
+
+        var workflow = await WorkflowTestHelper.EnqueueWorkflow(
+            repo,
+            context,
+            request with
+            {
+                Deadline = deadline,
+            },
+            metadata
+        );
+
+        var dbWorkflow = await fixture.GetWorkflow(workflow.DatabaseId);
+        Assert.NotNull(dbWorkflow);
+        Assert.Equal(startAt, dbWorkflow.StartAt);
+        Assert.Equal(startAt, dbWorkflow.BackoffUntil);
+        Assert.Equal(deadline, dbWorkflow.Deadline);
+    }
+
+    [Fact]
     public async Task GetActiveWorkflows_IncludesRequeuedStep()
     {
         await using var context = fixture.CreateDbContext();
