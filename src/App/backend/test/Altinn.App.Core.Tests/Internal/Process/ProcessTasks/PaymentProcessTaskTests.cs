@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.Payment.Exceptions;
 using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Features.Payment.Processors;
 using Altinn.App.Core.Features.Process;
@@ -343,44 +344,121 @@ public class PaymentProcessTaskTests
     }
 
     [Fact]
-    public async Task Abandon_ShouldTerminateProcessorAndRemovePaymentData()
+    public async Task PrepareAbandon_StoredPaymentIsPaid_RefusesWithoutContactingTheProcessor()
     {
-        PaymentInformation paymentInformation = CreatePaymentInformation(PaymentStatus.Created);
-        string paymentId = paymentInformation.PaymentDetails!.PaymentId;
-        DataElement paymentDataElement = CreatePaymentDataElement();
-        Instance instance = CreateInstance(paymentDataElement);
-        var dataMutator = CreateDataMutator(instance);
-        dataMutator
-            .Setup(x => x.GetBinaryData(paymentDataElement))
-            .ReturnsAsync(JsonSerializer.SerializeToUtf8Bytes(paymentInformation));
+        var (data, _) = StoredPayment(PaymentStatus.Paid);
 
-        var altinnTaskExtension = new AltinnTaskExtension { PaymentConfiguration = CreatePaymentConfiguration() };
-        _processReaderMock.Setup(x => x.GetAltinnTaskExtension(It.IsAny<string>())).Returns(altinnTaskExtension);
+        var issue = await _paymentProcessTask.PrepareAbandon(data.Object, CancellationToken.None);
+
+        Assert.Equal("PaymentAlreadyCompleted", issue?.Code);
+        _paymentProcessorMock.VerifyNoOtherCalls();
+        data.Verify(x => x.RemoveDataElement(It.IsAny<DataElementIdentifier>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task PrepareAbandon_DuplicateRecords_RefusesBeforeCancellingEither()
+    {
+        var (data, _) = StoredPayment(PaymentStatus.Created);
+        data.Object.Instance.Data.Add(CreatePaymentDataElement());
+
+        var issue = await _paymentProcessTask.PrepareAbandon(data.Object, CancellationToken.None);
+
+        Assert.Equal("TooManyDataElementsOfType", issue?.Code);
+        _paymentProcessorMock.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(true, PaymentStatus.Cancelled, null)]
+    [InlineData(false, PaymentStatus.Cancelled, null)]
+    [InlineData(false, PaymentStatus.Paid, "PaymentAlreadyCompleted")]
+    public async Task PrepareAbandon_StagesTheProcessorOutcomeBeforeLeavingOrRefusing(
+        bool terminated,
+        PaymentStatus status,
+        string? refusal
+    )
+    {
+        var (data, element) = StoredPayment(PaymentStatus.Created);
+        var instance = data.Object.Instance;
         _paymentProcessorMock
-            .Setup(x =>
-                x.TerminatePayment(
-                    instance,
-                    It.Is<PaymentInformation>(payment =>
-                        payment.PaymentDetails != null && payment.PaymentDetails.PaymentId == paymentId
-                    ),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(true);
+            .Setup(p => p.TerminatePayment(instance, It.IsAny<PaymentInformation>()))
+            .ReturnsAsync(terminated);
+        if (!terminated)
+        {
+            _paymentProcessorMock
+                .Setup(p => p.GetPaymentStatus(instance, "payment-123", 125m, null))
+                .ReturnsAsync((status, new PaymentDetails { PaymentId = "payment-123", PaymentType = "CARD" }));
+        }
+        PaymentInformation? staged = null;
+        data.Setup(d => d.UpdateBinaryDataElement(element, "application/json", It.IsAny<ReadOnlyMemory<byte>>()))
+            .Callback<DataElementIdentifier, string, ReadOnlyMemory<byte>>(
+                (_, _, bytes) =>
+                    staged = JsonSerializer.Deserialize<PaymentInformation>(bytes.Span, JsonSerializerOptions.Web)
+            );
 
-        StageResult result = await RunAbandon(dataMutator.Object);
-        Assert.IsType<CompletedStageResult>(result);
+        var issue = await _paymentProcessTask.PrepareAbandon(data.Object, CancellationToken.None);
 
-        _paymentProcessorMock.Verify(x =>
-            x.TerminatePayment(
-                instance,
-                It.Is<PaymentInformation>(payment =>
-                    payment.PaymentDetails != null && payment.PaymentDetails.PaymentId == paymentId
-                ),
-                It.IsAny<CancellationToken>()
-            )
+        Assert.Equal(refusal, issue?.Code);
+        Assert.Equal(status, staged?.Status);
+        if (!terminated)
+        {
+            Assert.Equal("CARD", staged?.PaymentDetails?.PaymentType);
+        }
+        data.Verify(x => x.RemoveDataElement(It.IsAny<DataElementIdentifier>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(PaymentStatus.Created, PaymentStatus.Created, "payment-123")]
+    [InlineData(PaymentStatus.Failed, PaymentStatus.Cancelled, "different-checkout")]
+    public async Task PrepareAbandon_UnconfirmedCancellation_DoesNotStageAChange(
+        PaymentStatus storedStatus,
+        PaymentStatus processorStatus,
+        string paymentId
+    )
+    {
+        var (data, _) = StoredPayment(storedStatus);
+        _paymentProcessorMock
+            .Setup(p => p.GetPaymentStatus(data.Object.Instance, "payment-123", 125m, null))
+            .ReturnsAsync((processorStatus, new PaymentDetails { PaymentId = paymentId }));
+
+        await Assert.ThrowsAsync<PaymentException>(() =>
+            _paymentProcessTask.PrepareAbandon(data.Object, CancellationToken.None)
         );
-        dataMutator.Verify(x => x.RemoveDataElement(paymentDataElement));
+
+        data.Verify(
+            x =>
+                x.UpdateBinaryDataElement(
+                    It.IsAny<DataElementIdentifier>(),
+                    It.IsAny<string>(),
+                    It.IsAny<ReadOnlyMemory<byte>>()
+                ),
+            Times.Never
+        );
+        data.Verify(x => x.RemoveDataElement(It.IsAny<DataElementIdentifier>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(PaymentStatus.Skipped)]
+    [InlineData(PaymentStatus.Cancelled)]
+    public async Task Abandon_RemovesClosedPaymentWithoutCallingTheProcessor(PaymentStatus status)
+    {
+        var (data, element) = StoredPayment(status);
+
+        Assert.Null(await _paymentProcessTask.PrepareAbandon(data.Object, CancellationToken.None));
+        Assert.IsType<CompletedStageResult>(await RunAbandon(data.Object));
+
+        _paymentProcessorMock.VerifyNoOtherCalls();
+        data.Verify(x => x.RemoveDataElement(element), Times.Once);
+    }
+
+    private (Mock<IInstanceDataMutator> Data, DataElement Element) StoredPayment(PaymentStatus status)
+    {
+        var element = CreatePaymentDataElement();
+        var data = CreateDataMutator(CreateInstance(element));
+        _processReaderMock
+            .Setup(r => r.GetAltinnTaskExtension("Task_1"))
+            .Returns(new AltinnTaskExtension { PaymentConfiguration = CreatePaymentConfiguration() });
+        SetupPaymentInformation(data, element, status);
+        return (data, element);
     }
 
     [Fact]

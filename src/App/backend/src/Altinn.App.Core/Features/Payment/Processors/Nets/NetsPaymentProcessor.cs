@@ -202,9 +202,21 @@ internal class NetsPaymentProcessor : IPaymentProcessor
         NetsPayment payment =
             httpApiResult.Result.Payment
             ?? throw new PaymentException("Payment information is null in the response from Nets");
-        decimal? chargedAmount = payment.Summary?.ChargedAmount;
+        if (payment.PaymentId is not null && payment.PaymentId != paymentId)
+        {
+            throw new PaymentException("Nets returned a different payment than the one requested.");
+        }
 
-        PaymentStatus status = chargedAmount > 0 ? PaymentStatus.Paid : PaymentStatus.Created;
+        // Match the amount sent at checkout. Nets also sends charge notifications for partial captures.
+        int expectedAmount = (int)(expectedTotalIncVat * LowestMonetaryUnitMultiplier);
+        decimal chargedAmount = payment.Summary?.ChargedAmount ?? 0;
+        PaymentStatus status = chargedAmount switch
+        {
+            > 0 when chargedAmount == expectedAmount => PaymentStatus.Paid,
+            0 when payment.Terminated is not null => PaymentStatus.Cancelled,
+            0 when expectedAmount > 0 && payment.Summary?.CancelledAmount == expectedAmount => PaymentStatus.Cancelled,
+            _ => PaymentStatus.Created,
+        };
         NetsPaymentDetails? paymentPaymentDetails = payment.PaymentDetails;
 
         NetsCheckoutUrls checkout =

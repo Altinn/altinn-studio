@@ -6,6 +6,7 @@ using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.UserAction;
+using Altinn.App.Core.Models.Validation;
 using Microsoft.Extensions.Logging;
 
 namespace Altinn.App.Core.Features.Action;
@@ -63,9 +64,22 @@ internal class PaymentUserAction : IUserAction
             throw new ApplicationConfigException("PaymentConfig is missing in the payment process task configuration.");
         }
 
+        ValidAltinnPaymentConfiguration configuration = paymentConfiguration.Validate();
+        if (context.DataMutator.GetDataElementsForType(configuration.PaymentDataType).Skip(1).Any())
+        {
+            return UserActionResult.FailureResult(
+                error: new ActionError
+                {
+                    Code = ValidationIssueCodes.InstanceCodes.TooManyDataElementsOfType,
+                    Message = "There is more than one payment for this task.",
+                },
+                errorType: ProcessErrorType.Conflict
+            );
+        }
+
         (PaymentInformation paymentInformation, bool alreadyPaid) = await _paymentService.StartPayment(
             context.Instance,
-            paymentConfiguration.Validate(),
+            configuration,
             context.Language,
             context.CancellationToken
         );

@@ -138,6 +138,20 @@ public class PaymentUserActionTests
             );
     }
 
+    [Fact]
+    public async Task Pay_WithDuplicatePayments_RefusesToStartAnother()
+    {
+        Instance instance = CreateInstance();
+        instance.Data.Add(new DataElement { DataType = "paymentInformation" });
+        instance.Data.Add(new DataElement { DataType = "paymentInformation" });
+
+        var result = await CreatePaymentUserAction().HandleAction(CreateUserActionContext(instance, 1337));
+
+        Assert.Equal(ProcessErrorType.Conflict, result.ErrorType);
+        Assert.Equal("TooManyDataElementsOfType", result.Error.Code);
+        _paymentServiceMock.VerifyNoOtherCalls();
+    }
+
     private static UserActionContext CreateUserActionContext(Instance instance, int userId)
     {
         var dataMutator = new Mock<IInstanceDataMutator>();

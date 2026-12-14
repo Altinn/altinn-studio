@@ -46,6 +46,11 @@ export const PaymentComponent = ({ baseComponentId }: PropsFromGenericComponent<
   if (useIsSubformPage()) {
     throw new Error('Cannot use PaymentComponent in a subform');
   }
+  const canRetry =
+    paymentInfo?.status === PaymentStatus.Created ||
+    paymentInfo?.status === PaymentStatus.Cancelled ||
+    paymentInfo?.status === PaymentStatus.Failed ||
+    !!paymentError;
   const disabled = isAnyProcessing || isConfirming || isRejecting;
   const navigateBasedOnProcess = useCallback(
     async (shouldConfirmIfNoNavigate: boolean) => {
@@ -112,7 +117,7 @@ export const PaymentComponent = ({ baseComponentId }: PropsFromGenericComponent<
           )}
         </div>
         <div className={classes.buttonContainer}>
-          {(paymentInfo?.status === PaymentStatus.Created || paymentError) && (
+          {canRetry && (
             <>
               <Button
                 variant='secondary'
@@ -125,6 +130,7 @@ export const PaymentComponent = ({ baseComponentId }: PropsFromGenericComponent<
               </Button>
               <Button
                 color='success'
+                disabled={disabled}
                 onClick={performPayment}
               >
                 <Lang id='payment.pay' />

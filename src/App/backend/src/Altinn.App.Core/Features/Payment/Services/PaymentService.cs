@@ -81,26 +81,30 @@ internal class PaymentService : IPaymentService
                     cancellationToken: cancellationToken
                 );
 
-            if (existingPaymentInformation?.PaymentDetails != null)
+            if (existingPaymentInformation is not null)
             {
+                await PaymentProcessors.CancelUnlessPaid(
+                    _appImplementationFactory,
+                    instance,
+                    existingPaymentInformation,
+                    language,
+                    cancellationToken
+                );
                 if (existingPaymentInformation.Status == PaymentStatus.Paid)
                 {
-                    _logger.LogWarning(
-                        "Payment with payment id {PaymentId} already paid for instance {InstanceId}. Cannot start new payment.",
-                        existingPaymentInformation.PaymentDetails.PaymentId,
-                        instance.Id
-                    );
-
                     return (existingPaymentInformation, true);
                 }
 
-                _logger.LogWarning(
-                    "Payment with payment id {PaymentId} already started for instance {InstanceId}. Trying to cancel before creating new payment.",
-                    existingPaymentInformation.PaymentDetails.PaymentId,
-                    instance.Id
+                // Once the checkout is closed, finish removing it even if the user disconnects.
+                bool deleted = await _dataService.DeleteById(
+                    new InstanceIdentifier(instance),
+                    dataElementId,
+                    cancellationToken: CancellationToken.None
                 );
-
-                await CancelAndDelete(instance, dataElementId, existingPaymentInformation, cancellationToken);
+                if (!deleted)
+                {
+                    throw new PaymentException("Could not remove the previous payment.");
+                }
             }
 
             OrderDetails orderDetails;
@@ -120,14 +124,10 @@ internal class PaymentService : IPaymentService
                     throw;
                 }
             }
-            var paymentProcessors = _appImplementationFactory.GetAll<IPaymentProcessor>();
-            IPaymentProcessor paymentProcessor =
-                paymentProcessors.FirstOrDefault(p => p.PaymentProcessorId == orderDetails.PaymentProcessorId)
-                ?? throw new PaymentException(
-                    $"Payment processor with ID '{orderDetails.PaymentProcessorId}' not found for instance {instance.Id}."
-                );
+            IPaymentProcessor paymentProcessor = _appImplementationFactory.GetPaymentProcessor(
+                orderDetails.PaymentProcessorId
+            );
 
-            //If the sum of the order is 0, we can skip invoking the payment processor.
             PaymentDetails? startedPayment =
                 orderDetails.TotalPriceIncVat > 0
                     ? await paymentProcessor.StartPayment(instance, orderDetails, language, cancellationToken)
@@ -449,49 +449,5 @@ internal class PaymentService : IPaymentService
         }
 
         return paymentInformation.Status;
-    }
-
-    private async Task CancelAndDelete(
-        Instance instance,
-        Guid dataElementId,
-        PaymentInformation paymentInformation,
-        CancellationToken cancellationToken
-    )
-    {
-        if (paymentInformation.Status == PaymentStatus.Paid)
-        {
-            _logger.LogDebug("Payment already paid for instance {InstanceId}. Aborting cancellation.", instance.Id);
-            return;
-        }
-
-        if (paymentInformation.Status != PaymentStatus.Skipped)
-        {
-            string paymentProcessorId = paymentInformation.OrderDetails.PaymentProcessorId;
-            var paymentProcessors = _appImplementationFactory.GetAll<IPaymentProcessor>();
-            IPaymentProcessor paymentProcessor =
-                paymentProcessors.FirstOrDefault(pp => pp.PaymentProcessorId == paymentProcessorId)
-                ?? throw new PaymentException($"Payment processor with ID '{paymentProcessorId}' not found.");
-
-            bool success = await paymentProcessor.TerminatePayment(instance, paymentInformation, cancellationToken);
-            string paymentId = paymentInformation.PaymentDetails?.PaymentId ?? "missing";
-
-            if (!success)
-            {
-                throw new PaymentException(
-                    $"Unable to cancel existing {paymentProcessorId} payment with ID: {paymentId}."
-                );
-            }
-
-            _logger.LogDebug("Payment {PaymentId} cancelled for instance {InstanceId}.", paymentId, instance.Id);
-        }
-
-        // Once the processor has terminated the payment, the stale record must go regardless of the request's
-        // fate: left behind, the next attempt would try to terminate the same payment again.
-        await _dataService.DeleteById(
-            new InstanceIdentifier(instance),
-            dataElementId,
-            cancellationToken: CancellationToken.None
-        );
-        _logger.LogDebug("Payment information for deleted for instance {InstanceId}.", instance.Id);
     }
 }

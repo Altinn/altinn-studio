@@ -133,6 +133,14 @@ An app changes one of these texts by adding a text resource with the same key.
 | nn | Betalinga er ikkje fullført. |
 | en | The payment is not complete. |
 
+## `validation_errors.payment_already_completed`
+
+| Language | Default text |
+|---|---|
+| nb | Du har allerede betalt. Gå videre for å fullføre. |
+| nn | Du har allereie betalt. Gå vidare for å fullføre. |
+| en | You have already paid. Continue to finish. |
+
 ## `validation_errors.required`
 
 | Language | Default text |

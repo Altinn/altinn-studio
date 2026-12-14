@@ -351,81 +351,62 @@ public sealed class PaymentServiceTests
         _fixture.VerifyMocks();
     }
 
-    [Fact]
-    public async Task CancelPayment_ShouldCallCancelAndDelete_WhenPaymentIsNotPaid()
+    [Theory]
+    [InlineData(PaymentStatus.Cancelled)]
+    [InlineData(PaymentStatus.Failed)]
+    [InlineData(PaymentStatus.Skipped)]
+    public async Task StartPayment_ReplacesClosedPaymentWithoutTerminatingItAgain(PaymentStatus status)
     {
-        // Arrange
-        ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
-        OrderDetails orderDetails = CreateOrderDetails();
-        PaymentInformation paymentInformation = CreatePaymentInformation();
-        PaymentDetails paymentDetails =
-            paymentInformation.PaymentDetails ?? throw new NullReferenceException("PaymentDetails should not be null");
-
-        paymentInformation.Status = PaymentStatus.Cancelled;
-
-        SetupPaymentProcessor(orderDetails);
+        OrderDetails order = CreateOrderDetails();
+        SetupPaymentProcessor(order);
+        var existing = CreatePaymentInformation();
+        existing.Status = status;
+        if (status is PaymentStatus.Skipped or PaymentStatus.Failed)
+        {
+            existing.PaymentDetails = null;
+        }
         _fixture
             .Mock<IPaymentProcessor>()
-            .Setup(p => p.StartPayment(_instance, orderDetails, Language))
-            .ReturnsAsync(paymentDetails)
-            .Verifiable(Times.Once);
+            .Setup(p => p.StartPayment(_instance, order, Language))
+            .ReturnsAsync(new PaymentDetails { PaymentId = "new" });
 
-        _fixture
-            .Mock<IDataService>()
-            .Setup(ds =>
-                ds.GetByType<PaymentInformation>(
-                    It.IsAny<Instance>(),
-                    It.IsAny<string>(),
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync((Guid.NewGuid(), paymentInformation))
-            .Verifiable(Times.Once);
-
-        _fixture
-            .Mock<IDataService>()
-            .Setup(ds =>
-                ds.DeleteById(
-                    It.IsAny<InstanceIdentifier>(),
-                    It.IsAny<Guid>(),
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(true)
-            .Verifiable(Times.Once);
-
-        _fixture
-            .Mock<IDataService>()
-            .Setup(x =>
-                x.InsertJsonObject(
-                    It.IsAny<InstanceIdentifier>(),
-                    paymentConfiguration.PaymentDataType!,
-                    It.IsAny<object>(),
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(new DataElement())
-            .Verifiable(Times.Once);
-
-        _fixture
-            .Mock<IPaymentProcessor>()
-            .Setup(pp =>
-                pp.TerminatePayment(It.IsAny<Instance>(), It.IsAny<PaymentInformation>(), It.IsAny<CancellationToken>())
-            )
-            .ReturnsAsync(true)
-            .Verifiable(Times.Once);
-
-        // Act
         await using var sp = _fixture.BuildServiceProvider();
-        var paymentService = sp.GetRequiredService<IPaymentService>();
-        var (paymentInfo, alreadyPaid) = await paymentService.StartPayment(_instance, paymentConfiguration, Language);
-        Assert.False(alreadyPaid);
-        Assert.Equal(PaymentStatus.Created, paymentInfo.Status);
-        Assert.Equal(orderDetails, paymentInfo.OrderDetails);
-        _fixture.VerifyMocks();
+        var dataService = sp.GetRequiredService<IDataService>();
+        await dataService.InsertJsonObject(new InstanceIdentifier(_instance), PaymentDataTypeId, existing);
+
+        var service = sp.GetRequiredService<IPaymentService>();
+        await service.StartPayment(_instance, CreatePaymentConfiguration(), Language);
+
+        var (_, stored) = await dataService.GetByType<PaymentInformation>(_instance, PaymentDataTypeId);
+        Assert.Equal("new", stored?.PaymentDetails?.PaymentId);
+    }
+
+    [Fact]
+    public async Task StartPayment_WhenTheCheckoutWasPaidBeforeCancellation_KeepsIt()
+    {
+        var existing = CreatePaymentInformation();
+        _fixture.Mock<IOrderDetailsCalculator>();
+        var processor = _fixture.Mock<IPaymentProcessor>();
+        processor.Setup(p => p.PaymentProcessorId).Returns(existing.OrderDetails.PaymentProcessorId);
+        processor.Setup(p => p.TerminatePayment(_instance, It.IsAny<PaymentInformation>())).ReturnsAsync(false);
+        processor
+            .Setup(p => p.GetPaymentStatus(_instance, existing.PaymentDetails!.PaymentId, 0m, Language))
+            .ReturnsAsync((PaymentStatus.Paid, existing.PaymentDetails!));
+
+        await using var sp = _fixture.BuildServiceProvider();
+        var dataService = sp.GetRequiredService<IDataService>();
+        DataElement original = await dataService.InsertJsonObject(
+            new InstanceIdentifier(_instance),
+            PaymentDataTypeId,
+            existing
+        );
+
+        var service = sp.GetRequiredService<IPaymentService>();
+        var (payment, alreadyPaid) = await service.StartPayment(_instance, CreatePaymentConfiguration(), Language);
+
+        Assert.True(alreadyPaid);
+        Assert.Equal(PaymentStatus.Paid, payment.Status);
+        Assert.Equal(original.Id, Assert.Single(_instance.Data).Id);
     }
 
     [Fact]
@@ -469,6 +450,12 @@ public sealed class PaymentServiceTests
                 pp.TerminatePayment(It.IsAny<Instance>(), It.IsAny<PaymentInformation>(), It.IsAny<CancellationToken>())
             )
             .ReturnsAsync(false)
+            .Verifiable(Times.Once);
+
+        _fixture
+            .Mock<IPaymentProcessor>()
+            .Setup(p => p.GetPaymentStatus(_instance, paymentDetails.PaymentId, 0m, Language))
+            .ReturnsAsync((PaymentStatus.Created, paymentDetails))
             .Verifiable(Times.Once);
 
         // Act
