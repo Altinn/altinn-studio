@@ -13,6 +13,7 @@ export function getGlobalPageSettingsMock(): GlobalPageSettings {
     expandedWidth: false,
     showProgress: false,
     hideOptionalIndicator: false,
+    requiredIndicatorStyle: 'tag',
     autoSaveBehavior: 'onChangeFormData',
     taskNavigation: [],
     navigationTitle: undefined,

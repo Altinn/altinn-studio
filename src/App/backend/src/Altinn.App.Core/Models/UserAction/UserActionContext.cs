@@ -97,4 +97,9 @@ public class UserActionContext
     public CancellationToken CancellationToken { get; }
 
     internal IAltinnCdnClient? AltinnCdnClient { get; set; }
+
+    /// <summary>
+    /// Set when the action runs in <c>process/next</c>, which can sign a task's own form data.
+    /// </summary>
+    internal bool RunsInProcessNext { get; init; }
 }

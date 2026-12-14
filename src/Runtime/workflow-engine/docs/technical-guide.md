@@ -96,6 +96,45 @@ clock. Both reset when the step defers or is resumed.
 When a step exhausts its retries, the engine records the error in the step's `ErrorHistory`, marks the step and the
 workflow `Failed`, and marks the workflows that depend on it `DependencyFailed`.
 
+### An earlier attempt the engine did not settle
+
+A step can run again after an attempt whose outcome the engine never learned: the attempt timed out, the engine shut
+down mid-step, the workflow was cancelled mid-step and then resumed, or its worker died and the workflow was
+[reclaimed](#heartbeat--stale-recovery). That attempt may still have done its work.
+`CommandExecutionContext.EarlierAttemptUnsettled` (`earlierAttemptUnsettled` on the app callback) tells the command, so
+that it can check what the earlier attempt did before it does the work again. `RequeueCount` cannot say this: a
+shutdown, a cancellation and a reclaim record no failure, and a deferral resets it.
+
+The flag is a property of the step, `true` when the step carries one of these marks:
+
+- an entry in its `ErrorHistory`: an attempt failed or timed out, also one that failed the step before a
+  [resume](#resume);
+- an `InterruptedAt`: a shutdown or a cancellation cut off an attempt while it ran, or the reclaim sweep took the
+  workflow from a worker that stopped heartbeating. The sweep marks the workflow's first unfinished step, the one that
+  was in flight, since each step's result is written back, fenced by the lease, before the next one starts. It reads the
+  steps in a second statement, after it has locked the workflow, so it sees every write-back that committed before, and
+  a later one fails its lease check. It does not go by the step's `Processing` status, which is written on a best-effort
+  basis. The sweep marks the step the same way when it fails a workflow that reached the reclaim limit.
+
+A deferral clears neither, so a re-check after a deferral keeps the flag until the step completes. A resume, a
+dependency recovery or a reclaim marks nothing else: a workflow condemned by a failed dependency before its step ran
+gets `false` on that step's first attempt.
+
+Each `true` that turns out wrong costs a careful command one check:
+
+- an attempt that failed before it reached the command, such as one the engine could not send;
+- a resumed step whose error entries the engine wrote itself, such as an operator's `fail` of a parked step or an
+  expired wait budget;
+- a reclaim of a host that stalled after its claim but before it loaded the workflow, or that sat between two steps,
+  so that the marked step never started there;
+- a step that failed once and then defers, which is flagged on every re-check until it completes.
+
+The happy path is never flagged: a step that runs once, or defers and is checked again without a failure, gets `false`.
+
+No flag can fix one overlap. The engine does not stop the call of an attempt whose host lost its lease, so that attempt
+can still be running when the flagged one checks, find nothing yet, and both do the work. Only a command whose external
+effects are keyed on the step, or that can stop the old attempt, avoids doing them twice.
+
 ## Deferral (durable yield)
 
 Some work starts now and is confirmed later: an eFormidling shipment, a payment capture, a signing order. The step can
@@ -1124,6 +1163,9 @@ runs a step by calling back to the app.
 - **Validation**: the engine validates every context field at enqueue, so an invalid request never enters the queue.
 - **Mailbox**: on a receive workflow's first step, the callback carries the block that
   [what the app is handed](#what-the-app-is-handed) describes. It is `null` on every other callback.
+- **Unsettled attempts**: the callback carries `earlierAttemptUnsettled`, `true` when an earlier attempt of the step
+  may have done its work without the engine knowing. See
+  [an earlier attempt the engine did not settle](#an-earlier-attempt-the-engine-did-not-settle).
 - **Telemetry**: the command names the app instance on the step's span and the workflow's entry span through
   [`GetTelemetryAttributes`](#domain-attributes-on-spans), so `{span.altinn.instance.guid="<guid>"}` in TraceQL finds
   the engine's work on an instance. Its `AppCommand.Execute` client span carries the command key. These keys are the

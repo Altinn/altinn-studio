@@ -62,7 +62,20 @@ internal static class V9PackageVersionResolver
         return latest.OriginalVersion ?? latest.ToNormalizedString();
     }
 
-    private static async Task<IReadOnlyList<string>> SearchPackageVersions(
+    /// <summary>The newest of <paramref name="versions"/> with major version <paramref name="major"/>, stable before prerelease.</summary>
+    internal static string? LatestOfMajor(IEnumerable<string> versions, int major)
+    {
+        var latest = versions
+            .Select(value => NuGetVersion.TryParse(value, out var version) ? version : null)
+            .OfType<NuGetVersion>()
+            .Where(v => v.Major == major)
+            .OrderBy(v => v.IsPrerelease)
+            .ThenByDescending(v => v)
+            .FirstOrDefault();
+        return latest is null ? null : latest.OriginalVersion ?? latest.ToNormalizedString();
+    }
+
+    internal static async Task<IReadOnlyList<string>> SearchPackageVersions(
         string packageId,
         string projectFolder,
         CancellationToken cancellationToken

@@ -226,7 +226,7 @@ public sealed class InstanceDataUnitOfWorkTests
     }
 
     [Fact]
-    public async Task GetPersistedBinaryData_WithSnapshotBlobVersionIdStorageRejects_SendsQuotedIfMatchAndSurfacesStorageError()
+    public async Task GetPersistedBinaryData_InvalidBlobVersion_SendsQuotedIfMatchAndPropagatesBadRequest()
     {
         await using var setup = await BinaryDataUnitOfWorkSetup.Create(
             "content"u8.ToArray(),
@@ -238,6 +238,7 @@ public sealed class InstanceDataUnitOfWorkTests
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.Response.StatusCode);
+        Assert.Null(setup.DataMutator.ReadFailure);
         var request = Assert.Single(
             setup.Services.Storage.RequestsResponses,
             request => request.RequestMethod == HttpMethod.Get
@@ -246,7 +247,7 @@ public sealed class InstanceDataUnitOfWorkTests
     }
 
     [Fact]
-    public async Task GetPersistedBinaryData_WhenSnapshotBlobVersionIdIsStale_ThrowsTypedConflictAndKeepsBaseline()
+    public async Task GetPersistedBinaryData_StaleBlobVersion_RecordsConflictAndKeepsBaseline()
     {
         await using var setup = await BinaryDataUnitOfWorkSetup.Create(
             "content"u8.ToArray(),
@@ -262,57 +263,68 @@ public sealed class InstanceDataUnitOfWorkTests
         Assert.Equal(setup.DataMutator.Instance.Id, exception.InstanceId);
         Assert.Equal(Guid.Parse(setup.DataElement.Id), exception.DataElementId);
         Assert.IsType<PlatformHttpException>(exception.InnerException);
+        Assert.Equal(setup.DataElement.Id, setup.DataMutator.ReadFailure?.Element.Id);
         Assert.Equal(
             BlobVersion(1),
             Assert
                 .Single(setup.DataMutator.Instance.Data, dataElement => dataElement.Id == setup.DataElement.Id)
                 .BlobVersionId
         );
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestUrl?.AbsolutePath.Contains("/versions/", StringComparison.Ordinal) == true
+    }
+
+    [Fact]
+    public async Task GetPersistedBinaryData_DeletedUnversionedElement_RethrowsAndRecordsNotFound()
+    {
+        await using var setup = await BinaryDataUnitOfWorkSetup.Create("content"u8.ToArray(), withoutBlobVersion: true);
+        var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(
+            setup.InstanceOwnerPartyId,
+            setup.InstanceGuid
+        );
+        storedInstance.Data.RemoveAll(dataElement => dataElement.Id == setup.DataElement.Id);
+
+        PlatformHttpException exception = await Assert.ThrowsAsync<PlatformHttpException>(() =>
+            setup.DataMutator.GetPersistedBinaryData(setup.DataElement)
+        );
+
+        Assert.Equal(HttpStatusCode.NotFound, exception.Response.StatusCode);
+        Assert.Equal(
+            new DataElementReadFailure(setup.DataElement, HttpStatusCode.NotFound),
+            setup.DataMutator.ReadFailure
         );
     }
 
     [Fact]
-    public async Task GetPersistedBinaryData_ReadingCapturedBlobVersions_WhenContentWasReplaced_ReturnsTheVersionItLists()
+    public async Task GetPersistedBinaryData_WithoutABlobVersion_DoesNotTreat412AsAVersionMismatch()
     {
-        byte[] capturedBytes = "content"u8.ToArray();
-        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
-            capturedBytes,
-            blobVersionId: BlobVersion(1),
-            forWorkflowCallback: true
+        PlatformHttpException storageException = CreatePlatformException(HttpStatusCode.PreconditionFailed);
+        var dataClientMock = new Mock<IDataClientWithStorageMetadata>(MockBehavior.Strict);
+        dataClientMock
+            .Setup(x =>
+                x.GetDataBytesWithExpectedBlobVersionId(
+                    It.IsAny<int>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    null,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(storageException);
+        DataType dataType = CreateBinaryDataType("attachment");
+        var dataElement = new DataElement
+        {
+            Id = Guid.NewGuid().ToString(),
+            DataType = dataType.Id,
+            ContentType = "application/octet-stream",
+        };
+        InstanceDataUnitOfWork unitOfWork = CreateStorageWriteUnitOfWork(dataClientMock, [dataElement], dataType);
+
+        PlatformHttpException actual = await Assert.ThrowsAsync<PlatformHttpException>(() =>
+            unitOfWork.GetPersistedBinaryData(dataElement)
         );
-        setup.Services.Storage.AddDataRaw(Guid.Parse(setup.DataElement.Id), "replaced"u8.ToArray(), BlobVersion(2));
 
-        ReadOnlyMemory<byte> bytes = await setup.DataMutator.GetPersistedBinaryData(setup.DataElement);
-
-        Assert.True(bytes.Span.SequenceEqual(capturedBytes));
-    }
-
-    [Fact]
-    public async Task GetPersistedBinaryData_ReadingCapturedBlobVersions_ReadsByBlobVersionAlsoWhenContentIsUnchanged()
-    {
-        byte[] capturedBytes = "content"u8.ToArray();
-        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
-            capturedBytes,
-            blobVersionId: BlobVersion(1),
-            forWorkflowCallback: true
-        );
-
-        ReadOnlyMemory<byte> bytes = await setup.DataMutator.GetPersistedBinaryData(setup.DataElement);
-
-        Assert.True(bytes.Span.SequenceEqual(capturedBytes));
-        Assert.Contains(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Get
-                && request.RequestUrl?.AbsolutePath.Contains("/versions/", StringComparison.Ordinal) == true
-        );
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestMethod == HttpMethod.Get && request.RequestHeaders.IfMatch.Count > 0
-        );
+        Assert.Same(storageException, actual);
+        Assert.Null(unitOfWork.ReadFailure);
     }
 
     [Fact]
@@ -380,7 +392,6 @@ public sealed class InstanceDataUnitOfWorkTests
             StorageVersionMetadata.Empty,
             metadataClient.Object,
             mutationClient.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -614,10 +625,11 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome firstOutcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "delete-cached-form",
+            callerResult: null,
             CancellationToken.None
         );
 
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, firstOutcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, firstOutcome.Kind);
         Assert.DoesNotContain(setup.DataMutator.Instance.Data, dataElement => dataElement.Id == formDataElement.Id);
         Assert.DoesNotContain(derivedFieldId, setup.DataMutator.Instance.DataValues.Keys);
         RequestResponse mutationRequest = Assert.Single(
@@ -635,10 +647,11 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome secondOutcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             new DataElementChanges([]),
             "after-cached-form-deletion",
+            callerResult: null,
             CancellationToken.None
         );
 
-        Assert.Equal(WorkflowAggregateSaveOutcome.NothingToSave, secondOutcome);
+        Assert.Equal(WorkflowAggregateSaveKind.NothingToSave, secondOutcome.Kind);
         Assert.Single(
             setup.Services.Storage.RequestsResponses,
             request =>
@@ -691,10 +704,11 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "delete-unread-form",
+            callerResult: null,
             CancellationToken.None
         );
 
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         RequestResponse mutationRequest = Assert.Single(
             setup.Services.Storage.RequestsResponses,
             request =>
@@ -985,7 +999,6 @@ public sealed class InstanceDataUnitOfWorkTests
             StorageVersionMetadata.Empty,
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -1360,6 +1373,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-data-values-key",
+            callerResult: null,
             CancellationToken.None
         );
 
@@ -1370,7 +1384,7 @@ public sealed class InstanceDataUnitOfWorkTests
                 && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         Assert.Equal(
             new Dictionary<string, string?> { ["caseNumber"] = "2026-1", ["eFormidlingShipmentStatus"] = "levert" },
             mutation.DataValues
@@ -1399,6 +1413,153 @@ public sealed class InstanceDataUnitOfWorkTests
     }
 
     [Fact]
+    public async Task SaveWorkflowOwnedAggregate_WithACallerResultAndNothingStaged_SavesTheResultAlone()
+    {
+        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
+            "initial"u8.ToArray(),
+            new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3),
+            seedStorageVersions: true,
+            blobVersionId: BlobVersion(1)
+        );
+
+        WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
+            setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
+            "workflow-result-key",
+            """{"kind":"completed"}""",
+            CancellationToken.None
+        );
+
+        RequestResponse mutationRequest = Assert.Single(
+            setup.Services.Storage.RequestsResponses,
+            request => request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        );
+        StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
+        Assert.Equal("""{"kind":"completed"}""", mutation.CallerResult);
+        Assert.Empty(mutation.UpdateDataElements);
+        Assert.Empty(mutation.DataValues);
+        Assert.Null(mutation.ProcessState);
+        Assert.Equal(7, setup.DataMutator.StorageVersions.InstanceVersion);
+    }
+
+    [Fact]
+    public async Task SaveWorkflowOwnedAggregate_WhenReplayed_AnswersTheCallerResultTheCommittedSaveCarried()
+    {
+        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
+            "initial"u8.ToArray(),
+            new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3),
+            seedStorageVersions: true,
+            blobVersionId: BlobVersion(1)
+        );
+        await setup.DataMutator.SaveWorkflowOwnedAggregate(
+            setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
+            "workflow-step-key",
+            "first",
+            CancellationToken.None
+        );
+
+        WorkflowAggregateSaveOutcome replayed = await setup.DataMutator.SaveWorkflowOwnedAggregate(
+            setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
+            "workflow-step-key",
+            "second",
+            CancellationToken.None
+        );
+
+        Assert.Equal(new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.Replayed, "first"), replayed);
+    }
+
+    [Fact]
+    public async Task LookUpCommittedWorkflowOwnedAggregate_WithNothingCommitted_SendsTheSavesPreconditionsAndReadsNothingElse()
+    {
+        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
+            "initial"u8.ToArray(),
+            new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3),
+            seedStorageVersions: true,
+            blobVersionId: BlobVersion(1)
+        );
+        int requestsBefore = setup.Services.Storage.RequestsResponses.Count;
+
+        WorkflowAggregateSaveOutcome? committed = await setup.DataMutator.LookUpCommittedWorkflowOwnedAggregate(
+            "workflow-step-key",
+            CancellationToken.None
+        );
+
+        Assert.Null(committed);
+        Assert.Equal(requestsBefore + 1, setup.Services.Storage.RequestsResponses.Count);
+        RequestResponse lookup = Assert.Single(
+            setup.Services.Storage.RequestsResponses,
+            request => request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        );
+        StorageInstanceMutationRequest mutation = DeserializeMutationRequest(lookup.RequestBody!);
+        Assert.Empty(mutation.UpdateDataElements);
+        Assert.Null(mutation.CallerResult);
+        Assert.Equal(
+            "workflow-step-key",
+            lookup.RequestHeaders.GetValues(StoragePreconditionHeaders.IdempotencyKeyHeaderName).Single()
+        );
+        Assert.Equal(
+            "7",
+            lookup.RequestHeaders.GetValues(StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName).Single()
+        );
+        Assert.Equal("3", lookup.RequestHeaders.GetValues("If-Process-State-Version-Match").Single());
+    }
+
+    [Fact]
+    public async Task LookUpCommittedWorkflowOwnedAggregate_AfterTheSaveCommitted_AnswersItsResultAndDropsWhatIsStaged()
+    {
+        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
+            "initial"u8.ToArray(),
+            new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3),
+            seedStorageVersions: true,
+            blobVersionId: BlobVersion(1)
+        );
+        await setup.DataMutator.SaveWorkflowOwnedAggregate(
+            setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
+            "workflow-step-key",
+            "first",
+            CancellationToken.None
+        );
+        setup.DataMutator.UpdateBinaryDataElement(
+            setup.DataElement,
+            setup.DataElement.ContentType!,
+            "staged"u8.ToArray()
+        );
+
+        WorkflowAggregateSaveOutcome? committed = await setup.DataMutator.LookUpCommittedWorkflowOwnedAggregate(
+            "workflow-step-key",
+            CancellationToken.None
+        );
+
+        Assert.Equal(new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.Replayed, "first"), committed);
+        Assert.Empty(setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false).AllChanges);
+    }
+
+    [Fact]
+    public async Task LookUpCommittedWorkflowOwnedAggregate_WhenTheInstanceMovedOn_FindsNothing()
+    {
+        await using var setup = await BinaryDataUnitOfWorkSetup.Create(
+            "initial"u8.ToArray(),
+            new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 3),
+            seedStorageVersions: true,
+            blobVersionId: BlobVersion(1)
+        );
+        setup.Services.Storage.SetStorageVersions(
+            setup.InstanceOwnerPartyId,
+            setup.InstanceGuid,
+            instanceVersion: 8,
+            processStateVersion: 3
+        );
+
+        WorkflowAggregateSaveOutcome? committed = await setup.DataMutator.LookUpCommittedWorkflowOwnedAggregate(
+            "workflow-step-key",
+            CancellationToken.None
+        );
+
+        Assert.Null(committed);
+        Assert.Equal(7, setup.DataMutator.StorageVersions.InstanceVersion);
+    }
+
+    [Fact]
     public async Task SaveWorkflowOwnedAggregate_CommitsDataWithWorkflowPreconditions()
     {
         byte[] initialBytes = Encoding.UTF8.GetBytes("""{"status":"created"}""");
@@ -1417,6 +1578,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-save-key",
+            callerResult: null,
             CancellationToken.None
         );
 
@@ -1426,7 +1588,7 @@ public sealed class InstanceDataUnitOfWorkTests
                 request.RequestMethod == HttpMethod.Post
                 && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         Assert.Equal("7", mutationRequest.RequestHeaders.GetValues("If-Instance-Version-Match").Single());
         Assert.Equal("3", mutationRequest.RequestHeaders.GetValues("If-Process-State-Version-Match").Single());
         Assert.Equal("workflow-save-key", mutationRequest.RequestHeaders.GetValues("Idempotency-Key").Single());
@@ -1473,10 +1635,11 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-save-key",
+            callerResult: null,
             CancellationToken.None
         );
 
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         var mutationRequest = Assert.Single(
             setup.Services.Storage.RequestsResponses,
             request =>
@@ -1537,6 +1700,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-process-state-status-key",
+            callerResult: null,
             CancellationToken.None
         );
 
@@ -1547,7 +1711,7 @@ public sealed class InstanceDataUnitOfWorkTests
                 && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         Assert.Equal(ProcessStatus.Processing, mutation.ExpectedProcessStatus);
         Assert.Equal(expectedPayloadProcessStatus, mutation.ProcessState?.State?.Status);
         Assert.Equal("Task_2", mutation.ProcessState?.State?.CurrentTask?.ElementId);
@@ -1587,6 +1751,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-keep-key",
+            callerResult: null,
             CancellationToken.None
         );
 
@@ -1597,7 +1762,7 @@ public sealed class InstanceDataUnitOfWorkTests
                 && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         Assert.Equal(ProcessStatus.Processing, mutation.ExpectedProcessStatus);
         Assert.Null(mutation.ProcessState);
         Assert.Equal(snapshotStatus, setup.DataMutator.Instance.Process?.Status);
@@ -1619,6 +1784,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-confirm-key",
+            callerResult: null,
             CancellationToken.None
         );
 
@@ -1629,7 +1795,7 @@ public sealed class InstanceDataUnitOfWorkTests
                 && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         Assert.True(mutation.AddCompleteConfirmation);
         Assert.Equal("levert", mutation.DataValues["eFormidlingShipmentStatus"]);
 
@@ -1699,6 +1865,7 @@ public sealed class InstanceDataUnitOfWorkTests
             setup.DataMutator.SaveWorkflowOwnedAggregate(
                 setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
                 "workflow-user-auth-key",
+                callerResult: null,
                 CancellationToken.None
             )
         );
@@ -1752,6 +1919,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-release-key",
+            callerResult: null,
             CancellationToken.None
         );
 
@@ -1764,7 +1932,7 @@ public sealed class InstanceDataUnitOfWorkTests
         StorageInstanceMutationRequest mutation = NewtonsoftJson.DeserializeObject<StorageInstanceMutationRequest>(
             mutationRequest.RequestBody!
         )!;
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         Assert.Equal(ProcessStatus.Processing, mutation.ExpectedProcessStatus);
         Assert.Equal(ProcessStatus.Idle, mutation.ProcessState?.State?.Status);
         Assert.Equal("Task_1", mutation.ProcessState?.State?.CurrentTask?.ElementId);
@@ -1776,10 +1944,11 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome secondOutcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             "workflow-release-after-success-key",
+            callerResult: null,
             CancellationToken.None
         );
 
-        Assert.Equal(WorkflowAggregateSaveOutcome.NothingToSave, secondOutcome);
+        Assert.Equal(WorkflowAggregateSaveKind.NothingToSave, secondOutcome.Kind);
         Assert.Single(
             setup.Services.Storage.RequestsResponses,
             request =>
@@ -1810,6 +1979,7 @@ public sealed class InstanceDataUnitOfWorkTests
             setup.DataMutator.SaveWorkflowOwnedAggregate(
                 setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
                 Guid.NewGuid().ToString(),
+                callerResult: null,
                 CancellationToken.None
             )
         );
@@ -1855,10 +2025,11 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             Guid.NewGuid().ToString(),
+            callerResult: null,
             CancellationToken.None
         );
 
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         Assert.True(storedInstance.Status?.IsHardDeleted);
         Assert.Equal(8, setup.DataMutator.StorageVersions.InstanceVersion);
         Assert.Equal(4, setup.DataMutator.StorageVersions.ProcessStateVersion);
@@ -1888,6 +2059,7 @@ public sealed class InstanceDataUnitOfWorkTests
         await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             Guid.NewGuid().ToString(),
+            callerResult: null,
             CancellationToken.None
         );
 
@@ -1904,6 +2076,7 @@ public sealed class InstanceDataUnitOfWorkTests
         await setup.DataMutator.SaveWorkflowOwnedAggregate(
             setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false),
             Guid.NewGuid().ToString(),
+            callerResult: null,
             CancellationToken.None
         );
 
@@ -1944,7 +2117,12 @@ public sealed class InstanceDataUnitOfWorkTests
         DataElementChanges changes = setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false);
 
         InstanceDataStaleException exception = await Assert.ThrowsAsync<InstanceDataStaleException>(() =>
-            setup.DataMutator.SaveWorkflowOwnedAggregate(changes, "stale-workflow-save", CancellationToken.None)
+            setup.DataMutator.SaveWorkflowOwnedAggregate(
+                changes,
+                "stale-workflow-save",
+                callerResult: null,
+                CancellationToken.None
+            )
         );
 
         PlatformHttpException innerException = Assert.IsType<PlatformHttpException>(exception.InnerException);
@@ -1960,7 +2138,6 @@ public sealed class InstanceDataUnitOfWorkTests
         var unitOfWork = CreateStorageWriteUnitOfWork(
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             CreateApplicationMetadata(),
             [],
             versions
@@ -2017,15 +2194,21 @@ public sealed class InstanceDataUnitOfWorkTests
         DataElementChanges changes = unitOfWork.GetDataElementChanges(initializeAltinnRowId: false);
 
         await Assert.ThrowsAsync<HttpRequestException>(() =>
-            unitOfWork.SaveWorkflowOwnedAggregate(changes, "workflow-release-retry-key", CancellationToken.None)
+            unitOfWork.SaveWorkflowOwnedAggregate(
+                changes,
+                "workflow-release-retry-key",
+                callerResult: null,
+                CancellationToken.None
+            )
         );
         WorkflowAggregateSaveOutcome retryOutcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             changes,
             "workflow-release-retry-key",
+            callerResult: null,
             CancellationToken.None
         );
 
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, retryOutcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, retryOutcome.Kind);
         Assert.Equal(2, capturedMutations.Count);
         Assert.All(
             capturedMutations,
@@ -2062,10 +2245,11 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             changes,
             "empty-callback-key",
+            callerResult: null,
             CancellationToken.None
         );
 
-        Assert.Equal(WorkflowAggregateSaveOutcome.NothingToSave, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.NothingToSave, outcome.Kind);
         Assert.DoesNotContain(
             setup.Services.Storage.RequestsResponses,
             request => request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
@@ -2143,6 +2327,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             changes,
             "workflow-derived-fields-key",
+            callerResult: null,
             CancellationToken.None
         );
 
@@ -2152,7 +2337,7 @@ public sealed class InstanceDataUnitOfWorkTests
                 request.RequestMethod == HttpMethod.Post
                 && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         Assert.Contains(
             "\"dataValues\":{\"paymentStatus\":\"paid\"}",
             mutationRequest.RequestBody,
@@ -2213,11 +2398,12 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.DataMutator.SaveWorkflowOwnedAggregate(
             changes,
             "unchanged-callback-key",
+            callerResult: null,
             CancellationToken.None
         );
 
         Assert.Empty(changes.AllChanges);
-        Assert.Equal(WorkflowAggregateSaveOutcome.NothingToSave, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.NothingToSave, outcome.Kind);
         Assert.DoesNotContain(
             setup.Services.Storage.RequestsResponses,
             request => request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
@@ -2308,7 +2494,6 @@ public sealed class InstanceDataUnitOfWorkTests
             versions,
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -2325,19 +2510,21 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             changes,
             "callback-step-id",
+            callerResult: null,
             CancellationToken.None
         );
 
         Assert.Null(capturedMutation?.ProcessState);
         StorageInstanceMutationUpdateDataElement update = Assert.Single(capturedMutation?.UpdateDataElements ?? []);
         Assert.Equal(dataElementId, update.DataElementId);
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         WorkflowAggregateSaveOutcome secondOutcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             unitOfWork.GetDataElementChanges(initializeAltinnRowId: false),
             "callback-step-id-after-save",
+            callerResult: null,
             CancellationToken.None
         );
-        Assert.Equal(WorkflowAggregateSaveOutcome.NothingToSave, secondOutcome);
+        Assert.Equal(WorkflowAggregateSaveKind.NothingToSave, secondOutcome.Kind);
     }
 
     [Fact]
@@ -2420,7 +2607,6 @@ public sealed class InstanceDataUnitOfWorkTests
             new StorageVersionMetadata(InstanceVersion: 12, ProcessStateVersion: 8),
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -2438,10 +2624,11 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             unitOfWork.GetDataElementChanges(initializeAltinnRowId: false),
             "callback-step-id",
+            callerResult: null,
             CancellationToken.None
         );
 
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         Assert.Equal([dataElement.Id, notDeletedWithStatus.Id], unitOfWork.Instance.Data.Select(element => element.Id));
     }
 
@@ -2517,7 +2704,6 @@ public sealed class InstanceDataUnitOfWorkTests
             versions,
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -2533,6 +2719,7 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             changes,
             "callback-delete-step-id",
+            callerResult: null,
             CancellationToken.None
         );
 
@@ -2545,17 +2732,18 @@ public sealed class InstanceDataUnitOfWorkTests
         Assert.Equal(8, capturedPreconditions?.ProcessStateVersion);
         Assert.Equal("callback-delete-step-id", capturedPreconditions?.IdempotencyKey);
         Assert.True(unitOfWork.Instance.Status.IsHardDeleted);
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         WorkflowAggregateSaveOutcome secondOutcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             unitOfWork.GetDataElementChanges(initializeAltinnRowId: false),
             "callback-delete-step-id-after-save",
+            callerResult: null,
             CancellationToken.None
         );
-        Assert.Equal(WorkflowAggregateSaveOutcome.NothingToSave, secondOutcome);
+        Assert.Equal(WorkflowAggregateSaveKind.NothingToSave, secondOutcome.Kind);
     }
 
     [Fact]
-    public async Task SaveWorkflowOwnedAggregate_WhenStorageResponseIsReplayed_RebuildsFromStorageAndThrows()
+    public async Task SaveWorkflowOwnedAggregate_WhenReplayed_UsesTheReturnedSnapshotAndDiscardsStagedChanges()
     {
         const int instanceOwnerPartyId = 1337;
         Guid instanceGuid = Guid.NewGuid();
@@ -2610,28 +2798,6 @@ public sealed class InstanceDataUnitOfWorkTests
                 },
             ],
         };
-        var replayedResponseInstance = new Instance
-        {
-            Id = authoritativeInstance.Id,
-            AppId = authoritativeInstance.AppId,
-            Org = authoritativeInstance.Org,
-            InstanceOwner = authoritativeInstance.InstanceOwner,
-            Process = authoritativeInstance.Process,
-            Data =
-            [
-                new DataElement
-                {
-                    Id = authoritativeDataElementId.ToString(),
-                    InstanceGuid = instanceGuid.ToString(),
-                    DataType = "payment",
-                    ContentType = "application/json",
-                    Filename = "attempt-one.json",
-                    BlobVersionId = "blob-version-replayed-response",
-                },
-            ],
-        };
-        authoritativeInstance.Data[0].BlobVersionId = "blob-version-fresh-instance";
-        var replayedResponseVersions = new StorageVersionMetadata(InstanceVersion: 8, ProcessStateVersion: 4);
         var authoritativeVersions = new StorageVersionMetadata(InstanceVersion: 9, ProcessStateVersion: 5);
         var dataClientMock = new Mock<IDataClientWithStorageMetadata>(MockBehavior.Strict);
         Mock<IInstanceMutationClient> mutationClientMock = dataClientMock.As<IInstanceMutationClient>();
@@ -2649,31 +2815,17 @@ public sealed class InstanceDataUnitOfWorkTests
             )
             .ReturnsAsync(
                 new InstanceMutationWithStorageMetadata(
-                    replayedResponseInstance,
-                    replayedResponseVersions,
+                    authoritativeInstance,
+                    authoritativeVersions,
                     [authoritativeDataElementId],
                     replayed: true
                 )
             );
-        var instanceClientMock = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
-        instanceClientMock
-            .Setup(x =>
-                x.GetInstanceWithStorageMetadata(
-                    "test-app",
-                    "ttd",
-                    instanceOwnerPartyId,
-                    instanceGuid,
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(new InstanceWithStorageMetadata(authoritativeInstance, authoritativeVersions));
         var unitOfWork = new InstanceDataUnitOfWork(
             instance,
             versions,
             dataClientMock.Object,
             mutationClientMock.Object,
-            instanceClientMock.Object,
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -2692,8 +2844,16 @@ public sealed class InstanceDataUnitOfWorkTests
         unitOfWork.UpdateInstanceDataValue("attempt", "two");
         DataElementChanges changes = unitOfWork.GetDataElementChanges(initializeAltinnRowId: false);
 
-        await Assert.ThrowsAsync<InstanceMutationReplayedException>(() =>
-            unitOfWork.SaveWorkflowOwnedAggregate(changes, "callback-step-id", CancellationToken.None)
+        Assert.Equal(
+            WorkflowAggregateSaveKind.Replayed,
+            (
+                await unitOfWork.SaveWorkflowOwnedAggregate(
+                    changes,
+                    "callback-step-id",
+                    callerResult: null,
+                    CancellationToken.None
+                )
+            ).Kind
         );
 
         Assert.Equal(authoritativeDataElementId.ToString(), Assert.Single(unitOfWork.Instance.Data).Id);
@@ -2701,14 +2861,15 @@ public sealed class InstanceDataUnitOfWorkTests
         Assert.Equal(ProcessStatus.Processing, unitOfWork.Instance.Process?.Status);
         Assert.Equal(9, unitOfWork.StorageVersions.InstanceVersion);
         Assert.Equal(5, unitOfWork.StorageVersions.ProcessStateVersion);
-        Assert.Equal("blob-version-fresh-instance", Assert.Single(unitOfWork.Instance.Data).BlobVersionId);
+        Assert.Equal("blob-version-replay", Assert.Single(unitOfWork.Instance.Data).BlobVersionId);
         Assert.Equal(stagedDataElementId.ToString(), createdChange.DataElement?.Id);
         WorkflowAggregateSaveOutcome replayRebuildOutcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             unitOfWork.GetDataElementChanges(initializeAltinnRowId: false),
             "callback-step-id-after-replay",
+            callerResult: null,
             CancellationToken.None
         );
-        Assert.Equal(WorkflowAggregateSaveOutcome.NothingToSave, replayRebuildOutcome);
+        Assert.Equal(WorkflowAggregateSaveKind.NothingToSave, replayRebuildOutcome.Kind);
     }
 
     [Fact]
@@ -2831,6 +2992,7 @@ public sealed class InstanceDataUnitOfWorkTests
             setup.UnitOfWork.SaveWorkflowOwnedAggregate(
                 changes,
                 "workflow-mixed-authentication",
+                callerResult: null,
                 CancellationToken.None
             )
         );
@@ -2920,6 +3082,57 @@ public sealed class InstanceDataUnitOfWorkTests
         VerifySingleAggregateMutation(setup);
     }
 
+    [Theory]
+    [InlineData("""{"kind":"completed"}""", "custom", typeof(InstanceMutationCallerResultForbiddenException))]
+    [InlineData(null, "custom", typeof(PlatformHttpException))]
+    [InlineData("""{"kind":"completed"}""", "service owner", typeof(PlatformHttpException))]
+    [InlineData("""{"kind":"completed"}""", "current user", typeof(PlatformHttpException))]
+    public async Task SaveWorkflowOwnedAggregate_WhenForbidden_TellsAnOverriddenTokensResultApart(
+        string? callerResult,
+        string authentication,
+        Type expected
+    )
+    {
+        AuthenticationResolutionSetup setup = CreateAuthenticationResolutionSetup(
+            1,
+            new StorageVersionMetadata(InstanceVersion: 1, ProcessStateVersion: 1)
+        );
+        setup
+            .MutationClientMock.Setup(x =>
+                x.CommitInstanceMutationWithStorageMetadata(
+                    It.IsAny<int>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<StorageInstanceMutationRequest>(),
+                    It.IsAny<IReadOnlyDictionary<string, StorageInstanceMutationContent>>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<StorageWritePreconditions?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(new PlatformHttpException(HttpStatusCode.Forbidden, "Forbidden"));
+        setup.UnitOfWork.OverrideAuthenticationMethod(
+            setup.DataTypes[0],
+            authentication switch
+            {
+                "custom" => StorageAuthenticationMethod.Custom(static () => Task.FromResult(default(JwtToken))),
+                "service owner" => StorageAuthenticationMethod.ServiceOwner(),
+                _ => StorageAuthenticationMethod.CurrentUser(),
+            }
+        );
+        setup.UnitOfWork.RemoveDataElement(setup.DataElements[0]);
+
+        Exception exception = await Assert.ThrowsAnyAsync<Exception>(() =>
+            setup.UnitOfWork.SaveWorkflowOwnedAggregate(
+                setup.UnitOfWork.GetDataElementChanges(initializeAltinnRowId: false),
+                "workflow-step-key",
+                callerResult,
+                CancellationToken.None
+            )
+        );
+
+        Assert.IsType(expected, exception);
+    }
+
     [Fact]
     public async Task SaveWorkflowOwnedAggregate_WithoutContributingDataAuthentication_UsesServiceOwnerDefault()
     {
@@ -2939,10 +3152,11 @@ public sealed class InstanceDataUnitOfWorkTests
         WorkflowAggregateSaveOutcome outcome = await setup.UnitOfWork.SaveWorkflowOwnedAggregate(
             new DataElementChanges([]),
             "workflow-default-authentication",
+            callerResult: null,
             CancellationToken.None
         );
 
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, outcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         AuthenticationMethod.AltinnToken request = Assert.IsType<AuthenticationMethod.AltinnToken>(
             setup.AuthenticationMethod?.Request
         );
@@ -3122,7 +3336,12 @@ public sealed class InstanceDataUnitOfWorkTests
         await setup.DataMutator.GetBinaryData(setup.DataElement);
         setup.DataMutator.UpdateBinaryDataElement(setup.DataElement, setup.DataElement.ContentType!, updatedBytes);
         DataElementChanges changes = setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false);
-        await setup.DataMutator.SaveWorkflowOwnedAggregate(changes, "previous-data-loaded", CancellationToken.None);
+        await setup.DataMutator.SaveWorkflowOwnedAggregate(
+            changes,
+            "previous-data-loaded",
+            callerResult: null,
+            CancellationToken.None
+        );
 
         ReadOnlyMemory<byte> previousBytes = await setup
             .DataMutator.GetPreviousDataAccessor()
@@ -3149,6 +3368,7 @@ public sealed class InstanceDataUnitOfWorkTests
         await setup.DataMutator.SaveWorkflowOwnedAggregate(
             changes,
             "previous-data-unavailable",
+            callerResult: null,
             CancellationToken.None
         );
 
@@ -3288,8 +3508,16 @@ public sealed class InstanceDataUnitOfWorkTests
         unitOfWork.UpdateBinaryDataElement(dataElement, dataElement.ContentType!, updatedBytes);
         DataElementChanges changes = unitOfWork.GetDataElementChanges(initializeAltinnRowId: false);
 
-        await Assert.ThrowsAsync<InstanceMutationReplayedException>(() =>
-            unitOfWork.SaveWorkflowOwnedAggregate(changes, "previous-data-replay-loaded", CancellationToken.None)
+        Assert.Equal(
+            WorkflowAggregateSaveKind.Replayed,
+            (
+                await unitOfWork.SaveWorkflowOwnedAggregate(
+                    changes,
+                    "previous-data-replay-loaded",
+                    callerResult: null,
+                    CancellationToken.None
+                )
+            ).Kind
         );
 
         ReadOnlyMemory<byte> previousBytes = await unitOfWork.GetPreviousDataAccessor().GetBinaryData(dataElement);
@@ -3306,8 +3534,16 @@ public sealed class InstanceDataUnitOfWorkTests
         unitOfWork.UpdateBinaryDataElement(dataElement, dataElement.ContentType!, updatedBytes);
         DataElementChanges changes = unitOfWork.GetDataElementChanges(initializeAltinnRowId: false);
 
-        await Assert.ThrowsAsync<InstanceMutationReplayedException>(() =>
-            unitOfWork.SaveWorkflowOwnedAggregate(changes, "previous-data-replay-unavailable", CancellationToken.None)
+        Assert.Equal(
+            WorkflowAggregateSaveKind.Replayed,
+            (
+                await unitOfWork.SaveWorkflowOwnedAggregate(
+                    changes,
+                    "previous-data-replay-unavailable",
+                    callerResult: null,
+                    CancellationToken.None
+                )
+            ).Kind
         );
 
         await AssertPreviousBinaryDataUnavailable(unitOfWork, dataElement);
@@ -3467,19 +3703,6 @@ public sealed class InstanceDataUnitOfWorkTests
                 )
             )
             .ReturnsAsync(replayedBytes);
-        var instanceClientMock = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
-        instanceClientMock
-            .Setup(x =>
-                x.GetInstanceWithStorageMetadata(
-                    "test-app",
-                    "ttd",
-                    instanceOwnerPartyId,
-                    instanceGuid,
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(new InstanceWithStorageMetadata(authoritativeInstance, replayedMetadata));
         var appMetadata = new ApplicationMetadata(instance.AppId)
         {
             DataTypes =
@@ -3498,7 +3721,6 @@ public sealed class InstanceDataUnitOfWorkTests
             versions,
             dataClientMock.Object,
             mutationClientMock.Object,
-            instanceClientMock.Object,
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -3635,11 +3857,9 @@ public sealed class InstanceDataUnitOfWorkTests
         DataElement[] dataElements = dataTypes.Select(dataType => CreateDataElement(dataType.Id)).ToArray();
         var dataClientMock = new Mock<IDataClientWithStorageMetadata>(MockBehavior.Strict);
         Mock<IInstanceMutationClient> mutationClientMock = dataClientMock.As<IInstanceMutationClient>();
-        var instanceClientMock = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
         InstanceDataUnitOfWork unitOfWork = CreateStorageWriteUnitOfWork(
             dataClientMock.Object,
             mutationClientMock.Object,
-            instanceClientMock.Object,
             CreateApplicationMetadata(dataTypes),
             dataElements,
             storageVersionMetadata
@@ -3680,7 +3900,6 @@ public sealed class InstanceDataUnitOfWorkTests
             UnitOfWork = unitOfWork,
             DataClientMock = dataClientMock,
             MutationClientMock = mutationClientMock,
-            InstanceClientMock = instanceClientMock,
             DataTypes = dataTypes,
             DataElements = dataElements,
         };
@@ -3712,7 +3931,6 @@ public sealed class InstanceDataUnitOfWorkTests
                 ),
             Times.Once
         );
-        setup.InstanceClientMock.VerifyNoOtherCalls();
     }
 
     private static void VerifyNoStorageIo(AuthenticationResolutionSetup setup)
@@ -3731,7 +3949,6 @@ public sealed class InstanceDataUnitOfWorkTests
             Times.Never
         );
         setup.DataClientMock.VerifyNoOtherCalls();
-        setup.InstanceClientMock.VerifyNoOtherCalls();
     }
 
     private static InstanceDataUnitOfWork CreateStorageWriteUnitOfWork(
@@ -3743,7 +3960,6 @@ public sealed class InstanceDataUnitOfWorkTests
         return CreateStorageWriteUnitOfWork(
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             CreateApplicationMetadata(dataTypes),
             []
         );
@@ -3759,7 +3975,6 @@ public sealed class InstanceDataUnitOfWorkTests
         return CreateStorageWriteUnitOfWork(
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             CreateApplicationMetadata(dataTypes),
             dataElements
         );
@@ -3767,7 +3982,6 @@ public sealed class InstanceDataUnitOfWorkTests
 
     private static InstanceDataUnitOfWork CreateStorageWriteUnitOfWork(
         Mock<IDataClientWithStorageMetadata> dataClientMock,
-        IInstanceClientWithStorageMetadata instanceClient,
         ApplicationMetadata appMetadata,
         IReadOnlyList<DataElement> dataElements
     )
@@ -3776,7 +3990,6 @@ public sealed class InstanceDataUnitOfWorkTests
         return CreateStorageWriteUnitOfWork(
             dataClientMock.Object,
             mutationClientMock.Object,
-            instanceClient,
             appMetadata,
             dataElements
         );
@@ -3785,7 +3998,6 @@ public sealed class InstanceDataUnitOfWorkTests
     private static InstanceDataUnitOfWork CreateStorageWriteUnitOfWork(
         IDataClientWithStorageMetadata dataClient,
         IInstanceMutationClient mutationClient,
-        IInstanceClientWithStorageMetadata instanceClient,
         ApplicationMetadata appMetadata,
         IReadOnlyList<DataElement> dataElements,
         StorageVersionMetadata? storageVersionMetadata = null
@@ -3812,7 +4024,6 @@ public sealed class InstanceDataUnitOfWorkTests
             storageVersionMetadata ?? StorageVersionMetadata.Empty,
             dataClient,
             mutationClient,
-            instanceClient,
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -3918,7 +4129,6 @@ public sealed class InstanceDataUnitOfWorkTests
             StorageVersionMetadata.Empty,
             dataClientMock.Object,
             mutationClientMock.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -3967,7 +4177,6 @@ public sealed class InstanceDataUnitOfWorkTests
         public required InstanceDataUnitOfWork UnitOfWork { get; init; }
         public required Mock<IDataClientWithStorageMetadata> DataClientMock { get; init; }
         public required Mock<IInstanceMutationClient> MutationClientMock { get; init; }
-        public required Mock<IInstanceClientWithStorageMetadata> InstanceClientMock { get; init; }
         public required IReadOnlyList<DataType> DataTypes { get; init; }
         public required IReadOnlyList<DataElement> DataElements { get; init; }
         public StorageAuthenticationMethod? AuthenticationMethod { get; set; }
@@ -3992,8 +4201,7 @@ public sealed class InstanceDataUnitOfWorkTests
             string? blobVersionId = null,
             bool lastBlobVersionIdEmpty = false,
             bool withoutBlobVersion = false,
-            Action<Instance>? configureInstance = null,
-            bool forWorkflowCallback = false
+            Action<Instance>? configureInstance = null
         )
         {
             var services = new MockedServiceCollection();
@@ -4096,11 +4304,8 @@ public sealed class InstanceDataUnitOfWorkTests
                 );
             }
             StorageVersionMetadata versions = storageVersionMetadata ?? StorageVersionMetadata.Empty;
-            InstanceDataUnitOfWork dataMutator = (
-                forWorkflowCallback
-                    ? initializer.InitForWorkflowCallback(instanceCopy, versions, taskId, language: null)
-                    : initializer.Init(instanceCopy, versions, taskId, language: null)
-            )
+            InstanceDataUnitOfWork dataMutator = initializer
+                .Init(instanceCopy, versions, taskId, language: null)
                 .GetAwaiter()
                 .GetResult();
 

@@ -177,7 +177,7 @@ public class ValidateControllerTests
             .ReturnsAsync(new InstanceWithStorageMetadata(instance, StorageVersionMetadata.Empty));
 
         _validationServiceMock
-            .Setup(v => v.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "dummy", null, null, null))
+            .Setup(v => v.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "dummy", null, null))
             .ReturnsAsync(validationResult);
 
         await using var sp = _services.BuildStrictServiceProvider();
@@ -224,7 +224,6 @@ public class ValidateControllerTests
                     It.IsAny<IInstanceDataAccessor>(),
                     It.IsAny<string>(),
                     It.IsAny<List<string>?>(),
-                    null,
                     null
                 )
             )
@@ -250,7 +249,6 @@ public class ValidateControllerTests
                     It.IsAny<IInstanceDataAccessor>(),
                     "dummy",
                     It.Is<List<string>?>(lst => lst != null && lst.SequenceEqual(new[] { "A", "B" })),
-                    null,
                     null
                 ),
             Times.Once()
@@ -287,7 +285,7 @@ public class ValidateControllerTests
             .ReturnsAsync(new InstanceWithStorageMetadata(instance, StorageVersionMetadata.Empty));
 
         _validationServiceMock
-            .Setup(v => v.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "dummy", null, null, null))
+            .Setup(v => v.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "dummy", null, null))
             .Throws(exception);
 
         await using var sp = _services.BuildStrictServiceProvider();
@@ -330,7 +328,7 @@ public class ValidateControllerTests
             )
             .ReturnsAsync(new InstanceWithStorageMetadata(instance, StorageVersionMetadata.Empty));
         _validationServiceMock
-            .Setup(v => v.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "dummy", null, null, null))
+            .Setup(v => v.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "dummy", null, null))
             .ThrowsAsync(
                 new DataElementContentConflictException(
                     instance.Id,
