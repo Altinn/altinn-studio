@@ -88,13 +88,7 @@ internal sealed class AuthenticationContext : IAuthenticationContext
                 // parser would even throw on). The app identity comes from the running app's metadata; the targeted
                 // instance (when the callback is instance-scoped) is taken from the route, whose instance guid the
                 // callback auth handler has already validated against the token.
-                var isWorkflowCallback = string.Equals(
-                    httpContext.User?.Identity?.AuthenticationType,
-                    WorkflowCallbackAuthentication.Scheme,
-                    StringComparison.Ordinal
-                );
-
-                if (isWorkflowCallback)
+                if (WorkflowCallbackAuthentication.IsCallback(httpContext.User))
                 {
                     var appId =
                         ResolveAppFromRoute(httpContext)

@@ -15,7 +15,6 @@ using Altinn.App.Core.Features.FileAnalysis;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Features.Validation;
 using Altinn.App.Core.Infrastructure.Clients.Storage;
-using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Pdf;
@@ -377,7 +376,6 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         int instanceOwnerPartyId = 501337;
         OverrideServicesForThisTest = services =>
         {
-            services.AddSingleton<IAuthorizationClient>(new CallbackRefusingAuthorizationClient());
             services.AddSingleton(
                 AppFilesMutationHook.ApplicationMetadata(appMetadata =>
                     appMetadata.DataTypes.Single(dt => dt.Id == "default").ActionRequiredToRead = "secretRead"

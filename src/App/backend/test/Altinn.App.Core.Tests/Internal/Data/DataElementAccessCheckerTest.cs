@@ -141,10 +141,8 @@ public class DataElementAccessCheckerTest
         );
     }
 
-    [Theory]
-    [InlineData(TestAuthentication.DefaultOrg)]
-    [InlineData("other-org")]
-    public async Task RequiredActions_AServiceOwnerThroughTheApi_IsAskedForAuthorization(string org)
+    [Fact]
+    public async Task RequiredActions_TheOwningServiceOwnerThroughTheApi_IsAskedForAuthorization()
     {
         // Arrange
         var fixture = Fixture.Create();
@@ -154,8 +152,16 @@ public class DataElementAccessCheckerTest
         dataType.ActionRequiredToRead = "read-sensitive";
         dataType.ActionRequiredToWrite = "write-sensitive";
         fixture
+            .Mocks.HttpContextAccessorMock.Setup(x => x.HttpContext)
+            .Returns(
+                new DefaultHttpContext
+                {
+                    User = TestAuthentication.GetServiceOwnerPrincipal(org: TestAuthentication.DefaultOrg),
+                }
+            );
+        fixture
             .Mocks.AuthenticationContextMock.Setup(x => x.Current)
-            .Returns(TestAuthentication.GetServiceOwnerAuthentication(org: org));
+            .Returns(TestAuthentication.GetServiceOwnerAuthentication(org: TestAuthentication.DefaultOrg));
 
         // Act
         var canRead = await fixture.DataElementAccessChecker.CanRead(instance, dataType);

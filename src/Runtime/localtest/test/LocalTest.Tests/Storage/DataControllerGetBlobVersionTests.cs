@@ -243,13 +243,10 @@ public sealed class DataControllerGetBlobVersionTests
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    public async Task GetBlobVersion_WhenDataTypeRequiresReadAction_AuthorizesRecordedOrFallbackDataType(
-        bool elementDeleted,
-        bool authorized
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetBlobVersion_WhenDataTypeRequiresReadAction_ServesTheAppWithoutAskingThePdp(
+        bool elementDeleted
     )
     {
         await using var storage = new LocalStorageFixture();
@@ -265,17 +262,10 @@ public sealed class DataControllerGetBlobVersionTests
             instance,
             created,
             created.BlobVersionId,
-            access: new Access(ReadActionRequired: true, ReadActionAllowed: authorized)
+            access: new Access(ReadActionRequired: true)
         );
 
-        if (authorized)
-        {
-            await AssertContent(result, "first");
-        }
-        else
-        {
-            Assert.IsType<ForbidResult>(result);
-        }
+        await AssertContent(result, "first");
     }
 
     [Theory]
@@ -307,8 +297,7 @@ public sealed class DataControllerGetBlobVersionTests
     private sealed record Access(
         bool InstanceReadAllowed = true,
         bool DataTypeDeclared = true,
-        bool ReadActionRequired = false,
-        bool ReadActionAllowed = false
+        bool ReadActionRequired = false
     );
 
     private static InstanceMutationRequest Delete(DataElement dataElement) =>
@@ -445,11 +434,14 @@ public sealed class DataControllerGetBlobVersionTests
         return applicationRepository.Object;
     }
 
-    // Answers the read of the instance and the read action of the data type, and fails on any other call.
-    private static IAuthorization Authorization(Access access)
+    // Answers the read of the instance and whether the caller is the app, and fails on any other call, such as a
+    // check of the data type's read action.
+    private static IAuthorization Authorization(Access access, string? org)
     {
         var authorization = new Mock<IAuthorization>(MockBehavior.Strict);
-        authorization.Setup(service => service.IsCalledByApp(It.IsAny<Instance>())).Returns(false);
+        authorization
+            .Setup(service => service.IsCalledByApp(It.IsAny<Instance>()))
+            .Returns<Instance>(instance => org is not null && org == instance.Org);
         authorization
             .Setup(service =>
                 service.AuthorizeInstanceAction(
@@ -460,16 +452,6 @@ public sealed class DataControllerGetBlobVersionTests
                 )
             )
             .ReturnsAsync(access.InstanceReadAllowed);
-        authorization
-            .Setup(service =>
-                service.AuthorizeInstanceAction(
-                    It.IsAny<Instance>(),
-                    ReadAction,
-                    It.IsAny<string>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(access.ReadActionAllowed);
         return authorization.Object;
     }
 
@@ -505,7 +487,7 @@ public sealed class DataControllerGetBlobVersionTests
             Mock.Of<IInstanceEventService>(),
             Options.Create(new GeneralSettings { Hostname = "localhost" }),
             Mock.Of<IOnDemandClient>(),
-            Authorization(access)
+            Authorization(access, org)
         )
         {
             ControllerContext = new ControllerContext
@@ -555,7 +537,7 @@ public sealed class DataControllerGetBlobVersionTests
         }
 
         var access = new Access();
-        IAuthorization authorization = Authorization(access);
+        IAuthorization authorization = Authorization(access, AppOwner);
         var controller = new InstanceMutationsController(
             storage.DataRepository,
             new BlobRepository(Options.Create(storage.Settings)),

@@ -294,16 +294,8 @@ internal class DataElementAccessChecker : IDataElementAccessChecker
     }
 
     /// <summary>
-    /// Whether this is the app's own code in a workflow engine callback: the request's principal comes from the
-    /// callback scheme, which is also what makes the authentication context <see cref="Authenticated.App"/>. The
-    /// callback reaches Storage with the service owner's token, which Storage lets past a data type's required
-    /// action, because the org writes the app's policy. A request to the app's API, also from the service owner,
-    /// still needs the action in the policy.
+    /// The app's own code in a workflow engine callback. It reaches Storage as the service owner, which Storage lets
+    /// past required actions.
     /// </summary>
-    private bool IsAppsOwnWork() =>
-        string.Equals(
-            _httpContextAccessor.HttpContext?.User.Identity?.AuthenticationType,
-            WorkflowCallbackAuthentication.Scheme,
-            StringComparison.Ordinal
-        );
+    private bool IsAppsOwnWork() => WorkflowCallbackAuthentication.IsCallback(_httpContextAccessor.HttpContext?.User);
 }

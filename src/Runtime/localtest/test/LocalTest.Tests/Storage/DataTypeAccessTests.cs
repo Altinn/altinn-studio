@@ -31,38 +31,61 @@ public sealed class DataTypeAccessTests
         );
     }
 
-    public static TheoryData<bool, string, string?> Others() =>
-        new()
-        {
-            { false, "other-org", AppOrg },
-            { true, "other-org", AppOrg },
-            { false, "user", AppOrg },
-            { true, "user", AppOrg },
-            { false, AppOrg, null },
-            { true, AppOrg, null },
-        };
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadOrWrite_CalledByAnotherOrg_AsksThePdpForTheAction(bool write)
+    {
+        var pdp = DenyingPdp();
+
+        Assert.False(await CanReadOrWrite(pdp, OrgPrincipal("other-org"), AppOrg, write));
+        VerifyAskedOnceForTheAction(pdp);
+    }
 
     [Theory]
-    [MemberData(nameof(Others))]
-    public async Task ReadOrWrite_CalledByAnotherOrgOrAUser_AsksThePdpForTheAction(
-        bool write,
-        string caller,
-        string? instanceOrg
-    )
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadOrWrite_CalledByAUser_AsksThePdpForTheAction(bool write)
+    {
+        var pdp = DenyingPdp();
+
+        Assert.False(await CanReadOrWrite(pdp, UserPrincipal(), AppOrg, write));
+        VerifyAskedOnceForTheAction(pdp);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadOrWrite_OnAnInstanceWithoutAnOrg_AsksThePdpForTheAction(bool write)
+    {
+        var pdp = DenyingPdp();
+
+        Assert.False(await CanReadOrWrite(pdp, OrgPrincipal(AppOrg), instanceOrg: null, write));
+        VerifyAskedOnceForTheAction(pdp);
+    }
+
+    private static Mock<IPDP> DenyingPdp()
     {
         var pdp = new Mock<IPDP>();
         pdp.Setup(service =>
                 service.GetDecisionForRequest(It.IsAny<XacmlJsonRequestRoot>(), It.IsAny<CancellationToken>())
             )
             .ReturnsAsync(new XacmlJsonResponse());
-        var principal = caller == "user" ? UserPrincipal() : OrgPrincipal(caller);
+        return pdp;
+    }
 
-        Assert.False(await CanReadOrWrite(pdp, principal, instanceOrg, write));
+    private static void VerifyAskedOnceForTheAction(Mock<IPDP> pdp) =>
         pdp.Verify(
-            service => service.GetDecisionForRequest(It.IsAny<XacmlJsonRequestRoot>(), It.IsAny<CancellationToken>()),
+            service =>
+                service.GetDecisionForRequest(
+                    It.Is<XacmlJsonRequestRoot>(request =>
+                        request.Request.Action.SelectMany(action => action.Attribute)
+                            .Any(attribute => attribute.Value == RequiredAction)
+                    ),
+                    It.IsAny<CancellationToken>()
+                ),
             Times.Once
         );
-    }
 
     private static Task<bool> CanReadOrWrite(Mock<IPDP> pdp, ClaimsPrincipal user, string? instanceOrg, bool write)
     {
