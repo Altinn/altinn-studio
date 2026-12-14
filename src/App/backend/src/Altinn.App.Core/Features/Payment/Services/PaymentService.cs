@@ -6,6 +6,7 @@ using Altinn.App.Core.Features.Payment.Processors;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
+using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
@@ -53,12 +54,13 @@ internal class PaymentService : IPaymentService
 
     /// <inheritdoc/>
     public async Task<(PaymentInformation paymentInformation, bool alreadyPaid)> StartPayment(
-        Instance instance,
+        IInstanceDataMutator data,
         ValidAltinnPaymentConfiguration paymentConfiguration,
         string? language,
         CancellationToken cancellationToken = default
     )
     {
+        Instance instance = data.Instance;
         using var activity = _telemetry?.StartPaymentServiceActivity();
         try
         {
@@ -74,15 +76,10 @@ internal class PaymentService : IPaymentService
 
             string dataTypeId = paymentConfiguration.PaymentDataType;
 
-            (Guid dataElementId, PaymentInformation? existingPaymentInformation) =
-                await _dataService.GetByType<PaymentInformation>(
-                    instance,
-                    dataTypeId,
-                    cancellationToken: cancellationToken
-                );
-
-            if (existingPaymentInformation is not null)
+            var element = data.GetDataElementsForType(dataTypeId).SingleOrDefault();
+            if (element is not null)
             {
+                var existingPaymentInformation = await PaymentProcessTask.ReadPaymentInformation(data, element);
                 await PaymentProcessors.CancelUnlessPaid(
                     _appImplementationFactory,
                     instance,
@@ -93,17 +90,6 @@ internal class PaymentService : IPaymentService
                 if (existingPaymentInformation.Status == PaymentStatus.Paid)
                 {
                     return (existingPaymentInformation, true);
-                }
-
-                // Once the checkout is closed, finish removing it even if the user disconnects.
-                bool deleted = await _dataService.DeleteById(
-                    new InstanceIdentifier(instance),
-                    dataElementId,
-                    cancellationToken: CancellationToken.None
-                );
-                if (!deleted)
-                {
-                    throw new PaymentException("Could not remove the previous payment.");
                 }
             }
 
@@ -149,14 +135,8 @@ internal class PaymentService : IPaymentService
                 PaymentDetails = startedPayment,
             };
 
-            // The payment now exists at the processor, so storing its reference must not be cut short by the
-            // request ending: without the stored payment ID nothing could ever terminate or verify it.
-            await _dataService.InsertJsonObject(
-                new InstanceIdentifier(instance),
-                dataTypeId,
-                paymentInformation,
-                cancellationToken: CancellationToken.None
-            );
+            // Only the action whose version check succeeds may return its checkout URL to the payer.
+            PaymentProcessTask.StorePaymentInformation(data, dataTypeId, element, paymentInformation);
             return (paymentInformation, false);
         }
         catch (Exception ex)

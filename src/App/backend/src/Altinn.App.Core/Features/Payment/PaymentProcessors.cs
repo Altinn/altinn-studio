@@ -15,8 +15,7 @@ internal static class PaymentProcessors
         ?? throw new PaymentException($"Payment processor with ID '{processorId}' not found.");
 
     /// <summary>
-    /// A checkout can complete while the user goes back or starts a new payment. Keep its record unless the
-    /// processor confirms it can no longer take payment.
+    /// A checkout can complete during cancellation. Check the outcome before allowing the order to change.
     /// </summary>
     public static async Task CancelUnlessPaid(
         AppImplementationFactory implementations,
@@ -51,6 +50,10 @@ internal static class PaymentProcessors
             language,
             cancellationToken
         );
+        if (status == PaymentStatus.Created && details.PaymentId == paymentId)
+        {
+            throw new PaymentPendingException();
+        }
         if (status is not (PaymentStatus.Paid or PaymentStatus.Cancelled) || details.PaymentId != paymentId)
         {
             throw new PaymentException($"Unable to cancel existing {processorId} payment with ID: {paymentId}.");

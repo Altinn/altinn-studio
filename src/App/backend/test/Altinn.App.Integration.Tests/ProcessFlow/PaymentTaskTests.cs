@@ -136,6 +136,28 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
     }
 
     [Fact]
+    public async Task ConcurrentPayRequestsReturnOnlyTheCheckoutThatWasStored()
+    {
+        await using var scope = await GetFixture();
+        using var session = await InstanceSession.Start(scope.Fixture);
+        await EnterPayment(session);
+        using var race = await session
+            .Fixture.GetDirectAppClient()
+            .PostAsync($"/test/payment/race/{session.Created.Id}", null);
+        race.EnsureSuccessStatusCode();
+
+        var results = await Task.WhenAll(
+            session.PostAction<UserActionResponse>("pay"),
+            session.PostAction<UserActionResponse>("pay")
+        );
+
+        var checkout = Assert.Single(results, r => r.Status == HttpStatusCode.OK).Ok().RedirectUrl;
+        Assert.Single(results, r => r.Status == HttpStatusCode.Conflict);
+        var payment = (await session.Get<PaymentInformation>("payment")).Ok();
+        Assert.Equal(Assert.IsType<Uri>(checkout).AbsoluteUri, payment.PaymentDetails?.RedirectUrl);
+    }
+
+    [Fact]
     public async Task RetryingAFreeOrderLeavesOnePaymentAndEndsWithoutAReceipt()
     {
         await using var scope = await GetFixture();

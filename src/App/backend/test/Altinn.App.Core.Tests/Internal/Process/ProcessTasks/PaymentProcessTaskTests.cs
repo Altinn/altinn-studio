@@ -109,6 +109,7 @@ public class PaymentProcessTaskTests
     private readonly Mock<IProcessReader> _processReaderMock;
     private readonly Mock<IPaymentProcessor> _paymentProcessorMock;
     private readonly PaymentProcessTask _paymentProcessTask;
+    private readonly AppImplementationFactory _implementations;
 
     public PaymentProcessTaskTests()
     {
@@ -119,12 +120,12 @@ public class PaymentProcessTaskTests
 
         var services = new ServiceCollection();
         services.AddSingleton(_paymentProcessorMock.Object);
-        var appImplementationFactory = new AppImplementationFactory(services.BuildServiceProvider());
+        _implementations = new AppImplementationFactory(services.BuildServiceProvider());
 
         _paymentProcessTask = new PaymentProcessTask(
             _pdfServiceMock.Object,
             _processReaderMock.Object,
-            appImplementationFactory
+            _implementations
         );
     }
 
@@ -348,7 +349,13 @@ public class PaymentProcessTaskTests
     {
         var (data, _) = StoredPayment(PaymentStatus.Paid);
 
-        var issue = await _paymentProcessTask.PrepareAbandon(data.Object, CancellationToken.None);
+        var issue = await PaymentProcessTask.PrepareAbandon(
+            _processReaderMock.Object,
+            _implementations,
+            data.Object,
+            "Task_1",
+            CancellationToken.None
+        );
 
         Assert.Equal("PaymentAlreadyCompleted", issue?.Code);
         _paymentProcessorMock.VerifyNoOtherCalls();
@@ -361,7 +368,13 @@ public class PaymentProcessTaskTests
         var (data, _) = StoredPayment(PaymentStatus.Created);
         data.Object.Instance.Data.Add(CreatePaymentDataElement());
 
-        var issue = await _paymentProcessTask.PrepareAbandon(data.Object, CancellationToken.None);
+        var issue = await PaymentProcessTask.PrepareAbandon(
+            _processReaderMock.Object,
+            _implementations,
+            data.Object,
+            "Task_1",
+            CancellationToken.None
+        );
 
         Assert.Equal("TooManyDataElementsOfType", issue?.Code);
         _paymentProcessorMock.VerifyNoOtherCalls();
@@ -395,7 +408,13 @@ public class PaymentProcessTaskTests
                     staged = JsonSerializer.Deserialize<PaymentInformation>(bytes.Span, JsonSerializerOptions.Web)
             );
 
-        var issue = await _paymentProcessTask.PrepareAbandon(data.Object, CancellationToken.None);
+        var issue = await PaymentProcessTask.PrepareAbandon(
+            _processReaderMock.Object,
+            _implementations,
+            data.Object,
+            "Task_1",
+            CancellationToken.None
+        );
 
         Assert.Equal(refusal, issue?.Code);
         Assert.Equal(status, staged?.Status);
@@ -407,12 +426,13 @@ public class PaymentProcessTaskTests
     }
 
     [Theory]
-    [InlineData(PaymentStatus.Created, PaymentStatus.Created, "payment-123")]
-    [InlineData(PaymentStatus.Failed, PaymentStatus.Cancelled, "different-checkout")]
+    [InlineData(PaymentStatus.Created, PaymentStatus.Created, "payment-123", typeof(PaymentPendingException))]
+    [InlineData(PaymentStatus.Failed, PaymentStatus.Cancelled, "different-checkout", typeof(PaymentException))]
     public async Task PrepareAbandon_UnconfirmedCancellation_DoesNotStageAChange(
         PaymentStatus storedStatus,
         PaymentStatus processorStatus,
-        string paymentId
+        string paymentId,
+        Type expectedException
     )
     {
         var (data, _) = StoredPayment(storedStatus);
@@ -420,8 +440,16 @@ public class PaymentProcessTaskTests
             .Setup(p => p.GetPaymentStatus(data.Object.Instance, "payment-123", 125m, null))
             .ReturnsAsync((processorStatus, new PaymentDetails { PaymentId = paymentId }));
 
-        await Assert.ThrowsAsync<PaymentException>(() =>
-            _paymentProcessTask.PrepareAbandon(data.Object, CancellationToken.None)
+        await Assert.ThrowsAsync(
+            expectedException,
+            () =>
+                PaymentProcessTask.PrepareAbandon(
+                    _processReaderMock.Object,
+                    _implementations,
+                    data.Object,
+                    "Task_1",
+                    CancellationToken.None
+                )
         );
 
         data.Verify(
@@ -443,7 +471,15 @@ public class PaymentProcessTaskTests
     {
         var (data, element) = StoredPayment(status);
 
-        Assert.Null(await _paymentProcessTask.PrepareAbandon(data.Object, CancellationToken.None));
+        Assert.Null(
+            await PaymentProcessTask.PrepareAbandon(
+                _processReaderMock.Object,
+                _implementations,
+                data.Object,
+                "Task_1",
+                CancellationToken.None
+            )
+        );
         Assert.IsType<CompletedStageResult>(await RunAbandon(data.Object));
 
         _paymentProcessorMock.VerifyNoOtherCalls();

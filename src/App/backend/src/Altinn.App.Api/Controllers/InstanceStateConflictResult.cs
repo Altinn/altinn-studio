@@ -1,3 +1,4 @@
+using Altinn.App.Core.Features.Payment.Exceptions;
 using Altinn.App.Core.Internal.Data;
 using Microsoft.AspNetCore.Mvc;
 
@@ -8,6 +9,12 @@ internal static class InstanceStateConflictResult
     public static ProblemDetails Create(InstanceStateConflictException exception) =>
         exception switch
         {
+            PaymentPendingException pending => new ProblemDetails
+            {
+                Title = "Payment in progress",
+                Detail = pending.Message,
+                Status = StatusCodes.Status409Conflict,
+            },
             ProcessStateStaleException processStateStale => new ProblemDetails
             {
                 Title = "Process state has changed",

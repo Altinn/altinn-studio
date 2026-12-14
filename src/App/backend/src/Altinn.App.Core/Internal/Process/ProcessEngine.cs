@@ -548,11 +548,7 @@ internal class ProcessEngine : IProcessEngine
             return transitionFailedResult;
         }
 
-        if (
-            processNextAction == "reject"
-            && _appImplementationFactory.GetAll<IProcessTask>().ResolveByTaskType(altinnTaskType)
-                is IProcessTaskAbandonPreparer preparer
-        )
+        if (altinnTaskType == AltinnTaskTypes.Payment && processNextAction == "reject")
         {
             // Settle the checkout only once the route is known. A separate accessor keeps any changes made by
             // gateway code out of the save. The instance version fences all the data the gateway read.
@@ -563,7 +559,13 @@ internal class ProcessEngine : IProcessEngine
                 transitionData.Language,
                 StorageAuthenticationMethod.ServiceOwner()
             );
-            var issue = await preparer.PrepareAbandon(preparation, cancellationToken);
+            var issue = await PaymentProcessTask.PrepareAbandon(
+                _processReader,
+                _appImplementationFactory,
+                preparation,
+                currentTaskId,
+                cancellationToken
+            );
             var changes = preparation.GetDataElementChanges(initializeAltinnRowId: false);
             if (changes.AllChanges.Count > 0)
             {
@@ -870,7 +872,7 @@ internal class ProcessEngine : IProcessEngine
         }
 
         DataElementChanges changes = cachedDataMutator.GetDataElementChanges(initializeAltinnRowId: false);
-        await cachedDataMutator.SaveChanges(changes);
+        await cachedDataMutator.SaveChanges(changes, requireInstanceVersion: actionHandler is PaymentUserAction);
         InstanceWithStorageMetadata refreshedInstance = await _instanceClient.GetInstanceWithStorageMetadata(
             cachedDataMutator.Instance,
             authenticationMethod: null,

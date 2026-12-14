@@ -7,6 +7,7 @@ using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Features.Payment.Processors;
 using Altinn.App.Core.Features.Payment.Services;
 using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
@@ -77,10 +78,11 @@ public sealed class PaymentServiceTests
             .Verifiable(Times.Once);
 
         // Act
-        await using var provider = _fixture.BuildServiceProvider();
-        var paymentService = provider.GetRequiredService<IPaymentService>();
+        await using var sp = _fixture.BuildServiceProvider();
+        var paymentService = sp.GetRequiredService<IPaymentService>();
+        var data = await PaymentData(sp);
         (PaymentInformation paymentInformationResult, bool alreadyPaid) = await paymentService.StartPayment(
-            _instance,
+            data,
             paymentConfiguration,
             Language
         );
@@ -124,8 +126,9 @@ public sealed class PaymentServiceTests
                 PaymentDetails = new PaymentDetails { PaymentId = "id", RedirectUrl = "url" },
             }
         );
+        var data = await PaymentData(sp);
         (PaymentInformation paymentInformationResult, bool alreadyPaid) = await paymentService.StartPayment(
-            _instance,
+            data,
             paymentConfiguration,
             Language
         );
@@ -151,8 +154,9 @@ public sealed class PaymentServiceTests
         // Act & Assert
         await using var sp = _fixture.BuildServiceProvider();
         var paymentService = sp.GetRequiredService<IPaymentService>();
+        var data = await PaymentData(sp);
         var exception = await Assert.ThrowsAsync<Exception>(() =>
-            paymentService.StartPayment(_instance, paymentConfiguration, Language)
+            paymentService.StartPayment(data, paymentConfiguration, Language)
         );
         Assert.Equal("Could not calculate order details", exception.Message);
         _fixture.VerifyMocks();
@@ -184,63 +188,11 @@ public sealed class PaymentServiceTests
         // Act & Assert
         await using var sp = _fixture.BuildServiceProvider();
         var paymentService = sp.GetRequiredService<IPaymentService>();
+        var data = await PaymentData(sp);
         var exception = await Assert.ThrowsAsync<Exception>(() =>
-            paymentService.StartPayment(_instance, paymentConfiguration, Language)
+            paymentService.StartPayment(data, paymentConfiguration, Language)
         );
         Assert.Equal("ddasdfg", exception.Message);
-        _fixture.VerifyMocks();
-    }
-
-    [Fact]
-    public async Task StartPayment_ThrowsException_WhenPaymentInformationCannotBeStored()
-    {
-        OrderDetails orderDetails = CreateOrderDetails();
-        ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
-        PaymentInformation paymentInformation = CreatePaymentInformation();
-        PaymentDetails paymentDetails =
-            paymentInformation.PaymentDetails ?? throw new NullReferenceException("PaymentDetails should not be null");
-
-        _fixture
-            .Mock<IOrderDetailsCalculator>()
-            .Setup(p => p.CalculateOrderDetails(_instance, Language, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(orderDetails);
-        _fixture
-            .Mock<IDataService>()
-            .Setup(ds =>
-                ds.GetByType<PaymentInformation>(
-                    It.IsAny<Instance>(),
-                    It.IsAny<string>(),
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync((Guid.Empty, null));
-        _fixture
-            .Mock<IDataService>()
-            .Setup(ds =>
-                ds.InsertJsonObject(
-                    It.IsAny<InstanceIdentifier>(),
-                    It.IsAny<string>(),
-                    It.IsAny<object>(),
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ThrowsAsync(new Exception("Could not insert json object"));
-        SetupPaymentProcessor(orderDetails);
-        _fixture
-            .Mock<IPaymentProcessor>()
-            .Setup(p => p.StartPayment(_instance, orderDetails, Language))
-            .ReturnsAsync(paymentDetails)
-            .Verifiable(Times.Once);
-
-        // Act & Assert
-        await using var sp = _fixture.BuildServiceProvider();
-        var paymentService = sp.GetRequiredService<IPaymentService>();
-        var exception = await Assert.ThrowsAsync<Exception>(() =>
-            paymentService.StartPayment(_instance, paymentConfiguration, Language)
-        );
-        Assert.Equal("Could not insert json object", exception.Message);
         _fixture.VerifyMocks();
     }
 
@@ -375,7 +327,9 @@ public sealed class PaymentServiceTests
         await dataService.InsertJsonObject(new InstanceIdentifier(_instance), PaymentDataTypeId, existing);
 
         var service = sp.GetRequiredService<IPaymentService>();
-        await service.StartPayment(_instance, CreatePaymentConfiguration(), Language);
+        var data = await PaymentData(sp);
+        await service.StartPayment(data, CreatePaymentConfiguration(), Language);
+        await data.SaveChanges(data.GetDataElementChanges(false), requireInstanceVersion: true);
 
         var (_, stored) = await dataService.GetByType<PaymentInformation>(_instance, PaymentDataTypeId);
         Assert.Equal("new", stored?.PaymentDetails?.PaymentId);
@@ -402,7 +356,8 @@ public sealed class PaymentServiceTests
         );
 
         var service = sp.GetRequiredService<IPaymentService>();
-        var (payment, alreadyPaid) = await service.StartPayment(_instance, CreatePaymentConfiguration(), Language);
+        var data = await PaymentData(sp);
+        var (payment, alreadyPaid) = await service.StartPayment(data, CreatePaymentConfiguration(), Language);
 
         Assert.True(alreadyPaid);
         Assert.Equal(PaymentStatus.Paid, payment.Status);
@@ -410,82 +365,28 @@ public sealed class PaymentServiceTests
     }
 
     [Fact]
-    public async Task CancelPayment_ShouldNotDelete_WhenPaymentCancellationFails()
+    public async Task StartPayment_UnconfirmedCancellationLeavesTheStoredPaymentIntact()
     {
-        // Arrange
-        OrderDetails orderDetails = CreateOrderDetails();
-        ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
-        PaymentInformation paymentInformation = CreatePaymentInformation();
-        PaymentDetails paymentDetails =
-            paymentInformation.PaymentDetails ?? throw new NullReferenceException("PaymentDetails should not be null");
-
-        SetupPaymentProcessor(orderDetails);
-
-        _fixture
-            .Mock<IDataService>()
-            .Setup(ds =>
-                ds.InsertJsonObject(
-                    It.IsAny<InstanceIdentifier>(),
-                    It.IsAny<string>(),
-                    It.IsAny<object>(),
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(new DataElement());
-        _fixture
-            .Mock<IDataService>()
-            .Setup(ds =>
-                ds.GetByType<PaymentInformation>(
-                    It.IsAny<Instance>(),
-                    It.IsAny<string>(),
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync((Guid.NewGuid(), paymentInformation));
-        _fixture
-            .Mock<IPaymentProcessor>()
-            .Setup(pp =>
-                pp.TerminatePayment(It.IsAny<Instance>(), It.IsAny<PaymentInformation>(), It.IsAny<CancellationToken>())
-            )
-            .ReturnsAsync(false)
-            .Verifiable(Times.Once);
-
-        _fixture
-            .Mock<IPaymentProcessor>()
-            .Setup(p => p.GetPaymentStatus(_instance, paymentDetails.PaymentId, 0m, Language))
-            .ReturnsAsync((PaymentStatus.Created, paymentDetails))
-            .Verifiable(Times.Once);
-
-        // Act
+        var payment = CreatePaymentInformation();
+        SetupPaymentProcessor(payment.OrderDetails);
+        var processor = _fixture.Mock<IPaymentProcessor>();
+        processor.Setup(p => p.TerminatePayment(_instance, It.IsAny<PaymentInformation>())).ReturnsAsync(false);
+        processor
+            .Setup(p => p.GetPaymentStatus(_instance, payment.PaymentDetails!.PaymentId, 0m, Language))
+            .ReturnsAsync((PaymentStatus.Created, payment.PaymentDetails!));
         await using var sp = _fixture.BuildServiceProvider();
         var dataService = sp.GetRequiredService<IDataService>();
-        await dataService.InsertJsonObject(new InstanceIdentifier(_instance), PaymentDataTypeId, paymentInformation);
-
-        var paymentService = sp.GetRequiredService<IPaymentService>();
-        var exception = await Assert.ThrowsAsync<PaymentException>(async () =>
-            await paymentService.StartPayment(_instance, paymentConfiguration, Language)
+        var original = await dataService.InsertJsonObject(
+            new InstanceIdentifier(_instance),
+            PaymentDataTypeId,
+            payment
         );
-
-        // Act & Assert
-        Assert.Equal(
-            $"Unable to cancel existing {orderDetails.PaymentProcessorId} payment with ID: {paymentDetails.PaymentId}.",
-            exception.Message
+        var data = await PaymentData(sp);
+        await Assert.ThrowsAsync<PaymentPendingException>(() =>
+            sp.GetRequiredService<IPaymentService>().StartPayment(data, CreatePaymentConfiguration(), Language)
         );
-        _fixture
-            .Mock<IDataService>()
-            .Verify(
-                ds =>
-                    ds.DeleteById(
-                        It.IsAny<InstanceIdentifier>(),
-                        It.IsAny<Guid>(),
-                        It.IsAny<StorageAuthenticationMethod?>(),
-                        It.IsAny<CancellationToken>()
-                    ),
-                Times.Never
-            );
-        _fixture.VerifyMocks();
+        Assert.Empty(data.GetDataElementChanges(false).AllChanges);
+        Assert.Equal(original.Id, Assert.Single(_instance.Data).Id);
     }
 
     [Fact]
@@ -497,8 +398,9 @@ public sealed class PaymentServiceTests
         // Act & Assert
         await using var sp = _fixture.BuildServiceProvider();
         var paymentService = sp.GetRequiredService<IPaymentService>();
+        var data = await PaymentData(sp);
         var exception = await Assert.ThrowsAsync<PaymentException>(async () =>
-            await paymentService.StartPayment(_instance, paymentConfiguration, Language)
+            await paymentService.StartPayment(data, paymentConfiguration, Language)
         );
 
         Assert.Equal(
@@ -789,145 +691,36 @@ public sealed class PaymentServiceTests
     }
 
     [Fact]
-    public async Task StartPayment_StoresPaymentInformation_WhenRequestIsCancelledAfterPaymentWasCreated()
+    public async Task StartPayment_StagesTheCheckoutEvenIfThePayerDisconnects()
     {
-        // A payment that exists at the processor must always get its reference stored, or nothing could ever
-        // terminate or verify it. The data service honours the token it is given, as the real client does.
-        OrderDetails orderDetails = CreateOrderDetails();
-        ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
-        PaymentDetails paymentDetails =
-            CreatePaymentInformation().PaymentDetails
-            ?? throw new NullReferenceException("PaymentDetails should not be null");
+        var order = CreateOrderDetails();
+        var details = CreatePaymentInformation().PaymentDetails;
         using var cts = new CancellationTokenSource();
-
-        SetupPaymentProcessor(orderDetails);
+        SetupPaymentProcessor(order);
         _fixture
             .Mock<IPaymentProcessor>()
-            .Setup(p => p.StartPayment(_instance, orderDetails, Language, cts.Token))
+            .Setup(p => p.StartPayment(_instance, order, Language, cts.Token))
             .ReturnsAsync(() =>
             {
                 cts.Cancel();
-                return paymentDetails;
-            })
-            .Verifiable(Times.Once);
-        _fixture
-            .Mock<IDataService>()
-            .Setup(ds =>
-                ds.GetByType<PaymentInformation>(
-                    _instance,
-                    PaymentDataTypeId,
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    cts.Token
-                )
-            )
-            .ReturnsAsync((Guid.Empty, null));
-        _fixture
-            .Mock<IDataService>()
-            .Setup(ds =>
-                ds.InsertJsonObject(
-                    It.IsAny<InstanceIdentifier>(),
-                    PaymentDataTypeId,
-                    It.IsAny<PaymentInformation>(),
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .Returns(
-                (
-                    InstanceIdentifier _,
-                    string _,
-                    object _,
-                    StorageAuthenticationMethod? _,
-                    CancellationToken cancellationToken
-                ) =>
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    return Task.FromResult(new DataElement());
-                }
-            )
-            .Verifiable(Times.Once);
-
+                return details!;
+            });
         await using var sp = _fixture.BuildServiceProvider();
-        var paymentService = sp.GetRequiredService<IPaymentService>();
-        (PaymentInformation paymentInformation, bool alreadyPaid) = await paymentService.StartPayment(
-            _instance,
-            paymentConfiguration,
-            Language,
-            cts.Token
-        );
-
-        paymentInformation.Status.Should().Be(PaymentStatus.Created);
-        paymentInformation.PaymentDetails.Should().BeSameAs(paymentDetails);
-        alreadyPaid.Should().BeFalse();
-        _fixture.VerifyMocks();
+        var data = await PaymentData(sp);
+        await sp.GetRequiredService<IPaymentService>()
+            .StartPayment(data, CreatePaymentConfiguration(), Language, cts.Token);
+        await data.SaveChanges(data.GetDataElementChanges(false), requireInstanceVersion: true);
+        var (_, stored) = await sp.GetRequiredService<IDataService>()
+            .GetByType<PaymentInformation>(_instance, PaymentDataTypeId);
+        Assert.Equal(details!.PaymentId, stored?.PaymentDetails?.PaymentId);
     }
 
-    [Fact]
-    public async Task StartPayment_DeletesStalePaymentInformation_WhenRequestIsCancelledAfterPaymentWasTerminated()
+    private async Task<InstanceDataUnitOfWork> PaymentData(WrappedServiceProvider sp)
     {
-        // Once the processor has terminated the earlier payment, its record must be deleted even if the request
-        // ends right then; left behind, the next attempt would try to terminate the same payment again. The
-        // cancellable work that follows the deletion still observes the cancellation.
-        OrderDetails orderDetails = CreateOrderDetails();
-        ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
-        PaymentInformation stalePaymentInformation = CreatePaymentInformation();
-        using var cts = new CancellationTokenSource();
-
-        _fixture.Mock<IPaymentProcessor>().Setup(pp => pp.PaymentProcessorId).Returns(orderDetails.PaymentProcessorId);
-        _fixture
-            .Mock<IPaymentProcessor>()
-            .Setup(pp => pp.TerminatePayment(_instance, stalePaymentInformation, cts.Token))
-            .ReturnsAsync(() =>
-            {
-                cts.Cancel();
-                return true;
-            })
-            .Verifiable(Times.Once);
-        _fixture
-            .Mock<IDataService>()
-            .Setup(ds =>
-                ds.GetByType<PaymentInformation>(
-                    _instance,
-                    PaymentDataTypeId,
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    cts.Token
-                )
-            )
-            .ReturnsAsync((Guid.NewGuid(), stalePaymentInformation));
-        _fixture
-            .Mock<IDataService>()
-            .Setup(ds =>
-                ds.DeleteById(
-                    It.IsAny<InstanceIdentifier>(),
-                    It.IsAny<Guid>(),
-                    It.IsAny<StorageAuthenticationMethod?>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .Returns(
-                (InstanceIdentifier _, Guid _, StorageAuthenticationMethod? _, CancellationToken cancellationToken) =>
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    return Task.FromResult(true);
-                }
-            )
-            .Verifiable(Times.Once);
-        _fixture
-            .Mock<IOrderDetailsCalculator>()
-            .Setup(c => c.CalculateOrderDetails(_instance, Language, cts.Token))
-            .Returns(
-                (Instance _, string? _, CancellationToken cancellationToken) =>
-                    Task.FromCanceled<OrderDetails>(cancellationToken)
-            )
-            .Verifiable(Times.Once);
-
-        await using var sp = _fixture.BuildServiceProvider();
-        var paymentService = sp.GetRequiredService<IPaymentService>();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            paymentService.StartPayment(_instance, paymentConfiguration, Language, cts.Token)
-        );
-        _fixture.VerifyMocks();
+        var fetched = await sp.GetRequiredService<IInstanceClientWithStorageMetadata>()
+            .GetInstanceWithStorageMetadata(_instance);
+        return await sp.GetRequiredService<InstanceDataUnitOfWorkInitializer>()
+            .Init(_instance, fetched.Metadata, "Task_1", Language);
     }
 
     private static PaymentInformation CreatePaymentInformation()

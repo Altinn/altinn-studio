@@ -78,7 +78,7 @@ internal class PaymentUserAction : IUserAction
         }
 
         (PaymentInformation paymentInformation, bool alreadyPaid) = await _paymentService.StartPayment(
-            context.Instance,
+            context.DataMutator,
             configuration,
             context.Language,
             context.CancellationToken

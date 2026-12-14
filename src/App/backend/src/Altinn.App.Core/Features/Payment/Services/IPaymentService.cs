@@ -13,7 +13,7 @@ internal interface IPaymentService
     /// Start payment for an instance. Will clean up any existing non-completed payment before starting a new payment.
     /// </summary>
     Task<(PaymentInformation paymentInformation, bool alreadyPaid)> StartPayment(
-        Instance instance,
+        IInstanceDataMutator data,
         ValidAltinnPaymentConfiguration paymentConfiguration,
         string? language,
         CancellationToken cancellationToken = default

@@ -19,7 +19,7 @@ namespace Altinn.App.Core.Internal.Process.ProcessTasks;
 /// <summary>
 /// Represents the process task responsible for collecting user payment.
 /// </summary>
-internal sealed class PaymentProcessTask : IProcessTask, IProcessTaskAbandonPreparer
+internal sealed class PaymentProcessTask : IProcessTask
 {
     private static readonly JsonSerializerOptions _jsonSerializerOptions = new(JsonSerializerDefaults.Web);
 
@@ -52,7 +52,10 @@ internal sealed class PaymentProcessTask : IProcessTask, IProcessTaskAbandonPrep
     {
         try
         {
-            ValidAltinnPaymentConfiguration configuration = GetAltinnPaymentConfiguration(context.TaskId).Validate();
+            ValidAltinnPaymentConfiguration configuration = GetAltinnPaymentConfiguration(
+                _processReader,
+                context.TaskId
+            );
             if (context.Environment == HostingEnvironment.Development)
             {
                 AllowedContributorsHelper.EnsureDataTypeIsAppOwned(
@@ -77,27 +80,6 @@ internal sealed class PaymentProcessTask : IProcessTask, IProcessTaskAbandonPrep
     /// <inheritdoc/>
     public void DefineAbandon(PipelineBuilder.Lifecycle pipeline) => pipeline.Stage(CleanupAnyExistingPayment);
 
-    /// <inheritdoc/>
-    public async Task<ValidationIssue?> PrepareAbandon(
-        IInstanceDataMutator dataMutator,
-        CancellationToken cancellationToken
-    )
-    {
-        string paymentDataType = GetAltinnPaymentConfiguration(GetTaskId(dataMutator)).Validate().PaymentDataType;
-        DataElement[] elements = dataMutator.GetDataElementsForType(paymentDataType).Take(2).ToArray();
-        if (elements.Length == 0)
-        {
-            return null;
-        }
-        if (elements.Length > 1)
-        {
-            return BuiltInValidationIssues.TooManyDataElements(1, paymentDataType);
-        }
-
-        PaymentInformation payment = await CancelPayment(dataMutator, elements[0], cancellationToken);
-        return payment.Status == PaymentStatus.Paid ? BuiltInValidationIssues.PaymentAlreadyCompleted() : null;
-    }
-
     /// <summary>
     /// Stores the receipt of a completed payment. One stage: whether a receipt is due is read from the stored
     /// payment, which costs nothing to repeat, so only generating the receipt is worth retrying. A receipt this
@@ -107,7 +89,7 @@ internal sealed class PaymentProcessTask : IProcessTask, IProcessTaskAbandonPrep
     {
         IInstanceDataMutator dataMutator = context.InstanceDataMutator;
         string taskId = GetTaskId(dataMutator);
-        ValidAltinnPaymentConfiguration configuration = GetAltinnPaymentConfiguration(taskId).Validate();
+        ValidAltinnPaymentConfiguration configuration = GetAltinnPaymentConfiguration(_processReader, taskId);
 
         DataElement? paymentDataElement = dataMutator
             .GetDataElementsForType(configuration.PaymentDataType)
@@ -151,7 +133,7 @@ internal sealed class PaymentProcessTask : IProcessTask, IProcessTaskAbandonPrep
     private async Task<StageResult> CleanupAnyExistingPayment(StageContext context)
     {
         IInstanceDataMutator dataMutator = context.InstanceDataMutator;
-        string paymentDataType = GetAltinnPaymentConfiguration(GetTaskId(dataMutator)).Validate().PaymentDataType;
+        string paymentDataType = GetAltinnPaymentConfiguration(_processReader, GetTaskId(dataMutator)).PaymentDataType;
         DataElement? element = dataMutator.GetDataElementsForType(paymentDataType).SingleOrDefault();
         if (element is null)
         {
@@ -159,7 +141,12 @@ internal sealed class PaymentProcessTask : IProcessTask, IProcessTaskAbandonPrep
         }
 
         // A reject already settled the checkout. A workflow enqueued by an older app can still have an open one.
-        PaymentInformation payment = await CancelPayment(dataMutator, element, context.CancellationToken);
+        PaymentInformation payment = await CancelPayment(
+            _appImplementationFactory,
+            dataMutator,
+            element,
+            context.CancellationToken
+        );
         if (payment.Status != PaymentStatus.Paid)
         {
             dataMutator.RemoveDataElement(element);
@@ -167,7 +154,31 @@ internal sealed class PaymentProcessTask : IProcessTask, IProcessTaskAbandonPrep
         return StageResult.Completed();
     }
 
-    private async Task<PaymentInformation> CancelPayment(
+    internal static async Task<ValidationIssue?> PrepareAbandon(
+        IProcessReader processReader,
+        AppImplementationFactory implementations,
+        IInstanceDataMutator data,
+        string taskId,
+        CancellationToken cancellationToken
+    )
+    {
+        string paymentDataType = GetAltinnPaymentConfiguration(processReader, taskId).PaymentDataType;
+        DataElement[] elements = data.GetDataElementsForType(paymentDataType).Take(2).ToArray();
+        if (elements.Length > 1)
+        {
+            return BuiltInValidationIssues.TooManyDataElements(1, paymentDataType);
+        }
+        if (elements.Length == 0)
+        {
+            return null;
+        }
+
+        var payment = await CancelPayment(implementations, data, elements[0], cancellationToken);
+        return payment.Status == PaymentStatus.Paid ? BuiltInValidationIssues.PaymentAlreadyCompleted() : null;
+    }
+
+    private static async Task<PaymentInformation> CancelPayment(
+        AppImplementationFactory implementations,
         IInstanceDataMutator dataMutator,
         DataElement element,
         CancellationToken cancellationToken
@@ -176,7 +187,7 @@ internal sealed class PaymentProcessTask : IProcessTask, IProcessTaskAbandonPrep
         PaymentInformation payment = await ReadPaymentInformation(dataMutator, element);
         PaymentStatus previousStatus = payment.Status;
         await PaymentProcessors.CancelUnlessPaid(
-            _appImplementationFactory,
+            implementations,
             dataMutator.Instance,
             payment,
             dataMutator.Language,
@@ -184,7 +195,7 @@ internal sealed class PaymentProcessTask : IProcessTask, IProcessTaskAbandonPrep
         );
         if (payment.Status != previousStatus)
         {
-            StorePaymentInformation(dataMutator, element, payment);
+            StorePaymentInformation(dataMutator, element.DataType, element, payment);
         }
 
         return payment;
@@ -195,7 +206,7 @@ internal sealed class PaymentProcessTask : IProcessTask, IProcessTaskAbandonPrep
         ?? dataAccessor.Instance.Process?.CurrentTask?.ElementId
         ?? throw new InvalidOperationException("Process task requires a current task id.");
 
-    private static async Task<PaymentInformation> ReadPaymentInformation(
+    internal static async Task<PaymentInformation> ReadPaymentInformation(
         IInstanceDataAccessor dataAccessor,
         DataElement paymentDataElement
     )
@@ -209,15 +220,22 @@ internal sealed class PaymentProcessTask : IProcessTask, IProcessTaskAbandonPrep
         ?? throw new InvalidOperationException("Unable to deserialize stored payment information.");
 
     internal static void StorePaymentInformation(
-        IInstanceDataMutator dataMutator,
-        DataElement paymentDataElement,
+        IInstanceDataMutator data,
+        string dataType,
+        DataElement? element,
         PaymentInformation payment
-    ) =>
-        dataMutator.UpdateBinaryDataElement(
-            paymentDataElement,
-            "application/json",
-            JsonSerializer.SerializeToUtf8Bytes(payment, _jsonSerializerOptions)
-        );
+    )
+    {
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(payment, _jsonSerializerOptions);
+        if (element is null)
+        {
+            data.AddBinaryDataElement(dataType, "application/json", filename: null, json);
+        }
+        else
+        {
+            data.UpdateBinaryDataElement(element, "application/json", json);
+        }
+    }
 
     /// <summary>
     /// Whether the instance already holds a receipt this task generated. Receipts from earlier visits to the task
@@ -235,9 +253,12 @@ internal sealed class PaymentProcessTask : IProcessTask, IProcessTaskAbandonPrep
                     is true
             );
 
-    private AltinnPaymentConfiguration GetAltinnPaymentConfiguration(string taskId)
+    private static ValidAltinnPaymentConfiguration GetAltinnPaymentConfiguration(
+        IProcessReader processReader,
+        string taskId
+    )
     {
-        AltinnPaymentConfiguration? paymentConfiguration = _processReader
+        AltinnPaymentConfiguration? paymentConfiguration = processReader
             .GetAltinnTaskExtension(taskId)
             ?.PaymentConfiguration;
 
@@ -246,8 +267,6 @@ internal sealed class PaymentProcessTask : IProcessTask, IProcessTaskAbandonPrep
             throw new ApplicationConfigException("PaymentConfig is missing in the payment process task configuration.");
         }
 
-        _ = paymentConfiguration.Validate();
-
-        return paymentConfiguration;
+        return paymentConfiguration.Validate();
     }
 }

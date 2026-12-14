@@ -12,8 +12,13 @@ import { paymentQueryKeys } from 'src/core/queries/payment/payment.queries';
 import { PaymentInformationProvider, usePaymentInformation } from 'src/core/queries/payment/PaymentInformationProvider';
 import { useCurrentLanguage } from 'src/features/language/LanguageProvider';
 
-export const usePerformPayActionMutation = (partyId?: string, instanceGuid?: string) => {
+export function useInvalidatePaymentInformation(instanceId?: string) {
   const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: paymentQueryKeys.informationForInstance(instanceId) });
+}
+
+export const usePerformPayActionMutation = (partyId?: string, instanceGuid?: string) => {
+  const refreshPayment = useInvalidatePaymentInformation(`${partyId}/${instanceGuid}`);
   const { doPerformAction } = useAppMutations();
   const selectedLanguage = useCurrentLanguage();
   const mutation = useMutation({
@@ -26,17 +31,14 @@ export const usePerformPayActionMutation = (partyId?: string, instanceGuid?: str
     onError: (error: HttpError) => {
       window.logError('Error performing pay action', error);
       if (error.response?.status === 409) {
-        // The payment has already been paid, reload the page to get the updated status and go to receipt
-        window.location.reload();
+        return refreshPayment();
       }
     },
     onSuccess: (data) => {
       if (data?.redirectUrl) {
         window.location.assign(data.redirectUrl);
       } else {
-        return queryClient.invalidateQueries({
-          queryKey: paymentQueryKeys.informationForInstance(`${partyId}/${instanceGuid}`),
-        });
+        return refreshPayment();
       }
     },
   });
