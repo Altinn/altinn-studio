@@ -66,7 +66,7 @@ flowchart TD
 
 _The node steps._
 
-An event bridge changes loop events into events for the user. It sends model text at most once each 100 ms. It changes tool calls into Norwegian status lines with a phase: reading, writing, verifying, committing or thinking.
+An event bridge changes loop events into events for the user. It sends model text at most once each 100 ms. It changes tool calls into Norwegian status lines with a phase: reading, writing, verifying, saving or thinking.
 
 ```mermaid
 flowchart LR
