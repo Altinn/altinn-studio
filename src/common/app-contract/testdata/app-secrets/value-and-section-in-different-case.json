@@ -1,0 +1,26 @@
+{
+  "app": "myapp",
+  "secrets": {
+    "names": ["foo--Bar"]
+  },
+  "vault": [
+    {
+      "name": "myapp--Foo",
+      "value": "foo"
+    },
+    {
+      "name": "foo--Bar",
+      "value": "bar"
+    }
+  ],
+  "file": {
+    "Foo": "foo",
+    "foo": {
+      "Bar": "bar"
+    }
+  },
+  "configuration": {
+    "Foo": "foo",
+    "Foo:Bar": "bar"
+  }
+}

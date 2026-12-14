@@ -21,6 +21,7 @@ using Altinn.Platform.Storage.UnitTest.Mocks.Repository;
 using Altinn.Platform.Storage.UnitTest.Utils;
 using Altinn.Platform.Storage.Wrappers;
 using AltinnCore.Authentication.JwtCookie;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -382,9 +383,12 @@ public class DataLockControllerTests : IAsyncLifetime
             : await client.DeleteAsync(dataPathWithData);
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal("process_status_conflict", problem?.Type);
         Assert.Contains(
             currentProcessStatus.ToString().ToLowerInvariant(),
-            await response.Content.ReadAsStringAsync(),
+            problem?.Detail,
             StringComparison.Ordinal
         );
     }

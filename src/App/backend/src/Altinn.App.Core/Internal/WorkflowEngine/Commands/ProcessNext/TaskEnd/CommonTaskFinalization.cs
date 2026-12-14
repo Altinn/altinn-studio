@@ -1,16 +1,15 @@
 using System.Text.Json;
-using Altinn.App.Core.Configuration;
-using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.Signing.Helpers;
+using Altinn.App.Core.Features.Signing.Services;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
-using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
-using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskEnd;
 
@@ -22,26 +21,23 @@ internal sealed class CommonTaskFinalization : IWorkflowEngineCommand
 
     private readonly IAppMetadata _appMetadata;
     private readonly IAppModel _appModel;
-    private readonly IAppResources _appResources;
-    private readonly ILayoutEvaluatorStateInitializer _layoutEvaluatorStateInitializer;
-    private readonly IOptions<AppSettings> _appSettings;
-    private readonly IDataElementAccessChecker _dataElementAccessChecker;
+    private readonly IProcessReader _processReader;
+    private readonly ISignDocumentManager _signDocumentManager;
+    private readonly TaskFormDataCleaner _taskFormDataCleaner;
 
     public CommonTaskFinalization(
         IAppMetadata appMetadata,
         IAppModel appModel,
-        IAppResources appResources,
-        ILayoutEvaluatorStateInitializer layoutEvaluatorStateInitializer,
-        IOptions<AppSettings> appSettings,
-        IDataElementAccessChecker dataElementAccessChecker
+        IProcessReader processReader,
+        ISignDocumentManager signDocumentManager,
+        TaskFormDataCleaner taskFormDataCleaner
     )
     {
         _appMetadata = appMetadata;
         _appModel = appModel;
-        _appResources = appResources;
-        _layoutEvaluatorStateInitializer = layoutEvaluatorStateInitializer;
-        _appSettings = appSettings;
-        _dataElementAccessChecker = dataElementAccessChecker;
+        _processReader = processReader;
+        _signDocumentManager = signDocumentManager;
+        _taskFormDataCleaner = taskFormDataCleaner;
     }
 
     public async Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext parameters)
@@ -54,27 +50,25 @@ internal sealed class CommonTaskFinalization : IWorkflowEngineCommand
         {
             ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
 
-            List<Task> tasks = [];
-            foreach (
-                var dataType in applicationMetadata.DataTypes.Where(dt =>
-                    dt.IsBoundToTask(taskId) && dt.AppLogic?.ClassRef is not null
+            // Signed data stays as it was signed. Data changed since the sign is cleaned like other form data: its
+            // signature no longer matches anyway, and only a signing task's hash validation refuses that.
+            HashSet<DataElementIdentifier> stillAsSigned = await GetFormDataStillAsSigned(
+                dataMutator,
+                applicationMetadata,
+                taskId,
+                parameters.CancellationToken
+            );
+            List<(DataElement DataElement, DataType DataType)> cleaned = await _taskFormDataCleaner.Clean(
+                dataMutator,
+                taskId,
+                leaveUnchanged: stillAsSigned
+            );
+
+            await Task.WhenAll(
+                cleaned.Select(element =>
+                    RemoveShadowFields(dataMutator, applicationMetadata, element.DataElement, element.DataType)
                 )
-            )
-            {
-                if (await _dataElementAccessChecker.CanRead(instance, dataType) is false)
-                {
-                    continue;
-                }
-
-                foreach (var dataElement in instance.Data.Where(de => de.DataType == dataType.Id))
-                {
-                    tasks.Add(
-                        RemoveFieldsOnTaskComplete(dataMutator, taskId, applicationMetadata, dataElement, dataType)
-                    );
-                }
-            }
-
-            await Task.WhenAll(tasks);
+            );
 
             return new SuccessfulWorkflowEngineCommandResult();
         }
@@ -84,46 +78,66 @@ internal sealed class CommonTaskFinalization : IWorkflowEngineCommand
         }
     }
 
-    private async Task RemoveFieldsOnTaskComplete(
-        IInstanceDataMutator dataMutator,
+    /// <summary>
+    /// The task's own form data whose bytes still have a hash that a sign document of the task holds for it. A task
+    /// that signs no form data of its own reads no sign documents.
+    /// </summary>
+    private async Task<HashSet<DataElementIdentifier>> GetFormDataStillAsSigned(
+        IInstanceDataAccessor dataAccessor,
+        ApplicationMetadata applicationMetadata,
         string taskId,
+        CancellationToken cancellationToken
+    )
+    {
+        AltinnSignatureConfiguration? signatureConfiguration = _processReader
+            .GetAltinnTaskExtension(taskId)
+            ?.SignatureConfiguration;
+        if (
+            signatureConfiguration?.SignatureDataType is null
+            || !SignatureConfigurationHelper.SignsOwnFormData(signatureConfiguration, applicationMetadata, taskId)
+        )
+        {
+            return [];
+        }
+
+        List<SignDocument> signDocuments = await _signDocumentManager.GetSignDocuments(
+            dataAccessor,
+            signatureConfiguration,
+            cancellationToken
+        );
+        ILookup<string, string> recordedHashes = signDocuments
+            .SelectMany(d => d.DataElementSignatures)
+            .ToLookup(s => s.DataElementId, s => s.Sha256Hash);
+
+        // Only the task's own form data is cleaned, so only that is read, even when a sign also covers earlier forms.
+        (DataElement Element, string Hash)[] hashed = await Task.WhenAll(
+            dataAccessor
+                .GetDataElementsWithFormDataForTask(taskId)
+                .Where(element => recordedHashes.Contains(element.dataElement.Id))
+                .Select(async element =>
+                    (
+                        element.dataElement,
+                        SignatureHashHelper.ComputeHash((await dataAccessor.GetBinaryData(element.dataElement)).Span)
+                    )
+                )
+        );
+
+        return hashed
+            .Where(h => recordedHashes[h.Element.Id].Contains(h.Hash))
+            .Select(h => (DataElementIdentifier)h.Element)
+            .ToHashSet();
+    }
+
+    private async Task RemoveShadowFields(
+        IInstanceDataMutator dataMutator,
         ApplicationMetadata applicationMetadata,
         DataElement dataElement,
-        DataType dataType,
-        string? language = null
+        DataType dataType
     )
     {
         var formDataWrapper = await dataMutator.GetFormDataWrapper(dataElement);
-
-        // remove AltinnRowIds
-        formDataWrapper.RemoveAltinnRowIds();
-
         var data = formDataWrapper.BackingData<object>();
 
-        // Remove hidden data before validation, ignore hidden rows.
-        // Without layouts for the task there are no components, so nothing is hidden.
-        if (
-            _appSettings.Value?.RemoveHiddenData == true
-            && _appResources.GetLayoutSettingsForFolder(taskId) is not null
-        )
-        {
-            // Backend removal of data is deprecated in favor of
-            // implementing frontend removal of hidden data, so
-            // this is not updated to remove from multiple data models at once.
-            LayoutEvaluatorState evaluationState = await _layoutEvaluatorStateInitializer.Init(
-                dataMutator,
-                taskId,
-                gatewayAction: null,
-                language
-            );
-            await LayoutEvaluator.RemoveHiddenData(
-                evaluationState,
-                RowRemovalOption.DeleteRow,
-                evaluateRemoveWhenHidden: true
-            );
-        }
-
-        // Remove shadow fields
         // TODO: Use reflection or code generation instead of JsonSerializer
         if (dataType.AppLogic?.ShadowFields?.Prefix != null)
         {

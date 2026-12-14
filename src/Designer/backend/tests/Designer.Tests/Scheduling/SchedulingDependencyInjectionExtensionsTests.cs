@@ -93,6 +93,32 @@ public class SchedulingDependencyInjectionExtensionsTests
     }
 
     [Fact]
+    public void AddQuartzJobScheduling_RepositoryCleanupTriggerRunsInNorwegianTime()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string>
+                {
+                    [$"{nameof(SchedulingSettings)}:{nameof(SchedulingSettings.UsePersistentScheduling)}"] = "false",
+                    [$"{nameof(SchedulingSettings)}:{nameof(SchedulingSettings.AddHostedService)}"] = "false",
+                    [
+                        $"{nameof(SchedulingSettings)}:{nameof(SchedulingSettings.RepositoryCleanup)}:{nameof(RepositoryCleanupSettings.Enabled)}"
+                    ] = "true",
+                }
+            )
+            .Build();
+        var services = new ServiceCollection();
+        services.AddQuartzJobScheduling(configuration);
+        using ServiceProvider serviceProvider = services.BuildServiceProvider();
+
+        ITrigger trigger = serviceProvider
+            .GetRequiredService<IOptions<QuartzOptions>>()
+            .Value.Triggers.Single(trigger => trigger.Key.Name == RepositoryCleanupJobConstants.TriggerName);
+
+        Assert.Equal("Europe/Oslo", Assert.IsAssignableFrom<ICronTrigger>(trigger).TimeZone.Id);
+    }
+
+    [Fact]
     public void AddQuartzJobScheduling_RepositoryCleanupJobRequestsRecovery()
     {
         var configuration = new ConfigurationBuilder()

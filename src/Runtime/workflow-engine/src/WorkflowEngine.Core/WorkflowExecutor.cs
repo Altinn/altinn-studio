@@ -126,6 +126,7 @@ internal class WorkflowExecutor : IWorkflowExecutor
                 ExecutionDeadline = executionDeadline,
                 WaitDeadline = step.ResolveWaitDeadline(_engineSettings),
                 IsFinalWaitCheck = step.IsFinalWaitCheck(_engineSettings),
+                EarlierAttemptUnsettled = step.EarlierAttemptUnsettled,
                 MailboxReceipt = rendezvous.Receipt,
                 ParentTraceContext = activity?.Context ?? step.EngineActivity?.Context,
             };

@@ -107,13 +107,11 @@ public class PgDataRepository(ILogger<PgDataRepository> logger, NpgsqlDataSource
             {
                 throw result switch
                 {
-                    _notFoundResult => new RepositoryException(
-                        $"Instance {dataElement.InstanceGuid} was not found.",
-                        HttpStatusCode.NotFound
+                    _notFoundResult => new InstanceNotFoundException(
+                        $"Instance {dataElement.InstanceGuid} was not found."
                     ),
-                    "hard_deleted" => new RepositoryException(
-                        $"Instance {dataElement.InstanceGuid} is deleted and cannot accept new data elements.",
-                        HttpStatusCode.NotFound
+                    "hard_deleted" => new InstanceNotFoundException(
+                        $"Instance {dataElement.InstanceGuid} is deleted and cannot accept new data elements."
                     ),
                     "instance_version_mismatch" => CreateInstanceVersionMismatchException(reader),
                     "process_state_version_mismatch" => CreateProcessStateVersionMismatchException(
@@ -197,7 +195,8 @@ public class PgDataRepository(ILogger<PgDataRepository> logger, NpgsqlDataSource
             dataElement = await ReadDataElementAsync(reader, "element", cancellationToken);
         }
 
-        return dataElement;
+        // The query finds the element by its id alone. An element of another instance is treated as missing.
+        return dataElement?.InstanceGuid == instanceGuid ? dataElement : null;
     }
 
     /// <inheritdoc/>
@@ -360,17 +359,14 @@ public class PgDataRepository(ILogger<PgDataRepository> logger, NpgsqlDataSource
             {
                 throw result switch
                 {
-                    _notFoundResult => new RepositoryException(
-                        $"Data element {dataElementId} was not found.",
-                        HttpStatusCode.NotFound
+                    _notFoundResult => new DataElementNotFoundException(
+                        $"Data element {dataElementId} was not found."
                     ),
-                    "hard_deleted" => new RepositoryException(
-                        $"Data element {dataElementId} is deleted and cannot be updated.",
-                        HttpStatusCode.NotFound
+                    "hard_deleted" => new DataElementNotFoundException(
+                        $"Data element {dataElementId} is deleted and cannot be updated."
                     ),
-                    "locked" => new RepositoryException(
-                        $"Data element {dataElementId} is locked and cannot be updated.",
-                        HttpStatusCode.Conflict
+                    "locked" => new DataElementLockedException(
+                        $"Data element {dataElementId} is locked and cannot be updated."
                     ),
                     "version_mismatch" => new DataElementBlobVersionMismatchException(
                         $"Data element {dataElementId} current blob version did not match expected version.",
@@ -397,10 +393,7 @@ public class PgDataRepository(ILogger<PgDataRepository> logger, NpgsqlDataSource
             return new DataElementWriteResult(updatedElement, versions);
         }
 
-        throw new RepositoryException(
-            $"Data element {dataElementId} was not found.",
-            HttpStatusCode.NotFound
-        );
+        throw new DataElementNotFoundException($"Data element {dataElementId} was not found.");
     }
 
     /// <inheritdoc/>
@@ -425,9 +418,8 @@ public class PgDataRepository(ILogger<PgDataRepository> logger, NpgsqlDataSource
             );
             if (result == _notFoundResult)
             {
-                throw new RepositoryException(
-                    $"Data element {dataElementId} was not found.",
-                    HttpStatusCode.NotFound
+                throw new DataElementNotFoundException(
+                    $"Data element {dataElementId} was not found."
                 );
             }
 
@@ -447,10 +439,7 @@ public class PgDataRepository(ILogger<PgDataRepository> logger, NpgsqlDataSource
             return new DataElementWriteResult(updatedElement, versions);
         }
 
-        throw new RepositoryException(
-            $"Data element {dataElementId} was not found.",
-            HttpStatusCode.NotFound
-        );
+        throw new DataElementNotFoundException($"Data element {dataElementId} was not found.");
     }
 
     /// <inheritdoc/>
@@ -477,9 +466,8 @@ public class PgDataRepository(ILogger<PgDataRepository> logger, NpgsqlDataSource
             {
                 throw result switch
                 {
-                    _notFoundResult => new RepositoryException(
-                        $"Data element {dataElementId} was not found.",
-                        HttpStatusCode.NotFound
+                    _notFoundResult => new DataElementNotFoundException(
+                        $"Data element {dataElementId} was not found."
                     ),
                     "process_status_conflict" => CreateProcessStatusConflictException(reader),
                     _ => new UnreachableException(
@@ -497,10 +485,7 @@ public class PgDataRepository(ILogger<PgDataRepository> logger, NpgsqlDataSource
             return new DataElementWriteResult(updatedElement, versions);
         }
 
-        throw new RepositoryException(
-            $"Data element {dataElementId} was not found.",
-            HttpStatusCode.NotFound
-        );
+        throw new DataElementNotFoundException($"Data element {dataElementId} was not found.");
     }
 
     /// <inheritdoc/>

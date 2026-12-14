@@ -4,6 +4,18 @@ resources:
   - ../../overlay
 
 patches:
+  # The load balancer's hosts in this environment (charts/altinn-loadbalancer/values.yaml).
+  - target:
+      group: opentelemetry.io
+      version: v1beta1
+      kind: OpenTelemetryCollector
+      name: otel-router
+    patch: |-
+      - op: add
+        path: /spec/config/receivers/tls_check/targets
+        value:
+          - endpoint: altinn.studio:443
+          - endpoint: preview.altinnusercontent.studio:443
   # The proxy runs only where the backend it fronts exists. Everywhere else it
   # inherits the overlay's zero replicas.
   - target:

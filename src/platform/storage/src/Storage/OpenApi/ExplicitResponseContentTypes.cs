@@ -41,10 +41,10 @@ internal sealed class ExplicitResponseContentTypes : IOperationFilter
                 continue;
             }
 
-            OpenApiMediaType mediaType = response.Content.Values.First();
+            IOpenApiMediaType mediaType = response.Content.Values.First();
             response.Content = contentTypes.ToDictionary(
                 contentType => contentType,
-                _ => new OpenApiMediaType { Schema = mediaType.Schema }
+                IOpenApiMediaType (_) => new OpenApiMediaType { Schema = mediaType.Schema }
             );
         }
     }

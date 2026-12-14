@@ -6,7 +6,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// The app frontend version that an app's index page loads: an exact version, or a channel that follows the newest
 /// release of a major or of a minor.
 /// </summary>
-public abstract record AppFrontendVersion
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record AppFrontendVersion
 {
     // More digits than this do not fit in an int, and no version has them.
     private const int MaxDigits = 9;

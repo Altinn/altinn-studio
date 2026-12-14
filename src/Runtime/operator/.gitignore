@@ -36,7 +36,6 @@ test/**/charts/
 !localtest.env
 
 # Downloaded charts
-test/app/altinn-studio-charts/
 
 # Built by go build ./cmd/apprelease
 /apprelease

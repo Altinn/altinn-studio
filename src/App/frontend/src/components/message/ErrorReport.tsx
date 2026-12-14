@@ -14,6 +14,7 @@ import {
 } from 'src/features/instantiate/InstantiationValidation';
 import { Lang, LangReference } from 'src/features/language/Lang';
 import { useSelectedParty } from 'src/features/party/PartiesProvider';
+import { SubmitAgainMark } from 'src/features/validation/SubmitAgainMark';
 import { ValidationDataModelLocation } from 'src/features/validation/ValidationDataModelLocation';
 import { useNavigateToComponent } from 'src/hooks/useNavigatePage';
 import { HttpStatusCodes } from 'src/utils/network/networking';
@@ -24,6 +25,7 @@ import type { AnyValidation, BaseValidation, NodeRefValidation } from 'src/featu
 export interface IErrorReportProps extends PropsWithChildren {
   show: boolean;
   errors: ReactNode | undefined;
+  heading?: ReactNode;
 }
 
 const ArrowForwardSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16px" style="position: relative; top: 2px">
@@ -36,7 +38,7 @@ const listStyleImg = `url("data:image/svg+xml,${encodeURIComponent(ArrowForwardS
 // instantiation errors at the same time.
 const ErrorReportContext = createContext(false);
 
-export const ErrorReport = ({ children, errors, show }: IErrorReportProps) => {
+export const ErrorReport = ({ children, errors, heading, show }: IErrorReportProps) => {
   const hasErrorReport = useContext(ErrorReportContext);
   const isMobile = useIsMobile();
 
@@ -63,9 +65,7 @@ export const ErrorReport = ({ children, errors, show }: IErrorReportProps) => {
               item
               size={{ xs: 12 }}
             >
-              <ErrorSummary.Heading>
-                <Lang id='form_filler.error_report_header' />
-              </ErrorSummary.Heading>
+              <ErrorSummary.Heading>{heading ?? <Lang id='form_filler.error_report_header' />}</ErrorSummary.Heading>
               <ErrorSummary.List className={classes.errorList}>{errors}</ErrorSummary.List>
             </Flex>
             {children}
@@ -93,6 +93,7 @@ export function ErrorReportList({ formErrors, taskErrors }: ErrorReportListProps
       {taskErrors.map((error) => (
         <ErrorReportListItem key={getUniqueKeyFromObject(error)}>
           <LangReference reference={error.message} />
+          <SubmitAgainMark validation={error} />
         </ErrorReportListItem>
       ))}
       {formErrors.map((error) => (
@@ -180,6 +181,7 @@ function ErrorWithLink({ error }: { error: NodeRefValidation }) {
       >
         <ValidationDataModelLocation validation={error}>
           <LangReference reference={error.message} />
+          <SubmitAgainMark validation={error} />
         </ValidationDataModelLocation>
       </button>
     </ErrorReportListItem>

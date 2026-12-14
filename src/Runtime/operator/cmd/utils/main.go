@@ -253,7 +253,7 @@ func mustKeyVaultClient(vaultURL string) *azsecrets.Client {
 		failf("Failed to get Azure credentials: %v\n", err)
 	}
 
-	client, err := config.NewKeyVaultClient(vaultURL, cred)
+	client, err := config.NewKeyVaultClient(vaultURL, cred, nil)
 	if err != nil {
 		failf("Failed to create Key Vault client: %v\n", err)
 	}

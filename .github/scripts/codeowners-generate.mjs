@@ -71,6 +71,7 @@ const GROUPS = [
     owner: '@altinn/team-altinn-studio-kjoring',
     roots: [
       'src/cli',
+      'src/App/base-images',
       'src/gitea',
       'src/ci',
       'src/gitea-proxy',
@@ -97,6 +98,7 @@ const GROUPS = [
       'charts/gitea-org-runner-config',
     ],
     extraPaths: [
+      '.github/workflows/app-base-images-build.yaml',
       '.github/workflows/app-chart-test.yaml',
       '.github/workflows/cli-build-test.yaml',
       '.github/workflows/common-go-build.yaml',
@@ -106,6 +108,7 @@ const GROUPS = [
       '.github/workflows/deploy-lhci-server.yaml',
       '.github/workflows/deploy-loadbalancer.yaml',
       '.github/workflows/deploy-repositories.yaml',
+      '.github/workflows/deploy-runtime-app-base-images.yaml',
       '.github/workflows/deploy-runtime-app-chart.yaml',
       '.github/workflows/deploy-runtime-apps-config.yaml',
       '.github/workflows/deploy-runtime-flux-config.yaml',

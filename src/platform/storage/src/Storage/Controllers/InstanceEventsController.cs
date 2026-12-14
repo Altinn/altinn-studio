@@ -21,7 +21,7 @@ namespace Altinn.Platform.Storage.Controllers;
 /// </summary>
 [Route("storage/api/v1/instances/{instanceOwnerPartyId}/{instanceGuid}/events")]
 [ApiController]
-public class InstanceEventsController : ControllerBase
+public class InstanceEventsController : StorageControllerBase
 {
     private readonly IAuthorization _authorizationService;
     private readonly IInstanceEventRepository _repository;
@@ -55,8 +55,15 @@ public class InstanceEventsController : ControllerBase
     [HttpPost]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
@@ -73,20 +80,24 @@ public class InstanceEventsController : ControllerBase
     {
         if (instanceEvent?.InstanceId == null)
         {
-            return BadRequest(
-                "Missing parameter values: instance event must exist and instanceId must be set"
+            return Problem(
+                detail: "Missing parameter values: instance event must exist and instanceId must be set",
+                statusCode: StatusCodes.Status400BadRequest
             );
         }
 
         if (!IsRouteInstance(instanceEvent.InstanceId, instanceOwnerPartyId, instanceGuid))
         {
-            return new ProblemDetails
-            {
-                Status = StatusCodes.Status400BadRequest,
-                Type = "instance_event_instance_mismatch",
-                Title = "Instance event for another instance",
-                Detail = "The instanceId of the instance event must be the instance in the route.",
-            }.ToResult();
+            return Problem(
+                new ProblemDetails
+                {
+                    Status = StatusCodes.Status400BadRequest,
+                    Type = "instance_event_instance_mismatch",
+                    Title = "Instance event for another instance",
+                    Detail =
+                        "The instanceId of the instance event must be the instance in the route.",
+                }
+            );
         }
 
         instanceEvent.Created = instanceEvent.Created?.ToUniversalTime() ?? DateTime.UtcNow;
@@ -102,7 +113,7 @@ public class InstanceEventsController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         InstanceEvent result = await _repository.InsertInstanceEvent(
@@ -111,7 +122,10 @@ public class InstanceEventsController : ControllerBase
         );
         if (result == null)
         {
-            return BadRequest("Unable to write new instance event to database");
+            return Problem(
+                detail: "Unable to write new instance event to database",
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
 
         return Created(result.Id.ToString(), result);
@@ -127,7 +141,10 @@ public class InstanceEventsController : ControllerBase
     [Authorize]
     [HttpGet("{eventGuid:guid}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -153,7 +170,7 @@ public class InstanceEventsController : ControllerBase
         );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         InstanceEvent theEvent = await _repository.GetOneEvent(instanceGuid, eventGuid);
@@ -185,8 +202,15 @@ public class InstanceEventsController : ControllerBase
     [Authorize]
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
         "application/problem+json"
@@ -215,8 +239,9 @@ public class InstanceEventsController : ControllerBase
             }
             catch
             {
-                return BadRequest(
-                    "Unable to perform query. Invalid format for time span. Use string format of UTC."
+                return Problem(
+                    detail: "Unable to perform query. Invalid format for time span. Use string format of UTC.",
+                    statusCode: StatusCodes.Status400BadRequest
                 );
             }
         }
@@ -231,7 +256,7 @@ public class InstanceEventsController : ControllerBase
         );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         List<InstanceEvent> instanceEvents = await _repository.ListInstanceEvents(

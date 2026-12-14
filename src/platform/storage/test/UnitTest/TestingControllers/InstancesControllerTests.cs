@@ -358,7 +358,8 @@ public class InstancesControllerTests : IAsyncLifetime
     public async Task Get_MissingInstance_ReturnsNotFoundWithoutPdp(string partyPrefix)
     {
         // Arrange
-        string requestUri = $"{BasePath}/{partyPrefix}{Guid.NewGuid()}";
+        Guid instanceGuid = Guid.NewGuid();
+        string requestUri = $"{BasePath}/{partyPrefix}{instanceGuid}";
         Mock<IPDP> pdpMock = CreatePdpMock("Permit");
         HttpClient client = GetTestClient(pdpMock: pdpMock);
         string token = PrincipalUtil.GetToken(3, 1337, 3);
@@ -366,9 +367,13 @@ public class InstancesControllerTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage response = await client.GetAsync(requestUri);
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
 
         // Assert
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("instance_not_found", problem.Type);
+        Assert.Equal($"Unable to find instance {instanceGuid}", problem.Detail);
         pdpMock.Verify(
             pdp =>
                 pdp.GetDecisionForRequest(
@@ -377,6 +382,41 @@ public class InstancesControllerTests : IAsyncLifetime
                 ),
             Times.Never()
         );
+    }
+
+    /// <summary>
+    /// Test case: A caller updates the substatus, presentation texts or data values of an instance
+    /// that does not exist.
+    /// Expected: The instance_not_found problem, naming only the instance guid.
+    /// </summary>
+    [Theory]
+    [InlineData("substatus", "{\"label\":\"label\"}")]
+    [InlineData("presentationtexts", "{\"texts\":{\"key\":\"value\"}}")]
+    [InlineData("datavalues", "{\"values\":{\"key\":\"value\"}}")]
+    public async Task InstanceUpdate_MissingInstance_ReturnsInstanceNotFoundProblem(
+        string endpoint,
+        string body
+    )
+    {
+        // Arrange
+        Guid instanceGuid = Guid.NewGuid();
+        string requestUri = $"{BasePath}/1337/{instanceGuid}/{endpoint}";
+        HttpClient client = GetTestClient();
+        string token = PrincipalUtil.GetToken(3, 1337, 3);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // Act
+        HttpResponseMessage response = await client.PutAsync(
+            requestUri,
+            new StringContent(body, Encoding.UTF8, "application/json")
+        );
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("instance_not_found", problem.Type);
+        Assert.Equal($"Unable to find instance {instanceGuid}.", problem.Detail);
     }
 
     /// <summary>
@@ -1011,7 +1051,9 @@ public class InstancesControllerTests : IAsyncLifetime
         Mock<IApplicationService> applicationService = new();
         applicationService
             .Setup(x => x.GetApplicationOrErrorAsync(It.IsAny<string>()))
-            .ReturnsAsync((null, new ServiceError(500, "Something went wrong")));
+            .ReturnsAsync(
+                (null, new ProblemDetails { Status = 500, Detail = "Something went wrong" })
+            );
 
         HttpClient client = GetTestClient(applicationService: applicationService);
         string token = PrincipalUtil.GetToken(1337, 1337);
@@ -1040,7 +1082,7 @@ public class InstancesControllerTests : IAsyncLifetime
         Mock<IApplicationService> applicationService = new();
         applicationService
             .Setup(x => x.GetApplicationOrErrorAsync(It.IsAny<string>()))
-            .ReturnsAsync((null, new ServiceError(404, "Not found")));
+            .ReturnsAsync((null, InstanceProblems.ApplicationNotFound("ttd/app")));
 
         HttpClient client = GetTestClient(applicationService: applicationService);
         string token = PrincipalUtil.GetToken(1337, 1337);
@@ -1048,9 +1090,13 @@ public class InstancesControllerTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage response = await client.DeleteAsync(requestUri);
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
 
         // Assert
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("application_not_found", problem.Type);
+        Assert.Equal("Cannot find application ttd/app in storage", problem.Detail);
     }
 
     /// <summary>
@@ -1849,11 +1895,12 @@ public class InstancesControllerTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage response = await client.GetAsync(requestUri);
-        string responseMessage = await response.Content.ReadAsStringAsync();
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains(expected, responseMessage);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(expected, problem.Detail);
     }
 
     /// <summary>
@@ -1874,11 +1921,12 @@ public class InstancesControllerTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage response = await client.GetAsync(requestUri);
-        string responseMessage = await response.Content.ReadAsStringAsync();
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains(expected, responseMessage);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(expected, problem.Detail);
     }
 
     /// <summary>
@@ -1932,11 +1980,12 @@ public class InstancesControllerTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage response = await client.GetAsync(requestUri);
-        string responseMessage = await response.Content.ReadAsStringAsync();
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains(expected, responseMessage);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(expected, problem.Detail);
     }
 
     /// <summary>
@@ -2036,11 +2085,12 @@ public class InstancesControllerTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage response = await client.GetAsync(requestUri);
-        string responseMessage = await response.Content.ReadAsStringAsync();
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains(expectedResponseMessage, responseMessage);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(expectedResponseMessage, problem.Detail);
         registerService.VerifyAll();
     }
 
@@ -2071,11 +2121,12 @@ public class InstancesControllerTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage response = await client.GetAsync(requestUri);
-        string responseMessage = await response.Content.ReadAsStringAsync();
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains(expectedResponseMessage, responseMessage);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(expectedResponseMessage, problem.Detail);
         registerService.Verify(
             x => x.PartyLookup(It.IsAny<string>(), It.IsAny<string>()),
             Times.Never
@@ -2135,11 +2186,12 @@ public class InstancesControllerTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage response = await client.GetAsync(requestUri);
-        string responseMessage = await response.Content.ReadAsStringAsync();
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains(expectedResponseMessage, responseMessage);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(expectedResponseMessage, problem.Detail);
     }
 
     /// <summary>
@@ -2161,11 +2213,12 @@ public class InstancesControllerTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage response = await client.GetAsync(requestUri);
-        string responseMessage = await response.Content.ReadAsStringAsync();
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains(expectedResponseMessage, responseMessage);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(expectedResponseMessage, problem.Detail);
     }
 
     /// <summary>
@@ -2313,9 +2366,12 @@ public class InstancesControllerTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage response = await client.GetAsync(requestUri);
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("The A3 reference needs to be exactly 12 characters long.", problem.Detail);
         irm.Verify(
             r =>
                 r.GetInstancesFromQuery(
@@ -2378,11 +2434,12 @@ public class InstancesControllerTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage response = await client.GetAsync(requestUri);
-        string responseMessage = await response.Content.ReadAsStringAsync();
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains(expected, responseMessage);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(expected, problem.Detail);
     }
 
     /// <summary>
@@ -2855,12 +2912,12 @@ public class InstancesControllerTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage response = await client.SendAsync(httpRequestMessage);
-        string json = await response.Content.ReadAsStringAsync();
-        string actualMessage = JsonConvert.DeserializeObject<string>(json);
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(expectedMessage, actualMessage);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(expectedMessage, problem?.Detail);
     }
 
     /// <summary>
@@ -3572,10 +3629,14 @@ public class InstancesControllerTests : IAsyncLifetime
                 new ProcessStatusConflictException(currentStatus)
             );
 
-        ConflictObjectResult conflict = Assert.IsType<ConflictObjectResult>(result.Result);
+        ProblemDetails problem = await ProblemAsserts.AssertProblemAsync(
+            result.Result,
+            StatusCodes.Status409Conflict
+        );
+        Assert.Equal("process_status_conflict", problem.Type);
         Assert.Contains(
             currentStatus.ToString().ToLowerInvariant(),
-            Assert.IsType<string>(conflict.Value),
+            problem.Detail,
             StringComparison.Ordinal
         );
         instanceEventService.VerifyNoOtherCalls();
@@ -3594,14 +3655,14 @@ public class InstancesControllerTests : IAsyncLifetime
         const string message = "Instance was not found.";
 
         (ActionResult<Instance> result, Mock<IInstanceEventService> instanceEventService) =
-            await InvokeGuardedInstanceUpdate(
-                route,
-                new RepositoryException(message, HttpStatusCode.NotFound)
-            );
+            await InvokeGuardedInstanceUpdate(route, new InstanceNotFoundException(message));
 
-        ObjectResult notFound = Assert.IsType<ObjectResult>(result.Result);
-        Assert.Equal(StatusCodes.Status404NotFound, notFound.StatusCode);
-        Assert.Equal(message, notFound.Value);
+        ProblemDetails problem = await ProblemAsserts.AssertProblemAsync(
+            result.Result,
+            StatusCodes.Status404NotFound
+        );
+        Assert.Equal("instance_not_found", problem.Type);
+        Assert.Equal(message, problem.Detail);
         instanceEventService.VerifyNoOtherCalls();
     }
 

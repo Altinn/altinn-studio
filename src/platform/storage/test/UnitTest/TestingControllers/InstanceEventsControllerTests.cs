@@ -60,6 +60,12 @@ public class InstanceEventsControllerTests : IAsyncLifetime
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        ProblemDetails problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal(
+            "Missing parameter values: instance event must exist and instanceId must be set",
+            problem.Detail
+        );
     }
 
     /// <summary>

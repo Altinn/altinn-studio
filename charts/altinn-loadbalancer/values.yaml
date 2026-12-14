@@ -25,17 +25,20 @@ previewHosts:
   prod: preview.altinnusercontent.studio
 
 env:
-  DESIGNER_HOST: altinn-designer:3000
-  DASHBOARD_HOST: altinn-designer:3000
-  EDITOR_HOST: altinn-designer:3000
-  PREVIEW_HOST: altinn-designer:3000
-  ADMIN_HOST: altinn-designer:3000
-  RESOURCEADM_HOST: altinn-designer:3000
-  INFO_HOST: altinn-designer:3000
-  SETTINGS_HOST: altinn-designer:3000
+  # Designer's pods, from its headless Service, at the port they listen on; see "Each browser stays on one Designer
+  # pod" in src/load-balancer/nginx.conf.template.
+  DESIGNER_HOST: altinn-designer-headless.default.svc.cluster.local:5000
+  DASHBOARD_HOST: altinn-designer-headless.default.svc.cluster.local:5000
+  EDITOR_HOST: altinn-designer-headless.default.svc.cluster.local:5000
+  PREVIEW_HOST: altinn-designer-headless.default.svc.cluster.local:5000
+  ADMIN_HOST: altinn-designer-headless.default.svc.cluster.local:5000
+  RESOURCEADM_HOST: altinn-designer-headless.default.svc.cluster.local:5000
+  INFO_HOST: altinn-designer-headless.default.svc.cluster.local:5000
+  SETTINGS_HOST: altinn-designer-headless.default.svc.cluster.local:5000
+  DESIGNER_SERVER_PARAMETERS: resolve
   REPOS_HOST: altinn-repositories-public
   PREVIEW_SERVICE_HOST: altinn-preview.default.svc.cluster.local
-  PREVIEW_RESOLVER: kube-dns.kube-system.svc.cluster.local
+  RESOLVER: kube-dns.kube-system.svc.cluster.local
   LISTEN_DIRECTIVE: "443 ssl"
   OTEL_ENDPOINT: http://otel-router.observability.svc.cluster.local:4317
   OTEL_SERVICE_NAME: studio-loadbalancer

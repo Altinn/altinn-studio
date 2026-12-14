@@ -274,7 +274,7 @@ spec:
         # Our metrics go to Victoria only, not to Application Insights.
         metrics/studio:
           receivers: [routing/metrics]
-          processors: [resource/route, filter/metrics_allowlist, batch/metrics]
+          processors: [resource/route, transform/workload_start_time, filter/metrics_allowlist, batch/metrics]
           exporters: [otlp_http/victoria]
         # Apps' metrics go to the service owner's Application Insights, all of them, as the
         # .NET exporter sends them today, and an allowlist of them to Victoria.

@@ -28,6 +28,7 @@ void RegisterCustomAppServices(IServiceCollection services, IConfiguration confi
     services.AddTransient<IInstantiationValidator, InstantiationValidator>();
     services.AddTransient<IFormDataValidator, ChangeNameValidator>();
     services.AddTransient<IFormDataValidator, GroupValidator>();
+    services.AddTransient<IFormDataValidator, NoIncrementalValidator>();
     services.AddTransient<IValidator, ComponentLinkedValidator>();
     services.AddTransient<IValidator, RepeatingGroupShowcaseValidator>();
     services.AddTransient<IDataListProvider, ListCases>();

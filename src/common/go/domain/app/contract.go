@@ -45,11 +45,21 @@ type Contract struct {
 	RuntimeVersions []RuntimeVersionSetup `json:"-"`
 }
 
-// ImageLabels names the labels that record a release on its image.
+// ImageLabels names the labels that record a release, and how its image was built, on the image.
 type ImageLabels struct {
 	RuntimeVersion         string `json:"runtimeVersion"`
 	FormsAppLibraryVersion string `json:"formsAppLibraryVersion"`
 	AppSpec                string `json:"appSpec"`
+	// FormsAppPackaging is default on a forms app's image that Studio built with its default Dockerfile, which no
+	// other image has.
+	FormsAppPackaging string `json:"formsAppPackaging"`
+	// FormsAppBaseImage is the immutable reference of the forms app base image the image was built on.
+	FormsAppBaseImage string `json:"formsAppBaseImage"`
+	// FormsAppBaseImageLine is the tag apps name for that base image, such as 9-11.0.
+	FormsAppBaseImageLine string `json:"formsAppBaseImageLine"`
+	// FormsAppBaseImageRevision is when that base image's source was committed, in UTC as YYYYMMDDHHMMSS, which sorts
+	// within a line.
+	FormsAppBaseImageRevision string `json:"formsAppBaseImageRevision"`
 }
 
 // FormsApp is what the contract says about forms apps.
@@ -263,11 +273,19 @@ func (c Contract) Find(version RuntimeVersion) (RuntimeVersionSetup, bool) {
 }
 
 func (c Contract) check() error {
-	labels := []string{c.ImageLabels.RuntimeVersion, c.ImageLabels.FormsAppLibraryVersion, c.ImageLabels.AppSpec}
+	labels := []string{
+		c.ImageLabels.RuntimeVersion,
+		c.ImageLabels.FormsAppLibraryVersion,
+		c.ImageLabels.AppSpec,
+		c.ImageLabels.FormsAppPackaging,
+		c.ImageLabels.FormsAppBaseImage,
+		c.ImageLabels.FormsAppBaseImageLine,
+		c.ImageLabels.FormsAppBaseImageRevision,
+	}
 	seen := map[string]bool{}
 	for _, label := range labels {
 		if label == "" || seen[label] {
-			return fmt.Errorf("%w: imageLabels names three different labels", errInvalidContract)
+			return fmt.Errorf("%w: imageLabels names %d different labels", errInvalidContract, len(labels))
 		}
 		seen[label] = true
 	}

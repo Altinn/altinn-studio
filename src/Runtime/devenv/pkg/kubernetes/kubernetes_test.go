@@ -99,3 +99,33 @@ func TestApplyUnstructuredTakesBackTheFixturesFields(t *testing.T) {
 		t.Errorf("applied with %+v, want the fixture's field manager, forced", options)
 	}
 }
+
+// A HelmRelease's chart comes from its chart's sourceRef, or from its chartRef, as a release on the ring's
+// OCIRepository has it.
+func TestSourceRefMapReadsAHelmReleasesChartSource(t *testing.T) {
+	for name, tt := range map[string]struct {
+		spec map[string]any
+		want string
+	}{
+		"chart": {
+			spec: map[string]any{"chart": map[string]any{"spec": map[string]any{
+				"sourceRef": map[string]any{"kind": "HelmRepository", "name": "altinn-charts"},
+			}}},
+			want: "HelmRepository/altinn-charts",
+		},
+		"chartRef": {
+			spec: map[string]any{"chartRef": map[string]any{"kind": "OCIRepository", "name": "app-chart"}},
+			want: "OCIRepository/app-chart",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ref, found, err := sourceRefMap("helmreleases", "app", map[string]any{"spec": tt.spec})
+			if err != nil || !found {
+				t.Fatalf("found %v, error %v", found, err)
+			}
+			if got := getString(ref, "kind") + "/" + getString(ref, "name"); got != tt.want {
+				t.Errorf("source = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}

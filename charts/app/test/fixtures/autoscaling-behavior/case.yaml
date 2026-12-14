@@ -1,0 +1,4 @@
+# Autoscaling with a behavior of its own that sets every key autoscaling/v2 declares.
+org: ttd
+app: autoscaling-behavior
+environments: [production]

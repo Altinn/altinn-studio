@@ -9,7 +9,12 @@ namespace Altinn.Studio.Common;
 /// <summary>
 /// Reads the contract files that a host embeds with <c>src/common/app-contract/app-contract.props</c>.
 /// </summary>
-public static class AppContractResources
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+static class AppContractResources
 {
     private const string ContractResource = "app-contract.json";
     private const string RuntimeVersionResourcePrefix = "runtime-versions/";

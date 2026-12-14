@@ -26,3 +26,11 @@ Designer write something new reaches the last ring's renderer before Designer wr
 record that Designer writes, and the settings each environment gets when the file sets environments. An invalid file
 lists its problems in `# expect:` lines. The .NET tests read every file, and the Go tests read every record, so the two
 models can't drift apart.
+
+[testdata/app-secrets](testdata/app-secrets) is the specification of the app secrets file, which the runtime operator
+writes from the service owner's vault. Each case has the vault's secrets, the app's `secrets` setting, the file, the
+configuration a .NET app reads from it, and the listed names the vault does not have. The operator's tests write the
+file, and a .NET test reads it with the JSON configuration provider. The configuration is what the Key Vault
+configuration provider gives for the secrets the case selects, so the keys convert as the provider converts them. It
+is not what a v8 app reads: a v8 app loads every enabled secret in the vault under its whole name, so its own
+`<app>--Key` is `<app>:Key` there, and `Key` here.

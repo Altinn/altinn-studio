@@ -214,23 +214,23 @@ public class TestDataModel
         };
         var modelHelper = new ReflectionFormDataWrapper(model, null!);
         model.Id.Should().Be(2);
-        modelHelper.RemoveField("id", RowRemovalOption.SetToNull);
+        modelHelper.RemoveField("id");
         // A non-nullable value type gets the value it has in a new object, here from its property initializer
         model.Id.Should().Be(123);
 
         model.Name.Value.Should().Be("Ivar");
-        modelHelper.RemoveField("name", RowRemovalOption.SetToNull);
+        modelHelper.RemoveField("name");
         model.Name.Should().BeNull();
 
         model.Friends.First().Name!.Value.Should().Be("Første venn");
-        modelHelper.RemoveField("friends[0].name.value", RowRemovalOption.SetToNull);
+        modelHelper.RemoveField("friends[0].name.value");
         model.Friends.First().Name!.Value.Should().BeNull();
-        modelHelper.RemoveField("friends[0].name", RowRemovalOption.SetToNull);
+        modelHelper.RemoveField("friends[0].name");
         model.Friends.First().Name.Should().BeNull();
         model.Friends.First().Age.Should().Be(1235);
 
         model.Friends.First().Friends!.First().Age.Should().Be(233);
-        modelHelper.RemoveField("friends[0].friends", RowRemovalOption.SetToNull);
+        modelHelper.RemoveField("friends[0].friends");
         model.Friends.First().Friends.Should().BeNull();
     }
 
@@ -296,29 +296,14 @@ public class TestDataModel
         };
         var serializedModel = JsonSerializer.Serialize(model);
 
-        // deleteRows = false
-        var model1 = JsonSerializer.Deserialize<Model>(serializedModel)!;
-        var modelHelper1 = new ReflectionFormDataWrapper(model1, null!);
-
-        modelHelper1.RemoveField("friends[0].friends[0]", RowRemovalOption.SetToNull);
-        model1.Friends![0].Friends![0].Should().BeNull();
-        model1.Friends![0].Friends!.Count.Should().Be(3);
-        model1.Friends[0].Friends![1].Name!.Value.Should().Be("Første venn sin andre venn");
-
-        modelHelper1.RemoveField("friends[1]", RowRemovalOption.SetToNull);
-        model1.Friends[1].Should().BeNull();
-        model1.Friends.Count.Should().Be(3);
-        model1.Friends[2].Name!.Value.Should().Be("Tredje venn");
-
-        // deleteRows = true
         var model2 = JsonSerializer.Deserialize<Model>(serializedModel)!;
         var modelHelper2 = new ReflectionFormDataWrapper(model2, null!);
 
-        modelHelper2.RemoveField("friends[0].friends[0]", RowRemovalOption.DeleteRow);
+        modelHelper2.RemoveField("friends[0].friends[0]");
         model2.Friends![0].Friends!.Count.Should().Be(2);
         model2.Friends[0].Friends![0].Name!.Value.Should().Be("Første venn sin andre venn");
 
-        modelHelper2.RemoveField("friends[1]", RowRemovalOption.DeleteRow);
+        modelHelper2.RemoveField("friends[1]");
         model2.Friends.Count.Should().Be(2);
         model2.Friends[1].Name!.Value.Should().Be("Tredje venn");
     }
@@ -397,16 +382,16 @@ public class TestDataModel
         var modelHelper = new ReflectionFormDataWrapper(new Model(), null!);
 
         // real fields works, no error
-        modelHelper.RemoveField("id", RowRemovalOption.SetToNull);
+        modelHelper.RemoveField("id");
 
         // non-existent-fields works, no error
-        modelHelper.RemoveField("doesNotExist", RowRemovalOption.SetToNull);
+        modelHelper.RemoveField("doesNotExist");
 
         // non-existent-fields in subfield works, no error
-        modelHelper.RemoveField("friends.doesNotExist", RowRemovalOption.SetToNull);
+        modelHelper.RemoveField("friends.doesNotExist");
 
         // non-existent-fields in subfield works, no error
-        modelHelper.RemoveField("friends[0].doesNotExist", RowRemovalOption.SetToNull);
+        modelHelper.RemoveField("friends[0].doesNotExist");
     }
 }
 

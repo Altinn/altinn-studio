@@ -38,7 +38,7 @@ namespace Altinn.Platform.Storage.Controllers;
 /// </summary>
 [Route("storage/api/v1/instances")]
 [ApiController]
-public class InstancesController : ControllerBase
+public class InstancesController : StorageControllerBase
 {
     private readonly IInstanceRepository _instanceRepository;
     private readonly IPartiesWithInstancesClient _partiesWithInstancesClient;
@@ -97,7 +97,10 @@ public class InstancesController : ControllerBase
     [Authorize]
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -114,8 +117,9 @@ public class InstancesController : ControllerBase
     {
         if (queryParameters.IsInvalidInstanceOwnerCombination())
         {
-            return BadRequest(
-                "Both InstanceOwner.PartyId and InstanceOwnerIdentifier cannot be present at the same time."
+            return Problem(
+                detail: "Both InstanceOwner.PartyId and InstanceOwnerIdentifier cannot be present at the same time.",
+                statusCode: StatusCodes.Status400BadRequest
             );
         }
 
@@ -154,7 +158,7 @@ public class InstancesController : ControllerBase
         }
         catch (ArgumentException e)
         {
-            return BadRequest(e.Message);
+            return Problem(detail: e.Message, statusCode: StatusCodes.Status400BadRequest);
         }
 
         return await ExecuteQueryAndBuildResponse(
@@ -207,7 +211,7 @@ public class InstancesController : ControllerBase
                     await _authorizationService.AuthorizeInstances(result.Instances);
                 if (problem is not null)
                 {
-                    return problem.ToResult();
+                    return Problem(problem);
                 }
 
                 result.Instances = authorizedInstances;
@@ -264,7 +268,10 @@ public class InstancesController : ControllerBase
     [Authorize]
     [HttpGet("{instanceOwnerPartyId:int}/{instanceGuid:guid}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -293,7 +300,10 @@ public class InstancesController : ControllerBase
     [Authorize]
     [HttpGet("{instanceGuid:guid}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -323,8 +333,14 @@ public class InstancesController : ControllerBase
     [HttpPost]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -342,23 +358,22 @@ public class InstancesController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(instance.InstanceOwner.PartyId))
         {
-            return BadRequest("Cannot create an instance without an instanceOwner.PartyId.");
+            return Problem(
+                detail: "Cannot create an instance without an instanceOwner.PartyId.",
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
 
         int instanceOwnerPartyId = int.Parse(instance.InstanceOwner.PartyId);
 
         appId = ValidateAppId(appId);
 
-        (Application appInfo, ServiceError appInfoError) =
+        (Application appInfo, ProblemDetails appInfoProblem) =
             await _applicationService.GetApplicationOrErrorAsync(appId);
 
-        if (appInfoError != null)
+        if (appInfoProblem is not null)
         {
-            return appInfoError.ErrorCode switch
-            {
-                404 => NotFound(appInfoError.ErrorMessage),
-                _ => StatusCode(appInfoError.ErrorCode, appInfoError.ErrorMessage),
-            };
+            return Problem(appInfoProblem);
         }
 
         // Checking that user is authorized to instantiate.
@@ -408,7 +423,7 @@ public class InstancesController : ControllerBase
                 "// Instances Controller // Authorization of instantiation got no decision for app {AppId}.",
                 appInfo.Id
             );
-            return AuthorizationProblems.AuthorizationUnavailable().ToResult();
+            return Problem(AuthorizationProblems.AuthorizationUnavailable());
         }
 
         bool authorized;
@@ -429,7 +444,7 @@ public class InstancesController : ControllerBase
 
         if (!authorized)
         {
-            return AuthorizationProblems.Forbidden().ToResult();
+            return Problem(AuthorizationProblems.Forbidden());
         }
 
         InstanceInternal storedInstance = null;
@@ -473,9 +488,9 @@ public class InstancesController : ControllerBase
             }
 
             _logger.LogError("Deleted instance {InstanceId}", storedInstance?.Id);
-            return StatusCode(
-                500,
-                $"Unable to create {appId} instance for {instance.InstanceOwner?.PartyId} due to {storageException.Message}"
+            return Problem(
+                detail: $"Unable to create {appId} instance for {instance.InstanceOwner?.PartyId} due to {storageException.Message}",
+                statusCode: StatusCodes.Status500InternalServerError
             );
         }
     }
@@ -494,9 +509,18 @@ public class InstancesController : ControllerBase
     [HttpDelete("{instanceOwnerPartyId:int}/{instanceGuid:guid}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -517,11 +541,11 @@ public class InstancesController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         (InstanceInternal instance, ProblemDetails problem) =
@@ -535,26 +559,22 @@ public class InstancesController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         instance.Status ??= new InstanceStatus();
 
-        (Application appInfo, ServiceError appInfoError) =
+        (Application appInfo, ProblemDetails appInfoProblem) =
             await _applicationService.GetApplicationOrErrorAsync(instance.AppId);
 
-        if (appInfoError != null)
+        if (appInfoProblem is not null)
         {
-            return appInfoError.ErrorCode switch
-            {
-                404 => NotFound(appInfoError.ErrorMessage),
-                _ => StatusCode(appInfoError.ErrorCode, appInfoError.ErrorMessage),
-            };
+            return Problem(appInfoProblem);
         }
 
         if (InstanceHelper.IsPreventedFromDeletion(instance.Status, appInfo))
         {
-            return AuthorizationProblems.DeletionPrevented().ToResult();
+            return Problem(AuthorizationProblems.DeletionPrevented());
         }
 
         DateTime now = DateTime.UtcNow;
@@ -600,15 +620,15 @@ public class InstancesController : ControllerBase
         }
         catch (StorageVersionMismatchException e)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, e);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, e));
         }
         catch (ProcessStatusConflictException e)
         {
-            return Conflict(e.Message);
+            return Problem(InstanceProblems.ProcessStatusConflict(e));
         }
         catch (RepositoryException e) when (e.StatusCodeSuggestion.HasValue)
         {
-            return StatusCode((int)e.StatusCodeSuggestion.Value, e.Message);
+            return Problem(InstanceProblems.Repository(e));
         }
         catch (Exception e)
         {
@@ -617,9 +637,9 @@ public class InstancesController : ControllerBase
                 "Unexpected exception when deleting instance {InstanceId}",
                 instance.Id
             );
-            return StatusCode(
-                500,
-                $"Unexpected exception when deleting instance {instance.Id}: {e.Message}"
+            return Problem(
+                detail: $"Unexpected exception when deleting instance {instance.Id}: {e.Message}",
+                statusCode: StatusCodes.Status500InternalServerError
             );
         }
     }
@@ -641,8 +661,14 @@ public class InstancesController : ControllerBase
     [Authorize]
     [HttpPost("{instanceOwnerPartyId:int}/{instanceGuid:guid}/complete")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -662,11 +688,11 @@ public class InstancesController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         List<string> updateProperties = [];
@@ -680,7 +706,7 @@ public class InstancesController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         string org = User.GetOrg();
@@ -717,15 +743,15 @@ public class InstancesController : ControllerBase
         }
         catch (StorageVersionMismatchException e)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, e);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, e));
         }
         catch (ProcessStatusConflictException e)
         {
-            return Conflict(e.Message);
+            return Problem(InstanceProblems.ProcessStatusConflict(e));
         }
         catch (RepositoryException e) when (e.StatusCodeSuggestion.HasValue)
         {
-            return StatusCode((int)e.StatusCodeSuggestion.Value, e.Message);
+            return Problem(InstanceProblems.Repository(e));
         }
         catch (Exception e)
         {
@@ -760,8 +786,14 @@ public class InstancesController : ControllerBase
     [Authorize]
     [HttpPut("{instanceOwnerPartyId:int}/{instanceGuid:guid}/readstatus")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status403Forbidden,
@@ -780,8 +812,9 @@ public class InstancesController : ControllerBase
     {
         if (!Enum.TryParse(status, true, out ReadStatus newStatus))
         {
-            return BadRequest(
-                $"Invalid read status: {status}. Accepted types include: {string.Join(", ", Enum.GetNames<ReadStatus>())}"
+            return Problem(
+                detail: $"Invalid read status: {status}. Accepted types include: {string.Join(", ", Enum.GetNames<ReadStatus>())}",
+                statusCode: StatusCodes.Status400BadRequest
             );
         }
 
@@ -796,7 +829,7 @@ public class InstancesController : ControllerBase
             );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         InstanceInternal updatedInstance;
@@ -849,9 +882,22 @@ public class InstancesController : ControllerBase
     [Authorize]
     [HttpPut("{instanceOwnerPartyId:int}/{instanceGuid:guid}/substatus")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status403Forbidden,
+        "application/problem+json"
+    )]
     [Produces("application/json")]
     public async Task<ActionResult<Instance>> UpdateSubstatus(
         [FromRoute] int instanceOwnerPartyId,
@@ -864,19 +910,20 @@ public class InstancesController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         DateTime creationTime = DateTime.UtcNow;
 
         if (substatus == null || string.IsNullOrEmpty(substatus.Label))
         {
-            return BadRequest(
-                $"Invalid sub status: {JsonConvert.SerializeObject(substatus)}. Substatus must be defined and include a label."
+            return Problem(
+                detail: $"Invalid sub status: {JsonConvert.SerializeObject(substatus)}. Substatus must be defined and include a label.",
+                statusCode: StatusCodes.Status400BadRequest
             );
         }
 
@@ -887,13 +934,15 @@ public class InstancesController : ControllerBase
         );
         if (instance is null)
         {
-            return NotFound($"Unable to find instance {instanceOwnerPartyId}/{instanceGuid}.");
+            return Problem(
+                InstanceProblems.InstanceNotFound($"Unable to find instance {instanceGuid}.")
+            );
         }
 
         string org = User.GetOrg();
         if (!instance.Org.Equals(org))
         {
-            return AuthorizationProblems.Forbidden().ToResult();
+            return Problem(AuthorizationProblems.Forbidden());
         }
 
         InstanceInternal updatedInstance;
@@ -924,15 +973,15 @@ public class InstancesController : ControllerBase
         }
         catch (StorageVersionMismatchException e)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, e);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, e));
         }
         catch (ProcessStatusConflictException e)
         {
-            return Conflict(e.Message);
+            return Problem(InstanceProblems.ProcessStatusConflict(e));
         }
         catch (RepositoryException e) when (e.StatusCodeSuggestion.HasValue)
         {
-            return StatusCode((int)e.StatusCodeSuggestion.Value, e.Message);
+            return Problem(InstanceProblems.Repository(e));
         }
         catch (Exception e)
         {
@@ -968,9 +1017,18 @@ public class InstancesController : ControllerBase
     [Authorize]
     [HttpPut("{instanceOwnerPartyId:int}/{instanceGuid:guid}/presentationtexts")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status409Conflict,
+        "application/problem+json"
+    )]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
@@ -992,16 +1050,19 @@ public class InstancesController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         if (presentationTexts?.Texts == null)
         {
-            return BadRequest($"Missing parameter value: presentationTexts is malformed or empty");
+            return Problem(
+                detail: $"Missing parameter value: presentationTexts is malformed or empty",
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
 
         InstanceInternal instance = await _instanceRepository.GetOne(
@@ -1011,12 +1072,14 @@ public class InstancesController : ControllerBase
         );
         if (instance is null)
         {
-            return NotFound($"Unable to find instance {instanceOwnerPartyId}/{instanceGuid}.");
+            return Problem(
+                InstanceProblems.InstanceNotFound($"Unable to find instance {instanceGuid}.")
+            );
         }
 
         if (await _processAuthorizer.AuthorizePresentationTextsUpdate(instance) is { } problem)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         if (instance.PresentationTexts == null)
@@ -1051,15 +1114,15 @@ public class InstancesController : ControllerBase
         }
         catch (StorageVersionMismatchException e)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, e);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, e));
         }
         catch (ProcessStatusConflictException e)
         {
-            return Conflict(e.Message);
+            return Problem(InstanceProblems.ProcessStatusConflict(e));
         }
         catch (RepositoryException e) when (e.StatusCodeSuggestion.HasValue)
         {
-            return StatusCode((int)e.StatusCodeSuggestion.Value, e.Message);
+            return Problem(InstanceProblems.Repository(e));
         }
 
         VersionPreconditionHelper.WriteVersionResponseHeaders(Response, updatedInstance);
@@ -1084,9 +1147,18 @@ public class InstancesController : ControllerBase
     [Authorize]
     [HttpPut("{instanceOwnerPartyId:int}/{instanceGuid:guid}/datavalues")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status412PreconditionFailed)]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status400BadRequest,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status404NotFound,
+        "application/problem+json"
+    )]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status412PreconditionFailed,
+        "application/problem+json"
+    )]
     [Consumes("application/json")]
     [Produces("application/json")]
     [ProducesResponseType<ProblemDetails>(
@@ -1108,16 +1180,19 @@ public class InstancesController : ControllerBase
             string ifProcessStateVersionMatch = null
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails preconditionProblem) =
             VersionPreconditionHelper.TryParse(ifInstanceVersionMatch, ifProcessStateVersionMatch);
-        if (preconditionError is not null)
+        if (preconditionProblem is not null)
         {
-            return preconditionError;
+            return Problem(preconditionProblem);
         }
 
         if (dataValues?.Values == null)
         {
-            return BadRequest($"Missing parameter value: dataValues is malformed or empty");
+            return Problem(
+                detail: $"Missing parameter value: dataValues is malformed or empty",
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
 
         InstanceInternal instance = await _instanceRepository.GetOne(
@@ -1127,7 +1202,9 @@ public class InstancesController : ControllerBase
         );
         if (instance is null)
         {
-            return NotFound($"Unable to find instance {instanceOwnerPartyId}/{instanceGuid}.");
+            return Problem(
+                InstanceProblems.InstanceNotFound($"Unable to find instance {instanceGuid}.")
+            );
         }
 
         if (
@@ -1135,7 +1212,7 @@ public class InstancesController : ControllerBase
             { } problem
         )
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         InstanceInternal updatedInstance;
@@ -1151,11 +1228,11 @@ public class InstancesController : ControllerBase
         }
         catch (StorageVersionMismatchException e)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, e);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, e));
         }
         catch (RepositoryException e) when (e.StatusCodeSuggestion.HasValue)
         {
-            return StatusCode((int)e.StatusCodeSuggestion.Value, e.Message);
+            return Problem(InstanceProblems.Repository(e));
         }
 
         VersionPreconditionHelper.WriteVersionResponseHeaders(Response, updatedInstance);
@@ -1224,8 +1301,9 @@ public class InstancesController : ControllerBase
                 && string.IsNullOrEmpty(queryParameters.InstanceOwnerIdentifier)
             )
             {
-                return BadRequest(
-                    "Either InstanceOwnerPartyId or InstanceOwnerIdentifier need to be defined."
+                return Problem(
+                    detail: "Either InstanceOwnerPartyId or InstanceOwnerIdentifier need to be defined.",
+                    statusCode: StatusCodes.Status400BadRequest
                 );
             }
 
@@ -1254,14 +1332,17 @@ public class InstancesController : ControllerBase
             && !_authorizationService.UserHasRequiredScope(_generalSettings.InstanceReadScope)
         )
         {
-            return AuthorizationProblems.Forbidden().ToResult();
+            return Problem(AuthorizationProblems.Forbidden());
         }
 
         if (
             string.IsNullOrEmpty(queryParameters.Org) && string.IsNullOrEmpty(queryParameters.AppId)
         )
         {
-            return BadRequest("Org or AppId must be defined.");
+            return Problem(
+                detail: "Org or AppId must be defined.",
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
 
         if (string.IsNullOrEmpty(queryParameters.Org))
@@ -1294,7 +1375,10 @@ public class InstancesController : ControllerBase
     {
         if (string.IsNullOrEmpty(queryParameters.AppId))
         {
-            return BadRequest("AppId must be defined.");
+            return Problem(
+                detail: "AppId must be defined.",
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
 
         var appId = ValidateAppId(queryParameters.AppId).Split("/")[1];
@@ -1326,12 +1410,12 @@ public class InstancesController : ControllerBase
                 "// Instances Controller // Cross-org instance query got no decision for org: {Org}",
                 queryParameters.Org.Clean()
             );
-            return AuthorizationProblems.AuthorizationUnavailable().ToResult();
+            return Problem(AuthorizationProblems.AuthorizationUnavailable());
         }
 
         if (!DecisionHelper.ValidatePdpDecision(response.Response, HttpContext.User))
         {
-            return AuthorizationProblems.Forbidden().ToResult();
+            return Problem(AuthorizationProblems.Forbidden());
         }
 
         return null;
@@ -1414,7 +1498,10 @@ public class InstancesController : ControllerBase
 
         if (!parseResult.IsValid)
         {
-            return BadRequest(parseResult.ErrorMessage);
+            return Problem(
+                detail: parseResult.ErrorMessage,
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
 
         try
@@ -1431,10 +1518,11 @@ public class InstancesController : ControllerBase
                 "Register rejected the instance owner identifier in party lookup: {RegisterResponse}",
                 e.Message
             );
-            return BadRequest(
-                parseResult.OrgNo is not null
+            return Problem(
+                detail: parseResult.OrgNo is not null
                     ? "Organization number is not valid."
-                    : "Person number is not valid."
+                    : "Person number is not valid.",
+                statusCode: StatusCodes.Status400BadRequest
             );
         }
 
@@ -1510,7 +1598,9 @@ public class InstancesController : ControllerBase
 
         if (instance is null)
         {
-            return NotFound($"Unable to find instance {instanceGuid}");
+            return Problem(
+                InstanceProblems.InstanceNotFound($"Unable to find instance {instanceGuid}")
+            );
         }
 
         ProblemDetails problem = await _authorizationService.AuthorizeInstanceRequest(
@@ -1521,7 +1611,7 @@ public class InstancesController : ControllerBase
         );
         if (problem is not null)
         {
-            return problem.ToResult();
+            return Problem(problem);
         }
 
         Instance mappedInstance = instance.ToApiModel();

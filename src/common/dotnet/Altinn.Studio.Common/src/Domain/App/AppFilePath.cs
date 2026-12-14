@@ -12,7 +12,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// only that a string has the form of a path. The form says nothing about links: a link in the app's folder can
 /// lead outside it, so a source that reads from disk must not follow links.
 /// </remarks>
-public sealed record AppFilePath
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record AppFilePath
 {
     private AppFilePath(string value)
     {

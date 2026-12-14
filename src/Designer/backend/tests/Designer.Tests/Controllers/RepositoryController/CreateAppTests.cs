@@ -47,13 +47,15 @@ public class CreateAppTests : DesignerEndpointsTestsBase<CreateAppTests>, IClass
         services.AddSingleton(_ => _appTemplateCatalogMock.Object);
     }
 
-    [Fact]
-    public async Task CreateApp_InvalidRepoName_BadRequest()
+    [Theory]
+    [InlineData("2021-application")]
+    [InlineData("claims--archive")]
+    public async Task CreateApp_InvalidRepoName_BadRequest(string repository)
     {
         // Arrange
         string uri = $"{VersionPrefix}/create-app";
         var content = new StringContent(
-            JsonSerializer.Serialize(new CreateAppRequest { Org = "ttd", Repository = "2021-application" }),
+            JsonSerializer.Serialize(new CreateAppRequest { Org = "ttd", Repository = repository }),
             System.Text.Encoding.UTF8,
             "application/json"
         );

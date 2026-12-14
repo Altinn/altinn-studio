@@ -132,6 +132,8 @@ const RUNTIME_SERVICE_DEFS = [
   ['deploy-runtime-apps-config.yaml', RUNTIME_ENVS],
   ['deploy-runtime-platform-proxy.yaml', RUNTIME_ENVS],
   ['deploy-runtime-app-chart.yaml', RUNTIME_ENVS],
+  // Published once for every ring, so a person approves it at the last ring.
+  ['deploy-runtime-app-base-images.yaml', RUNTIME_ENVS.slice(5)],
 ];
 
 const SERVICES = [

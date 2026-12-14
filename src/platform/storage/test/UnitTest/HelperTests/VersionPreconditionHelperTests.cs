@@ -9,7 +9,7 @@ public class VersionPreconditionHelperTests
     [Fact]
     public void TryParse_MaximumPositiveVersion_IsAccepted()
     {
-        (VersionPreconditions preconditions, ActionResult? error) =
+        (VersionPreconditions preconditions, ProblemDetails? error) =
             VersionPreconditionHelper.TryParse(int.MaxValue.ToString(), int.MaxValue.ToString());
 
         Assert.Null(error);
@@ -27,7 +27,7 @@ public class VersionPreconditionHelperTests
     [InlineData("   ")]
     public void TryParse_AbsentOrEmptyHeaders_YieldNoPreconditions(string? value)
     {
-        (VersionPreconditions preconditions, ActionResult? error) =
+        (VersionPreconditions preconditions, ProblemDetails? error) =
             VersionPreconditionHelper.TryParse(value, value);
 
         Assert.Null(error);
@@ -42,13 +42,13 @@ public class VersionPreconditionHelperTests
     [InlineData("not-a-version")]
     public void TryParse_MalformedVersion_RemainsBadRequest(string value)
     {
-        (VersionPreconditions preconditions, ActionResult? error) =
+        (VersionPreconditions preconditions, ProblemDetails? error) =
             VersionPreconditionHelper.TryParse(value, null);
 
         Assert.Null(preconditions.InstanceVersion);
         Assert.Null(preconditions.ProcessStateVersion);
-        BadRequestObjectResult badRequest = Assert.IsType<BadRequestObjectResult>(error);
-        ProblemDetails problem = Assert.IsType<ProblemDetails>(badRequest.Value);
-        Assert.Equal("malformed_version_precondition", problem.Type);
+        Assert.NotNull(error);
+        Assert.Equal(400, error.Status);
+        Assert.Equal("malformed_version_precondition", error.Type);
     }
 }

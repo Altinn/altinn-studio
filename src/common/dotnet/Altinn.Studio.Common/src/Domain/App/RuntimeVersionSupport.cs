@@ -7,7 +7,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// implement it.
 /// </summary>
 /// <remarks>The contract's ranges do not overlap, so one version of the library implements at most one.</remarks>
-public sealed record RuntimeVersionSupport
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record RuntimeVersionSupport
 {
     private RuntimeVersionSupport(RuntimeVersion version, SemanticVersion from, SemanticVersion before)
     {

@@ -13,7 +13,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// without the file, so every value in it is one the runtime can give. Designer writes its <see cref="Record"/> on the
 /// release's image, and the deploy reads the record from there.
 /// </remarks>
-public sealed record AppSpec
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record AppSpec
 {
     /// <summary>Where the file is in the app's repository.</summary>
     public const string FilePath = "deployment/app.yaml";
@@ -81,7 +86,12 @@ public sealed record AppSpec
 /// <param name="Secrets">
 /// Which of the service owner's shared secrets the app reads, or <c>null</c> for the runtime's default, which is none.
 /// </param>
-public sealed record DeploymentSettings(Scaling Scaling, SecretAccess? Secrets);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record DeploymentSettings(Scaling Scaling, SecretAccess? Secrets);
 
 /// <summary>
 /// What an environment sets differently. Each setting it leaves out, as <c>null</c>, keeps the one of
@@ -91,7 +101,12 @@ public sealed record DeploymentSettings(Scaling Scaling, SecretAccess? Secrets);
 /// <param name="Horizontal">How many replicas the app has there.</param>
 /// <param name="Vertical">How much CPU and memory each replica has there.</param>
 /// <param name="Secrets">Which of the service owner's shared secrets the app reads there.</param>
-public sealed record EnvironmentSettings(
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record EnvironmentSettings(
     RuntimeEnvironment Environment,
     HorizontalScaling? Horizontal,
     VerticalScaling? Vertical,
@@ -101,10 +116,20 @@ public sealed record EnvironmentSettings(
 /// <summary>How the app scales. A direction left out gets the runtime's default.</summary>
 /// <param name="Horizontal">How many replicas the app has.</param>
 /// <param name="Vertical">How much CPU and memory each replica has.</param>
-public sealed record Scaling(HorizontalScaling? Horizontal, VerticalScaling? Vertical);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record Scaling(HorizontalScaling? Horizontal, VerticalScaling? Vertical);
 
 /// <summary>How many replicas the app has.</summary>
-public abstract record HorizontalScaling
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record HorizontalScaling
 {
     /// <summary>The most replicas an app can have.</summary>
     public const int MaxReplicas = 50;
@@ -162,7 +187,12 @@ public abstract record HorizontalScaling
 }
 
 /// <summary>How much CPU and memory each replica has.</summary>
-public abstract record VerticalScaling
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record VerticalScaling
 {
     private VerticalScaling() { }
 
@@ -184,7 +214,12 @@ public abstract record VerticalScaling
 }
 
 /// <summary>An amount of CPU, of memory, or of both.</summary>
-public abstract record ComputeResources
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record ComputeResources
 {
     private ComputeResources() { }
 
@@ -252,7 +287,12 @@ public abstract record ComputeResources
 }
 
 /// <summary>An amount of CPU, in whole cores such as <c>1</c> or <c>0.5</c>, or in millicores such as <c>250m</c>.</summary>
-public sealed record CpuQuantity
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record CpuQuantity
 {
     private const int MaxDecimals = 3;
     private const int MaxDigits = 6;
@@ -275,13 +315,13 @@ public sealed record CpuQuantity
     public static bool TryParse(string? value, out CpuQuantity? quantity)
     {
         quantity = null;
-        if (string.IsNullOrEmpty(value))
+        if (value is null || value.Length == 0)
         {
             return false;
         }
 
         long millicores;
-        if (value![value.Length - 1] == 'm')
+        if (value[value.Length - 1] == 'm')
         {
             string digits = value.Substring(0, value.Length - 1);
             if (!IsDigits(digits) || digits[0] == '0')
@@ -329,7 +369,12 @@ public sealed record CpuQuantity
 }
 
 /// <summary>An amount of memory, in mebibytes such as <c>512Mi</c> or gibibytes such as <c>1Gi</c>.</summary>
-public sealed record MemoryQuantity
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record MemoryQuantity
 {
     private const int MaxDigits = 6;
     private const int MebibytesPerGibibyte = 1024;
@@ -380,7 +425,12 @@ public sealed record MemoryQuantity
 /// Which of the service owner's shared secrets the app reads. It always reads its own, whose names start with its
 /// prefix.
 /// </summary>
-public abstract record SecretAccess
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record SecretAccess
 {
     private SecretAccess() { }
 

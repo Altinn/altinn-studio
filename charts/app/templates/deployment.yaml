@@ -103,7 +103,7 @@ spec:
               value: {{ printf "k8s.pod.uid=$(POD_UID),altinn.service_owner=%s,altinn.app=%s,service.version=%s,altinn.app_runtime.version=%d" .org .name .version (int $.Values.runtimeVersion) | quote }}
           envFrom:
             - configMapRef:
-                name: {{ printf "app-runtime-%d" (int $.Values.runtimeVersion) }}
+                name: {{ printf "runtime-version-%d-startup-values" (int $.Values.runtimeVersion) }}
           {{- end }}
           {{- else }}
           env:
@@ -269,7 +269,7 @@ spec:
               # Runtime version 9's runtime configuration, from infra/runtime/apps-config. Not optional, so an app
               # whose cluster lacks it does not start.
               - configMap:
-                  name: app-runtime-9-config
+                  name: {{ printf "runtime-version-%d-runtime-configuration" (int $.Values.runtimeVersion) }}
                   items:
                     - key: 10-common.json
                       path: runtime-config/10-common.json

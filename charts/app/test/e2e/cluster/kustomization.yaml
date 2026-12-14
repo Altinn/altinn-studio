@@ -1,6 +1,0 @@
-# What a runtime cluster gives apps that the chart's v8 setup mounts or reads, for the e2e tests.
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-resources:
-  - ../../../../../infra/runtime/apps-config/at22
-  - app-volumes.yaml

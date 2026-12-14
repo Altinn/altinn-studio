@@ -113,7 +113,12 @@ public static class SchedulingDependencyInjectionExtensions
                         .WithIdentity(RepositoryCleanupJobConstants.TriggerName)
                         .WithCronSchedule(
                             schedulingSettings.RepositoryCleanup.CronExpression,
-                            schedule => schedule.WithMisfireHandlingInstructionDoNothing()
+                            schedule =>
+                                schedule
+                                    .InTimeZone(
+                                        TimeZoneInfo.FindSystemTimeZoneById(RepositoryCleanupJobConstants.TimeZoneId)
+                                    )
+                                    .WithMisfireHandlingInstructionDoNothing()
                         )
                 );
             }
@@ -203,6 +208,17 @@ public static class SchedulingDependencyInjectionExtensions
             settings.JobTimeoutMinutes,
             MaximumTimerDelayMinutes,
             $"{sectionPath}:{nameof(settings.JobTimeoutMinutes)}"
+        );
+        ValidatePositive(
+            settings.RepackLooseObjectThreshold,
+            $"{sectionPath}:{nameof(settings.RepackLooseObjectThreshold)}"
+        );
+        ValidatePositive(settings.RepackPackThreshold, $"{sectionPath}:{nameof(settings.RepackPackThreshold)}");
+        ValidatePositive(settings.MaxRepacksPerRun, $"{sectionPath}:{nameof(settings.MaxRepacksPerRun)}");
+        ValidateRange(
+            settings.RepackTimeoutMinutes,
+            MaximumTimerDelayMinutes,
+            $"{sectionPath}:{nameof(settings.RepackTimeoutMinutes)}"
         );
         if (!CronExpression.IsValidExpression(settings.CronExpression))
         {

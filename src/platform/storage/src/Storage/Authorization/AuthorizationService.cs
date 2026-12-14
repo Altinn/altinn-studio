@@ -1,6 +1,4 @@
-﻿#nullable disable
-
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
@@ -67,8 +65,8 @@ public class AuthorizationService(
 
     /// <inheritdoc />
     public async Task<(
-        List<MessageBoxInstance> Instances,
-        ProblemDetails Problem
+        List<MessageBoxInstance>? Instances,
+        ProblemDetails? Problem
     )> AuthorizeMessageBoxInstances(
         List<InstanceInternal> instances,
         bool keyAccessMode,
@@ -117,7 +115,7 @@ public class AuthorizationService(
             actionTypes
         );
 
-        XacmlJsonResponse response = await AskPdp(xacmlJsonRequest);
+        XacmlJsonResponse? response = await AskPdp(xacmlJsonRequest);
         if (response?.Response is not { Count: > 0 })
         {
             LogNoDecision(nameof(AuthorizeMessageBoxInstances), xacmlJsonRequest);
@@ -138,7 +136,7 @@ public class AuthorizationService(
                 continue;
             }
 
-            (Guid? instanceGuid, string actiontype) = GetInstanceAndAction(result);
+            (Guid? instanceGuid, string? actiontype) = GetInstanceAndAction(result);
             if (instanceGuid is null || !DecisionHelper.ValidateDecisionResult(result, user))
             {
                 continue;
@@ -149,7 +147,7 @@ public class AuthorizationService(
             if (
                 !authorizedInstanceList.TryGetValue(
                     authorizedInstance.Id,
-                    out MessageBoxInstance authorizedMessageBoxInstance
+                    out MessageBoxInstance? authorizedMessageBoxInstance
                 )
             )
             {
@@ -204,10 +202,10 @@ public class AuthorizationService(
     /// The instance and the action that a result of a multi-decision request is about, from the
     /// attributes the PDP returns with it.
     /// </summary>
-    private static (Guid? InstanceGuid, string Action) GetInstanceAndAction(XacmlJsonResult result)
+    private static (Guid? InstanceGuid, string? Action) GetInstanceAndAction(XacmlJsonResult result)
     {
-        string instanceId = null;
-        string action = null;
+        string? instanceId = null;
+        string? action = null;
         foreach (
             XacmlJsonAttribute attribute in result.Category?.SelectMany(c => c.Attribute ?? [])
                 ?? []
@@ -223,7 +221,7 @@ public class AuthorizationService(
             }
         }
 
-        string[] parts = instanceId?.Split('/');
+        string[]? parts = instanceId?.Split('/');
         return (
             parts is [_, var guid] && Guid.TryParse(guid, out Guid instanceGuid)
                 ? instanceGuid
@@ -233,10 +231,10 @@ public class AuthorizationService(
     }
 
     /// <inheritdoc />
-    public async Task<ProblemDetails> AuthorizeInstanceAction(
+    public async Task<ProblemDetails?> AuthorizeInstanceAction(
         InstanceInternal instance,
         string action,
-        string task = null
+        string? task = null
     )
     {
         string org = instance.Org;
@@ -269,12 +267,12 @@ public class AuthorizationService(
             );
         }
 
-        XacmlJsonResponse response = await AskPdp(request);
+        XacmlJsonResponse? response = await AskPdp(request);
         return ToProblem(response, user, nameof(AuthorizeInstanceAction), request);
     }
 
     /// <inheritdoc />
-    public async Task<(InstanceInternal Instance, ProblemDetails Problem)> GetAuthorizedInstance(
+    public async Task<(InstanceInternal? Instance, ProblemDetails? Problem)> GetAuthorizedInstance(
         int instanceOwnerPartyId,
         Guid instanceGuid,
         string action,
@@ -283,7 +281,7 @@ public class AuthorizationService(
         bool syncAdapterBypass = false
     )
     {
-        InstanceInternal instance = await _instanceRepository.GetOne(
+        InstanceInternal? instance = await _instanceRepository.GetOne(
             instanceGuid,
             includeElements,
             cancellationToken
@@ -295,7 +293,7 @@ public class AuthorizationService(
             return (null, AuthorizationProblems.NotFound(instanceOwnerPartyId, instanceGuid));
         }
 
-        ProblemDetails problem = await AuthorizeInstanceRequest(
+        ProblemDetails? problem = await AuthorizeInstanceRequest(
             instance,
             action,
             syncAdapterBypass,
@@ -305,8 +303,8 @@ public class AuthorizationService(
     }
 
     /// <inheritdoc />
-    public async Task<ProblemDetails> AuthorizeInstanceRequest(
-        InstanceInternal instance,
+    public async Task<ProblemDetails?> AuthorizeInstanceRequest(
+        InstanceInternal? instance,
         string action,
         bool syncAdapterBypass = false,
         CancellationToken cancellationToken = default
@@ -333,7 +331,7 @@ public class AuthorizationService(
             action
         );
         SetResourceFromInstance(request, instance);
-        XacmlJsonResponse response = await GetDecisionForRequestWithCache(
+        XacmlJsonResponse? response = await GetDecisionForRequestWithCache(
             request,
             cancellationToken
         );
@@ -345,8 +343,8 @@ public class AuthorizationService(
     /// Turns a single PDP decision into the problem to answer with: null when the user is authorized,
     /// 503 when Altinn Authorization gave no decision, and 403 otherwise.
     /// </summary>
-    private ProblemDetails ToProblem(
-        XacmlJsonResponse response,
+    private ProblemDetails? ToProblem(
+        XacmlJsonResponse? response,
         ClaimsPrincipal user,
         string operation,
         XacmlJsonRequestRoot request
@@ -425,7 +423,7 @@ public class AuthorizationService(
     /// Asks Altinn Authorization for a decision. A request that times out gives no decision, like an
     /// unanswered one, so that the caller can retry. Cancellation by the caller is passed on.
     /// </summary>
-    private async Task<XacmlJsonResponse> AskPdp(
+    private async Task<XacmlJsonResponse?> AskPdp(
         XacmlJsonRequestRoot request,
         CancellationToken cancellationToken = default
     )
@@ -447,7 +445,7 @@ public class AuthorizationService(
     }
 
     /// <inheritdoc />
-    public async Task<ProblemDetails> AuthorizeAnyOfInstanceActions(
+    public async Task<ProblemDetails?> AuthorizeAnyOfInstanceActions(
         InstanceInternal instance,
         List<string> actions
     )
@@ -464,7 +462,7 @@ public class AuthorizationService(
             "// Authorization Helper // AuthorizeAnyOfInstanceActions // request: {Request}",
             JsonSerializer.Serialize(request)
         );
-        XacmlJsonResponse response = await AskPdp(request);
+        XacmlJsonResponse? response = await AskPdp(request);
 
         _logger.LogDebug(
             "// Authorization Helper // AuthorizeAnyOfInstanceActions // response: {Response}",
@@ -494,8 +492,8 @@ public class AuthorizationService(
 
     /// <inheritdoc />
     public async Task<(
-        List<InstanceInternal> Instances,
-        ProblemDetails Problem
+        List<InstanceInternal>? Instances,
+        ProblemDetails? Problem
     )> AuthorizeInstances(List<InstanceInternal> instances)
     {
         if (instances.Count == 0)
@@ -512,7 +510,7 @@ public class AuthorizationService(
             instances,
             actionTypes
         );
-        XacmlJsonResponse response = await AskPdp(xacmlJsonRequest);
+        XacmlJsonResponse? response = await AskPdp(xacmlJsonRequest);
         if (response?.Response is not { Count: > 0 })
         {
             LogNoDecision(nameof(AuthorizeInstances), xacmlJsonRequest);
@@ -548,8 +546,10 @@ public class AuthorizationService(
             }
 
             Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
-            InstanceInternal instance = instances.Find(i => i.Id == instanceGuid);
-            authorizedInstanceList.Add(instance);
+            if (instances.Find(i => i.Id == instanceGuid) is { } instance)
+            {
+                authorizedInstanceList.Add(instance);
+            }
         }
 
         return (authorizedInstanceList, null);
@@ -597,7 +597,7 @@ public class AuthorizationService(
     }
 
     /// <inheritdoc />
-    public async Task<XacmlJsonResponse> GetDecisionForRequest(
+    public async Task<XacmlJsonResponse?> GetDecisionForRequest(
         XacmlJsonRequestRoot xacmlJsonRequest
     )
     {
@@ -607,14 +607,14 @@ public class AuthorizationService(
     /// <summary>
     /// Gets the decision from the cache when present, otherwise asks the PDP and caches a non-null response.
     /// </summary>
-    private async Task<XacmlJsonResponse> GetDecisionForRequestWithCache(
+    private async Task<XacmlJsonResponse?> GetDecisionForRequestWithCache(
         XacmlJsonRequestRoot request,
         CancellationToken cancellationToken
     )
     {
         string cacheKey = GetCacheKeyForDecisionRequest(request);
 
-        if (!_memoryCache.TryGetValue(cacheKey, out XacmlJsonResponse response))
+        if (!_memoryCache.TryGetValue(cacheKey, out XacmlJsonResponse? response))
         {
             // Key not in cache, so get decision from PDP.
             response = await AskPdp(request, cancellationToken);
@@ -698,7 +698,7 @@ public class AuthorizationService(
     private static void AddResourceAttribute(
         XacmlJsonCategory resource,
         string attributeId,
-        string value,
+        string? value,
         bool includeResult = false
     )
     {
@@ -718,10 +718,10 @@ public class AuthorizationService(
         );
     }
 
-    private string GetContextScope()
+    private string? GetContextScope()
     {
         ClaimsPrincipal user = _claimsPrincipalProvider.GetUser();
-        string contextScope = user
+        string? contextScope = user
             .Identities?.FirstOrDefault(i =>
                 i.AuthenticationType != null
                 && i.AuthenticationType.Equals("AuthenticationTypes.Federation")
@@ -739,18 +739,18 @@ public class AuthorizationService(
     }
 
     private static (
-        string InstanceId,
+        string? InstanceId,
         Guid InstanceGuid,
-        string Task,
+        string? Task,
         string InstanceOwnerPartyId,
         string Org,
         string App
     ) GetInstanceProperties(InstanceInternal instance)
     {
-        string instanceId =
+        string? instanceId =
             instance.Id == Guid.Empty ? null : $"{instance.InstanceOwner.PartyId}/{instance.Id}";
         Guid instanceGuid = instance.Id;
-        string task = instance.Process?.CurrentTask?.ElementId;
+        string? task = instance.Process?.CurrentTask?.ElementId;
         string instanceOwnerPartyId = instance.InstanceOwner.PartyId;
         string org = instance.Org;
         string app = instance.AppId.Split("/")[1];
@@ -983,15 +983,19 @@ public class AuthorizationService(
     /// <inheritdoc />
     public bool HasSyncAdapterScope()
     {
-        string scope = _settings.InstanceSyncAdapterScope;
-        string contextScope = GetContextScope();
+        string? scope = _settings.InstanceSyncAdapterScope;
+        string? contextScope = GetContextScope();
         if (string.IsNullOrEmpty(scope) || string.IsNullOrWhiteSpace(contextScope))
         {
             return false;
         }
 
         return contextScope
-            .Split((char[])null, StringSplitOptions.RemoveEmptyEntries)
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
             .Contains(scope, StringComparer.Ordinal);
     }
+
+    /// <inheritdoc />
+    public bool IsCalledByApp(InstanceInternal instance) =>
+        _claimsPrincipalProvider.GetUser().GetOrg() is { } org && org == instance.Org;
 }

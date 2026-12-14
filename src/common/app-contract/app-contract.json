@@ -2,7 +2,11 @@
   "imageLabels": {
     "runtimeVersion": "studio.altinn.app-runtime.version",
     "formsAppLibraryVersion": "studio.altinn.forms-app.library.version",
-    "appSpec": "studio.altinn.app.spec"
+    "appSpec": "studio.altinn.app.spec",
+    "formsAppPackaging": "studio.altinn.forms-app.packaging",
+    "formsAppBaseImage": "studio.altinn.forms-app.base-image",
+    "formsAppBaseImageLine": "studio.altinn.forms-app.base-image.line",
+    "formsAppBaseImageRevision": "studio.altinn.forms-app.base-image.revision"
   },
   "formsApp": {
     "runtimeVersions": [

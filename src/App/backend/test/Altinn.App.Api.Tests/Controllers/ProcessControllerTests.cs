@@ -10,6 +10,7 @@ using Altinn.App.Api.Models;
 using Altinn.App.Api.Tests.Data;
 using Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models;
 using Altinn.App.Api.Tests.Mocks;
+using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
@@ -83,14 +84,17 @@ public class ProcessControllerTests : ApiTestBase
     }
 
     [Theory]
-    [InlineData("Per Olsen", "nb", "EndEvent_1")]
-    [InlineData("Per Olsen", "en", "EndEvent_1")]
-    [InlineData("Per Olsen", "nn", "EndEvent_1")]
-    [InlineData("A different name", "en", "EndEvent_Other")]
+    [InlineData("Per Olsen", "nb", "EndEvent_1", true)]
+    [InlineData("Per Olsen", "nb", "EndEvent_1", false)]
+    [InlineData("Per Olsen", "en", "EndEvent_1", true)]
+    [InlineData("Per Olsen", "nn", "EndEvent_1", true)]
+    [InlineData("A different name", "en", "EndEvent_Other", true)]
+    [InlineData("A different name", "en", "EndEvent_Other", false)]
     public async Task NextElement_ExpressionGateway_TakesTheBranchTheDataSelects(
         string expectedName,
         string language,
-        string expectedEnd
+        string expectedEnd,
+        bool cacheFormData
     )
     {
         string bpmn = await File.ReadAllTextAsync(
@@ -129,6 +133,8 @@ public class ProcessControllerTests : ApiTestBase
         bool authenticationReadAfterCallbackStarted = false;
         bool formReadAfterCallbackStarted = false;
         int formReads = 0;
+        var callbackVersionReads = new List<(string? BlobVersionId, StorageAuthenticationMethod? Auth)>();
+        var requestReadVersions = new HashSet<string?>();
         using var client = GetRootedUserClient(
             Org,
             App,
@@ -151,6 +157,7 @@ public class ProcessControllerTests : ApiTestBase
                 services.AddSingleton(authenticationContext.Object);
                 services.AddSingleton(processClient.Object);
                 services.AddSingleton(SetupPdfGeneratorMock().Object);
+                services.Configure<AppSettings>(settings => settings.CacheFormDataInWorkflowState = cacheFormData);
                 services.AddTransient<IInstanceMutationClient>(sp => new CallbackPrincipalAcquireMutationClient(
                     (IInstanceMutationClient)sp.GetRequiredService<IDataClient>(),
                     () =>
@@ -188,6 +195,14 @@ public class ProcessControllerTests : ApiTestBase
                             {
                                 formReadAfterCallbackStarted |= callbackStarted;
                                 formReads++;
+                                if (callbackStarted)
+                                {
+                                    callbackVersionReads.Add((version, auth));
+                                }
+                                else
+                                {
+                                    requestReadVersions.Add(version);
+                                }
                                 return underlying.GetDataBytesWithExpectedBlobVersionId(
                                     partyId,
                                     instanceId,
@@ -209,10 +224,26 @@ public class ProcessControllerTests : ApiTestBase
             authenticationReadAfterCallbackStarted,
             "The continuation must build the transition from the captured actor, not the callback request's authentication context."
         );
-        Assert.False(
-            formReadAfterCallbackStarted,
-            "Callback form data must come from the restored unit of work, with no Storage read under the callback principal."
-        );
+        if (cacheFormData)
+        {
+            Assert.False(
+                formReadAfterCallbackStarted,
+                "Callback form data must come from the restored unit of work, with no Storage read under the callback principal."
+            );
+        }
+        else
+        {
+            Assert.NotEmpty(callbackVersionReads);
+            string capturedBlobVersionId = Assert.Single(requestReadVersions)!;
+            Assert.All(
+                callbackVersionReads,
+                read =>
+                {
+                    Assert.Equal(capturedBlobVersionId, read.BlobVersionId);
+                    Assert.Equal(StorageAuthenticationMethod.ServiceOwner(), read.Auth);
+                }
+            );
+        }
         Assert.True(formReads > 0);
         var instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
         Assert.Equal(expectedEnd, instance.Process.EndEvent);
@@ -231,7 +262,7 @@ public class ProcessControllerTests : ApiTestBase
         Assert.False(acquireWorkflow.Labels.ContainsKey(ProcessNextRequestFactory.ProcessNextTargetTaskLabel));
         Assert.Equal(PersistentItemStatus.Completed, acquireWorkflow.OverallStatus);
         Assert.Equal(PersistentItemStatus.Completed, continuation.OverallStatus);
-        Assert.Equal($"process-next-dependent-{acquireWorkflow.DatabaseId:N}", continuation.IdempotencyKey);
+        Assert.Equal(acquireWorkflow.Steps.Single().DatabaseId.ToString(), continuation.IdempotencyKey);
     }
 
     [Fact]
@@ -307,6 +338,21 @@ public class ProcessControllerTests : ApiTestBase
                 cancellationToken
             );
         }
+
+        public Task<InstanceMutationWithStorageMetadata?> LookUpCommittedInstanceMutation(
+            int instanceOwnerPartyId,
+            Guid instanceGuid,
+            StorageAuthenticationMethod authenticationMethod,
+            StorageWritePreconditions preconditions,
+            CancellationToken cancellationToken = default
+        ) =>
+            inner.LookUpCommittedInstanceMutation(
+                instanceOwnerPartyId,
+                instanceGuid,
+                authenticationMethod,
+                preconditions,
+                cancellationToken
+            );
     }
 
     [Fact]
@@ -773,16 +819,22 @@ public class ProcessControllerTests : ApiTestBase
     /// Regression test for https://github.com/Altinn/app-lib-dotnet/issues/1865:
     /// an invalid value in a field that is hidden by an expression must not block process/next
     /// when RemoveHiddenData is enabled, because the value is removed on task completion anyway.
+    /// Regression test for https://github.com/Altinn/app-lib-dotnet/issues/1913:
+    /// the same applies when ValidateWithoutHiddenData is enabled, but the hidden value is kept.
     /// </summary>
     [Theory]
-    [InlineData(false, HttpStatusCode.Conflict)]
-    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, false, HttpStatusCode.Conflict)]
+    [InlineData(true, false, HttpStatusCode.OK)]
+    [InlineData(false, true, HttpStatusCode.OK)]
     public async Task RunProcessNext_DataAnnotationsOnHiddenField_RespectsRemoveHiddenData(
         bool removeHiddenData,
+        bool validateWithoutHiddenData,
         HttpStatusCode expectedStatus
     )
     {
+        var validatesCleanData = removeHiddenData || validateWithoutHiddenData;
         OverrideAppSetting("AppSettings:RemoveHiddenData", removeHiddenData ? "true" : "false");
+        OverrideAppSetting("AppSettings:ValidateWithoutHiddenData", validateWithoutHiddenData ? "true" : "false");
 
         // Mock pdf generation so that the test does not fail due to pof service not running.
         var pdfMock = SetupPdfGeneratorMock();
@@ -841,7 +893,7 @@ public class ProcessControllerTests : ApiTestBase
             ValidationIssueSources.DataAnnotations,
             []
         );
-        if (removeHiddenData)
+        if (validatesCleanData)
         {
             Assert.DoesNotContain(incrementalIssues, i => i.Field == "melding.hiddenRange");
         }
@@ -865,12 +917,20 @@ public class ProcessControllerTests : ApiTestBase
         dataString = await File.ReadAllTextAsync(dataPath);
         OutputHelper.WriteLine("Data after process next:");
         OutputHelper.WriteLine(dataString);
-        if (removeHiddenData)
+        if (validatesCleanData)
         {
-            // The process completed and the hidden value was removed by the finalizer
             instance.Process.CurrentTask.Should().BeNull();
             instance.Process.EndEvent.Should().Be("EndEvent_1");
-            dataString.Should().NotContain("<hiddenRange>");
+            if (removeHiddenData)
+            {
+                // The hidden value was removed by the finalizer
+                dataString.Should().NotContain("<hiddenRange>");
+            }
+            else
+            {
+                // Only validation ignored the hidden value, so it is kept
+                dataString.Should().Contain("<hiddenRange>999</hiddenRange>");
+            }
         }
         else
         {

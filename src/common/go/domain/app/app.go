@@ -27,8 +27,10 @@ var (
 
 // Name is an app's name, such as apps-test, which is also the name of its repository.
 //
-// It follows the rule of AppName in Altinn.Studio.Common, the one Designer's routes use:
-// ^(?!datamodels$)[a-z][a-z0-9-]{1,28}[a-z0-9]$. The zero Name is no name: only ParseName makes one.
+// It follows the rule of AppName in Altinn.Studio.Common: the one Designer's routes use,
+// ^(?!datamodels$)[a-z][a-z0-9-]{1,28}[a-z0-9]$, and no "--". An app gets the secrets in its service owner's vault
+// whose names start with its name and "--", so with "--" in a name, the secrets of app claims--archive would also be
+// secrets of app claims. The zero Name is no name: only ParseName makes one.
 type Name struct {
 	value string
 }
@@ -43,6 +45,9 @@ func ParseName(s string) (Name, error) {
 		if !isLowerOrDigit(s[i]) && s[i] != '-' {
 			return Name{}, fmt.Errorf("%w: %q", ErrInvalidName, s)
 		}
+	}
+	if strings.Contains(s, "--") {
+		return Name{}, fmt.Errorf("%w: %q", ErrInvalidName, s)
 	}
 	return Name{value: s}, nil
 }
