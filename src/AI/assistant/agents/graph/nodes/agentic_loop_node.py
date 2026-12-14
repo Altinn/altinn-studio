@@ -515,9 +515,9 @@ async def _emit_workflow_completion(
         _final_summary_text(result, changes=changes or "Jeg gjorde ingen endringer.")
     )
     if completed and changes:
-        # The model writes its text before Designer gets the changes, and can
-        # say that the change is done when the edits are not saved. Thus the
-        # answer ends with the data from git and Designer.
+        # Only git and Designer know which changes the app got: Designer gets
+        # them after the model writes its text, and the model can end without
+        # saving its edits.
         summary = f"{summary}\n\n{changes}"
     message_data = {
         "author": "assistant",
