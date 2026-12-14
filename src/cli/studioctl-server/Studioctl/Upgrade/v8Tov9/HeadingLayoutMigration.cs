@@ -5,8 +5,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// <summary>
 /// Rewrites layout component type <c>Header</c> to <c>Heading</c> (and matching summary
 /// <c>componentType</c> refs) under <c>App/ui/**/layouts</c>. A heading without a <c>size</c> gets
-/// <c>S</c>: v8 showed a Header without one at that size, and v9 requires the property and leaves out
-/// a Heading that lacks it. A Heading an earlier run of this migration left without a size gets it too.
+/// <c>S</c>, the size app-frontend shows it at without one. v9 requires the property: where it
+/// validates layouts (LocalTest, TT02, Altinn Studio's preview), it shows a configuration error in
+/// place of a Heading that lacks it. A Heading an earlier run of this migration left without a size
+/// gets it too.
 /// </summary>
 internal static class HeadingLayoutMigration
 {
