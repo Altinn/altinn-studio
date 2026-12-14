@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { MessageAuthor, type Assistant, type UserMessage } from '@designer/assistant';
@@ -7,8 +7,6 @@ import { textMock } from '@designer/testing/mocks/i18nMock';
 import { app, org } from '@designer/testing/testids';
 import { repository } from 'app-shared/mocks/mocks';
 import type { RepoStatus } from 'app-shared/types/RepoStatus';
-import type { CreateRepoCommitPayload } from 'app-shared/types/api/CreateRepoCommitPayload';
-import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
 import { QueryKey } from 'app-shared/types/QueryKey';
 import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
 import { renderWithProviders } from 'app-development/test/mocks';
@@ -99,90 +97,26 @@ describe('AssistantWorkspace', () => {
     expect(onSubmitMessage).toHaveBeenCalledWith(sentMessage);
   });
 
-  it('puts the text back in the composer when the user closes the dialog', async () => {
-    const user = userEvent.setup();
-    sentMessage = message(true);
-    renderAssistantWorkspace(statusWithChanges(true));
+  it.each(['general.close', 'general.cancel'])(
+    'puts the text back in the composer when the user chooses %s',
+    async (button) => {
+      const user = userEvent.setup();
+      sentMessage = message(true);
+      renderAssistantWorkspace(statusWithChanges(true));
 
-    await user.click(screen.getByRole('button', { name: 'send' }));
-    await user.click(screen.getByRole('button', { name: textMock('general.close') }));
+      await user.click(screen.getByRole('button', { name: 'send' }));
+      await user.click(screen.getByRole('button', { name: textMock(button) }));
 
-    expect(onSubmitMessage).not.toHaveBeenCalled();
-    expect(screen.getByRole('status')).toHaveTextContent(sentMessage.content);
-  });
-
-  it("shares the user's changes and then sends the message", async () => {
-    const user = userEvent.setup();
-    sentMessage = message(true);
-    let isShared = false;
-    const commitAndPushChanges = vi.fn(async (_org, _app, payload: CreateRepoCommitPayload) => {
-      isShared = true;
-      return payload;
-    });
-    const getRepoStatus = vi.fn(async () => statusWithChanges(!isShared));
-    renderAssistantWorkspace(statusWithChanges(true), { commitAndPushChanges, getRepoStatus });
-
-    await user.click(screen.getByRole('button', { name: 'send' }));
-    await user.click(
-      screen.getByRole('button', { name: textMock('ai_assistant.uncommitted_changes_share') }),
-    );
-    await user.type(
-      await screen.findByLabelText(textMock('sync_header.describe_changes_made')),
-      'Norske tekster',
-    );
-    await user.click(
-      screen.getByRole('button', { name: textMock('sync_header.describe_and_validate_btnText') }),
-    );
-
-    await waitFor(() => expect(onSubmitMessage).toHaveBeenCalledWith(sentMessage));
-    expect(commitAndPushChanges).toHaveBeenCalledWith(
-      org,
-      app,
-      expect.objectContaining({ message: 'Norske tekster' }),
-    );
-  });
-
-  it('puts the text back in the composer when the share fails', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    sentMessage = message(true);
-    const commitAndPushChanges = vi.fn().mockRejectedValue(new Error('Gitea is down'));
-    renderAssistantWorkspace(statusWithChanges(true), { commitAndPushChanges });
-
-    await user.click(screen.getByRole('button', { name: 'send' }));
-    await user.click(
-      screen.getByRole('button', { name: textMock('ai_assistant.uncommitted_changes_share') }),
-    );
-    await user.click(
-      await screen.findByRole('button', {
-        name: textMock('sync_header.describe_and_validate_btnText'),
-      }),
-    );
-
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(sentMessage.content));
-    expect(onSubmitMessage).not.toHaveBeenCalled();
-  });
-
-  it('puts the text back in the composer when the user closes the share dialog', async () => {
-    const user = userEvent.setup();
-    sentMessage = message(true);
-    renderAssistantWorkspace(statusWithChanges(true));
-
-    await user.click(screen.getByRole('button', { name: 'send' }));
-    await user.click(
-      screen.getByRole('button', { name: textMock('ai_assistant.uncommitted_changes_share') }),
-    );
-    await screen.findByLabelText(textMock('sync_header.describe_changes_made'));
-    await user.click(screen.getByRole('button', { name: textMock('general.close') }));
-
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(sentMessage.content));
-    expect(onSubmitMessage).not.toHaveBeenCalled();
-  });
+      expect(onSubmitMessage).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent(sentMessage.content);
+    },
+  );
 
   it('sends the message right away to a user who cannot share', async () => {
     const user = userEvent.setup();
     sentMessage = message(true);
-    renderAssistantWorkspace(statusWithChanges(true), {}, false);
+    renderAssistantWorkspace(statusWithChanges(true), false);
 
     await user.click(screen.getByRole('button', { name: 'send' }));
 
@@ -191,11 +125,7 @@ describe('AssistantWorkspace', () => {
   });
 });
 
-const renderAssistantWorkspace = (
-  repoStatus: RepoStatus,
-  queries: Partial<ServicesContextProps> = {},
-  canPush = true,
-) => {
+const renderAssistantWorkspace = (repoStatus: RepoStatus, canPush = true) => {
   const queryClient = createQueryClientMock();
   queryClient.setQueryData([QueryKey.RepoStatus, org, app], repoStatus);
   queryClient.setQueryData([QueryKey.RepoMetadata, org, app], {
@@ -203,7 +133,7 @@ const renderAssistantWorkspace = (
     permissions: { ...repository.permissions, push: canPush },
   });
   renderWithProviders(
-    { getRepoStatus: vi.fn().mockResolvedValue(repoStatus), ...queries },
+    { getRepoStatus: vi.fn().mockResolvedValue(repoStatus) },
     queryClient,
     {},
     `/${org}/${app}`,

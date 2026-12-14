@@ -5,14 +5,12 @@ import classes from './UnsharedChangesDialog.module.css';
 
 export type UnsharedChangesDialogProps = {
   open: boolean;
-  onShareFirst: () => void;
   onContinue: () => void;
   onClose: () => void;
 };
 
 export function UnsharedChangesDialog({
   open,
-  onShareFirst,
   onContinue,
   onClose,
 }: UnsharedChangesDialogProps): ReactElement {
@@ -34,11 +32,11 @@ export function UnsharedChangesDialog({
       <StudioDialog.Block className={classes.content}>
         <StudioParagraph>{t('ai_assistant.uncommitted_changes_description')}</StudioParagraph>
         <div className={classes.buttons}>
-          <StudioButton onClick={onShareFirst}>
-            {t('ai_assistant.uncommitted_changes_share')}
-          </StudioButton>
-          <StudioButton variant='secondary' onClick={onContinue}>
+          <StudioButton onClick={onContinue}>
             {t('ai_assistant.uncommitted_changes_continue')}
+          </StudioButton>
+          <StudioButton variant='secondary' onClick={onClose}>
+            {t('general.cancel')}
           </StudioButton>
         </div>
       </StudioDialog.Block>
