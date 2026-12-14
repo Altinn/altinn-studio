@@ -8,29 +8,19 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 internal sealed record RequiredIndicatorTextMigrationResult(
     int FilesChanged,
-    int AsteriskOverridesRemoved,
-    int DescriptionOverridesRemoved,
+    int LabelOverridesRemoved,
     IReadOnlyList<string> Warnings
 );
 
 /// <summary>
-/// Cleans up app text-resource overrides that only made sense while required fields were marked with an
-/// asterisk. In v9 the app frontend follows the Designsystemet pattern for required and optional fields:
-/// the marker is a tag reading "Må fylles ut" (<c>form_filler.required_label</c>), and the page-level
-/// "Required fields are marked with *" banner (<c>form_filler.required_description</c>) is gone.
-/// <list type="bullet">
-///   <item>An override of <c>form_filler.required_label</c> that just repeats the old <c>*</c> default is
-///   removed, so the app gets the new default wording instead of an asterisk inside a tag.</item>
-///   <item>Any other override of <c>form_filler.required_label</c> is kept, with a warning asking the
-///   developer to review the wording.</item>
-///   <item>Overrides of <c>form_filler.required_description</c> are removed, since nothing renders that
-///   text any more.</item>
-/// </list>
+/// Removes app overrides of <c>form_filler.required_label</c>. In v8, apps overrode it to replace the asterisk with a
+/// more explicit text, such as "(må fylles ut)". v9 shows such a text by default, in a tag after the label, so the
+/// override is no longer needed. Overrides of <c>form_filler.required_description</c> stay, because the asterisk
+/// style shows that text in its banner.
 /// </summary>
 internal static class RequiredIndicatorTextMigration
 {
     private const string RequiredLabelKey = "form_filler.required_label";
-    private const string RequiredDescriptionKey = "form_filler.required_description";
 
     private static readonly JsonSerializerOptions _jsonOptions = new()
     {
@@ -43,12 +33,11 @@ internal static class RequiredIndicatorTextMigration
     {
         var textsDirectory = AppTextResources.ResolveTextsDirectory(projectFolder);
         if (textsDirectory is null)
-            return new RequiredIndicatorTextMigrationResult(0, 0, 0, []);
+            return new RequiredIndicatorTextMigrationResult(0, 0, []);
 
         var warnings = new List<string>();
         var changedFiles = new List<string>();
-        var asteriskOverridesRemoved = 0;
-        var descriptionOverridesRemoved = 0;
+        var labelOverridesRemoved = 0;
 
         foreach (var resourceFile in Directory.EnumerateFiles(textsDirectory, "resource.*.json"))
         {
@@ -72,40 +61,13 @@ internal static class RequiredIndicatorTextMigration
             if (root?["resources"] is not JsonArray resources)
                 continue;
 
-            var asterisksInFile = 0;
-            var descriptionsInFile = 0;
-            foreach (var entry in resources.OfType<JsonObject>().ToList())
-            {
-                if (entry["id"] is not JsonValue idNode || !idNode.TryGetValue<string>(out var id))
-                    continue;
-
-                if (id == RequiredDescriptionKey)
-                {
-                    resources.Remove(entry);
-                    descriptionsInFile++;
-                    continue;
-                }
-
-                if (id != RequiredLabelKey)
-                    continue;
-
-                var value =
-                    entry["value"] is JsonValue valueNode && valueNode.TryGetValue<string>(out var v) ? v : null;
-                if (value is not null && value.Trim() == "*")
-                {
-                    resources.Remove(entry);
-                    asterisksInFile++;
-                    continue;
-                }
-
-                warnings.Add(
-                    $"{fileName}: keeps the custom required field marker '{value}'. It is now shown as a tag after "
-                        + "the label instead of in the label text, so review the wording. Designsystemet recommends "
-                        + "'Må fylles ut' (nb), 'Må fyllast ut' (nn) and 'Required' (en), which are the new defaults."
-                );
-            }
-
-            if (asterisksInFile == 0 && descriptionsInFile == 0)
+            var labelOverrides = resources
+                .OfType<JsonObject>()
+                .Where(entry =>
+                    entry["id"] is JsonValue idNode && idNode.TryGetValue<string>(out var id) && id == RequiredLabelKey
+                )
+                .ToList();
+            if (labelOverrides.Count == 0)
                 continue;
 
             // Comments never make it into the node tree, so rewriting the file from it would delete them.
@@ -113,10 +75,20 @@ internal static class RequiredIndicatorTextMigration
             {
                 warnings.Add(
                     $"{fileName}: left untouched because it has comments, which a rewrite would delete. Remove the "
-                        + $"'{RequiredLabelKey}' override (if its value is '*') and any '{RequiredDescriptionKey}' "
-                        + "override by hand."
+                        + $"'{RequiredLabelKey}' override by hand."
                 );
                 continue;
+            }
+
+            foreach (var entry in labelOverrides)
+            {
+                resources.Remove(entry);
+                var value =
+                    entry["value"] is JsonValue valueNode && valueNode.TryGetValue<string>(out var v) ? v : null;
+                warnings.Add(
+                    $"{fileName}: removed the override '{value}' of '{RequiredLabelKey}', so required fields show "
+                        + "the default text in their tag."
+                );
             }
 
             var hadTrailingNewline = decoded.Text.EndsWith('\n');
@@ -126,8 +98,7 @@ internal static class RequiredIndicatorTextMigration
 
             await Utf8TextFile.Write(resourceFile, updated, decoded.HadBom);
             changedFiles.Add(resourceFile);
-            asteriskOverridesRemoved += asterisksInFile;
-            descriptionOverridesRemoved += descriptionsInFile;
+            labelOverridesRemoved += labelOverrides.Count;
         }
 
         if (changedFiles.Count > 0)
@@ -142,12 +113,7 @@ internal static class RequiredIndicatorTextMigration
             }
         }
 
-        return new RequiredIndicatorTextMigrationResult(
-            changedFiles.Count,
-            asteriskOverridesRemoved,
-            descriptionOverridesRemoved,
-            warnings
-        );
+        return new RequiredIndicatorTextMigrationResult(changedFiles.Count, labelOverridesRemoved, warnings);
     }
 
     /// <summary>

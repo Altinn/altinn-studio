@@ -52,6 +52,7 @@ import { LayoutPropertiesValidation } from 'src/utils/layout/validation/LayoutPr
 import { HttpStatusCodes } from 'src/utils/network/networking';
 import type { FormBootstrapBase } from 'src/features/formBootstrap/types';
 import type { FormDataSliceProps } from 'src/features/formData/FormDataWrite';
+import type { BackendValidationIssue } from 'src/features/validation';
 
 interface FormProviderProps {
   uiFolderOverride?: string;
@@ -85,6 +86,7 @@ export function FormProvider({ children, readOnly = false, ...props }: PropsWith
       instanceLocked: isServiceTaskPage,
       data: dataSliceProps,
       bootstrap,
+      issuesAfterReload: storeRef.current?.getState().validation.issuesAfterReload,
     });
     previousBootstrap.current = bootstrap;
   }
@@ -247,12 +249,14 @@ function createFormStore({
   readOnly,
   instanceLocked,
   bootstrap,
+  issuesAfterReload,
 }: {
   parent: FormStoreApi | undefined;
   data: FormDataSliceProps;
   readOnly: boolean;
   instanceLocked: boolean;
   bootstrap: FormBootstrapBase;
+  issuesAfterReload: BackendValidationIssue[] | undefined;
 }): FormStoreApi {
   const store = createStore<FormStoreState>()(
     immer((set: FormStoreSet) => ({
@@ -262,7 +266,7 @@ function createFormStore({
       instanceLocked,
       data: createFormDataWriteSlice(data, set),
       attachments: createAttachmentsSlice(set),
-      validation: createValidationSlice(processBootstrap(bootstrap), set),
+      validation: createValidationSlice(processBootstrap(bootstrap), set, issuesAfterReload),
       layoutDiagnostics: createLayoutDiagnosticsSlice(set),
       pageNavigation: createPageNavigationSlice(set),
       bootstrap: createFormBootstrapSlice(bootstrap, set),

@@ -158,6 +158,7 @@ internal static class V8Tov9Upgrade
 
         // The v9 Altinn.App packages raise some transitive dependency floors; an app pinning them lower
         // fails to restore (NU1605). Run after a successful project upgrade, including resumed v9 apps.
+        // Altinn.Codelists moves first, so that restore checks the floors of the version the app ends up with.
         if (
             !options.SkipCsprojUpgrade
             && projectResult == ExitSuccess
@@ -165,6 +166,17 @@ internal static class V8Tov9Upgrade
             && !usesProjectReferences
         )
         {
+            options.CancellationToken.ThrowIfCancellationRequested();
+            returnCode = CombineExitCodes(
+                returnCode,
+                await UpgradeCodelistsPackage(
+                    projectFolder,
+                    projectFile,
+                    options.TargetMajorVersion,
+                    options.CancellationToken
+                )
+            );
+
             options.CancellationToken.ThrowIfCancellationRequested();
             var downgradeResult = await MigrateNuGetDowngrades(projectFolder, projectFile, options.CancellationToken);
             returnCode = CombineExitCodes(returnCode, downgradeResult);
@@ -206,6 +218,9 @@ internal static class V8Tov9Upgrade
         returnCode = CombineExitCodes(returnCode, await MigratePlatformHttpExceptionApis(scanner));
 
         options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, MigrateNotificationClients(scanner));
+
+        options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, MigrateExclusiveGatewaySignature(scanner, options.CancellationToken));
 
         // Before the lifecycle step, so that it counts a DefineStart, DefineEnd or DefineAbandon this one moved to the
@@ -216,6 +231,11 @@ internal static class V8Tov9Upgrade
 
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateAsyncSuffixApis(scanner));
+
+        // After the Async suffix step, which completes the two-argument RemoveHiddenDataAsync calls while the
+        // option is still there to count.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, await MigrateRemovedArguments(scanner));
 
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateMisspelledApis(scanner));
@@ -855,6 +875,37 @@ internal static class V8Tov9Upgrade
     /// Raises explicit package versions to the floors the v9 Altinn.App packages require (NU1605
     /// downgrades), driven dynamically by parsing <c>dotnet restore</c> output.
     /// </summary>
+    static async Task<int> UpgradeCodelistsPackage(
+        string projectFolder,
+        string projectFile,
+        int targetMajorVersion,
+        CancellationToken cancellationToken
+    )
+    {
+        UpgradeConsole.BeginStep("Altinn.Codelists package");
+        try
+        {
+            var result = await CodelistsPackageMigration.Migrate(
+                projectFile,
+                targetMajorVersion,
+                packageId => V9PackageVersionResolver.SearchPackageVersions(packageId, projectFolder, cancellationToken)
+            );
+            return ReportMigrationResult(
+                result,
+                cleanText: $"No {CodelistsPackageMigration.PackageId} reference older than v{targetMajorVersion}",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return Fail($"Error upgrading {CodelistsPackageMigration.PackageId}", ex);
+        }
+    }
+
     static async Task<int> MigrateNuGetDowngrades(
         string projectFolder,
         string projectFile,
@@ -1078,6 +1129,28 @@ internal static class V8Tov9Upgrade
     }
 
     /// <summary>
+    /// Moves email and SMS orders from the obsolete notification clients to <c>INotificationOrderClient</c>, and
+    /// reports every order and reference it leaves behind.
+    /// </summary>
+    static int MigrateNotificationClients(CSharpSourceScanner scanner)
+    {
+        UpgradeConsole.BeginStep("Notification clients");
+        try
+        {
+            var result = new NotificationClientMigration(scanner).Migrate();
+            return ReportMigrationResult(
+                result,
+                cleanText: "No obsolete email or SMS notification clients in use",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error migrating notification clients", ex);
+        }
+    }
+
+    /// <summary>
     /// Moves app implementations of <c>IProcessExclusiveGateway</c> off the three-parameter <c>FilterAsync</c> that v9
     /// removed: adds the <c>IInstanceDataAccessor</c> parameter where it was the app's only implementation, and deletes
     /// it where the app already implements the four-parameter one. Runs before <see cref="MigrateAsyncSuffixApis"/>,
@@ -1180,6 +1253,28 @@ internal static class V8Tov9Upgrade
         catch (Exception ex)
         {
             return Fail("Error removing the Async suffix from SDK method calls", ex);
+        }
+    }
+
+    /// <summary>
+    /// Removes the arguments v9 dropped: RowRemovalOption from RemoveHiddenData, GetCleanAccessor, RemoveDataField
+    /// and RemoveField, reporting other uses of the removed type, and language from IValidationService.
+    /// </summary>
+    static async Task<int> MigrateRemovedArguments(CSharpSourceScanner scanner)
+    {
+        UpgradeConsole.BeginStep("Removed arguments");
+        try
+        {
+            var result = new RemovedArgumentMigration(scanner).Migrate();
+            return ReportMigrationResult(
+                result,
+                cleanText: "No removed arguments in use",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error removing the arguments v9 dropped", ex);
         }
     }
 
@@ -1374,6 +1469,7 @@ internal static class V8Tov9Upgrade
             var result = WarnOnlyDetector.Combine(
                 new RemovedTaskEventInterfaceDetector(scanner).Detect(),
                 new RemovedProcessEndInterfaceDetector(scanner).Detect(),
+                new RemovedAppEventsInterfaceDetector(pristineView).Detect(),
                 new RemovedPdfFormatterDetector(scanner).Detect(),
                 new RemovedEventsReceiveStackDetector(scanner).Detect(),
                 new ServiceTaskResultApiDetector(pristineView, liveView: scanner).Detect(),
@@ -1641,23 +1737,9 @@ internal static class V8Tov9Upgrade
                 UpgradeConsole.Warning(warning);
             }
 
-            if (result.AsteriskOverridesRemoved > 0)
+            if (result.Warnings.Count == 0)
             {
-                UpgradeConsole.Ok(
-                    $"Removed {result.AsteriskOverridesRemoved} override(s) of form_filler.required_label that repeated the old '*' marker"
-                );
-            }
-
-            if (result.DescriptionOverridesRemoved > 0)
-            {
-                UpgradeConsole.Ok(
-                    $"Removed {result.DescriptionOverridesRemoved} override(s) of form_filler.required_description, which is no longer shown"
-                );
-            }
-
-            if (result.FilesChanged == 0 && result.Warnings.Count == 0)
-            {
-                UpgradeConsole.Skip("No overrides of the required field marker texts found");
+                UpgradeConsole.Skip("No overrides of form_filler.required_label found");
             }
 
             return ExitSuccess;
@@ -1697,7 +1779,8 @@ internal static class V8Tov9Upgrade
             UpgradeConsole.Info(
                 "Following Designsystemet, required fields are now marked with a 'Må fylles ut' tag instead of '*', "
                     + "and fields that are not required are marked 'Valgfritt' by default. Set "
-                    + "labelSettings.optionalIndicator to false on a component to hide the optional marker."
+                    + "labelSettings.optionalIndicator to false on a component to hide the optional marker, and "
+                    + "\"requiredIndicatorStyle\": \"asterisk\" in App/ui/Settings.json to mark required fields with '*'."
             );
 
             return ExitSuccess;

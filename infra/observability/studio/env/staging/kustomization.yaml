@@ -2,3 +2,17 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../overlay
+
+patches:
+  # The load balancer's hosts in this environment (charts/altinn-loadbalancer/values.yaml).
+  - target:
+      group: opentelemetry.io
+      version: v1beta1
+      kind: OpenTelemetryCollector
+      name: otel-router
+    patch: |-
+      - op: add
+        path: /spec/config/receivers/tls_check/targets
+        value:
+          - endpoint: staging.altinn.studio:443
+          - endpoint: preview-staging.altinnusercontent.studio:443
