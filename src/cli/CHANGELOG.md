@@ -30,7 +30,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- `studioctl app upgrade v9` leaves a checkbox, radio button, dropdown or similar component one source of options: the one app-frontend has always used, `source` before a non-empty `optionsId` before `options`. v9 reads the layout in the backend when a form opens, and a component with more than one source, such as an empty `optionsId` next to `options`, made the form fail to open. Where the step removes a source that held something, it says so.
+- `studioctl app upgrade v9` keeps one source of options per component: the one app-frontend uses, `source` before a non-empty `optionsId` before `options`. A form whose layout named more than one, such as an empty `optionsId` next to `options`, failed to open in v9. The upgrade warns where it removes a source that held something.
 - `studioctl app upgrade v9` moves `Altinn.Codelists` to its newest version 9 release. An app that kept a version for v8 built, but stopped at startup with a `TypeLoadException` for `GetAppOptions`.
 - On affected Windows 11 installations, `studioctl app run` no longer times out with "no matching app metadata endpoint was discovered" when the app is already listening. ([#21931](https://github.com/Altinn/altinn-studio/pull/21931))
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
