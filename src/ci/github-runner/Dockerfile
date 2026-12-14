@@ -5,6 +5,8 @@ ARG GO_VERSION=1.27.3
 ARG KUBECTL_VERSION=1.35.9
 # renovate: datasource=github-releases depName=kubernetes-sigs/kind
 ARG KIND_VERSION=0.33.0
+# renovate: datasource=github-releases depName=helm/helm
+ARG HELM_VERSION=3.22.1
 # Keep YQ_SHA256 in sync with YQ_VERSION.
 ARG YQ_VERSION=4.54.1
 ARG YQ_SHA256=8e34fc298390875de416e6a4afcb8cabeceb25d9aa8506c1a2f9353cf702ea5f
@@ -185,12 +187,21 @@ RUN KUBECTL_SHA256="$(curl -fsSL \
       -o /tmp/kind \
     && echo "${KIND_SHA256}  /tmp/kind" | sha256sum -c - \
     && install -m 0755 /tmp/kind /usr/local/bin/kind \
+    && HELM_ARCHIVE="helm-v${HELM_VERSION}-linux-amd64.tar.gz" \
+    && HELM_SHA256="$(curl -fsSL \
+      "https://get.helm.sh/${HELM_ARCHIVE}.sha256sum" \
+      | awk '{ print $1 }')" \
+    && curl -fsSL "https://get.helm.sh/${HELM_ARCHIVE}" \
+      -o /tmp/helm.tar.gz \
+    && echo "${HELM_SHA256}  /tmp/helm.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/helm.tar.gz -C /tmp \
+    && install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm \
     && curl -fsSL \
       "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64" \
       -o /tmp/yq \
     && echo "${YQ_SHA256}  /tmp/yq" | sha256sum -c - \
     && install -m 0755 /tmp/yq /usr/local/bin/yq \
-    && rm -f /tmp/kubectl /tmp/kind /tmp/yq \
+    && rm -rf /tmp/kubectl /tmp/kind /tmp/helm.tar.gz /tmp/linux-amd64 /tmp/yq \
     && chmod 0755 /usr/local/bin/altinn-github-runner
 
 ENV CGO_ENABLED=1
