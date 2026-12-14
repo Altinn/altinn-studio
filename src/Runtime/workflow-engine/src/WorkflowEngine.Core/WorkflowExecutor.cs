@@ -66,18 +66,21 @@ internal class WorkflowExecutor : IWorkflowExecutor
             );
         }
 
-        // The workflow's deadline cuts the attempt short.
-        var now = _timeProvider.GetUtcNow();
-        if (workflow.Deadline is { } workflowDeadline && workflowDeadline - now < timeout)
+        // The instant the attempt ends: when its timeout runs out, or at the workflow's deadline if that comes first.
+        // The cancellation source and the command both go by it, so the deadline a command paces itself against is
+        // the instant that will actually cut it off.
+        var attemptStartedAt = _timeProvider.GetUtcNow();
+        var executionDeadline = attemptStartedAt.Add(timeout);
+        if (workflow.Deadline is { } workflowDeadline && workflowDeadline < executionDeadline)
         {
-            timeout = workflowDeadline > now ? workflowDeadline - now : TimeSpan.Zero;
+            // An attempt that starts at or past the workflow's deadline has no time at all.
+            executionDeadline = workflowDeadline > attemptStartedAt ? workflowDeadline : attemptStartedAt;
         }
 
-        // Shared with the cancellation source below: the deadline a command paces itself against must
-        // be the instant that will actually cut it off.
-        var executionDeadline = now.Add(timeout);
-
-        using CancellationTokenSource cts = CreateExecutionTokenSource(timeout, cancellationToken);
+        using CancellationTokenSource cts = CreateExecutionTokenSource(
+            executionDeadline - attemptStartedAt,
+            cancellationToken
+        );
         var startTimestamp = Stopwatch.GetTimestamp();
 
         try
@@ -122,11 +125,11 @@ internal class WorkflowExecutor : IWorkflowExecutor
             if (rendezvous.Failure is { } unresolved)
                 return unresolved;
 
-            if (workflow.Deadline is { } workflowDeadlineNow && _timeProvider.GetUtcNow() >= workflowDeadlineNow)
+            // The mailbox read can use up the attempt's time, and a command handed a token that has already fired may
+            // still do its work before it notices.
+            if (_timeProvider.GetUtcNow() >= executionDeadline)
             {
-                return ExecutionResult.RetryableError(
-                    WorkflowHandler.WithLastAttemptError("The command was not called.", step)
-                );
+                return RanOutOfTime(step, startTimestamp, "The attempt ran out of time before the command was called.");
             }
 
             var context = new CommandExecutionContext
@@ -168,6 +171,11 @@ internal class WorkflowExecutor : IWorkflowExecutor
         {
             throw; // handle this gracefully upstream
         }
+        catch (OperationCanceledException e) when (cts.IsCancellationRequested)
+        {
+            activity?.Errored(e);
+            return RanOutOfTime(step, startTimestamp, "The attempt ran out of time.", e);
+        }
         catch (CommandHandlerNotFoundException e)
         {
             activity?.Errored(e);
@@ -195,6 +203,16 @@ internal class WorkflowExecutor : IWorkflowExecutor
             _logger.UnhandledExecutionError(step, Stopwatch.GetElapsedTime(startTimestamp), e.Message, e);
             return ExecutionResult.RetryableError(e);
         }
+    }
+
+    /// <summary>
+    /// The result of an attempt that ran out of time, before the command was called or while it ran. It is retryable
+    /// in itself: the handler decides whether another attempt fits, as it does for any failed attempt.
+    /// </summary>
+    private ExecutionResult RanOutOfTime(Step step, long startTimestamp, string message, Exception? exception = null)
+    {
+        _logger.FailedExecution(step, Stopwatch.GetElapsedTime(startTimestamp), message);
+        return ExecutionResult.RetryableError(message, exception);
     }
 
     /// <summary>

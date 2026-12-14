@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using WorkflowEngine.Commands.Webhook;
 using WorkflowEngine.Core.Tests.Fixtures;
 using WorkflowEngine.Models;
@@ -374,6 +375,70 @@ public class WorkflowExecutorTests
         await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
 
         Assert.Equal(deadline, capture.ObservedExecutionDeadline);
+    }
+
+    [Fact]
+    public async Task Execute_StartingPastTheWorkflowDeadline_DoesNotCallTheCommand()
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var capture = new StateCapturingCommand();
+        using var fixture = WorkflowEngineTestFixture.Create(services =>
+        {
+            services.AddSingleton<TimeProvider>(new FakeTimeProvider(start));
+            services.AddSingleton<ICommand>(capture);
+        });
+        var executor = fixture.ServiceProvider.GetRequiredService<IWorkflowExecutor>();
+        var step = CaptureStep(0);
+        var workflow = WorkflowWith(step);
+        workflow.Deadline = start.AddSeconds(-1);
+
+        var result = await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
+
+        Assert.Null(capture.ObservedExecutionDeadline);
+        Assert.Equal(ExecutionStatus.RetryableError, result.Status);
+        Assert.Equal("The attempt ran out of time before the command was called.", result.Message);
+    }
+
+    [Fact]
+    public async Task Execute_CommandCutOffByTheAttemptTimeout_RanOutOfTime()
+    {
+        var command = new TestDelegateCommand();
+        command.SetAction((_, _, ct) => Task.Delay(Timeout.InfiniteTimeSpan, ct));
+        using var fixture = WorkflowEngineTestFixture.Create(services =>
+        {
+            services.AddSingleton<ICommand>(command);
+        });
+        var executor = fixture.ServiceProvider.GetRequiredService<IWorkflowExecutor>();
+        var step = WorkflowEngineTestFixture.CreateStep(
+            new CommandDefinition { Type = "test-delegate", MaxExecutionTime = TimeSpan.FromMilliseconds(50) }
+        );
+
+        var result = await executor.Execute(WorkflowWith(step), step, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExecutionStatus.RetryableError, result.Status);
+        Assert.Equal("The attempt ran out of time.", result.Message);
+    }
+
+    [Fact]
+    public async Task Execute_ShutdownDuringTheCommand_StillThrows()
+    {
+        // The attempt's token is linked to the caller's, so it has fired too; a shutdown must not read as a time-out.
+        var command = new TestDelegateCommand();
+        command.SetAction((_, _, ct) => Task.Delay(Timeout.InfiniteTimeSpan, ct));
+        using var fixture = WorkflowEngineTestFixture.Create(services =>
+        {
+            services.AddSingleton<ICommand>(command);
+        });
+        var executor = fixture.ServiceProvider.GetRequiredService<IWorkflowExecutor>();
+        var step = WorkflowEngineTestFixture.CreateStep(
+            new CommandDefinition { Type = "test-delegate", MaxExecutionTime = TimeSpan.FromMinutes(3) }
+        );
+        using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        shutdown.CancelAfter(TimeSpan.FromMilliseconds(50));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            executor.Execute(WorkflowWith(step), step, shutdown.Token)
+        );
     }
 
     [Fact]
