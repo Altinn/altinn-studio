@@ -78,8 +78,6 @@ export interface ErrorEvent extends WorkflowEventBase {
     success?: boolean;
     status?: string;
     message?: string;
-    /** Alternative goal phrasings the backend suggests when a goal is rejected. */
-    suggestions?: string[];
   };
 }
 

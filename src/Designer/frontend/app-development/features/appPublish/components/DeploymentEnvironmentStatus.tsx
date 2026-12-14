@@ -22,6 +22,8 @@ export interface DeploymentEnvironmentStatusProps {
   /** The environment could not tell what runs, such as when its cluster does not answer. */
   isStatusUnknown?: boolean;
   runningApp?: RunningApp;
+  /** The deploy history leaves the app in the environment, though it may not run, such as while its install fails. */
+  mayBeInEnvironment?: boolean;
   envName: string;
   isProduction: boolean;
   urlToApp?: string;
@@ -31,6 +33,7 @@ export const DeploymentEnvironmentStatus = ({
   isDeploymentInProgress,
   isStatusUnknown,
   runningApp,
+  mayBeInEnvironment,
   envName,
   isProduction,
   urlToApp,
@@ -63,6 +66,7 @@ export const DeploymentEnvironmentStatus = ({
     envName,
     isProduction,
     runningApp,
+    mayBeInEnvironment,
     urlToApp,
   };
 
@@ -89,6 +93,20 @@ export const DeploymentEnvironmentStatus = ({
         content={
           <StudioParagraph className={classes.content} data-size='sm'>
             {t('app_deployment.status.unavailable')}
+          </StudioParagraph>
+        }
+      />
+    );
+  }
+
+  if (!runningApp && mayBeInEnvironment) {
+    return (
+      <DeploymentStatusAlert
+        {...environment}
+        severity='warning'
+        content={
+          <StudioParagraph className={classes.content} data-size='sm'>
+            {t('app_deployment.status.not_running')}
           </StudioParagraph>
         }
       />
@@ -182,7 +200,7 @@ export const DeploymentEnvironmentStatus = ({
 
 type DeploymentStatusAlertEnvironment = Pick<
   DeploymentEnvironmentStatusProps,
-  'envName' | 'isProduction' | 'runningApp' | 'urlToApp'
+  'envName' | 'isProduction' | 'runningApp' | 'mayBeInEnvironment' | 'urlToApp'
 >;
 
 type DeploymentStatusAlertProps = DeploymentStatusAlertEnvironment & {
@@ -196,6 +214,7 @@ const DeploymentStatusAlert = ({
   envName,
   isProduction,
   runningApp,
+  mayBeInEnvironment,
   urlToApp,
   severity,
   content,
@@ -208,8 +227,9 @@ const DeploymentStatusAlert = ({
       <StudioHeading spacing level={2} data-size='xs'>
         {envTitle}
       </StudioHeading>
-      {/* Without a tag, such as for an image deployed by digest, the app still runs and can be restarted. */}
-      {runningApp && (
+      {/* An app that does not run can still be undeployed. Without a tag, such as for an image deployed by digest, a
+      running app can still be restarted. */}
+      {(runningApp || mayBeInEnvironment) && (
         <DeployMoreOptionsMenu
           linkToEnv={urlToApp}
           environment={envName}

@@ -1,6 +1,5 @@
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
-using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
@@ -103,15 +102,6 @@ public class LayoutEvaluatorState
     /// Gets the current timezone
     /// </summary>
     public TimeZoneInfo? GetTimeZone() => _timeZone;
-
-    /// <summary>
-    /// Get component from componentModel
-    /// </summary>
-    [Obsolete("You need to get a context, not a component", true)]
-    public void GetComponent(string pageName, string componentId)
-    {
-        throw new NotSupportedException("GetComponent is not supported, use GetComponentContext instead.");
-    }
 
     /// <summary>
     /// Get a specific component context from the state relative to another contexts subform data element and row indexes.
@@ -248,10 +238,10 @@ public class LayoutEvaluatorState
     /// <summary>
     /// Set the value of a field to null.
     /// </summary>
-    public async Task RemoveDataField(DataReference key, RowRemovalOption rowRemovalOption)
+    public async Task RemoveDataField(DataReference key)
     {
         var dataWrapper = await DataAccessor.GetFormDataWrapper(key.DataElementIdentifier);
-        dataWrapper.RemoveField(key.Field, rowRemovalOption);
+        dataWrapper.RemoveField(key.Field);
     }
 
     /// <summary>

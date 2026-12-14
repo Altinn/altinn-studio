@@ -1,19 +1,20 @@
-import React from 'react';
+import { useState } from 'react';
+import type { RefObject } from 'react';
 
-import { Dropzone } from '@app/form-component/app-components/Dropzone';
-import { useIsMobileOrTablet } from '@app/form-component/app-components/hooks';
-import { useTranslation } from '@app/form-component/LanguageTranslatorProvider';
-import { getDescriptionId } from '@app/form-component/layout-components/utils/labelIds';
 import cn from 'classnames';
-import type { IDropzoneProps } from '@app/form-component/app-components/Dropzone';
 
+import { Dropzone } from '../../app-components/Dropzone';
+import { useIsMobileOrTablet } from '../../app-components/hooks';
+import { useTranslation } from '../../LanguageTranslatorProvider';
+import { getDescriptionId } from '../utils/labelIds';
 import classes from './ImageDropzone.module.css';
+import type { IDropzoneProps } from '../../app-components/Dropzone';
 
 type ImageDropzoneProps = {
   componentId: string;
   hasErrors: boolean;
   readOnly: boolean;
-  dropzoneInputRef?: React.RefObject<HTMLInputElement | null>;
+  dropzoneInputRef?: RefObject<HTMLInputElement | null>;
 } & Pick<IDropzoneProps, 'onDrop'>;
 
 export function ImageDropzone({
@@ -23,7 +24,7 @@ export function ImageDropzone({
   onDrop,
   dropzoneInputRef,
 }: ImageDropzoneProps) {
-  const [dragActive, setDragActive] = React.useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const { lang } = useTranslation();
   const isMobile = useIsMobileOrTablet();
   const descriptionId = getDescriptionId(componentId);

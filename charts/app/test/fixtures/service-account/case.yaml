@@ -1,0 +1,4 @@
+# Runs as a service account the service owner created, with Azure Workload Identity, and adds an IngressRoute.
+org: ttd
+app: service-account
+environments: [tt02, production]

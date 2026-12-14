@@ -1,6 +1,6 @@
 using Altinn.App.Analyzers.SourceTextGenerator;
 using Altinn.App.Analyzers.Utils;
-using NanoJsonReader;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.App.Analyzers;
 
@@ -21,99 +21,98 @@ public static class FormDataWrapperUtils
     )
     {
         var rootClasses = new List<(string classFullName, Location classLocation)>();
-        try
-        {
-            var textContent = text.GetText(token)?.ToString();
-            if (textContent is null)
-            {
-                diagnostics?.Add(
-                    Diagnostic.Create(
-                        Diagnostics.FormDataWrapperGenerator.AppMetadataError,
-                        FileLocationHelper.GetLocation(text, 0, null),
-                        ["Failed to read"]
-                    )
-                );
-                return rootClasses;
-            }
-
-            var appMetadata = JsonValue.Parse(textContent);
-            if (appMetadata.Type != JsonType.Object)
-            {
-                diagnostics?.Add(
-                    Diagnostic.Create(
-                        Diagnostics.FormDataWrapperGenerator.AppMetadataError,
-                        FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
-                        ["not a valid JSON object"]
-                    )
-                );
-                return rootClasses;
-            }
-
-            var dataTypes = appMetadata.GetProperty("dataTypes");
-            if (dataTypes?.Type != JsonType.Array)
-            {
-                diagnostics?.Add(
-                    Diagnostic.Create(
-                        Diagnostics.FormDataWrapperGenerator.AppMetadataError,
-                        FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
-                        ["the property dataTypes is not a valid JSON array"]
-                    )
-                );
-                return rootClasses;
-            }
-
-            foreach (var dataType in dataTypes.GetArrayValues())
-            {
-                if (dataType.Type != JsonType.Object)
-                {
-                    diagnostics?.Add(
-                        Diagnostic.Create(
-                            Diagnostics.FormDataWrapperGenerator.AppMetadataError,
-                            FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
-                            ["an entry in dataTypes is not a JSON object"]
-                        )
-                    );
-                    continue;
-                }
-
-                var appLogic = dataType.GetProperty("appLogic");
-                if (appLogic == null)
-                {
-                    continue;
-                }
-                if (appLogic.Type != JsonType.Object)
-                {
-                    diagnostics?.Add(
-                        Diagnostic.Create(
-                            Diagnostics.FormDataWrapperGenerator.AppMetadataError,
-                            FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
-                            ["dataTypes.appLogic is not a valid JSON object"]
-                        )
-                    );
-                    continue;
-                }
-
-                var classRef = appLogic.GetProperty("classRef");
-                if (classRef?.Type != JsonType.String)
-                {
-                    continue;
-                }
-
-                rootClasses.Add(
-                    new(classRef.GetString(), FileLocationHelper.GetLocation(text, classRef.Start, classRef.End))
-                );
-            }
-        }
-        catch (NanoJsonException e)
+        var textContent = text.GetText(token)?.ToString();
+        if (textContent is null)
         {
             diagnostics?.Add(
                 Diagnostic.Create(
                     Diagnostics.FormDataWrapperGenerator.AppMetadataError,
-                    FileLocationHelper.GetLocation(text, e.StartIndex, e.EndIndex),
-                    [e.Message]
+                    FileLocationHelper.GetLocation(text, 0, null),
+                    ["Failed to read"]
                 )
             );
+            return rootClasses;
         }
+
+        using var reader = AppFileJson.CreateReader();
+        if (!reader.TryRead(textContent, out var appMetadata, out var error))
+        {
+            diagnostics?.Add(
+                Diagnostic.Create(
+                    Diagnostics.FormDataWrapperGenerator.AppMetadataError,
+                    FileLocationHelper.GetLocation(text, error.Index, error.EndIndex),
+                    [error.Describe(textContent)]
+                )
+            );
+            return rootClasses;
+        }
+
+        if (appMetadata.Type != NanoJsonType.Object)
+        {
+            diagnostics?.Add(
+                Diagnostic.Create(
+                    Diagnostics.FormDataWrapperGenerator.AppMetadataError,
+                    FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
+                    ["not a valid JSON object"]
+                )
+            );
+            return rootClasses;
+        }
+
+        var dataTypes = appMetadata.GetProperty("dataTypes");
+        if (dataTypes.Type != NanoJsonType.Array)
+        {
+            diagnostics?.Add(
+                Diagnostic.Create(
+                    Diagnostics.FormDataWrapperGenerator.AppMetadataError,
+                    FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
+                    ["the property dataTypes is not a valid JSON array"]
+                )
+            );
+            return rootClasses;
+        }
+
+        foreach (var dataType in dataTypes.EnumerateArray())
+        {
+            if (dataType.Type != NanoJsonType.Object)
+            {
+                diagnostics?.Add(
+                    Diagnostic.Create(
+                        Diagnostics.FormDataWrapperGenerator.AppMetadataError,
+                        FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
+                        ["an entry in dataTypes is not a JSON object"]
+                    )
+                );
+                continue;
+            }
+
+            var appLogic = dataType.GetProperty("appLogic");
+            if (appLogic.Type == NanoJsonType.Undefined)
+            {
+                continue;
+            }
+
+            if (appLogic.Type != NanoJsonType.Object)
+            {
+                diagnostics?.Add(
+                    Diagnostic.Create(
+                        Diagnostics.FormDataWrapperGenerator.AppMetadataError,
+                        FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
+                        ["dataTypes.appLogic is not a valid JSON object"]
+                    )
+                );
+                continue;
+            }
+
+            var classRef = appLogic.GetProperty("classRef");
+            if (!classRef.TryGetString(out var classFullName))
+            {
+                continue;
+            }
+
+            rootClasses.Add(new(classFullName, FileLocationHelper.GetLocation(text, classRef.Start, classRef.End)));
+        }
+
         return rootClasses;
     }
 
@@ -169,6 +168,7 @@ public static class FormDataWrapperUtils
             );
         }
 
+        var canBeCreated = CanBeCreated(namedTypeSymbol, compilation);
         var nodeProperties = new List<ModelPathNode>();
         foreach (var property in GetPropertiesIncludingInherited(namedTypeSymbol, compilation))
         {
@@ -190,6 +190,11 @@ public static class FormDataWrapperUtils
             var cSharpName = property.Name;
             var jsonName = SourceReaderUtils.GetJsonName(property) ?? cSharpName;
 
+            var isNonNullableValueType =
+                propertyTypeInfo.PropertyCollectionType is null
+                && propertyTypeInfo.PropertyType.IsValueType
+                && !propertyTypeInfo.IsNullable;
+
             var subProperties = GetNodeProperties(
                 propertyTypeInfo.PropertyType,
                 compilation,
@@ -207,11 +212,91 @@ public static class FormDataWrapperUtils
                     subProperties,
                     propertyTypeInfo.PropertyCollectionTypeString,
                     propertyTypeInfo.IsNullableCollection,
-                    propertyTypeInfo.IsIndexableCollection
+                    propertyTypeInfo.IsIndexableCollection,
+                    isNonNullableValueType,
+                    hasInitialValue: isNonNullableValueType
+                        && canBeCreated
+                        && MayHaveInitialValue(property, namedTypeSymbol)
                 )
             );
         }
         return nodeProperties.ToArray();
+    }
+
+    /// <summary>
+    /// Generated code can write <c>new T()</c>: a class that is not abstract, has a parameterless constructor it can
+    /// access, and no required members
+    /// </summary>
+    private static bool CanBeCreated(ITypeSymbol typeSymbol, Compilation compilation)
+    {
+        if (typeSymbol is not INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false } namedTypeSymbol)
+        {
+            return false;
+        }
+        if (
+            !namedTypeSymbol.InstanceConstructors.Any(constructor =>
+                constructor.Parameters.Length == 0
+                && compilation.IsSymbolAccessibleWithin(constructor, compilation.Assembly)
+            )
+        )
+        {
+            return false;
+        }
+        for (INamedTypeSymbol? type = namedTypeSymbol; type is not null; type = type.BaseType)
+        {
+            if (
+                type.GetMembers()
+                    .Any(member => member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
+            )
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// A new object of the type may give the property another value than default: the property has an initializer
+    /// or accessors with a body, or the type or a base class declares a constructor. Code that is not in the
+    /// compilation could do anything, so it may too.
+    /// </summary>
+    private static bool MayHaveInitialValue(IPropertySymbol property, INamedTypeSymbol typeSymbol)
+    {
+        for (
+            INamedTypeSymbol? type = typeSymbol;
+            type is not null && type.SpecialType != SpecialType.System_Object;
+            type = type.BaseType
+        )
+        {
+            if (
+                type.DeclaringSyntaxReferences.IsEmpty
+                || type.InstanceConstructors.Any(constructor => !constructor.IsImplicitlyDeclared)
+            )
+            {
+                return true;
+            }
+        }
+
+        if (property.DeclaringSyntaxReferences.IsEmpty)
+        {
+            return true;
+        }
+        foreach (var reference in property.DeclaringSyntaxReferences)
+        {
+            if (
+                reference.GetSyntax() is not PropertyDeclarationSyntax declaration
+                || declaration.Initializer is not null
+                || declaration.ExpressionBody is not null
+                || declaration.AccessorList is null
+                || declaration.AccessorList.Accessors.Any(accessor =>
+                    accessor.Body is not null || accessor.ExpressionBody is not null
+                )
+            )
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>

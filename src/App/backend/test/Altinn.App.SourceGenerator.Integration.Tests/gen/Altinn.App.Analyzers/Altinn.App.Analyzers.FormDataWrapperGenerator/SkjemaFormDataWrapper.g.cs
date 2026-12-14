@@ -6,7 +6,7 @@
 public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFormDataWrapper
     : global::Altinn.App.Core.Internal.Data.IFormDataWrapper
 {
-    private readonly global::Altinn.App.SourceGenerator.Integration.Tests.Models.Skjema _dataModel;
+    private global::Altinn.App.SourceGenerator.Integration.Tests.Models.Skjema _dataModel;
 
     public global::System.Type BackingDataType => typeof(global::Altinn.App.SourceGenerator.Integration.Tests.Models.Skjema);
 
@@ -21,6 +21,17 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
             ?? throw new global::System.InvalidCastException(
                 $"Attempted to cast data model of type Altinn.App.SourceGenerator.Integration.Tests.Models.Skjema to {typeof(T).FullName}"
             );
+    }
+
+    public void ReplaceBackingData(object dataModel)
+    {
+        if (dataModel?.GetType() != typeof(global::Altinn.App.SourceGenerator.Integration.Tests.Models.Skjema))
+        {
+            throw new global::System.ArgumentException(
+                $"Data model must be of type Altinn.App.SourceGenerator.Integration.Tests.Models.Skjema, (was {dataModel?.GetType().FullName ?? "null"})"
+            );
+        }
+        _dataModel = (global::Altinn.App.SourceGenerator.Integration.Tests.Models.Skjema)dataModel;
     }
 
     public Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFormDataWrapper(
@@ -398,12 +409,20 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         switch (ParseSegment(path, offset, out int nextOffset, out int literalIndex))
         {
             case "altinnRowId" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.ValueKind is global::System.Text.Json.JsonValueKind.Null or global::System.Text.Json.JsonValueKind.Undefined)
+                {
+                    model.AltinnRowId = default;
+                    return true;
+                }
                 if (value.TryDeserialize<global::System.Guid>(out var result_AltinnRowId))
                 {
                     model.AltinnRowId = result_AltinnRowId;
                     return true;
                 }
                 return false;
+            }
             case "navn" when nextOffset is -1 && literalIndex is -1:
                 if (value.TryDeserialize<string?>(out var result_Navn))
                 {
@@ -621,12 +640,20 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         switch (ParseSegment(path, offset, out int nextOffset, out int literalIndex))
         {
             case "altinnRowId" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.ValueKind is global::System.Text.Json.JsonValueKind.Null or global::System.Text.Json.JsonValueKind.Undefined)
+                {
+                    model.AltinnRowId = default;
+                    return true;
+                }
                 if (value.TryDeserialize<global::System.Guid>(out var result_AltinnRowId))
                 {
                     model.AltinnRowId = result_AltinnRowId;
                     return true;
                 }
                 return false;
+            }
             case "gate" when nextOffset is -1 && literalIndex is -1:
                 if (value.TryDeserialize<string?>(out var result_Gate))
                 {
@@ -696,6 +723,10 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
             return false;
         }
         if (model.Count <= literalIndex)
+        {
+            return false;
+        }
+        if (offset != -1)
         {
             return false;
         }
@@ -779,6 +810,10 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         {
             return false;
         }
+        if (offset != -1)
+        {
+            return false;
+        }
         if (value.TryDeserialize<int>(out var result))
         {
             model[literalIndex] = result;
@@ -800,6 +835,10 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
             return false;
         }
         if (model.Count <= literalIndex)
+        {
+            return false;
+        }
+        if (offset != -1)
         {
             return false;
         }
@@ -1725,24 +1764,20 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
     #region Remove
 
     /// <inheritdoc />
-    public void RemoveField(
-        global::System.ReadOnlySpan<char> path,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
-    )
+    public void RemoveField(global::System.ReadOnlySpan<char> path)
     {
         if (path.IsEmpty)
         {
             return;
         }
 
-        RemoveRecursive(_dataModel, path, 0, rowRemovalOption);
+        RemoveRecursive(_dataModel, path, 0);
     }
 
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Integration.Tests.Models.Skjema? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -1761,13 +1796,13 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
                 model.Skjemainnhold = default;
                 break;
             case "skjemainnhold":
-                RemoveRecursive(model.Skjemainnhold, path, nextOffset, literalIndex, rowRemovalOption);
+                RemoveRecursive(model.Skjemainnhold, path, nextOffset, literalIndex);
                 break;
             case "eierAdresse" when (nextOffset is -1) && (literalIndex is -1):
                 model.EierAdresse = default;
                 break;
             case "eierAdresse":
-                RemoveRecursive(model.EierAdresse, path, nextOffset, rowRemovalOption);
+                RemoveRecursive(model.EierAdresse, path, nextOffset);
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
@@ -1779,8 +1814,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Integration.Tests.Models.SkjemaInnhold?>? model,
         global::System.ReadOnlySpan<char> path,
         int offset,
-        int index,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int index
     )
     {
         if (model is null)
@@ -1793,28 +1827,19 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         }
         if (offset == -1)
         {
-            switch (rowRemovalOption)
-            {
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.DeleteRow:
-                    model.RemoveAt(index);
-                    break;
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.SetToNull:
-                    model[index] = default!;
-                    break;
-            }
+            model.RemoveAt(index);
         }
         else
         {
             var item = model[index];
-            RemoveRecursive(item, path, offset, rowRemovalOption);
+            RemoveRecursive(item, path, offset);
         }
     }
 
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Integration.Tests.Models.SkjemaInnhold? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -1836,37 +1861,37 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
                 model.Adresse = default;
                 break;
             case "adresse":
-                RemoveRecursive(model.Adresse, path, nextOffset, rowRemovalOption);
+                RemoveRecursive(model.Adresse, path, nextOffset);
                 break;
             case "tidligere-adresse" when (nextOffset is -1) && (literalIndex is -1):
                 model.TidligereAdresse = default;
                 break;
             case "tidligere-adresse":
-                RemoveRecursive(model.TidligereAdresse, path, nextOffset, literalIndex, rowRemovalOption);
+                RemoveRecursive(model.TidligereAdresse, path, nextOffset, literalIndex);
                 break;
             case "oldXmlValue" when (nextOffset is -1) && (literalIndex is -1):
                 model.OldXmlValue = default;
                 break;
             case "oldXmlValue":
-                RemoveRecursive(model.OldXmlValue, path, nextOffset, rowRemovalOption);
+                RemoveRecursive(model.OldXmlValue, path, nextOffset);
                 break;
             case "withListOfString" when (nextOffset is -1) && (literalIndex is -1):
                 model.WithListOfString = default;
                 break;
             case "withListOfString":
-                RemoveRecursive(model.WithListOfString, path, nextOffset, literalIndex, rowRemovalOption);
+                RemoveRecursive(model.WithListOfString, path, nextOffset, literalIndex);
                 break;
             case "withListOfInt" when (nextOffset is -1) && (literalIndex is -1):
                 model.WithListOfInt = default;
                 break;
             case "withListOfInt":
-                RemoveRecursive(model.WithListOfInt, path, nextOffset, literalIndex, rowRemovalOption);
+                RemoveRecursive(model.WithListOfInt, path, nextOffset, literalIndex);
                 break;
             case "withListOfNullableInt" when (nextOffset is -1) && (literalIndex is -1):
                 model.ListNullableInt = default;
                 break;
             case "withListOfNullableInt":
-                RemoveRecursive(model.ListNullableInt, path, nextOffset, literalIndex, rowRemovalOption);
+                RemoveRecursive(model.ListNullableInt, path, nextOffset, literalIndex);
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
@@ -1877,8 +1902,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Integration.Tests.Models.Adresse? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -1900,7 +1924,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
                 model.Tags = default;
                 break;
             case "tags":
-                RemoveRecursive(model.Tags, path, nextOffset, literalIndex, rowRemovalOption);
+                RemoveRecursive(model.Tags, path, nextOffset, literalIndex);
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
@@ -1912,8 +1936,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         global::System.Collections.Generic.List<string>? model,
         global::System.ReadOnlySpan<char> path,
         int offset,
-        int index,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int index
     )
     {
         if (model is null)
@@ -1926,15 +1949,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         }
         if (offset == -1)
         {
-            switch (rowRemovalOption)
-            {
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.DeleteRow:
-                    model.RemoveAt(index);
-                    break;
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.SetToNull:
-                    model[index] = default!;
-                    break;
-            }
+            model.RemoveAt(index);
         }
     }
 
@@ -1942,8 +1957,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Integration.Tests.Models.Adresse>? model,
         global::System.ReadOnlySpan<char> path,
         int offset,
-        int index,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int index
     )
     {
         if (model is null)
@@ -1956,28 +1970,19 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         }
         if (offset == -1)
         {
-            switch (rowRemovalOption)
-            {
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.DeleteRow:
-                    model.RemoveAt(index);
-                    break;
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.SetToNull:
-                    model[index] = default!;
-                    break;
-            }
+            model.RemoveAt(index);
         }
         else
         {
             var item = model[index];
-            RemoveRecursive(item, path, offset, rowRemovalOption);
+            RemoveRecursive(item, path, offset);
         }
     }
 
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Integration.Tests.Models.OldXmlValue? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -1999,8 +2004,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         global::System.Collections.Generic.List<int> model,
         global::System.ReadOnlySpan<char> path,
         int offset,
-        int index,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int index
     )
     {
         if (model is null)
@@ -2013,15 +2017,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         }
         if (offset == -1)
         {
-            switch (rowRemovalOption)
-            {
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.DeleteRow:
-                    model.RemoveAt(index);
-                    break;
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.SetToNull:
-                    model[index] = default!;
-                    break;
-            }
+            model.RemoveAt(index);
         }
     }
 
@@ -2029,8 +2025,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         global::System.Collections.Generic.List<int?> model,
         global::System.ReadOnlySpan<char> path,
         int offset,
-        int index,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int index
     )
     {
         if (model is null)
@@ -2043,15 +2038,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         }
         if (offset == -1)
         {
-            switch (rowRemovalOption)
-            {
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.DeleteRow:
-                    model.RemoveAt(index);
-                    break;
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.SetToNull:
-                    model[index] = default!;
-                    break;
-            }
+            model.RemoveAt(index);
         }
     }
 

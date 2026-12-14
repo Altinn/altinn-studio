@@ -19,6 +19,9 @@ command's flags. Start with `init <environments>` to fetch credentials for the c
 
 ## Refresh and prune contexts
 
+`init` uses the public API server hostname when AKS has enabled it for a private cluster. Use `init --update`
+to refresh existing contexts with that hostname.
+
 For tt02, scope discovery to the account that is logged in: the dev account for `ttd`, and the prod account for other
 owners. With the `aze` account wrapper:
 

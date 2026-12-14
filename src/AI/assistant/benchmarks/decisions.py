@@ -83,3 +83,5 @@ def _probability_range(runs: list[dict], field: str) -> str:
 
 
 ITEM_EVALUATORS: list[ItemEvaluator] = [gate_verdict]
+
+SCORE_NAMES = ("gate_verdict",)

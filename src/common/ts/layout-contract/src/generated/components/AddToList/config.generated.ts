@@ -3,8 +3,9 @@ import {
   FormComponentProps,
   IDataModelReference,
   TRBFormComp,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompAddToListExternal extends ComponentBase, FormComponentProps {
   type: 'AddToList';
@@ -42,4 +43,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 78b44bf268e7f97202b4de2bcc50c7e9048d17e7d887c83f9f96b26f0a043ca7
+// Source hash: 919f2fab086a56606e9ca9b82e9d9b4293cace209dc874bf9b2b7d1b9898bb68

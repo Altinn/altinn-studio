@@ -1,0 +1,6 @@
+# expect: /spec/image UnknownField name=image known=runtimeVersion,scaling,secrets,environments
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  image:
+    repository: example.azurecr.io/ttd-app

@@ -1,5 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import type {
   UserMessage,
   Message,
@@ -21,8 +20,7 @@ import { useCancelAssistantWorkflowMutation } from 'app-shared/hooks/mutations/u
 import { useRespondToAssistantPermissionMutation } from 'app-shared/hooks/mutations/useRespondToAssistantPermissionMutation';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
-import { formatRejectedEventMessage, getAssistantMessageTimestamp } from '../../utils/messageUtils';
-import type { RejectionTexts } from '../../utils/messageUtils';
+import { getAssistantMessageTimestamp } from '../../utils/messageUtils';
 import { createWorkflowFormData } from '../../utils/workflowFormData';
 
 const INITIAL_WORKFLOW_MESSAGE = 'Tenker på oppgaven';
@@ -45,14 +43,6 @@ export interface UseAssistantWorkflowResult {
 }
 
 export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistantWorkflowResult => {
-  const { t } = useTranslation();
-  const rejectionTexts: RejectionTexts = useMemo(
-    () => ({
-      heading: t('ai_assistant.request_rejected_heading'),
-      suggestionsLabel: t('ai_assistant.suggestions_label'),
-    }),
-    [t],
-  );
   const [workflowStatusByThread, setWorkflowStatusByThread] = useState<
     Record<string, WorkflowStatus>
   >({});
@@ -341,8 +331,8 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
         }
         // Rejections carry the actual reason — show it instead of the generic text.
         const content =
-          event.data?.status === 'rejected'
-            ? formatRejectedEventMessage(event.data, rejectionTexts)
+          event.data?.status === 'rejected' && event.data.message
+            ? event.data.message
             : WORKFLOW_ERROR_MESSAGE;
         createMessage(threadId, {
           role: MessageAuthor.Assistant,
@@ -363,7 +353,6 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
       markThreadTerminated,
       refreshMessagesForAdoptedRun,
       refreshMessages,
-      rejectionTexts,
     ],
   );
 

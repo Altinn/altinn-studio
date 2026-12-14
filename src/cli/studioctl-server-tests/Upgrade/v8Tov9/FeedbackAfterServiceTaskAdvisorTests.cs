@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
 
@@ -9,7 +10,7 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Altinn.Studio.Cli.Upgrade.v8Tov9.MigrationResult Analyze(string? bpmn)
+    private MigrationResult Analyze(string? bpmn)
     {
         if (bpmn is not null)
             _app.Write("config/process/process.bpmn", bpmn);
@@ -53,16 +54,28 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
     }
 
     [Fact]
-    public void FeedbackBehindDataTask_DoesNotWarn()
+    public void FeedbackBehindDataTask_GetsOnlyTheDeployWindowWarning()
     {
         // data -> feedback is the ordinary pattern (waiting for an org-driven decision) and stays
-        // valid in v9; only a service-task predecessor makes the wait likely redundant.
+        // valid in v9, so there is nothing to change - but an instance waiting there for a receipt
+        // at the first v9 deploy won't move on.
         var result = Analyze(
             Process(Task("Task_1", "data"), Task("Task_Wait", "feedback"), Flow("f1", "Task_1", "Task_Wait"))
         );
 
-        Assert.Empty(result.Warnings);
         Assert.Empty(result.Todos);
+        var warning = Assert.Single(result.Warnings);
+        Assert.Contains("process.currentTask=Task_Wait", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NoFeedbackTask_StaysSilent()
+    {
+        var result = Analyze(
+            Process(Task("Task_1", "data"), ServiceTask("Task_Send", "eFormidling"), Flow("f1", "Task_1", "Task_Send"))
+        );
+
+        Assert.Empty(result.Messages);
     }
 
     [Fact]
@@ -99,8 +112,8 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
             )
         );
 
-        Assert.Empty(result.Warnings);
         Assert.Empty(result.Todos);
+        Assert.Single(result.Warnings);
     }
 
     [Fact]
@@ -112,23 +125,30 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
         Assert.Empty(result.Todos);
     }
 
-    [Fact]
-    public void EFormidlingPredecessor_WarnsThatRemovalIsRequired()
+    [Theory]
+    [InlineData("eFormidling", "eFormidling")]
+    [InlineData("fiksArkiv", "Fiks Arkiv")]
+    public void ReceiptPredecessor_SaysToRemoveTheFeedbackTask(string taskType, string serviceName)
     {
-        // Not a "may be redundant" case: the v9 eFormidling service task waits for the delivery
-        // confirmation itself, and the Altinn Events reminder that used to move the process past the
-        // feedback task is gone - so a trailing feedback task strands the instance.
-        var eFormidling = Analyze(
+        // Not a "may be redundant" case: the v9 eFormidling and Fiks Arkiv service tasks wait for the
+        // receipt themselves, and v8's handling that moved the instance out of the feedback task when
+        // the receipt arrived is gone - so a trailing feedback task strands the instance.
+        var result = Analyze(
             Process(
-                ServiceTask("Task_Send", "eFormidling"),
+                ServiceTask("Task_Send", taskType),
                 Task("Task_Wait", "feedback"),
                 Flow("f1", "Task_Send", "Task_Wait")
             )
         );
 
-        var todo = Assert.Single(eFormidling.Todos);
-        Assert.Contains("must be removed", todo, StringComparison.Ordinal);
-        Assert.Contains("indefinitely", todo, StringComparison.Ordinal);
+        Assert.Empty(result.Warnings);
+        var todo = Assert.Single(result.Todos);
+        Assert.StartsWith(
+            $"Remove the feedback task 'Task_Wait' after the {serviceName} service task 'Task_Send'.",
+            todo,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("process.currentTask=Task_Wait", todo, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -137,18 +157,19 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
         using var app = new TempAppFolder();
         app.Write(
             "config/process/process.bpmn",
-            Process(
-                ServiceTask("Task_Archive", "fiksArkiv"),
-                Task("Task_Wait", "feedback"),
-                Flow("f1", "Task_Archive", "Task_Wait")
-            )
+            Process(ServiceTask("Task_Pdf", "pdf"), Task("Task_Wait", "feedback"), Flow("f1", "Task_Pdf", "Task_Wait"))
         );
 
         var result = new FeedbackAfterServiceTaskAdvisor(app.Root).Analyze();
 
+        Assert.Empty(result.Warnings);
         var todo = Assert.Single(result.Todos);
-        Assert.Contains("may be a redundant", todo, StringComparison.Ordinal);
-        Assert.DoesNotContain("must be removed", todo, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "The feedback task 'Task_Wait' follows the service task 'Task_Pdf'.",
+            todo,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("process.currentTask=Task_Wait", todo, StringComparison.Ordinal);
     }
 
     [Fact]

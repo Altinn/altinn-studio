@@ -1,0 +1,7 @@
+# expect: /spec/resources UnknownField name=resources known=runtimeVersion,scaling,secrets,environments
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  resources:
+    requests:
+      cpu: 250m

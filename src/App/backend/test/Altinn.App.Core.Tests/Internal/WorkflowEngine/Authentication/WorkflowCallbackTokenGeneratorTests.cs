@@ -11,7 +11,12 @@ namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Authentication;
 
 public class WorkflowCallbackTokenGeneratorTests
 {
-    private static readonly Actor _actor = new() { UserId = 1337, Language = "nb" };
+    private static readonly Actor _actor = new()
+    {
+        UserId = 1337,
+        AuthenticationLevel = 2,
+        Language = "nb",
+    };
 
     private readonly Mock<IWorkflowCallbackSecretProvider> _secretProviderMock = new(MockBehavior.Strict);
 
@@ -104,7 +109,7 @@ public class WorkflowCallbackTokenGeneratorTests
     }
 
     [Fact]
-    public void GenerateToken_BindsTheActor()
+    public void GenerateToken_CarriesTheActor()
     {
         _secretProviderMock
             .Setup(x => x.GetSigningSecret())
@@ -116,8 +121,8 @@ public class WorkflowCallbackTokenGeneratorTests
 
         var jwt = new JsonWebTokenHandler().ReadJsonWebToken(token);
         Assert.Equal(
-            WorkflowCallbackTokenGenerator.ActorHash(_actor),
-            jwt.GetClaim(JwtClaimTypes.WorkflowCallback.ActorHash).Value
+            _actor,
+            WorkflowCallbackActorClaim.Deserialize(jwt.GetClaim(JwtClaimTypes.WorkflowCallback.Actor).Value)
         );
     }
 

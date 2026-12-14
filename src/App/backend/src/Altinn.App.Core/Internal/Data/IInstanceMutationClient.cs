@@ -14,4 +14,16 @@ internal interface IInstanceMutationClient
         StorageWritePreconditions? preconditions = null,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// Commits nothing, and returns the replay of the mutation committed under the idempotency key of
+    /// <paramref name="preconditions"/>, or null when there is none and the instance is at the expected versions.
+    /// </summary>
+    Task<InstanceMutationWithStorageMetadata?> LookUpCommittedInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        StorageAuthenticationMethod authenticationMethod,
+        StorageWritePreconditions preconditions,
+        CancellationToken cancellationToken = default
+    );
 }

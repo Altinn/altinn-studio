@@ -23,6 +23,7 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -143,7 +144,6 @@ public class ProcessingStatusAcquirerTests
             var rejected = Assert.IsType<ProcessingStatusAcquisition.Rejected>(result);
             Assert.Equal(exception.GetType().Name, rejected.ExceptionType);
         }
-        setup.InstanceClient.VerifyNoOtherCalls();
         setup.WorkflowEngineService.VerifyNoOtherCalls();
     }
 
@@ -206,7 +206,6 @@ public class ProcessingStatusAcquirerTests
         Assert.Equal(13, state.InstanceVersion);
         Assert.Equal(9, state.ProcessStateVersion);
         Assert.Equal("mutation-response", state.Instance.DataValues["source"]);
-        setup.InstanceClient.VerifyNoOtherCalls();
         Assert.Equal(acquired.State, setup.EnqueuedState);
         Assert.Equal(2, setup.EnqueuedTransitions.Count);
         Assert.Equal(
@@ -281,13 +280,12 @@ public class ProcessingStatusAcquirerTests
         );
 
         setup.WorkflowEngineService.VerifyNoOtherCalls();
-        setup.InstanceClient.VerifyNoOtherCalls();
     }
 
     [Theory]
     [InlineData("not json")]
     [InlineData("null")]
-    [InlineData("""{"$type":"taskDataLock","taskId":"Task_1"}""")]
+    [InlineData("""{"$type":"processTaskStage","stageIndex":0}""")]
     [InlineData("""{"$type":"acquireProcessingStatus"}""")]
     [InlineData("""{"$type":"acquireProcessingStatus","processStateChange":null}""")]
     [InlineData("""{"$type":"acquireProcessingStatus","processStateChange":{}}""")]
@@ -390,7 +388,6 @@ public class ProcessingStatusAcquirerTests
             var unitOfWorkInitializer = new InstanceDataUnitOfWorkInitializer(
                 dataClient.As<IDataClientWithStorageMetadata>().Object,
                 MutationClient.Object,
-                InstanceClient.Object,
                 appMetadata.Object,
                 Mock.Of<ITranslationService>(),
                 new ModelSerializationService(null!),
@@ -403,7 +400,9 @@ public class ProcessingStatusAcquirerTests
                 appMetadata.Object,
                 Mock.Of<IAppModel>(),
                 _signer,
-                Mock.Of<IProcessReader>(r => r.GetProcessTasks() == new List<ProcessTask>())
+                TestWorkflowDataEncryptor.Create(),
+                Options.Create(new AppSettings()),
+                Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
             );
             WorkflowEngineService
                 .Setup(service =>
@@ -414,7 +413,7 @@ public class ProcessingStatusAcquirerTests
                         It.IsAny<string>(),
                         It.IsAny<string>(),
                         It.IsAny<Actor>(),
-                        null,
+                        It.IsAny<string>(),
                         It.IsAny<CancellationToken>()
                     )
                 )
@@ -457,8 +456,6 @@ public class ProcessingStatusAcquirerTests
         public string InstanceId => $"{PartyId}/{InstanceGuid}";
 
         public Mock<IInstanceMutationClient> MutationClient { get; } = new(MockBehavior.Strict);
-
-        public Mock<IInstanceClientWithStorageMetadata> InstanceClient { get; } = new(MockBehavior.Strict);
 
         public Instance CreateInstance(ProcessStatus status) =>
             new()
@@ -605,12 +602,12 @@ public class ProcessingStatusAcquirerTests
                 {
                     CommandKey = ProcessingStatusAcquirer.Key,
                     Payload = payload,
-                    Actor = new Actor { UserId = PartyId, Language = "nb" },
                     WorkflowId = WorkflowId,
                     StepId = stepId,
                     ExecutionReferenceTime = _executionReferenceTime,
                     State = state,
                 },
+                new Actor { UserId = PartyId, Language = "nb" },
                 state,
                 payload is null ? null : "process-chain",
                 CancellationToken.None

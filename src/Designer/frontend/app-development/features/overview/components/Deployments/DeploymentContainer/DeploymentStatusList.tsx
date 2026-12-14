@@ -5,7 +5,11 @@ import classes from './DeploymentStatusList.module.css';
 import { getAppLink } from 'app-shared/ext-urls';
 import type { AppInEnvironment } from 'app-shared/types/api/RunningApp';
 import { PROD_ENV_TYPE } from 'app-shared/constants';
-import { getDeployStatus, type PipelineDeployment } from 'app-shared/types/api/PipelineDeployment';
+import {
+  getDeployStatus,
+  mayBeInEnvironmentAfter,
+  type PipelineDeployment,
+} from 'app-shared/types/api/PipelineDeployment';
 import { BuildResult } from 'app-shared/types/Build';
 
 export interface DeploymentStatusListProps {
@@ -37,6 +41,7 @@ export const DeploymentStatusList = ({
         return (
           <DeploymentStatus
             deploymentType={lastPipelineDeployment?.deploymentType}
+            mayBeInEnvironment={mayBeInEnvironmentAfter(lastPipelineDeployment)}
             key={orgEnvironment.name}
             runningApp={appInEnvironment?.runningApp ?? undefined}
             isDeploymentInProgress={isDeploymentInProgress}

@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase, IQueryParameters } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, IQueryParameters } from '../../common.generated';
 
 export type CompPaymentDetailsSerialized = {
   type: 'PaymentDetails';
@@ -12,4 +12,4 @@ export type CompPaymentDetailsSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: de42d0f72b920fb55184626650f876dd95f9b46d12bcd4d864e5c2828747fc72
+// Source hash: 4f3ef71ecca734c6f76862bbbd912127365c27da533ccb10505a4317973a66f0

@@ -10,10 +10,8 @@ using Altinn.App.Core.Features.ExternalApi;
 using Altinn.App.Core.Features.FileAnalysis;
 using Altinn.App.Core.Features.Notifications;
 using Altinn.App.Core.Features.Notifications.Cancellation;
-using Altinn.App.Core.Features.Notifications.Email;
 using Altinn.App.Core.Features.Notifications.Future;
 using Altinn.App.Core.Features.Notifications.SecretProvider;
-using Altinn.App.Core.Features.Notifications.Sms;
 using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Features.Options.Altinn3LibraryCodeList;
 using Altinn.App.Core.Features.Payment.Processors;
@@ -134,7 +132,8 @@ public static class ServiceCollectionExtensions
         services.AddHybridCache();
 
         services.TryAddTransient<IUserTokenProvider, UserTokenProvider>();
-        services.TryAddTransient<IAccessTokenGenerator, AccessTokenGenerator>();
+        services.TryAddTransient<AccessTokenGenerator>();
+        services.TryAddTransient<IAccessTokenGenerator, PlatformAccessTokenGenerator>();
         services.TryAddTransient<IApplicationLanguage, Internal.Language.ApplicationLanguage>();
         services.TryAddTransient<IAuthorizationService, AuthorizationService>();
         services.AddTransient<InstanceDataUnitOfWorkInitializer>();
@@ -182,7 +181,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<BootstrapGlobalService>();
         services.AddTransient<LayoutAnalysisService>();
         services.TryAddTransient<IReturnUrlService, ReturnUrlService>();
-        services.TryAddTransient<IAppEvents, DefaultAppEvents>();
         services.TryAddTransient<IInstantiationProcessor, NullInstantiationProcessor>();
         services.TryAddTransient<IInstantiationValidator, NullInstantiationValidator>();
         services.TryAddTransient<DataModelFieldCalculator>();
@@ -194,6 +192,7 @@ public static class ServiceCollectionExtensions
         services.TryAddTransient<IDataListsService, DataListsService>();
         services.TryAddTransient<ILayoutEvaluatorStateInitializer, LayoutEvaluatorStateInitializer>();
         services.TryAddTransient<LayoutEvaluatorStateInitializer>();
+        services.TryAddTransient<TaskFormDataCleaner>();
         services.AddTransient<IDataWriteProcessor, DataModelFieldCalculatorProcessor>();
         services.AddSingleton<IAuthenticationTokenResolver, AuthenticationTokenResolver>();
         services.AddTransient<IDataService, DataService>();
@@ -272,8 +271,6 @@ public static class ServiceCollectionExtensions
 
     private static void AddNotificationServices(IServiceCollection services)
     {
-        services.AddHttpClient<IEmailNotificationClient, EmailNotificationClient>();
-        services.AddHttpClient<ISmsNotificationClient, SmsNotificationClient>();
         services.AddHttpClient<INotificationOrderClient, NotificationOrderClient>();
         services.TryAddTransient<INotificationService, NotificationService>();
         services.TryAddTransient<ICancelInstantiationNotification, SendOnProcessNotEnded>();
@@ -358,8 +355,6 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IProcessReader, ProcessReader>();
         services.TryAddTransient<ExclusiveGatewayFactory>();
         services.AddTransient<ProcessStateEnricher>();
-
-        services.AddTransient<IProcessTaskDataLocker, ProcessTaskDataLocker>();
 
         // Process tasks
         services.AddTransient<IProcessTask, DataProcessTask>();

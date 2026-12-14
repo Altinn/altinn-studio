@@ -1,4 +1,4 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
@@ -7,7 +7,8 @@ import {
   LabeledComponentProps,
   TRBFormComp,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompPersonLookupExternal
   extends ComponentBase, FormComponentProps, LabeledComponentProps {
@@ -69,4 +70,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: PersonLookupSummaryOverridesWithRef;
 };
 
-// Source hash: e95b074dccf154616a30ff76c303f4f05a41e35d834899dc0497b04f4bf26ff8
+// Source hash: 26a27e602f8380889ff4d90438b9e6c41e2227f1def4dacdb06b684b77c01e98

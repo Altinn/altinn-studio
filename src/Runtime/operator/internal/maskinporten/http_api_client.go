@@ -15,6 +15,7 @@ import (
 	"github.com/cenkalti/backoff/v5"
 	"github.com/go-logr/logr"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -347,7 +348,7 @@ func (c *HttpApiClient) CreateClient(
 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	resp, err := c.retryableHTTPDo(req)
+	resp, err := c.httpDoOnce(req)
 	if err != nil {
 		return nil, err
 	}
@@ -548,14 +549,13 @@ func (c *HttpApiClient) accessTokenFetcher(ctx context.Context) (*TokenResponse,
 		return nil, fmt.Errorf("build token endpoint URL: %w", err)
 	}
 
-	queryParams := url.Values{
+	// The assertion goes in the form body, so it stays out of anything that records URLs, such as traces.
+	form := url.Values{
 		"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"},
 		"assertion":  {*grant},
 	}
 
-	endpointUrl += "?" + queryParams.Encode()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointUrl, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointUrl, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, fmt.Errorf("create token request: %w", err)
 	}
@@ -624,30 +624,41 @@ func deserialize[T any](reader io.Reader) (T, error) {
 	return result, nil
 }
 
-// handleErrorResponse attempts to parse a structured API error response, falling back to raw body if parsing fails.
+// handleErrorResponse returns an error with the response's status code and the API's explanation, such
+// as its field errors. It leaves out the rest of the body, and the ID Digdir gives each call: they differ
+// on every call, and would make every error message, and the status built from it, unique. The ID goes
+// on the request's span instead.
 func (c *HttpApiClient) handleErrorResponse(req *http.Request, resp *http.Response) error {
 	defer closeResponseBody(resp)
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return fmt.Errorf(
-			"%s %s: HTTP %d: failed to read response body: %w",
-			req.Method,
-			req.URL.Path,
-			resp.StatusCode,
-			err,
-		)
+	var detail string
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorResponseBytes))
+	var apiErr apiErrorBody
+	if err == nil && json.Unmarshal(body, &apiErr) == nil {
+		var callId string
+		detail, callId = apiErr.describe()
+		if callId != "" {
+			trace.SpanFromContext(req.Context()).SetAttributes(
+				attribute.String("altinn.operator.maskinporten.correlation_id", callId),
+			)
+		}
 	}
 
+	if detail == "" {
+		return fmt.Errorf("%w: %s %s: HTTP %d", errUnexpectedAPIStatus, req.Method, req.URL.Path, resp.StatusCode)
+	}
 	return fmt.Errorf(
 		"%w: %s %s: HTTP %d: %s",
 		errUnexpectedAPIStatus,
 		req.Method,
 		req.URL.Path,
 		resp.StatusCode,
-		string(body),
+		detail,
 	)
 }
+
+// maxErrorResponseBytes bounds how much of an error response is read.
+const maxErrorResponseBytes = 64 << 10
 
 //nolint:errcheck,gosec // Response body cleanup is best-effort.
 func closeResponseBody(resp *http.Response) {
@@ -673,6 +684,21 @@ func (c *HttpApiClient) validateRequestURL(endpoint *url.URL) error {
 	}
 
 	return fmt.Errorf("%w: %q", errRequestURLHostMismatch, endpoint.String())
+}
+
+// httpDoOnce sends a request without retrying, for requests that aren't idempotent. Creating a client
+// is one: if the API commits it but the response is lost, a retry creates a second client with the
+// same name. The failed reconcile is retried instead, and finds the first client by name.
+func (c *HttpApiClient) httpDoOnce(req *http.Request) (*http.Response, error) {
+	if err := c.validateRequestURL(req.URL); err != nil {
+		return nil, err
+	}
+	// The request URL is validated against configured Maskinporten hosts immediately above.
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("execute Maskinporten request: %w", err)
+	}
+	return resp, nil
 }
 
 // retryableHTTPDo performs an HTTP request with retry logic.

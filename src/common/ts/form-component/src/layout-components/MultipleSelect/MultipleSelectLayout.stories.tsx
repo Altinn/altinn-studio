@@ -1,9 +1,10 @@
 import { useArgs } from 'storybook/preview-api';
 import { fn } from 'storybook/test';
-import type { PropCategories } from '@app/form-component/layout-components/common/storybook';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { MultipleSelect } from './MultipleSelectLayout';
+import type { PropCategories } from '../common/storybook';
 import type { MultipleSelectProps } from './MultipleSelectLayout';
 
 /**
@@ -45,6 +46,7 @@ const spraak = [
 const meta = {
   title: 'LayoutComponents/MultipleSelect',
   component: MultipleSelect,
+  decorators: [withComponentGrid],
   // MULTIPLE_SELECT_PROP_CATEGORIES is a docs helper, not a story — keep CSF from rendering it as one.
   excludeStories: ['MULTIPLE_SELECT_PROP_CATEGORIES'],
   parameters: {

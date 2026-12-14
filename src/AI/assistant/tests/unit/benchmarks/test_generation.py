@@ -198,9 +198,8 @@ class TestStoppedCleanly:
         assert scores[0].value == 1.0
 
     def test_a_turn_that_should_finish_but_calls_a_tool(self):
-        """The disabled-tool item: the result says do not retry, so another call
-        burns the round budget."""
-        scores = stopped_cleanly(output=_output(("preview_render_check", {})), expected_output={"stop": True})
+        """Another call after the work is done burns the round budget."""
+        scores = stopped_cleanly(output=_output(("commit_session_branch", {})), expected_output={"stop": True})
 
         assert scores[0].value == 0.0
         assert "got a tool call" in comment_of(scores[0])
@@ -701,7 +700,7 @@ class TestFailureModeNamesTheProblem:
     def test_not_finishing_is_named(self):
         assert (
             self._mode(
-                {"tool_calls": [{"tool": "preview_render_check", "arguments_json": "{}"}]},
+                {"tool_calls": [{"tool": "commit_session_branch", "arguments_json": "{}"}]},
                 {"stop": True},
             )
             == "did_not_stop"

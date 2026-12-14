@@ -23,7 +23,6 @@ public class UserAction
     /// <summary>
     /// Gets or sets the type of action
     /// </summary>
-    [JsonConverter(typeof(JsonStringEnumConverter))]
     [JsonPropertyName("type")]
     public ActionType ActionType { get; set; }
 }

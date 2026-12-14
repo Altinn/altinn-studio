@@ -90,6 +90,54 @@ public sealed class EngineResumeAndAbandonTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Resume_StepWhoseRetryDurationRanOut_RetriesAgainAfterTheResume()
+    {
+        // The second step's retry allowance is measured from the first step's completion, which a
+        // resume leaves alone. The resume must give the step a new allowance, or its first error
+        // after the resume fails the workflow again.
+        SetupWireMock();
+        _wireMock
+            .Given(Request.Create().WithPath("/keeps-failing").UsingAnyMethod())
+            .AtPriority(1)
+            .RespondWith(Response.Create().WithStatusCode(500));
+
+        await using var factory = CreateFactory();
+        var flakyStep = CreateWebhookStep("/keeps-failing") with
+        {
+            RetryStrategy = RetryStrategy.Constant(
+                TimeSpan.FromMilliseconds(100),
+                maxDuration: TimeSpan.FromSeconds(1)
+            ),
+        };
+        var workflowId = await EnqueueWorkflow(factory, CreateWebhookStep("/ok"), flakyStep);
+
+        await WaitForTerminalStatus(workflowId, PersistentItemStatus.Failed);
+
+        _wireMock.Reset();
+        SetupWireMock();
+        _wireMock
+            .Given(Request.Create().WithPath("/keeps-failing").UsingAnyMethod())
+            .InScenario("fails-once-after-resume")
+            .WillSetStateTo("failed-once")
+            .RespondWith(Response.Create().WithStatusCode(500));
+        _wireMock
+            .Given(Request.Create().WithPath("/keeps-failing").UsingAnyMethod())
+            .InScenario("fails-once-after-resume")
+            .WhenStateIs("failed-once")
+            .RespondWith(Response.Create().WithStatusCode(200));
+
+        using var client = factory.CreateClient();
+        using var resumeResponse = await client.PostAsync(
+            $"{WorkflowsPath}/{workflowId}/resume?cascade=false",
+            content: null,
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+        Assert.Equal(HttpStatusCode.Accepted, resumeResponse.StatusCode);
+
+        await WaitForTerminalStatus(workflowId, PersistentItemStatus.Completed);
+    }
+
+    [Fact]
     public async Task Resume_CanceledWorkflow_CompletesSuccessfully()
     {
         SetupWireMock();

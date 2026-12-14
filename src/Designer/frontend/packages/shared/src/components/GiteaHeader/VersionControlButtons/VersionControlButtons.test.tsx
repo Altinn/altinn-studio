@@ -14,7 +14,7 @@ import { renderWithProviders } from '../mocks/renderWithProviders';
 const mockOnPullSuccess = vi.fn();
 
 describe('VersionControlButtons', () => {
-  it('should render FetchChangesPopover and ShareChangesPopover components', () => {
+  it('should render FetchChangesPopover and ShareChangesButton components', () => {
     renderVersionControlButtons();
 
     expect(
@@ -25,7 +25,7 @@ describe('VersionControlButtons', () => {
     ).toBeInTheDocument();
   });
 
-  it('should disable ShareChangesPopover button if user has no push rights', () => {
+  it('should disable ShareChangesButton if user has no push rights', () => {
     renderVersionControlButtons({
       getRepoMetadata: vi.fn().mockReturnValue({ data: { hasPushRights: false } }),
     });

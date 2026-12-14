@@ -1,0 +1,6 @@
+# expect: /spec/scaling/horizontal NotOneOf choices=fixed,autoscaling,single
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    horizontal: {}

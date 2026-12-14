@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
 
 export interface IVideo {
   src: VideoSrc;
@@ -19,4 +19,4 @@ export type CompVideoSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: b6f3e4ce66783603853166ae5edb6b7950a7549c0a0d813ac867a7bf1cf2e108
+// Source hash: 50c66622c3eea20bfdba2923dbcfb8f86bafb1fcbe2d29ed194370c4c08aa173

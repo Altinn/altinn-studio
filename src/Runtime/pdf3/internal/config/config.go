@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"altinn.studio/common/domain/serviceowner"
+
 	"altinn.studio/common/telemetry"
 
 	"altinn.studio/pdf3/internal/assert"
@@ -61,7 +63,8 @@ type Config struct {
 	// where it is not known, as in localtest.
 	AppHostname            string
 	LocaltestPublicBaseURL string
-	ServiceOwner           string
+	// ServiceOwner is the cluster's service owner, or the zero Code in a cluster shared by all service owners.
+	ServiceOwner serviceowner.Code
 	// APIKeysFile is the file of API keys the proxy requires, or empty if it requires none.
 	APIKeysFile string
 	PDFA        PDFAConversionConfig
@@ -95,15 +98,15 @@ func ReadConfig() *Config {
 		AppHostname:            appHostnames[environment],
 		QueueSize:              queueSize,
 		LocaltestPublicBaseURL: os.Getenv(LocaltestPublicBaseURLEnv),
-		ServiceOwner:           os.Getenv(ServiceOwnerEnv),
+		ServiceOwner:           readServiceOwner(),
 		APIKeysFile:            os.Getenv(APIKeysFileEnv),
 		PDFA:                   defaultPDFAConversionConfig,
 	}
 }
 
-func (c PDFAConversionConfig) EnabledFor(environment string, serviceOwner string) bool {
+func (c PDFAConversionConfig) EnabledFor(environment string, serviceOwner serviceowner.Code) bool {
 	for _, target := range c.Targets {
-		if target.matches(environment, serviceOwner) {
+		if target.matches(environment, serviceOwner.String()) {
 			return true
 		}
 	}
@@ -178,4 +181,15 @@ func ResolveTelemetryShutdownTimeoutForEnvironment(environment string) time.Dura
 		return 0
 	}
 	return 5 * time.Second
+}
+
+// readServiceOwner returns the service owner PDF3_SERVICEOWNER names, or the zero Code when it is unset.
+func readServiceOwner() serviceowner.Code {
+	value := os.Getenv(ServiceOwnerEnv)
+	if value == "" {
+		return serviceowner.Code{}
+	}
+	code, err := serviceowner.Parse(value)
+	assert.That(err == nil, ServiceOwnerEnv+" must be a service owner's code, such as ttd")
+	return code
 }

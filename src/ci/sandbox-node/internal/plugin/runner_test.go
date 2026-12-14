@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -15,11 +16,14 @@ import (
 	pluginapi "k8s.io/kubelet/pkg/apis/deviceplugin/v1beta1"
 )
 
-func TestNewUsesEightStableKVMAccessSlots(t *testing.T) {
+func TestNewUses32StableKVMAccessSlots(t *testing.T) {
 	t.Parallel()
 
 	runner := New(slog.New(slog.DiscardHandler))
-	expected := []string{"kvm-0", "kvm-1", "kvm-2", "kvm-3", "kvm-4", "kvm-5", "kvm-6", "kvm-7"}
+	expected := make([]string, 0, 32)
+	for slot := range 32 {
+		expected = append(expected, "kvm-"+strconv.Itoa(slot))
+	}
 	if !slices.Equal(runner.config.deviceIDs, expected) {
 		t.Fatalf("expected KVM slots %v, got %v", expected, runner.config.deviceIDs)
 	}

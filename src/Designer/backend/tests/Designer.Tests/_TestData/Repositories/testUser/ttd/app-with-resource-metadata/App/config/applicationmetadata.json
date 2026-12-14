@@ -26,6 +26,16 @@
             "email": "test@test.abc"
         }
     ],
+    "keywords": [
+        {
+            "word": "skatt",
+            "language": "nb"
+        },
+        {
+            "word": "avgift",
+            "language": "nb"
+        }
+    ],
     "dataTypes": [
         {
             "id": "datamodel",

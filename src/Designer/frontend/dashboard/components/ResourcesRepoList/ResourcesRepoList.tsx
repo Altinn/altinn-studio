@@ -1,7 +1,8 @@
 import React from 'react';
+import classes from './ResourcesRepoList.module.css';
 import { RESOURCEADM_BASENAME } from 'app-shared/constants';
 import { useSelectedContext } from 'dashboard/hooks/useSelectedContext';
-import { ResourceTable } from 'resourceadm/components/ResourceTable';
+import { FilterableResourceTable } from 'resourceadm/components/FilterableResourceTable';
 import { useGetResourceListQuery } from 'resourceadm/hooks/queries/useGetResourceListQuery';
 import { getResourceDashboardURL, getResourcePageURL } from 'resourceadm/utils/urlUtils';
 import { getReposLabel } from 'dashboard/utils/repoUtils';
@@ -15,11 +16,13 @@ import { getUidFilter } from 'dashboard/utils/filterUtils';
 type ResourcesRepoListProps = {
   user: User;
   organizations: Organization[];
+  includeArchived?: boolean;
 };
 
 export const ResourcesRepoList = ({
   user,
   organizations,
+  includeArchived = false,
 }: ResourcesRepoListProps): React.ReactNode => {
   const { t } = useTranslation();
   const selectedContext = useSelectedContext();
@@ -34,17 +37,19 @@ export const ResourcesRepoList = ({
   // check if the -resources repo exists before attempting to load resources and render <ResourceTable>
   const { data: resourcesRepos } = useSearchReposQuery({
     uid: uid as number,
-    keyword: '-resources',
+    keyword: repo,
     page: 1,
+    includeArchived,
   });
+  const hasResourcesRepo = !!resourcesRepos?.data.some((repository) => repository.name === repo);
 
   const {
     data: resourceListData,
     isLoading: isLoadingResourceList,
     isError: isResourceListError,
-  } = useGetResourceListQuery(selectedContext, !resourcesRepos?.data.length);
+  } = useGetResourceListQuery(selectedContext, !hasResourcesRepo);
 
-  if (!resourcesRepos?.data.length) {
+  if (!hasResourcesRepo) {
     return null;
   }
 
@@ -68,9 +73,10 @@ export const ResourcesRepoList = ({
       {isLoadingResourceList ? (
         <StudioSpinner aria-hidden spinnerTitle={t('dashboard.loading_resource_list')} />
       ) : (
-        <div data-testid='resource-table-wrapper'>
-          <ResourceTable
-            list={resourceListData}
+        <div className={classes.tableWrapper} data-testid='resource-table-wrapper'>
+          <FilterableResourceTable
+            list={resourceListData ?? []}
+            headingLevel={3}
             onClickEditResource={(id: string) => {
               // we have to do a hard navigation (without react-router) to load the correct script files
               const resourceUrl = getResourcePageURL(selectedContext, repo, id, 'about');

@@ -1,8 +1,9 @@
 import { fn } from 'storybook/test';
-import type { PropCategories } from '@app/form-component/layout-components/common/storybook';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { NavigationButtons } from './NavigationButtons';
+import type { PropCategories } from '../common/storybook';
 import type { NavigationButtonsProps } from './NavigationButtons';
 
 export const NAVIGATION_BUTTONS_PROP_CATEGORIES = {
@@ -28,6 +29,7 @@ export const NAVIGATION_BUTTONS_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/NavigationButtons',
   component: NavigationButtons,
+  decorators: [withComponentGrid],
   excludeStories: ['NAVIGATION_BUTTONS_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

@@ -17,7 +17,12 @@ namespace Altinn.Studio.Common.Telemetry;
 /// <summary>
 /// The OpenTelemetry setup every Studio service shares, as the observability standard decides.
 /// </summary>
-public static class AltinnStudioOpenTelemetry
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+static class AltinnStudioOpenTelemetry
 {
     private const string LocalServiceVersion = "dev";
     private const string ProbePathPrefix = "/health";

@@ -12,7 +12,7 @@ internal sealed class V9DescriptionReader : IAppSourceReader
     private readonly SortedSet<string> _uiFolders = new(StringComparer.Ordinal);
 
     /// <inheritdoc />
-    public bool Accepts(AppFilePath path) => UiFolder(path) is not null;
+    public bool Needs(AppFilePath path) => UiFolder(path) is not null;
 
     /// <inheritdoc />
     public void Read(AppFilePath path, ReadOnlyMemory<byte> content) => Add(path);

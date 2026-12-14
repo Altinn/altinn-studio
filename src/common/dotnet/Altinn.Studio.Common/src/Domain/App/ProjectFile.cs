@@ -13,8 +13,9 @@ namespace Altinn.Studio.Common.Domain.App;
 /// <c>Directory.Packages.props</c>, as written and in the order they are written.
 /// </summary>
 /// <remarks>
-/// It does not evaluate the file as MSBuild does. It ignores imports and targets, and only notes that a condition
-/// applies to a property or an item, so that whoever resolves the values can take such a one for unknown.
+/// It does not evaluate the file as MSBuild does. It ignores targets, notes only that the file imports another, and
+/// notes only that a condition applies to a property or an item, so that whoever resolves the values can take such a
+/// one for unknown.
 /// </remarks>
 internal sealed class ProjectFile
 {
@@ -34,9 +35,11 @@ internal sealed class ProjectFile
         List<Property> properties,
         List<Item> packageReferences,
         List<Item> packageVersions,
-        List<Item> projectReferences
+        List<Item> projectReferences,
+        bool importsFiles
     )
     {
+        ImportsFiles = importsFiles;
         Properties = properties;
         PackageReferences = packageReferences;
         PackageVersions = packageVersions;
@@ -55,6 +58,11 @@ internal sealed class ProjectFile
         /// <summary><c>Remove</c> takes an item away.</summary>
         Remove,
     }
+
+    /// <summary>
+    /// Whether the file has an <c>Import</c>, which can set properties and items that this does not read.
+    /// </summary>
+    public bool ImportsFiles { get; }
 
     /// <summary>The properties the file sets, in order. A later one of the same name replaces an earlier one.</summary>
     public IReadOnlyList<Property> Properties { get; }
@@ -146,6 +154,7 @@ internal sealed class ProjectFile
         var projectReferences = new List<Item>();
         string? group = null;
         bool groupIsConditional = false;
+        bool importsFiles = false;
         while (reader.Read())
         {
             if (reader.NodeType != XmlNodeType.Element)
@@ -155,6 +164,7 @@ internal sealed class ProjectFile
 
             if (reader.Depth == 1)
             {
+                importsFiles |= Is(reader.LocalName, "Import") || Is(reader.LocalName, "ImportGroup");
                 group = reader.LocalName;
                 groupIsConditional = HasCondition(reader);
             }
@@ -180,7 +190,7 @@ internal sealed class ProjectFile
             }
         }
 
-        return new ProjectFile(properties, packageReferences, packageVersions, projectReferences);
+        return new ProjectFile(properties, packageReferences, packageVersions, projectReferences, importsFiles);
     }
 
     /// <summary>

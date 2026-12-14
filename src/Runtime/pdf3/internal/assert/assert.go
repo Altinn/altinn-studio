@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/log/global"
 
 	"altinn.studio/pdf3/internal/log"
 	"altinn.studio/pdf3/internal/telemetry/attr"
@@ -63,7 +62,7 @@ func flushOTel() {
 			logger.Warn("Failed to flush meter provider", attr.Error, err)
 		}
 	}
-	if lp, ok := global.GetLoggerProvider().(interface {
+	if lp, ok := otel.GetLoggerProvider().(interface {
 		ForceFlush(flushCtx context.Context) error
 	}); ok {
 		if err := lp.ForceFlush(ctx); err != nil {

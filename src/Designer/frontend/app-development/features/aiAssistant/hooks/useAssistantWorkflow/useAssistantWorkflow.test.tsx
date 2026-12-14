@@ -4,7 +4,6 @@ import { act, waitFor } from '@testing-library/react';
 import { QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { AssistantMessageEvent, UserMessage, WorkflowEvent } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
-import { textMock } from '@designer/testing/mocks/i18nMock';
 import { app, org } from '@designer/testing/testids';
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
 import { useAssistantWorkflow } from './useAssistantWorkflow';
@@ -910,7 +909,7 @@ describe('useAssistantWorkflow', () => {
     });
   });
 
-  it('shows the rejection reason and suggestions when the workflow is rejected', async () => {
+  it('shows the rejection reason when the workflow is rejected', async () => {
     const threads = createThreadState({ selectedThreadId: 'thread-a' });
 
     let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
@@ -930,7 +929,7 @@ describe('useAssistantWorkflow', () => {
       capturedOnAgentMessage!({
         type: 'error',
         session_id: 'thread-a',
-        data: { status: 'rejected', message: 'Målet ble avvist', suggestions: ['Prøv A'] },
+        data: { status: 'rejected', message: 'Målet ble avvist' },
       });
     });
 
@@ -938,14 +937,15 @@ describe('useAssistantWorkflow', () => {
       'thread-a',
       expect.objectContaining({
         role: MessageAuthor.Assistant,
-        content:
-          `${textMock('ai_assistant.request_rejected_heading')}\n\nMålet ble avvist\n\n` +
-          `${textMock('ai_assistant.suggestions_label')}\nPrøv A`,
+        content: 'Målet ble avvist',
       }),
     );
   });
 
-  it('shows the generic failure text for errors that are not rejections', async () => {
+  it.each([
+    ['an error that is not a rejection', { status: 'failed', message: 'boom' }],
+    ['a rejection without a message', { status: 'rejected' }],
+  ])('shows the generic failure text for %s', async (_case, data) => {
     const threads = createThreadState({ selectedThreadId: 'thread-a' });
 
     let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
@@ -965,7 +965,7 @@ describe('useAssistantWorkflow', () => {
       capturedOnAgentMessage!({
         type: 'error',
         session_id: 'thread-a',
-        data: { status: 'failed', message: 'boom' },
+        data,
       });
     });
 

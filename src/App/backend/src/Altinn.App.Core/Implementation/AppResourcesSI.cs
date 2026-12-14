@@ -120,18 +120,6 @@ internal sealed class AppResourcesSI : IAppResources
         "There is no mapping between task and layout folder anymore, all folders are named the same as the task ID.",
         error: true
     )]
-    public string? GetLayoutSetsString()
-    {
-        throw new NotImplementedException(
-            "Obsolete. There is no mapping between task and layout folder anymore, all folders are named the same as the task ID."
-        );
-    }
-
-    /// <inheritdoc />
-    [Obsolete(
-        "There is no mapping between task and layout folder anymore, all folders are named the same as the task ID.",
-        error: true
-    )]
     public object? GetLayoutSets()
     {
         throw new NotImplementedException(

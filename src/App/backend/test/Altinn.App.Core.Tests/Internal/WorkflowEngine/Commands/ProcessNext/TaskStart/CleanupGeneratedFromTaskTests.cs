@@ -27,10 +27,10 @@ public class CleanupGeneratedFromTaskTests
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
             InstanceDataMutator = mutatorMock.Object,
             CancellationToken = CancellationToken.None,
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = CleanupGeneratedFromTask.Key,
-                Actor = new Actor { UserId = 1337 },
                 Payload = null,
                 State = "{}",
                 WorkflowId = Guid.Empty,

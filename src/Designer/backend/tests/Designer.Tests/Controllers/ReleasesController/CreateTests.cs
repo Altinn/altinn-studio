@@ -1,11 +1,15 @@
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Clients.Interfaces;
+using Altinn.Studio.Designer.Filters.Deployments;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.RepositoryClient.Model;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.ViewModels.Request;
 using Designer.Tests.Controllers.ApiTests;
 using Designer.Tests.Fixtures;
@@ -109,6 +113,37 @@ public class CreateTests
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         _releaseServiceMock.Verify(rs => rs.CreateAsync(It.IsAny<ReleaseEntity>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Create_WhenTheAppSpecIsInvalid_ReturnsBadRequestWithTheProblems()
+    {
+        _releaseServiceMock
+            .Setup(rs => rs.CreateAsync(It.IsAny<ReleaseEntity>()))
+            .ThrowsAsync(
+                new ReleaseRefusedException(
+                    ReleaseErrorCodes.AppSpecInvalid,
+                    [
+                        new ReleaseProblem(
+                            "MinAboveMax",
+                            "/spec/scaling/horizontal/autoscaling",
+                            new Dictionary<string, object> { ["min"] = 5, ["max"] = 3 }
+                        ),
+                    ]
+                )
+            );
+
+        using HttpResponseMessage response = await PostRelease(CreateValidRequest(null));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(ReleaseErrorCodes.AppSpecInvalid, body.RootElement.GetProperty("errorCode").GetString());
+        Assert.False(body.RootElement.TryGetProperty("detail", out _));
+        JsonElement problem = Assert.Single(body.RootElement.GetProperty("problems").EnumerateArray());
+        Assert.Equal("MinAboveMax", problem.GetProperty("kind").GetString());
+        Assert.Equal("/spec/scaling/horizontal/autoscaling", problem.GetProperty("path").GetString());
+        Assert.Equal(5, problem.GetProperty("values").GetProperty("min").GetInt32());
+        Assert.Equal(3, problem.GetProperty("values").GetProperty("max").GetInt32());
     }
 
     private async Task<HttpResponseMessage> PostRelease(CreateReleaseRequestViewModel createRelease)

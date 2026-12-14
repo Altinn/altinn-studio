@@ -1,27 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>disable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <IsPackable>false</IsPackable>
-    <OutputType>Exe</OutputType>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <EnableNETAnalyzers>true</EnableNETAnalyzers>
-    <AnalysisMode>Recommended</AnalysisMode>
-    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
-    <Features>strict</Features>
-    <NuGetAudit>true</NuGetAudit>
-    <NuGetAuditMode>all</NuGetAuditMode>
-  </PropertyGroup>
+  <Import Project="../Altinn.Studio.Common.Tests.props" />
 
-  <!-- No central package management reaches this directory, so the versions are pinned here. -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
-    <PackageReference Include="xunit.v3" Version="3.2.2" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../Altinn.Studio.Common/Altinn.Studio.Common.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="../Altinn.Studio.Common/src/**/*.cs" LinkBase="CommonSources" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../Altinn.Studio.Common.Telemetry/src/**/*.cs" LinkBase="CommonSources/Telemetry" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

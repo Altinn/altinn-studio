@@ -15,12 +15,6 @@ public sealed record AppCallbackPayload
     public required string CommandKey { get; init; }
 
     /// <summary>
-    /// The actor on whose behalf the command is executed.
-    /// </summary>
-    [JsonPropertyName("actor")]
-    public required Actor Actor { get; init; }
-
-    /// <summary>
     /// Optional command-specific payload.
     /// </summary>
     [JsonPropertyName("payload")]
@@ -101,12 +95,19 @@ public sealed record AppCallbackPayload
     /// </summary>
     [JsonPropertyName("isFinalWaitCheck")]
     public bool IsFinalWaitCheck { get; init; }
+
+    /// <summary>
+    /// Whether an earlier attempt of this step may have done its work unrecorded: one failed or timed out, or a
+    /// shutdown, a cancellation or the reclaim sweep cut one off. Stays <c>true</c> until the step completes.
+    /// </summary>
+    [JsonPropertyName("earlierAttemptUnsettled")]
+    public bool EarlierAttemptUnsettled { get; init; }
 }
 
 /// <summary>
 /// The mailbox rendezvous, as a receive workflow's first step is told about it. Exactly one of
 /// <see cref="Delivery"/> and <see cref="DisposedReason"/> is present, so an absent delivery is a statement
-/// rather than a gap: the exchange is over and this handler must conclude it.
+/// rather than a gap: the mailbox has closed, so the external stage's <c>onTimeout</c> runs, or the task fails.
 /// </summary>
 public sealed record AppCallbackMailbox
 {

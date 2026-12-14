@@ -5,8 +5,8 @@ declares its name, a description (shown to the model), an input schema
 (used both to advertise the call shape and to validate args at dispatch
 time), and a permission check that gates execution.
 
-This file intentionally avoids importing any LLM or LangGraph
-machinery — tools should be testable in isolation.
+This file intentionally avoids importing any LLM machinery, so tools
+can be tested in isolation.
 """
 
 from __future__ import annotations

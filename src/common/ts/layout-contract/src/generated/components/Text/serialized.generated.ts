@@ -1,9 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import {
-  ComponentBase,
-  TRBLabel,
-  TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, TRBLabel, TRBSummarizable } from '../../common.generated';
 
 export type CompTextSerialized = {
   type: 'Text';
@@ -15,4 +11,4 @@ export type CompTextSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: 2afa3c52f3e7c94fdb10ffbb82fab862aad889921728b4049ff25249ac24d928
+// Source hash: cfd337cdd8fbf04760a94787aa11146f6ac59960ed3789f9e4aa25cce1d44dc6

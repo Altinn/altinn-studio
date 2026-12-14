@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Altinn.Studio.Common.Domain.App;
+using Altinn.Studio.Common.Tests.Domain;
 using Xunit;
 
 namespace Altinn.Studio.Common.Tests.Domain.App;
@@ -9,31 +10,28 @@ using Assert = Xunit.Assert;
 
 public sealed partial class AppNameTests
 {
+    public static TheoryData<string, bool> Names() => SharedCases.Read("app-names.json");
+
     [Theory]
-    [InlineData("apps-test", true)]
-    [InlineData("ra0040-01", true)]
-    [InlineData("abc", true)]
-    [InlineData("a23456789012345678901234567890", true)]
-    [InlineData("a234567890123456789012345678901", false)]
-    [InlineData("ab", false)]
-    [InlineData("datamodels", false)]
-    [InlineData("datamodels2", true)]
-    [InlineData("App-test", false)]
-    [InlineData("1app", false)]
-    [InlineData("app-", false)]
-    [InlineData("app_x", false)]
-    [InlineData("app.x", false)]
-    [InlineData("", false)]
-    public void TryParse_FollowsDesignersRouteRule(string value, bool valid)
+    [MemberData(nameof(Names))]
+    public void TryParse_FollowsTheSharedCases(string value, bool valid)
     {
         Assert.Equal(valid, AppName.TryParse(value, out AppName app));
         Assert.Equal(valid ? value : string.Empty, app.ToString());
-        Assert.Equal(DesignersRouteRule().IsMatch(value), valid);
+    }
+
+    // The rule's $ also matches before a final line break, which TryParse refuses. The routes take a name with --,
+    // so that a repository with one opens in Studio.
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void TryParse_FollowsDesignersRouteRule(string value, bool valid)
+    {
+        bool routesOnly = value.EndsWith('\n') || value.Contains("--", System.StringComparison.Ordinal);
+        Assert.Equal(valid || routesOnly, DesignersRouteRule().IsMatch(value));
     }
 
     [Theory]
     [InlineData(null)]
-    [InlineData("apps-test\n")]
     public void TryParse_RejectsWhatTheRegularExpressionWouldLetThrough(string? value)
     {
         Assert.False(AppName.TryParse(value, out _));

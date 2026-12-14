@@ -1,0 +1,28 @@
+{
+  "valid": ["prod", "production", "tt02", "at22", "at23", "at24", "yt01", "a1", "prod2"],
+  "invalid": [
+    "",
+    "Prod",
+    "PRODUCTION",
+    "Production",
+    "TT02",
+    "tt",
+    "02",
+    "tt02x",
+    "tt-02",
+    "tt_02",
+    "tt 02",
+    " tt02",
+    "tt02\n",
+    "../tt02",
+    "tt02/",
+    "tt٠٢",
+    "tå02"
+  ],
+  "names": {
+    "prod": { "name": "prod", "registryName": "production" },
+    "production": { "name": "prod", "registryName": "production" },
+    "tt02": { "name": "tt02", "registryName": "tt02" },
+    "at22": { "name": "at22", "registryName": "at22" }
+  }
+}

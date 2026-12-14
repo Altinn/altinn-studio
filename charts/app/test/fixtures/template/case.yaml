@@ -1,0 +1,4 @@
+# The app template's values, as most apps have them.
+org: ttd
+app: template-app
+environments: [at22, tt02, production]

@@ -1,5 +1,5 @@
-import { useTranslation } from '@app/form-component/LanguageTranslatorProvider';
-import { IndicatorTag } from '@app/form-component/layout-components/common/IndicatorTag';
+import { useTranslation } from '../../../LanguageTranslatorProvider';
+import { IndicatorTag } from '../IndicatorTag';
 
 export type OptionalIndicatorProps = {
   readOnly?: boolean;
@@ -22,5 +22,5 @@ export const OptionalIndicator = ({
     return null;
   }
 
-  return <IndicatorTag color='info'>{langAsString('general.optional')}</IndicatorTag>;
+  return <IndicatorTag kind='optional'>{langAsString('general.optional')}</IndicatorTag>;
 };

@@ -153,7 +153,7 @@ async def start_agent(
         sink.mark_session_started(req.session_id)
         run_in_background(state, sink)
 
-        log.info(f"Started agent session {req.session_id}, goal: {req.goal}")
+        log.info(f"Started agent session {req.session_id}")
 
         mode = "chat" if not req.allow_app_changes else "workflow"
 

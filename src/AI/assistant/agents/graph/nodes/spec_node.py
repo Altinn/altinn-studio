@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextvars
 import time
 
 from agents.graph.state import AgentState
@@ -24,10 +23,9 @@ async def handle(state: AgentState) -> AgentState:
 
     if not state.attachments:
         log.info("⏭️ No attachments — skipping spec extraction")
-        state.next_action = "scan"
         return state
 
-    # Spec extraction is a single 20-90s blocking LLM call against the
+    # Spec extraction is a single 20-90s LLM call against the
     # attached file(s).  Without an explicit status the UI sits on the
     # last-known message for the whole duration and looks frozen.
     attachment_count = len(state.attachments)
@@ -45,18 +43,7 @@ async def handle(state: AgentState) -> AgentState:
     )
 
     try:
-        import asyncio
-
-        loop = asyncio.get_running_loop()
-        ctx = contextvars.copy_context()
-        form_spec = await loop.run_in_executor(
-            None,
-            lambda: ctx.run(
-                run_spec_pipeline,
-                user_goal=state.user_goal,
-                attachments=state.attachments,
-            ),
-        )
+        form_spec = await run_spec_pipeline(user_goal=state.user_goal, attachments=state.attachments)
 
         if form_spec:
             state.form_spec = form_spec
@@ -79,8 +66,6 @@ async def handle(state: AgentState) -> AgentState:
         else:
             log.warning("⚠️ Spec extraction returned None — continuing without spec")
 
-        state.next_action = "scan"
-
     except Exception as exc:
         log.error(f"Spec extraction failed: {exc}", exc_info=True)
         sink.send(
@@ -91,6 +76,5 @@ async def handle(state: AgentState) -> AgentState:
             )
         )
         # Non-fatal: continue without spec
-        state.next_action = "scan"
 
     return state

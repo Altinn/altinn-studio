@@ -1,0 +1,11 @@
+# expect: /spec/scaling/horizontal NotOneOf choices=fixed,autoscaling,single
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    horizontal:
+      fixed:
+        replicas: 2
+      autoscaling:
+        min: 2
+        max: 10

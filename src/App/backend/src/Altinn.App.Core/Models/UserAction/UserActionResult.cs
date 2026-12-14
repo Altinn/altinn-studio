@@ -41,10 +41,7 @@ public sealed class UserActionResult
     /// <summary>
     /// Gets or sets a dictionary of updated data models. Key should be elementId and value should be the updated data model
     /// </summary>
-    [Obsolete(
-        "Updates done to data from UserActionContext.DataMutator is tracked and don't need to be returned in the response"
-    )]
-    public Dictionary<string, object>? UpdatedDataModels { get; set; }
+    internal Dictionary<string, object>? UpdatedDataModels { get; set; }
 
     /// <summary>
     /// Actions for the client to perform after the user action has been handled

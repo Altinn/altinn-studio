@@ -108,6 +108,7 @@ handlingstype
 headerne
 hjemmelserklæring
 hovedflyten
+infoboks
 infoside
 innboks
 innboksen
@@ -117,6 +118,7 @@ innloggingsmetode
 innloggingsmetoden
 innsendingsknapp
 innsendingsrett
+innstillingsfiler
 instansier
 instansiering
 instansieringer
@@ -139,6 +141,7 @@ medlemsprofil
 meldingsboks
 metadataene
 migreringsverktøyene
+millikjerner
 minimumshøyde
 målgren
 navigasjonsfelt
@@ -258,6 +261,7 @@ tjenerport
 transportløyvegarantister
 tredjepartsapplikasjon
 tredjepartsbiblioteker
+tusenskille
 tvangsslett
 uarkiverte
 ukategoriserte
@@ -285,7 +289,9 @@ valideringsmelding
 valideringsmeldinger
 valideringsregel
 valideringstyper
+vedleggsfeltene
 vedleggstype
+vedleggstypene
 vedlikeholderen
 velferdsstøtte
 vergehaver
@@ -297,6 +303,7 @@ vertsnavn
 virksomhetsbruker
 visningsmodus
 visningsnavn
+visningsregelen
 visningstype
 visningsverdi
 

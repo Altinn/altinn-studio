@@ -49,7 +49,8 @@ function initDb(dbPath = DB_PATH) {
     -- Latest run attempt whose jobs are stored, so re-runs (same run id) are detected.
     CREATE TABLE IF NOT EXISTS run_attempts (
       run_id INTEGER PRIMARY KEY,
-      run_attempt INTEGER NOT NULL
+      run_attempt INTEGER NOT NULL,
+      needs_jobs INTEGER NOT NULL
     );
   `);
 
@@ -58,6 +59,16 @@ function initDb(dbPath = DB_PATH) {
     db.exec('ALTER TABLE jobs ADD COLUMN pr_number INTEGER');
   } catch {
     /* column already exists */
+  }
+
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('run_attempts') WHERE name = 'needs_jobs'").get()) {
+    db.exec(`
+      BEGIN;
+      ALTER TABLE run_attempts ADD COLUMN needs_jobs INTEGER NOT NULL DEFAULT 0;
+      UPDATE run_attempts SET needs_jobs = 1
+      WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.run_id = run_attempts.run_id);
+      COMMIT;
+    `);
   }
 
   return prepareStatements(db);
@@ -117,10 +128,10 @@ function prepareStatements(db) {
       WHERE excluded.updated_at >= jobs.updated_at
     `),
     deleteRunJobs: db.prepare('DELETE FROM jobs WHERE run_id = ?'),
-    getRunAttempt: db.prepare('SELECT run_attempt FROM run_attempts WHERE run_id = ?'),
+    getRunAttempt: db.prepare('SELECT run_attempt, needs_jobs FROM run_attempts WHERE run_id = ?'),
     setRunAttempt: db.prepare(`
-      INSERT INTO run_attempts (run_id, run_attempt) VALUES (?, ?)
-      ON CONFLICT(run_id) DO UPDATE SET run_attempt = excluded.run_attempt
+      INSERT INTO run_attempts (run_id, run_attempt, needs_jobs) VALUES (?, ?, ?)
+      ON CONFLICT(run_id) DO UPDATE SET run_attempt = excluded.run_attempt, needs_jobs = excluded.needs_jobs
     `),
     getState: db.prepare('SELECT value FROM sync_state WHERE key = ?'),
     setState: db.prepare(`

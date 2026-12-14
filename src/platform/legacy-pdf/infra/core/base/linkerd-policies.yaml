@@ -1,0 +1,32 @@
+apiVersion: policy.linkerd.io/v1beta3
+kind: Server
+metadata:
+  name: pdf-generator-http
+spec:
+  podSelector:
+    matchLabels:
+      app: pdf-generator
+  port: 3000
+  proxyProtocol: HTTP/1
+---
+apiVersion: policy.linkerd.io/v1alpha1
+kind: MeshTLSAuthentication
+metadata:
+  name: pdf-generator-storage
+spec:
+  identities:
+    - "*.product-studio-storage.serviceaccount.identity.linkerd.cluster.local"
+---
+apiVersion: policy.linkerd.io/v1alpha1
+kind: AuthorizationPolicy
+metadata:
+  name: pdf-generator-allow-storage
+spec:
+  targetRef:
+    group: policy.linkerd.io
+    kind: Server
+    name: pdf-generator-http
+  requiredAuthenticationRefs:
+    - group: policy.linkerd.io
+      kind: MeshTLSAuthentication
+      name: pdf-generator-storage

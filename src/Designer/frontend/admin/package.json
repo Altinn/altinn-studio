@@ -26,12 +26,12 @@
     "@designer/pure-functions": "workspace:^",
     "@posthog/react": "1.10.3",
     "classnames": "2.5.1",
-    "i18next": "25.10.10",
+    "i18next": "26.3.4",
     "posthog-js": "1.414.0",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "react-i18next": "17.0.11",
-    "react-router-dom": "7.18.2"
+    "react-router-dom": "7.18.5"
   },
   "devDependencies": {
     "@typescript/native": "npm:typescript@7.0.2",

@@ -11,14 +11,22 @@ namespace Altinn.Platform.Storage.Repository;
 public interface IInstanceMutationRepository
 {
     /// <summary>
-    /// Admits a replay when an idempotent aggregate mutation has already been committed.
-    /// Returns the replayed result with an instance snapshot, or throws when replay cannot be admitted.
+    /// Finds the mutation that Storage committed with this idempotency key, and returns its stored result.
     /// </summary>
-    Task<InstanceMutationApplyResult> TryReplayAdmission(
+    /// <param name="instanceGuid">The instance. Its versions and the instance are read again under the
+    /// repository's locks, since Localtest cannot read them with the instance in one read.</param>
+    /// <param name="expectedInstanceVersion">The instance version from
+    /// <c>If-Instance-Version-Match</c>.</param>
+    /// <param name="idempotencyKey">The idempotency key.</param>
+    /// <param name="cancellationToken">CancellationToken</param>
+    /// <returns>The stored result, or null if no mutation is committed with this key.</returns>
+    /// <exception cref="RepositoryException">The key is for a different instance (409), or the instance is
+    /// not found (404).</exception>
+    /// <exception cref="InstanceVersionMismatchException">The mutation did not start at the expected version,
+    /// or the instance version is not the version that the mutation produced.</exception>
+    Task<InstanceMutationApplyResult> FindCommittedMutation(
         Guid instanceGuid,
         int expectedInstanceVersion,
-        int currentInstanceVersion,
-        int currentProcessStateVersion,
         string idempotencyKey,
         CancellationToken cancellationToken = default
     );
@@ -43,22 +51,17 @@ public sealed record InstanceMutationCommit(
     IReadOnlyList<InstanceEvent> InstanceEvents = null,
     string IdempotencyKey = null,
     DateTime? LastChanged = null,
-    string LastChangedBy = null
+    string LastChangedBy = null,
+    string CallerResult = null
 );
 
 public sealed record InstanceMutationApplyResult(
     bool Replayed,
     IReadOnlyList<string> CreatedDataElementIds,
     Instance Instance,
-    InstanceVersionResult Versions
-)
-{
-    public static InstanceMutationApplyResult ReplayWithCreatedDataElementIds(
-        IReadOnlyList<string> createdDataElementIds,
-        Instance instance,
-        InstanceVersionResult versions
-    ) => new(true, createdDataElementIds, instance, versions);
-}
+    InstanceVersionResult Versions,
+    string CallerResult
+);
 
 public sealed record InstanceMutationDataElementUpdate(
     Guid DataElementId,

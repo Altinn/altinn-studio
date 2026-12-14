@@ -39,11 +39,9 @@ public sealed class InstanceMutationRepository(
     private readonly ILogger<InstanceMutationRepository> _logger = logger;
     private readonly IInstanceEventRepository _instanceEventRepository = instanceEventRepository;
 
-    public async Task<InstanceMutationApplyResult> TryReplayAdmission(
+    public async Task<InstanceMutationApplyResult> FindCommittedMutation(
         Guid instanceGuid,
         int expectedInstanceVersion,
-        int currentInstanceVersion,
-        int currentProcessStateVersion,
         string idempotencyKey,
         CancellationToken cancellationToken = default
     )
@@ -82,7 +80,7 @@ public sealed class InstanceMutationRepository(
             );
         }
 
-        InstanceMutationApplyResult result;
+        InstanceVersionResult producedVersions;
         string idempotencyRecordPath = null;
         IDisposable idempotencyKeyLock = null;
 
@@ -106,68 +104,60 @@ public sealed class InstanceMutationRepository(
                 && mutation.ExpectedInstanceVersion is { } previousInstanceVersion
             )
             {
-                int producedInstanceVersion = currentVersions.InstanceVersion + 1;
+                int producedInstanceVersion = HasStoredInstanceUpdate(mutation)
+                    ? currentVersions.InstanceVersion + 1
+                    : currentVersions.InstanceVersion;
                 var freshRecord = new InstanceMutationIdempotencyRecord(
                     instanceGuid,
                     previousInstanceVersion,
                     producedInstanceVersion,
-                    GetCreatedDataElementIds(mutation)
+                    GetCreatedDataElementIds(mutation),
+                    mutation.CallerResult
                 );
 
+                // From here on an aborted request must not stop the commit halfway: an empty record
+                // blocks the key, and changes without their version and record are applied twice.
                 (bool inserted, string path) = await TryWriteIdempotencyRecord(
                     mutation.IdempotencyKey,
                     freshRecord,
-                    cancellationToken
+                    CancellationToken.None
                 );
                 idempotencyRecordPath = inserted ? path : null;
                 if (!inserted)
                 {
-                    return await TryReplayIdempotentMutation(
+                    InstanceMutationApplyResult replay = await TryReplayIdempotentMutation(
                         instanceGuid,
                         currentVersions,
                         previousInstanceVersion,
                         mutation.IdempotencyKey,
                         cancellationToken
                     );
+                    if (replay is null)
+                    {
+                        await ThrowIfInstanceNotFound(instanceGuid, cancellationToken);
+                        throw new InstanceVersionMismatchException(
+                            currentVersions.InstanceVersion,
+                            currentVersions.ProcessStateVersion
+                        );
+                    }
+
+                    return replay;
                 }
             }
 
-            InstanceVersionResult producedVersions;
-            if (HasStoredInstanceUpdate(mutation))
-            {
-                producedVersions = await _localInstanceRepository.RunWithInstanceLock(
-                    mutation.InstanceUpdates,
-                    () =>
-                        ApplyVersionedMutation(
-                            instanceGuid,
-                            instanceInternalId,
-                            mutation,
-                            mutationLastChanged,
-                            mutationLastChangedBy,
-                            instanceLockHeld: true,
-                            cancellationToken
-                        )
-                );
-            }
-            else
-            {
-                producedVersions = await ApplyVersionedMutation(
-                    instanceGuid,
-                    instanceInternalId,
-                    mutation,
-                    mutationLastChanged,
-                    mutationLastChangedBy,
-                    instanceLockHeld: false,
-                    cancellationToken
-                );
-            }
-
-            result = await BuildMutationResult(
-                replayed: false,
-                instanceGuid,
-                GetCreatedDataElementIds(mutation),
-                producedVersions,
-                cancellationToken
+            // Every instance writer takes the instance lock before the version lock, so a mutation
+            // takes it too, even one that leaves the instance as it is.
+            producedVersions = await _localInstanceRepository.RunWithInstanceLock(
+                mutation.InstanceUpdates,
+                () =>
+                    ApplyVersionedMutation(
+                        instanceGuid,
+                        instanceInternalId,
+                        mutation,
+                        mutationLastChanged,
+                        mutationLastChangedBy,
+                        CancellationToken.None
+                    )
             );
         }
         catch (Exception ex)
@@ -189,7 +179,16 @@ public sealed class InstanceMutationRepository(
             idempotencyKeyLock?.Dispose();
         }
 
-        return result;
+        // The mutation has committed, so a failed read of the result must not delete its idempotency
+        // record.
+        return await BuildMutationResult(
+            replayed: false,
+            instanceGuid,
+            GetCreatedDataElementIds(mutation),
+            producedVersions,
+            mutation.CallerResult,
+            cancellationToken
+        );
     }
 
     private static bool HasProcessUpdate(InstanceMutationCommit mutation) =>
@@ -198,22 +197,17 @@ public sealed class InstanceMutationRepository(
     private static bool HasInstanceUpdate(InstanceMutationCommit mutation) =>
         mutation.InstanceUpdateProperties?.Count > 0;
 
+    // As in Storage's applyinstancemutation, instance events and a caller result alone leave the instance,
+    // its version and lastChanged as they are.
     private static bool HasStoredInstanceUpdate(InstanceMutationCommit mutation) =>
         HasInstanceUpdate(mutation)
         || mutation.CreateDataElements?.Count > 0
         || mutation.UpdateDataElements?.Count > 0
-        || mutation.DeleteDataElements?.Count > 0
-        || HasExplicitMutationStamp(mutation);
-
-    private static bool HasExplicitMutationStamp(InstanceMutationCommit mutation) =>
-        mutation.LastChanged is not null
-        || mutation.LastChangedBy is not null
-        || mutation.InstanceUpdates?.LastChangedBy is not null;
+        || mutation.DeleteDataElements?.Count > 0;
 
     private async Task EnsureIdleProcessStatusWithoutVersionFence(
         Guid instanceGuid,
         InstanceMutationCommit mutation,
-        bool instanceLockHeld,
         CancellationToken cancellationToken
     )
     {
@@ -225,13 +219,11 @@ public sealed class InstanceMutationRepository(
             return;
         }
 
-        (Instance current, _) = instanceLockHeld
-            ? await _localInstanceRepository.GetOneWithoutLock(
-                instanceGuid,
-                false,
-                cancellationToken
-            )
-            : await _instanceRepository.GetOne(instanceGuid, false, cancellationToken);
+        (Instance current, _) = await _localInstanceRepository.GetOneWithoutLock(
+            instanceGuid,
+            false,
+            cancellationToken
+        );
 
         ProcessStatus currentProcessStatus = current?.Process?.Status ?? ProcessStatus.Idle;
         if (currentProcessStatus != ProcessStatus.Idle)
@@ -246,7 +238,6 @@ public sealed class InstanceMutationRepository(
         InstanceMutationCommit mutation,
         DateTime mutationLastChanged,
         string mutationLastChangedBy,
-        bool instanceLockHeld,
         CancellationToken cancellationToken
     )
     {
@@ -255,7 +246,7 @@ public sealed class InstanceMutationRepository(
             instanceGuid,
             mutation.ExpectedInstanceVersion,
             mutation.ExpectedProcessStateVersion,
-            bumpInstanceVersion: true,
+            bumpInstanceVersion: HasStoredInstanceUpdate(mutation),
             bumpProcessStateVersion: HasProcessUpdate(mutation),
             async () =>
             {
@@ -265,7 +256,6 @@ public sealed class InstanceMutationRepository(
                     mutation,
                     mutationLastChanged,
                     mutationLastChangedBy,
-                    instanceLockHeld,
                     cancellationToken
                 );
             },
@@ -279,14 +269,12 @@ public sealed class InstanceMutationRepository(
         InstanceMutationCommit mutation,
         DateTime mutationLastChanged,
         string mutationLastChangedBy,
-        bool instanceLockHeld,
         CancellationToken cancellationToken
     )
     {
         await EnsureIdleProcessStatusWithoutVersionFence(
             instanceGuid,
             mutation,
-            instanceLockHeld,
             cancellationToken
         );
 
@@ -346,7 +334,6 @@ public sealed class InstanceMutationRepository(
                 mutation,
                 mutationLastChanged,
                 mutationLastChangedBy,
-                instanceLockHeld,
                 cancellationToken
             );
 
@@ -354,7 +341,6 @@ public sealed class InstanceMutationRepository(
                 instanceUpdates,
                 mutation,
                 mutation.InstanceUpdateProperties ?? [],
-                instanceLockHeld,
                 cancellationToken
             );
 
@@ -386,21 +372,12 @@ public sealed class InstanceMutationRepository(
         Instance instanceUpdates,
         InstanceMutationCommit mutation,
         IReadOnlyList<string> updateProperties,
-        bool instanceLockHeld,
         CancellationToken cancellationToken
     )
     {
-        bool shouldWriteInstanceMetadata = HasStoredInstanceUpdate(mutation);
-        if (updateProperties.Count == 0 && !shouldWriteInstanceMetadata)
+        if (!HasStoredInstanceUpdate(mutation))
         {
             return;
-        }
-
-        if (!instanceLockHeld)
-        {
-            throw new InvalidOperationException(
-                "Aggregate instance updates require the instance file lock before the version lock."
-            );
         }
 
         ApplyReadStatusTransitions(instanceUpdates, mutation.CreateDataElements ?? []);
@@ -437,28 +414,19 @@ public sealed class InstanceMutationRepository(
         InstanceMutationCommit mutation,
         DateTime mutationLastChanged,
         string mutationLastChangedBy,
-        bool instanceLockHeld,
         CancellationToken cancellationToken
     )
     {
-        bool shouldWriteInstanceMetadata = HasStoredInstanceUpdate(mutation);
-        if (
-            (
-                mutation.InstanceUpdateProperties is null
-                || mutation.InstanceUpdateProperties.Count == 0
-            ) && !shouldWriteInstanceMetadata
-        )
+        if (!HasStoredInstanceUpdate(mutation))
         {
             return mutation.InstanceUpdates;
         }
 
-        (Instance existingInstance, _) = instanceLockHeld
-            ? await _localInstanceRepository.GetOneWithoutLock(
-                instanceGuid,
-                false,
-                cancellationToken
-            )
-            : await _instanceRepository.GetOne(instanceGuid, false, cancellationToken);
+        (Instance existingInstance, _) = await _localInstanceRepository.GetOneWithoutLock(
+            instanceGuid,
+            false,
+            cancellationToken
+        );
         if (existingInstance is null)
         {
             throw new RepositoryException(
@@ -531,11 +499,8 @@ public sealed class InstanceMutationRepository(
             existingInstance.Status.Substatus = mutation.InstanceUpdates.Status?.Substatus;
         }
 
-        if (shouldWriteInstanceMetadata)
-        {
-            existingInstance.LastChanged = mutationLastChanged;
-            existingInstance.LastChangedBy = mutationLastChangedBy;
-        }
+        existingInstance.LastChanged = mutationLastChanged;
+        existingInstance.LastChangedBy = mutationLastChangedBy;
 
         return existingInstance;
     }
@@ -819,11 +784,7 @@ public sealed class InstanceMutationRepository(
         );
         if (record is null)
         {
-            await ThrowIfInstanceNotFound(instanceGuid, cancellationToken);
-            throw new InstanceVersionMismatchException(
-                currentVersions.InstanceVersion,
-                currentVersions.ProcessStateVersion
-            );
+            return null;
         }
 
         if (record.InstanceGuid != instanceGuid)
@@ -837,7 +798,6 @@ public sealed class InstanceMutationRepository(
 
         if (
             record.PreviousInstanceVersion != previousInstanceVersion
-            || currentVersions.InstanceVersion > record.ProducedInstanceVersion
             || currentVersions.InstanceVersion != record.ProducedInstanceVersion
         )
         {
@@ -853,6 +813,7 @@ public sealed class InstanceMutationRepository(
             instanceGuid,
             record.CreatedDataElementIds ?? [],
             currentVersions,
+            record.CallerResult,
             cancellationToken
         );
     }
@@ -862,6 +823,7 @@ public sealed class InstanceMutationRepository(
         Guid instanceGuid,
         IReadOnlyList<string> createdDataElementIds,
         InstanceVersionResult versions,
+        string callerResult,
         CancellationToken cancellationToken
     )
     {
@@ -878,13 +840,13 @@ public sealed class InstanceMutationRepository(
             );
         }
 
-        return replayed
-            ? InstanceMutationApplyResult.ReplayWithCreatedDataElementIds(
-                createdDataElementIds,
-                instance,
-                versions
-            )
-            : new InstanceMutationApplyResult(false, createdDataElementIds, instance, versions);
+        return new InstanceMutationApplyResult(
+            replayed,
+            createdDataElementIds,
+            instance,
+            versions,
+            callerResult
+        );
     }
 
     private async Task ThrowIfInstanceNotFound(
@@ -1133,7 +1095,8 @@ public sealed class InstanceMutationRepository(
         Guid InstanceGuid,
         int PreviousInstanceVersion,
         int ProducedInstanceVersion,
-        IReadOnlyList<string> CreatedDataElementIds
+        IReadOnlyList<string> CreatedDataElementIds,
+        string CallerResult
     );
 
     private sealed record MutationSnapshot(

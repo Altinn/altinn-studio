@@ -1,0 +1,10 @@
+<Project>
+  <!-- Embeds the contract files in a host, which passes them to the domain model in Altinn.Studio.Common. -->
+  <ItemGroup>
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)app-contract.json" LogicalName="app-contract.json" />
+    <EmbeddedResource
+      Include="$(MSBuildThisFileDirectory)runtime-versions/*.json"
+      LogicalName="runtime-versions/%(Filename)%(Extension)"
+    />
+  </ItemGroup>
+</Project>

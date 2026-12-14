@@ -48,10 +48,10 @@ public class EnqueueAuxiliaryWorkflowsTests
             InstanceId = _instanceId,
             InstanceDataMutator = null!,
             CancellationToken = CancellationToken.None,
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = EnqueueAuxiliaryWorkflows.Key,
-                Actor = new Actor { UserId = 1337 },
                 WorkflowId = _primaryWorkflowId,
                 StepId = Guid.NewGuid(),
                 State = SignedTestState,
@@ -102,20 +102,18 @@ public class EnqueueAuxiliaryWorkflowsTests
         var command = new EnqueueAuxiliaryWorkflows(client.Object, tokens);
         var payload = new EnqueueAuxiliaryWorkflowsPayload(CreateEmbeddedRequest());
 
-        WorkflowEngineCommandResult result = await command.Execute(CreateContext(), payload);
+        var commandContext = CreateContext();
+        WorkflowEngineCommandResult result = await command.Execute(commandContext, payload);
 
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Equal("ttd/test-app", capturedNs);
-        // Deterministic per primary workflow, covering the whole sibling batch: retries of the step
-        // dedup on the idempotency key.
-        Assert.Equal($"{_primaryWorkflowId}:auxiliary", capturedIdempotencyKey);
+        Assert.Equal(commandContext.Payload.StepId.ToString(), capturedIdempotencyKey);
         Assert.Equal(_instanceId.InstanceGuid.ToString(), capturedCollectionKey);
 
         Assert.NotNull(capturedRequest);
         var context = JsonSerializer.Deserialize<AppWorkflowContext>(capturedRequest.Context!.Value)!;
-        Assert.Equal(CreateContext().Payload.Actor, context.Actor);
         Assert.Equal(_instanceId.InstanceGuid, context.InstanceGuid);
-        tokens.AssertMintedFor(capturedRequest);
+        tokens.AssertMintedFor(capturedRequest, commandContext.Actor);
         Assert.Equal(2, capturedRequest.Workflows.Count);
         Assert.All(
             capturedRequest.Workflows,

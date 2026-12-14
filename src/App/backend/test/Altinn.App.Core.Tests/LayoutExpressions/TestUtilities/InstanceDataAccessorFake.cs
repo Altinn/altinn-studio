@@ -6,6 +6,7 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout;
 using Altinn.Platform.Storage.Interface.Models;
 
@@ -103,10 +104,16 @@ public class InstanceDataAccessorFake : IInstanceDataAccessor, IEnumerable<KeyVa
         return Task.FromResult(FormDataWrapperFactory.Create(_dataById[dataElementIdentifier], dataType, dataElement));
     }
 
-    public IInstanceDataAccessor GetCleanAccessor(RowRemovalOption rowRemovalOption = RowRemovalOption.SetToNull)
-    {
-        throw new NotImplementedException("GetCleanAccessor is not yet implemented for InstanceDataAccessorFake");
-    }
+    private CleanInstanceDataAccessor? _cleanAccessor;
+
+    public ICleanInstanceDataAccessor GetCleanAccessor() =>
+        _cleanAccessor ??= new CleanInstanceDataAccessor(
+            this,
+            _translationService
+                ?? throw new InvalidOperationException("InstanceDataAccessorFake needs a translation service"),
+            _frontEndSettings ?? new FrontEndSettings(),
+            telemetry: null
+        );
 
     public IInstanceDataAccessor GetPreviousDataAccessor()
     {
@@ -114,6 +121,19 @@ public class InstanceDataAccessorFake : IInstanceDataAccessor, IEnumerable<KeyVa
             "GetPreviousDataAccessor is not yet implemented for InstanceDataAccessorFake"
         );
     }
+
+    LayoutModel? IInstanceDataAccessor.Layout => _layout;
+
+    /// <summary>
+    /// Without a translation service, no text is translated
+    /// </summary>
+    public Task<string?> TranslateTextKey(
+        string key,
+        ComponentContext? context = null,
+        Dictionary<string, string>? customTextParameters = null
+    ) =>
+        _translationService?.TranslateTextKey(key, this, context, customTextParameters)
+        ?? Task.FromResult<string?>(null);
 
     public LayoutEvaluatorState GetLayoutEvaluatorState()
     {

@@ -26,6 +26,7 @@
           {
             "alg": "RS512",
             "e": "AQAB",
+            "exp": "<cert-expiry>",
             "kid": "<key-uuid>.0",
             "kty": "RSA",
             "n": "<rsa-modulus>",
@@ -42,7 +43,7 @@
         "client_name": "altinnstudiooperator-ttd-localtest-localtestapp",
         "client_orgno": "405003309",
         "created": "2024-01-01T00:00:00Z",
-        "description": "Altinn Studio Operator managed client for ttd/localtest/localtestapp",
+        "description": "Managed by Altinn Studio Operator for ttd/localtest/localtestapp. Do not edit or delete.",
         "grant_types": [
           "urn:ietf:params:oauth:grant-type:jwt-bearer"
         ],
@@ -56,7 +57,19 @@
         "token_endpoint_auth_method": "private_key_jwt"
       },
       "ClientId": "<client-id-1>",
-      "Jwks": null
+      "Jwks": {
+        "keys": [
+          {
+            "alg": "RS512",
+            "e": "AQAB",
+            "exp": "<cert-expiry>",
+            "kid": "<key-uuid>.0",
+            "kty": "RSA",
+            "n": "<rsa-modulus>",
+            "use": "sig"
+          }
+        ]
+      }
     }
   ]
 }

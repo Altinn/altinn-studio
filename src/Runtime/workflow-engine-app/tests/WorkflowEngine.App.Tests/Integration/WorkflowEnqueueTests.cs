@@ -183,12 +183,12 @@ public sealed class WorkflowEnqueueTests(AppTestFixture fixture) : IAsyncLifetim
     }
 
     [Fact]
-    public async Task RawJson_IncompleteContext_MissingActor_Returns400()
+    public async Task RawJson_ContextWithoutActor_Completes()
     {
         const string request = $$"""
             {
                 "namespace": "ttd-e2e-tests",
-                "idempotencyKey": "incomplete-context-test",
+                "idempotencyKey": "context-without-actor-test",
                 "context": {
                     "org": "{{EngineAppFixture.DefaultOrg}}",
                     "app": "{{EngineAppFixture.DefaultApp}}",
@@ -206,8 +206,13 @@ public sealed class WorkflowEnqueueTests(AppTestFixture fixture) : IAsyncLifetim
             }
             """;
 
-        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => _client.Enqueue(request));
-        Assert.Contains("BadRequest", ex.Message, StringComparison.Ordinal);
+        var response = await _client.Enqueue(request);
+        var status = await _client.WaitForWorkflowStatus(
+            response.Workflows.Single().DatabaseId,
+            PersistentItemStatus.Completed
+        );
+
+        Assert.Equal(PersistentItemStatus.Completed, status.OverallStatus);
     }
 
     [Fact]

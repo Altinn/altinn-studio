@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Security.Claims;
 using System.Text;
@@ -8,28 +9,37 @@ using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Features.Auth;
+using Altinn.App.Core.Features.Payment.Models;
+using Altinn.App.Core.Features.Payment.Processors;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Infrastructure.Clients.Secrets;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Events;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
+using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
+using Altinn.App.Core.Internal.WorkflowEngine.Commands.AltinnEvents;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.ProcessEnd;
+using Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskAbandon;
+using Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskEnd;
+using Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskStart;
 using Altinn.App.Core.Internal.WorkflowEngine.Http;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
+using Altinn.App.Tests.Common;
 using Altinn.App.Tests.Common.Auth;
 using Altinn.App.Tests.Common.Fixtures;
 using Altinn.App.Tests.Common.Mocks;
@@ -48,6 +58,12 @@ namespace Altinn.App.Api.Tests.Controllers;
 public class WorkflowEngineCallbackControllerTests
 {
     private const int InstanceOwnerPartyId = 123456;
+    private static readonly Actor DefaultActor = new()
+    {
+        UserId = 42,
+        AuthenticationLevel = 2,
+        Language = "nb",
+    };
     private const string DataTypeId = "task-data";
     private const string ContentType = "application/json";
 
@@ -66,7 +82,7 @@ public class WorkflowEngineCallbackControllerTests
                     "acquire-chain",
                     It.IsAny<string>(),
                     It.IsAny<Actor>(),
-                    null,
+                    It.IsAny<string>(),
                     It.IsAny<CancellationToken>()
                 )
             )
@@ -253,7 +269,7 @@ public class WorkflowEngineCallbackControllerTests
             rotateSigningSecret || updateMetadata ? Times.Once() : Times.Never()
         );
         Assert.Equal(2, requests.Count);
-        Assert.Equal($"process-next-dependent-{setup.WorkflowId:N}", acceptedKey);
+        Assert.Equal(stepId.ToString(), acceptedKey);
         Assert.NotEqual(
             requests[0].Context!.Value.GetProperty("callbackToken").GetString(),
             requests[1].Context!.Value.GetProperty("callbackToken").GetString()
@@ -429,7 +445,10 @@ public class WorkflowEngineCallbackControllerTests
         IActionResult result = await setup.Execute(
             command.GetKey(),
             stepId: Guid.NewGuid(),
-            actor: new Actor { UserId = 42, Language = "en" }
+            actor: DefaultActor with
+            {
+                Language = "en",
+            }
         );
 
         Assert.IsType<OkObjectResult>(result);
@@ -475,7 +494,7 @@ public class WorkflowEngineCallbackControllerTests
                     It.IsAny<string>(),
                     It.IsAny<DateTimeOffset>(),
                     null,
-                    null,
+                    It.IsAny<string>(),
                     It.IsAny<CancellationToken>()
                 )
             )
@@ -508,7 +527,10 @@ public class WorkflowEngineCallbackControllerTests
                 services.Services.AddSingleton(processEngine.Object);
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
                     serviceProvider.GetRequiredService<AppImplementationFactory>(),
-                    new MailboxDeliveryEnvelope(serviceProvider.GetRequiredService<WorkflowStateSigner>())
+                    new MailboxDeliveryEnvelope(
+                        serviceProvider.GetRequiredService<WorkflowStateSigner>(),
+                        serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
+                    )
                 ));
             },
             (_, instance) =>
@@ -527,7 +549,10 @@ public class WorkflowEngineCallbackControllerTests
             Guid.NewGuid(),
             CommandPayloadSerializer.Serialize(new ExecuteServiceTaskPayload("pdf", ItemIndex: 0)),
             collectionKey: "pdf-chain",
-            actor: new Actor { UserId = 42, Language = "en" }
+            actor: DefaultActor with
+            {
+                Language = "en",
+            }
         );
 
         Assert.IsType<OkObjectResult>(result);
@@ -587,7 +612,7 @@ public class WorkflowEngineCallbackControllerTests
                     It.IsAny<string>(),
                     executionReferenceTime,
                     null,
-                    null,
+                    stepId.ToString(),
                     It.IsAny<CancellationToken>()
                 )
             )
@@ -599,7 +624,10 @@ public class WorkflowEngineCallbackControllerTests
                 services.Services.AddSingleton(processEngine.Object);
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
                     serviceProvider.GetRequiredService<AppImplementationFactory>(),
-                    new MailboxDeliveryEnvelope(serviceProvider.GetRequiredService<WorkflowStateSigner>())
+                    new MailboxDeliveryEnvelope(
+                        serviceProvider.GetRequiredService<WorkflowStateSigner>(),
+                        serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
+                    )
                 ));
             },
             (_, instance) =>
@@ -663,7 +691,7 @@ public class WorkflowEngineCallbackControllerTests
                     It.IsAny<string>(),
                     It.IsAny<DateTimeOffset>(),
                     action,
-                    It.IsAny<string?>(),
+                    It.IsAny<string>(),
                     It.IsAny<CancellationToken>()
                 )
             )
@@ -675,7 +703,7 @@ public class WorkflowEngineCallbackControllerTests
                 string,
                 DateTimeOffset,
                 string?,
-                string?,
+                string,
                 CancellationToken
             >(
                 (dataAccessor, _, _, _, state, _, _, _, _) =>
@@ -700,7 +728,10 @@ public class WorkflowEngineCallbackControllerTests
                 services.Services.AddSingleton<IServiceTask>(serviceTask);
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
                     serviceProvider.GetRequiredService<AppImplementationFactory>(),
-                    new MailboxDeliveryEnvelope(serviceProvider.GetRequiredService<WorkflowStateSigner>())
+                    new MailboxDeliveryEnvelope(
+                        serviceProvider.GetRequiredService<WorkflowStateSigner>(),
+                        serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
+                    )
                 ));
                 services.Services.AddSingleton(processEngine.Object);
             },
@@ -736,6 +767,84 @@ public class WorkflowEngineCallbackControllerTests
     }
 
     [Fact]
+    public async Task ExecuteCommand_ConfirmCompleteOnProcessEnd_CommitsTheConfirmationAndKeepsProcessing()
+    {
+        var ended = new DateTime(2026, 11, 3, 8, 30, 0, DateTimeKind.Utc);
+        await using ControllerSetup setup = CreateSetup(
+            new ConfirmCompleteOnProcessEnd(),
+            (_, instance) =>
+                instance.Process = new ProcessState
+                {
+                    Status = ProcessStatus.Processing,
+                    Ended = ended,
+                    EndEvent = "EndEvent_1",
+                }
+        );
+
+        IActionResult result = await setup.Execute(ConfirmCompleteOnProcessEnd.Key, Guid.NewGuid());
+
+        var response = Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(result).Value);
+        StorageClientInterceptor.RequestResponse request = Assert.Single(GetMutationRequests(setup.Services));
+        StorageInstanceMutationRequest mutation = DeserializeMutationRequest(request.RequestBody!);
+        Assert.True(mutation.AddCompleteConfirmation);
+        Assert.Equal(ProcessStatus.Processing, mutation.ExpectedProcessStatus);
+        Assert.Null(mutation.ProcessState);
+        Instance confirmed = setup.DeserializeState(response.State!).Instance;
+        Assert.Equal(ProcessStatus.Processing, confirmed.Process?.Status);
+        CompleteConfirmation confirmation = Assert.Single(confirmed.CompleteConfirmations);
+        Assert.Equal(MockedServiceCollection.Org, confirmation.StakeholderId);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_ConfirmThenRelease_WithAutoDeleteOnProcessEnd_ConfirmsWithoutDeletingAndTheReleaseHardDeletes()
+    {
+        var ended = new DateTime(2026, 11, 3, 8, 30, 0, DateTimeKind.Utc);
+        await using ControllerSetup setup = CreateSetup(
+            services =>
+            {
+                services.AppMetadata.AutoDeleteOnProcessEnd = true;
+                services.Services.AddSingleton<IWorkflowEngineCommand>(new ConfirmCompleteOnProcessEnd());
+                services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ReleaseProcessingStatus(
+                    serviceProvider.GetRequiredService<IAppMetadata>()
+                ));
+            },
+            (_, instance) =>
+                instance.Process = new ProcessState
+                {
+                    Status = ProcessStatus.Processing,
+                    Ended = ended,
+                    EndEvent = "EndEvent_1",
+                }
+        );
+
+        Guid confirmStepId = Guid.NewGuid();
+        Guid releaseStepId = Guid.NewGuid();
+
+        IActionResult confirmResult = await setup.Execute(ConfirmCompleteOnProcessEnd.Key, confirmStepId);
+        var confirmResponse = Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(confirmResult).Value);
+        IActionResult releaseResult = await (setup with { State = confirmResponse.State! }).Execute(
+            ReleaseProcessingStatus.Key,
+            releaseStepId
+        );
+
+        Assert.IsType<OkObjectResult>(releaseResult);
+        Dictionary<string, StorageInstanceMutationRequest> mutationsByStep = GetMutationRequests(setup.Services)
+            .ToDictionary(
+                request =>
+                    request.RequestHeaders.GetValues(StoragePreconditionHeaders.IdempotencyKeyHeaderName).Single(),
+                request => DeserializeMutationRequest(request.RequestBody!)
+            );
+        Assert.Equal(2, mutationsByStep.Count);
+        StorageInstanceMutationRequest confirmation = mutationsByStep[confirmStepId.ToString()];
+        Assert.True(confirmation.AddCompleteConfirmation);
+        Assert.Null(confirmation.DeleteInstance);
+        StorageInstanceMutationRequest release = mutationsByStep[releaseStepId.ToString()];
+        Assert.False(release.AddCompleteConfirmation);
+        Assert.True(release.DeleteInstance?.Hard);
+        Assert.Equal(ProcessStatus.Idle, release.ProcessState?.State?.Status);
+    }
+
+    [Fact]
     public async Task ExecuteCommand_WhenWorkflowOwnedSaveGetsStoragePreconditionFailed_ReturnsNonRetryableProblem()
     {
         await using ControllerSetup setup = CreateSetup(new AddBinaryDataCommand());
@@ -755,6 +864,214 @@ public class WorkflowEngineCallbackControllerTests
         Assert.Contains("stale", problem.Detail, StringComparison.OrdinalIgnoreCase);
         Assert.True((bool)problem.Extensions["nonRetryable"]!);
         Assert.Single(GetMutationRequests(setup.Services));
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_WhenWorkflowOwnedSaveIsForbidden_DiagnosesIt_AndTheSameStepSavesAfterAPolicyFix()
+    {
+        await using ControllerSetup setup = CreateSetup(services =>
+        {
+            services.Services.AddSingleton<IWorkflowEngineCommand>(new AddBinaryDataCommand());
+            services.Services.AddTelemetrySink();
+        });
+        setup.Services.Storage.ForbidMutations = true;
+        Guid stepId = Guid.NewGuid();
+
+        IActionResult denied = await setup.Execute(AddBinaryDataCommand.Key, stepId);
+
+        var objectResult = Assert.IsType<ObjectResult>(denied);
+        Assert.Equal(StatusCodes.Status500InternalServerError, objectResult.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(objectResult.Value);
+        Assert.False(problem.Extensions.ContainsKey("nonRetryable"));
+        AssertDenialReported(setup);
+        Assert.DoesNotContain(setup.ServiceProvider.Logs, log => log.Exception is PlatformHttpException);
+
+        setup.Services.Storage.ForbidMutations = false;
+
+        IActionResult retried = await setup.Execute(AddBinaryDataCommand.Key, stepId);
+
+        Assert.IsType<OkObjectResult>(retried);
+        var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
+        Assert.Single(storedInstance.Data);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_FlaggedRunOfACommandWhoseSaveIsCommitted_SucceedsWithoutRunningItAgain()
+    {
+        var command = new AddBinaryDataCommand();
+        await using ControllerSetup setup = CreateSetup(
+            command,
+            (_, instance) => instance.Process!.Status = ProcessStatus.Processing
+        );
+        Guid stepId = Guid.NewGuid();
+        await setup.Execute(AddBinaryDataCommand.Key, stepId);
+
+        IActionResult flagged = await setup.Execute(AddBinaryDataCommand.Key, stepId, earlierAttemptUnsettled: true);
+
+        var ok = Assert.IsType<OkObjectResult>(flagged);
+        var response = Assert.IsType<AppCallbackResponse>(ok.Value);
+        Assert.Equal(1, command.Executions);
+        Assert.Single(setup.DeserializeState(response.State!).Instance.Data);
+        var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
+        Assert.Single(storedInstance.Data);
+    }
+
+    // The request's token is what stops an attempt the engine has given up on from starting its save.
+    [Fact]
+    public async Task ExecuteCommand_WhenTheRequestIsAborted_DoesNotStartTheSave()
+    {
+        var command = new AddBinaryDataCommand();
+        await using ControllerSetup setup = CreateSetup(command);
+        using var aborted = new CancellationTokenSource();
+        await aborted.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            setup.Execute(AddBinaryDataCommand.Key, Guid.NewGuid(), cancellationToken: aborted.Token)
+        );
+
+        Assert.Equal(1, command.Executions);
+        var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
+        Assert.Empty(storedInstance.Data);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_WhenAFlaggedRequestIsAborted_DoesNotStartTheLookup()
+    {
+        var command = new TrackingNoOpCommand();
+        await using ControllerSetup setup = CreateSetup(command);
+        using var aborted = new CancellationTokenSource();
+        await aborted.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            setup.Execute(
+                command.GetKey(),
+                Guid.NewGuid(),
+                earlierAttemptUnsettled: true,
+                cancellationToken: aborted.Token
+            )
+        );
+
+        Assert.False(command.Executed);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_RetriedCompletionEvent_RegistersFromCallbackStateWithoutStorage()
+    {
+        var events = new Mock<IEventsClient>();
+        await using ControllerSetup setup = CreateSetup(
+            new CompletedAltinnEvent(events.Object),
+            (_, instance) =>
+                instance.Process = new ProcessState { EndEvent = "EndEvent_1", Status = ProcessStatus.Idle }
+        );
+
+        IActionResult result = await setup.Execute(
+            CompletedAltinnEvent.Key,
+            Guid.NewGuid(),
+            earlierAttemptUnsettled: true
+        );
+
+        Assert.IsType<OkObjectResult>(result);
+        Assert.Single(events.Invocations);
+        Assert.Empty(GetMutationRequests(setup.Services));
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_FlaggedRunOfACommandThatSavesNothing_AfterTheInstanceMovedOn_Succeeds()
+    {
+        var command = new TrackingNoOpCommand();
+        await using ControllerSetup setup = CreateSetup(command);
+        setup.Services.Storage.SetStorageVersions(
+            InstanceOwnerPartyId,
+            setup.InstanceGuid,
+            instanceVersion: 2,
+            processStateVersion: 2
+        );
+
+        IActionResult result = await setup.Execute(command.GetKey(), Guid.NewGuid(), earlierAttemptUnsettled: true);
+
+        Assert.IsType<OkObjectResult>(result);
+        Assert.True(command.Executed);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_WhenTheLookupOfAFlaggedRunIsForbidden_DiagnosesItAndFailsRetryably()
+    {
+        var command = new AddBinaryDataCommand();
+        await using ControllerSetup setup = CreateSetup(services =>
+        {
+            services.Services.AddSingleton<IWorkflowEngineCommand>(command);
+            services.Services.AddTelemetrySink();
+        });
+        setup.Services.Storage.ForbidMutations = true;
+
+        IActionResult denied = await setup.Execute(
+            AddBinaryDataCommand.Key,
+            Guid.NewGuid(),
+            earlierAttemptUnsettled: true
+        );
+
+        var objectResult = Assert.IsType<ObjectResult>(denied);
+        Assert.Equal(StatusCodes.Status500InternalServerError, objectResult.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(objectResult.Value);
+        Assert.False(problem.Extensions.ContainsKey("nonRetryable"));
+        AssertDenialReported(setup);
+        Assert.Equal(0, command.Executions);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Conflict)]
+    [InlineData(HttpStatusCode.BadRequest)]
+    public async Task ExecuteCommand_WhenWorkflowOwnedSaveGetsAnotherStorageFailure_PropagatesWithoutTheDiagnosis(
+        HttpStatusCode status
+    )
+    {
+        await using ControllerSetup setup = CreateSetup(new AddBinaryDataCommand());
+        setup.Services.Storage.ForcedMutationFailureMessage = "unrelated failure";
+        setup.Services.Storage.ForcedMutationFailureStatus = status;
+
+        await Assert.ThrowsAsync<PlatformHttpException>(() => setup.Execute(AddBinaryDataCommand.Key, Guid.NewGuid()));
+
+        Assert.False(LoggedDenialDiagnosis(setup));
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_WhenCommandThrowsAWrappedForbidden_PropagatesWithTheDiagnosis()
+    {
+        await using ControllerSetup setup = CreateSetup(services =>
+        {
+            services.Services.AddSingleton<IWorkflowEngineCommand>(new ThrowWrappedForbiddenCommand());
+            services.Services.AddTelemetrySink();
+        });
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            setup.Execute(ThrowWrappedForbiddenCommand.Key, Guid.NewGuid())
+        );
+
+        Activity callback = AssertDenialReported(setup);
+        Assert.DoesNotContain(exception.Message, callback.StatusDescription, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            Assert.IsType<PlatformHttpException>(exception.InnerException).Message,
+            callback.StatusDescription,
+            StringComparison.Ordinal
+        );
+        Assert.Empty(GetMutationRequests(setup.Services));
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_WhenAcquireIsForbidden_PropagatesWithTheDiagnosis()
+    {
+        await using ControllerSetup setup = CreateSetup(services => services.Services.AddTelemetrySink());
+        setup.Services.Storage.ForbidMutations = true;
+
+        PlatformHttpException exception = await Assert.ThrowsAsync<PlatformHttpException>(() =>
+            setup.Execute(ProcessingStatusAcquirer.Key, stepId: Guid.NewGuid())
+        );
+
+        Assert.Equal(HttpStatusCode.Forbidden, exception.StatusCode);
+        Activity callback = AssertDenialReported(setup);
+        Assert.DoesNotContain(exception.Message, callback.StatusDescription, StringComparison.Ordinal);
+        var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
+        Assert.True(ProcessStatusHelper.IsIdle(storedInstance));
     }
 
     [Fact]
@@ -816,7 +1133,7 @@ public class WorkflowEngineCallbackControllerTests
     public async Task ExecuteCommand_WhenAcquireGetsUnrelatedStorageConflict_PropagatesForTheEngineToRetry()
     {
         await using ControllerSetup setup = CreateSetup(_ => { });
-        setup.Services.Storage.ForcedMutationConflictMessage = "unrelated conflict";
+        setup.Services.Storage.ForcedMutationFailureMessage = "unrelated conflict";
 
         PlatformHttpException exception = await Assert.ThrowsAsync<PlatformHttpException>(() =>
             setup.Execute(ProcessingStatusAcquirer.Key, stepId: Guid.NewGuid())
@@ -832,60 +1149,406 @@ public class WorkflowEngineCallbackControllerTests
     }
 
     [Fact]
-    public async Task ExecuteCommand_WhenRealServiceTaskLazyReadUsesStaleCallbackState_ReturnsConflict()
+    public async Task ExecuteCommand_WhenAFileWasReplacedAndNothingIsCommitted_FailsPermanentlyAndSavesNothing()
     {
-        Guid dataElementId = Guid.NewGuid();
-        await using ControllerSetup setup = CreateSetup(
-            services =>
-            {
-                services.Services.AddSingleton<IServiceTask>(new LazyReadServiceTask(dataElementId));
-                services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
-                    serviceProvider.GetRequiredService<AppImplementationFactory>(),
-                    new MailboxDeliveryEnvelope(serviceProvider.GetRequiredService<WorkflowStateSigner>())
-                ));
-            },
-            (services, instance) =>
-            {
-                instance.Data.Add(
-                    new DataElement
-                    {
-                        Id = dataElementId.ToString(),
-                        InstanceGuid = GetInstanceGuid(instance).ToString(),
-                        DataType = DataTypeId,
-                        ContentType = ContentType,
-                        Filename = "task-data.json",
-                        BlobVersionId = StorageClientInterceptor.CreateBlobVersionId(1),
-                    }
-                );
-                services.Storage.AddDataRaw(
-                    dataElementId,
-                    "stale state"u8.ToArray(),
-                    StorageClientInterceptor.CreateBlobVersionId(1)
-                );
-            }
+        var serviceTask = new LazyReadServiceTask(Guid.NewGuid());
+        await using ControllerSetup setup = CreateLazyReadSetup(serviceTask, "captured"u8.ToArray());
+        ReplaceTheFileInStorage(setup, serviceTask.DataElementId);
+
+        IActionResult result = await setup.Execute(
+            ExecuteServiceTask.Key,
+            stepId: Guid.NewGuid(),
+            LazyReadServiceTask.CommandPayload,
+            collectionKey: "service-task-chain"
         );
-        setup.Services.Storage.SetDataBlobVersionId(dataElementId, StorageClientInterceptor.CreateBlobVersionId(2));
-        string commandPayload = CommandPayloadSerializer.Serialize(
-            new ExecuteServiceTaskPayload(LazyReadServiceTask.ServiceTaskType, ItemIndex: 0)
-        )!;
 
-        IActionResult result = await setup.Execute(ExecuteServiceTask.Key, stepId: Guid.NewGuid(), commandPayload);
-
-        var conflict = Assert.IsType<ConflictObjectResult>(result);
-        Assert.Equal(StatusCodes.Status409Conflict, conflict.StatusCode);
-        var problem = Assert.IsType<ProblemDetails>(conflict.Value);
-        Assert.Equal("Data element content conflict", problem.Title);
-        Assert.Contains("Reload the instance data and retry the request.", problem.Detail, StringComparison.Ordinal);
-        Assert.Contains(dataElementId.ToString(), problem.Detail, StringComparison.Ordinal);
+        Assert.Contains(
+            setup.ServiceProvider.Logs,
+            log =>
+                log.Exception is null
+                && log.FormattedMessage?.Contains(nameof(DataElementContentConflictException), StringComparison.Ordinal)
+                    == true
+        );
+        AssertStaleRead(result);
         var contentRequest = Assert.Single(
             setup.Services.Storage.RequestsResponses,
-            request => request.RequestMethod == HttpMethod.Get
+            request => request.RequestMethod == HttpMethod.Get && request.RequestUrl!.AbsolutePath.Contains("/data/")
         );
         Assert.Equal(
             StorageClientInterceptor.CreateDataETag(1),
             Assert.Single(contentRequest.RequestHeaders.IfMatch).ToString()
         );
-        Assert.Empty(GetMutationRequests(setup.Services));
+        AssertTheOnlyMutationRequestIsALookup(setup);
+    }
+
+    public static TheoryData<string> ResultsAfterACaughtStaleRead => ["completed", "defer", "permanent failure"];
+
+    [Theory]
+    [MemberData(nameof(ResultsAfterACaughtStaleRead))]
+    public async Task ExecuteCommand_WhenTheHandlerCatchesAStaleRead_SettlesItWhateverItReturns(string returned)
+    {
+        ServiceTaskResult afterTheCatch = returned switch
+        {
+            "completed" => ServiceTaskResult.Completed(),
+            "defer" => ServiceTaskResult.Defer(TimeSpan.FromMinutes(1)),
+            "permanent failure" => ServiceTaskResult.FailedPermanent("the file is not as expected"),
+            _ => throw new ArgumentOutOfRangeException(nameof(returned), returned, null),
+        };
+        var serviceTask = new LazyReadServiceTask(Guid.NewGuid(), resultAfterAFailedRead: afterTheCatch);
+        await using ControllerSetup setup = CreateLazyReadSetup(serviceTask, "captured"u8.ToArray());
+        ReplaceTheFileInStorage(setup, serviceTask.DataElementId);
+
+        IActionResult result = await setup.Execute(
+            ExecuteServiceTask.Key,
+            stepId: Guid.NewGuid(),
+            LazyReadServiceTask.CommandPayload,
+            collectionKey: "service-task-chain"
+        );
+
+        AssertStaleRead(result);
+        AssertTheOnlyMutationRequestIsALookup(setup);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_CaughtMissingFile_WithoutAMatchingSaveRetriesAndDiscardsTheDecision()
+    {
+        var task = new LazyReadServiceTask(Guid.NewGuid(), resultAfterAFailedRead: ServiceTaskResult.Completed());
+        await using var setup = CreateLazyReadSetup(task, "captured"u8.ToArray());
+        var (instance, _) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
+        instance.Data.Clear();
+
+        var result = await setup.Execute(ExecuteServiceTask.Key, Guid.NewGuid(), LazyReadServiceTask.CommandPayload);
+
+        var error = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(StatusCodes.Status500InternalServerError, error.StatusCode);
+        Assert.False(Assert.IsType<ProblemDetails>(error.Value).Extensions.ContainsKey("nonRetryable"));
+        AssertTheOnlyMutationRequestIsALookup(setup);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_StepThatReplacedAFile_AnOverlappingRunGoesOnFromTheCommittedSave()
+    {
+        var serviceTask = new LazyReadServiceTask(Guid.NewGuid(), contentToSave: "rewritten"u8.ToArray());
+        await using ControllerSetup setup = CreateLazyReadSetup(serviceTask, "captured"u8.ToArray());
+        Guid stepId = Guid.NewGuid();
+
+        IActionResult committed = await setup.Execute(
+            ExecuteServiceTask.Key,
+            stepId,
+            LazyReadServiceTask.CommandPayload,
+            collectionKey: "service-task-chain"
+        );
+        IActionResult overlapping = await setup.Execute(
+            ExecuteServiceTask.Key,
+            stepId,
+            LazyReadServiceTask.CommandPayload,
+            collectionKey: "service-task-chain"
+        );
+
+        WorkflowCallbackState committedState = setup.DeserializeState(
+            Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(committed).Value).State!
+        );
+        WorkflowCallbackState followedState = setup.DeserializeState(
+            Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(overlapping).Value).State!
+        );
+        Assert.Equal(2, serviceTask.Runs);
+        Assert.Equal(committedState.InstanceVersion, followedState.InstanceVersion);
+        Assert.Equal(
+            Assert.Single(committedState.Instance.Data).BlobVersionId,
+            Assert.Single(followedState.Instance.Data).BlobVersionId
+        );
+        var (_, storedData) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
+        Assert.Equal("rewritten"u8.ToArray(), storedData[serviceTask.DataElementId.ToString()]);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_WhenTheLookupAfterAStaleReadIsForbidden_DiagnosesItAndFailsRetryably()
+    {
+        var serviceTask = new LazyReadServiceTask(Guid.NewGuid());
+        await using ControllerSetup setup = CreateLazyReadSetup(
+            serviceTask,
+            "captured"u8.ToArray(),
+            services => services.Services.AddTelemetrySink()
+        );
+        ReplaceTheFileInStorage(setup, serviceTask.DataElementId);
+        setup.Services.Storage.ForbidMutations = true;
+
+        IActionResult result = await setup.Execute(
+            ExecuteServiceTask.Key,
+            stepId: Guid.NewGuid(),
+            LazyReadServiceTask.CommandPayload,
+            collectionKey: "service-task-chain"
+        );
+
+        var objectResult = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(StatusCodes.Status500InternalServerError, objectResult.StatusCode);
+        Assert.False(Assert.IsType<ProblemDetails>(objectResult.Value).Extensions.ContainsKey("nonRetryable"));
+        AssertDenialReported(setup);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_WhenStaleReadLookupThrows_LogsTheReadConflictAndPropagatesTheLookupFailure()
+    {
+        var task = new LazyReadServiceTask(Guid.NewGuid());
+        await using ControllerSetup setup = CreateLazyReadSetup(task, "captured"u8.ToArray());
+        ReplaceTheFileInStorage(setup, task.DataElementId);
+        setup.Services.Storage.ForcedMutationFailureStatus = HttpStatusCode.ServiceUnavailable;
+        setup.Services.Storage.ForcedMutationFailureMessage = "Storage unavailable";
+
+        var failure = await Assert.ThrowsAsync<PlatformHttpException>(() =>
+            setup.Execute(ExecuteServiceTask.Key, Guid.NewGuid(), LazyReadServiceTask.CommandPayload)
+        );
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, failure.StatusCode);
+        Assert.Contains(
+            setup.ServiceProvider.Logs,
+            log =>
+                log.Exception is null
+                && log.FormattedMessage?.Contains(nameof(DataElementContentConflictException), StringComparison.Ordinal)
+                    == true
+                && log.FormattedMessage?.Contains("LookupFailed", StringComparison.Ordinal) == true
+        );
+    }
+
+    private static void ReplaceTheFileInStorage(ControllerSetup setup, Guid dataElementId) =>
+        setup.Services.Storage.AddDataRaw(
+            dataElementId,
+            "replaced"u8.ToArray(),
+            StorageClientInterceptor.CreateBlobVersionId(2)
+        );
+
+    private static void AssertStaleRead(IActionResult result)
+    {
+        var objectResult = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, objectResult.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(objectResult.Value);
+        Assert.Equal("Stale Read", problem.Title);
+        Assert.Equal(true, problem.Extensions["nonRetryable"]);
+    }
+
+    private static void AssertTheOnlyMutationRequestIsALookup(ControllerSetup setup)
+    {
+        StorageInstanceMutationRequest lookup = DeserializeMutationRequest(
+            Assert.Single(GetMutationRequests(setup.Services)).RequestBody!
+        );
+        Assert.Empty(lookup.CreateDataElements);
+        Assert.Empty(lookup.UpdateDataElements);
+        Assert.Empty(lookup.DeleteDataElements);
+        Assert.Null(lookup.CallerResult);
+    }
+
+    private static ControllerSetup CreateLazyReadSetup(
+        LazyReadServiceTask serviceTask,
+        byte[] capturedContent,
+        Action<MockedServiceCollection>? configureServices = null
+    ) =>
+        CreateSetup(
+            services =>
+            {
+                configureServices?.Invoke(services);
+                services.Services.AddSingleton<IServiceTask>(serviceTask);
+                services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
+                    serviceProvider.GetRequiredService<AppImplementationFactory>(),
+                    new MailboxDeliveryEnvelope(
+                        serviceProvider.GetRequiredService<WorkflowStateSigner>(),
+                        serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
+                    )
+                ));
+                services.Services.AddSingleton(Mock.Of<IProcessEngine>());
+            },
+            (services, instance) => AddFile(services, instance, serviceTask.DataElementId, capturedContent)
+        );
+
+    private static void AddFile(MockedServiceCollection services, Instance instance, Guid id, byte[] content)
+    {
+        string version = StorageClientInterceptor.CreateBlobVersionId(1);
+        instance.Data.Add(
+            new DataElement
+            {
+                Id = id.ToString(),
+                InstanceGuid = GetInstanceGuid(instance).ToString(),
+                DataType = DataTypeId,
+                ContentType = ContentType,
+                Filename = "task-data.json",
+                BlobVersionId = version,
+            }
+        );
+        services.Storage.AddDataRaw(id, content, version);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_CaughtMissingFile_AnOverlappingNoOpReturnsTheCommittedDeletion()
+    {
+        await using var setup = CreateSetup(
+            services =>
+            {
+                services.Services.AddSingleton<IOnTaskEndingHandler, OptionalFileCleanup>();
+                services.Services.AddSingleton<IWorkflowEngineCommand, OnTaskEndingHook>();
+            },
+            (services, instance) => AddFile(services, instance, Guid.NewGuid(), "file"u8.ToArray())
+        );
+        Guid stepId = Guid.NewGuid();
+
+        var committed = await Run();
+        var overlapping = await Run();
+
+        Assert.Empty(overlapping.Instance.Data);
+        Assert.Equal(committed.InstanceVersion, overlapping.InstanceVersion);
+
+        async Task<WorkflowCallbackState> Run()
+        {
+            var result = await setup.Execute(OnTaskEndingHook.Key, stepId);
+            var response = Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(result).Value);
+            return setup.DeserializeState(response.State!);
+        }
+    }
+
+    private sealed class OptionalFileCleanup : IOnTaskEndingHandler
+    {
+        public bool ShouldRunForTask(string taskId) => true;
+
+        public async Task<HandlerResult> Execute(OnTaskEndingContext context)
+        {
+            var data = context.InstanceDataMutator;
+            var file = data.Instance.Data.Single();
+            try
+            {
+                await data.GetBinaryData(file);
+            }
+            catch (PlatformHttpException ex) when (ex.Response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return HandlerResult.Success();
+            }
+
+            data.RemoveDataElement(file);
+            return HandlerResult.Success();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteCommand_PaymentCleanup_AnOverlappingRunFollowsTheCommittedDeletion(bool abandon)
+    {
+        Guid paymentDataElementId = Guid.NewGuid();
+        var paymentProcessor = new Mock<IPaymentProcessor>(MockBehavior.Strict);
+        paymentProcessor.Setup(processor => processor.PaymentProcessorId).Returns("processor");
+        paymentProcessor
+            .Setup(processor =>
+                processor.TerminatePayment(
+                    It.IsAny<Instance>(),
+                    It.IsAny<PaymentInformation>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true);
+        var payment = new PaymentInformation
+        {
+            TaskId = "Task_1",
+            Status = PaymentStatus.Created,
+            OrderDetails = new OrderDetails
+            {
+                PaymentProcessorId = "processor",
+                Currency = "NOK",
+                OrderLines = [],
+                Receiver = new PaymentReceiver(),
+            },
+            PaymentDetails = new PaymentDetails { PaymentId = "payment-1" },
+        };
+        await using ControllerSetup setup = CreateSetup(
+            services =>
+            {
+                services.AddDataType(
+                    new DataType
+                    {
+                        Id = "payment",
+                        TaskIds = ["Task_1"],
+                        AllowedContentTypes = [ContentType],
+                        MaxCount = 1,
+                    }
+                );
+                services
+                    .Mock<IProcessReader>()
+                    .Setup(reader => reader.GetAltinnTaskExtension("Task_1"))
+                    .Returns(
+                        new AltinnTaskExtension
+                        {
+                            PaymentConfiguration = new AltinnPaymentConfiguration
+                            {
+                                PaymentDataType = "payment",
+                                PaymentReceiptPdfDataType = "receipt",
+                            },
+                        }
+                    );
+                services.Services.AddSingleton(paymentProcessor.Object);
+                services.Services.AddSingleton<IProcessTask>(serviceProvider => new PaymentProcessTask(
+                    Mock.Of<IPdfService>(),
+                    serviceProvider.GetRequiredService<IProcessReader>(),
+                    serviceProvider.GetRequiredService<AppImplementationFactory>()
+                ));
+                services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new StartTask(
+                    new ProcessTaskResolver(serviceProvider.GetRequiredService<AppImplementationFactory>())
+                ));
+                services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new AbandonTask(
+                    new ProcessTaskResolver(serviceProvider.GetRequiredService<AppImplementationFactory>())
+                ));
+            },
+            (services, instance) =>
+            {
+                instance.Process = new ProcessState
+                {
+                    Status = ProcessStatus.Processing,
+                    CurrentTask = new ProcessElementInfo
+                    {
+                        ElementId = "Task_1",
+                        AltinnTaskType = AltinnTaskTypes.Payment,
+                    },
+                };
+                instance.Data.Add(
+                    new DataElement
+                    {
+                        Id = paymentDataElementId.ToString(),
+                        InstanceGuid = GetInstanceGuid(instance).ToString(),
+                        DataType = "payment",
+                        ContentType = ContentType,
+                        BlobVersionId = StorageClientInterceptor.CreateBlobVersionId(1),
+                    }
+                );
+                services.Storage.AddDataRaw(
+                    paymentDataElementId,
+                    JsonSerializer.SerializeToUtf8Bytes(payment),
+                    StorageClientInterceptor.CreateBlobVersionId(1)
+                );
+            }
+        );
+        string commandKey = abandon ? AbandonTask.Key : StartTask.Key;
+        string commandPayload = CommandPayloadSerializer.Serialize(new ProcessTaskStagePayload(StageIndex: 0))!;
+        Guid stepId = Guid.NewGuid();
+
+        IActionResult committed = await setup.Execute(commandKey, stepId, commandPayload);
+        IActionResult overlapping = await setup.Execute(commandKey, stepId, commandPayload);
+
+        WorkflowCallbackState committedState = setup.DeserializeState(
+            Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(committed).Value).State!
+        );
+        WorkflowCallbackState followedState = setup.DeserializeState(
+            Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(overlapping).Value).State!
+        );
+        Assert.Empty(committedState.Instance.Data);
+        Assert.Empty(followedState.Instance.Data);
+        Assert.Equal(committedState.InstanceVersion, followedState.InstanceVersion);
+        Assert.Equal(committedState.ProcessStateVersion, followedState.ProcessStateVersion);
+        var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
+        Assert.Empty(storedInstance.Data);
+        paymentProcessor.Verify(
+            processor =>
+                processor.TerminatePayment(
+                    It.IsAny<Instance>(),
+                    It.IsAny<PaymentInformation>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
     }
 
     [Fact]
@@ -905,6 +1568,18 @@ public class WorkflowEngineCallbackControllerTests
         Assert.Equal(ended, storedInstance.Status.Archived);
         Assert.True(capturedState.Instance.Status.IsArchived);
         Assert.Equal(ended, capturedState.Instance.Status.Archived);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_StepThatRunsNoServiceTask_SavesWithoutACallerResult()
+    {
+        await using ControllerSetup setup = CreateSetup(new StageEndedProcessCommand(DateTime.UtcNow));
+
+        IActionResult result = await setup.Execute(StageEndedProcessCommand.Key, stepId: Guid.NewGuid());
+
+        Assert.IsType<OkObjectResult>(result);
+        string requestBody = Assert.Single(GetMutationRequests(setup.Services)).RequestBody!;
+        Assert.DoesNotContain("callerResult", requestBody, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1044,9 +1719,9 @@ public class WorkflowEngineCallbackControllerTests
     }
 
     [Fact]
-    public async Task ExecuteCommand_DeleteDataOnProcessEnd_DeletesLockedDataAndKeepsProcessing()
+    public async Task ExecuteCommand_DeleteDataOnProcessEnd_DeletesDataAndKeepsProcessing()
     {
-        Guid lockedDataElementId = Guid.NewGuid();
+        Guid dataElementId = Guid.NewGuid();
         var ended = new DateTime(2026, 7, 24, 8, 30, 0, DateTimeKind.Utc);
         await using ControllerSetup setup = CreateSetup(
             services =>
@@ -1068,18 +1743,17 @@ public class WorkflowEngineCallbackControllerTests
                 instance.Data.Add(
                     new DataElement
                     {
-                        Id = lockedDataElementId.ToString(),
+                        Id = dataElementId.ToString(),
                         InstanceGuid = GetInstanceGuid(instance).ToString(),
                         DataType = DataTypeId,
                         ContentType = ContentType,
-                        Filename = "locked.json",
-                        Locked = true,
+                        Filename = "data.json",
                         BlobVersionId = StorageClientInterceptor.CreateBlobVersionId(1),
                     }
                 );
                 services.Storage.AddDataRaw(
-                    lockedDataElementId,
-                    """{"locked":true}"""u8.ToArray(),
+                    dataElementId,
+                    """{"value":1}"""u8.ToArray(),
                     StorageClientInterceptor.CreateBlobVersionId(1)
                 );
             }
@@ -1097,8 +1771,7 @@ public class WorkflowEngineCallbackControllerTests
         Assert.Equal(ProcessStatus.Processing, mutation.ExpectedProcessStatus);
         Assert.Null(mutation.ProcessState);
         var delete = Assert.Single(mutation.DeleteDataElements);
-        Assert.Equal(lockedDataElementId, delete.DataElementId);
-        Assert.True(delete.IgnoreLock);
+        Assert.Equal(dataElementId, delete.DataElementId);
         Assert.Null(mutation.DeleteInstance);
         Assert.Empty(mutation.CreateDataElements);
         Assert.Empty(mutation.UpdateDataElements);
@@ -1139,10 +1812,14 @@ public class WorkflowEngineCallbackControllerTests
         await using ControllerSetup setup = CreateSetup(
             services =>
             {
+                services.Services.AddTelemetrySink();
                 services.Services.AddSingleton<IServiceTask>(new FailingServiceTask());
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
                     serviceProvider.GetRequiredService<AppImplementationFactory>(),
-                    new MailboxDeliveryEnvelope(serviceProvider.GetRequiredService<WorkflowStateSigner>())
+                    new MailboxDeliveryEnvelope(
+                        serviceProvider.GetRequiredService<WorkflowStateSigner>(),
+                        serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
+                    )
                 ));
             },
             (_, instance) =>
@@ -1163,6 +1840,16 @@ public class WorkflowEngineCallbackControllerTests
 
         var error = Assert.IsType<ObjectResult>(result);
         Assert.Equal(StatusCodes.Status500InternalServerError, error.StatusCode);
+        Assert.Contains(
+            FailingServiceTask.Failure,
+            Assert.IsType<ProblemDetails>(error.Value).Detail,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(
+            FailingServiceTask.Failure,
+            CallbackActivity(setup).StatusDescription,
+            StringComparison.Ordinal
+        );
         Assert.Empty(GetMutationRequests(setup.Services));
         var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
         Assert.Equal(ProcessStatus.Processing, storedInstance.Process?.Status);
@@ -1223,7 +1910,10 @@ public class WorkflowEngineCallbackControllerTests
                 services.Services.AddSingleton<IServiceTask>(new ChangingServiceTask(stageChange, defer));
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
                     serviceProvider.GetRequiredService<AppImplementationFactory>(),
-                    new MailboxDeliveryEnvelope(serviceProvider.GetRequiredService<WorkflowStateSigner>())
+                    new MailboxDeliveryEnvelope(
+                        serviceProvider.GetRequiredService<WorkflowStateSigner>(),
+                        serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
+                    )
                 ));
             },
             (_, instance) =>
@@ -1281,6 +1971,7 @@ public class WorkflowEngineCallbackControllerTests
         services.Services.AddSingleton<WorkflowCallbackStateService>();
         services.Services.AddTransient<ProcessingStatusAcquirer>();
         services.Services.AddTransient<WorkflowStateSigner>();
+        services.Services.AddSingleton<WorkflowDataEncryptor>();
         var stateSigningCode = new AppCode
         {
             Id = "test-secret-id",
@@ -1340,6 +2031,31 @@ public class WorkflowEngineCallbackControllerTests
 
     private static Guid GetInstanceGuid(Instance instance) => Guid.Parse(instance.Id!.Split('/')[1]);
 
+    private static Activity CallbackActivity(ControllerSetup setup) =>
+        Assert.Single(
+            setup.ServiceProvider.GetRequiredService<TelemetrySink>().CapturedActivities,
+            activity => activity.OperationName.EndsWith(".Callback", StringComparison.Ordinal)
+        );
+
+    private static Activity AssertDenialReported(ControllerSetup setup)
+    {
+        Assert.True(LoggedDenialDiagnosis(setup));
+        Activity callback = CallbackActivity(setup);
+        Assert.Equal(true, callback.GetTagItem(Telemetry.InternalLabels.ServiceOwnerAuthorizationDenied));
+        Assert.Equal("service_owner_authorization_denied", callback.GetTagItem("error.type"));
+        Assert.Equal(ActivityStatusCode.Error, callback.Status);
+        return callback;
+    }
+
+    private static bool LoggedDenialDiagnosis(ControllerSetup setup)
+    {
+        string diagnosis = ServiceOwnerAuthorizationDiagnostics.Describe(setup.Services.AppMetadata);
+        return setup.ServiceProvider.Logs.Exists(log =>
+            log.LogLevel == LogLevel.Error
+            && log.FormattedMessage?.Contains(diagnosis, StringComparison.Ordinal) == true
+        );
+    }
+
     private static List<Altinn.App.Tests.Common.Mocks.StorageClientInterceptor.RequestResponse> GetMutationRequests(
         MockedServiceCollection services
     ) =>
@@ -1382,14 +2098,31 @@ public class WorkflowEngineCallbackControllerTests
         }
     }
 
+    // Like app code a command runs without catching, such as IInstantiationProcessor.DataCreation.
+    private sealed class ThrowWrappedForbiddenCommand : IWorkflowEngineCommand
+    {
+        public const string Key = "ThrowWrappedForbiddenForCallbackTest";
+
+        public string GetKey() => Key;
+
+        public Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context) =>
+            throw new InvalidOperationException(
+                "Data creation failed",
+                new PlatformHttpException(HttpStatusCode.Forbidden, "Storage refused the request")
+            );
+    }
+
     private sealed class AddBinaryDataCommand : IWorkflowEngineCommand
     {
         public const string Key = "AddBinaryDataForCallbackTest";
+
+        public int Executions { get; private set; }
 
         public string GetKey() => Key;
 
         public Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context)
         {
+            Executions++;
             context.InstanceDataMutator.AddBinaryDataElement(
                 DataTypeId,
                 ContentType,
@@ -1400,18 +2133,46 @@ public class WorkflowEngineCallbackControllerTests
         }
     }
 
-    private sealed class LazyReadServiceTask(Guid dataElementId) : IServiceTask
+    private sealed class LazyReadServiceTask(
+        Guid dataElementId,
+        byte[]? contentToSave = null,
+        ServiceTaskResult? resultAfterAFailedRead = null
+    ) : IServiceTask
     {
         public const string ServiceTaskType = "LazyReadForCallbackTest";
 
+        public static string CommandPayload =>
+            CommandPayloadSerializer.Serialize(new ExecuteServiceTaskPayload(ServiceTaskType, ItemIndex: 0))!;
+
+        public Guid DataElementId => dataElementId;
+
+        public int Runs { get; private set; }
+
         public string Type => ServiceTaskType;
 
-        public ServiceTaskPipeline DefineExecute(PipelineBuilder pipeline) => pipeline.Finally(Execute);
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
 
         public async Task<ServiceTaskResult> Execute(StageContext context)
         {
-            await context.InstanceDataMutator.GetBinaryData(new DataElementIdentifier(dataElementId));
-            return ServiceTaskResult.Success();
+            Runs++;
+            try
+            {
+                await context.InstanceDataMutator.GetBinaryData(new DataElementIdentifier(dataElementId));
+            }
+            catch (Exception) when (resultAfterAFailedRead is not null)
+            {
+                return resultAfterAFailedRead;
+            }
+
+            if (contentToSave is not null)
+            {
+                context.InstanceDataMutator.UpdateBinaryDataElement(
+                    new DataElementIdentifier(dataElementId),
+                    ContentType,
+                    contentToSave
+                );
+            }
+            return ServiceTaskResult.Completed();
         }
     }
 
@@ -1423,7 +2184,7 @@ public class WorkflowEngineCallbackControllerTests
 
         public StageContext? ReceivedContext { get; private set; }
 
-        public ServiceTaskPipeline DefineExecute(PipelineBuilder pipeline) => pipeline.Finally(Execute);
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
 
         public Task<ServiceTaskResult> Execute(StageContext context)
         {
@@ -1438,7 +2199,7 @@ public class WorkflowEngineCallbackControllerTests
                 );
             }
 
-            return Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            return Task.FromResult(ServiceTaskResult.Completed());
         }
     }
 
@@ -1448,7 +2209,7 @@ public class WorkflowEngineCallbackControllerTests
 
         public string Type => ServiceTaskType;
 
-        public ServiceTaskPipeline DefineExecute(PipelineBuilder pipeline) => pipeline.Finally(Execute);
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
 
         public Task<ServiceTaskResult> Execute(StageContext context)
         {
@@ -1458,7 +2219,7 @@ public class WorkflowEngineCallbackControllerTests
                 "service-task-output.json",
                 "{}"u8.ToArray()
             );
-            return Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success(action));
+            return Task.FromResult(ServiceTaskResult.EndTask(action));
         }
     }
 
@@ -1468,13 +2229,13 @@ public class WorkflowEngineCallbackControllerTests
 
         public string Type => ServiceTaskType;
 
-        public ServiceTaskPipeline DefineExecute(PipelineBuilder pipeline) => pipeline.Finally(Execute);
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
 
         public Task<ServiceTaskResult> Execute(StageContext context)
         {
             stageChange(context.InstanceDataMutator);
-            return Task.FromResult<ServiceTaskResult>(
-                defer ? ServiceTaskResult.Defer(TimeSpan.FromMinutes(1)) : ServiceTaskResult.Success()
+            return Task.FromResult(
+                defer ? ServiceTaskResult.Defer(TimeSpan.FromMinutes(1)) : ServiceTaskResult.Completed()
             );
         }
     }
@@ -1482,13 +2243,14 @@ public class WorkflowEngineCallbackControllerTests
     private sealed class FailingServiceTask : IServiceTask
     {
         public const string ServiceTaskType = "FailDurableServiceTaskForCallbackTest";
+        public const string Failure = "Expected failure";
 
         public string Type => ServiceTaskType;
 
-        public ServiceTaskPipeline DefineExecute(PipelineBuilder pipeline) => pipeline.Finally(Execute);
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
 
         public Task<ServiceTaskResult> Execute(StageContext context) =>
-            Task.FromResult<ServiceTaskResult>(ServiceTaskResult.FailedRetryable("Expected failure"));
+            Task.FromResult(ServiceTaskResult.FailedRetryable(Failure));
     }
 
     private sealed class StageEndedProcessCommand(DateTime ended) : IWorkflowEngineCommand
@@ -1572,8 +2334,20 @@ public class WorkflowEngineCallbackControllerTests
             Guid stepId,
             string? commandPayload = null,
             string? collectionKey = null,
-            Actor? actor = null
-        ) => Execute(commandKey, stepId, commandPayload, FixtureExecutionReferenceTime, collectionKey, actor);
+            Actor? actor = null,
+            bool earlierAttemptUnsettled = false,
+            CancellationToken cancellationToken = default
+        ) =>
+            Execute(
+                commandKey,
+                stepId,
+                commandPayload,
+                FixtureExecutionReferenceTime,
+                collectionKey,
+                actor,
+                earlierAttemptUnsettled,
+                cancellationToken
+            );
 
         public async Task<IActionResult> Execute(
             string commandKey,
@@ -1581,7 +2355,9 @@ public class WorkflowEngineCallbackControllerTests
             string? commandPayload,
             DateTimeOffset executionReferenceTime,
             string? collectionKey = null,
-            Actor? actor = null
+            Actor? actor = null,
+            bool earlierAttemptUnsettled = false,
+            CancellationToken cancellationToken = default
         )
         {
             Controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
@@ -1594,19 +2370,19 @@ public class WorkflowEngineCallbackControllerTests
             {
                 CommandKey = commandKey,
                 Payload = commandPayload,
-                Actor = actor ?? new Actor { UserId = 42, Language = "nb" },
                 WorkflowId = WorkflowId,
                 StepId = stepId,
                 ExecutionReferenceTime = executionReferenceTime,
                 State = State,
+                EarlierAttemptUnsettled = earlierAttemptUnsettled,
             };
             // What the callback scheme would authenticate for a token minted for this actor.
             Controller.HttpContext.User = new ClaimsPrincipal(
                 new ClaimsIdentity(
                     [
                         new Claim(
-                            JwtClaimTypes.WorkflowCallback.ActorHash,
-                            WorkflowCallbackTokenGenerator.ActorHash(payload.Actor)
+                            JwtClaimTypes.WorkflowCallback.Actor,
+                            WorkflowCallbackActorClaim.Serialize(actor ?? DefaultActor)
                         ),
                     ],
                     WorkflowEngineCallbackDefaults.AuthenticationScheme
@@ -1620,7 +2396,7 @@ public class WorkflowEngineCallbackControllerTests
                 InstanceGuid,
                 commandKey,
                 payload,
-                CancellationToken.None
+                cancellationToken
             );
         }
 

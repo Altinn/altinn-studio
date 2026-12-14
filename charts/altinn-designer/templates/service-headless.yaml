@@ -1,0 +1,17 @@
+# The Designer pods' own addresses, from which the load balancer picks one pod for each browser; see "Each browser stays
+# on one Designer pod" in src/load-balancer/nginx.conf.template.
+apiVersion: v1
+kind: Service
+metadata:
+  name: altinn-designer-headless
+  labels:
+    run: altinn-designer
+spec:
+  clusterIP: None
+  ports:
+    - port: {{ .Values.image.containerPort }}
+      targetPort: {{ .Values.image.containerPort }}
+      protocol: TCP
+      appProtocol: http
+  selector:
+    run: altinn-designer

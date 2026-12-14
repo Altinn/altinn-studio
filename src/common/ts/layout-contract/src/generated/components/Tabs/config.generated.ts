@@ -1,9 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import {
-  ComponentBase,
-  ISummaryOverridesCommon,
-  TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, ISummaryOverridesCommon, TRBSummarizable } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompTabsExternal extends ComponentBase {
   type: 'Tabs';
@@ -55,4 +52,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: TabsSummaryOverridesWithRef;
 };
 
-// Source hash: a7b46e5903e19f89d1d26d74374044e9ff343b396d9054af32e5e182b3344590
+// Source hash: 39e08dc52b74822ddd8e9084a0c2cfdf444303de68598191fe4d02055347264a

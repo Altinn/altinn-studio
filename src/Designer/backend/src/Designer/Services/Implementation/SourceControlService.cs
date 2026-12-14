@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
@@ -1185,24 +1186,31 @@ public class SourceControlService(
     }
 
     /// <inheritdoc/>
-    public Dictionary<string, FolderHistory> GetTopLevelFolderHistory(AltinnRepoEditingContext editingContext)
+    public Dictionary<string, FolderHistory> GetTopLevelFolderHistory(
+        AltinnRepoEditingContext editingContext,
+        CancellationToken cancellationToken = default
+    )
     {
         using var activity = StartActivity(editingContext);
         return ExecuteWithTelemetry(
             activity,
-            editingContext,
-            static (self, editingContext) =>
+            (editingContext, cancellationToken),
+            static (self, ctx) =>
                 ReadTopLevelFolderHistory(
                     self._repositorySettings.GetServicePath(
-                        editingContext.Org,
-                        editingContext.Repo,
-                        editingContext.Developer
-                    )
+                        ctx.editingContext.Org,
+                        ctx.editingContext.Repo,
+                        ctx.editingContext.Developer
+                    ),
+                    ctx.cancellationToken
                 )
         );
     }
 
-    private static Dictionary<string, FolderHistory> ReadTopLevelFolderHistory(string localPath)
+    private static Dictionary<string, FolderHistory> ReadTopLevelFolderHistory(
+        string localPath,
+        CancellationToken cancellationToken
+    )
     {
         if (!LibGit2Sharp.Repository.IsValid(localPath))
         {
@@ -1228,7 +1236,11 @@ public class SourceControlService(
             .ToList();
         Dictionary<ObjectId, HashSet<string>[]> changedFoldersByCommit = commits.ToDictionary(
             commit => commit.Id,
-            commit => GetTopLevelFoldersChangedFromEachParent(repo, commit)
+            commit =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return GetTopLevelFoldersChangedFromEachParent(repo, commit);
+            }
         );
 
         // Follows the history of each folder like `git log -- <folder>` does by default: a merge that left the
@@ -1244,6 +1256,7 @@ public class SourceControlService(
         Dictionary<string, DateTimeOffset> firstCommitTimes = [];
         foreach (LibGit2Sharp.Commit commit in commits)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!foldersToFollow.Remove(commit.Id, out HashSet<string>? folders))
             {
                 continue;
@@ -1914,7 +1927,7 @@ public class SourceControlService(
             TReturn result = action(this, context);
             return result;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             RecordException(activity, ex);
             throw;

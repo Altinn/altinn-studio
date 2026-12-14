@@ -1,0 +1,6 @@
+# expect: /spec/telemetry UnknownField name=telemetry known=runtimeVersion,scaling,secrets,environments
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  telemetry:
+    traces: all

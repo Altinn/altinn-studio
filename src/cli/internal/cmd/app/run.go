@@ -53,6 +53,8 @@ type DotnetRunSpec struct {
 
 // DotnetRunOptions contains native run-specific app options.
 type DotnetRunOptions struct {
+	// OTLPEndpoint is the environment's collector while it runs, and empty otherwise.
+	OTLPEndpoint            string
 	AppFrontendAssetBaseUrl string
 	RandomHostPort          bool
 }
@@ -66,6 +68,8 @@ type DockerRunSpec struct {
 
 // DockerRunOptions contains docker run-specific app options.
 type DockerRunOptions struct {
+	// OTLPEndpoint is the environment's collector while it runs, and empty otherwise.
+	OTLPEndpoint            string
 	ImageTag                string
 	AppFrontendAssetBaseUrl string
 	RandomHostPort          bool
@@ -140,7 +144,15 @@ func (s *Service) BuildDotnetRunSpec(
 		AppArgs:        args,
 		BuildArgs:      []string{"build", projectPath},
 		TargetPathArgs: []string{"msbuild", projectPath, "-getProperty:TargetPath"},
-		Env:            newAppRunEnv(env, baseURL, topology, opts.AppFrontendAssetBaseUrl, secretsDir, ""),
+		Env: newAppRunEnv(
+			env,
+			baseURL,
+			topology,
+			opts.AppFrontendAssetBaseUrl,
+			secretsDir,
+			"",
+			opts.OTLPEndpoint,
+		),
 	}, nil
 }
 
@@ -277,6 +289,7 @@ func (s *Service) BuildDockerRunSpec(
 				opts.AppFrontendAssetBaseUrl,
 				appsecrets.ContainerDir,
 				keysDirEnv,
+				opts.OTLPEndpoint,
 			),
 			Command: args,
 			CapAdd:  nil,
@@ -292,13 +305,17 @@ func (s *Service) BuildDockerRunSpec(
 // handling the localtest containers use: the mounted secrets are owner-only on the host, and a deployed app
 // likewise runs as the one user that can read its secret. The image's own user (uid 1000) could not read
 // them on a Linux host with another uid.
-func (s *Service) PrepareDockerRun(spec *DockerRunSpec, toolchain types.ContainerToolchain) error {
+func (s *Service) PrepareDockerRun(
+	ctx context.Context,
+	spec *DockerRunSpec,
+	client components.RuntimeClient,
+) error {
 	if spec.KeysDir != "" {
 		if err := os.MkdirAll(spec.KeysDir, osutil.DirPermOwnerOnly); err != nil {
 			return fmt.Errorf("create app directory %s: %w", filepath.Base(spec.KeysDir), err)
 		}
 	}
-	user, usernsMode, relabel := components.RuntimeUser(toolchain)
+	user, usernsMode, relabel := components.RuntimeUser(ctx, client)
 	spec.Config.User = user
 	spec.Config.UsernsMode = usernsMode
 	spec.Config.Volumes = components.RelabelBindMounts(spec.Config.Volumes, relabel)

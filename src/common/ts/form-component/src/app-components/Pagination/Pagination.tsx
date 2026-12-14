@@ -1,9 +1,5 @@
-import React from 'react';
+import type { HTMLAttributes } from 'react';
 
-import {
-  useIsMobile,
-  useIsMobileOrTablet,
-} from '@app/form-component/app-components/hooks/useDeviceWidths';
 import {
   Field,
   Label,
@@ -13,6 +9,7 @@ import {
 } from '@digdir/designsystemet-react';
 import type { UsePaginationProps } from '@digdir/designsystemet-react';
 
+import { useIsMobile, useIsMobileOrTablet } from '../hooks/useDeviceWidths';
 import classes from './Pagination.module.css';
 
 export type PaginationProps = {
@@ -31,7 +28,7 @@ export type PaginationProps = {
   pageAriaLabelTemplate?: string;
   onPageSizeChange: (value: number) => void;
   setCurrentPage: (pageNumber: number) => void;
-} & Omit<React.HTMLAttributes<HTMLElement>, 'onChange'> &
+} & Omit<HTMLAttributes<HTMLElement>, 'onChange'> &
   Pick<UsePaginationProps, 'onChange'>;
 
 export const Pagination = ({

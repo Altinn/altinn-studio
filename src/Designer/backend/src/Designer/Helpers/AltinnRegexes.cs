@@ -8,6 +8,9 @@ public partial class AltinnRegexes
     [GeneratedRegex("^[a-zA-Z0-9][a-zA-Z0-9-_\\.]*$")]
     public static partial Regex AltinnOrganizationNameRegex();
 
+    [GeneratedRegex("^[a-zA-Z0-9][a-zA-Z0-9-_\\.]*$")]
+    public static partial Regex AltinnDeveloperNameRegex();
+
     [GeneratedRegex("^(?!datamodels$)[a-z]+[a-z0-9-]+[a-z0-9]$")]
     public static partial Regex AltinnAppNameRegex();
 

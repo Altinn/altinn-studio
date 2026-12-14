@@ -58,8 +58,8 @@ _One run, as the user sees it._
 
 Some requests do not give changes:
 
-- A question that is not about Altinn app development gets a polite decline.
-- In workflow mode, an unsafe request gets a rejection, with suggestions for a safer request.
+- A message that does not seem to be about the app or Altinn Studio gets a decline that asks what the user means.
+- An unsafe request gets a rejection.
 - If the assistant cannot tell what to change, its answer says what it needs.
 - If an uploaded document contains instructions to the assistant, the user gets a warning. The assistant does not obey these instructions.
 

@@ -18,18 +18,21 @@ internal sealed class ProcessEngineAuthorizer : IProcessEngineAuthorizer
     private readonly IAuthorizationService _authorizationService;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly AppImplementationFactory _appImplementationFactory;
+    private readonly IProcessReader _processReader;
     private readonly ILogger<ProcessEngineAuthorizer> _logger;
 
     public ProcessEngineAuthorizer(
         IAuthorizationService authorizationService,
         IHttpContextAccessor httpContextAccessor,
         AppImplementationFactory appImplementationFactory,
+        IProcessReader processReader,
         ILogger<ProcessEngineAuthorizer> logger
     )
     {
         _authorizationService = authorizationService;
         _httpContextAccessor = httpContextAccessor;
         _appImplementationFactory = appImplementationFactory;
+        _processReader = processReader;
         _logger = logger;
     }
 
@@ -54,7 +57,8 @@ internal sealed class ProcessEngineAuthorizer : IProcessEngineAuthorizer
         string currentTaskId = instance.Process.CurrentTask.ElementId;
         string altinnTaskType = instance.Process.CurrentTask.AltinnTaskType;
 
-        // When an action is provided we only allow process next if that action is allowed.
+        string[] actionsThatAllowProcessNextForTaskType = GetActionsThatAllowProcessNext(altinnTaskType);
+
         if (action is not null)
         {
             bool isPerformedActionAuthorized = await _authorizationService.AuthorizeAction(
@@ -72,11 +76,19 @@ internal sealed class ProcessEngineAuthorizer : IProcessEngineAuthorizer
                 isPerformedActionAuthorized
             );
 
-            return isPerformedActionAuthorized;
-        }
+            if (!isPerformedActionAuthorized)
+            {
+                return false;
+            }
 
-        // When no action is provided we check if the user is authorized for at least one of the actions that allow process next for the current task type.
-        string[] actionsThatAllowProcessNextForTaskType = GetActionsThatAllowProcessNext(altinnTaskType);
+            if (
+                actionsThatAllowProcessNextForTaskType.Contains(action)
+                || (action == "reject" && _processReader.IsActionAllowedForTask(currentTaskId, action))
+            )
+            {
+                return true;
+            }
+        }
 
         var isAnyActionAuthorized = false;
         foreach (string actionToAuthorize in actionsThatAllowProcessNextForTaskType)
@@ -98,7 +110,7 @@ internal sealed class ProcessEngineAuthorizer : IProcessEngineAuthorizer
         }
 
         _logger.LogInformation(
-            "Process next performed without an action. Authorizing based on task type {AltinnTaskType}, which means using action(s) [{Actions}]. Authorization result: {IsAnyActionAuthorized}.",
+            "Authorizing process next for task type {AltinnTaskType} with action(s) [{Actions}]. Authorization result: {IsAnyActionAuthorized}.",
             altinnTaskType,
             string.Join(",", actionsThatAllowProcessNextForTaskType),
             isAnyActionAuthorized
@@ -111,7 +123,7 @@ internal sealed class ProcessEngineAuthorizer : IProcessEngineAuthorizer
         _httpContextAccessor.HttpContext ?? throw new ProcessException("No HTTP context available");
 
     /// <summary>
-    /// Get all actions that allow process next for the given task type. Meant to be used to authorize the process next when no action is provided.
+    /// Get all actions that allow process next for the given task type.
     /// </summary>
     /// <remarks>
     /// Every service task, built-in or registered by the app, is allowed by <c>write</c>: the workflow engine runs it

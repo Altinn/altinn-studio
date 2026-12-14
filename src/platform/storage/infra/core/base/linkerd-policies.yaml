@@ -1,0 +1,36 @@
+apiVersion: policy.linkerd.io/v1beta3
+kind: Server
+metadata:
+  name: storage-http
+spec:
+  podSelector:
+    matchLabels:
+      app: storage
+  port: 5010
+  proxyProtocol: HTTP/1
+---
+apiVersion: policy.linkerd.io/v1alpha1
+kind: MeshTLSAuthentication
+metadata:
+  name: storage-callers
+spec:
+  # Storage itself and the callers in allowed-clients.yaml for altinn-storage in
+  # Altinn/altinn-platform-dis-proxies.
+  identities:
+    - "storage.product-studio-storage.serviceaccount.identity.linkerd.cluster.local"
+    - "authz-api.product-authorization.serviceaccount.identity.linkerd.cluster.local"
+    - "rr-api.product-resource-registry.serviceaccount.identity.linkerd.cluster.local"
+---
+apiVersion: policy.linkerd.io/v1alpha1
+kind: AuthorizationPolicy
+metadata:
+  name: storage-allow-callers
+spec:
+  targetRef:
+    group: policy.linkerd.io
+    kind: Server
+    name: storage-http
+  requiredAuthenticationRefs:
+    - group: policy.linkerd.io
+      kind: MeshTLSAuthentication
+      name: storage-callers

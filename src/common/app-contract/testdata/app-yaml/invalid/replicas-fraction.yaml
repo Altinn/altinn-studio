@@ -1,0 +1,8 @@
+# expect: /spec/scaling/horizontal/fixed/replicas NotAWholeNumber value=2.5
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    horizontal:
+      fixed:
+        replicas: 2.5

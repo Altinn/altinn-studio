@@ -1,4 +1,4 @@
-import { AnySummaryOverride, ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { AnySummaryOverride, ComponentBase } from '../../common.generated';
 
 export interface SummaryOverrideForPage {
   pageId: string;
@@ -33,4 +33,4 @@ export type CompSummary2Serialized = {
   textResourceBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: 1ceeffd441d7717f57846b223b1e9208d83867e92df95742f67febc8e921f89d
+// Source hash: 8b557f22fcde5fa848f78cb58f7c93e830bce5a94ababae835bff19a780e1203

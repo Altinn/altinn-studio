@@ -569,6 +569,43 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         StorageAuthenticationMethod? authenticationMethod,
         StorageWritePreconditions? preconditions,
         CancellationToken cancellationToken
+    ) =>
+        await PostInstanceMutation(
+            instanceOwnerPartyId,
+            instanceGuid,
+            mutation,
+            contentParts,
+            authenticationMethod,
+            preconditions,
+            cancellationToken
+        ) ?? throw new JsonException("Storage answered an instance mutation with no content");
+
+    // Storage reads a mutation with no operations under an idempotency key as a lookup.
+    Task<InstanceMutationWithStorageMetadata?> IInstanceMutationClient.LookUpCommittedInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        StorageAuthenticationMethod authenticationMethod,
+        StorageWritePreconditions preconditions,
+        CancellationToken cancellationToken
+    ) =>
+        PostInstanceMutation(
+            instanceOwnerPartyId,
+            instanceGuid,
+            new StorageInstanceMutationRequest(),
+            new Dictionary<string, StorageInstanceMutationContent>(),
+            authenticationMethod,
+            preconditions,
+            cancellationToken
+        );
+
+    private async Task<InstanceMutationWithStorageMetadata?> PostInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        StorageInstanceMutationRequest mutation,
+        IReadOnlyDictionary<string, StorageInstanceMutationContent> contentParts,
+        StorageAuthenticationMethod? authenticationMethod,
+        StorageWritePreconditions? preconditions,
+        CancellationToken cancellationToken
     )
     {
         using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
@@ -581,7 +618,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         );
 
         using HttpContent content = CreateInstanceMutationContent(mutation, contentParts);
-        HttpResponseMessage response = await SendStorageRequest(
+        using HttpResponseMessage response = await SendStorageRequest(
             HttpMethod.Post,
             token,
             apiUrl,
@@ -589,6 +626,11 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             preconditions,
             cts.Token
         );
+
+        if (response.StatusCode == HttpStatusCode.NoContent)
+        {
+            return null;
+        }
 
         if (response.IsSuccessStatusCode)
         {
@@ -604,7 +646,8 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
                 instance,
                 StorageResponseMetadata.ReadVersionMetadata(response),
                 mutationResponse.CreatedDataElementIds,
-                mutationResponse.Replayed
+                mutationResponse.Replayed,
+                mutationResponse.CallerResult
             );
         }
 

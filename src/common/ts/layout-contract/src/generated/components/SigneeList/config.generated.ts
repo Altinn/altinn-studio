@@ -1,5 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompSigneeListExternal extends ComponentBase {
   type: 'SigneeList';
@@ -40,4 +41,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: b89b2df47265c4e3c85d8683e01f11e992e4b28301a049181658799b6dcc0137
+// Source hash: 76c7879ef374a294a079786254b749833c1d43a512f960b6cf461793e3496ac6

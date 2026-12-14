@@ -29,7 +29,7 @@ ENVIRONMENTS = ("local", "dev", "prod", "ci")
 # The actor_prompt digest uses this session date. With the real date, the digest changes every day.
 DIGEST_SESSION_DATE = date(2000, 1, 1)
 
-LIVE_ROLES = ("actor", "planner", "default", "decision")
+LIVE_ROLES = ("actor", "planner", "decision")
 
 
 def _git(*args: str) -> str | None:
@@ -149,8 +149,6 @@ def _models_and_sampling() -> tuple[dict[str, str], dict[str, str]]:
     models = {role: resolved[role] for role in LIVE_ROLES if role in resolved}
     config = base_config.BaseConfig
     sampling = {
-        "temperature": _sampling_value(config.LLM_TEMPERATURE),
-        "temperature_planner": _sampling_value(config.LLM_TEMPERATURE_PLANNER),
         # The live knob for the gpt reasoning models, which the gates run on.
         "reasoning_effort": _sampling_value(config.LLM_REASONING_EFFORT),
     }
