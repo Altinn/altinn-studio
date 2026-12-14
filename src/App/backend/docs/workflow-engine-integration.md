@@ -408,10 +408,6 @@ A workflow runs its later steps on whatever app version is running then, with th
 command keys, payloads and step lists that the enqueueing version wrote. A change to any of them decides whether those
 workflows keep working or fail with a permanent error that names the problem.
 
-Finish pending mailbox mints on the previous preview before upgrading. If a mint saved fields derived from cached
-forms and its response was lost, a retry on the new version recovers the mailbox but keeps the old instance version.
-Storage can then reject the send's save.
-
 A step names its pipeline item by position, so reshaping a pipeline in flight is the same problem. The
 [authoring guide](service-task-pipelines.md#redeploys-and-in-flight-workflows) leaves it to the app developer, and the
 app does not guard against it. Names would not help either, since a redeploy can change what a stage does.
