@@ -3,6 +3,11 @@ FROM ghcr.io/actions/actions-runner:2.338.2@sha256:6d0b2d80d80f143f77dcb676e5092
 ARG GO_VERSION=1.27.3
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
 ARG KUBECTL_VERSION=1.35.9
+# renovate: datasource=github-releases depName=kubernetes-sigs/kind
+ARG KIND_VERSION=0.33.0
+# Keep YQ_SHA256 in sync with YQ_VERSION.
+ARG YQ_VERSION=4.54.1
+ARG YQ_SHA256=8e34fc298390875de416e6a4afcb8cabeceb25d9aa8506c1a2f9353cf702ea5f
 ARG NODE_CHANNEL=22
 ARG YARN_CHANNEL=stable
 ARG RUST_VERSION=1.99.1
@@ -172,7 +177,20 @@ RUN KUBECTL_SHA256="$(curl -fsSL \
       -o /tmp/kubectl \
     && echo "${KUBECTL_SHA256}  /tmp/kubectl" | sha256sum -c - \
     && install -m 0755 /tmp/kubectl /usr/local/bin/kubectl \
-    && rm -f /tmp/kubectl \
+    && KIND_SHA256="$(curl -fsSL \
+      "https://github.com/kubernetes-sigs/kind/releases/download/v${KIND_VERSION}/kind-linux-amd64.sha256sum" \
+      | awk '{ print $1 }')" \
+    && curl -fsSL \
+      "https://github.com/kubernetes-sigs/kind/releases/download/v${KIND_VERSION}/kind-linux-amd64" \
+      -o /tmp/kind \
+    && echo "${KIND_SHA256}  /tmp/kind" | sha256sum -c - \
+    && install -m 0755 /tmp/kind /usr/local/bin/kind \
+    && curl -fsSL \
+      "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64" \
+      -o /tmp/yq \
+    && echo "${YQ_SHA256}  /tmp/yq" | sha256sum -c - \
+    && install -m 0755 /tmp/yq /usr/local/bin/yq \
+    && rm -f /tmp/kubectl /tmp/kind /tmp/yq \
     && chmod 0755 /usr/local/bin/altinn-github-runner
 
 ENV CGO_ENABLED=1
