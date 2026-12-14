@@ -17,7 +17,14 @@ WORKING_COPIES = Path(tempfile.gettempdir()) / "altinity_repos"
 _KEEP_BYTES = "* -text -filter -ident -working-tree-encoding\n"
 
 # The commits stay in the working copy, so the author does not matter.
-_IDENTITY = ["-c", "user.name=Altinity Agent", "-c", "user.email=agent@altinn.studio", "-c", "commit.gpgsign=false"]
+_IDENTITY = [
+    "-c",
+    "user.name=Studio Assistant",
+    "-c",
+    "user.email=assistant@noreply.altinn.studio",
+    "-c",
+    "commit.gpgsign=false",
+]
 
 
 def unpack(files: Iterable[tuple[str, bytes]], session_id: str) -> tuple[Path, str]:
