@@ -10,16 +10,15 @@ using Assert = Xunit.Assert;
 public sealed class FormsTextResourcesTests
 {
     [Fact]
-    public void LocatesOnlyStringIdentifiersAtTheExactPropertyPath()
+    public void LocatesOnlyStringIdentifiersAtThePropertyPathIgnoringPropertyNameCase()
     {
         const string source = """
             {
-              "Resources": [{"id":"wrong case"}],
-              "resources": [
-                null, 3, {"id":false}, {"Id":"different"}, {"info":{"id":"nested"}},
+              "Resources": [
+                null, 3, {"id":false}, {"Id":"PascalCase"}, {"info":{"id":"nested"}},
                 // "id":"ignored"
                 {"\u0069d": "first\u002ekey", "value":"second"},
-                {"id":"second"}, {"id": "second"},
+                {"id":"second"}, {"ID": "second"},
               ],
             }
             """;
@@ -27,8 +26,8 @@ public sealed class FormsTextResourcesTests
         var document = FormsTextResources.Parse(source, out _);
 
         Assert.NotNull(document);
-        Assert.Equal(["first.key", "second", "second"], document.Ids.Select(id => id.Value));
-        Assert.Equal([6, 7, 7], document.Ids.Select(id => id.Line));
+        Assert.Equal(["PascalCase", "first.key", "second", "second"], document.Ids.Select(id => id.Value));
+        Assert.Equal([3, 5, 6, 6], document.Ids.Select(id => id.Line));
     }
 
     [Theory]
@@ -45,7 +44,9 @@ public sealed class FormsTextResourcesTests
 
     [Theory]
     [InlineData("""{"resources":[{"id":"a","\u0069d":"b"}]}""", nameof(NanoReadErrorKind.DuplicateKey))]
+    [InlineData("""{"resources":[{"id":"a","Id":"b"}]}""", nameof(NanoReadErrorKind.DuplicateKey))]
     [InlineData("""{"resources":[],"resources":[]}""", nameof(NanoReadErrorKind.DuplicateKey))]
+    [InlineData("""{"Resources":[],"resources":[]}""", nameof(NanoReadErrorKind.DuplicateKey))]
     [InlineData("""{"resources":[""", nameof(NanoReadErrorKind.Syntax))]
     [InlineData("""{"resources":{}}""", nameof(NanoReadErrorKind.None))]
     [InlineData("[]", nameof(NanoReadErrorKind.None))]

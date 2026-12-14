@@ -44,7 +44,12 @@ internal static class RequiredIndicatorTextMigration
                 root = JsonNode.Parse(
                     decoded.Text,
                     new JsonNodeOptions { PropertyNameCaseInsensitive = false },
-                    new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }
+                    new JsonDocumentOptions
+                    {
+                        CommentHandling = JsonCommentHandling.Skip,
+                        AllowTrailingCommas = true,
+                        AllowDuplicateProperties = false,
+                    }
                 );
             }
             catch (JsonException exception)
@@ -59,15 +64,55 @@ internal static class RequiredIndicatorTextMigration
                 continue;
             }
 
-            if (root?["resources"] is not JsonArray resources)
+            if (root is not JsonObject rootObject)
                 continue;
 
-            var labelOverrides = resources
-                .OfType<JsonObject>()
-                .Where(entry =>
-                    entry["id"] is JsonValue idNode && idNode.TryGetValue<string>(out var id) && id == RequiredLabelKey
-                )
-                .ToList();
+            if (!TryGetUniqueProperty(rootObject, "resources", out var resourcesNode))
+            {
+                findings.Add(
+                    UpgradeFinding.Warning(
+                        "layouts.textInvalid",
+                        $"{fileName}: left untouched because it repeats the 'resources' property with different casing.",
+                        [UpgradeEvidence.File(path)]
+                    )
+                );
+                continue;
+            }
+
+            if (resourcesNode is not JsonArray resources)
+                continue;
+
+            var hasDuplicateId = false;
+            var labelOverrides = new List<(JsonObject Entry, string? Value)>();
+            foreach (var entry in resources.OfType<JsonObject>())
+            {
+                if (!TryGetUniqueProperty(entry, "id", out var idNode))
+                {
+                    hasDuplicateId = true;
+                    break;
+                }
+                if (idNode is JsonValue idValue && idValue.TryGetValue<string>(out var id) && id == RequiredLabelKey)
+                {
+                    var value =
+                        TryGetUniqueProperty(entry, "value", out var valueNode)
+                        && valueNode is JsonValue textNode
+                        && textNode.TryGetValue<string>(out var text)
+                            ? text
+                            : null;
+                    labelOverrides.Add((entry, value));
+                }
+            }
+            if (hasDuplicateId)
+            {
+                findings.Add(
+                    UpgradeFinding.Warning(
+                        "layouts.textInvalid",
+                        $"{fileName}: left untouched because a resource entry repeats the 'id' property with different casing.",
+                        [UpgradeEvidence.File(path)]
+                    )
+                );
+                continue;
+            }
             if (labelOverrides.Count == 0)
                 continue;
 
@@ -85,10 +130,9 @@ internal static class RequiredIndicatorTextMigration
                 continue;
             }
 
-            foreach (var entry in labelOverrides)
+            foreach (var (entry, value) in labelOverrides)
             {
                 resources.Remove(entry);
-                var value = entry["value"] is JsonValue node && node.TryGetValue<string>(out var text) ? text : null;
                 findings.Add(
                     UpgradeFinding.Warning(
                         "layouts.requiredLabelsRemoved",
@@ -108,6 +152,25 @@ internal static class RequiredIndicatorTextMigration
             new(
                 findings: [UpgradeFinding.Skip("layouts.noRequiredLabels", $"No overrides of {RequiredLabelKey} found")]
             );
+    }
+
+    private static bool TryGetUniqueProperty(JsonObject obj, string name, out JsonNode? value)
+    {
+        value = null;
+        var found = false;
+        foreach (var (key, node) in obj)
+        {
+            if (!key.Equals(name, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (found)
+            {
+                value = null;
+                return false;
+            }
+            found = true;
+            value = node;
+        }
+        return true;
     }
 
     /// <summary>
