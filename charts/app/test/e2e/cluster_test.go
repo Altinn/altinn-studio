@@ -231,21 +231,28 @@ func writeManifest(t *testing.T, tag string, manifest []byte) {
 // the chart.
 func (c *cluster) followRing(t *testing.T, ring string, chart published) {
 	t.Helper()
+	c.followRingAs(t, "app-chart", ring, chart)
+}
+
+// followRingAs is followRing with an OCIRepository of another name, for a chart that only one test follows.
+func (c *cluster) followRingAs(t *testing.T, name, ring string, chart published) {
+	t.Helper()
 	object := c.syncrootObject(t, "app-chart.yaml", map[string]string{"${UPGRADE_CHANNEL}": ring})
+	object.SetName(name)
 	spec := object.Object["spec"].(map[string]any)
 	spec["url"] = "oci://" + clusterRegistry + "/" + chartRepository + "/deployment"
 	spec["provider"] = "generic"
 	spec["insecure"] = true
 	c.apply(t, ociRepositories, object)
-	c.reconcile(t, ociRepositories, "app-chart")
-	c.waitFor(t, "the OCIRepository to have "+chart.version, func() (bool, error) {
-		object := c.get(t, ociRepositories, "app-chart")
+	c.reconcile(t, ociRepositories, name)
+	c.waitFor(t, "the OCIRepository "+name+" to have "+chart.version, func() (bool, error) {
+		object := c.get(t, ociRepositories, name)
 		revision, _, _ := unstructured.NestedString(object.Object, "status", "artifact", "revision")
 		return ready(object) && strings.HasSuffix(revision, "@"+chart.digest), nil
 	})
 }
 
-// legacySource applies the syncroot's HelmRepository, which today's releases install chart 3.13.0 from.
+// legacySource applies the syncroot's HelmRepository, which releases installed the charts before 3.14.0 from.
 func (c *cluster) legacySource(t *testing.T) {
 	t.Helper()
 	c.apply(t, helmRepos, c.syncrootObject(t, "altinn-charts.yaml", nil))
@@ -295,12 +302,13 @@ func fromRing(helmRelease *unstructured.Unstructured) {
 	spec["chartRef"] = map[string]any{"kind": "OCIRepository", "name": "app-chart", "namespace": namespace}
 }
 
-// fromLegacySource makes the HelmRelease take chart 3.13.0 from charts.altinn.studio, as every app's does today.
-func fromLegacySource(helmRelease *unstructured.Unstructured) {
+// fromLegacySource makes the HelmRelease take a version of the chart from charts.altinn.studio, as an app's did before
+// the ring's chart.
+func fromLegacySource(helmRelease *unstructured.Unstructured, version string) {
 	spec := helmRelease.Object["spec"].(map[string]any)
 	delete(spec, "chartRef")
 	spec["chart"] = map[string]any{"spec": map[string]any{
-		"version":   "3.13.0",
+		"version":   version,
 		"chart":     "deployment",
 		"sourceRef": map[string]any{"kind": "HelmRepository", "name": "altinn-charts", "namespace": namespace},
 	}}

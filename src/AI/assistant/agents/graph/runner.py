@@ -282,17 +282,21 @@ def run_in_background(state: AgentState, event_sink: EventSink | None = None):
         except WorkflowCancelled:
             log.info(f"🛑 Workflow cancelled for session {state.session_id}")
         except GoalRejected as e:
-            event_sink.send(
-                AgentEvent(
-                    type="error",
-                    session_id=state.session_id,
-                    data={
-                        "done": True,
-                        "success": False,
-                        "status": "rejected",
-                        "message": e.message,
-                    },
-                )
+            event_sink.deliver_unless_cancelled(
+                state.session_id,
+                [
+                    AgentEvent(
+                        type="error",
+                        session_id=state.session_id,
+                        data={
+                            "done": True,
+                            "success": False,
+                            "status": "rejected",
+                            "message": e.message,
+                        },
+                    )
+                ],
+                history=("assistant", e.message),
             )
         except Exception as e:
             if event_sink.is_cancelled(state.session_id):

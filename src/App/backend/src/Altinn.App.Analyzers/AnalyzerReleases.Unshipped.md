@@ -54,3 +54,4 @@ ALTINNAPP1030 | Process | Error | Exclusive gateway routes on gatewayAction righ
 ALTINNAPP1031 | Process | Error | Signing task can be completed without a signature
 ALTINNAPP1032 | Process | Error | Signing data type must require an action to read and write
 ALTINNAPP1033 | Process | Error | Task signs its own form data, which has shadow fields
+ALTINNAPP1100 | Validation | Warning | ValidationIssue sets Field without DataElementId or RowIndexes without ComponentId

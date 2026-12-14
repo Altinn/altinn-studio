@@ -872,7 +872,6 @@ public class PdfServiceTests
         return new InstanceDataUnitOfWorkInitializer(
             Mock.Of<IDataClientWithStorageMetadata>(),
             Mock.Of<IInstanceMutationClient>(),
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata.Object,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),

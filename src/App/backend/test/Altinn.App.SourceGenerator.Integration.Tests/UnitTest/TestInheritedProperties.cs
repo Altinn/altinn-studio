@@ -81,10 +81,10 @@ public class TestInheritedProperties
     {
         var wrapper = CreateWrapper(_complaint, reflection);
 
-        wrapper.RemoveField("reference", RowRemovalOption.Ignore);
-        wrapper.RemoveField("claimants[0].name", RowRemovalOption.Ignore);
-        wrapper.RemoveField("claimants[0].contact.email", RowRemovalOption.Ignore);
-        wrapper.RemoveField("agent.name", RowRemovalOption.Ignore);
+        wrapper.RemoveField("reference");
+        wrapper.RemoveField("claimants[0].name");
+        wrapper.RemoveField("claimants[0].contact.email");
+        wrapper.RemoveField("agent.name");
 
         Assert.Null(_complaint.Reference);
         Assert.Null(_claimant.Name);
