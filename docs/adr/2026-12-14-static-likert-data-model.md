@@ -13,8 +13,9 @@ Not decided. The direction follows from the answer to the core question below:
 
 Whichever alternative is chosen, the table is delivered whole. The feature flag stays on until app-backend removes a
 hidden table's answers, and validates required questions and allowed answers, for that alternative. For A1 that
-means a component class and a validator in `Altinn.App.Core`. Altinn Studio writes them once for all apps, and an app
-gets them when it updates the package.
+means a component class and a validator in `Altinn.App.Core`. For A3 it means a validator for allowed answers, or a
+decision that XSD validation is enough. Altinn Studio writes this once for all apps, and an app gets it when it
+updates the package.
 
 ## Problem context
 
@@ -45,7 +46,7 @@ All alternatives have an explicit data model. They are explicit about different 
 | Which questions exist is found in | The data and the layout                             | The schema                                                                    |
 | Elements say what they are        | Yes, fixed names such as `likert` and `questions`   | No, the role follows from the level in the tree                               |
 | Fits when                         | Receivers read surveys from many apps in one format | A receiver or client must understand and validate the data without the layout |
-| Alternative                       | A1, and A2 for the questions                        | A3                                                                            |
+| Alternative                       | A1, and A2 for the questions                        | A3 and A4                                                                     |
 
 The platform has no rule for this today. That is what this ADR must decide.
 
@@ -54,7 +55,8 @@ The platform has no rule for this today. That is what this ADR must decide.
 - **Hidden data.** App-backend removes the data of a hidden component only where no visible component binds the same
   path
   ([`LayoutEvaluator.GetHiddenFieldsForRemoval`](../../src/App/backend/src/Altinn.App.Core/Internal/Expressions/LayoutEvaluator.cs)).
-  `RemoveHiddenData` is on by default from app v9.
+  `RemoveHiddenData` is on by default from app v9. App-frontend does not remove hidden data. It only skips validation
+  of hidden components.
 - **Required.** App-backend checks each binding of a required component: the value must exist and not be empty. For a
   list, that only means the list has one element.
 - **Unknown component.** App-backend reads `UnstableStaticLikert` as `UnknownComponent`. It does not read the questions
@@ -71,8 +73,9 @@ version, and each table has its own list.
 - D4: Answers in a hidden table are not submitted.
 - D5: Nice to have: The solution reuses what app-frontend and app-backend already do.
 
-The drivers pull in different directions. D1 favors a data model that describes the shape of the answers (A1). D3, D4
-and D5 are met with existing code when the data model describes the survey (A3). All alternatives meet D2.
+The drivers pull in different directions. D1 favors a data model that describes the shape of the answers (A1). D4, D5
+and the required part of D3 are met with existing code when the data model describes the survey (A3). All
+alternatives meet D2.
 
 ## Alternatives considered
 
@@ -366,7 +369,8 @@ Submitted data:
 - Good, because the role of each element is explicit, and question and answer texts are in the data (D2).
 - Bad, because it does not fulfill D4 with existing code. Every table binds the whole list, so a hidden table's
   answers are kept while another table is shown. A component class in app-backend must report only the table's own
-  row.
+  row. It finds that row by reading `category` in the data, so which data a table owns depends on values in the data,
+  not only on its bindings. No component class does that today.
 - Bad, because it does not fulfill D3 with existing code. One answer in one table satisfies the required check for
   all tables. The component class cannot fix this alone: the required check reads the bindings directly, and
   `BaseComponent` has no validation method to override. It needs a new validator, or a new method on
@@ -380,7 +384,8 @@ Submitted data:
 - Bad, because the heading and the scale are not stored. A receiver that averages answers does not know whether 4 is
   out of 5 or out of 7.
 - Bad, because only the app builder keeps `category` and `id` unique. A hand-edited layout with duplicates fails
-  silently.
+  silently. Two tables with the same `category` own the same row, so a visible table keeps the answers of a hidden
+  one.
 - Bad, because rules cannot refer to an answer: its path depends on the order of the answers.
 
 ### A2: One list per table
@@ -390,7 +395,8 @@ Submitted data:
 - Good, because it matches the 15 apps in production, where each table has its own list.
 - Bad, because it does not fully fulfill D1: a new table gives a new element name and a new XSD.
 - Bad, because the role of a table is implicit. Only the schema says that `<hvorEnigErDuIDette>` is a Likert table.
-- Bad, because it does not fulfill D3 with existing code, for the same reason as A1.
+- Bad, because it does not fulfill D3 with existing code. Each table binds its own list, so one answer satisfies the
+  required check for the whole table. Checking each question needs a validator, as in A1.
 - Bad, because removing a table removes its field, and answers in drafts are lost.
 - Bad, because the issues with rows, language, context and keys in A1 apply here too.
 - Bad, because a later move to A1 changes the format receivers have built on, so A2 is a poor step on the way.
@@ -416,6 +422,8 @@ Submitted data:
 ### A4: One field per question under one fixed element
 
 - Good, because it keeps the pros of A3 and gives the receiver one place to look.
+- Bad, because it keeps the cons of A3: the `enum` that app-backend does not enforce by default, answers lost in
+  drafts, and one binding name per question.
 - Bad, because the schema still changes when questions are added or removed (D1).
 - Bad, because the role of the questions is still implicit.
 
@@ -424,7 +432,7 @@ Submitted data:
 1. What should the data model describe: the shape of the answers (A1) or the survey itself (A3)? Are there receivers
    that read surveys from several apps in the same format, and who are they? Or can receivers handle work on a new
    table (A2) or a new question (A3)?
-2. Who builds the app-backend support for A1?
+2. Who builds the app-backend support for the chosen alternative?
 3. Should unanswered questions be in the data, so that the receiver sees what was asked?
 4. Should the table's heading and scale be stored with the answers?
 5. Should the language be stored per table or per question, and should texts be written again on a language switch?
