@@ -14,6 +14,10 @@ internal static class PaymentProcessors
         implementations.GetAll<IPaymentProcessor>().FirstOrDefault(p => p.PaymentProcessorId == processorId)
         ?? throw new PaymentException($"Payment processor with ID '{processorId}' not found.");
 
+    internal static bool IsSettled(this PaymentInformation payment) =>
+        payment.Status is PaymentStatus.Paid or PaymentStatus.Skipped or PaymentStatus.Cancelled
+        || (payment.Status == PaymentStatus.Failed && payment.PaymentDetails?.PaymentId is null);
+
     /// <summary>
     /// A checkout can complete during cancellation. Check the outcome before allowing the order to change.
     /// </summary>
@@ -25,10 +29,7 @@ internal static class PaymentProcessors
         CancellationToken cancellationToken
     )
     {
-        if (
-            payment.Status is PaymentStatus.Paid or PaymentStatus.Skipped or PaymentStatus.Cancelled
-            || (payment.Status == PaymentStatus.Failed && payment.PaymentDetails?.PaymentId is null)
-        )
+        if (payment.IsSettled())
         {
             return;
         }

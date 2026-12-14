@@ -595,6 +595,47 @@ public sealed class PaymentServiceTests
     }
 
     [Theory]
+    [InlineData(System.Net.HttpStatusCode.Forbidden, false)]
+    [InlineData(System.Net.HttpStatusCode.ServiceUnavailable, true)]
+    public async Task Webhook_AcknowledgesForbiddenConfirmationButRetriesServiceOutages(
+        System.Net.HttpStatusCode status,
+        bool retry
+    )
+    {
+        var payment = CreatePaymentInformation();
+        payment.TaskId = "Task_1";
+        payment.Status = PaymentStatus.Paid;
+        _fixture.FakeHttpMessageHandler.RegisterEndpoint(
+            HttpMethod.Put,
+            $"/{_instance.AppId}/instances/{_instance.Id}/process/next",
+            status,
+            "application/json",
+            "{}"
+        );
+        await using var sp = _fixture.BuildServiceProvider();
+        await sp.GetRequiredService<IDataService>()
+            .InsertJsonObject(new InstanceIdentifier(_instance), PaymentDataTypeId, payment);
+        var service = sp.GetRequiredService<IPaymentService>();
+        var before = await ReadInstance(sp);
+        Task<string> Notify() =>
+            service.HandlePaymentCompletedWebhook(
+                before,
+                CreatePaymentConfiguration(),
+                payment.PaymentDetails!.PaymentId
+            );
+        if (retry)
+        {
+            await Assert.ThrowsAsync<PaymentException>(Notify);
+        }
+        else
+        {
+            await Notify();
+        }
+        Assert.Single(_fixture.FakeHttpMessageHandler.RequestResponses);
+        Assert.Equal(before.Metadata, (await ReadInstance(sp)).Metadata);
+    }
+
+    [Theory]
     [InlineData("Task_1", "previous-payment")]
     [InlineData("Task_2", "paymentId")]
     public async Task Webhook_IgnoresAReplacedPaymentOrAnotherTask(string storedTask, string callbackId)

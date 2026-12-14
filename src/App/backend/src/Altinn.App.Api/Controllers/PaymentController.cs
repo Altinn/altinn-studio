@@ -256,7 +256,7 @@ public class PaymentController : ControllerBase
             || _processReader.GetAltinnTaskExtension(taskId)?.PaymentConfiguration is not { } configuration
         )
         {
-            // The form or an earlier notification already advanced the process.
+            // Another request can be advancing the process or have already left this task.
             return Ok();
         }
 

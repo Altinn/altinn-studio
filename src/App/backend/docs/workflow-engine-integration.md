@@ -84,6 +84,16 @@ in those workflows rely on this path because the instance may have moved on or b
 - A deferral saves nothing and returns the incoming state, so the next attempt starts where this one did. A deferring
   step that changed data fails with a 422.
 
+## Payment confirmation
+
+A Nets notification can finish a paid task after the payer closes the form. To enable automatic confirmation, grant
+the service owner (the app's `urn:altinn:org`) the `confirm` action on that payment task in `policy.xml`. The app
+checks the payment ID and provider status, saves the payment and calls `process/next` as the service owner.
+A 403 leaves the payment recorded for the payer to confirm. The app logs the refusal and acknowledges the notification.
+
+The call includes `If-Instance-Version-Match` with the version after saving payment. A mismatched version returns 412
+before running an action. During a rolling deployment an older pod can ignore the header.
+
 ## Processing status
 
 A transition holds the instance in `processing` from its first save to its last.

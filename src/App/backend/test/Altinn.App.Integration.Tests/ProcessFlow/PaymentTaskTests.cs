@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using Altinn.App.Api.Models;
 using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Models.Validation;
@@ -115,6 +117,56 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         AssertPaymentIssue((await session.Next("reject")).ValidationIssues(), "PaymentAlreadyCompleted");
         Assert.Equal(ProcessStatus.Idle, (await session.Reload()).Process.Status);
         Assert.Equal("EndEvent_1", (await session.Next("confirm")).Ok().EndEvent);
+    }
+
+    [Theory]
+    [InlineData(false, HttpStatusCode.OK)]
+    [InlineData(true, HttpStatusCode.Forbidden)]
+    public async Task AutomaticConfirmationRequiresTheCurrentVersionAndPermissionOnThePaymentTask(
+        bool restricted,
+        HttpStatusCode expected
+    )
+    {
+        await using var scope = await GetFixture();
+        var fixture = scope.Fixture;
+        using var session = await InstanceSession.Start(fixture);
+        await EnterPayment(session, restricted: restricted);
+        await Complete(session, await Pay(session));
+
+        string owner = await fixture.Auth.GetServiceOwnerToken();
+        using var payment = await fixture.Generic.Get($"{session.InstancePath}/payment", owner);
+        using var paid = await payment.Read<PaymentInformation>();
+        Assert.Equal(PaymentStatus.Paid, paid.Data.Model?.Status);
+
+        using var read = new HttpRequestMessage(HttpMethod.Get, $"/storage/api/v1/instances/{session.Created.Id}");
+        read.Headers.Authorization = new AuthenticationHeaderValue("Bearer", owner);
+        using var current = await fixture.GetAppClient().SendAsync(read);
+        current.EnsureSuccessStatusCode();
+        string version = Assert.Single(current.Headers.GetValues("Instance-Version"));
+
+        async Task<HttpStatusCode> Confirm()
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Put,
+                $"/{session.Created.AppId}/instances/{session.Created.Id}/process/next"
+            );
+            request.Headers.Authorization = read.Headers.Authorization;
+            request.Headers.Add("If-Instance-Version-Match", version);
+            request.Content = JsonContent.Create(new { action = "confirm" });
+            using var response = await fixture.GetAppClient().SendAsync(request);
+            return response.StatusCode;
+        }
+
+        Assert.Equal(expected, await Confirm());
+        if (restricted)
+        {
+            Assert.Equal("EndEvent_1", (await session.Next("confirm")).Ok().EndEvent);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.PreconditionFailed, await Confirm());
+        }
+        Assert.Single((await session.Reload()).Data, d => d.DataType == "paymentReceipt");
     }
 
     [Fact]

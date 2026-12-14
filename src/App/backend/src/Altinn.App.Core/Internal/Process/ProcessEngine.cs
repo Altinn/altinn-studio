@@ -491,20 +491,6 @@ internal class ProcessEngine : IProcessEngine
 
                     instance = refreshedInstance.Instance;
                     versions = refreshedInstance.Metadata;
-                    if (
-                        !TryGetCurrentTaskIdAndAltinnTaskType(
-                            instance,
-                            out CurrentTaskIdAndAltinnTaskType? refreshedTask,
-                            out ProcessChangeResult? refreshedProcessStateError
-                        )
-                    )
-                    {
-                        activity?.SetProcessChangeResult(refreshedProcessStateError);
-                        return refreshedProcessStateError;
-                    }
-
-                    (currentTaskId, altinnTaskType) = refreshedTask;
-                    isServiceTask = CheckIfServiceTask(altinnTaskType) is not null;
                 }
             }
         }

@@ -295,10 +295,7 @@ internal class PaymentService : IPaymentService
         CancellationToken cancellationToken
     )
     {
-        if (
-            payment.Status is PaymentStatus.Paid or PaymentStatus.Skipped or PaymentStatus.Cancelled
-            || (payment.Status == PaymentStatus.Failed && payment.PaymentDetails?.PaymentId is null)
-        )
+        if (payment.IsSettled())
         {
             return;
         }
@@ -352,6 +349,16 @@ internal class PaymentService : IPaymentService
             "application/json"
         );
         using var response = await client.PutAsync($"instances/{instance.Id}/process/next", content, cancellationToken);
+        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        {
+            // Payment is already stored. Repeated delivery cannot grant permission to confirm the task.
+            _logger.LogWarning(
+                "Payment was recorded for {InstanceId}, but the service owner could not confirm task {TaskId}. Check the app policy for the confirm action. The payer can still confirm in the form.",
+                instance.Id,
+                instance.Process.CurrentTask.ElementId
+            );
+            return;
+        }
         if (!response.IsSuccessStatusCode)
         {
             throw new PaymentException(

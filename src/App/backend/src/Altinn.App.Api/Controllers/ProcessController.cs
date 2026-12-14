@@ -122,6 +122,8 @@ public class ProcessController : ControllerBase
 
     /// <summary>
     /// Change the instance's process state to next process element in accordance with process definition.
+    /// Send <c>If-Instance-Version-Match</c> to require the observed instance version before executing the action.
+    /// A different version returns HTTP 412.
     /// </summary>
     /// <returns>new process state, or the full enriched instance when <paramref name="returnInstance"/> is true</returns>
     /// <param name="org">unique identifier of the organization responsible for the app</param>
@@ -134,6 +136,11 @@ public class ProcessController : ControllerBase
     /// <param name="returnInstance">When true, the response body is <see cref="EnrichedInstanceResponse"/> reflecting the post-transition instance state. Defaults to false for backward compatibility.</param>
     /// <param name="processNext">The body of the request containing possible actions to perform before advancing the process</param>
     [HttpPut("next")]
+    [ProducesResponseType(
+        typeof(ProblemDetails),
+        StatusCodes.Status412PreconditionFailed,
+        ProcessStatusProblemResult.ContentType
+    )]
     [ProducesResponseType(typeof(AppProcessState), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(EnrichedInstanceResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(AppProcessState), StatusCodes.Status202Accepted)]
@@ -169,7 +176,6 @@ public class ProcessController : ControllerBase
             );
             Instance instance = fetchedInstance.Instance;
 
-            // A webhook can only confirm the instance version on which it verified payment.
             if (
                 Request.Headers.TryGetValue(
                     StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName,
