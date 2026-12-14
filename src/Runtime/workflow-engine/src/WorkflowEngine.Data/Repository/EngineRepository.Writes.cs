@@ -1654,6 +1654,7 @@ internal sealed partial class EngineRepository
                     var executionStartedAts = new object[sorted.Count];
                     var engineTraceContexts = new object[sorted.Count];
                     var leaseTokens = new Guid[sorted.Count];
+                    var deadlines = new object[sorted.Count];
 
                     for (int i = 0; i < sorted.Count; i++)
                     {
@@ -1666,6 +1667,7 @@ internal sealed partial class EngineRepository
                             ? w.ExecutionStartedAt.Value
                             : DBNull.Value;
                         engineTraceContexts[i] = (object?)w.EngineTraceContext ?? DBNull.Value;
+                        deadlines[i] = w.Deadline.HasValue ? w.Deadline.Value : DBNull.Value;
                         // FetchAndLockWorkflows always stamps a LeaseToken; the throw is an invariant check.
                         leaseTokens[i] =
                             w.LeaseToken
@@ -1691,11 +1693,11 @@ internal sealed partial class EngineRepository
                             heartbeat_at         = CASE WHEN v.status = @processing THEN @now ELSE NULL END,
                             lease_token          = CASE WHEN v.status = @processing THEN w.lease_token ELSE NULL END,
                             engine_trace_context = v.engine_trace_context,
-                            deadline             = CASE WHEN v.status = @waiting THEN NULL ELSE w.deadline END
+                            deadline             = v.deadline
                         FROM (
                             SELECT *
-                            FROM unnest(@ids, @statuses, @backoff_deadlines, @throttle_deadlines, @execution_started_ats, @engine_trace_contexts, @lease_tokens)
-                                AS t(id, status, backoff_until, throttled_until, execution_started_at, engine_trace_context, lease_token)
+                            FROM unnest(@ids, @statuses, @backoff_deadlines, @throttle_deadlines, @execution_started_ats, @engine_trace_contexts, @lease_tokens, @deadlines)
+                                AS t(id, status, backoff_until, throttled_until, execution_started_at, engine_trace_context, lease_token, deadline)
                             ORDER BY t.id
                         ) AS v
                         WHERE w.id = v.id
@@ -1732,8 +1734,13 @@ internal sealed partial class EngineRepository
                             }
                         );
                         cmd.Parameters.Add(new NpgsqlParameter<Guid[]>("lease_tokens", leaseTokens));
+                        cmd.Parameters.Add(
+                            new NpgsqlParameter("deadlines", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz)
+                            {
+                                Value = deadlines,
+                            }
+                        );
                         cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("now", now));
-                        cmd.Parameters.Add(new NpgsqlParameter<int>("waiting", (int)PersistentItemStatus.Waiting));
                         cmd.Parameters.Add(
                             new NpgsqlParameter<int>("processing", (int)PersistentItemStatus.Processing)
                         );

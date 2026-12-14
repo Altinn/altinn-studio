@@ -7,8 +7,8 @@ using WorkflowEngine.Repository.Tests.Fixtures;
 namespace WorkflowEngine.Repository.Tests;
 
 /// <summary>
-/// Persistence of a workflow's <c>deadline</c>: stored at enqueue, removed by a deferral that parks the workflow, and
-/// removed by a resume, which would otherwise fail the workflow again at once.
+/// Persistence of a workflow's <c>deadline</c>: stored at enqueue, written back as the handler left it (a deferral that
+/// parks the workflow removes it there), and removed by a resume, which would otherwise fail the workflow again at once.
 /// </summary>
 [Collection(PostgresCollection.Name)]
 public sealed class DeadlinePersistenceTests(PostgresFixture fixture) : IAsyncLifetime
@@ -64,13 +64,11 @@ public sealed class DeadlinePersistenceTests(PostgresFixture fixture) : IAsyncLi
     }
 
     [Theory]
-    [InlineData(PersistentItemStatus.Waiting, false)]
-    [InlineData(PersistentItemStatus.Requeued, true)]
-    public async Task StatusWrite_RemovesTheDeadlineOnlyWhenTheWorkflowWaitsOnADeferral(
-        PersistentItemStatus status,
-        bool keepsTheDeadline
-    )
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StatusWrite_StoresTheDeadlineAsTheHandlerLeftIt(bool handlerKeepsIt)
     {
+        // Whether a deferral ends the deadline is the handler's call; a parked workflow's status does not decide it.
         await using var context = fixture.CreateDbContext();
         var repo = fixture.CreateRepository();
         var deadline = DateTimeOffset.UtcNow.AddHours(1);
@@ -89,9 +87,13 @@ public sealed class DeadlinePersistenceTests(PostgresFixture fixture) : IAsyncLi
         );
         var claimed = Assert.Single(await repo.FetchAndLockWorkflows(10, TestContext.Current.CancellationToken));
         var step = Assert.Single(claimed.Steps);
-        step.Status = status;
-        claimed.Status = status;
+        step.Status = PersistentItemStatus.Waiting;
+        claimed.Status = PersistentItemStatus.Waiting;
         claimed.BackoffUntil = DateTimeOffset.UtcNow.AddMinutes(10);
+        if (!handlerKeepsIt)
+        {
+            claimed.Deadline = null;
+        }
 
         var writeBack = await repo.BatchUpdateWorkflowsAndSteps(
             [new BatchWorkflowStatusUpdate(claimed, [step])],
@@ -99,7 +101,7 @@ public sealed class DeadlinePersistenceTests(PostgresFixture fixture) : IAsyncLi
         );
 
         Assert.Equal([claimed.DatabaseId], writeBack.Accepted);
-        Assert.Equal(keepsTheDeadline ? deadline : null, await GetDeadline(context, claimed.DatabaseId));
+        Assert.Equal(handlerKeepsIt ? deadline : null, await GetDeadline(context, claimed.DatabaseId));
     }
 
     private static Task<DateTimeOffset?> GetDeadline(EngineDbContext context, Guid workflowId) =>
