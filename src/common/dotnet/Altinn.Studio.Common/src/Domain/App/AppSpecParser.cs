@@ -580,7 +580,12 @@ internal sealed class AppSpecParser
 
     private string? Key(NanoYamlValue node, string path)
     {
-        if (node.IsScalar && Plain(node, path) && node.Type == NanoYamlType.String)
+        if (!Plain(node, path))
+        {
+            return null;
+        }
+
+        if (node.Type == NanoYamlType.String)
         {
             return node.GetString();
         }
