@@ -133,7 +133,8 @@ func (s source) chartVersion(ctx context.Context, name, version, chart string) (
 	return "", fmt.Errorf("%w: %s in %s %s", errNoChart, chart, name, version)
 }
 
-// changelog gives the package's changelog after version from, up to version to.
+// changelog gives the package's changelog after version from, up to version to. When the changelog at to has no
+// from, as when the ring went back to an older version, it says so instead of giving the whole history.
 func (s source) changelog(ctx context.Context, name, from, to string) (string, error) {
 	data, err := s.get(ctx, tag(name, to), "oci/"+name+"/CHANGELOG.md")
 	if err != nil {
@@ -143,7 +144,7 @@ func (s source) changelog(ctx context.Context, name, from, to string) (string, e
 	for line := range strings.SplitSeq(string(data), "\n") {
 		if header := changelogHeader.FindStringSubmatch(line); header != nil {
 			if header[1] == from {
-				break
+				return strings.TrimSpace(strings.Join(sections, "")), nil
 			}
 			sections = append(sections, "")
 		}
@@ -151,7 +152,7 @@ func (s source) changelog(ctx context.Context, name, from, to string) (string, e
 			sections[len(sections)-1] += line + "\n"
 		}
 	}
-	return strings.TrimSpace(strings.Join(sections, "")), nil
+	return fmt.Sprintf("The changelog of %s %s has no %s. Compare the two versions by hand.", name, to, from), nil
 }
 
 func (s source) get(ctx context.Context, ref, path string) ([]byte, error) {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -71,12 +72,19 @@ spec:
 
 func gitopsManifests(t *testing.T) source {
 	t.Helper()
+	return gitopsManifestsWith(t, nil)
+}
+
+// gitopsManifestsWith serves the repository with the files in replaced in place of its own.
+func gitopsManifestsWith(t *testing.T, replaced map[string]string) source {
+	t.Helper()
 	files := map[string]string{
 		"/main/oci/releaseconfig.json":                                                           releaseConfig,
 		"/oci-linkerd-v2.16.0/oci/linkerd/base/helmrelease.yaml":                                 linkerdRelease,
 		"/oci-linkerd-v2.16.0/oci/linkerd/CHANGELOG.md":                                          linkerdChangelog,
 		"/oci-container-runtime-aks-config-v0.8.0/oci/container-runtime-aks-config/CHANGELOG.md": runtimeConfigChangelog,
 	}
+	maps.Copy(files, replaced)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		content, ok := files[r.URL.Path]
 		if !ok {
@@ -157,10 +165,26 @@ func TestUpdateFailsForARingWithoutThePackage(t *testing.T) {
 }
 
 func TestUpdateFailsWhenThePackageHasNoReleaseOfTheChart(t *testing.T) {
-	manifests := gitopsManifests(t)
-	_, err := manifests.chartVersion(context.Background(), "linkerd", "2.16.0", "traefik")
+	manifests := gitopsManifestsWith(t, map[string]string{
+		"/oci-linkerd-v2.16.0/oci/linkerd/base/helmrelease.yaml": strings.ReplaceAll(
+			linkerdRelease, "chart: linkerd-control-plane", "chart: linkerd-viz",
+		),
+	})
+	_, _, err := update(context.Background(), manifests, cluster("at_ring1"))
 	if !errors.Is(err, errNoChart) {
-		t.Fatalf("chartVersion() error = %v, want errNoChart", err)
+		t.Fatalf("update() error = %v, want errNoChart", err)
+	}
+}
+
+func TestUpdateSaysWhenTheChangelogDoesNotReachTheVersionWeHad(t *testing.T) {
+	ahead := cluster("at_ring1")
+	ahead.Packages.Linkerd.Version = "2.17.0"
+	_, changes, err := update(context.Background(), gitopsManifests(t), ahead)
+	if err != nil {
+		t.Fatalf("update() error = %v", err)
+	}
+	if got := changes[0].changelog; !strings.Contains(got, "has no 2.17.0") || strings.Contains(got, "an older fix") {
+		t.Fatalf("changelog = %q, want that it has no 2.17.0, without the history", got)
 	}
 }
 
