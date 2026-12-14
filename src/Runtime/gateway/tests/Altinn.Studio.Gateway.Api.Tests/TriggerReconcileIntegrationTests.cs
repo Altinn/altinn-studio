@@ -276,12 +276,14 @@ public sealed class TriggerReconcileIntegrationTests : IAsyncLifetime
 
     private async Task WaitForCustomObjectDeletedAsync(string group, string plural, string name, CancellationToken ct)
     {
-        var deadline = TimeProvider.System.GetUtcNow() + ResourceStateTimeout;
+        var started = TimeProvider.System.GetUtcNow();
+        var deadline = started + ResourceStateTimeout;
+        string? lastSeen = null;
         while (TimeProvider.System.GetUtcNow() < deadline)
         {
             try
             {
-                await _k8sClient.CustomObjects.GetNamespacedCustomObjectAsync(
+                var current = await _k8sClient.CustomObjects.GetNamespacedCustomObjectAsync(
                     group: group,
                     version: FluxApi.V1,
                     namespaceParameter: TestNamespace,
@@ -289,6 +291,7 @@ public sealed class TriggerReconcileIntegrationTests : IAsyncLifetime
                     name: name,
                     cancellationToken: ct
                 );
+                lastSeen = DescribeMetadata(current);
             }
             catch (k8s.Autorest.HttpOperationException ex) when (ex.Response.StatusCode == HttpStatusCode.NotFound)
             {
@@ -298,7 +301,23 @@ public sealed class TriggerReconcileIntegrationTests : IAsyncLifetime
             await Task.Delay(ResourcePollInterval, ct);
         }
 
-        throw new TimeoutException($"Timed out waiting for {group}/{plural}/{name} to be deleted.");
+        // An object created after the wait started was deleted and then created again, as the syncroot does when it
+        // reconciles. One with a deletionTimestamp still has a finalizer that its controller has not removed.
+        throw new TimeoutException(
+            $"Timed out waiting for {group}/{plural}/{name} to be deleted. Waited from {started:O}, last saw {lastSeen}."
+        );
+    }
+
+    private static string DescribeMetadata(object customObject)
+    {
+        if (customObject is not JsonElement element || !element.TryGetProperty("metadata", out var metadata))
+        {
+            return "an object without metadata";
+        }
+
+        string Field(string name) => metadata.TryGetProperty(name, out var value) ? value.ToString() : "none";
+        return $"uid {Field("uid")}, creationTimestamp {Field("creationTimestamp")}, "
+            + $"deletionTimestamp {Field("deletionTimestamp")}, finalizers {Field("finalizers")}";
     }
 
     private async Task CreateOrWaitForCustomObjectActiveAsync(
