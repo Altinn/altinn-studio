@@ -64,7 +64,13 @@ internal sealed class AppSpecParser
         AppSpec? spec = parser.Document(reader);
         if (parser._problems.Count > 0)
         {
-            return new AppSpecFile.Present.Invalid(parser._problems[0], parser._problems.Skip(1));
+            // The parser reads a mapping's fields before what is in them, so it does not find the problems in the
+            // order of the file.
+            AppSpecProblem[] problems =
+            [
+                .. parser._problems.OrderBy(p => p.Range?.Start.Line ?? 0).ThenBy(p => p.Range?.Start.Column ?? 0),
+            ];
+            return new AppSpecFile.Present.Invalid(problems[0], problems.Skip(1));
         }
 
         if (spec is null)
