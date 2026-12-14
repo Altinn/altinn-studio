@@ -26,14 +26,14 @@ export function UnsharedChangesDialog({
     >
       <StudioDialog.Block>
         <StudioHeading level={2} id={headingId}>
-          {t('ai_assistant.uncommitted_changes_heading')}
+          {t('ai_assistant.unshared_changes_heading')}
         </StudioHeading>
       </StudioDialog.Block>
       <StudioDialog.Block className={classes.content}>
-        <StudioParagraph>{t('ai_assistant.uncommitted_changes_description')}</StudioParagraph>
+        <StudioParagraph>{t('ai_assistant.unshared_changes_description')}</StudioParagraph>
         <div className={classes.buttons}>
           <StudioButton onClick={onContinue}>
-            {t('ai_assistant.uncommitted_changes_continue')}
+            {t('ai_assistant.unshared_changes_continue')}
           </StudioButton>
           <StudioButton variant='secondary' onClick={onClose}>
             {t('general.cancel')}

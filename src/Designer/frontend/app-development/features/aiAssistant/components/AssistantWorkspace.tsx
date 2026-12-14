@@ -28,7 +28,7 @@ export function AssistantWorkspace(): ReactElement {
   const threads = useAssistantThreads();
   // The message waits while the user answers the dialog.
   const [heldMessage, setHeldMessage] = useState<UserMessage | null>(null);
-  const [heldMessageContent, setHeldMessageContent] = useState<string | null>(null);
+  const [returnedMessageContent, setReturnedMessageContent] = useState<string | null>(null);
 
   const {
     connectionStatus,
@@ -61,11 +61,11 @@ export function AssistantWorkspace(): ReactElement {
   // with the button in the page header and send the message again.
   const returnHeldMessage = () => {
     setHeldMessage(null);
-    setHeldMessageContent(heldMessage.content);
+    setReturnedMessageContent(heldMessage.content);
   };
 
   const consumeReturnedContent = () => {
-    setHeldMessageContent(null);
+    setReturnedMessageContent(null);
     clearCancelledMessageContent();
   };
 
@@ -85,7 +85,7 @@ export function AssistantWorkspace(): ReactElement {
         activeThreadId={threads.selectedThreadId}
         onSubmitMessage={submitMessage}
         onCancelWorkflow={cancelCurrentWorkflow}
-        cancelledMessageContent={heldMessageContent ?? cancelledMessageContent}
+        cancelledMessageContent={returnedMessageContent ?? cancelledMessageContent}
         onCancelledMessageConsumed={consumeReturnedContent}
         onSelectThread={threads.selectThread}
         onCreateThread={() => threads.selectThread(null)}

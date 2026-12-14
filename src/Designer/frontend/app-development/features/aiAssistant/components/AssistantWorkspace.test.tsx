@@ -87,11 +87,11 @@ describe('AssistantWorkspace', () => {
 
     expect(onSubmitMessage).not.toHaveBeenCalled();
     expect(
-      screen.getByRole('dialog', { name: textMock('ai_assistant.uncommitted_changes_heading') }),
+      screen.getByRole('dialog', { name: textMock('ai_assistant.unshared_changes_heading') }),
     ).toBeInTheDocument();
 
     await user.click(
-      screen.getByRole('button', { name: textMock('ai_assistant.uncommitted_changes_continue') }),
+      screen.getByRole('button', { name: textMock('ai_assistant.unshared_changes_continue') }),
     );
 
     expect(onSubmitMessage).toHaveBeenCalledWith(sentMessage);
