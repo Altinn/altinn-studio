@@ -92,7 +92,6 @@ internal sealed class PaymentProcessTask : IProcessTask
             .SingleOrDefault();
         if (paymentDataElement is null)
         {
-            // The user may still start and complete the payment while the engine retries, within its budget.
             return StageResult.FailedRetryable("Payment information not found.");
         }
 
@@ -183,7 +182,7 @@ internal sealed class PaymentProcessTask : IProcessTask
         ?? dataAccessor.Instance.Process?.CurrentTask?.ElementId
         ?? throw new InvalidOperationException("Process task requires a current task id.");
 
-    private static async Task<PaymentInformation> ReadPaymentInformation(
+    internal static async Task<PaymentInformation> ReadPaymentInformation(
         IInstanceDataAccessor dataAccessor,
         DataElement paymentDataElement
     )

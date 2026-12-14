@@ -1,0 +1,118 @@
+using System.Net;
+using Altinn.App.Api.Models;
+using Altinn.App.Core.Features.Payment.Models;
+using Altinn.App.Core.Internal.Process.Elements;
+using Altinn.App.Core.Models.Validation;
+using Altinn.App.Integration.Tests.WorkflowEngine;
+using Altinn.Platform.Storage.Interface.Enums;
+using Altinn.Platform.Storage.Interface.Models;
+using Xunit.Abstractions;
+
+namespace Altinn.App.Integration.Tests.ProcessFlow;
+
+[Trait("Category", "Integration")]
+[Collection(WorkflowEngineTestCollection.Name)]
+public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFixture classFixture)
+    : IClassFixture<AppFixtureClassFixture>
+{
+    [Fact]
+    public async Task EarlyConfirmationLeavesTheInstanceIdleAndTheUserCanFinishPaying()
+    {
+        await using var scope = await GetFixture();
+        using var session = await InstanceSession.Start(scope.Fixture);
+        await EnterPayment(session);
+
+        AssertRefused(await session.Next("confirm"), "PaymentNotCompleted");
+        Uri checkout = await Pay(session);
+        AssertRefused(await session.Next("confirm"), "PaymentNotCompleted");
+        Instance waiting = await session.Reload();
+        Assert.Equal(ProcessStatus.Idle, waiting.Process.Status);
+        Assert.Equal("Task_Payment", waiting.Process.CurrentTask.ElementId);
+        Assert.DoesNotContain(waiting.Data, d => d.DataType == "paymentReceipt");
+
+        await Complete(session, checkout);
+        Assert.Equal(PaymentStatus.Paid, (await session.Get<PaymentInformation>("payment")).Ok().Status);
+        Assert.Equal("EndEvent_1", (await session.Next("confirm")).Ok().EndEvent);
+        DataElement receipt = Assert.Single((await session.Reload()).Data, d => d.DataType == "paymentReceipt");
+        Assert.Equal("application/pdf", receipt.ContentType);
+    }
+
+    [Fact]
+    public async Task ConfirmChecksRestrictedPaymentWithoutReturningItsStatus()
+    {
+        await using var scope = await GetFixture();
+        using var session = await InstanceSession.Start(scope.Fixture);
+        await EnterPayment(session, restricted: true);
+        Uri checkout = await Pay(session);
+        Assert.DoesNotContain((await session.Reload()).Data, d => d.DataType == "restrictedPayment");
+        Assert.DoesNotContain((await session.Validate()).Ok(), issue => issue.Code == "PaymentNotCompleted");
+        AssertRefused(await session.Next("confirm"), "PaymentNotCompleted");
+
+        await Complete(session, checkout);
+        // Only the service owner can read this payment. The original user can still confirm it.
+        var owner = await scope.Fixture.Auth.GetServiceOwnerToken();
+        using var response = await scope.Fixture.Generic.Get($"{session.InstancePath}/payment", owner);
+        using var paid = await response.Read<PaymentInformation>();
+        Assert.Equal(PaymentStatus.Paid, paid.Data.Model?.Status);
+        Assert.Equal("EndEvent_1", (await session.Next("confirm")).Ok().EndEvent);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BackAbandonsAnUnpaidTaskEvenWhenRejectIsNotListed(bool restricted)
+    {
+        await using var scope = await GetFixture();
+        using var session = await InstanceSession.Start(scope.Fixture);
+        await EnterPayment(session, restricted: restricted);
+        Uri checkout = await Pay(session);
+
+        Assert.Equal("Task_1", (await session.Next("reject")).Ok().CurrentTask?.ElementId);
+        using var stale = await session
+            .Fixture.GetDirectAppClient()
+            .PostAsync($"/test/payment/complete{checkout.AbsolutePath}", null);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+    }
+
+    [Fact]
+    public async Task FreeOrderEndsWithoutAReceipt()
+    {
+        await using var scope = await GetFixture();
+        using var session = await InstanceSession.Start(scope.Fixture);
+        await EnterPayment(session, quantity: 0);
+        Assert.Null((await session.PostAction<UserActionResponse>("pay")).Ok().RedirectUrl);
+        Assert.Equal(PaymentStatus.Skipped, (await session.Get<PaymentInformation>("payment")).Ok().Status);
+        Assert.Equal("EndEvent_1", (await session.Next("confirm")).Ok().EndEvent);
+        Assert.DoesNotContain((await session.Reload()).Data, d => d.DataType == "paymentReceipt");
+    }
+
+    private Task<AppFixtureScope> GetFixture() => classFixture.Get(output, TestApps.Basic, scenario: "payment");
+
+    private static async Task EnterPayment(InstanceSession session, int quantity = 1, bool restricted = false)
+    {
+        (await session.Patch(("quantity", quantity), ("property1", restricted ? "reject-not-listed" : "normal"))).Ok();
+        Assert.Equal(
+            restricted ? "Task_PaymentWithoutReject" : "Task_Payment",
+            (await session.Next()).Ok().CurrentTask?.ElementId
+        );
+    }
+
+    private static async Task<Uri> Pay(InstanceSession session) =>
+        Assert.IsType<Uri>((await session.PostAction<UserActionResponse>("pay")).Ok().RedirectUrl);
+
+    private static async Task Complete(InstanceSession session, Uri checkout)
+    {
+        using var response = await session
+            .Fixture.GetDirectAppClient()
+            .PostAsync($"/test/payment/complete{checkout.AbsolutePath}", null);
+        response.EnsureSuccessStatusCode();
+    }
+
+    private static void AssertRefused(ApiResult<AppProcessState> result, string code)
+    {
+        var issues = result.ValidationIssues();
+        var issue = Assert.Single(issues, i => i.Severity == ValidationIssueSeverity.Error);
+        Assert.Equal(code, issue.Code);
+        Assert.Null(issue.CustomTextParameters?.GetValueOrDefault("status"));
+    }
+}
