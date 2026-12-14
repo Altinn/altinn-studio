@@ -18,19 +18,17 @@ import { AssistantWorkspace } from './AssistantWorkspace';
 
 vi.mock('../hooks/useAssistantWorkflow/useAssistantWorkflow');
 
-// The composer of the real component needs a browser. This one sends one message, and shows the text it gets back.
+// The composer of the real component needs a browser. This one sends one message.
 vi.mock('@designer/assistant', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  Assistant: ({ onSubmitMessage, cancelledMessageContent }: ComponentProps<typeof Assistant>) => (
-    <>
-      <button onClick={() => onSubmitMessage(sentMessage)}>send</button>
-      <output>{cancelledMessageContent}</output>
-    </>
+  Assistant: ({ onSubmitMessage }: ComponentProps<typeof Assistant>) => (
+    <button onClick={() => onSubmitMessage(sentMessage)}>send</button>
   ),
 }));
 
 let sentMessage: UserMessage;
 const onSubmitMessage = vi.fn().mockResolvedValue(undefined);
+const returnCancelledMessage = vi.fn();
 
 const message = (allowAppChanges: boolean): UserMessage => ({
   role: MessageAuthor.User,
@@ -52,6 +50,7 @@ const statusWithChanges = (changed: boolean): RepoStatus => ({
 describe('AssistantWorkspace', () => {
   beforeEach(() => {
     onSubmitMessage.mockClear();
+    returnCancelledMessage.mockClear();
     vi.mocked(useAssistantWorkflow).mockReturnValue({
       connectionStatus: 'connected',
       workflowStatusByThread: {},
@@ -59,6 +58,7 @@ describe('AssistantWorkspace', () => {
       cancelCurrentWorkflow: vi.fn(),
       respondToPermission: vi.fn(),
       cancelledMessageContent: null,
+      returnCancelledMessage,
       clearCancelledMessageContent: vi.fn(),
     } satisfies UseAssistantWorkflowResult);
   });
@@ -109,7 +109,7 @@ describe('AssistantWorkspace', () => {
 
       expect(onSubmitMessage).not.toHaveBeenCalled();
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(screen.getByRole('status')).toHaveTextContent(sentMessage.content);
+      expect(returnCancelledMessage).toHaveBeenCalledWith(sentMessage.content);
     },
   );
 

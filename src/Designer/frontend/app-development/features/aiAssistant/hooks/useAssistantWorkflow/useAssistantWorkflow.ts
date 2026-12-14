@@ -20,6 +20,7 @@ export interface UseAssistantWorkflowResult {
   cancelCurrentWorkflow: () => Promise<void>;
   respondToPermission: (requestId: string, granted: boolean) => Promise<void>;
   cancelledMessageContent: string | null;
+  returnCancelledMessage: (content: string) => void;
   clearCancelledMessageContent: () => void;
 }
 
@@ -35,8 +36,12 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
 
   const connectionStatus = useWorkflowEvents({ threads, runTracker, setWorkflowStatus });
   const { onSubmitMessage } = useStartWorkflow({ threads, runTracker, setWorkflowStatus });
-  const { cancelCurrentWorkflow, cancelledMessageContent, clearCancelledMessageContent } =
-    useCancelWorkflow({ threads, runTracker, workflowStatusByThread, setWorkflowStatus });
+  const {
+    cancelCurrentWorkflow,
+    cancelledMessageContent,
+    returnCancelledMessage,
+    clearCancelledMessageContent,
+  } = useCancelWorkflow({ threads, runTracker, workflowStatusByThread, setWorkflowStatus });
 
   const respondToPermission = useCallback(
     async (requestId: string, granted: boolean): Promise<void> => {
@@ -59,6 +64,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     cancelCurrentWorkflow,
     respondToPermission,
     cancelledMessageContent,
+    returnCancelledMessage,
     clearCancelledMessageContent,
   };
 };

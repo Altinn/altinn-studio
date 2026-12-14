@@ -16,6 +16,7 @@ export type UseCancelWorkflowProps = {
 export type UseCancelWorkflowResult = {
   cancelCurrentWorkflow: () => Promise<void>;
   cancelledMessageContent: string | null;
+  returnCancelledMessage: (content: string) => void;
   clearCancelledMessageContent: () => void;
 };
 
@@ -105,9 +106,19 @@ export const useCancelWorkflow = ({
     runTracker,
   ]);
 
+  // Gives the text of a message that the user did not send back to the composer.
+  const returnCancelledMessage = useCallback((content: string) => {
+    setCancelledMessageContent(content);
+  }, []);
+
   const clearCancelledMessageContent = useCallback(() => {
     setCancelledMessageContent(null);
   }, []);
 
-  return { cancelCurrentWorkflow, cancelledMessageContent, clearCancelledMessageContent };
+  return {
+    cancelCurrentWorkflow,
+    cancelledMessageContent,
+    returnCancelledMessage,
+    clearCancelledMessageContent,
+  };
 };

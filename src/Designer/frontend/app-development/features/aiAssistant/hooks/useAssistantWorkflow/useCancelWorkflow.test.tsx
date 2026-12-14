@@ -332,6 +332,20 @@ describe('useCancelWorkflow', () => {
     expect(cancelWorkflow).not.toHaveBeenCalled();
     consoleErrorSpy.mockRestore();
   });
+
+  it('gives the text of a message that the user did not send back to the composer', () => {
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn(),
+    });
+    const { result } = renderUseAssistantWorkflow(createThreadState());
+
+    act(() => result.current.returnCancelledMessage('Oversett tekstene til engelsk'));
+    expect(result.current.cancelledMessageContent).toBe('Oversett tekstene til engelsk');
+
+    act(() => result.current.clearCancelledMessageContent());
+    expect(result.current.cancelledMessageContent).toBeNull();
+  });
 });
 
 // Submits a message whose start request has not answered yet.
