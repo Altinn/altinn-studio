@@ -179,10 +179,36 @@ public sealed class CSharpSourceScannerTests
         var file = Assert.Single(scanner.Files);
         var type = Assert.Single(file.Root.Members.OfType<ClassDeclarationSyntax>());
         var proposal = file.Root.ReplaceNode(type, type.WithMembers(default));
-        Assert.Throws<InvalidDataException>(() => scanner.Update(file, proposal));
+        Assert.Same(file, scanner.Update(file, proposal));
         Assert.Throws<InvalidDataException>(() => scanner.Remove(file));
-        Assert.Empty(scanner.Complete().Edits);
+        var completed = scanner.Complete();
+        Assert.Empty(completed.Edits);
+        var manual = Assert.Single(completed.Findings);
+        Assert.Equal("v9.csharp.encoding", manual.Code);
+        Assert.Equal("App/Model.cs", Assert.Single(manual.Evidence).Path);
         Assert.Equal(bytes, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void RedundantUsingWithNonAsciiCommentInLegacyEncoding_SkipsFileAndContinues()
+    {
+        using var app = new TempAppFolder();
+        var legacyBytes = System.Text.Encoding.Latin1.GetBytes("using System.Linq; /* Før */\nclass Legacy { }\n");
+        var legacyPath = app.WriteBytes("Legacy.cs", legacyBytes);
+        var utf8Path = app.Write("Clean.cs", "using System.Linq;\nclass Clean { }\n");
+        var scanner = app.Scan();
+
+        var result = scanner.Complete(
+            RedundantUsingDirectiveMigration.Run(scanner, new HashSet<string>(["System.Linq"]))
+        );
+
+        Assert.Equal(MigrationStatus.Manual, result.Status);
+        var manual = Assert.Single(result.Findings, f => f.RequiresManualWork);
+        Assert.Equal("v9.csharp.encoding", manual.Code);
+        Assert.Equal("App/Legacy.cs", Assert.Single(manual.Evidence).Path);
+        UpgradeWorkspace.ApplyDirect(result.Edits);
+        Assert.Equal(legacyBytes, File.ReadAllBytes(legacyPath));
+        Assert.DoesNotContain("System.Linq", File.ReadAllText(utf8Path), StringComparison.Ordinal);
     }
 
     [Fact]

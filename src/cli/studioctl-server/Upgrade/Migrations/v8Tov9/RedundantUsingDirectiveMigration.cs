@@ -30,6 +30,7 @@ internal sealed class RedundantUsingDirectiveMigration(
     private MigrationResult Migrate()
     {
         var findings = new List<UpgradeFinding>();
+        var skippedEncoding = false;
         // Update replaces the file instance in the scanner, so iterate over a snapshot of the list.
         foreach (var file in scanner.Files.ToArray())
         {
@@ -40,7 +41,11 @@ internal sealed class RedundantUsingDirectiveMigration(
             if (redundant.Length == 0)
                 continue;
 
-            scanner.Update(file, Remove(file.Root, redundant));
+            if (scanner.Update(file, Remove(file.Root, redundant)) == file)
+            {
+                skippedEncoding = true;
+                continue;
+            }
             findings.Add(
                 UpgradeFinding.Changed(
                     "v9.csharp.redundantUsings",
@@ -50,7 +55,7 @@ internal sealed class RedundantUsingDirectiveMigration(
             );
         }
 
-        if (findings.Count == 0)
+        if (findings.Count == 0 && !skippedEncoding)
             return new MigrationResult(
                 findings:
                 [

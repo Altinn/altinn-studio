@@ -259,11 +259,15 @@ internal sealed class LayoutSetMigration
     private Binding PlanSettings(LayoutSet set, string id, byte[]? source, byte[]? target)
     {
         var taskId = set.IsSubform || (set.Tasks.Count == 0 && set.Source.Type == "receipt") ? null : id;
+        var dataType =
+            string.IsNullOrWhiteSpace(set.Source.DataType) && target is not null
+                ? V9TaskSettingsDocument.Parse(target)?.DefaultDataType ?? set.Source.DataType
+                : set.Source.DataType;
         V9TaskSettingsEdit Bind(byte[]? bytes) =>
             V9TaskSettingsEdit.EnsureDefaultDataType(
                 _bindings,
                 taskId,
-                set.Source.DataType,
+                dataType,
                 bytes is null ? default(ReadOnlyMemory<byte>?) : new ReadOnlyMemory<byte>(bytes),
                 set.Source.Type
             );
@@ -274,7 +278,7 @@ internal sealed class LayoutSetMigration
         {
             // A missing binding is not permission to invent one. Only copy the original settings
             // verbatim, and never overwrite a destination that has already diverged.
-            _pendingBindings.Add(LayoutFindings.Binding(_bindings, id, set, missing.Issue));
+            _pendingBindings.Add(LayoutFindings.Binding(_bindings, id, set, missing.Issue, dataType));
             if (source is not null && target is null)
                 _edits.Add(WorkspaceEdit.Create(UiPath($"{id}/{Settings}"), source));
             else if (source is not null && !source.AsSpan().SequenceEqual(target))
@@ -283,7 +287,7 @@ internal sealed class LayoutSetMigration
         }
         if (edit is V9TaskSettingsEdit.InvalidBinding binding)
         {
-            var finding = LayoutFindings.Binding(_bindings, id, set, binding.Issue);
+            var finding = LayoutFindings.Binding(_bindings, id, set, binding.Issue, dataType);
             // A missing declaration or an unknown task concerns this destination only.
             // An unreadable process or metadata document invalidates the shared evidence.
             if (binding.Issue is V9UiBindingIssue.UndeclaredDataType or V9UiBindingIssue.UnknownTaskType)
@@ -306,7 +310,8 @@ internal sealed class LayoutSetMigration
             var expected = fromSource is V9TaskSettingsEdit.Changed changed ? FormatSettings(changed) : source;
             if (
                 fromSource is V9TaskSettingsEdit.Conflict or V9TaskSettingsEdit.InvalidBinding
-                || !expected.AsSpan().SequenceEqual(proposed)
+                || proposed is null
+                || !SettingsMatch(expected, proposed)
             )
             {
                 _issues.Add(LayoutFindings.SettingsConflict(id, set, id));
@@ -320,6 +325,22 @@ internal sealed class LayoutSetMigration
                     : WorkspaceEdit.Replace(UiPath($"{id}/{Settings}"), target, proposed)
             );
         return !set.IsSubform && set.Tasks.Count != 0 ? Binding.BoundTask : Binding.Standalone;
+    }
+
+    private static bool SettingsMatch(byte[] expected, byte[] proposed)
+    {
+        if (expected.AsSpan().SequenceEqual(proposed))
+            return true;
+        try
+        {
+            return LayoutSetReader.ReadObject(expected) is { } expectedObject
+                && LayoutSetReader.ReadObject(proposed) is { } proposedObject
+                && JsonNode.DeepEquals(expectedObject, proposedObject);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     // The v9 upgrader emits indented UTF-8 without a preamble for ordinary JSON.

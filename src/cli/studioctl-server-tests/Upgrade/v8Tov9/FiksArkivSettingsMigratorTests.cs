@@ -438,4 +438,34 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
         Assert.DoesNotContain("MoveToNextTask", updated, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("// Fiks Arkiv settings", updated, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task BracesInsideCommentsBeforeHandler_DoNotBreakOwnerTracking()
+    {
+        _app.Write(
+            "appsettings.json",
+            """
+            {
+              "FiksArkivSettings": {
+                // stray { brace in line comment
+                /* stray } brace in
+                   block comment */
+                "SuccessHandling": {
+                  // "MoveToNextTask": false
+                  "MoveToNextTask": true
+                }
+              }
+            }
+            """
+        );
+        _app.Write("config/process/process.bpmn", ProcessWithGateway());
+
+        var result = await Migrate();
+
+        Assert.Empty(result.Todos);
+        Assert.Single(result.Warnings);
+        var updated = _app.Read("appsettings.json");
+        Assert.DoesNotContain("\"MoveToNextTask\": true", updated, StringComparison.Ordinal);
+        Assert.Contains("// \"MoveToNextTask\": false", updated, StringComparison.Ordinal);
+    }
 }

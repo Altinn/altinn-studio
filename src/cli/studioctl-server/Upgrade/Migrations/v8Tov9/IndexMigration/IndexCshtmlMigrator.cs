@@ -91,7 +91,7 @@ internal sealed class IndexCshtmlMigrator
             );
 
         var categorizationResult = ElementCategorizer.Categorize(document);
-        if (categorizationResult.UnexpectedElements.Count > 0)
+        if (categorizationResult.HasUnexpectedElements)
             return Review(
                 "Keeping Index.cshtml due to unexpected elements (please review it manually and delete it if you want the auto-generated one)"
             );

@@ -53,15 +53,12 @@ internal static class CodelistsPackageMigration
         var (published, error) = await publishedVersions(PackageId);
         if (error is not null)
         {
-            return new MigrationResult(
-                findings:
-                [
-                    UpgradeFinding.Failed(
-                        "project.codelistsSearchFailed",
-                        $"dotnet package search failed for {error.PackageId} with exit code {error.ExitCode}: {error.Diagnostic}",
-                        [_project]
-                    ),
-                ]
+            return MigrationResult.Unavailable(
+                UpgradeFinding.Failed(
+                    "project.codelistsSearchFailed",
+                    $"dotnet package search failed for {error.PackageId} with exit code {error.ExitCode}: {error.Diagnostic}",
+                    [_project]
+                )
             );
         }
 

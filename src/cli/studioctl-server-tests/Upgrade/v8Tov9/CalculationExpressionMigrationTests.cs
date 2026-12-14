@@ -979,6 +979,24 @@ public sealed class CalculationExpressionMigrationTests
         Assert.Equal(before, File.GetLastWriteTimeUtc(path));
     }
 
+    [Fact]
+    public void ProcessorWriter_TreatsLineEndingOnlyDifferenceAsUnchanged()
+    {
+        using var app = CreateApp();
+        var processor = new DataProcessorFile(app.Root);
+        const string source = "class FormDataProcessor\n{\n}\n";
+        var created = processor.Plan("FormDataProcessor", source);
+        Assert.NotNull(created.Creation);
+        UpgradeWorkspace.ApplyDirect([created.Creation]);
+        var path = Path.Combine(app.Root, created.RelativePath);
+        File.WriteAllText(path, source.Replace("\n", "\r\n", StringComparison.Ordinal));
+
+        var repeated = processor.Plan("FormDataProcessor", source);
+
+        Assert.Equal(ProcessorWrite.Unchanged, repeated.Outcome);
+        Assert.Null(repeated.Creation);
+    }
+
     [Theory]
     [InlineData("1e309")]
     [InlineData("-1e309")]

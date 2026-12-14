@@ -302,6 +302,28 @@ public sealed class UpgradeWorkspaceTests
         Assert.Equal(["guard", "compatible"], change.Owners);
     }
 
+    [Fact]
+    public void DisposesScratchCleanlyWhenSourceContainsReadOnlyFiles()
+    {
+        using var app = new TempAppFolder();
+        var sourceFile = app.Write("readonly.txt", "locked");
+        File.SetAttributes(sourceFile, File.GetAttributes(sourceFile) | FileAttributes.ReadOnly);
+        string scratchRoot;
+        try
+        {
+            using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
+            scratchRoot = workspace.Root;
+            var copied = Path.Join(scratchRoot, "App", "readonly.txt");
+            File.SetAttributes(copied, File.GetAttributes(copied) | FileAttributes.ReadOnly);
+        }
+        finally
+        {
+            File.SetAttributes(sourceFile, File.GetAttributes(sourceFile) & ~FileAttributes.ReadOnly);
+        }
+
+        Assert.False(Directory.Exists(scratchRoot));
+    }
+
     private static void WriteText(UpgradeWorkspace workspace, string owner, string path, string text) =>
         workspace.ApplyEdits(
             owner,

@@ -110,7 +110,12 @@ internal sealed class LayoutMigrationWorkspace
             }
 
             if (root is null)
-                throw new JsonException($"Layout file does not contain JSON: {path}");
+            {
+                unreadableFiles.Add(
+                    new LayoutReadFailure(path, "Layout file does not contain JSON.", UpgradeEvidence.File(relative))
+                );
+                continue;
+            }
 
             documents.Add(new LayoutDocument(path, relative, text, hadBom, root));
         }

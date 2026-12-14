@@ -762,7 +762,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
     public async Task FailedLayoutMigrationPreservesAllLegacySources()
     {
         WriteV9Project();
-        _app.Write(LayoutPath, "null");
+        _app.WriteBytes(LayoutPath, [0xFF, 0xFE]);
         _app.Write("ui/Task_1/RuleConfiguration.json", "{}");
         _app.Write("ui/Task_1/RuleHandler.js", "// Legacy source");
         _app.Write("ui/layout-sets.json", "{\"sets\":[{\"id\":\"Task_1\",\"tasks\":[\"Task_2\"]}]}");
@@ -777,6 +777,25 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
             result.Messages,
             message => message.Status == "TODO" && message.Text.Contains("Kept all legacy")
         );
+    }
+
+    [Fact]
+    public async Task NullLayoutFileIsReportedAsUnreadableWhileValidPagesMigrate()
+    {
+        WriteV9Project();
+        _app.Write("ui/Task_1/layouts/Broken.json", "null");
+        _app.Write(
+            LayoutPath,
+            """{"data":{"layout":[{"id":"field","type":"Input","labelSettings":{"optionalIndicator":true}}]}}"""
+        );
+
+        var report = new UpgradeReport();
+        var outcome = await OfflineUpgrade.Run(_app.Root, report);
+
+        Assert.Equal(UpgradeOutcome.Manual, outcome);
+        Assert.Contains(report.Findings, finding => finding.Code == "layouts.unreadable");
+        Assert.DoesNotContain("optionalIndicator", _app.Read(LayoutPath), StringComparison.Ordinal);
+        Assert.Equal("null", _app.Read("ui/Task_1/layouts/Broken.json"));
     }
 
     private void WriteV9Project() =>

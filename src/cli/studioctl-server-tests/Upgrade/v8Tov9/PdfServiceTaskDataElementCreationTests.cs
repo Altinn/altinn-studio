@@ -482,6 +482,35 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
         Assert.NotNull(Info(result));
     }
 
+    [Fact]
+    public async Task UnsupportedEncodingCSharpFile_BlocksUncreatedTaskAndPreservesMetadataFlag()
+    {
+        WriteApp();
+        _app.Write("logic/Other.cs", "class Other { }");
+        var utf16 = System
+            .Text.Encoding.Unicode.GetPreamble()
+            .Concat(
+                System.Text.Encoding.Unicode.GetBytes(
+                    Usings
+                        + "class Creator { void Create(IInstanceDataMutator m) => m.AddFormDataElement(\"signing\", new object()); }"
+                )
+            )
+            .ToArray();
+        _app.WriteBytes("logic/Creator.cs", utf16);
+
+        var scanner = SemanticScanner();
+        // Force a rewrite so PristineView snapshots the scanner before PDF migration runs.
+        var other = scanner.Files.Single(file => file.RelativePath.EndsWith("Other.cs", StringComparison.Ordinal));
+        scanner.Update(other, other.Root);
+
+        var result = await Migrate(scanner.PristineView);
+
+        Assert.Equal(["PdfTask_Task_1"], PdfTasks());
+        Assert.Contains(result.Findings, finding => finding.Code == "pdf.unreadableCSharpEncoding");
+        Assert.Contains(result.Findings, finding => finding.Code == "pdf.insertTasks");
+        Assert.Contains("\"enablePdfCreation\": true", _app.Read("config/applicationmetadata.json"));
+    }
+
     private void WriteSubformLayouts()
     {
         _app.Write("ui/Task_1/Settings.json", """{ "pages": { "order": ["Page1"] }, "defaultDataType": "model" }""");

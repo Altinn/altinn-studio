@@ -186,7 +186,7 @@ internal sealed class PdfServiceTaskMigrator
                 return builder.Build();
 
             var creators = DataElementCreators.Find(taskUi, _code, metadata, processRewriter.Document);
-            var (tasks, uncertain) = PlanPdfTasks(plan.Tasks, creators, taskUi, builder);
+            var (tasks, uncertain, blockedTasks) = PlanPdfTasks(plan.Tasks, creators, taskUi, builder);
 
             // Decide how each task's PDF must render before changing anything. A task whose legacy PDF
             // came from a custom layout gets a layout set of its own for its PDF service task.
@@ -194,7 +194,6 @@ internal sealed class PdfServiceTaskMigrator
             var pdfTaskUis = new Dictionary<string, (SourceTaskPdfLayout.Custom Source, PdfTaskUi Ui)>(
                 StringComparer.Ordinal
             );
-            var blockedTasks = new HashSet<string>(StringComparer.Ordinal);
             foreach (var (taskId, dataTypeId) in tasks)
             {
                 switch (layoutResolver.Resolve(taskId))
@@ -335,8 +334,8 @@ internal sealed class PdfServiceTaskMigrator
             // and the analyzer error is what tells the developer the migration needs manual work.
             // Successful insertions are kept; a re-run treats them as already migrated, so the flag
             // is stripped once the remaining task(s) have been handled manually.
-            var skippedTasks = tasks
-                .Select(t => t.TaskId)
+            var skippedTasks = plan
+                .Tasks.Select(t => t.TaskId)
                 .Where(taskId => blockedTasks.Contains(taskId) || processRewriter.GetSkippedTasks().Contains(taskId))
                 .ToList();
             if (skippedTasks.Count > 0)
@@ -460,9 +459,10 @@ internal sealed class PdfServiceTaskMigrator
     /// task's UI settings name, or else the first of its data types an instance may have. A task none of whose data
     /// types anything creates gets none, with a message saying so.
     /// </summary>
-    private static (
+    private (
         List<(string TaskId, string? DataTypeId)> Tasks,
-        Dictionary<string, UpgradeFinding> Uncertain
+        Dictionary<string, UpgradeFinding> Uncertain,
+        HashSet<string> BlockedTasks
     ) PlanPdfTasks(
         IReadOnlyList<TaskRequiringPdf> tasksRequiringPdf,
         DataElementCreators creators,
@@ -472,6 +472,7 @@ internal sealed class PdfServiceTaskMigrator
     {
         var tasks = new List<(string TaskId, string? DataTypeId)>();
         var uncertain = new Dictionary<string, UpgradeFinding>(StringComparer.Ordinal);
+        var blocked = new HashSet<string>(StringComparer.Ordinal);
         foreach (var task in tasksRequiringPdf)
         {
             // A data type without an id cannot be looked up, so it keeps its PDF.
@@ -484,6 +485,22 @@ internal sealed class PdfServiceTaskMigrator
             var unknown = creations.Where(c => c.Creation == DataElementCreation.Unknown).ToList();
             if (created.Count == 0 && unknown.Count == 0)
             {
+                if (_code.UnsupportedEncoding.Count > 0)
+                {
+                    var evidence = _code
+                        .UnsupportedEncoding.Select(path => UpgradeEvidence.InApp(path, 0, ""))
+                        .ToArray();
+                    var files = string.Join(", ", evidence.Select(e => AppPaths.ProjectRelative(e.Path)));
+                    builder.Findings.Add(
+                        UpgradeFinding.Manual(
+                            "pdf.unreadableCSharpEncoding",
+                            $"Could not check whether the app's code creates {ElementsOf(creations.Select(c => c.Id).OfType<string>())} for task '{task.TaskId}' because some C# files are not UTF-8 ({files}). Save them as UTF-8 and rerun the upgrade.",
+                            evidence
+                        )
+                    );
+                    blocked.Add(task.TaskId);
+                    continue;
+                }
                 builder.Findings.Add(
                     UpgradeFinding.Info(
                         "pdf.noCreatedModels",
@@ -521,7 +538,7 @@ internal sealed class PdfServiceTaskMigrator
             tasks.Add((task.TaskId, gatewayDataType));
         }
 
-        return (tasks, uncertain);
+        return (tasks, uncertain, blocked);
     }
 
     /// <summary>

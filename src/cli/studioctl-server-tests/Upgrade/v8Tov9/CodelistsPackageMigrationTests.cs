@@ -118,4 +118,24 @@ public sealed class CodelistsPackageMigrationTests : IDisposable
         Assert.Equal("$(CodelistsVersion)", CodelistsVersion(project));
         Assert.True(result.RequiresManualFollowUp);
     }
+
+    [Fact]
+    public async Task Migrate_ReturnsUnavailable_WhenPackageSearchFails()
+    {
+        var project = Project("""<PackageReference Include="Altinn.Codelists" Version="8.0.3" />""");
+
+        var result = await Migrate(
+            project,
+            9,
+            id =>
+                Task.FromResult<(IReadOnlyList<string>, PackageTarget.SearchFailed?)>(
+                    ([], new PackageTarget.SearchFailed(id, 1, "feed unreachable"))
+                )
+        );
+
+        Assert.Equal(MigrationStatus.Unavailable, result.Status);
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("project.codelistsSearchFailed", finding.Code);
+        Assert.Equal("8.0.3", CodelistsVersion(project));
+    }
 }

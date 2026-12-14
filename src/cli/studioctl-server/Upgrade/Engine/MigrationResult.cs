@@ -46,16 +46,22 @@ internal sealed class MigrationResult
         return new MigrationResult([.. Findings, action]) { Status = Status };
     }
 
-    // A helper can contribute more edits to the same input revision. The workspace validates
-    // destinations across the entire batch before it installs the first change.
-    internal MigrationResult WithAdditionalEdits(IReadOnlyList<WorkspaceEdit> edits)
+    // A helper can contribute more findings or edits to the same input revision. The workspace
+    // validates destinations across the entire batch before it installs the first change.
+    internal MigrationResult WithAdditional(IReadOnlyList<UpgradeFinding> findings, IReadOnlyList<WorkspaceEdit> edits)
     {
-        if (edits.Count == 0)
+        if (findings.Count == 0 && edits.Count == 0)
             return this;
         if (Status is MigrationStatus.Unavailable or MigrationStatus.Failed)
-            throw new InvalidOperationException("An unsuccessful migration cannot propose edits.");
-        return new MigrationResult(Findings, [.. Edits, .. edits]);
+        {
+            if (edits.Count != 0)
+                throw new InvalidOperationException("An unsuccessful migration cannot propose edits.");
+            return new MigrationResult([.. Findings, .. findings]) { Status = Status };
+        }
+        return new MigrationResult([.. Findings, .. findings], [.. Edits, .. edits]);
     }
+
+    internal MigrationResult WithAdditionalEdits(IReadOnlyList<WorkspaceEdit> edits) => WithAdditional([], edits);
 
     private static MigrationStatus Outcome(IReadOnlyList<UpgradeFinding> findings)
     {

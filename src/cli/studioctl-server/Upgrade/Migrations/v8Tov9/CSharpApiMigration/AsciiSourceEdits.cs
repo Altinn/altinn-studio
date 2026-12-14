@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -23,7 +24,11 @@ internal static class AsciiSourceEdits
         return root;
     }
 
-    public static WorkspaceEdit.WriteFile Rewrite(ScannedCSharpFile file, CompilationUnitSyntax root)
+    public static bool TryRewrite(
+        ScannedCSharpFile file,
+        CompilationUnitSyntax root,
+        [NotNullWhen(true)] out WorkspaceEdit.WriteFile? edit
+    )
     {
         var input = file.Content.AsSpan();
         using var bytes = new MemoryStream(input.Length);
@@ -32,7 +37,10 @@ internal static class AsciiSourceEdits
         {
             var replacement = change.NewText ?? "";
             if (!Ascii.IsValid(input.Slice(change.Span.Start, change.Span.Length)) || !Ascii.IsValid(replacement))
-                throw new InvalidDataException($"Save {file.RelativePath} as UTF-8 before changing non-ASCII source.");
+            {
+                edit = null;
+                return false;
+            }
             bytes.Write(input[cursor..change.Span.Start]);
             bytes.Write(Encoding.ASCII.GetBytes(replacement));
             cursor = change.Span.End;
@@ -40,9 +48,11 @@ internal static class AsciiSourceEdits
         bytes.Write(input[cursor..]);
         var result = bytes.ToArray();
         if (Encoding.UTF8.GetString(result) != root.ToFullString())
-            throw new InvalidDataException(
-                $"The byte edits did not reproduce the proposed C# syntax in {file.RelativePath}."
-            );
-        return WorkspaceEdit.Replace(file.Path, file.Content, result);
+        {
+            edit = null;
+            return false;
+        }
+        edit = WorkspaceEdit.Replace(file.Path, file.Content, result);
+        return true;
     }
 }

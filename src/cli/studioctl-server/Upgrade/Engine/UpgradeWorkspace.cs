@@ -73,7 +73,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
         }
         catch
         {
-            scratch.Delete(recursive: true);
+            DeleteScratch(scratch);
             throw;
         }
     }
@@ -463,7 +463,37 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
     public void Dispose()
     {
         if (_ownsDirectory)
-            _scratch.Delete(recursive: true);
+            DeleteScratch(_scratch);
+    }
+
+    private static void DeleteScratch(DirectoryInfo scratch)
+    {
+        if (!scratch.Exists)
+            return;
+        ClearReadOnly(scratch);
+        scratch.Delete(recursive: true);
+    }
+
+    private static void ClearReadOnly(DirectoryInfo directory)
+    {
+        if (directory.Attributes.HasFlag(FileAttributes.ReadOnly))
+            directory.Attributes &= ~FileAttributes.ReadOnly;
+
+        foreach (
+            var entry in directory.EnumerateFileSystemInfos(
+                "*",
+                new EnumerationOptions
+                {
+                    RecurseSubdirectories = true,
+                    IgnoreInaccessible = true,
+                    AttributesToSkip = FileAttributes.ReparsePoint,
+                }
+            )
+        )
+        {
+            if (entry.Attributes.HasFlag(FileAttributes.ReadOnly))
+                entry.Attributes &= ~FileAttributes.ReadOnly;
+        }
     }
 
     private string CanonicalPath(string relative) =>

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
+using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -163,8 +164,7 @@ public sealed class LayoutSetMigrationTests
     [InlineData("")]
     [InlineData("..")]
     [InlineData(".git")]
-    [InlineData("bin")]
-    [InlineData("obj")]
+    [InlineData(".vs")]
     [InlineData("CON.txt")]
     [InlineData("com1")]
     [InlineData("a/b")]
@@ -244,5 +244,74 @@ public sealed class LayoutSetMigrationTests
             finding.Code
         );
         Assert.Contains("'B'", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ResumedDestinationWithUserAddedDefaultDataType_RetiresLegacyMapping()
+    {
+        var metadata = FormsApplicationMetadata.Parse(
+            """{"dataTypes":[{"id":"model","appLogic":{"classRef":"App.Model"}}]}"""
+        );
+        var process = FormsProcess.Parse(
+            """
+            <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                         xmlns:altinn="http://altinn.no/process">
+              <process id="Process">
+                <task id="Task_1">
+                  <extensionElements><altinn:taskExtension><altinn:taskType>data</altinn:taskType></altinn:taskExtension></extensionElements>
+                </task>
+              </process>
+            </definitions>
+            """
+        );
+        var bindings = V9UiBindings.From(
+            TestAppSource.Path(AppPaths.Metadata),
+            metadata,
+            TestAppSource.Path(AppPaths.Process),
+            process
+        );
+        var layoutSets = """{"sets":[{"id":"form","tasks":["Task_1"]}]}"""u8.ToArray();
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["form/layouts/Page.json"] = """{"data":{"layout":[]}}"""u8.ToArray(),
+            ["form/Settings.json"] = """{"pages":{"order":["Page"]}}"""u8.ToArray(),
+            ["Task_1/layouts/Page.json"] = """{"data":{"layout":[]}}"""u8.ToArray(),
+            ["Task_1/Settings.json"] =
+                "{\r\n  \"defaultDataType\": \"model\",\r\n  \"pages\": { \"order\": [\"Page\"] }\r\n}"u8.ToArray(),
+        };
+
+        var plan = LayoutSetMigration.Plan(files, bindings, layoutSets);
+
+        Assert.Empty(plan.Findings);
+        Assert.True(plan.LayoutSetsDeleted);
+        Assert.DoesNotContain(plan.Edits, edit => edit.Path == "Task_1/Settings.json");
+
+        files["Task_1/Settings.json"] = """{"defaultDataType":"bogus","pages":{"order":["Page"]}}"""u8.ToArray();
+        var invalid = LayoutSetMigration.Plan(files, bindings, layoutSets);
+
+        Assert.False(invalid.LayoutSetsDeleted);
+        var finding = Assert.Single(invalid.Findings);
+        Assert.Equal("layouts.undeclaredDataType", finding.Code);
+        Assert.Contains("'bogus'", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("bin")]
+    [InlineData("obj")]
+    public void TaskFoldersNamedBinOrObjAreAllowedUnderUi(string taskId)
+    {
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["layout-sets.json"] = Encoding.UTF8.GetBytes(
+                $$"""{"sets":[{"id":"form","dataType":"model","tasks":["{{taskId}}"]}]}"""
+            ),
+            ["form/layouts/Page.json"] = """{"data":{"layout":[]}}"""u8.ToArray(),
+        };
+
+        var plan = Plan(files);
+
+        Assert.Empty(plan.Findings);
+        Assert.True(plan.LayoutSetsDeleted);
+        Assert.Contains(plan.Edits, edit => edit.Path == $"{taskId}/Settings.json");
     }
 }

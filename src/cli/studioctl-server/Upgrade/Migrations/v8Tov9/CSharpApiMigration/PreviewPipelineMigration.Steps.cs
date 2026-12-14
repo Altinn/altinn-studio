@@ -312,8 +312,9 @@ internal sealed partial class PreviewPipelineMigration
         /// that the upgrade cannot follow.
         /// </summary>
         /// <remarks>
-        /// A reported function stays visible to the renames and the report of what is left of the previews' API, so
-        /// that running the upgrade again, when its composition is no longer the previews', reports nothing new.
+        /// A reported function stays visible to the renames, the report of what is left of the previews' API,
+        /// and the converted <c>ExternalStage</c> handler check on rerun, so running the upgrade again after
+        /// its composition is migrated reports only the remaining unresolved items.
         /// </remarks>
         public List<(ScannedCSharpFile File, SyntaxNode Node, SyntaxNode Rewritten)> Decide(
             List<PlannedFinding> findings

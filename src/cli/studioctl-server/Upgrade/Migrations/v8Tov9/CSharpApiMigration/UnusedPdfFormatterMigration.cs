@@ -30,7 +30,8 @@ internal sealed class UnusedPdfFormatterMigration
     public MigrationResult Migrate()
     {
         if (
-            _scanner.Files.Any(static file =>
+            _scanner.UnsupportedEncoding.Count > 0
+            || _scanner.Files.Any(static file =>
                 file.Root.DescendantTrivia().Any(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
             )
         )

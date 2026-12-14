@@ -195,4 +195,24 @@ public sealed class UnusedPdfFormatterMigrationTests : IDisposable
         Assert.Empty(result.Messages);
         Assert.True(File.Exists(formatter));
     }
+
+    [Fact]
+    public void KeepsTheFormatter_WhenAnotherCSharpFileHasUnsupportedEncoding()
+    {
+        var formatter = _app.Write("logic/Pdf/PdfFormatter.cs", Formatter(PassThrough));
+        var utf16 = System
+            .Text.Encoding.Unicode.GetPreamble()
+            .Concat(
+                System.Text.Encoding.Unicode.GetBytes(
+                    "namespace Altinn.App.AppLogic.Print { public class Wrapper { private readonly PdfHandler _inner = new(); } }"
+                )
+            )
+            .ToArray();
+        _app.WriteBytes("logic/Wrapper.cs", utf16);
+
+        var result = Migrate(Scanner());
+
+        Assert.Empty(result.Messages);
+        Assert.True(File.Exists(formatter));
+    }
 }

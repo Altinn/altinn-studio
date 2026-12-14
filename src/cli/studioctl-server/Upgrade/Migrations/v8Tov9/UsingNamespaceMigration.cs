@@ -20,9 +20,14 @@ internal sealed class UsingNamespaceMigration(CSharpSourceScanner scanner, Migra
         }
 
         var migrated = false;
+        var matched = false;
         foreach (var csharpFile in csharpFiles)
         {
-            if (MigrateFile(csharpFile, oldNamespace, newNamespace))
+            var outcome = MigrateFile(csharpFile, oldNamespace, newNamespace);
+            if (outcome == FileRewriteOutcome.NotFound)
+                continue;
+            matched = true;
+            if (outcome == FileRewriteOutcome.Updated)
             {
                 migrated = true;
                 builder.Findings.Add(
@@ -35,7 +40,7 @@ internal sealed class UsingNamespaceMigration(CSharpSourceScanner scanner, Migra
             }
         }
 
-        if (!migrated)
+        if (!matched)
         {
             builder.Findings.Add(
                 UpgradeFinding.Skip(
@@ -46,16 +51,23 @@ internal sealed class UsingNamespaceMigration(CSharpSourceScanner scanner, Migra
             return false;
         }
 
-        return true;
+        return migrated;
     }
 
-    private bool MigrateFile(ScannedCSharpFile csharpFile, string oldNamespace, string newNamespace)
+    private enum FileRewriteOutcome
+    {
+        NotFound,
+        Updated,
+        SkippedEncoding,
+    }
+
+    private FileRewriteOutcome MigrateFile(ScannedCSharpFile csharpFile, string oldNamespace, string newNamespace)
     {
         var root = csharpFile.Root;
         var oldUsings = root.DescendantNodes().OfType<UsingDirectiveSyntax>().Where(IsOldUsing).ToArray();
         if (oldUsings.Length == 0)
         {
-            return false;
+            return FileRewriteOutcome.NotFound;
         }
 
         var scopesWithNewUsing = root.DescendantNodes()
@@ -66,8 +78,9 @@ internal sealed class UsingNamespaceMigration(CSharpSourceScanner scanner, Migra
             .ToHashSet();
         var updatedRoot = UpdateUsings(root, oldUsings, newNamespace, scopesWithNewUsing);
 
-        scanner.Update(csharpFile, updatedRoot);
-        return true;
+        return scanner.Update(csharpFile, updatedRoot) == csharpFile
+            ? FileRewriteOutcome.SkippedEncoding
+            : FileRewriteOutcome.Updated;
 
         bool IsOldUsing(UsingDirectiveSyntax usingDirective) =>
             usingDirective.Alias is null && usingDirective.Name?.ToString() == oldNamespace;

@@ -4,6 +4,7 @@ using System.Xml.Linq;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using NuGetVersion = NuGet.Versioning.NuGetVersion;
+using VersionRange = NuGet.Versioning.VersionRange;
 
 namespace Altinn.Studio.Cli.Upgrade.ProjectFile;
 
@@ -236,23 +237,40 @@ internal sealed class ProjectFileRewriter
             return PackageRepair.MissingReference;
 
         var floor = NuGetVersion.Parse(requiredVersion);
-        var changes = new List<XAttribute>();
+        var changes = new List<(XAttribute Attribute, string Replacement)>();
         foreach (var reference in references)
         {
             if (
                 AltinnPackageReferences.VersionAttribute(reference) is not { } attribute
-                || !NuGetVersion.TryParse(attribute.Value, out var current)
+                || ParsePinnedVersion(attribute.Value) is not { } pinned
             )
                 return PackageRepair.NeedsReview;
-            if (current < floor)
-                changes.Add(attribute);
+            if (pinned.Version < floor)
+                changes.Add((attribute, pinned.ExactPin ? $"[{requiredVersion}]" : requiredVersion));
         }
         if (changes.Count == 0)
             return PackageRepair.NeedsReview;
 
-        foreach (var attribute in changes)
-            attribute.SetValue(requiredVersion);
+        foreach (var (attribute, replacement) in changes)
+            attribute.SetValue(replacement);
         return PackageRepair.Raised;
+    }
+
+    private static (NuGetVersion Version, bool ExactPin)? ParsePinnedVersion(string value)
+    {
+        if (NuGetVersion.TryParse(value, out var direct))
+            return (direct, false);
+        if (
+            VersionRange.TryParse(value, out var range)
+            && !range.IsFloating
+            && range.HasLowerAndUpperBounds
+            && range.IsMinInclusive
+            && range.IsMaxInclusive
+            && range.MinVersion is { } min
+            && min == range.MaxVersion
+        )
+            return (min, true);
+        return null;
     }
 
     /// <summary>

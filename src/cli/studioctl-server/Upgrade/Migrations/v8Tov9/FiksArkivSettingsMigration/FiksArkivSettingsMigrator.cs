@@ -78,6 +78,7 @@ internal sealed class FiksArkivSettingsMigrator
         var lines = original.Split('\n');
         var kept = new List<string>(lines.Length);
         var owners = new Stack<string?>();
+        var inBlockComment = false;
         var removed = new List<(string Handler, string Setting, bool Enabled, int Line)>();
 
         for (var i = 0; i < lines.Length; i++)
@@ -85,7 +86,7 @@ internal sealed class FiksArkivSettingsMigrator
             var line = lines[i];
             var owner = owners.Count > 0 ? owners.Peek() : null;
 
-            if (TryParseSettingLine(line, out var setting, out var value))
+            if (!inBlockComment && TryParseSettingLine(line, out var setting, out var value))
             {
                 if (owner is { } handler && Holds(handler, setting))
                 {
@@ -102,10 +103,12 @@ internal sealed class FiksArkivSettingsMigrator
                 }
             }
             else if (
-                _settingNames.FirstOrDefault(name =>
+                !inBlockComment
+                && !line.TrimStart().StartsWith("//", StringComparison.Ordinal)
+                && _settingNames.FirstOrDefault(name =>
                     line.Contains($"\"{name}\"", StringComparison.OrdinalIgnoreCase)
-                ) is
-                { } unparsed
+                )
+                    is { } unparsed
             )
             {
                 var lineNumber = i + 1;
@@ -125,7 +128,7 @@ internal sealed class FiksArkivSettingsMigrator
                 );
             }
 
-            TrackOwners(line, owners);
+            TrackOwners(line, owners, ref inBlockComment);
             kept.Add(line);
         }
 
@@ -360,13 +363,13 @@ internal sealed class FiksArkivSettingsMigrator
     /// Follows the braces on a line to know which property's object the following lines belong to. An
     /// object opened on a line that names a property (<c>"successHandling": {</c>) is owned by that
     /// property; any other <c>{</c> (an array item, a value on its own line) is anonymous. Braces inside
-    /// strings are skipped.
+    /// strings and JSON comments are skipped.
     /// </summary>
-    private static void TrackOwners(string line, Stack<string?> owners)
+    private static void TrackOwners(string line, Stack<string?> owners, ref bool inBlockComment)
     {
         var trimmed = line.Trim();
         string? namedProperty = null;
-        if (trimmed.StartsWith('"'))
+        if (!inBlockComment && trimmed.StartsWith('"'))
         {
             var closingQuote = trimmed.IndexOf('"', 1);
             if (closingQuote > 0 && trimmed[(closingQuote + 1)..].TrimStart().StartsWith(':'))
@@ -376,25 +379,56 @@ internal sealed class FiksArkivSettingsMigrator
         var inString = false;
         var firstOpenOnLine = true;
         var skipEscaped = false;
-        foreach (var c in line)
+        var i = 0;
+        while (i < line.Length)
         {
+            var c = line[i];
+            if (inBlockComment)
+            {
+                if (c == '*' && i + 1 < line.Length && line[i + 1] == '/')
+                {
+                    inBlockComment = false;
+                    i += 2;
+                    continue;
+                }
+                i++;
+                continue;
+            }
             if (skipEscaped)
             {
                 skipEscaped = false;
+                i++;
                 continue;
             }
             if (c == '\\' && inString)
             {
                 skipEscaped = true;
+                i++;
                 continue;
             }
             if (c == '"')
             {
                 inString = !inString;
+                i++;
                 continue;
             }
             if (inString)
+            {
+                i++;
                 continue;
+            }
+
+            if (c == '/' && i + 1 < line.Length)
+            {
+                if (line[i + 1] == '/')
+                    break;
+                if (line[i + 1] == '*')
+                {
+                    inBlockComment = true;
+                    i += 2;
+                    continue;
+                }
+            }
 
             if (c == '{')
             {
@@ -405,6 +439,7 @@ internal sealed class FiksArkivSettingsMigrator
             {
                 owners.Pop();
             }
+            i++;
         }
     }
 

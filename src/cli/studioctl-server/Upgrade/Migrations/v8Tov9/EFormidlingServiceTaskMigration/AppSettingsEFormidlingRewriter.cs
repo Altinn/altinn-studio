@@ -202,33 +202,6 @@ internal sealed class AppSettingsEFormidlingRewriter
                 continue;
             }
 
-            void ReportInvalidGateRewrite(string reason) =>
-                _findings.Add(
-                    UpgradeFinding.Warning(
-                        "eformidling.invalidGateRewrite",
-                        $"Removing EnableEFormidling from {fileName} would produce invalid JSON "
-                            + $"({reason}). Left the file unchanged - the setting has no effect in v9 and can be "
-                            + "removed manually.",
-                        [GateEvidence(file, gate.Line)]
-                    )
-                );
-
-            if (!AppFileText.TryDecode(edit.Replacement, out var replacementText, out _))
-            {
-                ReportInvalidGateRewrite("invalid UTF-8");
-                continue;
-            }
-
-            try
-            {
-                using var _ = JsonDocument.Parse(replacementText, AppJsonOptions.Document);
-            }
-            catch (JsonException ex)
-            {
-                ReportInvalidGateRewrite(ex.Message);
-                continue;
-            }
-
             if (retire)
                 edits.Add(WorkspaceEdit.Replace(file, source, edit.Replacement));
         }

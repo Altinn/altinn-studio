@@ -4,9 +4,6 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressi
 internal sealed class CalculationRejectedException(CalculationIssue issue, string? symbol = null)
     : NotSupportedException(Describe(issue, symbol))
 {
-    internal CalculationIssue Issue { get; } = issue;
-    internal string? Symbol { get; } = symbol;
-
     internal static string Describe(CalculationIssue issue, string? symbol = null) =>
         issue switch
         {

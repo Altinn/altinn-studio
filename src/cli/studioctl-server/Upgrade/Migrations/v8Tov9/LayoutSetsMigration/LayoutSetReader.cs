@@ -56,7 +56,7 @@ internal static class LayoutSetReader
     {
         // The checkout excludes these folders, so writing one would lose the replacement on publication.
         var upper = name.ToUpperInvariant();
-        if (upper is ".GIT" or ".VS" or "BIN" or "OBJ")
+        if (upper is ".GIT" or ".VS")
             return true;
         var stem = upper.Split('.')[0].TrimEnd();
         return stem

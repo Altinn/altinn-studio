@@ -61,6 +61,7 @@ public sealed class V9PackageVersionResolverTests
             "9.0.0-preview.2",
             V9PackageVersionResolver.LatestOfMajor(["8.0.3", "9.0.0-preview.1", "9.0.0-preview.2"], 9)
         );
+        Assert.Equal("9.0.0.1", V9PackageVersionResolver.LatestOfMajor(["9.0.0", "9.0.0.1", "9.0.0-preview.9"], 9));
         Assert.Null(V9PackageVersionResolver.LatestOfMajor(["0.8.0", "8.0.3"], 9));
     }
 }

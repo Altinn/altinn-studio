@@ -9,7 +9,8 @@ internal static class LayoutFindings
         V9UiBindings bindings,
         string id,
         LayoutSet source,
-        V9UiBindingIssue issue
+        V9UiBindingIssue issue,
+        string? dataType = null
     ) =>
         issue switch
         {
@@ -25,7 +26,7 @@ internal static class LayoutFindings
             ),
             V9UiBindingIssue.UndeclaredDataType => UpgradeFinding.Manual(
                 "layouts.undeclaredDataType",
-                $"Declare '{source.Source.DataType}' in applicationmetadata.json or correct the mapping of layout set '{source.Id}' to task '{id}'.",
+                $"Declare '{dataType ?? source.Source.DataType}' in applicationmetadata.json or correct the mapping of layout set '{source.Id}' to task '{id}'.",
                 [Mapping(source), new UpgradeEvidence(bindings.Metadata?.Value ?? AppPaths.Metadata, 0, "dataTypes")]
             ),
             V9UiBindingIssue.ProcessUnavailable => UpgradeFinding.Manual(

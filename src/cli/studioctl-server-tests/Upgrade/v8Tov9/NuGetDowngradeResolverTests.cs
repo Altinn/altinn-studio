@@ -124,4 +124,34 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
         Assert.Equal("1.21.0", reference.Attribute(metadataName)?.Value);
         Assert.Equal(2, reference.Attributes().Count());
     }
+
+    [Fact]
+    public void RaisePackageVersion_RaisesBracketedExactPinAndPreservesBrackets()
+    {
+        var csproj = _app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <ItemGroup>
+                <PackageReference Include="Azure.Identity" Version="[1.17.1]" />
+                <PackageReference Include="Already.High" Version="[2.0.0]" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        var rewriter = new ProjectFileRewriter(csproj);
+        Assert.Equal(
+            ProjectFileRewriter.PackageRepair.Raised,
+            rewriter.RaisePackageVersion("Azure.Identity", "1.21.0")
+        );
+        Assert.Equal(
+            ProjectFileRewriter.PackageRepair.NeedsReview,
+            rewriter.RaisePackageVersion("Already.High", "1.21.0")
+        );
+
+        UpgradeWorkspace.ApplyDirect(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        Assert.Contains("Include=\"Azure.Identity\" Version=\"[1.21.0]\"", _app.Read("App.csproj"));
+        Assert.Contains("Include=\"Already.High\" Version=\"[2.0.0]\"", _app.Read("App.csproj"));
+    }
 }

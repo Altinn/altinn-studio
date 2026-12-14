@@ -29,7 +29,13 @@ internal sealed class DataProcessorFile(string appBasePath)
         var content = Encoding.UTF8.GetBytes(code);
         if (File.Exists(path))
         {
-            var same = File.ReadAllBytes(path).AsSpan().SequenceEqual(content);
+            var existing = File.ReadAllBytes(path);
+            var same =
+                existing.AsSpan().SequenceEqual(content)
+                || (
+                    AppFileText.TryDecode(existing, out var existingText, out _)
+                    && existingText.ReplaceLineEndings("\n") == code.ReplaceLineEndings("\n")
+                );
             return (same ? ProcessorWrite.Unchanged : ProcessorWrite.Conflict, relativePath, null);
         }
 

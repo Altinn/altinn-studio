@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
+using NuGetVersion = NuGet.Versioning.NuGetVersion;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -63,15 +64,17 @@ internal static class V9PackageVersionResolver
     }
 
     /// <summary>The newest of <paramref name="versions"/> with major version <paramref name="major"/>, stable before prerelease.</summary>
-    internal static string? LatestOfMajor(IEnumerable<string> versions, int major) =>
-        versions
-            .Select(value => SemanticVersion.TryParse(value, out var version) ? version : null)
-            .OfType<SemanticVersion>()
+    internal static string? LatestOfMajor(IEnumerable<string> versions, int major)
+    {
+        var latest = versions
+            .Select(value => NuGetVersion.TryParse(value, out var version) ? version : null)
+            .OfType<NuGetVersion>()
             .Where(v => v.Major == major)
-            .OrderBy(v => v.IsPreRelease)
+            .OrderBy(v => v.IsPrerelease)
             .ThenByDescending(v => v)
-            .FirstOrDefault()
-            ?.Value;
+            .FirstOrDefault();
+        return latest?.OriginalVersion ?? latest?.ToNormalizedString();
+    }
 
     internal static async Task<(
         IReadOnlyList<string> Versions,

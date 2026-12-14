@@ -28,12 +28,12 @@ internal sealed class ValidationDescriptionTextKeyMigration
     private const string CustomTextKeyName = "CustomTextKey";
 
     private readonly CSharpSourceScanner _scanner;
-    private readonly IReadOnlySet<string> _textIds;
+    private readonly IReadOnlySet<string>? _textIds;
     private readonly IReadOnlyDictionary<string, string> _renamedTextIds;
 
     public ValidationDescriptionTextKeyMigration(
         CSharpSourceScanner scanner,
-        IReadOnlySet<string> textIds,
+        IReadOnlySet<string>? textIds,
         IReadOnlyDictionary<string, string> renamedTextIds
     )
     {
@@ -187,6 +187,8 @@ internal sealed class ValidationDescriptionTextKeyMigration
     /// </summary>
     private string? TextKeyFor(string value)
     {
+        if (_textIds is null)
+            return null;
         if (_textIds.Contains(value))
             return value;
 

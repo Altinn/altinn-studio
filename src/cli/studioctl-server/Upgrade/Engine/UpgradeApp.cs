@@ -343,11 +343,6 @@ internal sealed class AppFile(string relativePath, string fullPath, byte[] bytes
 
     internal WorkspaceEdit.WriteFile ReplaceUtf8(string proposedText) => ReplaceSource(fullPath, bytes, proposedText);
 
-    internal WorkspaceEdit.WriteFile ReplaceJson(string updated, Utf8Text original) =>
-        ReplaceJson(fullPath, updated, original.Text, original.HadBom);
-
-    internal WorkspaceEdit.WriteFile ReplaceCSharp(string updated) => RewriteCSharp(fullPath, bytes, updated);
-
     internal WorkspaceEdit.DeleteFile Delete() => WorkspaceEdit.Delete(fullPath, bytes);
 
     internal static bool TryDecodeUtf8(ReadOnlySpan<byte> content, out Utf8Text decoded)

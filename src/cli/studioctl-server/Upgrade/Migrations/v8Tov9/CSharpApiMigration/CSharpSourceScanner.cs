@@ -1,3 +1,4 @@
+using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -93,8 +94,8 @@ internal sealed class ScannedCSharpFile
 /// enumerates and parses the source files once, optionally pairs them with a semantic
 /// <see cref="Compilation"/> of the app against its current (v8) packages, and keeps both in sync as
 /// rewriters modify files through <see cref="Update"/>.
-/// The terminal <see cref="GeneratedTypeReferenceFinalizer"/> consumes this annotated v8 snapshot but
-/// writes against the target project directly; the scanner is not current or used after that pass.
+/// The terminal <see cref="GeneratedTypeReferenceFinalizer"/> consumes this annotated v8 snapshot and
+/// proposes target-compilation simplifications as staged edits; the scanner is not used after that pass.
 /// <para>
 /// The compilation is optional by design — obtaining one requires a restore and a design-time build
 /// that can fail for reasons outside the upgrade's control (the app does not compile, no matching
@@ -106,6 +107,8 @@ internal sealed class ScannedCSharpFile
 internal sealed class CSharpSourceScanner
 {
     private readonly Dictionary<string, WorkspaceEdit>? _edits;
+    private readonly List<UpgradeFinding> _pendingFindings = [];
+    private readonly HashSet<string> _nonAsciiRewriteBlocked = new(StringComparer.Ordinal);
     private readonly List<string> _unsupportedEncoding = [];
     private readonly string _sourceDirectory;
     private readonly Lazy<List<ScannedCSharpFile>> _files;
@@ -161,9 +164,18 @@ internal sealed class CSharpSourceScanner
         _edits[edit.Path] = edit;
     }
 
-    internal MigrationResult Complete() => new(edits: TakeEdits());
+    internal MigrationResult Complete() => new(findings: TakeFindings(), edits: TakeEdits());
 
-    internal MigrationResult Complete(MigrationResult result) => result.WithAdditionalEdits(TakeEdits());
+    internal MigrationResult Complete(MigrationResult result) => result.WithAdditional(TakeFindings(), TakeEdits());
+
+    private IReadOnlyList<UpgradeFinding> TakeFindings()
+    {
+        if (_pendingFindings.Count == 0)
+            return [];
+        var batch = _pendingFindings.ToArray();
+        _pendingFindings.Clear();
+        return batch;
+    }
 
     private IReadOnlyList<WorkspaceEdit> TakeEdits()
     {
@@ -204,6 +216,7 @@ internal sealed class CSharpSourceScanner
     {
         var files = new List<ScannedCSharpFile>(Files.Count);
         var snapshot = new CSharpSourceScanner(_sourceDirectory, _compilation, files);
+        snapshot._unsupportedEncoding.AddRange(_unsupportedEncoding);
         foreach (var file in Files)
         {
             var copy = new ScannedCSharpFile(snapshot, file.Path, file.RelativePath, file.Root, file.Content)
@@ -248,6 +261,31 @@ internal sealed class CSharpSourceScanner
             throw new ArgumentException($"File is not part of this scanner: {file.Path}", nameof(file));
         }
 
+        WorkspaceEdit.WriteFile edit;
+        if (file.IsUtf8)
+        {
+            edit = AppFile.RewriteCSharp(file.Path, file.Content, newRoot.ToFullString());
+        }
+        else if (!AsciiSourceEdits.TryRewrite(file, newRoot, out var asciiEdit))
+        {
+            if (_nonAsciiRewriteBlocked.Add(file.RelativePath))
+            {
+                var evidence = UpgradeEvidence.InApp(file.RelativePath, 0, "");
+                _pendingFindings.Add(
+                    UpgradeFinding.Manual(
+                        "v9.csharp.encoding",
+                        $"Save {AppPaths.ProjectRelative(evidence.Path)} as UTF-8 and rerun the upgrade. A C# rewrite touched non-ASCII source and was skipped.",
+                        [evidence]
+                    )
+                );
+            }
+            return file;
+        }
+        else
+        {
+            edit = asciiEdit;
+        }
+
         // Freeze the pristine view before the first rewrite lands. Only meaningful with semantic
         // models — without them detection reads the live (rewritten) source, as it always has.
         if (_compilation is not null)
@@ -255,9 +293,6 @@ internal sealed class CSharpSourceScanner
             _pristine ??= Snapshot();
         }
 
-        var edit = file.IsUtf8
-            ? AppFile.RewriteCSharp(file.Path, file.Content, newRoot.ToFullString())
-            : AsciiSourceEdits.Rewrite(file, newRoot);
         var content = edit.Proposed;
         Propose(edit);
 

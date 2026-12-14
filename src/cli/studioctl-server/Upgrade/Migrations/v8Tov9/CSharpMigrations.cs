@@ -403,18 +403,20 @@ internal sealed class CSharpMigrations(UpgradeApp app)
             rename => rename.New,
             StringComparer.Ordinal
         );
-        var initializers = textIds is null
-            ? new MigrationResult(
-                findings:
-                [
-                    UpgradeFinding.Skip(
-                        "texts.incompleteCatalog",
-                        "Skipped validation text key lookups because some app texts could not be read."
-                    ),
-                ]
-            )
-            : new ValidationDescriptionTextKeyMigration(scanner, textIds, renamedTextIds).Migrate();
+        var findings = new List<UpgradeFinding>();
+        if (textIds is null)
+        {
+            findings.Add(
+                UpgradeFinding.Skip(
+                    "texts.incompleteCatalog",
+                    "Skipped validation text key lookups because some app texts could not be read."
+                )
+            );
+        }
+        var initializers = new ValidationDescriptionTextKeyMigration(scanner, textIds, renamedTextIds).Migrate();
         var calls = new CreateValidationIssueDescriptionMigration(scanner).Migrate();
-        return scanner.Complete(new MigrationResult(findings: [.. initializers.Findings, .. calls.Findings]));
+        findings.AddRange(initializers.Findings);
+        findings.AddRange(calls.Findings);
+        return scanner.Complete(new MigrationResult(findings: findings));
     }
 }

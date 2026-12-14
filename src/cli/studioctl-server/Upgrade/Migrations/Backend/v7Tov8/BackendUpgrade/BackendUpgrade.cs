@@ -116,6 +116,25 @@ internal sealed class BackendUpgrade(BackendUpgradeOptions options)
     {
         await options.Output.WriteLineAsync("Trying to upgrade references and using in code");
 
+        var projectDir = Path.GetDirectoryName(projectFile);
+        if (projectDir is not null && !File.Exists(Path.Combine(projectDir, "obj", "project.assets.json")))
+        {
+            try
+            {
+                await DotnetRestore.Run(
+                    options.ProjectFolder,
+                    projectFile,
+                    configuration: null,
+                    options.CancellationToken
+                );
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Best-effort restore inside the scratch workspace: if offline or without feeds,
+                // keep going so Roslyn still runs whatever syntax and partial semantic rewrites it can.
+            }
+        }
+
         MSBuildRegistration.EnsureRegistered();
         using var workspace = MSBuildWorkspace.Create();
         var project = await workspace.OpenProjectAsync(projectFile);

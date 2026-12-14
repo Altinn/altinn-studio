@@ -206,7 +206,6 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
                     is "eformidling.retainedMetadataBlock"
                         or "eformidling.invalidMetadataRewrite"
                         or "eformidling.retainedGate"
-                        or "eformidling.invalidGateRewrite"
             )
             .SelectMany(item => item.Evidence)
             .ToArray();

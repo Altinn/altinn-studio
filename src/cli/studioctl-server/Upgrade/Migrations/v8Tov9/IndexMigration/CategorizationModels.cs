@@ -13,15 +13,6 @@ internal enum FrameworkAssets
     Stylesheets = HostedStylesheet | LocalStylesheet,
 }
 
-internal enum IndexRegion
-{
-    Document,
-    Head,
-    Body,
-}
-
-internal sealed record UnexpectedElement(string TagName, IndexRegion Region);
-
 // Keep the classification independent of both the extracted source and any UI text.
 internal enum InlineClassification
 {
@@ -61,5 +52,5 @@ internal sealed class CategorizationResult
     public List<BrowserStylesheet> Stylesheets { get; } = [];
     public List<InlineBlock> InlineScripts { get; } = [];
     public List<InlineBlock> InlineStyles { get; } = [];
-    public List<UnexpectedElement> UnexpectedElements { get; } = [];
+    public bool HasUnexpectedElements { get; set; }
 }
