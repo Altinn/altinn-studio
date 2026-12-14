@@ -7,5 +7,5 @@
 .buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--ds-size-2);
+  gap: var(--ds-size-3);
 }
