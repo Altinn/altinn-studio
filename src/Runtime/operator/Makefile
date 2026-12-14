@@ -59,7 +59,7 @@ test: manifests generate fmt vet envtest ## Run unit tests.
 	cd test && go run ./cmd/tester test
 
 .PHONY: test-e2e
-test-e2e: manifests generate fmt vet ## Run e2e tests
+test-e2e: ## Run e2e tests
 	cd test && go run ./cmd/tester test-e2e --keep-running
 
 .PHONY: start start-minimal start-standard start-minimal-monitoring start-standard-monitoring
