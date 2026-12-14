@@ -763,6 +763,11 @@ public sealed class NanoYamlReaderTests
         NanoReadErrorKind.UnterminatedCollection
     )]
     [InlineData("a: \"\\x4", 1, 6, "Incomplete hex escape sequence.", NanoReadErrorKind.InvalidEscape)]
+    [InlineData("a: text\n\tmore\n", 2, 1, "Tabs cannot be used for indentation.", NanoReadErrorKind.TabIndentation)]
+    [InlineData("a: 1\n? b\n", 2, 1, "Explicit mapping keys are not supported.", NanoReadErrorKind.Unsupported)]
+    [InlineData("a: {", 1, 4, "Unterminated flow mapping.", NanoReadErrorKind.UnterminatedCollection)]
+    [InlineData("a: 'x", 1, 4, "Unterminated single-quoted scalar.", NanoReadErrorKind.UnterminatedString)]
+    [InlineData("a: \"x", 1, 4, "Unterminated double-quoted scalar.", NanoReadErrorKind.UnterminatedString)]
     public void InvalidYaml_GivesTheFirstProblem(string yaml, int line, int column, string message, object? kind = null)
     {
         using var reader = new NanoYamlReader();

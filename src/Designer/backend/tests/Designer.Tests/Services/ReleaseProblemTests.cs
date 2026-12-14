@@ -65,7 +65,7 @@ public class ReleaseProblemTests
     public void EveryReasonAFileIsNotYaml_HasATextInTheFrontend()
     {
         IReadOnlyDictionary<string, string> texts = Texts("nb.json");
-        // The first is the reason without a text of its own, and the parser gives the other two as problems.
+        // None is no reason, Syntax has the text of the kind, and the parser gives the last two as other problems.
         NanoReadErrorKind[] withoutText =
         [
             NanoReadErrorKind.None,

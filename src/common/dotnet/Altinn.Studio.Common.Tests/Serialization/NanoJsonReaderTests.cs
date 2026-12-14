@@ -111,6 +111,7 @@ public class NanoJsonReaderTests
     [InlineData("[1] // no", 4, null, "Unexpected trailing character '/'")]
     [InlineData("\u00A0{}", 0, null, "Unexpected character '\u00A0'")]
     [InlineData("\f{}", 0, null, "Unexpected character '\f'")]
+    [InlineData("\"a\\", 0, 3, "Unterminated string", NanoReadErrorKind.UnterminatedString)]
     public void InvalidJson_GivesTheFirstProblem(
         string json,
         int index,
