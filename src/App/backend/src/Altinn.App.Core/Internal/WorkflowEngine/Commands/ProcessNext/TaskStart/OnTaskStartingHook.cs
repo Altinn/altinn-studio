@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskStart;
 
-internal sealed class OnTaskStartingHook : IInstanceCommand
+internal sealed class OnTaskStartingHook : IUnitOfWorkCommand
 {
     public static string Key => "OnTaskStartingHook";
 
@@ -17,7 +17,7 @@ internal sealed class OnTaskStartingHook : IInstanceCommand
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
     }
 
-    public async Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext parameters)
+    public async Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext parameters)
     {
         IInstanceDataMutator dataMutator = parameters.InstanceDataMutator;
         string taskId = dataMutator.Instance.Process?.CurrentTask?.ElementId ?? string.Empty;

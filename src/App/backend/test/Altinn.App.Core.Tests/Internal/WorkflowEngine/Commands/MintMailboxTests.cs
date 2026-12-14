@@ -204,10 +204,7 @@ public class MintMailboxTests
         return new MintMailbox(sp.GetRequiredService<AppImplementationFactory>(), client);
     }
 
-    private static WorkflowEngineCommandContext CreateContext(
-        Guid? stepId = null,
-        WorkflowCallbackStateCarry? carry = null
-    )
+    private static UnitOfWorkCommandContext CreateContext(Guid? stepId = null, WorkflowCallbackStateCarry? carry = null)
     {
         var instance = new Instance
         {
@@ -220,7 +217,7 @@ public class MintMailboxTests
         var mutatorMock = new Mock<IInstanceDataMutator>();
         mutatorMock.Setup(x => x.Instance).Returns(instance);
 
-        return new WorkflowEngineCommandContext
+        return new UnitOfWorkCommandContext
         {
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, _instanceGuid),
@@ -268,7 +265,7 @@ public class MintMailboxTests
     {
         var minter = new RecordingMailboxMinter();
         var carry = new WorkflowCallbackStateCarry();
-        WorkflowEngineCommandContext context = CreateContext(carry: carry);
+        UnitOfWorkCommandContext context = CreateContext(carry: carry);
 
         await CreateCommand(new DefaultTimeoutTask(), minter).Execute(context, Payload());
 
@@ -445,8 +442,8 @@ public class MintMailboxTests
     public async Task Execute_WithAMissingPayload_FailsPermanently()
     {
         var minter = new RecordingMailboxMinter();
-        IInstanceCommand command = CreateCommand(new ArchivingTask(), minter);
-        WorkflowEngineCommandContext context = CreateContext();
+        IUnitOfWorkCommand command = CreateCommand(new ArchivingTask(), minter);
+        UnitOfWorkCommandContext context = CreateContext();
         context = context with { Payload = context.Payload with { Payload = null } };
 
         WorkflowEngineCommandResult result = await command.Execute(context);

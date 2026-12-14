@@ -2125,7 +2125,7 @@ public class WorkflowEngineCallbackControllerTests
         return NewtonsoftJson.DeserializeObject<StorageInstanceMutationRequest>(requestBody[start..end])!;
     }
 
-    private sealed class TrackingNoOpCommand : IInstanceCommand
+    private sealed class TrackingNoOpCommand : IUnitOfWorkCommand
     {
         public bool Executed { get; private set; }
 
@@ -2133,7 +2133,7 @@ public class WorkflowEngineCallbackControllerTests
 
         public string GetKey() => "NoOpForCallbackTest";
 
-        public Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context)
+        public Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext context)
         {
             Executed = true;
             Language = context.InstanceDataMutator.Language;
@@ -2142,20 +2142,20 @@ public class WorkflowEngineCallbackControllerTests
     }
 
     // Like app code a command runs without catching, such as IInstantiationProcessor.DataCreation.
-    private sealed class ThrowWrappedForbiddenCommand : IInstanceCommand
+    private sealed class ThrowWrappedForbiddenCommand : IUnitOfWorkCommand
     {
         public const string Key = "ThrowWrappedForbiddenForCallbackTest";
 
         public string GetKey() => Key;
 
-        public Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context) =>
+        public Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext context) =>
             throw new InvalidOperationException(
                 "Data creation failed",
                 new PlatformHttpException(HttpStatusCode.Forbidden, "Storage refused the request")
             );
     }
 
-    private sealed class AddBinaryDataCommand : IInstanceCommand
+    private sealed class AddBinaryDataCommand : IUnitOfWorkCommand
     {
         public const string Key = "AddBinaryDataForCallbackTest";
 
@@ -2163,7 +2163,7 @@ public class WorkflowEngineCallbackControllerTests
 
         public string GetKey() => Key;
 
-        public Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context)
+        public Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext context)
         {
             Executions++;
             context.InstanceDataMutator.AddBinaryDataElement(
@@ -2296,13 +2296,13 @@ public class WorkflowEngineCallbackControllerTests
             Task.FromResult(ServiceTaskResult.FailedRetryable(Failure));
     }
 
-    private sealed class StageEndedProcessCommand(DateTime ended) : IInstanceCommand
+    private sealed class StageEndedProcessCommand(DateTime ended) : IUnitOfWorkCommand
     {
         public const string Key = "StageEndedProcessForCallbackTest";
 
         public string GetKey() => Key;
 
-        public Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context)
+        public Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext context)
         {
             var unitOfWork = Assert.IsType<InstanceDataUnitOfWork>(context.InstanceDataMutator);
             var endedProcessState = new ProcessState { Ended = ended, EndEvent = "EndEvent_1" };

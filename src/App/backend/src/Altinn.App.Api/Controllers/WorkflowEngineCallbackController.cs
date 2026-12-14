@@ -189,7 +189,7 @@ public class WorkflowEngineCallbackController : ControllerBase
             return await ExecuteSnapshot(snapshot, context, activity);
         }
 
-        if (command is not IInstanceCommand instanceCommand)
+        if (command is not IUnitOfWorkCommand unitOfWorkCommand)
         {
             throw new UnreachableException($"Command '{commandKey}' has unsupported type {command.GetType().Name}.");
         }
@@ -210,7 +210,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
 
         var run = new StepRun(
-            instanceCommand,
+            unitOfWorkCommand,
             appId,
             instanceId,
             instanceDataUnitOfWork,

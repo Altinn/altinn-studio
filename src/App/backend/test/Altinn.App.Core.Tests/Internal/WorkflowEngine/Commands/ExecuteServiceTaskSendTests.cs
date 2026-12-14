@@ -125,7 +125,7 @@ public class ExecuteServiceTaskSendTests
         return carry;
     }
 
-    private static WorkflowEngineCommandContext CreateContext(WorkflowCallbackStateCarry? carry = null)
+    private static UnitOfWorkCommandContext CreateContext(WorkflowCallbackStateCarry? carry = null)
     {
         var instance = new Instance
         {
@@ -138,7 +138,7 @@ public class ExecuteServiceTaskSendTests
         var mutatorMock = new Mock<IInstanceDataMutator>();
         mutatorMock.Setup(x => x.Instance).Returns(instance);
 
-        return new WorkflowEngineCommandContext
+        return new UnitOfWorkCommandContext
         {
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, _instanceGuid),

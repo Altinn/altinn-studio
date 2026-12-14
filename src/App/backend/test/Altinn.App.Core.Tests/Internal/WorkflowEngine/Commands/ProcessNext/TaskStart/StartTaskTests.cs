@@ -15,12 +15,12 @@ namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Commands.ProcessNext.Tas
 
 public class StartTaskTests
 {
-    private static WorkflowEngineCommandContext CreateContext(Instance instance, int? stageIndex = 0)
+    private static UnitOfWorkCommandContext CreateContext(Instance instance, int? stageIndex = 0)
     {
         var mutatorMock = new Mock<IInstanceDataMutator>();
         mutatorMock.Setup(x => x.Instance).Returns(instance);
 
-        return new WorkflowEngineCommandContext
+        return new UnitOfWorkCommandContext
         {
             StateCarry = new(),
             AppId = new AppIdentifier("ttd", "test-app"),
@@ -55,7 +55,7 @@ public class StartTaskTests
         };
     }
 
-    private static IInstanceCommand CreateCommand(IProcessTask processTask)
+    private static IUnitOfWorkCommand CreateCommand(IProcessTask processTask)
     {
         var services = new ServiceCollection();
         services.AddSingleton<AppImplementationFactory>();

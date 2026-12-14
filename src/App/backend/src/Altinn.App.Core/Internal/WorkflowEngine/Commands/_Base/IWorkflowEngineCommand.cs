@@ -21,15 +21,18 @@ internal interface IWorkflowEngineCommand
     ProcessStepOptions? DefaultStepOptions => null;
 }
 
-internal interface IInstanceCommand : IWorkflowEngineCommand
+/// <summary>
+/// Can stage changes for the callback to save in Storage.
+/// </summary>
+internal interface IUnitOfWorkCommand : IWorkflowEngineCommand
 {
-    Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context);
+    Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext context);
 
     /// <summary>
     /// What follows when an earlier run committed the step's save, without running the handler again: success, unless
     /// the save carries a verdict to go on from (<see cref="CommittedRunWorkflowEngineCommandResult"/>).
     /// </summary>
-    Task<WorkflowEngineCommandResult> FollowCommittedRun(WorkflowEngineCommandContext context) =>
+    Task<WorkflowEngineCommandResult> FollowCommittedRun(UnitOfWorkCommandContext context) =>
         Task.FromResult<WorkflowEngineCommandResult>(new SuccessfulWorkflowEngineCommandResult());
 }
 

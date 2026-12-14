@@ -16,7 +16,7 @@ internal sealed record SnapshotCommandContext
     public required CancellationToken CancellationToken { get; init; }
 }
 
-internal struct WorkflowEngineCommandContext
+internal struct UnitOfWorkCommandContext
 {
     public AppIdentifier AppId { get; init; }
     public InstanceIdentifier InstanceId { get; init; }

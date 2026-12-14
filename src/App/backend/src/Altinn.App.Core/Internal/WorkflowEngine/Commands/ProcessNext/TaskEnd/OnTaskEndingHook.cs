@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskEnd;
 
-internal sealed class OnTaskEndingHook : IInstanceCommand
+internal sealed class OnTaskEndingHook : IUnitOfWorkCommand
 {
     public static string Key => "OnTaskEndingHook";
 
@@ -17,7 +17,7 @@ internal sealed class OnTaskEndingHook : IInstanceCommand
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
     }
 
-    public async Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext parameters)
+    public async Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext parameters)
     {
         IInstanceDataMutator dataMutator = parameters.InstanceDataMutator;
         string taskId = dataMutator.Instance.Process?.CurrentTask?.ElementId ?? string.Empty;

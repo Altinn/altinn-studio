@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.ProcessEnd;
 
-internal sealed class OnProcessEndedHook : IInstanceCommand
+internal sealed class OnProcessEndedHook : IUnitOfWorkCommand
 {
     public static string Key => "OnProcessEndedHook";
 
@@ -17,7 +17,7 @@ internal sealed class OnProcessEndedHook : IInstanceCommand
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
     }
 
-    public async Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext parameters)
+    public async Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext parameters)
     {
         List<IOnProcessEndedHandler> onProcessEndedHandlers = _appImplementationFactory
             .GetAll<IOnProcessEndedHandler>()

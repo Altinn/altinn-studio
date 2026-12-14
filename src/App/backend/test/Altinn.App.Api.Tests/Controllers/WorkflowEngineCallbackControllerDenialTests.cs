@@ -33,13 +33,13 @@ public class WorkflowEngineCallbackControllerDenialTests : ApiTestBase
     /// Stands in for any command whose platform call is refused. The status code is all the app has to
     /// go on, which is why the diagnosis is broad and its message states its own precondition.
     /// </summary>
-    private sealed class ForbiddenCommand : IInstanceCommand
+    private sealed class ForbiddenCommand : IUnitOfWorkCommand
     {
         internal const string Key = "test-forbidden-command";
 
         public string GetKey() => Key;
 
-        public Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context) =>
+        public Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext context) =>
             Task.FromResult<WorkflowEngineCommandResult>(
                 FailedWorkflowEngineCommandResult.Retryable(
                     new PlatformHttpException(HttpStatusCode.Forbidden, "Storage refused the request")

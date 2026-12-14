@@ -253,7 +253,7 @@ internal sealed class WorkflowStepCommit(ILogger logger)
 }
 
 internal sealed record StepRun(
-    IInstanceCommand Command,
+    IUnitOfWorkCommand Command,
     AppIdentifier AppId,
     InstanceIdentifier InstanceId,
     InstanceDataUnitOfWork UnitOfWork,
@@ -268,7 +268,7 @@ internal sealed record StepRun(
     // A replay can replace the instance and its current task.
     internal string? TaskId { get; } = UnitOfWork.Instance.Process?.CurrentTask?.ElementId;
 
-    internal WorkflowEngineCommandContext CommandContext() =>
+    internal UnitOfWorkCommandContext CommandContext() =>
         new()
         {
             AppId = AppId,

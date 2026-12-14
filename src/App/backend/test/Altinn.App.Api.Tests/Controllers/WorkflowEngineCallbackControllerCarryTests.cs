@@ -42,7 +42,7 @@ public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase
     /// Stands in for whichever command the callback resolves: reports the carry it was handed and, on request,
     /// records a mailbox the way the mint does.
     /// </summary>
-    private sealed class CarryProbeCommand : IInstanceCommand
+    private sealed class CarryProbeCommand : IUnitOfWorkCommand
     {
         public static string Key => "CarryProbe";
 
@@ -52,7 +52,7 @@ public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase
 
         public string GetKey() => Key;
 
-        public Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context)
+        public Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext context)
         {
             SeenMailbox = context.StateCarry.FindMailbox(StageIndex);
             if (Mints)

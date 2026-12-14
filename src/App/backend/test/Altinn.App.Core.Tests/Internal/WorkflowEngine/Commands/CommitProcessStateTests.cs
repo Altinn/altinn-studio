@@ -27,7 +27,7 @@ public class CommitProcessStateTests
         CommandSetup setup = CreateCommandSetup(CreateInstance("Task_1"));
         List<StorageInstanceMutationRequest> mutations = CaptureMutations(setup);
 
-        WorkflowEngineCommandResult result = await ((IInstanceCommand)CreateCommand()).Execute(
+        WorkflowEngineCommandResult result = await ((IUnitOfWorkCommand)CreateCommand()).Execute(
             CreateContext(setup.UnitOfWork, CreateProcessStateChangePayload(setup.UnitOfWork.Instance, "Task_2"))
         );
 
@@ -48,7 +48,7 @@ public class CommitProcessStateTests
     {
         CommandSetup setup = CreateCommandSetup(CreateInstance("Task_1"));
 
-        WorkflowEngineCommandResult result = await ((IInstanceCommand)CreateCommand()).FollowCommittedRun(
+        WorkflowEngineCommandResult result = await ((IUnitOfWorkCommand)CreateCommand()).FollowCommittedRun(
             CreateContext(setup.UnitOfWork, CreateProcessStateChangePayload(setup.UnitOfWork.Instance, "Task_2"))
         );
 
@@ -283,7 +283,7 @@ public class CommitProcessStateTests
             }
         );
 
-        WorkflowEngineCommandResult result = await ((IInstanceCommand)command).Execute(
+        WorkflowEngineCommandResult result = await ((IUnitOfWorkCommand)command).Execute(
             CreateContext(setup.UnitOfWork, payload)
         );
 
@@ -316,7 +316,7 @@ public class CommitProcessStateTests
         );
         CommitProcessState command = CreateCommand();
 
-        WorkflowEngineCommandResult result = await ((IInstanceCommand)command).Execute(
+        WorkflowEngineCommandResult result = await ((IUnitOfWorkCommand)command).Execute(
             CreateContext(setup.UnitOfWork, payload)
         );
 
@@ -333,7 +333,7 @@ public class CommitProcessStateTests
         var context = CreateContext(Mock.Of<IInstanceDataMutator>(), payload);
         CommitProcessState command = CreateCommand();
 
-        WorkflowEngineCommandResult result = await ((IInstanceCommand)command).Execute(context);
+        WorkflowEngineCommandResult result = await ((IUnitOfWorkCommand)command).Execute(context);
 
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
@@ -355,7 +355,7 @@ public class CommitProcessStateTests
         var mutatorMock = new Mock<IInstanceDataMutator>(MockBehavior.Strict);
         CommitProcessState command = CreateCommand();
 
-        WorkflowEngineCommandResult result = await ((IInstanceCommand)command).Execute(
+        WorkflowEngineCommandResult result = await ((IUnitOfWorkCommand)command).Execute(
             CreateContext(mutatorMock.Object, serializedPayload)
         );
 
@@ -381,15 +381,12 @@ public class CommitProcessStateTests
             Data = [],
         };
 
-    private static WorkflowEngineCommandContext CreateContext(
+    private static UnitOfWorkCommandContext CreateContext(
         IInstanceDataMutator mutator,
         ProcessStateChangePayload payload
     ) => CreateContext(mutator, CommandPayloadSerializer.Serialize(payload));
 
-    private static WorkflowEngineCommandContext CreateContext(
-        IInstanceDataMutator mutator,
-        string? serializedPayload
-    ) =>
+    private static UnitOfWorkCommandContext CreateContext(IInstanceDataMutator mutator, string? serializedPayload) =>
         new()
         {
             StateCarry = new(),
@@ -451,8 +448,8 @@ public class CommitProcessStateTests
     /// </summary>
     private static async Task ExecuteAndSave(
         CommandSetup setup,
-        IInstanceCommand command,
-        WorkflowEngineCommandContext context
+        IUnitOfWorkCommand command,
+        UnitOfWorkCommandContext context
     )
     {
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(await command.Execute(context));
