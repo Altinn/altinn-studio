@@ -79,7 +79,7 @@ public sealed class HeadingLayoutMigrationTests : IDisposable
             .RootElement.GetProperty("data")
             .GetProperty("layout")
             .EnumerateArray()
-            .ToDictionary(c => c.GetProperty("id").GetString()!, c => c.GetProperty("size").GetString());
+            .ToDictionary(c => c.GetProperty("id").ToString(), c => c.GetProperty("size").GetString());
         Assert.Equal(
             new Dictionary<string, string?>
             {
