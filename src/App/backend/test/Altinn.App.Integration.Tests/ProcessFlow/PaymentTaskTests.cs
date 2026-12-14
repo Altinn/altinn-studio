@@ -160,7 +160,7 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
     }
 
     [Fact]
-    public async Task Reject_NotListedForTheTask_StillLeavesAnUnpaidPayment()
+    public async Task Reject_NotListedForTheTask_IsRefusedUntilThePaymentIsPaid()
     {
         await using var fixtureScope = await GetFixture();
         var fixture = fixtureScope.Fixture;
@@ -170,14 +170,18 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         Assert.Equal("Task_PaymentWithoutReject", (await session.Next()).Ok().CurrentTask?.ElementId);
         (await session.PostAction<UserActionResponse>("pay")).Ok();
         string paymentId = Assert.Single((await GetProvider(fixture)).Started).PaymentId;
-        AssertRefusedAsUnpaid(await session.Next("confirm"), "Created");
 
-        // The app frontend offers Back while the payment is open, whether or not the task lists reject.
-        AppProcessState rejected = (await session.Next("reject")).Ok();
+        // Only a reject the task lists skips validation, since only then does the BPMN say where a reject leads.
+        AssertRefusedAsUnpaid(await session.Next("reject"), "Created");
 
-        Assert.Equal("Task_1", rejected.CurrentTask?.ElementId);
-        Assert.Equal([paymentId], (await GetProvider(fixture)).Terminated);
-        Assert.DoesNotContain((await session.Reload()).Data, d => d.DataType == PaymentDataType);
+        Instance afterRefusal = await session.Reload();
+        Assert.Equal("Task_PaymentWithoutReject", afterRefusal.Process.CurrentTask?.ElementId);
+        Assert.Contains(afterRefusal.Data, d => d.DataType == PaymentDataType);
+        Assert.Empty((await GetProvider(fixture)).Terminated);
+
+        await CompleteAtProvider(fixture, paymentId);
+        Assert.Equal(PaymentStatus.Paid, (await session.Get<PaymentInformation>("payment")).Ok().Status);
+        Assert.Equal("EndEvent_1", (await session.Next("confirm")).Ok().EndEvent);
     }
 
     [Fact]

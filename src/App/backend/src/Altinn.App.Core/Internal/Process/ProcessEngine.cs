@@ -7,7 +7,6 @@ using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Features.Signing.Helpers;
-using Altinn.App.Core.Features.Validation.Default;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
@@ -502,13 +501,7 @@ internal class ProcessEngine : IProcessEngine
         }
         else
         {
-            // A reject the bpmn does not list for the task is validated, but it still abandons the task, so the payment
-            // need not be paid.
-            List<string>? ignoredValidators = checkedAction is "reject" ? [PaymentTaskValidator.Source] : null;
-            if (
-                await GetValidationError(instance, versions, currentTaskId, ignoredValidators, request.Language) is
-                { } validationError
-            )
+            if (await GetValidationError(instance, versions, currentTaskId, request.Language) is { } validationError)
             {
                 activity?.SetProcessChangeResult(validationError);
                 return validationError;
@@ -717,7 +710,6 @@ internal class ProcessEngine : IProcessEngine
         Instance instance,
         StorageVersionMetadata versions,
         string currentTaskId,
-        List<string>? ignoredValidators,
         string? language
     )
     {
@@ -730,7 +722,7 @@ internal class ProcessEngine : IProcessEngine
         List<ValidationIssueWithSource> validationIssues = await _validationService.ValidateInstanceAtTask(
             dataAccessor,
             currentTaskId,
-            ignoredValidators,
+            ignoredValidators: null,
             onlyIncrementalValidators: null
         );
 
