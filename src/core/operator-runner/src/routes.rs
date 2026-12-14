@@ -86,7 +86,7 @@ impl Routes {
         let upload = self.host.upload();
         let archive = match self.read_archive(request).await {
             Ok(archive) => archive,
-            Err(response) => return response,
+            Err(response) => return *response,
         };
         if !archive.starts_with(GZIP_MAGIC) {
             let detail = "The body is not a gzip archive.";
@@ -111,27 +111,31 @@ impl Routes {
         protocol::read(answer, read)
     }
 
-    async fn read_archive(&self, request: Request<Incoming>) -> Result<Bytes, Response<Body>> {
+    async fn read_archive(&self, request: Request<Incoming>) -> Result<Bytes, Box<Response<Body>>> {
         // hyper parsed and checked Content-Length before this step. It gives the value as the lower bound of the size
         // hint.
         if request.body().size_hint().lower() > self.max_archive_bytes as u64 {
-            return Err(self.too_large());
+            return Err(Box::new(self.too_large()));
         }
         let body = Limited::new(request.into_body(), self.max_archive_bytes);
         let read = tokio::select! {
             read = tokio::time::timeout(BODY_TIMEOUT, body.collect()) => read,
-            () = self.host.stopped() => return Err(stopping()),
+            () = self.host.stopped() => return Err(Box::new(stopping())),
         };
         match read {
             Ok(Ok(collected)) => Ok(collected.to_bytes()),
-            Ok(Err(error)) if error.is::<LengthLimitError>() => Err(self.too_large()),
-            Ok(Err(error)) => Err(invalid(
+            Ok(Err(error)) if error.is::<LengthLimitError>() => Err(Box::new(self.too_large())),
+            Ok(Err(error)) => Err(Box::new(invalid(
                 StatusCode::BAD_REQUEST,
                 &format!("Could not read the body: {error}"),
-            )),
+            ))),
             Err(_) => {
                 let detail = "The body did not arrive in time.";
-                Err(problem(StatusCode::REQUEST_TIMEOUT, Reason::BodyTimeout, detail))
+                Err(Box::new(problem(
+                    StatusCode::REQUEST_TIMEOUT,
+                    Reason::BodyTimeout,
+                    detail,
+                )))
             }
         }
     }

@@ -354,7 +354,7 @@ fn is_mode(mode: &[u8]) -> bool {
     mode.len() == 6 && mode.iter().all(|digit| (b'0'..=b'7').contains(digit))
 }
 
-fn mode_refusal(mode: &[u8]) -> Option<&'static str> {
+const fn mode_refusal(mode: &[u8]) -> Option<&'static str> {
     match mode {
         b"100644" | b"100755" => None,
         b"120000" => Some("a symbolic link"),
