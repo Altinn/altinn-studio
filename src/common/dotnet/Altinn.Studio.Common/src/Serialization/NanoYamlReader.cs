@@ -224,6 +224,11 @@ sealed partial class NanoYamlReader : IDisposable
 
     internal ReadOnlySpan<char> GetTag(in Node node) => Property(in node, 2);
 
+    // An anchor is kept without its &, and a tag with its !.
+    internal int GetAnchorStart(in Node node) => PropertyStart(in node, 0) is >= 0 and var start ? start - 1 : -1;
+
+    internal int GetTagStart(in Node node) => PropertyStart(in node, 2);
+
     /// <summary>The index of the value of the last entry whose key is a scalar with the name, or -1.</summary>
     internal int FindProperty(int index, int version, ReadOnlySpan<char> name, bool ignoreCase)
     {
@@ -262,6 +267,9 @@ sealed partial class NanoYamlReader : IDisposable
         int start = properties[node.Properties + offset];
         return start < 0 ? default : _input.AsSpan(start, properties[node.Properties + offset + 1] - start);
     }
+
+    private int PropertyStart(in Node node, int offset) =>
+        node.Properties >= 0 && _properties is { } properties ? properties[node.Properties + offset] : -1;
 
     private static bool IsScalar(byte type) =>
         (NanoYamlType)type

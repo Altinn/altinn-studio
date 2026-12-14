@@ -510,6 +510,27 @@ public sealed class NanoYamlReaderTests
         Assert.Null(plain.Anchor);
     }
 
+    [Fact]
+    public void AnchorStartAndTagStart_AreWhereTheDocumentWritesThem()
+    {
+        const string yaml = "a: &one !!str x\nb: !t &two\n  - y\nc: z\n";
+
+        using var reader = new NanoYamlReader();
+        NanoYamlValue root = Read(reader, yaml);
+
+        NanoYamlValue a = root.GetProperty("a");
+        Assert.Equal(yaml.IndexOf("&one", StringComparison.Ordinal), a.AnchorStart);
+        Assert.Equal(yaml.IndexOf("!!str", StringComparison.Ordinal), a.TagStart);
+        NanoYamlValue b = root.GetProperty("b");
+        Assert.Equal(yaml.IndexOf("&two", StringComparison.Ordinal), b.AnchorStart);
+        Assert.Equal(yaml.IndexOf("!t", StringComparison.Ordinal), b.TagStart);
+        NanoYamlValue c = root.GetProperty("c");
+        Assert.Equal(-1, c.AnchorStart);
+        Assert.Equal(-1, c.TagStart);
+        Assert.Equal(-1, default(NanoYamlValue).AnchorStart);
+        Assert.Equal(-1, default(NanoYamlValue).TagStart);
+    }
+
     // On the line of a mapping's first key they are the key's, and on a line of their own the mapping's.
     [Theory]
     [InlineData("&a key: v\n", """{&a "key": "v"}""")]
