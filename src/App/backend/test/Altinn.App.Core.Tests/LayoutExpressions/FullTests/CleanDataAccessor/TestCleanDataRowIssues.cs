@@ -5,6 +5,8 @@ using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Xunit.Abstractions;
 
 namespace Altinn.App.Core.Tests.LayoutExpressions.FullTests.CleanDataAccessor;
@@ -44,14 +46,64 @@ public class TestCleanDataRowIssues(ITestOutputHelper outputHelper)
         var issue = Assert.Single(issues, i => i.Source == validator.ValidationSource);
         Assert.Equal("MainComponentGroup[11].Name", issue.Field);
         Assert.Equal(test.DataElementId, issue.DataElementId);
-        // The row indexes are not mapped, so the issue is shown by its field
-        Assert.Null(issue.RowIndexes);
-        Assert.Null(issue.ComponentId);
+        Assert.Equal([11], issue.RowIndexes);
+        Assert.Equal("mainComponentInput", issue.ComponentId);
 
         // The issues the validator returned are not changed
         var validatorIssue = Assert.Single(validator.LastIssues!);
         Assert.Equal("MainComponentGroup[9].Name", validatorIssue.Field);
         Assert.Equal([9], validatorIssue.RowIndexes);
+    }
+
+    [Fact]
+    public async Task Full_TextTranslatedInTheRowAfterMapping()
+    {
+        // The text reads the name in the issue's row. Before the mapping, the row would be the hidden row 0.
+        var validator = new BadNameValidator { TextKey = "validation.rowName" };
+        await using var test = await TestSetup.Create(
+            outputHelper,
+            [Row("row0", hidden: true), Row(BadName)],
+            validator
+        );
+
+        var issues = await test.ValidationService.ValidateInstanceAtTask(
+            test.DataMutator,
+            DataAccessorFixture.TaskId,
+            [],
+            null
+        );
+
+        var issue = Assert.Single(issues, i => i.Source == validator.ValidationSource);
+        Assert.Equal([1], issue.RowIndexes);
+        Assert.Equal($"Navnet {BadName} er ugyldig", issue.Description);
+    }
+
+    [Fact]
+    public async Task Full_FieldOnlyIssue_TextTranslatedInTheRowOfTheField()
+    {
+        // Without a component and row indexes, the text reads the name in the row of the issue's field
+        var validator = new BadNameValidator
+        {
+            ComponentId = null,
+            WithoutRowIndexes = true,
+            TextKey = "validation.rowName",
+        };
+        await using var test = await TestSetup.Create(
+            outputHelper,
+            [Row("row0", hidden: true), Row(BadName)],
+            validator
+        );
+
+        var issues = await test.ValidationService.ValidateInstanceAtTask(
+            test.DataMutator,
+            DataAccessorFixture.TaskId,
+            [],
+            null
+        );
+
+        var issue = Assert.Single(issues, i => i.Source == validator.ValidationSource);
+        Assert.Equal("MainComponentGroup[1].Name", issue.Field);
+        Assert.Equal($"Navnet {BadName} er ugyldig", issue.Description);
     }
 
     [Fact]
@@ -88,7 +140,7 @@ public class TestCleanDataRowIssues(ITestOutputHelper outputHelper)
         var pair = Assert.Single(result, p => p.Source == validator.ValidationSource);
         var issue = Assert.Single(pair.Issues);
         Assert.Equal("MainComponentGroup[1].Name", issue.Field);
-        Assert.Null(issue.RowIndexes);
+        Assert.Equal([1], issue.RowIndexes);
         Assert.Equal([BadName], validator.LastNames);
     }
 
@@ -107,6 +159,160 @@ public class TestCleanDataRowIssues(ITestOutputHelper outputHelper)
 
         Assert.DoesNotContain(result, p => p.Source == validator.ValidationSource);
         Assert.Null(validator.LastNames);
+    }
+
+    [Fact]
+    public async Task Full_AnotherTaskFolderWithTheSameDataType_IssueStaysInTheTasksLayout()
+    {
+        // otherTaskLayout is another task's folder with the main form's data type, not a subform of this task, so an
+        // issue in the main form's data element is in this task's layout
+        var validator = new BadNameValidator();
+        await using var test = await TestSetup.Create(
+            outputHelper,
+            [
+                new("mainLayout", typeof(MainModel), MaxCount: 1),
+                new("subLayout", typeof(SubModel), MaxCount: 0),
+                new("otherTaskLayout", typeof(MainModel), MaxCount: 1, DataTypeId: "mainLayout_dataType"),
+            ],
+            new MainModel { MainComponentGroup = [Row("row0", hidden: true), Row(BadName)] },
+            validator
+        );
+
+        var issues = await test.ValidationService.ValidateInstanceAtTask(
+            test.DataMutator,
+            DataAccessorFixture.TaskId,
+            [],
+            null
+        );
+
+        var issue = Assert.Single(issues, i => i.Source == validator.ValidationSource);
+        Assert.Equal("mainComponentInput", issue.ComponentId);
+        Assert.Equal([1], issue.RowIndexes);
+        Assert.Empty(test.Errors());
+    }
+
+    [Fact]
+    public async Task Full_UnknownComponent_IssueShownByField()
+    {
+        var validator = new BadNameValidator { ComponentId = "notInTheLayout" };
+        await using var test = await TestSetup.Create(
+            outputHelper,
+            [Row("row0", hidden: true), Row(BadName)],
+            validator
+        );
+
+        var issues = await test.ValidationService.ValidateInstanceAtTask(
+            test.DataMutator,
+            DataAccessorFixture.TaskId,
+            [],
+            null
+        );
+
+        // The row indexes can't be mapped without the component, so the issue is shown on its field instead
+        var issue = Assert.Single(issues, i => i.Source == validator.ValidationSource);
+        Assert.Equal("MainComponentGroup[1].Name", issue.Field);
+        Assert.Null(issue.RowIndexes);
+        Assert.Null(issue.ComponentId);
+        var error = Assert.Single(test.Errors());
+        Assert.Contains("Validator BadName", error);
+        Assert.Contains("component 'notInTheLayout' is not in the layout of mainLayout", error);
+    }
+
+    [Fact]
+    public async Task Full_RowIndexesDontMatchTheGroups_ComponentAndRowIndexesRemovedWithoutHiddenRows()
+    {
+        // The component is in a repeating group, so it needs a row index, also when no rows are hidden
+        var validator = new BadNameValidator { WithoutRowIndexes = true };
+        await using var test = await TestSetup.Create(outputHelper, [Row("row0"), Row(BadName)], validator);
+
+        var issues = await test.ValidationService.ValidateInstanceAtTask(
+            test.DataMutator,
+            DataAccessorFixture.TaskId,
+            [],
+            null
+        );
+
+        var issue = Assert.Single(issues, i => i.Source == validator.ValidationSource);
+        Assert.Equal("MainComponentGroup[1].Name", issue.Field);
+        Assert.Null(issue.RowIndexes);
+        Assert.Null(issue.ComponentId);
+        var error = Assert.Single(test.Errors());
+        Assert.Contains(
+            "component 'mainComponentInput' is in 1 repeating groups, but the issue has 0 row indexes",
+            error
+        );
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Full_GroupBoundToAnotherDataType_RowsMappedInThatDataElement(bool withDataElementId)
+    {
+        // The group in the task's layout binds to the rows of another data type, so the rows are mapped past the rows
+        // deleted there, whether the issue names the task's data element or none
+        var validator = new ExtraBadNameValidator { WithDataElementId = withDataElementId };
+        var fixture = await DataAccessorFixture.CreateAsync(
+            [new("crossLayout", typeof(CrossModel), MaxCount: 1), new("extraLayout", typeof(ExtraModel), MaxCount: 1)],
+            outputHelper
+        );
+        fixture.AddFormData(new CrossModel());
+        fixture.AddFormData(
+            new ExtraModel { Rows = [new() { Name = "row0", HideRow = true }, new() { Name = BadName }] }
+        );
+        fixture.ServiceCollection.AddSingleton<IValidator>(validator);
+        await using var serviceProvider = fixture.BuildServiceProvider();
+        var dataMutator = await serviceProvider
+            .GetRequiredService<InstanceDataUnitOfWorkInitializer>()
+            .Init(fixture.Instance, StorageVersionMetadata.Empty, DataAccessorFixture.TaskId, "nb");
+
+        var issues = await serviceProvider
+            .GetRequiredService<IValidationService>()
+            .ValidateInstanceAtTask(dataMutator, DataAccessorFixture.TaskId, [], null);
+
+        Assert.Equal([BadName], validator.LastNames);
+        var issue = Assert.Single(issues, i => i.Source == validator.ValidationSource);
+        Assert.Equal("extraName", issue.ComponentId);
+        Assert.Equal([1], issue.RowIndexes);
+        Assert.DoesNotContain(
+            serviceProvider.GetFakeLogCollector().GetSnapshot(),
+            record => record.Level == LogLevel.Error
+        );
+    }
+
+    [Fact]
+    public async Task Full_NestedGroups_RowIndexesMappedInEachGroup()
+    {
+        // Outer row 0 and inner row 0 of outer row 1 are hidden. Page 2 is hidden, so no other group shows the rows.
+        var data = new NestedModel
+        {
+            HidePage2 = true,
+            Outer =
+            [
+                Outer("outer0", hidden: true, Inner(BadName)),
+                Outer("outer1", hidden: false, Inner("inner0", hidden: true), Inner(BadName)),
+                Outer(BadName, hidden: false),
+            ],
+        };
+        var validator = new NestedBadNameValidator();
+        await using var test = await TestSetup.Create(outputHelper, NestedLayout, data, validator);
+
+        var issues = await test.ValidationService.ValidateInstanceAtTask(
+            test.DataMutator,
+            DataAccessorFixture.TaskId,
+            [],
+            null
+        );
+
+        issues = issues.Where(i => i.Source == validator.ValidationSource).ToList();
+        var outerIssue = Assert.Single(issues, i => i.ComponentId == "outerName");
+        Assert.Equal("Outer[2].Name", outerIssue.Field);
+        Assert.Equal([2], outerIssue.RowIndexes);
+        var innerIssue = Assert.Single(issues, i => i.ComponentId == "innerName");
+        Assert.Null(innerIssue.Field);
+        Assert.Equal([1, 1], innerIssue.RowIndexes);
+        // A component in rowsAfter of the inner group is shown once for each outer row, not in an inner row
+        var summaryIssue = Assert.Single(issues, i => i.ComponentId == "innerSummary");
+        Assert.Equal([2], summaryIssue.RowIndexes);
     }
 
     [Fact]
@@ -209,16 +415,194 @@ public class TestCleanDataRowIssues(ITestOutputHelper outputHelper)
     }
 
     [Fact]
-    public async Task Full_RowHiddenInAnotherDataElement_RowIndexesRemoved()
+    public async Task Full_RowHiddenInOneOfTwoGroups_IsNotDeletedAndIndexesStay()
     {
-        // The rows of a component can be in any data element of the task, so a row hidden in a subform can have moved
-        // them too
+        // Outer row 0 is hidden in outerGroup, but shown in outerOverview on page 2, so it is not deleted
+        var data = new NestedModel
+        {
+            HidePage2 = false,
+            Outer =
+            [
+                Outer("outer0", hidden: true),
+                Outer("outer1", hidden: false, Inner("inner0", hidden: true), Inner(BadName)),
+                Outer(BadName, hidden: false),
+            ],
+        };
+        var validator = new NestedBadNameValidator();
+        await using var test = await TestSetup.Create(outputHelper, NestedLayout, data, validator);
+
+        var issues = await test.ValidationService.ValidateInstanceAtTask(
+            test.DataMutator,
+            DataAccessorFixture.TaskId,
+            [],
+            null
+        );
+
+        issues = issues.Where(i => i.Source == validator.ValidationSource).ToList();
+        var outerIssue = Assert.Single(issues, i => i.ComponentId == "outerName");
+        Assert.Equal("Outer[2].Name", outerIssue.Field);
+        Assert.Equal([2], outerIssue.RowIndexes);
+        var innerIssue = Assert.Single(issues, i => i.ComponentId == "innerName");
+        Assert.Equal([1, 1], innerIssue.RowIndexes);
+    }
+
+    [Fact]
+    public async Task Full_IssueInSubformRow_RowIndexesMappedInSubformLayout()
+    {
+        // The main layout also has a group whose rows are counted from 0, with a hidden row. The subform issue must be
+        // mapped with the rows hidden in its own data element.
+        var validator = new SubformBadNameValidator();
+        var fixture = await DataAccessorFixture.CreateAsync(
+            [new("mainLayout", typeof(MainModel), MaxCount: 1), new("subLayout", typeof(SubModel), MaxCount: 0)],
+            outputHelper
+        );
+        fixture.AddFormData(
+            new MainModel { MainComponentGroup = [Row("main0", hidden: true), Row("main1"), Row("main2")] }
+        );
+        fixture.AddFormData(
+            new SubModel
+            {
+                SubComponentGroup =
+                [
+                    new() { Name = "sub0" },
+                    new() { Name = "sub1", HideRow = true },
+                    new() { Name = BadName },
+                ],
+            }
+        );
+        fixture.ServiceCollection.AddSingleton<IValidator>(validator);
+        await using var serviceProvider = fixture.BuildServiceProvider();
+        var dataMutator = await serviceProvider
+            .GetRequiredService<InstanceDataUnitOfWorkInitializer>()
+            .Init(fixture.Instance, StorageVersionMetadata.Empty, DataAccessorFixture.TaskId, "nb");
+
+        var issues = await serviceProvider
+            .GetRequiredService<IValidationService>()
+            .ValidateInstanceAtTask(dataMutator, DataAccessorFixture.TaskId, [], null);
+
+        var issue = Assert.Single(issues, i => i.Source == validator.ValidationSource);
+        Assert.Equal("subComponentInput", issue.ComponentId);
+        Assert.Equal([2], issue.RowIndexes);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Full_SubformComponentWithoutDataElement_RowsMappedWhenTheSubformHasOneDataElement(
+        int subformCount
+    )
+    {
+        // The component is only in the subform. Its rows can be mapped when the instance has one subform data element.
+        var validator = new SubformBadNameValidator { WithoutDataElementId = true };
+        var fixture = await DataAccessorFixture.CreateAsync(
+            [new("mainLayout", typeof(MainModel), MaxCount: 1), new("subLayout", typeof(SubModel), MaxCount: 0)],
+            outputHelper
+        );
+        fixture.AddFormData(new MainModel());
+        // Other subforms without the bad name
+        for (var i = 1; i < subformCount; i++)
+        {
+            fixture.AddFormData(new SubModel { SubComponentGroup = [new() { Name = "other" }] });
+        }
+        fixture.AddFormData(
+            new SubModel { SubComponentGroup = [new() { Name = "sub0", HideRow = true }, new() { Name = BadName }] }
+        );
+        fixture.ServiceCollection.AddSingleton<IValidator>(validator);
+        await using var serviceProvider = fixture.BuildServiceProvider();
+        var dataMutator = await serviceProvider
+            .GetRequiredService<InstanceDataUnitOfWorkInitializer>()
+            .Init(fixture.Instance, StorageVersionMetadata.Empty, DataAccessorFixture.TaskId, "nb");
+
+        var issues = await serviceProvider
+            .GetRequiredService<IValidationService>()
+            .ValidateInstanceAtTask(dataMutator, DataAccessorFixture.TaskId, [], null);
+
+        var issue = Assert.Single(issues, i => i.Source == validator.ValidationSource);
+        var errors = serviceProvider
+            .GetFakeLogCollector()
+            .GetSnapshot()
+            .Where(record => record.Level == LogLevel.Error)
+            .Select(record => record.Message)
+            .ToList();
+        if (subformCount == 1)
+        {
+            Assert.Equal("subComponentInput", issue.ComponentId);
+            Assert.Equal([1], issue.RowIndexes);
+            Assert.Empty(errors);
+        }
+        else
+        {
+            // Which subform's rows the issue is on is unknown
+            Assert.Null(issue.ComponentId);
+            Assert.Null(issue.RowIndexes);
+            var error = Assert.Single(errors);
+            Assert.Contains("component 'subComponentInput' is in subform subLayout, but the issue has no", error);
+        }
+    }
+
+    [Fact]
+    public async Task Full_TextInSubform_DefaultDataModelIsTheSubform()
+    {
+        // In a subform, dataModel.default is the subform's data model, as in the frontend, not the main form's
+        var validator = new SubformBadNameValidator { TextKey = "validation.subRowName" };
+        var fixture = await DataAccessorFixture.CreateAsync(
+            [new("mainLayout", typeof(MainModel), MaxCount: 1), new("subLayout", typeof(SubModel), MaxCount: 0)],
+            outputHelper
+        );
+        fixture.AddFormData(new MainModel());
+        fixture.AddFormData(
+            new SubModel { SubComponentGroup = [new() { Name = "sub0", HideRow = true }, new() { Name = BadName }] }
+        );
+        fixture.ServiceCollection.AddSingleton<IValidator>(validator);
+        await using var serviceProvider = fixture.BuildServiceProvider();
+        var dataMutator = await serviceProvider
+            .GetRequiredService<InstanceDataUnitOfWorkInitializer>()
+            .Init(fixture.Instance, StorageVersionMetadata.Empty, DataAccessorFixture.TaskId, "nb");
+
+        var issues = await serviceProvider
+            .GetRequiredService<IValidationService>()
+            .ValidateInstanceAtTask(dataMutator, DataAccessorFixture.TaskId, [], null);
+
+        var issue = Assert.Single(issues, i => i.Source == validator.ValidationSource);
+        Assert.Equal([1], issue.RowIndexes);
+        Assert.Equal($"Underskjemaet {BadName} er ugyldig", issue.Description);
+    }
+
+    [Fact]
+    public async Task CleanAccessor_TranslateTextKeyWithContext_Throws()
+    {
+        await using var test = await TestSetup.Create(
+            outputHelper,
+            [Row("row0", hidden: true), Row(BadName)],
+            new BadNameValidator()
+        );
+        var clean = test.DataMutator.GetCleanAccessor();
+        var context = new Altinn.App.Core.Models.Expressions.ComponentContext(
+            clean,
+            null,
+            [0],
+            new DataElementIdentifier(test.DataElementId)
+        );
+
+        // The rows of the context could be rows of the cleaned or of the original data
+        await Assert.ThrowsAsync<NotSupportedException>(() => clean.TranslateTextKey("validation.rowName", context));
+        // Without a context, there are no rows to mix up
+        Assert.NotNull(await clean.TranslateTextKey("validation.rowName"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Full_ComponentWithoutDataElement_RowsCountedInTheTasksDataElement(bool hideMainRow)
+    {
+        // A component without a data element is in the layout of the task, whose rows are counted in the main form's
+        // data. Rows hidden there are mapped past, and rows hidden in a subform don't move them.
         var validator = new ComponentOnlyValidator();
         var fixture = await DataAccessorFixture.CreateAsync(
             [new("mainLayout", typeof(MainModel), MaxCount: 1), new("subLayout", typeof(SubModel), MaxCount: 0)],
             outputHelper
         );
-        fixture.AddFormData(new MainModel { MainComponentGroup = [Row("main0"), Row(BadName)] });
+        fixture.AddFormData(new MainModel { MainComponentGroup = [Row("main0", hidden: hideMainRow), Row(BadName)] });
         fixture.AddFormData(
             new SubModel { SubComponentGroup = [new() { Name = "sub0", HideRow = true }, new() { Name = "sub1" }] }
         );
@@ -235,7 +619,8 @@ public class TestCleanDataRowIssues(ITestOutputHelper outputHelper)
         var issue = Assert.Single(issues, i => i.Source == validator.ValidationSource);
         Assert.Null(issue.DataElementId);
         Assert.Equal("mainComponentInput", issue.ComponentId);
-        Assert.Null(issue.RowIndexes);
+        // The issue is on the original row 1 either way: past the hidden main row, or where it was
+        Assert.Equal([1], issue.RowIndexes);
     }
 
     [Fact]
@@ -263,6 +648,22 @@ public class TestCleanDataRowIssues(ITestOutputHelper outputHelper)
         Assert.Null(await clean.ToCleanField(dataElement, "MainComponentGroup[2].Name"));
         Assert.Same(test.DataMutator, clean.GetOriginalAccessor());
     }
+
+    private static readonly List<DataAccessorFixture.LayoutSetSpec> NestedLayout =
+    [
+        new("nestedLayout", typeof(NestedModel), MaxCount: 1),
+    ];
+
+    private static NestedModel.OuterRow Outer(string name, bool hidden, params NestedModel.InnerRow[] inner) =>
+        new()
+        {
+            Name = name,
+            HideRow = hidden,
+            Inner = [.. inner],
+        };
+
+    private static NestedModel.InnerRow Inner(string name, bool hidden = false) =>
+        new() { Name = name, HideRow = hidden };
 
     private static MainModel.MainComponentGroupItem Row(string name, bool hidden = false) =>
         new() { Name = name, HideRow = hidden };
@@ -327,6 +728,13 @@ public class TestCleanDataRowIssues(ITestOutputHelper outputHelper)
             return model;
         }
 
+        public IEnumerable<string> Errors() =>
+            _serviceProvider
+                .GetFakeLogCollector()
+                .GetSnapshot()
+                .Where(record => record.Level == LogLevel.Error)
+                .Select(record => record.Message);
+
         public ValueTask DisposeAsync() => _serviceProvider.DisposeAsync();
     }
 
@@ -337,7 +745,11 @@ public class TestCleanDataRowIssues(ITestOutputHelper outputHelper)
     {
         public bool RelevantChanges { get; init; } = true;
 
-        public string ComponentId { get; init; } = "mainComponentInput";
+        public string? ComponentId { get; init; } = "mainComponentInput";
+
+        public bool WithoutRowIndexes { get; init; }
+
+        public string? TextKey { get; init; }
 
         public List<string?>? LastNames { get; private set; }
 
@@ -375,12 +787,81 @@ public class TestCleanDataRowIssues(ITestOutputHelper outputHelper)
                     Code = "bad-name",
                     Field = $"MainComponentGroup[{r.index}].Name",
                     ComponentId = ComponentId,
-                    RowIndexes = [r.index],
+                    RowIndexes = WithoutRowIndexes ? null : [r.index],
+                    CustomTextKey = TextKey,
                     DataElementId = dataElement.Id,
                 })
                 .ToList();
             return LastIssues;
         }
+    }
+
+    /// <summary>
+    /// Reports each outer row named <see cref="BadName"/> on its field, and each inner row named
+    /// <see cref="BadName"/> only by its component and row indexes, by the indexes in the data it gets.
+    /// </summary>
+    private sealed class NestedBadNameValidator : IValidator
+    {
+        public string TaskId => "*";
+
+        public string ValidationSource => "NestedBadName";
+
+        public bool NoIncrementalValidation => false;
+
+        public bool ShouldRunAfterRemovingHiddenData => true;
+
+        public Task<bool> HasRelevantChanges(
+            IInstanceDataAccessor dataAccessor,
+            string taskId,
+            DataElementChanges changes
+        ) => Task.FromResult(true);
+
+        public async Task<List<ValidationIssue>> Validate(
+            IInstanceDataAccessor dataAccessor,
+            string taskId,
+            string? language
+        )
+        {
+            var dataElement = dataAccessor.Instance.Data.Single();
+            var model = (NestedModel)await dataAccessor.GetFormData(dataElement);
+            List<ValidationIssue> issues = [];
+            var outerRows = model.Outer ?? [];
+            for (var outer = 0; outer < outerRows.Count; outer++)
+            {
+                if (outerRows[outer]?.Name == BadName)
+                {
+                    issues.Add(Issue("outerName", [outer], $"Outer[{outer}].Name", dataElement.Id));
+                    issues.Add(Issue("innerSummary", [outer], null, dataElement.Id));
+                }
+
+                var innerRows = outerRows[outer]?.Inner ?? [];
+                for (var inner = 0; inner < innerRows.Count; inner++)
+                {
+                    if (innerRows[inner]?.Name == BadName)
+                    {
+                        issues.Add(Issue("innerName", [outer, inner], null, dataElement.Id));
+                    }
+                }
+            }
+
+            return issues;
+        }
+
+        private static ValidationIssue Issue(
+            string componentId,
+            int[] rowIndexes,
+            string? field,
+            string dataElementId
+        ) =>
+            new()
+            {
+                Severity = ValidationIssueSeverity.Error,
+                Code = "bad-name",
+                Field = field,
+                ComponentId = componentId,
+                RowIndexes = rowIndexes,
+                DataElementId = dataElementId,
+            };
     }
 
     /// <summary>
@@ -419,6 +900,54 @@ public class TestCleanDataRowIssues(ITestOutputHelper outputHelper)
                     Code = "bad-name",
                     ComponentId = "mainComponentInput",
                     RowIndexes = [r.index],
+                })
+                .ToList();
+        }
+    }
+
+    /// <summary>
+    /// Reports each row of <see cref="ExtraModel"/> named <see cref="BadName"/> by the component in the task's layout
+    /// that shows it, by the index in the data it gets.
+    /// </summary>
+    private sealed class ExtraBadNameValidator : IValidator
+    {
+        public bool WithDataElementId { get; init; }
+
+        public List<string?>? LastNames { get; private set; }
+
+        public string TaskId => "*";
+
+        public string ValidationSource => "ExtraBadName";
+
+        public bool NoIncrementalValidation => false;
+
+        public bool ShouldRunAfterRemovingHiddenData => true;
+
+        public Task<bool> HasRelevantChanges(
+            IInstanceDataAccessor dataAccessor,
+            string taskId,
+            DataElementChanges changes
+        ) => Task.FromResult(true);
+
+        public async Task<List<ValidationIssue>> Validate(
+            IInstanceDataAccessor dataAccessor,
+            string taskId,
+            string? language
+        )
+        {
+            var taskDataElement = dataAccessor.GetDataElementsForType("crossLayout_dataType").Single();
+            var model = await dataAccessor.GetFormData<ExtraModel>();
+            var rows = model?.Rows ?? [];
+            LastNames = rows.Select(r => r?.Name).ToList();
+            return rows.Select((row, index) => (row, index))
+                .Where(r => r.row?.Name == BadName)
+                .Select(r => new ValidationIssue
+                {
+                    Severity = ValidationIssueSeverity.Error,
+                    Code = "bad-name",
+                    ComponentId = "extraName",
+                    RowIndexes = [r.index],
+                    DataElementId = WithDataElementId ? taskDataElement.Id : null,
                 })
                 .ToList();
         }
@@ -465,6 +994,68 @@ public class TestCleanDataRowIssues(ITestOutputHelper outputHelper)
                     DataElementId = dataElement.Id,
                 })
                 .ToList();
+        }
+    }
+
+    /// <summary>
+    /// Reports each subform row named <see cref="BadName"/> only by its component and row index, by the index in the
+    /// data it gets.
+    /// </summary>
+    private sealed class SubformBadNameValidator : IValidator
+    {
+        public string? TextKey { get; init; }
+
+        public bool WithoutDataElementId { get; init; }
+
+        public string TaskId => "*";
+
+        public string ValidationSource => "SubformBadName";
+
+        public bool NoIncrementalValidation => false;
+
+        public bool ShouldRunAfterRemovingHiddenData => true;
+
+        public Task<bool> HasRelevantChanges(
+            IInstanceDataAccessor dataAccessor,
+            string taskId,
+            DataElementChanges changes
+        ) => Task.FromResult(true);
+
+        public async Task<List<ValidationIssue>> Validate(
+            IInstanceDataAccessor dataAccessor,
+            string taskId,
+            string? language
+        )
+        {
+            List<ValidationIssue> issues = [];
+            foreach (var dataElement in dataAccessor.Instance.Data)
+            {
+                if (await dataAccessor.GetFormData(dataElement) is not SubModel model)
+                {
+                    continue;
+                }
+
+                var rows = model.SubComponentGroup ?? [];
+                for (var row = 0; row < rows.Count; row++)
+                {
+                    if (rows[row]?.Name == BadName)
+                    {
+                        issues.Add(
+                            new ValidationIssue
+                            {
+                                Severity = ValidationIssueSeverity.Error,
+                                Code = "bad-name",
+                                ComponentId = "subComponentInput",
+                                RowIndexes = [row],
+                                DataElementId = WithoutDataElementId ? null : dataElement.Id,
+                                CustomTextKey = TextKey,
+                            }
+                        );
+                    }
+                }
+            }
+
+            return issues;
         }
     }
 }

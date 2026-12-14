@@ -12,6 +12,10 @@ namespace Altinn.App.Core.Features;
 /// Use <see cref="CleanInstanceDataAccessorExtensions.ToOriginalField"/> and
 /// <see cref="CleanInstanceDataAccessorExtensions.ToCleanField"/> to find the same field in the other data, for example
 /// to change the original data, or to report a field the user sees, from code that reads the cleaned data.
+///
+/// <see cref="IInstanceDataAccessor.TranslateTextKey"/> throws <see cref="NotSupportedException"/> when it is given a
+/// context, since its rows could be rows of either data. Translate with <see cref="GetOriginalAccessor"/> and the
+/// rows of the original data instead.
 /// </remarks>
 public interface ICleanInstanceDataAccessor : IInstanceDataAccessor
 {

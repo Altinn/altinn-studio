@@ -15,6 +15,8 @@ using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Expressions;
+using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Enums;
@@ -64,7 +66,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     private readonly ApplicationMetadata _appMetadata;
     private readonly ModelSerializationService _modelSerializationService;
 
-    private readonly IAppResources _appResources;
     private readonly IOptions<FrontEndSettings> _frontEndSettings;
     private readonly ITranslationService _translationService;
     private readonly Telemetry? _telemetry;
@@ -147,9 +148,9 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         _taskId = taskId;
         _language = language;
         _frontEndSettings = frontEndSettings;
-        _appResources = appResources;
         _telemetry = telemetry;
         _isWorkflowCallback = isWorkflowCallback;
+        _layout = new Lazy<LayoutModel?>(() => taskId is null ? null : appResources.GetLayoutModelForFolder(taskId));
     }
 
     public Instance Instance => _instance;
@@ -157,6 +158,20 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     public IReadOnlyCollection<DataType> DataTypes => _dataTypes;
 
     public string? TaskId => _taskId;
+
+    /// <summary>
+    /// The layouts of the app with the task's folder as the default, loaded once
+    /// </summary>
+    private readonly Lazy<LayoutModel?> _layout;
+
+    /// <inheritdoc />
+    public Task<string?> TranslateTextKey(
+        string key,
+        ComponentContext? context = null,
+        Dictionary<string, string>? customTextParameters = null
+    ) => _translationService.TranslateTextKey(key, this, context, customTextParameters);
+
+    LayoutModel? IInstanceDataAccessor.Layout => _layout.Value;
 
     public string? Language => _language;
 
@@ -212,13 +227,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     /// <inheritdoc />
     public ICleanInstanceDataAccessor GetCleanAccessor()
     {
-        return new CleanInstanceDataAccessor(
-            this,
-            _appResources,
-            _translationService,
-            _frontEndSettings.Value,
-            _telemetry
-        );
+        return new CleanInstanceDataAccessor(this, _translationService, _frontEndSettings.Value, _telemetry);
     }
 
     // Non thread safe cache, because the previous data is always the same.
@@ -238,7 +247,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
         _previousDataAccessorCache = new PreviousDataAccessor(
             this,
-            _appResources,
             _translationService,
             _modelSerializationService,
             _frontEndSettings.Value,
@@ -257,11 +265,9 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         }
 
         // Could use a double lock here, but a deadlock is more problematic than creating the state twice
-        var layouts = TaskId is null ? null : _appResources.GetLayoutModelForFolder(TaskId);
-
         _layoutEvaluatorStateCache = new LayoutEvaluatorState(
             this,
-            layouts,
+            _layout.Value,
             _translationService,
             _frontEndSettings.Value,
             gatewayAction: null,

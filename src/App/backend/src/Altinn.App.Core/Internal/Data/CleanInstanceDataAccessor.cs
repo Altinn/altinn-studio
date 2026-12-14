@@ -2,10 +2,10 @@ using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
-using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout;
 using Altinn.Platform.Storage.Interface.Models;
 
@@ -18,7 +18,6 @@ internal sealed class CleanInstanceDataAccessor : ICleanInstanceDataAccessor
 
     public CleanInstanceDataAccessor(
         IInstanceDataAccessor dataAccessor,
-        IAppResources appResources,
         ITranslationService translationService,
         FrontEndSettings frontEndSettings,
         Telemetry? telemetry
@@ -27,9 +26,7 @@ internal sealed class CleanInstanceDataAccessor : ICleanInstanceDataAccessor
         _dataAccessor = dataAccessor;
         _telemetry = telemetry;
 
-        LayoutModel? layouts = dataAccessor.TaskId is not null
-            ? appResources.GetLayoutModelForFolder(dataAccessor.TaskId)
-            : null;
+        var layouts = dataAccessor.Layout;
         if (layouts is null)
         {
             _hiddenData = new(() => Task.FromResult(HiddenData.None));
@@ -142,6 +139,35 @@ internal sealed class CleanInstanceDataAccessor : ICleanInstanceDataAccessor
     public IReadOnlyCollection<DataType> DataTypes => _dataAccessor.DataTypes;
 
     public string? TaskId => _dataAccessor.TaskId;
+
+    LayoutModel? IInstanceDataAccessor.Layout => _dataAccessor.Layout;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The variables are read from the original data, where hidden values and rows are not removed, since the text is
+    /// shown to the user, who sees the original data.
+    /// </remarks>
+    /// <inheritdoc />
+    /// <exception cref="NotSupportedException">A context is given. Its rows could be rows of the cleaned or of the
+    /// original data, so translate with the original accessor and the rows the user sees instead.</exception>
+    public Task<string?> TranslateTextKey(
+        string key,
+        ComponentContext? context = null,
+        Dictionary<string, string>? customTextParameters = null
+    )
+    {
+        if (context is not null)
+        {
+            throw new NotSupportedException(
+                "TranslateTextKey with a context is not supported on the clean data accessor, since the row indexes of "
+                    + "the context could be rows of the cleaned data or of the original data. Use GetOriginalAccessor() "
+                    + "and a context with the rows of the original data, which ToOriginalField finds."
+            );
+        }
+
+        return _dataAccessor.TranslateTextKey(key, null, customTextParameters);
+    }
+
     public string? Language => _dataAccessor.Language;
     public IReadOnlyDictionary<DataType, StorageAuthenticationMethod> AuthenticationMethodOverrides =>
         _dataAccessor.AuthenticationMethodOverrides;
