@@ -10,8 +10,8 @@ spec:
   serviceAccount: otel-collector
   upgradeStrategy: automatic
   # All of a cluster's telemetry passes through this collector, so a second pod keeps it flowing
-  # while one is evicted or cannot be scheduled on a full node. The spreads below put them on
-  # different nodes, and in different zones where they can.
+  # while one is evicted or cannot be scheduled on a full node. The constraints below spread them
+  # over the nodes, and over the zones where they can.
   replicas: 2
   podDisruptionBudget:
     maxUnavailable: 1
