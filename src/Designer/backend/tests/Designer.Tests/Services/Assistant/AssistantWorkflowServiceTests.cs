@@ -238,7 +238,8 @@ public class AssistantWorkflowServiceTests
 
         Assert.Equal(AssistantWorkflowStatus.Success, result.Status);
         Assert.Equal([s_layoutChange.Path, s_textsChange.Path], result.Response.FilesChanged);
-        Assert.Null(result.Response.Notice);
+        Assert.Empty(result.Response.Conflicts);
+        Assert.False(result.Response.BranchChanged);
         _workingCopyMock.Verify(
             w =>
                 w.Apply(
@@ -265,27 +266,21 @@ public class AssistantWorkflowServiceTests
 
         Assert.Equal(AssistantWorkflowStatus.Success, result.Status);
         Assert.Empty(result.Response.FilesChanged);
-        Assert.Equal(
-            "Jeg la ikke inn endringene i appen, fordi du endret `App/ui/layouts/Side1.json` og "
-                + "`App/config/texts/resource.nb.json` mens jeg jobbet. Be meg om endringene igjen hvis du fortsatt "
-                + "vil ha dem.",
-            result.Response.Notice
-        );
+        Assert.Equal([s_layoutChange.Path, s_textsChange.Path], result.Response.Conflicts);
+        Assert.False(result.Response.BranchChanged);
         _entityUpdateClientMock.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task ApplyChanges_SaysWhyItWroteNothing_WhenTheDeveloperSwitchedBranch()
+    public async Task ApplyChanges_SaysThatTheBranchChanged_WhenTheDeveloperSwitchedBranch()
     {
         SetupApply(new AssistantChangeSetOutcome.BranchChanged());
 
         AssistantChangesResult result = await ApplyChanges();
 
         Assert.Empty(result.Response.FilesChanged);
-        Assert.Equal(
-            "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet.",
-            result.Response.Notice
-        );
+        Assert.Empty(result.Response.Conflicts);
+        Assert.True(result.Response.BranchChanged);
         _entityUpdateClientMock.VerifyNoOtherCalls();
     }
 

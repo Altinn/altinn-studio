@@ -81,5 +81,5 @@ _The event bridge. A `tool_use_id` lets the frontend replace a placeholder line 
 
 The final message can also have these fields:
 
-- `filesChanged` lists the files that Designer wrote from the change set, which [Git and repo](git-and-repo.md) describes. If Designer wrote nothing, the answer ends with its sentence that says why. If Designer does not take the change set, the answer says that the app does not have the changes. A cancelled turn sends no change set, so its changes do not go into the app. [System context](../2-system-context.md#changes-come-back) says how Designer gets the change set.
+- `filesChanged` lists the files that Designer wrote from the change set, which [Git and repo](git-and-repo.md) describes. If Designer wrote nothing, it says why, and the answer ends with a sentence that tells the user. If Designer does not take the change set, the answer says that the app does not have the changes. A cancelled turn sends no change set, so its changes do not go into the app. [System context](../2-system-context.md#changes-come-back) says how Designer gets the change set.
 - `attachmentInstructionFlagged` tells Designer to show the injection warning.

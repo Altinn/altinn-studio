@@ -269,7 +269,7 @@ class TestStoppedRunSummary:
 
 
 def test_the_changes_sentence_names_every_changed_file_in_a_norwegian_list():
-    sentence = _changes_sentence(["a.json", "b.json", "c.json"], delivery=ChangeDelivery(files_changed=[], notice=None))
+    sentence = _changes_sentence(["a.json", "b.json", "c.json"], files_changed=[], not_written=None)
 
     assert sentence == "Endringene i `a.json`, `b.json` og `c.json` er ikke lagret."
 
@@ -584,11 +584,11 @@ class TestHandle:
 
 
 class _Designer:
-    """Takes each change set as Designer does. Without a notice or an error, the developer changed nothing while the
+    """Takes each change set as Designer does. Without a refusal or an error, the developer changed nothing while the
     assistant worked, so Designer writes all of the change set."""
 
-    def __init__(self, *, notice: str | None = None, error: Exception | None = None):
-        self.notice = notice
+    def __init__(self, *, refusal: ChangeDelivery | None = None, error: Exception | None = None):
+        self.refusal = refusal
         self.error = error
         self.calls: list[dict[str, Any]] = []
 
@@ -596,9 +596,9 @@ class _Designer:
         self.calls.append(request)
         if self.error is not None:
             raise self.error
-        if self.notice is not None:
-            return ChangeDelivery(files_changed=[], notice=self.notice)
-        return ChangeDelivery(files_changed=[change["path"] for change in request["changes"]], notice=None)
+        if self.refusal is not None:
+            return self.refusal
+        return ChangeDelivery(files_changed=[change["path"] for change in request["changes"]])
 
 
 def _patch_loop(monkeypatch, fake_run_loop, designer: _Designer | None = None) -> _Designer:
@@ -619,6 +619,7 @@ _EDITED = '{"edited": true}'
 _A = "App/ui/a.json"
 _B = "App/ui/b.json"
 _STOPPED = [TerminationReason.MAX_TURNS, TerminationReason.STUCK, TerminationReason.ERROR]
+_BRANCH_CHANGED = "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet."
 
 
 @pytest.fixture
@@ -962,30 +963,38 @@ class TestChangeDelivery:
         assert designer.calls == []
         assert message["filesChanged"] == []
 
-    async def test_the_answer_ends_with_the_sentence_of_designer_when_designer_wrote_nothing(self, monkeypatch, repo):
-        notice = "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet."
-
+    @pytest.mark.parametrize(
+        ("refusal", "sentence"),
+        [
+            pytest.param(ChangeDelivery(files_changed=[], branch_changed=True), _BRANCH_CHANGED, id="branch-changed"),
+            pytest.param(
+                ChangeDelivery(files_changed=[], conflicts=[_A, _B]),
+                f"Jeg la ikke inn endringene i appen, fordi du endret `{_A}` og `{_B}` mens jeg jobbet. "
+                "Be meg om endringene igjen hvis du fortsatt vil ha dem.",
+                id="conflict",
+            ),
+        ],
+    )
+    async def test_the_answer_ends_with_why_designer_wrote_nothing(self, monkeypatch, repo, refusal, sentence):
         _, message, _ = await _handle_events(
             monkeypatch,
             repo,
             _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_saves=True),
-            designer=_Designer(notice=notice),
+            designer=_Designer(refusal=refusal),
         )
 
-        assert message["content"] == f"Ferdig.\n\n{notice}"
+        assert message["content"] == f"Ferdig.\n\n{sentence}"
         assert message["filesChanged"] == []
 
-    async def test_a_stopped_run_gives_the_sentence_of_designer_instead_of_the_saved_changes(self, monkeypatch, repo):
-        notice = "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet."
-
+    async def test_a_stopped_run_says_why_designer_wrote_nothing_instead_of_the_saved_changes(self, monkeypatch, repo):
         _, message, _ = await _handle_events(
             monkeypatch,
             repo,
             _loop_ending(TerminationReason.STUCK, edits=(_A,), model_saves=True),
-            designer=_Designer(notice=notice),
+            designer=_Designer(refusal=ChangeDelivery(files_changed=[], branch_changed=True)),
         )
 
-        assert message["content"].count(notice) == 1
+        assert message["content"].count(_BRANCH_CHANGED) == 1
         assert _SAVED not in message["content"]
 
     async def test_the_answer_says_that_the_app_lacks_the_changes_when_designer_does_not_take_them(

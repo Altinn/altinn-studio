@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
 
@@ -29,12 +29,14 @@ MAX_RETRY_DELAY_SECONDS = 30.0
 
 @dataclass(frozen=True)
 class ChangeDelivery:
-    """What Designer did with the change set."""
+    """What Designer did with the change set: it wrote all of it, or nothing."""
 
     # The files that the app has from the change set. Empty if Designer wrote nothing.
     files_changed: list[str]
-    # The sentence for the developer that says why Designer wrote nothing, or None.
-    notice: str | None
+    # The files that the developer changed while the assistant worked. Designer wrote nothing if there are any.
+    conflicts: list[str] = field(default_factory=list)
+    # Designer wrote nothing, because the developer changed the branch while the assistant worked.
+    branch_changed: bool = False
 
 
 class ChangeDeliveryError(Exception):
@@ -87,8 +89,10 @@ def _changes_url(org: str, app: str, thread_id: str) -> str:
 def _read_delivery(response: httpx.Response) -> ChangeDelivery:
     try:
         body = response.json()
-        files_changed = [str(path) for path in body["filesChanged"]]
-        notice = body.get("notice")
+        return ChangeDelivery(
+            files_changed=[str(path) for path in body["filesChanged"]],
+            conflicts=[str(path) for path in body["conflicts"]],
+            branch_changed=body["branchChanged"] is True,
+        )
     except (ValueError, KeyError, TypeError) as exc:
         raise ChangeDeliveryError(f"Designer answered with an unexpected response: {exc}") from exc
-    return ChangeDelivery(files_changed=files_changed, notice=str(notice) if notice else None)

@@ -12,7 +12,7 @@ from agents.services.git.git_ops import FileChange
 
 API_KEY = "run-key"
 CHANGES = [FileChange(path="App/ui/layouts/Side1.json", baseSha256="abc", dataBase64="e30=")]
-APPLIED = {"filesChanged": ["App/ui/layouts/Side1.json"]}
+APPLIED = {"filesChanged": ["App/ui/layouts/Side1.json"], "conflicts": [], "branchChanged": False}
 
 
 @pytest.fixture(autouse=True)
@@ -70,15 +70,28 @@ async def test_posts_the_change_set_to_the_thread_with_the_key_of_the_run():
 async def test_returns_the_files_that_designer_wrote():
     delivery = await _deliver(lambda _: httpx.Response(200, json=APPLIED))
 
-    assert delivery == ChangeDelivery(files_changed=["App/ui/layouts/Side1.json"], notice=None)
+    assert delivery == ChangeDelivery(files_changed=["App/ui/layouts/Side1.json"])
 
 
-async def test_returns_the_sentence_of_designer_when_it_wrote_nothing():
-    notice = "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet."
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        pytest.param(
+            {"filesChanged": [], "conflicts": ["App/ui/layouts/Side1.json"], "branchChanged": False},
+            ChangeDelivery(files_changed=[], conflicts=["App/ui/layouts/Side1.json"]),
+            id="conflict",
+        ),
+        pytest.param(
+            {"filesChanged": [], "conflicts": [], "branchChanged": True},
+            ChangeDelivery(files_changed=[], branch_changed=True),
+            id="branch-changed",
+        ),
+    ],
+)
+async def test_returns_why_designer_wrote_nothing(answer, expected):
+    delivery = await _deliver(lambda _: httpx.Response(200, json=answer))
 
-    delivery = await _deliver(lambda _: httpx.Response(200, json={"filesChanged": [], "notice": notice}))
-
-    assert delivery == ChangeDelivery(files_changed=[], notice=notice)
+    assert delivery == expected
 
 
 async def test_sends_the_change_set_again_while_designer_is_unreachable_or_fails():

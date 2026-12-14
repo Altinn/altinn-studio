@@ -200,7 +200,7 @@ public class AssistantWorkflowControllerTests
             .ReturnsAsync(
                 new AssistantChangesResult(
                     AssistantWorkflowStatus.Success,
-                    new AssistantChangesResponse(["App/ui/layouts/Side1.json"], null)
+                    new AssistantChangesResponse(["App/ui/layouts/Side1.json"], [], false)
                 )
             );
         using HttpClient apiKeyClient = CreateTestClientWithAuthHandler<ApiKeyTestAuthHandler>();
@@ -213,7 +213,8 @@ public class AssistantWorkflowControllerTests
             ["App/ui/layouts/Side1.json"],
             body!["filesChanged"]!.AsArray().Select(path => path!.GetValue<string>())
         );
-        Assert.Null(body["notice"]);
+        Assert.Empty(body["conflicts"]!.AsArray());
+        Assert.False(body["branchChanged"]!.GetValue<bool>());
         Assert.Equal("master", receivedRequest.Branch);
         Assert.Equal(
             [

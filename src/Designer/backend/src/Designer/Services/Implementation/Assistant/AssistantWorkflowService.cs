@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
@@ -173,16 +174,12 @@ internal sealed class AssistantWorkflowService(
         }
 
         logger.LogInformation("Changes of session {SessionId}: {Outcome}", threadId, outcome.GetType().Name);
-        if (outcome is not AssistantChangeSetOutcome.Applied)
+        if (outcome is AssistantChangeSetOutcome.Applied)
         {
-            return new AssistantChangesResult(AssistantWorkflowStatus.Success, new([], Notice(outcome)));
+            await NotifyAppTabs(editingContext, threadId);
         }
 
-        await NotifyAppTabs(editingContext, threadId);
-        return new AssistantChangesResult(
-            AssistantWorkflowStatus.Success,
-            new([.. request.Changes.Select(change => change.Path)], null)
-        );
+        return new AssistantChangesResult(AssistantWorkflowStatus.Success, ToResponse(outcome, request.Changes));
     }
 
     // The assistant service sends the developer's events on the connection that registered a session last. After a
@@ -266,22 +263,17 @@ internal sealed class AssistantWorkflowService(
         }
     }
 
-    private static string? Notice(AssistantChangeSetOutcome outcome) =>
+    private static AssistantChangesResponse ToResponse(
+        AssistantChangeSetOutcome outcome,
+        IReadOnlyList<AssistantFileChange> changes
+    ) =>
         outcome switch
         {
-            AssistantChangeSetOutcome.BranchChanged =>
-                "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet.",
-            AssistantChangeSetOutcome.Conflict conflict =>
-                $"Jeg la ikke inn endringene i appen, fordi du endret {NorwegianList(conflict.Files)} "
-                    + "mens jeg jobbet. Be meg om endringene igjen hvis du fortsatt vil ha dem.",
-            _ => null,
+            AssistantChangeSetOutcome.Applied => new([.. changes.Select(change => change.Path)], [], false),
+            AssistantChangeSetOutcome.Conflict conflict => new([], conflict.Files, false),
+            AssistantChangeSetOutcome.BranchChanged => new([], [], true),
+            _ => throw new UnreachableException(),
         };
-
-    private static string NorwegianList(IReadOnlyList<string> paths)
-    {
-        string[] items = [.. paths.Select(path => $"`{path}`")];
-        return items.Length < 2 ? string.Concat(items) : $"{string.Join(", ", items[..^1])} og {items[^1]}";
-    }
 
     private static async Task<IReadOnlyList<AssistantWorkflowAttachment>> ReadAttachments(
         IReadOnlyList<IFormFile> files,

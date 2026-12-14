@@ -301,17 +301,17 @@ def _change_set(ctx: LoopContext) -> list[git_ops.FileChange]:
 _DELIVERY_FAILED = "Noe gikk galt, og endringene ble ikke lagt inn i appen. Spør meg igjen, så gjør jeg dem på nytt."
 
 
-async def _deliver_change_set(state: AgentState, change_set: list[git_ops.FileChange]) -> ChangeDelivery:
-    """Send the saved changes to Designer, which writes them into the app."""
+async def _deliver_change_set(state: AgentState, change_set: list[git_ops.FileChange]) -> tuple[list[str], str | None]:
+    """Send the saved changes to Designer, and return the files that it wrote and the sentence if it wrote none."""
     if not change_set:
-        return ChangeDelivery(files_changed=[], notice=None)
+        return [], None
     if state.experiment is not None:
         sink.record_change_set(state.session_id, change_set)
-        return ChangeDelivery(files_changed=[change["path"] for change in change_set], notice=None)
+        return [change["path"] for change in change_set], None
     if not state.designer_api_key or not state.branch:
-        return _lost(state, "The run has no API key or branch for Designer.")
+        return [], _lost(state, "The run has no API key or branch for Designer.")
     try:
-        return await deliver_changes(
+        delivery = await deliver_changes(
             org=state.repo_owner,
             app=state.app_name,
             thread_id=state.session_id,
@@ -320,14 +320,28 @@ async def _deliver_change_set(state: AgentState, change_set: list[git_ops.FileCh
             api_key=state.designer_api_key,
         )
     except ChangeDeliveryError as exc:
-        return _lost(state, str(exc))
+        return [], _lost(state, str(exc))
+    return delivery.files_changed, _not_written_sentence(delivery)
 
 
-def _lost(state: AgentState, reason: str) -> ChangeDelivery:
+def _lost(state: AgentState, reason: str) -> str:
     """Make the run fail, so that the trace shows that the app did not get the saved changes."""
     log.error("Designer did not get the changes of session %s: %s", state.session_id, reason)
     _fail(state, f"Designer did not get the saved changes: {reason}")
-    return ChangeDelivery(files_changed=[], notice=_DELIVERY_FAILED)
+    return _DELIVERY_FAILED
+
+
+def _not_written_sentence(delivery: ChangeDelivery) -> str | None:
+    """Return the sentence that tells the user why Designer wrote nothing, or None if it wrote the changes."""
+    if delivery.branch_changed:
+        return "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet."
+    if delivery.conflicts:
+        files = _norwegian_list([f"`{path}`" for path in delivery.conflicts])
+        return (
+            f"Jeg la ikke inn endringene i appen, fordi du endret {files} mens jeg jobbet. "
+            "Be meg om endringene igjen hvis du fortsatt vil ha dem."
+        )
+    return None
 
 
 def _augment_goal_for_missing_spec(state: AgentState) -> str:
@@ -492,20 +506,20 @@ async def _emit_workflow_completion(
     unsaved_files: list[str],
 ) -> None:
     """Send the change set to Designer, then the final `assistant_message` and `done`."""
-    delivery = await _deliver_change_set(state, _change_set(ctx))
-    changes = _changes_sentence(unsaved_files, delivery=delivery)
+    files_changed, not_written = await _deliver_change_set(state, _change_set(ctx))
+    changes = _changes_sentence(unsaved_files, files_changed=files_changed, not_written=not_written)
     summary, security_notice = _extract_security_notice(_final_summary_text(result, changes=changes))
     if unsaved_files and result.reason is TerminationReason.COMPLETED:
         # The model can say that the change is done when the edits are not
         # saved. Thus the answer ends with the data from git.
         summary = f"{summary}\n\n{changes}"
-    if delivery.notice and delivery.notice not in summary:
+    if not_written and not_written not in summary:
         # The model wrote its text before Designer got the changes.
-        summary = f"{summary}\n\n{delivery.notice}"
+        summary = f"{summary}\n\n{not_written}"
     message_data = {
         "author": "assistant",
         "content": summary,
-        "filesChanged": delivery.files_changed,
+        "filesChanged": files_changed,
         "sources": _sources_the_user_can_open(ctx),
     }
     if security_notice:
@@ -585,14 +599,14 @@ def _strip_sources_line(text: str) -> str:
     return _SOURCES_LINE_RE.sub("", text)
 
 
-def _changes_sentence(unsaved_files: list[str], *, delivery: ChangeDelivery) -> str:
+def _changes_sentence(unsaved_files: list[str], *, files_changed: list[str], not_written: str | None) -> str:
     """Return the sentence that tells the user if the changes are saved."""
     if unsaved_files:
         files = _norwegian_list([f"`{path}`" for path in unsaved_files])
         return f"Endringene i {files} er ikke lagret."
-    if delivery.notice:
-        return delivery.notice
-    if delivery.files_changed:
+    if not_written:
+        return not_written
+    if files_changed:
         return "Endringene jeg rakk å gjøre, er lagt inn i appen. Du kan se over dem og dele dem når du vil."
     return "Jeg gjorde ingen endringer."
 
