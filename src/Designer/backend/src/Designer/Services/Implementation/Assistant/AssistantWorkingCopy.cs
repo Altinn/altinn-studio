@@ -29,15 +29,15 @@ internal sealed class AssistantWorkingCopy(
         string root = RepositoryPath(editingContext);
         using var repo = new LibGit2Sharp.Repository(root);
         long size = 0;
-        var paths = new List<(string File, string Path)>();
-        foreach (string file in RepositoryFileAccess.GetFiles(root, root, recursive: true))
+        var appFiles = new List<(string AbsolutePath, string RelativePath)>();
+        foreach (string absolutePath in RepositoryFileAccess.GetFiles(root, root, recursive: true))
         {
-            string path = Path.GetRelativePath(root, file).Replace('\\', '/');
+            string relativePath = Path.GetRelativePath(root, absolutePath).Replace('\\', '/');
             // An app can commit a file that .gitignore matches.
-            if (!repo.Ignore.IsPathIgnored(path) || repo.Index[path] is not null)
+            if (!repo.Ignore.IsPathIgnored(relativePath) || repo.Index[relativePath] is not null)
             {
-                paths.Add((file, path));
-                size += new FileInfo(file).Length;
+                appFiles.Add((absolutePath, relativePath));
+                size += new FileInfo(absolutePath).Length;
             }
         }
 
@@ -48,7 +48,10 @@ internal sealed class AssistantWorkingCopy(
 
         List<AssistantWorkflowFile> files =
         [
-            .. paths.Select(p => new AssistantWorkflowFile(p.Path, File.ReadAllBytes(p.File))),
+            .. appFiles.Select(appFile => new AssistantWorkflowFile(
+                appFile.RelativePath,
+                File.ReadAllBytes(appFile.AbsolutePath)
+            )),
         ];
         return new AssistantWorkingCopyFiles(repo.Head.FriendlyName, files);
     }
