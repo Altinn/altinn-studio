@@ -231,7 +231,7 @@
   "ai_assistant.threads": "Tråder",
   "ai_assistant.tool_column_mode": "Visning",
   "ai_assistant.unshared_changes_continue": "Fortsett uten å dele",
-  "ai_assistant.unshared_changes_description": "Assistenten bygger videre på endringene dine. Hvis du sletter endringene til assistenten etterpå, sletter du også dine egne. Vil du kunne gå tilbake til dem, avbryter du og velger «Del dine endringer» før du sender meldingen.",
+  "ai_assistant.unshared_changes_description": "Assistenten bygger videre på endringene dine. Hvis du sletter endringene til assistenten etterpå, sletter du også dine egne. Vil du kunne gå tilbake til dem, avbryter du og velger «Del dine endringer» før du fortsetter.",
   "ai_assistant.unshared_changes_heading": "Du har endringer som ikke er delt",
   "altinn2_role_warning.body": "Denne {{itemType}} bruker følgende Altinn 2-roller: <ul></ul>",
   "altinn2_role_warning.footer": "Legg til tilsvarende tilgangspakker før 31.12.26 for å unngå at brukere mister tilgang.",

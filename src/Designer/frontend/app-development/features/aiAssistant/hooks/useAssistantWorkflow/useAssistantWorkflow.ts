@@ -20,19 +20,23 @@ export interface UseAssistantWorkflowResult {
   onSubmitMessage: (message: UserMessage) => Promise<void>;
   cancelCurrentWorkflow: () => Promise<void>;
   respondToPermission: (requestId: string, granted: boolean) => Promise<void>;
-  isMessageHeld: boolean;
-  sendHeldMessage: () => void;
-  returnHeldMessage: () => void;
+  isActionHeld: boolean;
+  sendHeldAction: () => void;
+  cancelHeldAction: () => void;
   cancelledMessageContent: string | null;
   clearCancelledMessageContent: () => void;
 }
+
+type HeldAction =
+  | { kind: 'message'; message: UserMessage }
+  | { kind: 'permissionGrant'; requestId: string };
 
 /** Keeps the run status of all threads and gives it to the hooks that start, stop and follow a run. */
 export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistantWorkflowResult => {
   const [workflowStatusByThread, setWorkflowStatusByThread] = useState<WorkflowStatusByThread>({});
   const { mutateAsync: sendPermissionResponse } = useRespondToAssistantPermissionMutation();
   const [runTracker] = useState(() => new RunTracker());
-  const [heldMessage, setHeldMessage] = useState<UserMessage | null>(null);
+  const [heldAction, setHeldAction] = useState<HeldAction | null>(null);
   const hasChangesToShare = useHasChangesToShare();
 
   const setWorkflowStatus = useCallback<SetWorkflowStatus>((threadId, status) => {
@@ -52,7 +56,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     clearCancelledMessageContent,
   } = useCancelWorkflow({ threads, runTracker, workflowStatusByThread, setWorkflowStatus });
 
-  const respondToPermission = useCallback(
+  const sendPermissionResponseForRequest = useCallback(
     async (requestId: string, granted: boolean): Promise<void> => {
       const threadId = findThreadIdByPermissionRequestId(workflowStatusByThread, requestId);
       if (!threadId) return;
@@ -66,10 +70,21 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     [workflowStatusByThread, setWorkflowStatus, sendPermissionResponse],
   );
 
+  const respondToPermission = useCallback(
+    async (requestId: string, granted: boolean): Promise<void> => {
+      if (granted && hasChangesToShare) {
+        setHeldAction({ kind: 'permissionGrant', requestId });
+        return;
+      }
+      await sendPermissionResponseForRequest(requestId, granted);
+    },
+    [hasChangesToShare, sendPermissionResponseForRequest],
+  );
+
   const onSubmitMessage = useCallback(
     async (message: UserMessage): Promise<void> => {
       if (message.allowAppChanges && hasChangesToShare) {
-        setHeldMessage(message);
+        setHeldAction({ kind: 'message', message });
         return;
       }
       await sendMessage(message);
@@ -77,15 +92,23 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     [hasChangesToShare, sendMessage],
   );
 
-  const sendHeldMessage = useCallback(() => {
-    setHeldMessage(null);
-    void sendMessage(heldMessage);
-  }, [heldMessage, sendMessage]);
+  const sendHeldAction = useCallback(() => {
+    if (!heldAction) return;
+    setHeldAction(null);
+    if (heldAction.kind === 'message') {
+      void sendMessage(heldAction.message);
+    } else {
+      void sendPermissionResponseForRequest(heldAction.requestId, true);
+    }
+  }, [heldAction, sendMessage, sendPermissionResponseForRequest]);
 
-  const returnHeldMessage = useCallback(() => {
-    setHeldMessage(null);
-    returnCancelledMessage(heldMessage.content);
-  }, [heldMessage, returnCancelledMessage]);
+  const cancelHeldAction = useCallback(() => {
+    if (!heldAction) return;
+    setHeldAction(null);
+    if (heldAction.kind === 'message') {
+      returnCancelledMessage(heldAction.message.content);
+    }
+  }, [heldAction, returnCancelledMessage]);
 
   return {
     connectionStatus,
@@ -93,9 +116,9 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     onSubmitMessage,
     cancelCurrentWorkflow,
     respondToPermission,
-    isMessageHeld: heldMessage !== null,
-    sendHeldMessage,
-    returnHeldMessage,
+    isActionHeld: heldAction !== null,
+    sendHeldAction,
+    cancelHeldAction,
     cancelledMessageContent,
     clearCancelledMessageContent,
   };

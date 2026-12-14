@@ -30,9 +30,9 @@ export function AssistantWorkspace(): ReactElement {
     onSubmitMessage,
     cancelCurrentWorkflow,
     respondToPermission,
-    isMessageHeld,
-    sendHeldMessage,
-    returnHeldMessage,
+    isActionHeld,
+    sendHeldAction,
+    cancelHeldAction,
     cancelledMessageContent,
     clearCancelledMessageContent,
   } = useAssistantWorkflow(threads);
@@ -40,9 +40,9 @@ export function AssistantWorkspace(): ReactElement {
   return (
     <div className={classes.container}>
       <UnsharedChangesDialog
-        open={isMessageHeld}
-        onContinue={sendHeldMessage}
-        onClose={returnHeldMessage}
+        open={isActionHeld}
+        onContinue={sendHeldAction}
+        onClose={cancelHeldAction}
       />
       <Assistant
         texts={texts}
