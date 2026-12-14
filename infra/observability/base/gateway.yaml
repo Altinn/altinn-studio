@@ -187,10 +187,9 @@ spec:
               # The filter processor names them with a dot, as in
               # otelcol_processor_filter_spans.filtered, which Prometheus shows as an underscore.
               - '^otelcol_processor_filter_(spans|datapoints|logs)\.filtered$'
-              # How many traces tail_sampling holds while it waits to decide, which a gateway that
-              # dies loses, and how many it dropped undecided because it held num_traces already.
-              # Two series per gateway.
-              - '^otelcol_processor_tail_sampling_(sampling_traces_on_memory|sampling_trace_dropped_too_early)$'
+              # The traces tail_sampling dropped undecided because it already held num_traces.
+              # One series per gateway.
+              - '^otelcol_processor_tail_sampling_sampling_trace_dropped_too_early$'
               # Certificate expiry: the Studio router's tls_check, and Traefik's own gauge. One series
               # per certificate.
               - '^tlscheck\.time_left$'
