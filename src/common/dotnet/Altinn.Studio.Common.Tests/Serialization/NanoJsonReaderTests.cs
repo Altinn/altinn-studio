@@ -78,10 +78,10 @@ public class NanoJsonReaderTests
     [InlineData("{", 1, null, "End of json encountered")]
     [InlineData("{ ", 2, null, "End of json encountered")]
     [InlineData("""{"a":""", 5, null, "End of json encountered")]
-    [InlineData("""{"\"}""", 1, 5, "Unterminated string")]
+    [InlineData("""{"\"}""", 1, 5, "Unterminated string", NanoReadErrorKind.UnterminatedString)]
     [InlineData("""{"b": {},"e":tRue}""", 13, 17, "Invalid json literal")]
-    [InlineData("""{"d":4true}""", 6, null, "Expected comma or end of object")]
-    [InlineData("""{"e"4.4.4}""", 4, null, "Expected colon after property name")]
+    [InlineData("""{"d":4true}""", 6, null, "Expected comma or end of object", NanoReadErrorKind.MissingSeparator)]
+    [InlineData("""{"e"4.4.4}""", 4, null, "Expected colon after property name", NanoReadErrorKind.MissingColon)]
     [InlineData("""{"e":4.4.4}""", 5, 10, "Invalid number")]
     [InlineData("""{"e":4.4e43e}""", 5, 12, "Invalid number")]
     [InlineData("[01]", 1, 3, "Invalid number")]
@@ -89,11 +89,17 @@ public class NanoJsonReaderTests
     [InlineData("[1.]", 1, 3, "Invalid number")]
     [InlineData("[.5]", 1, null, "Unexpected character '.'")]
     [InlineData("[+1]", 1, null, "Unexpected character '+'")]
-    [InlineData("""{"e":"\u234ø"}""", 6, 8, "Invalid escape sequence in string")]
-    [InlineData("""{"e":"\ø"}""", 6, 8, "Invalid escape sequence in string")]
+    [InlineData("""{"e":"\u234ø"}""", 6, 8, "Invalid escape sequence in string", NanoReadErrorKind.InvalidEscape)]
+    [InlineData("""{"e":"\ø"}""", 6, 8, "Invalid escape sequence in string", NanoReadErrorKind.InvalidEscape)]
     [InlineData("[\"a\tb\"]", 3, null, "Unescaped control character in string")]
     [InlineData("""{"":[2,null,}, "e"}""", 12, null, "Unexpected character '}'")]
-    [InlineData("""{"":[2,null}, "e"}""", 11, null, "Expected comma or end of array")]
+    [InlineData(
+        """{"":[2,null}, "e"}""",
+        11,
+        null,
+        "Expected comma or end of array",
+        NanoReadErrorKind.MissingSeparator
+    )]
     [InlineData("""{"title": {,}}""", 11, null, "Unexpected character ','")]
     [InlineData("""{1: 2}""", 1, null, "Keys in json object must be string")]
     [InlineData("""{"a": 1,}""", 7, null, "Trailing comma is not allowed")]
@@ -105,13 +111,19 @@ public class NanoJsonReaderTests
     [InlineData("[1] // no", 4, null, "Unexpected trailing character '/'")]
     [InlineData("\u00A0{}", 0, null, "Unexpected character '\u00A0'")]
     [InlineData("\f{}", 0, null, "Unexpected character '\f'")]
-    public void InvalidJson_GivesTheFirstProblem(string json, int index, int? endIndex, string message)
+    public void InvalidJson_GivesTheFirstProblem(
+        string json,
+        int index,
+        int? endIndex,
+        string message,
+        object? kind = null
+    )
     {
         using var reader = new NanoJsonReader();
         Assert.False(reader.TryRead(json, out NanoJsonValue root, out NanoReadError error));
 
         Assert.Equal(NanoJsonType.Undefined, root.Type);
-        Assert.Equal(NanoReadErrorKind.Syntax, error.Kind);
+        Assert.Equal(kind ?? NanoReadErrorKind.Syntax, error.Kind);
         Assert.Equal(message, error.Message);
         Assert.Equal(index, error.Index);
         Assert.Equal(endIndex, error.EndIndex);

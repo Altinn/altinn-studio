@@ -7,7 +7,8 @@ namespace Altinn.Studio.Designer.Services.Models;
 
 /// <summary>
 /// Why Studio refuses a release, as the frontend reads it: a kind, where in a file it is, and the values its text
-/// needs. The frontend has a text for each kind, <c>api_errors.{error code}.{kind}</c>.
+/// needs. The frontend has a text for each kind, <c>api_errors.problems.{kind}</c>, and can have one for a kind's
+/// <c>reason</c> value, <c>api_errors.problems.{kind}_{reason}</c>.
 /// </summary>
 /// <param name="Kind">The kind of problem.</param>
 /// <param name="Path">Where in <c>deployment/app.yaml</c> it is, or <c>null</c> when it is not in the file.</param>
@@ -57,7 +58,7 @@ public sealed record ReleaseProblem(
         problem switch
         {
             AppSpecProblem.NotUtf8 => At(problem),
-            AppSpecProblem.NotYaml => At(problem),
+            AppSpecProblem.NotYaml p => At(p, ("reason", p.Reason.ToString())),
             AppSpecProblem.TooDeep p => At(p, ("maxDepth", p.MaxDepth)),
             AppSpecProblem.RecordTooLarge p => At(p, ("maxKibibytes", p.MaxKibibytes)),
             AppSpecProblem.Empty => At(problem),
@@ -73,6 +74,7 @@ public sealed record ReleaseProblem(
             AppSpecProblem.NotABoolean p => At(p, ("value", p.Value)),
             AppSpecProblem.NotAStringOrNumber p => At(p, ("value", p.Value)),
             AppSpecProblem.UnknownField p => At(p, ("name", p.Name), ("known", p.Known)),
+            AppSpecProblem.DuplicateField p => At(p, ("name", p.Name)),
             AppSpecProblem.MissingField p => At(p, ("name", p.Name)),
             AppSpecProblem.MissingConstant p => At(p, ("name", p.Name), ("value", p.Value)),
             AppSpecProblem.NotTheConstant p => At(p, ("name", p.Name), ("expected", p.Expected), ("value", p.Value)),

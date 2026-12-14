@@ -1,4 +1,4 @@
-# expect: / 7:3-7:3 NotYaml
+# expect: /spec/secrets 7:3-7:10 DuplicateField name=secrets
 apiVersion: altinn.studio/v1
 kind: App
 spec:
