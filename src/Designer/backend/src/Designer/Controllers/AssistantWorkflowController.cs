@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -161,7 +162,12 @@ public sealed class AssistantWorkflowController(IAssistantWorkflowService workfl
             request,
             cancellationToken
         );
-        return result.Response is null ? ToActionResult(result.Status) : Ok(result.Response);
+        return result switch
+        {
+            AssistantChangesResult.Taken taken => Ok(taken.Response),
+            AssistantChangesResult.Refused refused => ToActionResult(refused.Status),
+            _ => throw new UnreachableException(),
+        };
     }
 
     private static string? ValidateAttachments(IReadOnlyList<IFormFile> files)

@@ -234,12 +234,11 @@ public class AssistantWorkflowServiceTests
     {
         SetupApply(new AssistantChangeSetOutcome.Applied());
 
-        AssistantChangesResult result = await ApplyChanges();
+        AssistantChangesResponse response = Assert.IsType<AssistantChangesResult.Taken>(await ApplyChanges()).Response;
 
-        Assert.Equal(AssistantWorkflowStatus.Success, result.Status);
-        Assert.Equal([s_layoutChange.Path, s_textsChange.Path], result.Response.FilesChanged);
-        Assert.Empty(result.Response.Conflicts);
-        Assert.False(result.Response.BranchChanged);
+        Assert.Equal([s_layoutChange.Path, s_textsChange.Path], response.FilesChanged);
+        Assert.Empty(response.Conflicts);
+        Assert.False(response.BranchChanged);
         _workingCopyMock.Verify(
             w =>
                 w.Apply(
@@ -262,12 +261,11 @@ public class AssistantWorkflowServiceTests
     {
         SetupApply(new AssistantChangeSetOutcome.Conflict([s_layoutChange.Path, s_textsChange.Path]));
 
-        AssistantChangesResult result = await ApplyChanges();
+        AssistantChangesResponse response = Assert.IsType<AssistantChangesResult.Taken>(await ApplyChanges()).Response;
 
-        Assert.Equal(AssistantWorkflowStatus.Success, result.Status);
-        Assert.Empty(result.Response.FilesChanged);
-        Assert.Equal([s_layoutChange.Path, s_textsChange.Path], result.Response.Conflicts);
-        Assert.False(result.Response.BranchChanged);
+        Assert.Empty(response.FilesChanged);
+        Assert.Equal([s_layoutChange.Path, s_textsChange.Path], response.Conflicts);
+        Assert.False(response.BranchChanged);
         _entityUpdateClientMock.VerifyNoOtherCalls();
     }
 
@@ -276,11 +274,11 @@ public class AssistantWorkflowServiceTests
     {
         SetupApply(new AssistantChangeSetOutcome.BranchChanged());
 
-        AssistantChangesResult result = await ApplyChanges();
+        AssistantChangesResponse response = Assert.IsType<AssistantChangesResult.Taken>(await ApplyChanges()).Response;
 
-        Assert.Empty(result.Response.FilesChanged);
-        Assert.Empty(result.Response.Conflicts);
-        Assert.True(result.Response.BranchChanged);
+        Assert.Empty(response.FilesChanged);
+        Assert.Empty(response.Conflicts);
+        Assert.True(response.BranchChanged);
         _entityUpdateClientMock.VerifyNoOtherCalls();
     }
 
@@ -300,8 +298,10 @@ public class AssistantWorkflowServiceTests
 
         AssistantChangesResult result = await ApplyChanges();
 
-        Assert.Equal(AssistantWorkflowStatus.InvalidChanges, result.Status);
-        Assert.Null(result.Response);
+        Assert.Equal(
+            AssistantWorkflowStatus.InvalidChanges,
+            Assert.IsType<AssistantChangesResult.Refused>(result).Status
+        );
         _entityUpdateClientMock.VerifyNoOtherCalls();
     }
 
@@ -404,7 +404,11 @@ public class AssistantWorkflowServiceTests
                 granted: true,
                 CancellationToken.None
             ),
-            ChangesCommand => (await ApplyChanges(editingContext)).Status,
+            ChangesCommand => await ApplyChanges(editingContext) switch
+            {
+                AssistantChangesResult.Refused refused => refused.Status,
+                _ => AssistantWorkflowStatus.Success,
+            },
             _ => throw new ArgumentOutOfRangeException(nameof(command), command, null),
         };
     }

@@ -198,10 +198,7 @@ public class AssistantWorkflowControllerTests
                 (_, _, request, _) => receivedRequest = request
             )
             .ReturnsAsync(
-                new AssistantChangesResult(
-                    AssistantWorkflowStatus.Success,
-                    new AssistantChangesResponse(["App/ui/layouts/Side1.json"], [], false)
-                )
+                new AssistantChangesResult.Taken(new AssistantChangesResponse(["App/ui/layouts/Side1.json"], [], false))
             );
         using HttpClient apiKeyClient = CreateTestClientWithAuthHandler<ApiKeyTestAuthHandler>();
 
@@ -255,7 +252,7 @@ public class AssistantWorkflowControllerTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(new AssistantChangesResult(status, null));
+            .ReturnsAsync(new AssistantChangesResult.Refused(status));
         using HttpClient apiKeyClient = CreateTestClientWithAuthHandler<ApiKeyTestAuthHandler>();
 
         using var response = await apiKeyClient.PostAsync(ChangesUrl(), CreateChangeSet());

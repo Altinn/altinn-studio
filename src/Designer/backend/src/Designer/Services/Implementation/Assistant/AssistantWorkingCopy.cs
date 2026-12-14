@@ -55,7 +55,7 @@ internal sealed class AssistantWorkingCopy(
 
     public async Task<AssistantChangeSetOutcome> Apply(
         AltinnRepoEditingContext editingContext,
-        string? branch,
+        string branch,
         IReadOnlyList<AssistantFileChange> changes,
         CancellationToken cancellationToken = default
     )
@@ -68,7 +68,7 @@ internal sealed class AssistantWorkingCopy(
         );
         string root = RepositoryPath(editingContext);
         using var repo = new LibGit2Sharp.Repository(root);
-        if (branch is not null && repo.Head.FriendlyName != branch)
+        if (repo.Head.FriendlyName != branch)
         {
             return new AssistantChangeSetOutcome.BranchChanged();
         }

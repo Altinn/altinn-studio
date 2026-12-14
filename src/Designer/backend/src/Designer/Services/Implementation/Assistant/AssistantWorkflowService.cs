@@ -158,7 +158,7 @@ internal sealed class AssistantWorkflowService(
         SessionAccess access = await CheckAccess(editingContext, threadId, cancellationToken);
         if (!access.IsGranted)
         {
-            return new AssistantChangesResult(access.Status, null);
+            return new AssistantChangesResult.Refused(access.Status);
         }
 
         AssistantChangeSetOutcome outcome;
@@ -170,7 +170,7 @@ internal sealed class AssistantWorkflowService(
         {
             // The file APIs refuse a path outside the repository, in its git folder or through a link.
             logger.LogWarning(ex, "Refused the changes of session {SessionId}", threadId);
-            return new AssistantChangesResult(AssistantWorkflowStatus.InvalidChanges, null);
+            return new AssistantChangesResult.Refused(AssistantWorkflowStatus.InvalidChanges);
         }
 
         logger.LogInformation("Changes of session {SessionId}: {Outcome}", threadId, outcome.GetType().Name);
@@ -179,7 +179,7 @@ internal sealed class AssistantWorkflowService(
             await NotifyAppTabs(editingContext, threadId);
         }
 
-        return new AssistantChangesResult(AssistantWorkflowStatus.Success, ToResponse(outcome, request.Changes));
+        return new AssistantChangesResult.Taken(ToResponse(outcome, request.Changes));
     }
 
     // The assistant service sends the developer's events on the connection that registered a session last. After a

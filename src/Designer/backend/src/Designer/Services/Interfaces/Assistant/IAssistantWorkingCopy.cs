@@ -23,7 +23,7 @@ internal interface IAssistantWorkingCopy
     /// </summary>
     Task<AssistantChangeSetOutcome> Apply(
         AltinnRepoEditingContext editingContext,
-        string? branch,
+        string branch,
         IReadOnlyList<AssistantFileChange> changes,
         CancellationToken cancellationToken = default
     );
