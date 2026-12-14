@@ -8,29 +8,29 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Converts comparisons only when expression coercion preserves the JavaScript comparison.
 /// </summary>
-public class BinaryComparisonMatcher : IExpressionMatcher
+internal class BinaryComparisonMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression) => expression is BinaryExpression and not LogicalExpression;
 
-    public object? Match(Expression expression, ConversionContext context, List<string> debugInfo)
+    public object? Match(Expression expression, ConversionContext context)
     {
         if (expression is not BinaryExpression binary)
             return null;
         var op = binary.Operator.ToString();
         if (op is "Addition" or "Subtraction" or "Multiplication" or "Division")
-            return ConvertArithmetic(binary, context, debugInfo);
+            return ConvertArithmetic(binary, context);
         var equality = op is "Equality" or "StrictEquality" or "==" or "===";
         var inequality = op is "Inequality" or "StrictInequality" or "!=" or "!==";
         var strict = op is "StrictEquality" or "StrictInequality" or "===" or "!==";
         if (TryIndexOf(binary.Left, out var indexCall) && IsMinusOne(binary.Right))
-            return ConvertIndexOf(indexCall, op, false, context, debugInfo);
+            return ConvertIndexOf(indexCall, op, false, context);
         if (TryIndexOf(binary.Right, out indexCall) && IsMinusOne(binary.Left))
-            return ConvertIndexOf(indexCall, op, true, context, debugInfo);
+            return ConvertIndexOf(indexCall, op, true, context);
         var leftType = context.GetValueType(binary.Left);
         var rightType = context.GetValueType(binary.Right);
         if (equality || inequality)
         {
-            var converted = ConvertEquality(binary.Left, binary.Right, leftType, rightType, strict, context, debugInfo);
+            var converted = ConvertEquality(binary.Left, binary.Right, leftType, rightType, strict, context);
             if (converted == null)
                 return null;
             return inequality ? new object[] { "not", converted } : converted;
@@ -44,16 +44,13 @@ public class BinaryComparisonMatcher : IExpressionMatcher
             _ => null,
         };
         if (function == null)
-            return context.Reject($"Unsupported conditional arithmetic operator: {op}", debugInfo);
+            return context.Reject(ConditionalExpressionIssue.ArithmeticOperator, op);
         if (leftType != "number" || rightType != "number")
         {
-            return context.Reject(
-                "Relational comparisons require numeric operands; JavaScript string ordering is different",
-                debugInfo
-            );
+            return context.Reject(ConditionalExpressionIssue.RelationalOperands);
         }
-        var left = context.ConvertExpression(binary.Left, debugInfo);
-        var right = context.ConvertExpression(binary.Right, debugInfo);
+        var left = context.ConvertExpression(binary.Left);
+        var right = context.ConvertExpression(binary.Right);
         if (left == null || right == null)
             return null;
         // The legacy binding supplied null for every configured missing/non-scalar input.
@@ -64,15 +61,15 @@ public class BinaryComparisonMatcher : IExpressionMatcher
     private static object Numeric(object value, Expression source, ConversionContext context) =>
         context.IsDefinitelyNonNull(source) ? value : new object[] { "plus", value, 0 };
 
-    private static object? ConvertArithmetic(BinaryExpression binary, ConversionContext context, List<string> debugInfo)
+    private static object? ConvertArithmetic(BinaryExpression binary, ConversionContext context)
     {
         if (context.GetValueType(binary.Left) != "number" || context.GetValueType(binary.Right) != "number")
-            return context.Reject("Arithmetic requires numeric model inputs", debugInfo);
+            return context.Reject(ConditionalExpressionIssue.ArithmeticInputs);
         var division = binary.Operator.ToString() == "Division";
         if (division && !context.IsDefinitelyNonZero(binary.Right))
-            return context.Reject("Division is not guarded against a zero denominator", debugInfo);
-        var left = context.ConvertExpression(binary.Left, debugInfo);
-        var right = context.ConvertExpression(binary.Right, debugInfo);
+            return context.Reject(ConditionalExpressionIssue.ZeroDenominator);
+        var left = context.ConvertExpression(binary.Left);
+        var right = context.ConvertExpression(binary.Right);
         if (left == null || right == null)
             return null;
         left = Numeric(left, binary.Left, context);
@@ -125,8 +122,7 @@ public class BinaryComparisonMatcher : IExpressionMatcher
         string? leftType,
         string? rightType,
         bool strict,
-        ConversionContext context,
-        List<string> debugInfo
+        ConversionContext context
     )
     {
         if (leftType is "null" or "undefined" || rightType is "null" or "undefined")
@@ -143,19 +139,16 @@ public class BinaryComparisonMatcher : IExpressionMatcher
                 return false;
             if ((subjectType == "string" || subjectType == null) && !context.HasSafeStringDomain(subject))
             {
-                return context.Reject(
-                    "Unrestricted strings may contain the reserved expression value 'null'",
-                    debugInfo
-                );
+                return context.Reject(ConditionalExpressionIssue.ReservedNullString);
             }
-            var value = context.ConvertExpression(subject, debugInfo);
+            var value = context.ConvertExpression(subject);
             return value == null ? null : new object?[] { "equals", value, null };
         }
         if (leftType == "object" || rightType == "object")
         {
             if (leftType == "object" && rightType == "object")
                 return true;
-            return context.Reject("Object-to-primitive comparisons require manual conversion", debugInfo);
+            return context.Reject(ConditionalExpressionIssue.ObjectComparison);
         }
         if (
             strict
@@ -165,8 +158,8 @@ public class BinaryComparisonMatcher : IExpressionMatcher
             && (context.IsDefinitelyNonNull(leftExpression) || context.IsDefinitelyNonNull(rightExpression))
         )
             return false;
-        var left = context.ConvertExpression(leftExpression, debugInfo);
-        var right = context.ConvertExpression(rightExpression, debugInfo);
+        var left = context.ConvertExpression(leftExpression);
+        var right = context.ConvertExpression(rightExpression);
         if (left == null || right == null)
             return null;
         if (strict && leftType != null && rightType != null && leftType != rightType)
@@ -175,7 +168,7 @@ public class BinaryComparisonMatcher : IExpressionMatcher
                 (leftType == "string" && !context.HasSafeStringDomain(leftExpression))
                 || (rightType == "string" && !context.HasSafeStringDomain(rightExpression))
             )
-                return context.Reject("Unrestricted strings cannot preserve a strict null comparison", debugInfo);
+                return context.Reject(ConditionalExpressionIssue.StrictNullComparison);
             return new object?[]
             {
                 "and",
@@ -221,13 +214,13 @@ public class BinaryComparisonMatcher : IExpressionMatcher
             && rightExpression is Literal { Value: string rightText }
             && ConversionContext.IsReservedString(rightText)
         )
-            return ExactReservedStringEquality(left, rightText, context, debugInfo);
+            return ExactReservedStringEquality(left, rightText, context);
         if (
             rightType == "string"
             && leftExpression is Literal { Value: string leftText }
             && ConversionContext.IsReservedString(leftText)
         )
-            return ExactReservedStringEquality(right, leftText, context, debugInfo);
+            return ExactReservedStringEquality(right, leftText, context);
         if (
             leftType == "string"
             && rightType == "string"
@@ -252,10 +245,7 @@ public class BinaryComparisonMatcher : IExpressionMatcher
                 leftType is "number" or "boolean" && NumericStringRequiresManualConversion(rightExpression)
                 || rightType is "number" or "boolean" && NumericStringRequiresManualConversion(leftExpression)
             )
-                return context.Reject(
-                    "Radix-prefixed and non-finite numeric strings require JavaScript-specific numeric coercion",
-                    debugInfo
-                );
+                return context.Reject(ConditionalExpressionIssue.NumericString);
             if (leftType == "number" && TryNumericLiteral(rightExpression, out var number))
                 return ExpressionConverter.NumericEquals(left, number);
             if (rightType == "number" && TryNumericLiteral(leftExpression, out number))
@@ -269,10 +259,7 @@ public class BinaryComparisonMatcher : IExpressionMatcher
             if (rightType is "number" or "boolean" && leftExpression is Literal { Value: string })
                 return false;
         }
-        return context.Reject(
-            "Cannot preserve JavaScript equality without compatible model types or bounded string values",
-            debugInfo
-        );
+        return context.Reject(ConditionalExpressionIssue.EqualityTypes);
     }
 
     private static object CompareBooleanToNumber(object value, double number)
@@ -296,18 +283,10 @@ public class BinaryComparisonMatcher : IExpressionMatcher
                 && !double.IsFinite(number);
     }
 
-    private static object? ExactReservedStringEquality(
-        object subject,
-        string literal,
-        ConversionContext context,
-        List<string> debugInfo
-    )
+    private static object? ExactReservedStringEquality(object subject, string literal, ConversionContext context)
     {
         if (literal == "null")
-            return context.Reject(
-                "The dataModel expression normalizes the exact string 'null' to null before comparison",
-                debugInfo
-            );
+            return context.Reject(ConditionalExpressionIssue.NormalizedNullString);
         // equals casts strings and folds these words. JMESPath receives Any and preserves their case.
         return new object[] { "jmespath", subject, "@ == '" + literal + "'" };
     }
@@ -396,20 +375,14 @@ public class BinaryComparisonMatcher : IExpressionMatcher
         && unary.Argument is Literal { Value: double value }
         && value.CompareTo(1d) == 0;
 
-    private static object? ConvertIndexOf(
-        CallExpression call,
-        string op,
-        bool reversed,
-        ConversionContext context,
-        List<string> debugInfo
-    )
+    private static object? ConvertIndexOf(CallExpression call, string op, bool reversed, ConversionContext context)
     {
         if (call.Arguments.Count != 1 || call.Callee is not MemberExpression member)
         {
-            return context.Reject("indexOf with a starting position requires manual conversion", debugInfo);
+            return context.Reject(ConditionalExpressionIssue.IndexOffset);
         }
-        var subject = context.ConvertExpression(member.Object, debugInfo);
-        var search = context.ConvertExpression(call.Arguments[0], debugInfo);
+        var subject = context.ConvertExpression(member.Object);
+        var search = context.ConvertExpression(call.Arguments[0]);
         if (
             subject == null
             || search == null
@@ -419,7 +392,7 @@ public class BinaryComparisonMatcher : IExpressionMatcher
             || !context.HasSafeStringDomain(call.Arguments[0])
             || !context.IsDefinitelyNonNull(call.Arguments[0])
         )
-            return context.Reject("String search text must preserve its type and reserved-value casing", debugInfo);
+            return context.Reject(ConditionalExpressionIssue.SearchText);
         var contains = new object[] { "contains", subject, search };
         // indexOf returns either -1 or a non-negative index. Reverse relational operators
         // when the call is on the right instead of treating every comparison as equality.

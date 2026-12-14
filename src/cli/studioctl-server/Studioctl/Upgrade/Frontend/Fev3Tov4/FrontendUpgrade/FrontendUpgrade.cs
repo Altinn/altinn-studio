@@ -6,6 +6,7 @@ using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.LayoutRewriter;
 using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.LayoutSetRewriter;
 using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.SchemaRefRewriter;
 using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.SettingsWriter;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.FrontendUpgrade;
 
@@ -32,21 +33,22 @@ internal sealed record FrontendUpgradeOptions(
     CancellationToken CancellationToken
 );
 
-internal static class FrontendUpgrade
+internal sealed class FrontendUpgrade(FrontendUpgradeOptions options)
 {
-    private static void PrintError(string message)
+    private void PrintError(string message)
     {
-        UpgradeConsole.WriteErrorLine(message);
+        options.Error.WriteLine(message);
     }
 
-    private static void PrintWarning(string message)
+    private void PrintWarning(string message)
     {
-        UpgradeConsole.WriteLine(message);
+        options.Output.WriteLine(message);
     }
 
-    internal static async Task<int> RunAsync(FrontendUpgradeOptions options)
+    internal static Task<int> RunAsync(FrontendUpgradeOptions options) => new FrontendUpgrade(options).Run();
+
+    private async Task<int> Run()
     {
-        using var outputScope = UpgradeConsole.Use(options.Output, options.Error);
         var projectFolder = options.ProjectFolder;
         if (!Directory.Exists(projectFolder))
         {
@@ -95,7 +97,7 @@ internal static class FrontendUpgrade
         return returnCode;
     }
 
-    private static async Task<int> IndexFileUpgrade(string indexFile, string targetVersion)
+    private async Task<int> IndexFileUpgrade(string indexFile, string targetVersion)
     {
         if (!File.Exists(indexFile))
         {
@@ -115,21 +117,17 @@ internal static class FrontendUpgrade
             PrintWarning(warning);
         }
 
-        UpgradeConsole.WriteLine(
+        await options.Output.WriteLineAsync(
             warnings.Any() ? "Index.cshtml upgraded with warnings. Review the warnings above." : "Index.cshtml upgraded"
         );
         return 0;
     }
 
-    private static async Task<int> LayoutSetUpgrade(
-        string uiFolder,
-        string layoutSetName,
-        string applicationMetadataFile
-    )
+    private async Task<int> LayoutSetUpgrade(string uiFolder, string layoutSetName, string applicationMetadataFile)
     {
-        if (File.Exists(Path.Combine(uiFolder, "layout-sets.json")))
+        if (File.Exists(Path.Combine(uiFolder, AppPaths.LayoutSetsFileName)))
         {
-            UpgradeConsole.WriteLine("Project already using layout sets. Skipping layout set upgrade.");
+            await options.Output.WriteLineAsync("Project already using layout sets. Skipping layout set upgrade.");
             return 0;
         }
 
@@ -158,13 +156,13 @@ internal static class FrontendUpgrade
         {
             PrintWarning(warning);
         }
-        UpgradeConsole.WriteLine(
+        await options.Output.WriteLineAsync(
             warnings.Any() ? "Layout-sets upgraded with warnings. Review the warnings above." : "Layout sets upgraded"
         );
         return 0;
     }
 
-    private static async Task<int> CustomReceiptUpgrade(string uiFolder, string receiptLayoutSetName)
+    private async Task<int> CustomReceiptUpgrade(string uiFolder, string receiptLayoutSetName)
     {
         if (!Directory.Exists(uiFolder))
         {
@@ -174,7 +172,7 @@ internal static class FrontendUpgrade
             return 1;
         }
 
-        if (!File.Exists(Path.Combine(uiFolder, "layout-sets.json")))
+        if (!File.Exists(Path.Combine(uiFolder, AppPaths.LayoutSetsFileName)))
         {
             PrintError("Converting to layout sets is required before upgrading custom receipt.");
             return 1;
@@ -182,7 +180,7 @@ internal static class FrontendUpgrade
 
         if (Directory.Exists(Path.Combine(uiFolder, receiptLayoutSetName)))
         {
-            UpgradeConsole.WriteLine(
+            await options.Output.WriteLineAsync(
                 $"A layout set with the name {receiptLayoutSetName} already exists. Skipping custom receipt upgrade."
             );
             return 0;
@@ -197,7 +195,7 @@ internal static class FrontendUpgrade
         {
             PrintWarning(warning);
         }
-        UpgradeConsole.WriteLine(
+        await options.Output.WriteLineAsync(
             warnings.Any()
                 ? "Custom receipt upgraded with warnings. Review the warnings above."
                 : "Custom receipt upgraded"
@@ -205,7 +203,7 @@ internal static class FrontendUpgrade
         return 0;
     }
 
-    private static async Task<int> CreateMissingSettings(string uiFolder)
+    private async Task<int> CreateMissingSettings(string uiFolder)
     {
         if (!Directory.Exists(uiFolder))
         {
@@ -215,7 +213,7 @@ internal static class FrontendUpgrade
             return 1;
         }
 
-        if (!File.Exists(Path.Combine(uiFolder, "layout-sets.json")))
+        if (!File.Exists(Path.Combine(uiFolder, AppPaths.LayoutSetsFileName)))
         {
             PrintError("Converting to layout sets is required before upgrading settings.");
             return 1;
@@ -230,7 +228,7 @@ internal static class FrontendUpgrade
         {
             PrintWarning(warning);
         }
-        UpgradeConsole.WriteLine(
+        await options.Output.WriteLineAsync(
             warnings.Any()
                 ? "Layout settings upgraded with warnings. Review the warnings above."
                 : "Layout settings upgraded"
@@ -238,7 +236,7 @@ internal static class FrontendUpgrade
         return 0;
     }
 
-    private static async Task<int> LayoutUpgrade(string uiFolder, bool convertGroupTitles)
+    private async Task<int> LayoutUpgrade(string uiFolder, bool convertGroupTitles)
     {
         if (!Directory.Exists(uiFolder))
         {
@@ -248,7 +246,7 @@ internal static class FrontendUpgrade
             return 1;
         }
 
-        if (!File.Exists(Path.Combine(uiFolder, "layout-sets.json")))
+        if (!File.Exists(Path.Combine(uiFolder, AppPaths.LayoutSetsFileName)))
         {
             PrintError("Converting to layout sets is required before upgrading layouts.");
             return 1;
@@ -264,13 +262,13 @@ internal static class FrontendUpgrade
             PrintWarning(warning);
         }
 
-        UpgradeConsole.WriteLine(
+        await options.Output.WriteLineAsync(
             warnings.Any() ? "Layout files upgraded with warnings. Review the warnings above." : "Layout files upgraded"
         );
         return 0;
     }
 
-    private static async Task<int> FooterUpgrade(string uiFolder)
+    private async Task<int> FooterUpgrade(string uiFolder)
     {
         if (!Directory.Exists(uiFolder))
         {
@@ -290,13 +288,13 @@ internal static class FrontendUpgrade
             PrintWarning(warning);
         }
 
-        UpgradeConsole.WriteLine(
+        await options.Output.WriteLineAsync(
             warnings.Any() ? "Footer upgraded with warnings. Review the warnings above." : "Footer upgraded"
         );
         return 0;
     }
 
-    private static async Task<int> SchemaRefUpgrade(
+    private async Task<int> SchemaRefUpgrade(
         string targetVersion,
         string uiFolder,
         string applicationMetadataFile,
@@ -319,7 +317,7 @@ internal static class FrontendUpgrade
             return 1;
         }
 
-        if (!File.Exists(Path.Combine(uiFolder, "layout-sets.json")))
+        if (!File.Exists(Path.Combine(uiFolder, AppPaths.LayoutSetsFileName)))
         {
             PrintError("Converting to layout sets is required before upgrading schema references.");
             return 1;
@@ -343,7 +341,7 @@ internal static class FrontendUpgrade
             PrintWarning(warning);
         }
 
-        UpgradeConsole.WriteLine(
+        await options.Output.WriteLineAsync(
             warnings.Any()
                 ? "Schema references upgraded with warnings. Review the warnings above."
                 : "Schema references upgraded"
@@ -351,7 +349,7 @@ internal static class FrontendUpgrade
         return 0;
     }
 
-    private static int RunChecks(string textsFolder)
+    private int RunChecks(string textsFolder)
     {
         if (!Directory.Exists(textsFolder))
         {
@@ -361,7 +359,7 @@ internal static class FrontendUpgrade
             return 1;
         }
 
-        UpgradeConsole.WriteLine("Running checks...");
+        options.Output.WriteLine("Running checks...");
         var checker = new Checker(textsFolder);
 
         checker.CheckTextDataModelReferences();
@@ -372,7 +370,7 @@ internal static class FrontendUpgrade
             PrintWarning(warning);
         }
 
-        UpgradeConsole.WriteLine(
+        options.Output.WriteLine(
             warnings.Any()
                 ? "Checks finished with warnings. Review the warnings above."
                 : "Checks finished without warnings"

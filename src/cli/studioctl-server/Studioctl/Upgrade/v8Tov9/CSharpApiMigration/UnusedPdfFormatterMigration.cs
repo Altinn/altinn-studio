@@ -53,19 +53,26 @@ internal sealed class UnusedPdfFormatterMigration
             )
             .ToList();
 
-        var messages = new List<UpgradeMessage>();
+        var findings = new List<UpgradeFinding>();
         foreach (var removal in removals)
         {
-            var text =
-                removal.Registrations.Count == 0
+            var registrations = removal.Registrations.Select(static r => r.File.At(r.Node)).ToArray();
+            var message =
+                registrations.Length == 0
                     ? $"Deleted {removal.File.RelativePath}: {removal.Type.Name} was never registered, so it never ran"
                     : $"Deleted {removal.File.RelativePath}: {removal.Type.Name} returned the layout settings unchanged. "
                         + "Also removed its registration in "
-                        + string.Join(
-                            ", ",
-                            removal.Registrations.Select(static r => $"{r.File.RelativePath}:{r.File.GetLine(r.Node)}")
-                        );
-            messages.Add(new UpgradeMessage(text, UpgradeMessageStatus.Ok));
+                        + string.Join(", ", registrations.Select(static r => r.Format()));
+            findings.Add(
+                UpgradeFinding.Changed(
+                    "csharp.rewrite.removeUnusedFormatter",
+                    message,
+                    [
+                        UpgradeEvidence.InApp(removal.File.RelativePath, 0, removal.Type.Name),
+                        .. registrations.Select(at => at.Evidence(removal.Type.Name)),
+                    ]
+                )
+            );
         }
 
         foreach (var file in lines.GroupBy(static line => line.File))
@@ -78,13 +85,14 @@ internal sealed class UnusedPdfFormatterMigration
             _scanner.Remove(removal.File);
         }
 
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: findings);
     }
 
     private Removal? FindRemoval(ScannedCSharpFile file)
     {
         if (
-            file.SemanticModel is not { } model
+            !file.IsUtf8
+            || file.SemanticModel is not { } model
             || Declarations(file.Root.Members).ToList()
                 is not [ClassDeclarationSyntax { BaseList.Types.Count: 1 } declaration]
             || model.GetDeclaredSymbol(declaration) is not { DeclaringSyntaxReferences.Length: 1 } type

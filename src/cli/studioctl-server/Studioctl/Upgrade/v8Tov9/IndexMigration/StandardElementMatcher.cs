@@ -7,47 +7,36 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 /// Matches standard framework elements that are expected in Index.cshtml.
 /// Uses strict whitelist matching - only exact known patterns are recognized.
 /// </summary>
-internal sealed partial class StandardElementMatcher
+internal static partial class StandardElementMatcher
 {
-    private readonly StrictScriptAnalyzer _scriptAnalyzer = new();
-
     /// <summary>
     /// Checks if an element is a standard framework element
     /// </summary>
     /// <param name="element">The element to check</param>
-    /// <param name="description">Output: Description of what this element is (if matched)</param>
+    /// <param name="asset">The frontend file matched, or None for other elements.</param>
     /// <returns>True if this is a standard framework element</returns>
-    public bool IsStandardElement(IElement element, out string description)
+    public static bool IsStandardElement(IElement element, out FrameworkAssets asset)
     {
-        description = string.Empty;
+        asset = FrameworkAssets.None;
 
         var tagName = element.TagName.ToLowerInvariant();
 
         return tagName switch
         {
-            "html" => IsStandardHtmlElement(element, out description),
-            "head" => SetDescription(out description, "HTML head element"),
-            "meta" => IsStandardMetaTag(element, out description),
-            "title" => IsStandardTitleElement(element, out description),
-            "link" => IsStandardLinkElement(element, out description),
-            "body" => SetDescription(out description, "HTML body element"),
-            "div" => IsStandardDiv(element, out description),
-            "script" => IsStandardScript(element, out description),
-            "style" => IsStandardStyle(element, out description),
+            "html" => IsStandardHtmlElement(element),
+            "head" or "body" => true,
+            "meta" => IsStandardMetaTag(element),
+            "title" => !string.IsNullOrWhiteSpace(element.TextContent),
+            "link" => IsStandardLinkElement(element, out asset),
+            "div" => IsStandardDiv(element),
+            "script" => IsStandardScript(element, out asset),
+            "style" => IsStandardStyle(element),
             _ => false,
         };
     }
 
-    private static bool SetDescription(out string description, string value)
+    private static bool IsStandardHtmlElement(IElement element)
     {
-        description = value;
-        return true;
-    }
-
-    private static bool IsStandardHtmlElement(IElement element, out string description)
-    {
-        description = string.Empty;
-
         // html element should have lang attribute (typically "no" or "nb" or "en")
         var attrs = GetAttributes(element);
 
@@ -56,49 +45,20 @@ internal sealed partial class StandardElementMatcher
         {
             // Check for unexpected attributes beyond lang and class
             var allowedAttrs = new HashSet<string> { "lang", "class" };
-            if (attrs.Keys.All(k => allowedAttrs.Contains(k)))
-            {
-                description = "HTML root element";
-                return true;
-            }
+            return attrs.Keys.All(k => allowedAttrs.Contains(k));
         }
 
         return false;
     }
 
-    private static bool IsStandardTitleElement(IElement element, out string description)
+    private static bool IsStandardMetaTag(IElement element)
     {
-        description = string.Empty;
-
-        // Title should contain @ViewBag.Org and @ViewBag.App pattern or be simple text
-        var content = element.TextContent?.Trim();
-
-        // Standard templates have: "@ViewBag.Org- @ViewBag.App" or similar
-        // After rendering it becomes: "org- app" or similar
-        // Accept any title content as standard (title is not customized)
-        if (!string.IsNullOrEmpty(content))
-        {
-            description = "Page title element";
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool IsStandardMetaTag(IElement element, out string description)
-    {
-        description = string.Empty;
         var attrs = GetAttributes(element);
 
         // STRICT: charset meta - must be ONLY charset="utf-8"
         if (attrs.TryGetValue("charset", out var charset))
         {
-            if (attrs.Count == 1 && charset.Equals("utf-8", StringComparison.OrdinalIgnoreCase))
-            {
-                description = "Charset meta tag";
-                return true;
-            }
-            return false;
+            return attrs.Count == 1 && charset.Equals("utf-8", StringComparison.OrdinalIgnoreCase);
         }
 
         // STRICT: viewport meta - must have exactly name="viewport" and content with exact value
@@ -107,11 +67,7 @@ internal sealed partial class StandardElementMatcher
             if (attrs.Count == 2 && attrs.TryGetValue("content", out var content))
             {
                 var normalizedContent = Regex.Replace(content, @"\s+", "");
-                if (normalizedContent == "width=device-width,initial-scale=1,shrink-to-fit=no")
-                {
-                    description = "Viewport meta tag";
-                    return true;
-                }
+                return normalizedContent == "width=device-width,initial-scale=1,shrink-to-fit=no";
             }
             return false;
         }
@@ -122,24 +78,17 @@ internal sealed partial class StandardElementMatcher
             && httpEquiv.Equals("X-UA-Compatible", StringComparison.OrdinalIgnoreCase)
         )
         {
-            if (
-                attrs.Count == 2
+            return attrs.Count == 2
                 && attrs.TryGetValue("content", out var content)
-                && content.Equals("IE=edge", StringComparison.OrdinalIgnoreCase)
-            )
-            {
-                description = "X-UA-Compatible meta tag";
-                return true;
-            }
-            return false;
+                && content.Equals("IE=edge", StringComparison.OrdinalIgnoreCase);
         }
 
         return false;
     }
 
-    private static bool IsStandardLinkElement(IElement element, out string description)
+    private static bool IsStandardLinkElement(IElement element, out FrameworkAssets asset)
     {
-        description = string.Empty;
+        asset = FrameworkAssets.None;
         var attrs = GetAttributes(element);
 
         var rel = attrs.GetValueOrDefault("rel");
@@ -153,12 +102,7 @@ internal sealed partial class StandardElementMatcher
         // STRICT: Favicon link - rel="icon" and href contains "favicon"
         if (rel?.Equals("icon", StringComparison.OrdinalIgnoreCase) == true)
         {
-            if (href.Contains("favicon", StringComparison.OrdinalIgnoreCase))
-            {
-                description = "Favicon link";
-                return true;
-            }
-            return false;
+            return href.Contains("favicon", StringComparison.OrdinalIgnoreCase);
         }
 
         // STRICT: Framework CSS - must match altinncdn.no/.../altinn-app-frontend.css pattern
@@ -166,40 +110,27 @@ internal sealed partial class StandardElementMatcher
         {
             if (FrameworkCssPattern().IsMatch(href))
             {
-                description = "Altinn app frontend CSS";
+                asset = FrameworkAssets.HostedStylesheet;
                 return true;
             }
 
             // Localhost framework CSS - used during local development, should not be migrated
             if (LocalhostFrameworkCssPattern().IsMatch(href))
             {
-                description = "Localhost Altinn app frontend CSS (local development)";
+                asset = FrameworkAssets.LocalStylesheet;
                 return true;
             }
 
-            // Altinn DIN font CSS - managed by the generated HTML, should not be carried over
-            if (AltinnDinFontCssPattern().IsMatch(href))
-            {
-                description = "Altinn DIN font CSS (managed by generated HTML)";
-                return true;
-            }
-
-            // Fortawesome toolkit CSS - deprecated, should not be migrated
-            if (FortawesomeToolkitCssPattern().IsMatch(href))
-            {
-                description = "Deprecated Fortawesome toolkit CSS (should not be migrated)";
-                return true;
-            }
-
-            return false;
+            // The generated HTML manages Altinn DIN and the Fortawesome toolkit is deprecated.
+            return AltinnDinFontCssPattern().IsMatch(href) || FortawesomeToolkitCssPattern().IsMatch(href);
         }
 
         return false;
     }
 
-    private bool IsStandardScript(IElement element, out string description)
+    private static bool IsStandardScript(IElement element, out FrameworkAssets asset)
     {
-        description = string.Empty;
+        asset = FrameworkAssets.None;
 
         var src = element.GetAttribute("src");
 
@@ -207,77 +138,28 @@ internal sealed partial class StandardElementMatcher
         {
             if (FrameworkJsPattern().IsMatch(src))
             {
-                description = "Altinn app frontend JS";
+                asset = FrameworkAssets.HostedScript;
                 return true;
             }
 
             // Localhost framework JS - used during local development, should not be migrated
             if (LocalhostFrameworkJsPattern().IsMatch(src))
             {
-                description = "Localhost Altinn app frontend JS (local development)";
+                asset = FrameworkAssets.LocalScript;
                 return true;
             }
-
-            return false;
         }
 
-        var content = element.TextContent?.Trim();
-        if (string.IsNullOrWhiteSpace(content))
-        {
-            return false;
-        }
-
-        var analysis = _scriptAnalyzer.Analyze(content);
-        if (analysis.IsStandard)
-        {
-            description = analysis.Description;
-            return true;
-        }
-
+        // Inline script analysis also identifies the content to extract. Run it once
+        // in KnownCustomizationMatcher after checking for hosted and local references.
         return false;
     }
 
-    private static bool IsStandardStyle(IElement element, out string description)
+    private static bool IsStandardStyle(IElement element) =>
+        !string.IsNullOrWhiteSpace(element.TextContent) && StrictStyleAnalyzer.IsExactTemplate(element.TextContent);
+
+    private static bool IsStandardDiv(IElement element)
     {
-        description = string.Empty;
-
-        var content = element.TextContent?.Trim();
-        if (string.IsNullOrWhiteSpace(content))
-        {
-            return false;
-        }
-
-        // STRICT: Only exact match for html, body { height: 100%; }
-        if (IsExactHeightStyle(content))
-        {
-            description = "Standard height style (html, body { height: 100%; })";
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool IsExactHeightStyle(string content)
-    {
-        // Normalize: remove all whitespace, lowercase
-        var normalized = Regex.Replace(content, @"\s+", "").ToLowerInvariant();
-
-        // Accept only these exact normalized forms
-        var exactPatterns = new[]
-        {
-            "html,body{height:100%;}",
-            "html,body{height:100%}",
-            "body,html{height:100%;}",
-            "body,html{height:100%}",
-        };
-
-        return exactPatterns.Contains(normalized);
-    }
-
-    private static bool IsStandardDiv(IElement element, out string description)
-    {
-        description = string.Empty;
-
         var id = element.GetAttribute("id");
         var className = element.GetAttribute("class") ?? string.Empty;
         var normalizedClass = NormalizeClassName(className);
@@ -291,35 +173,20 @@ internal sealed partial class StandardElementMatcher
                 "d-flex flex-column media-body", // old template pattern
             };
 
-            if (allowedClasses.Contains(normalizedClass))
-            {
-                description = "React root div";
-                return true;
-            }
-            return false;
+            return allowedClasses.Contains(normalizedClass);
         }
 
         // STRICT: Wrapper div - exact class combination, direct child of body
         if (string.IsNullOrEmpty(id) && normalizedClass == "d-flex flex-column media-body")
         {
             var parent = element.ParentElement;
-            if (parent?.TagName.Equals("body", StringComparison.OrdinalIgnoreCase) == true)
-            {
-                description = "Old template wrapper div";
-                return true;
-            }
-            return false;
+            return parent?.TagName.Equals("body", StringComparison.OrdinalIgnoreCase) == true;
         }
 
         // STRICT: Plain wrapper div containing root (no id, no class)
         if (string.IsNullOrEmpty(id) && string.IsNullOrEmpty(className))
         {
-            var rootChild = element.QuerySelector("#root");
-            if (rootChild != null)
-            {
-                description = "Wrapper div containing root";
-                return true;
-            }
+            return element.QuerySelector("#root") != null;
         }
 
         return false;

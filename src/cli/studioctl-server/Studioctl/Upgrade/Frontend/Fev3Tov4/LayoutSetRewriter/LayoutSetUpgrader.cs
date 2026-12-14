@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.LayoutSetRewriter;
 
@@ -163,8 +164,8 @@ internal sealed class LayoutSetUpgrader
         Directory.CreateDirectory(Path.Combine(_uiFolder, _layoutSetName));
 
         // Move existing files to new layout set
-        var oldLayoutsPath = Path.Combine(_uiFolder, "layouts");
-        var newLayoutsPath = Path.Combine(_uiFolder, _layoutSetName, "layouts");
+        var oldLayoutsPath = Path.Combine(_uiFolder, AppPaths.LayoutsFolderName);
+        var newLayoutsPath = Path.Combine(_uiFolder, _layoutSetName, AppPaths.LayoutsFolderName);
         if (Directory.Exists(oldLayoutsPath))
         {
             if (Directory.Exists(newLayoutsPath))
@@ -188,8 +189,8 @@ internal sealed class LayoutSetUpgrader
             }
         }
 
-        var oldSettingsPath = Path.Combine(_uiFolder, "Settings.json");
-        var newSettingsPath = Path.Combine(_uiFolder, _layoutSetName, "Settings.json");
+        var oldSettingsPath = Path.Combine(_uiFolder, AppPaths.TaskSettingsFileName);
+        var newSettingsPath = Path.Combine(_uiFolder, _layoutSetName, AppPaths.TaskSettingsFileName);
         if (File.Exists(oldSettingsPath))
         {
             File.Move(oldSettingsPath, newSettingsPath);
@@ -211,7 +212,7 @@ internal sealed class LayoutSetUpgrader
 
         // Write new layout-sets.json
         await File.WriteAllTextAsync(
-            Path.Combine(_uiFolder, "layout-sets.json"),
+            Path.Combine(_uiFolder, AppPaths.LayoutSetsFileName),
             _layoutSetsJson.ToJsonString(options)
         );
     }

@@ -1,6 +1,6 @@
-using System.Text.Json;
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.Common.Domain.App;
 using LayoutSetsToTaskUiMigrator = Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration.LayoutSetsToTaskUiMigrator;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
@@ -18,7 +18,7 @@ internal enum DataElementCreation
 
 /// <summary>
 /// What creates the elements of a data type in a v8 app, which v8 made a task's PDF only for when the instance had
-/// one (see <see cref="ApplicationMetadataPdfRewriter"/>):
+/// one (see <see cref="PdfMetadataPlan"/>):
 /// <list type="bullet">
 /// <item>the backend, for a data type with <c>appLogic.autoCreate</c>, one another data type saves its shadow
 /// fields to (<c>appLogic.shadowFields.saveToDataType</c>), and a payment task's <c>paymentDataType</c></item>
@@ -29,7 +29,7 @@ internal enum DataElementCreation
 /// </summary>
 internal sealed class DataElementCreators
 {
-    private static readonly XNamespace _altinnNs = "http://altinn.no/process";
+    private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
     private readonly HashSet<string> _created;
     private readonly CodeCreatedDataTypes _code;
@@ -40,14 +40,14 @@ internal sealed class DataElementCreators
         _code = code;
     }
 
-    /// <param name="projectFolder">The app's folder.</param>
+    /// <param name="taskUiSettings">The task and layout set bindings for this pass.</param>
     /// <param name="code">The app's C# source.</param>
     /// <param name="metadata">The content of applicationmetadata.json.</param>
     /// <param name="process">process.bpmn.</param>
     public static DataElementCreators Find(
-        string projectFolder,
+        TaskUiSettings taskUiSettings,
         CSharpSourceScanner code,
-        JsonElement metadata,
+        FormsApplicationMetadata metadata,
         XDocument process
     )
     {
@@ -56,7 +56,7 @@ internal sealed class DataElementCreators
         [
             .. CreatedByBackend(metadata),
             .. PaymentDataTypes(process),
-            .. SubformDataTypes(projectFolder),
+            .. SubformDataTypes(taskUiSettings),
             .. codeCreated.DataTypes,
         ];
         return new DataElementCreators(created, codeCreated);
@@ -80,51 +80,14 @@ internal sealed class DataElementCreators
     /// task starts, and those another data type saves its shadow fields to when its task ends. Property names match
     /// in any case, as v8 reads the file with Newtonsoft.
     /// </summary>
-    private static IEnumerable<string> CreatedByBackend(JsonElement metadata)
+    private static IEnumerable<string> CreatedByBackend(FormsApplicationMetadata metadata)
     {
-        if (
-            metadata.ValueKind != JsonValueKind.Object
-            || !metadata.TryGetProperty("dataTypes", out var dataTypes)
-            || dataTypes.ValueKind != JsonValueKind.Array
-        )
+        foreach (var dataType in metadata.DataTypes)
         {
-            yield break;
-        }
-
-        foreach (var dataType in dataTypes.EnumerateArray())
-        {
-            if (
-                dataType.ValueKind != JsonValueKind.Object
-                || !ApplicationMetadataPdfRewriter.TryGetPropertyIgnoreCase(dataType, "appLogic", out var appLogic)
-                || appLogic.ValueKind != JsonValueKind.Object
-            )
-            {
-                continue;
-            }
-
-            if (
-                ApplicationMetadataPdfRewriter.TryGetPropertyIgnoreCase(appLogic, "autoCreate", out var autoCreate)
-                && autoCreate.ValueKind == JsonValueKind.True
-                && StringProperty(dataType, "id") is { } id
-            )
-            {
+            if (dataType.AppLogic is { AutoCreate: true } && dataType.Id is { } id)
                 yield return id;
-            }
-
-            if (
-                ApplicationMetadataPdfRewriter.TryGetPropertyIgnoreCase(appLogic, "shadowFields", out var shadowFields)
-                && shadowFields.ValueKind == JsonValueKind.Object
-                && ApplicationMetadataPdfRewriter.TryGetPropertyIgnoreCase(
-                    shadowFields,
-                    "saveToDataType",
-                    out var saveTo
-                )
-                && saveTo.ValueKind == JsonValueKind.String
-                && saveTo.GetString() is { Length: > 0 } target
-            )
-            {
+            if (dataType.AppLogic?.SaveShadowFieldsTo is { Length: > 0 } target)
                 yield return target;
-            }
         }
     }
 
@@ -149,21 +112,15 @@ internal sealed class DataElementCreators
         ?? [];
 
     /// <summary>The data types of the layout sets Subform components name.</summary>
-    private static IEnumerable<string> SubformDataTypes(string projectFolder)
+    private static IEnumerable<string> SubformDataTypes(TaskUiSettings taskUiSettings)
     {
-        var taskUiSettings = new TaskUiSettings(projectFolder);
         if (taskUiSettings.UiFolder is not { } uiFolder)
             return [];
 
         // An unreadable file is reported by the layout-set migration.
         return LayoutSetsToTaskUiMigrator
             .CollectSubformLayoutSetReferences(uiFolder)
-            .Select(layoutSet => taskUiSettings.FindDataTypeForLayoutSet(layoutSet, _ => { }))
+            .Select(layoutSet => taskUiSettings.FindDataTypeForLayoutSet(layoutSet))
             .OfType<string>();
     }
-
-    private static string? StringProperty(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
 }

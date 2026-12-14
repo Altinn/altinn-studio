@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
@@ -17,6 +18,9 @@ public sealed class MisspelledApiMigrationTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private string AppFolder => Path.Combine(_app.Root, "App");
+
+    private static MigrationResult Migrate(CSharpSourceScanner scanner) =>
+        scanner.RunAndApply(source => new MisspelledApiMigration(source).Migrate());
 
     private CSharpSourceScanner SyntaxScanner() => new(AppFolder);
 
@@ -93,7 +97,7 @@ public sealed class MisspelledApiMigrationTests : IDisposable
             """
         );
 
-        var result = new MisspelledApiMigration(SyntaxScanner()).Migrate();
+        var result = Migrate(SyntaxScanner());
 
         Assert.False(result.RequiresManualFollowUp);
         var migratedModel = File.ReadAllText(model);
@@ -124,7 +128,7 @@ public sealed class MisspelledApiMigrationTests : IDisposable
             """
         );
 
-        new MisspelledApiMigration(SyntaxScanner()).Migrate();
+        Migrate(SyntaxScanner());
 
         Assert.Contains("using Altinn.App.Core.Features.FileAnalyzis;", File.ReadAllText(usingFile));
         var migratedQualified = File.ReadAllText(qualified);
@@ -148,7 +152,7 @@ public sealed class MisspelledApiMigrationTests : IDisposable
             """
         );
 
-        var result = new MisspelledApiMigration(SyntaxScanner()).Migrate();
+        var result = Migrate(SyntaxScanner());
 
         Assert.False(result.RequiresManualFollowUp);
         var content = File.ReadAllText(formModel);
@@ -188,7 +192,7 @@ public sealed class MisspelledApiMigrationTests : IDisposable
             """
         );
 
-        var result = new MisspelledApiMigration(SemanticScanner()).Migrate();
+        var result = Migrate(SemanticScanner());
 
         var migratedSdkUse = File.ReadAllText(sdkUse);
         Assert.Contains("Organization = OrganizationNumber.Parse", migratedSdkUse);
@@ -247,7 +251,7 @@ public sealed class MisspelledApiMigrationTests : IDisposable
             """
         );
 
-        new MisspelledApiMigration(SemanticScanner()).Migrate();
+        Migrate(SemanticScanner());
 
         var migratedAnalyser = File.ReadAllText(analyser);
         Assert.Contains("public class MyAnalyser : IFileAnalyzer", migratedAnalyser);
@@ -306,7 +310,7 @@ public sealed class MisspelledApiMigrationTests : IDisposable
             """
         );
 
-        new MisspelledApiMigration(SemanticScanner()).Migrate();
+        Migrate(SemanticScanner());
 
         Assert.Contains("analyser.Analyze(stream)", File.ReadAllText(caller));
     }
@@ -336,7 +340,7 @@ public sealed class MisspelledApiMigrationTests : IDisposable
             """
         );
 
-        new MisspelledApiMigration(SemanticScanner()).Migrate();
+        Migrate(SemanticScanner());
 
         Assert.Contains("new FileAnalysisResult(analyzerId: \"mime\")", File.ReadAllText(sdkCall));
         // The app's own parameter of the same name is untouched, at the declaration and the call.
@@ -363,7 +367,7 @@ public sealed class MisspelledApiMigrationTests : IDisposable
             """
         );
 
-        new MisspelledApiMigration(SyntaxScanner()).Migrate();
+        Migrate(SyntaxScanner());
 
         var migrated = File.ReadAllText(client);
         Assert.Contains("\"api/v1/lookup/organisation/991825827\"", migrated);

@@ -2,15 +2,9 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Altinn.Studio.Cli.Upgrade.JsonWhitespaceRestoration;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
-
-internal sealed record RequiredIndicatorTextMigrationResult(
-    int FilesChanged,
-    int LabelOverridesRemoved,
-    IReadOnlyList<string> Warnings
-);
 
 /// <summary>
 /// Removes app overrides of <c>form_filler.required_label</c>. In v8, apps overrode it to replace the asterisk with a
@@ -29,20 +23,21 @@ internal static class RequiredIndicatorTextMigration
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public static async Task<RequiredIndicatorTextMigrationResult> Migrate(string projectFolder)
+    public static async Task<MigrationResult> Plan(string projectFolder)
     {
         var textsDirectory = AppTextResources.ResolveTextsDirectory(projectFolder);
         if (textsDirectory is null)
-            return new RequiredIndicatorTextMigrationResult(0, 0, []);
+            return NoOverrides();
 
-        var warnings = new List<string>();
-        var changedFiles = new List<string>();
-        var labelOverridesRemoved = 0;
-
-        foreach (var resourceFile in Directory.EnumerateFiles(textsDirectory, "resource.*.json"))
+        var findings = new List<UpgradeFinding>();
+        var edits = new List<WorkspaceEdit>();
+        foreach (var resourceFile in Directory.EnumerateFiles(textsDirectory, AppPaths.TextResourceFilePattern))
         {
-            var fileName = Path.GetFileName(resourceFile);
-            var decoded = Utf8TextFile.Decode(await File.ReadAllBytesAsync(resourceFile));
+            var path = UpgradeEvidence.Relative(projectFolder, resourceFile);
+            var fileName = Path.GetFileName(path);
+            var site = UpgradeEvidence.File(path, symbol: RequiredLabelKey);
+            if (!AppFile.TryDecodeUtf8(await File.ReadAllBytesAsync(resourceFile), out var decoded))
+                throw new InvalidDataException($"Save {path} as UTF-8 before upgrading.");
             JsonNode? root;
             try
             {
@@ -54,7 +49,13 @@ internal static class RequiredIndicatorTextMigration
             }
             catch (JsonException exception)
             {
-                warnings.Add($"{fileName}: left untouched because it is not valid JSON ({exception.Message}).");
+                findings.Add(
+                    UpgradeFinding.Warning(
+                        "layouts.textInvalid",
+                        $"{fileName}: left untouched because it is not valid JSON ({exception.Message}).",
+                        [UpgradeEvidence.File(path, exception.LineNumber is { } line ? checked((int)line + 1) : 0)]
+                    )
+                );
                 continue;
             }
 
@@ -73,9 +74,13 @@ internal static class RequiredIndicatorTextMigration
             // Comments never make it into the node tree, so rewriting the file from it would delete them.
             if (ContainsComments(decoded.Text))
             {
-                warnings.Add(
-                    $"{fileName}: left untouched because it has comments, which a rewrite would delete. Remove the "
-                        + $"'{RequiredLabelKey}' override by hand."
+                findings.Add(
+                    UpgradeFinding.Warning(
+                        "layouts.textComments",
+                        $"{fileName}: left untouched because it has comments, which a rewrite would delete. Remove the "
+                            + $"'{RequiredLabelKey}' override by hand.",
+                        [site]
+                    )
                 );
                 continue;
             }
@@ -83,37 +88,26 @@ internal static class RequiredIndicatorTextMigration
             foreach (var entry in labelOverrides)
             {
                 resources.Remove(entry);
-                var value =
-                    entry["value"] is JsonValue valueNode && valueNode.TryGetValue<string>(out var v) ? v : null;
-                warnings.Add(
-                    $"{fileName}: removed the override '{value}' of '{RequiredLabelKey}', so required fields show "
-                        + "the default text in their tag."
+                var value = entry["value"] is JsonValue node && node.TryGetValue<string>(out var text) ? text : null;
+                findings.Add(
+                    UpgradeFinding.Warning(
+                        "layouts.requiredLabelsRemoved",
+                        $"{fileName}: removed the override '{value}' of '{RequiredLabelKey}', so required fields show "
+                            + "the default text in their tag.",
+                        [site]
+                    )
                 );
             }
 
-            var hadTrailingNewline = decoded.Text.EndsWith('\n');
-            var updated = root.ToJsonString(_jsonOptions);
-            if (hadTrailingNewline)
-                updated += Environment.NewLine;
-
-            await Utf8TextFile.Write(resourceFile, updated, decoded.HadBom);
-            changedFiles.Add(resourceFile);
-            labelOverridesRemoved += labelOverrides.Count;
+            edits.Add(AppFile.ReplaceJson(resourceFile, root.ToJsonString(_jsonOptions), decoded.Text, decoded.HadBom));
         }
 
-        if (changedFiles.Count > 0)
-        {
-            try
-            {
-                new WhitespaceRestorationProcessor(textsDirectory).RestoreWhitespaceOnlyChanges(changedFiles);
-            }
-            catch
-            {
-                // Formatting restoration is best-effort, for example when upgrading outside a Git repository.
-            }
-        }
+        return findings.Count == 0 ? NoOverrides() : new MigrationResult(findings, edits);
 
-        return new RequiredIndicatorTextMigrationResult(changedFiles.Count, labelOverridesRemoved, warnings);
+        static MigrationResult NoOverrides() =>
+            new(
+                findings: [UpgradeFinding.Skip("layouts.noRequiredLabels", $"No overrides of {RequiredLabelKey} found")]
+            );
     }
 
     /// <summary>

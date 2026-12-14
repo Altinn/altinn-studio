@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
 /// <summary>
 /// Represents a JavaScript function extracted from RuleHandler.js
 /// </summary>
-public class JavaScriptFunction
+internal class JavaScriptFunction
 {
     /// <summary>
     /// Function name
@@ -21,11 +21,6 @@ public class JavaScriptFunction
     /// Parameter name from function signature (usually 'obj')
     /// </summary>
     public string ParameterName { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Parsed return expression AST for inlining into other functions
-    /// </summary>
-    public Expression? ReturnExpression { get; set; }
 
     /// <summary>
     /// Full function AST for data processing conversions

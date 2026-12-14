@@ -96,8 +96,8 @@ internal sealed class CorrespondenceApiMigration
     public MigrationResult Migrate(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var rewrites = new List<string>();
-        var unresolved = new List<string>();
+        var rewrites = new List<(CSharpLocation Location, string Symbol, string Message)>();
+        var unresolved = new List<(CSharpLocation Location, string Symbol, string Message)>();
         // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
         var files = _scanner.Files.ToArray();
 
@@ -116,29 +116,24 @@ internal sealed class CorrespondenceApiMigration
             rewrites.AddRange(rewriter.Changes);
         }
 
-        var messages = new List<UpgradeMessage>();
-        if (rewrites.Count > 0)
-        {
-            messages.Warn(
-                "Migrated removed Correspondence APIs. Each rewrite is listed below - review them, especially any "
-                    + "line noting a discarded argument, since the argument expression is no longer evaluated:"
-            );
-            messages.WarnRange(rewrites);
-        }
-
-        // Auto-migration: the rewrites leave the app compiling. Unclassifiable WithData sites do need a
-        // human, so they leave a to-do behind - the app will not build until they are resolved.
-        if (unresolved.Count > 0)
-        {
-            messages.Todo(
-                "These `WithData` call sites could not be rewritten automatically - the removed "
-                    + "ReadOnlyMemory<byte> overload and the surviving Stream overload share a name and an arity, "
-                    + "so rewriting blindly could break working code:"
-            );
-            messages.WarnRange(unresolved);
-        }
-
-        return new MigrationResult(messages);
+        var findings = new List<UpgradeFinding>();
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.replaceCorrespondence",
+            "Migrated removed Correspondence APIs. Each rewrite is listed below - review them, especially any "
+                + "line noting a discarded argument, since the argument expression is no longer evaluated:",
+            rewrites
+        );
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.reviewCorrespondence",
+            "These `WithData` call sites could not be rewritten automatically - the removed "
+                + "ReadOnlyMemory<byte> overload and the surviving Stream overload share a name and an arity, "
+                + "so rewriting blindly could break working code:",
+            unresolved,
+            manual: true
+        );
+        return new MigrationResult(findings: findings);
     }
 
     private sealed class Rewriter : CSharpSyntaxRewriter
@@ -154,13 +149,10 @@ internal sealed class CorrespondenceApiMigration
             _semanticModel = file.SemanticModel;
         }
 
-        public List<string> Changes { get; } = [];
+        public List<(CSharpLocation Location, string Symbol, string Message)> Changes { get; } = [];
 
         /// <summary>Call sites this migration could not classify, for the developer to resolve.</summary>
-        public List<string> Unresolved { get; } = [];
-
-        private void Record(SyntaxNode original, string description) =>
-            Changes.Add($"{_file.RelativePath}:{_file.GetLine(original)}: {description}");
+        public List<(CSharpLocation Location, string Symbol, string Message)> Unresolved { get; } = [];
 
         public override SyntaxNode? VisitExpressionStatement(ExpressionStatementSyntax node)
         {
@@ -176,10 +168,13 @@ internal sealed class CorrespondenceApiMigration
                 && memberAccess.Expression is not InvocationExpressionSyntax
             )
             {
-                Record(
-                    node,
-                    $"removed the no-op statement `{memberAccess.Name.Identifier.Text}(..)`"
-                        + DiscardedArgumentNote(invocation)
+                var site = _file.At(node);
+                var symbol = memberAccess.Name.Identifier.Text;
+                var discardNote = DiscardsCall(invocation)
+                    ? " - NOTE: the discarded argument contained a call, which is no longer evaluated"
+                    : "";
+                Changes.Add(
+                    (site, symbol, $"{site.Format()}: removed the no-op statement `{symbol}(..)`{discardNote}")
                 );
                 return null;
             }
@@ -219,10 +214,13 @@ internal sealed class CorrespondenceApiMigration
                 return visited;
             }
 
-            Record(
-                node,
-                $"removed the no-op builder call `.{memberAccess.Name.Identifier.Text}(..)`"
-                    + DiscardedArgumentNote(visited)
+            var site = _file.At(node);
+            var symbol = memberAccess.Name.Identifier.Text;
+            var discardNote = DiscardsCall(visited)
+                ? " - NOTE: the discarded argument contained a call, which is no longer evaluated"
+                : "";
+            Changes.Add(
+                (site, symbol, $"{site.Format()}: removed the no-op builder call `.{symbol}(..)`{discardNote}")
             );
             return memberAccess.Expression.WithTriviaFrom(visited);
         }
@@ -262,7 +260,15 @@ internal sealed class CorrespondenceApiMigration
                     return null;
 
                 case DataKind.Bytes:
-                    Record(original, "wrapped the byte payload passed to `WithData` in a `MemoryStream`");
+                {
+                    var site = _file.At(original);
+                    Changes.Add(
+                        (
+                            site,
+                            WithDataMethod,
+                            $"{site.Format()}: wrapped the byte payload passed to `WithData` in a `MemoryStream`"
+                        )
+                    );
                     return visited.WithArgumentList(
                         visited.ArgumentList.WithArguments(
                             visited.ArgumentList.Arguments.Replace(
@@ -274,30 +280,43 @@ internal sealed class CorrespondenceApiMigration
                             )
                         )
                     );
+                }
 
                 case DataKind.ProvenMemory:
+                {
                     // The type is settled (bound overload or written-out declaration); only the fix
                     // needs a human, because the MemoryStream constructor takes an array, not a
                     // ReadOnlyMemory/Memory value.
+                    var site = _file.At(original);
                     Unresolved.Add(
-                        $"{_file.RelativePath}:{_file.GetLine(original)}: `WithData({argument.Expression})` - "
-                            + "WithData(ReadOnlyMemory<byte>) is removed and this argument is a "
-                            + "ReadOnlyMemory/Memory value, which cannot be wrapped in a MemoryStream directly. "
-                            + "Pass a Stream instead, or wrap as `new MemoryStream(x.ToArray())` (copies the payload)."
+                        (
+                            site,
+                            WithDataMethod,
+                            $"{site.Format()}: `WithData({argument.Expression})` - WithData(ReadOnlyMemory<byte>) is removed and this argument is a "
+                                + "ReadOnlyMemory/Memory value, which cannot be wrapped in a MemoryStream directly. "
+                                + "Pass a Stream instead, or wrap as `new MemoryStream(x.ToArray())` (copies the payload)."
+                        )
                     );
                     return null;
+                }
 
                 default:
+                {
                     // `original` for the location: `name` comes off `visited`, which is detached from
                     // the file's tree when an inner rewrite happened in the same chain, and measuring
                     // a detached node reports a line number relative to the fragment.
+                    var site = _file.At(original);
                     Unresolved.Add(
-                        $"{_file.RelativePath}:{_file.GetLine(original)}: `WithData({argument.Expression})` - "
-                            + "WithData(ReadOnlyMemory<byte>) is removed. If this argument is a byte payload, wrap it "
-                            + "as `new MemoryStream(..)`; if it is already a Stream, nothing needs to change. Its type "
-                            + "could not be determined here."
+                        (
+                            site,
+                            WithDataMethod,
+                            $"{site.Format()}: `WithData({argument.Expression})` - WithData(ReadOnlyMemory<byte>) is removed. If this argument is a byte payload, wrap it "
+                                + "as `new MemoryStream(..)`; if it is already a Stream, nothing needs to change. Its type "
+                                + "could not be determined here."
+                        )
                     );
                     return null;
+                }
             }
         }
 
@@ -564,12 +583,10 @@ internal sealed class CorrespondenceApiMigration
         /// <summary>
         /// Notes when the discarded argument contains an invocation, since that call no longer runs.
         /// </summary>
-        private static string DiscardedArgumentNote(InvocationExpressionSyntax invocation) =>
+        private static bool DiscardsCall(InvocationExpressionSyntax invocation) =>
             invocation.ArgumentList.Arguments.Any(argument =>
                 argument.Expression.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any()
-            )
-                ? " - NOTE: the discarded argument contained a call, which is no longer evaluated"
-                : string.Empty;
+            );
 
         public override SyntaxNode? VisitObjectCreationExpression(ObjectCreationExpressionSyntax node) =>
             RewriteCreation(node, base.VisitObjectCreationExpression(node));
@@ -647,14 +664,22 @@ internal sealed class CorrespondenceApiMigration
             }
 
             var isEnumForm = argument.Expression is MemberAccessExpressionSyntax;
-            Record(
-                original,
+            var site = _file.At(original);
+            Changes.Add(
                 isEnumForm
-                    ? $"replaced `{LegacyAuthorisationType}.Maskinporten` with `{AuthenticationMethodType}.Default()` "
-                        + "in the payload constructor - NOTE: Default() also requests "
-                        + "altinn:serviceowner/instances.read and altinn:serviceowner/instances.write, so the "
-                        + "Maskinporten client needs those scopes"
-                    : $"wrapped the token factory in `{AuthenticationMethodType}.Custom(..)` in the payload constructor"
+                    ? (
+                        site,
+                        LegacyAuthorisationType,
+                        $"{site.Format()}: replaced `CorrespondenceAuthorisation.Maskinporten` with `CorrespondenceAuthenticationMethod.Default()` "
+                            + "in the payload constructor - NOTE: Default() also requests "
+                            + "altinn:serviceowner/instances.read and altinn:serviceowner/instances.write, so the "
+                            + "Maskinporten client needs those scopes"
+                    )
+                    : (
+                        site,
+                        AuthenticationMethodType,
+                        $"{site.Format()}: wrapped the token factory in `CorrespondenceAuthenticationMethod.Custom(..)` in the payload constructor"
+                    )
             );
             return visited.WithArgumentList(
                 visited.ArgumentList.WithArguments(
@@ -699,12 +724,21 @@ internal sealed class CorrespondenceApiMigration
 
                 if (removable is not null && removable.Contains(name))
                 {
-                    Record(original, $"removed the no-op initializer `{typeName}.{name}`");
+                    var site = _file.At(original);
+                    var symbol = $"{typeName}.{name}";
+                    Changes.Add((site, symbol, $"{site.Format()}: removed the no-op initializer `{symbol}`"));
                     toRemove.Add(expression);
                 }
                 else if (typeName == NotificationType && name == SingularRecipientProperty)
                 {
-                    Record(original, $"changed `{SingularRecipientProperty}` to the `{PluralRecipientProperty}` list");
+                    var site = _file.At(original);
+                    Changes.Add(
+                        (
+                            site,
+                            SingularRecipientProperty,
+                            $"{site.Format()}: changed `{SingularRecipientProperty}` to the `CustomRecipients` list"
+                        )
+                    );
                     toRename = assignment;
                 }
             }
@@ -753,7 +787,14 @@ internal sealed class CorrespondenceApiMigration
                 return base.VisitIdentifierName(node);
             }
 
-            Record(node, $"renamed `{RemovedStepInterface}` to `{ReplacementStepInterface}`");
+            var site = _file.At(node);
+            Changes.Add(
+                (
+                    site,
+                    RemovedStepInterface,
+                    $"{site.Format()}: renamed `{RemovedStepInterface}` to `ICorrespondenceRequestBuilderSendersReference`"
+                )
+            );
             return SyntaxFactory.IdentifierName(ReplacementStepInterface).WithTriviaFrom(node);
         }
 

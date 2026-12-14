@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
 
@@ -150,6 +151,12 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
 
     private CSharpSourceScanner SyntaxScanner() => new(AppFolder);
 
+    private static MigrationResult Migrate(CSharpSourceScanner scanner) =>
+        scanner.RunAndApply(source => new RemovedArgumentMigration(source).Migrate());
+
+    private static MigrationResult MigrateAsyncSuffix(CSharpSourceScanner scanner) =>
+        scanner.RunAndApply(source => new AsyncSuffixApiMigration(source).Migrate());
+
     private const string HiddenDataSource = """
         using Altinn.App.Core.Features;
         using Altinn.App.Core.Helpers;
@@ -183,8 +190,8 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
         var file = _app.Write("logic/HiddenData.cs", HiddenDataSource);
         var scanner = SemanticScanner();
 
-        new AsyncSuffixApiMigration(scanner).Migrate();
-        var result = new RemovedArgumentMigration(scanner).Migrate();
+        MigrateAsyncSuffix(scanner);
+        var result = Migrate(scanner);
 
         var migrated = File.ReadAllText(file).ReplaceLineEndings("\n");
         Assert.Contains("await LayoutEvaluator.RemoveHiddenData(state, evaluateRemoveWhenHidden: false);", migrated);
@@ -238,7 +245,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
             """
         );
 
-        var result = new RemovedArgumentMigration(SemanticScanner()).Migrate();
+        var result = Migrate(SemanticScanner());
 
         var migrated = File.ReadAllText(file);
         Assert.Contains("LayoutEvaluator.RemoveHiddenDataAsync(state, true);", migrated);
@@ -272,10 +279,10 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
             """;
         var file = _app.Write("logic/Rows.cs", source);
 
-        var result = new RemovedArgumentMigration(SemanticScanner()).Migrate();
+        var result = Migrate(SemanticScanner());
 
         Assert.Equal(source, File.ReadAllText(file));
-        Assert.Empty(result.Messages);
+        Assert.Empty(result.Findings);
     }
 
     [Fact]
@@ -297,7 +304,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
             """;
         var file = _app.Write("logic/HiddenData.cs", source);
 
-        var result = new RemovedArgumentMigration(SyntaxScanner()).Migrate();
+        var result = Migrate(SyntaxScanner());
 
         // An app method or enum of the same name can't be told from the SDK's
         Assert.Equal(source, File.ReadAllText(file));
@@ -324,7 +331,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
             """;
         var file = _app.Write("logic/HiddenData.cs", source);
 
-        var result = new RemovedArgumentMigration(SemanticScanner()).Migrate();
+        var result = Migrate(SemanticScanner());
 
         Assert.Equal(source, File.ReadAllText(file));
         var todo = Assert.Single(result.Todos);
@@ -347,7 +354,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
             """;
         var file = _app.Write("logic/Rows.cs", source);
 
-        var result = new RemovedArgumentMigration(SemanticScanner()).Migrate();
+        var result = Migrate(SemanticScanner());
 
         Assert.Equal(source, File.ReadAllText(file));
         Assert.Empty(result.Warnings);
@@ -388,7 +395,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
             """
         );
 
-        new RemovedArgumentMigration(SemanticScanner()).Migrate();
+        Migrate(SemanticScanner());
 
         var migrated = File.ReadAllText(file).ReplaceLineEndings("\n");
         Assert.Contains(
@@ -443,8 +450,8 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
         );
         var scanner = SemanticScanner();
 
-        var asyncResult = new AsyncSuffixApiMigration(scanner).Migrate();
-        var result = new RemovedArgumentMigration(scanner).Migrate();
+        var asyncResult = MigrateAsyncSuffix(scanner);
+        var result = Migrate(scanner);
 
         var migrated = File.ReadAllText(file);
         Assert.Contains("await LayoutEvaluator.RemoveHiddenData(state, evaluateRemoveWhenHidden: false);", migrated);
@@ -472,7 +479,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
             """
         );
 
-        var result = new RemovedArgumentMigration(SemanticScanner()).Migrate();
+        var result = Migrate(SemanticScanner());
 
         var migrated = File.ReadAllText(file);
         Assert.Contains("var clean = accessor.GetCleanAccessor();", migrated);
@@ -513,7 +520,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
             """;
         var file = _app.Write("logic/HiddenData.cs", source);
 
-        var result = new RemovedArgumentMigration(SemanticScanner()).Migrate();
+        var result = Migrate(SemanticScanner());
 
         Assert.Equal(source, File.ReadAllText(file));
         Assert.Empty(result.Warnings);
@@ -552,7 +559,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
         // The upgrade compiles the app against v8 first, but a call the Async suffix step rewrote no longer binds
         var scanner = new CSharpSourceScanner(AppFolder, SemanticScannerFactory.Compile(AppFolder, _v8Stub.Value));
 
-        var result = new RemovedArgumentMigration(scanner).Migrate();
+        var result = Migrate(scanner);
 
         Assert.Equal(source, File.ReadAllText(file));
         Assert.Empty(result.Warnings);
@@ -579,8 +586,8 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
         var file = _app.Write("logic/HiddenData.cs", source);
         var scanner = withSemantics ? SemanticScanner() : SyntaxScanner();
 
-        var asyncResult = new AsyncSuffixApiMigration(scanner).Migrate();
-        var result = new RemovedArgumentMigration(scanner).Migrate();
+        var asyncResult = MigrateAsyncSuffix(scanner);
+        var result = Migrate(scanner);
 
         Assert.Equal(source, File.ReadAllText(file));
         var todo = Assert.Single(asyncResult.Todos);
@@ -589,7 +596,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
             todo
         );
         Assert.Contains("lower index", todo);
-        Assert.Empty(result.Messages);
+        Assert.Empty(result.Findings);
     }
 
     private const string ValidationServiceImplementationSource = """
@@ -629,7 +636,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
     {
         var file = _app.Write("logic/AppValidationService.cs", ValidationServiceImplementationSource);
 
-        var result = new RemovedArgumentMigration(SemanticScanner()).Migrate();
+        var result = Migrate(SemanticScanner());
 
         Assert.Equal(ValidationServiceImplementationSource, File.ReadAllText(file));
         Assert.Empty(result.Warnings);
@@ -647,7 +654,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
     {
         _app.Write("logic/AppValidationService.cs", ValidationServiceImplementationSource);
 
-        var result = new RemovedArgumentMigration(SyntaxScanner()).Migrate();
+        var result = Migrate(SyntaxScanner());
 
         Assert.Collection(
             result.Todos,
@@ -696,7 +703,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
     {
         var file = _app.Write("logic/Validation.cs", ValidationSource);
 
-        var result = new RemovedArgumentMigration(SemanticScanner()).Migrate();
+        var result = Migrate(SemanticScanner());
 
         var migrated = File.ReadAllText(file).ReplaceLineEndings("\n");
         Assert.Contains("await validation.ValidateInstanceAtTask(accessor, \"Task_1\", null, null);", migrated);
@@ -723,7 +730,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
     {
         var file = _app.Write("logic/Validation.cs", ValidationSource);
 
-        var result = new RemovedArgumentMigration(SyntaxScanner()).Migrate();
+        var result = Migrate(SyntaxScanner());
 
         Assert.Equal(ValidationSource, File.ReadAllText(file));
         // Every call with the v8 number of arguments, the app's own method included, since it can't be told apart
@@ -736,11 +743,11 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
     {
         _app.Write("logic/HiddenData.cs", HiddenDataSource);
         var scanner = SemanticScanner();
-        new AsyncSuffixApiMigration(scanner).Migrate();
-        new RemovedArgumentMigration(scanner).Migrate();
+        MigrateAsyncSuffix(scanner);
+        Migrate(scanner);
 
-        var rerun = new RemovedArgumentMigration(SyntaxScanner()).Migrate();
+        var rerun = Migrate(SyntaxScanner());
 
-        Assert.Empty(rerun.Messages);
+        Assert.Empty(rerun.Findings);
     }
 }

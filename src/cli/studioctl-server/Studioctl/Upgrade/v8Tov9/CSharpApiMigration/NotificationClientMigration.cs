@@ -33,10 +33,10 @@ internal sealed class NotificationClientMigration
 {
     internal const string EmailClient = "IEmailNotificationClient";
     internal const string SmsClient = "ISmsNotificationClient";
-    private const string NewClient = "INotificationOrderClient";
+    internal const string NewClient = "INotificationOrderClient";
     private const string EmailException = "EmailNotificationException";
     private const string SmsException = "SmsNotificationException";
-    private const string NewException = "NotificationOrderException";
+    internal const string NewException = "NotificationOrderException";
     private const string FutureNamespace = "Altinn.App.Core.Models.Notifications.Future";
 
     private static readonly IReadOnlySet<string> NewClientName = new HashSet<string>(StringComparer.Ordinal)
@@ -79,10 +79,10 @@ internal sealed class NotificationClientMigration
 
     public MigrationResult Migrate()
     {
-        var rewrites = new List<string>();
-        var unresolved = new List<string>();
-        var messageChecks = new List<string>();
-        var channelChecks = new List<string>();
+        var rewrites = new List<(CSharpLocation Location, string Symbol, string Message)>();
+        var unresolved = new List<(CSharpLocation Location, string Symbol, string Message)>();
+        var messageChecks = new List<(CSharpLocation Location, string Symbol, string Message)>();
+        var channelChecks = new List<(CSharpLocation Location, string Symbol, string Message)>();
         var unresolvedFiles = new HashSet<string>(StringComparer.Ordinal);
 
         // A catch for one channel's exception may sit far from the other channel's orders, even in another
@@ -125,63 +125,61 @@ internal sealed class NotificationClientMigration
             .Distinct()
             .OrderBy(static match => match.RelativePath, StringComparer.Ordinal)
             .ThenBy(static match => match.Line)
-            .Select(static match => $"{match.Location}: {match.Symbol}")
+            .Select(static match => (match.Site, match.Symbol, $"{match.Site.Format()}: {match.Symbol}"))
             .ToList();
 
-        var messages = new List<UpgradeMessage>();
-        if (rewrites.Count > 0)
-        {
-            messages.Warn(
-                $"Moved email and SMS notifications from {EmailClient} and {SmsClient} to {NewClient}, which uses "
-                    + "POST /future/orders. Each order gets a new IdempotencyId, so every call sends, as before. When "
-                    + "you move the code to a v9 hook, use the hook's context.StepId instead, so a retried hook "
-                    + "sends only once. Each order asks to be sent a minute after the call, because Altinn "
-                    + "Notifications refuses a send time that has passed. Rewrites:"
-            );
-            messages.WarnRange(rewrites);
-        }
+        var findings = new List<UpgradeFinding>();
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.notifications.moveOrders",
+            $"Moved email and SMS notifications from {EmailClient} and {SmsClient} to {NewClient}, which uses "
+                + "POST /future/orders. Each order gets a new IdempotencyId, so every call sends, as before. When "
+                + "you move the code to a v9 hook, use the hook's context.StepId instead, so a retried hook "
+                + "sends only once. Each order asks to be sent a minute after the call, because Altinn "
+                + "Notifications refuses a send time that has passed. Rewrites:",
+            rewrites
+        );
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.notifications.portOrders",
+            $"These files still order notifications through {EmailClient} or {SmsClient}, which v9 does not "
+                + "have, so they do not compile. They are left unchanged. Move every order in them to "
+                + $"{NewClient}, with one NotificationOrderRequest per recipient: "
+                + V9MigrationDocs.Notifications,
+            unresolved,
+            manual: true
+        );
 
-        if (unresolved.Count > 0)
-        {
-            messages.Todo(
-                $"These files still order notifications through {EmailClient} or {SmsClient}, which v9 does not "
-                    + "have, so they do not compile. They are left unchanged. Move every order in them to "
-                    + $"{NewClient}, with one NotificationOrderRequest per recipient: "
-                    + V9MigrationDocs.Notifications
-            );
-            messages.WarnRange(unresolved);
-        }
+        // Both channel-specific exceptions become NotificationOrderException. The rewritten catch alone
+        // cannot tell us which channel it used to handle, or whether it ever relied on the old message.
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.notifications.checkMessage",
+            $"These catch blocks now catch {NewException}. They test the exception's message or filter on it, "
+                + "and the message has a different format (for example StatusCode=404 instead of NotFound). "
+                + "Check that the condition still matches:",
+            messageChecks,
+            manual: true
+        );
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.notifications.checkChannels",
+            $"These catch blocks now catch {NewException}, which email and SMS orders both throw. In v8 each "
+                + "caught only one channel's failures. Check that each should catch both:",
+            channelChecks,
+            manual: true
+        );
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.notifications.removeReferences",
+            "These references to the old notification clients, their models or their exceptions remain. v9 "
+                + $"does not have these types or their namespaces, so the code does not compile. Remove them; "
+                + $"{NewClient} throws {NewException}:",
+            leftovers,
+            manual: true
+        );
 
-        if (messageChecks.Count > 0)
-        {
-            messages.Todo(
-                $"These catch blocks now catch {NewException}. They test the exception's message or filter on it, "
-                    + "and the message has a different format (for example StatusCode=404 instead of NotFound). "
-                    + "Check that the condition still matches:"
-            );
-            messages.WarnRange(messageChecks);
-        }
-
-        if (channelChecks.Count > 0)
-        {
-            messages.Todo(
-                $"These catch blocks now catch {NewException}, which email and SMS orders both throw. In v8 each "
-                    + "caught only one channel's failures. Check that each should catch both:"
-            );
-            messages.WarnRange(channelChecks);
-        }
-
-        if (leftovers.Count > 0)
-        {
-            messages.Todo(
-                "These references to the old notification clients, their models or their exceptions remain. v9 "
-                    + $"does not have these types or their namespaces, so the code does not compile. Remove them; "
-                    + $"{NewClient} throws {NewException}:"
-            );
-            messages.WarnRange(leftovers);
-        }
-
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: findings);
     }
 
     /// <summary>
@@ -192,11 +190,7 @@ internal sealed class NotificationClientMigration
             .Root.DescendantNodes()
             .OfType<UsingDirectiveSyntax>()
             .Where(ImportsObsoleteNamespace)
-            .Select(directive => new CSharpApiMatch(
-                file.RelativePath,
-                file.GetLine(directive),
-                $"using {directive.Name}"
-            ));
+            .Select(directive => new CSharpApiMatch(file, directive, $"using {directive.Name}"));
 
     private static bool ImportsObsoleteNamespace(UsingDirectiveSyntax directive) =>
         ImportedNamespaces(directive).Any(ObsoleteNamespaces.Contains);
@@ -248,11 +242,11 @@ internal sealed class NotificationClientMigration
         private readonly HashSet<SyntaxNode> _accountedMemberReferences = [];
         private readonly Dictionary<string, HashSet<Channel>> _rewrittenMethods = new(StringComparer.Ordinal);
         private readonly HashSet<TryStatementSyntax> _plannedTries = [];
-        private readonly List<(InvocationExpressionSyntax Call, SyntaxNode Scope)> _rewrittenCalls = [];
+        private readonly List<(InvocationExpressionSyntax Call, SyntaxNode Scope, Channel Channel)> _rewrittenCalls =
+        [];
         private readonly Dictionary<SyntaxNode, (Request Request, string Indentation)> _requests = [];
-        private readonly List<(SyntaxNode Node, string Text)> _rewriteNotes = [];
-        private readonly List<(SyntaxNode Node, string Text)> _messageCheckNotes = [];
-        private readonly List<(SyntaxNode Node, string Text)> _channelCheckNotes = [];
+        private readonly List<(CatchClauseSyntax Node, string Exception)> _messageChecks = [];
+        private readonly List<(CatchClauseSyntax Node, string Exception)> _channelChecks = [];
         private readonly bool _appOrdersBothChannels;
         private readonly string _newLine;
         private readonly bool _systemInScope;
@@ -275,13 +269,13 @@ internal sealed class NotificationClientMigration
                     );
         }
 
-        public List<string> Rewrites { get; } = [];
+        public List<(CSharpLocation Location, string Symbol, string Message)> Rewrites { get; } = [];
 
-        public List<string> Unresolved { get; } = [];
+        public List<(CSharpLocation Location, string Symbol, string Message)> Unresolved { get; } = [];
 
-        public List<string> MessageChecks { get; } = [];
+        public List<(CSharpLocation Location, string Symbol, string Message)> MessageChecks { get; } = [];
 
-        public List<string> ChannelChecks { get; } = [];
+        public List<(CSharpLocation Location, string Symbol, string Message)> ChannelChecks { get; } = [];
 
         /// <summary>
         /// A plan for <paramref name="file"/>, or <c>null</c> when it declares no old client.
@@ -310,16 +304,12 @@ internal sealed class NotificationClientMigration
                     .WithTriviaFrom(creation);
             }
 
-            // The notes are tracked through the rewrite, so their lines are the lines of the rewritten file.
-            var noted = _rewriteNotes
-                .Concat(_messageCheckNotes)
-                .Concat(_channelCheckNotes)
-                .Select(static note => note.Node);
-            var tracked = _file.Root.TrackNodes(_replacements.Keys.Concat(noted));
+            // Keep each order and catch anchored to both its original source and its new line.
+            var tracked = _file.Root.TrackNodes(_replacements.Keys.Concat(ReportedNodes()));
             var replacements = _replacements.ToDictionary(pair => Current(tracked, pair.Key), pair => pair.Value);
             var root = tracked.ReplaceNodes(replacements.Keys, (original, _) => replacements[original]);
             var needsFutureImport =
-                _rewriteNotes.Count > 0
+                _rewrittenCalls.Count > 0
                 && !root.DescendantNodes()
                     .OfType<UsingDirectiveSyntax>()
                     .Any(static u => u.Alias is null && ImportedNamespaces(u).Contains(FutureNamespace));
@@ -357,24 +347,43 @@ internal sealed class NotificationClientMigration
                             .WithUsings([directive.WithLeadingTrivia(root.GetLeadingTrivia())]);
             }
 
-            Rewrites.AddRange(
-                _rewriteNotes.Select(note => $"{_file.RelativePath}:{LineIn(root, note.Node)}: {note.Text}")
-            );
-            MessageChecks.AddRange(
-                _messageCheckNotes.Select(note => $"{_file.RelativePath}:{LineIn(root, note.Node)}: {note.Text}")
-            );
-            ChannelChecks.AddRange(
-                _channelCheckNotes.Select(note => $"{_file.RelativePath}:{LineIn(root, note.Node)}: {note.Text}")
-            );
+            foreach (var (call, _, channel) in _rewrittenCalls)
+            {
+                var site = SiteIn(root, call);
+                var method = OrderMethod(channel);
+                Rewrites.Add((site, method, $"{site.Format()}: {method} -> {NewClient}.Order"));
+            }
+            foreach (var (clause, exception) in _messageChecks)
+            {
+                var site = SiteIn(root, clause);
+                MessageChecks.Add((site, exception, $"{site.Format()}: was catch ({exception})"));
+            }
+            foreach (var (clause, exception) in _channelChecks)
+            {
+                var site = SiteIn(root, clause);
+                ChannelChecks.Add((site, exception, $"{site.Format()}: was catch ({exception})"));
+            }
             return root;
         }
+
+        private static string OrderMethod(Channel channel) =>
+            (channel == Channel.Email ? EmailClient : SmsClient) + ".Order";
+
+        private IEnumerable<SyntaxNode> ReportedNodes() =>
+            _rewrittenCalls
+                .Select(static item => (SyntaxNode)item.Call)
+                .Concat(_messageChecks.Select(static item => item.Node))
+                .Concat(_channelChecks.Select(static item => item.Node));
 
         private static SyntaxNode Current(CompilationUnitSyntax root, SyntaxNode original) =>
             root.GetCurrentNode(original)
             ?? throw new InvalidOperationException("The rewrite lost track of a node it changes");
 
-        private static int LineIn(CompilationUnitSyntax root, SyntaxNode original) =>
-            Current(root, original).GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+        private CSharpLocation SiteIn(CompilationUnitSyntax root, SyntaxNode original) =>
+            _file.At(original) with
+            {
+                Line = Current(root, original).GetLocation().GetLineSpan().StartLinePosition.Line + 1,
+            };
 
         private static UsingDirectiveSyntax[] OldImports(CompilationUnitSyntax root) =>
             [
@@ -383,7 +392,11 @@ internal sealed class NotificationClientMigration
                     .Where(static u => u.Alias is null && ImportsObsoleteNamespace(u)),
             ];
 
-        private string Location(SyntaxNode node) => $"{_file.RelativePath}:{_file.GetLine(node)}";
+        private void Block(SyntaxNode node, string reason, string symbol = "")
+        {
+            var site = _file.At(node);
+            Unresolved.Add((site, symbol, $"{site.Format()}: {reason}"));
+        }
 
         private void Build()
         {
@@ -391,13 +404,13 @@ internal sealed class NotificationClientMigration
             // reach would no longer compile, without anything there for this plan to find.
             foreach (var member in ExposedClientMembers(_file.Root))
             {
-                Unresolved.Add($"{Location(member)}: other code can reach the client and order through it");
+                Block(member, "other code can reach the client and order through it");
             }
 
             // The other parts of a partial class can order through its client, in files this plan does not read.
             foreach (var partialType in PartialTypesWithClients(_file.Root))
             {
-                Unresolved.Add($"{Location(partialType)}: the class is partial, and its other parts may order");
+                Block(partialType, "the class is partial, and its other parts may order", partialType.Identifier.Text);
             }
 
             var calls = _file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>().ToList();
@@ -412,7 +425,7 @@ internal sealed class NotificationClientMigration
                 var reason = PlanCall(invocation, channel);
                 if (reason is not null)
                 {
-                    Unresolved.Add($"{Location(invocation)}: {reason}");
+                    Block(invocation, reason, OrderMethod(channel));
                 }
             }
 
@@ -425,7 +438,7 @@ internal sealed class NotificationClientMigration
                     continue;
                 }
 
-                Unresolved.Add($"{Location(reference)}: uses {reference.Identifier.Text} other than to order");
+                Block(reference, $"uses {reference.Identifier.Text} other than to order", reference.Identifier.Text);
             }
 
             if (Unresolved.Count > 0)
@@ -439,7 +452,7 @@ internal sealed class NotificationClientMigration
             }
 
             // Catches are planned once every call is, because a catch must know every order its try block makes.
-            foreach (var (call, scope) in _rewrittenCalls)
+            foreach (var (call, scope, _) in _rewrittenCalls)
             {
                 PlanCatches(call, scope);
             }
@@ -449,13 +462,9 @@ internal sealed class NotificationClientMigration
             // An order or a catch inside another order's values would be rewritten inside text that is written
             // anew, so the plan could not say where it ended up.
             var creations = _requests.Keys.ToArray();
-            var noted = _rewriteNotes
-                .Concat(_messageCheckNotes)
-                .Concat(_channelCheckNotes)
-                .Select(static note => note.Node);
-            foreach (var node in noted.Where(node => creations.Any(creation => creation.Contains(node))))
+            foreach (var node in ReportedNodes().Where(node => creations.Any(creation => creation.Contains(node))))
             {
-                Unresolved.Add($"{Location(node)}: is inside another order's values");
+                Block(node, "is inside another order's values");
             }
         }
 
@@ -643,7 +652,7 @@ internal sealed class NotificationClientMigration
                 creation = orderDeclaration?.Variables[0].Initializer?.Value as BaseObjectCreationExpressionSyntax;
                 if (creation is null)
                 {
-                    return $"the order is not built with an object initializer in the same method";
+                    return "the order is not built with an object initializer in the same method";
                 }
             }
             else if (creation is null)
@@ -741,7 +750,7 @@ internal sealed class NotificationClientMigration
                         continue;
                     }
 
-                    return $"uses the result other than its OrderId";
+                    return "uses the result other than its OrderId";
                 }
 
                 // EmailOrderResponse result = await ...: the declared type changes with the client.
@@ -776,7 +785,7 @@ internal sealed class NotificationClientMigration
                 _replacements[original] = replacement;
             }
 
-            _rewrittenCalls.Add((invocation, scope));
+            _rewrittenCalls.Add((invocation, scope, channel));
             var methodName = scope switch
             {
                 MethodDeclarationSyntax method => method.Identifier.Text,
@@ -794,9 +803,6 @@ internal sealed class NotificationClientMigration
                 channels.Add(channel);
             }
 
-            _rewriteNotes.Add(
-                (invocation, $"{(channel == Channel.Email ? EmailClient : SmsClient)}.Order -> {NewClient}.Order")
-            );
             return null;
         }
 
@@ -864,30 +870,31 @@ internal sealed class NotificationClientMigration
             {
                 if (
                     catchClause.Declaration?.Type is not { } type
-                    || TrailingName(type) is not (EmailException or SmsException or NewException)
+                    || TrailingName(type) is not { } exception
+                    || exception is not (EmailException or SmsException or NewException)
                 )
                 {
                     continue;
                 }
 
-                if (mixesChannels && TrailingName(type) is EmailException or SmsException)
+                if (mixesChannels && exception is EmailException or SmsException)
                 {
-                    Unresolved.Add(
-                        $"{Location(catchClause)}: catch ({TrailingName(type)}) would catch both channels' failures"
-                    );
+                    Block(catchClause, $"catch ({exception}) would catch both channels' failures", exception);
                     continue;
                 }
 
                 if (caughtWithoutFilter)
                 {
-                    Unresolved.Add(
-                        $"{Location(catchClause)}: an earlier catch in the same try also becomes catch ({NewException})"
+                    Block(
+                        catchClause,
+                        $"an earlier catch in the same try also becomes catch ({NewException})",
+                        exception
                     );
                     continue;
                 }
 
                 caughtWithoutFilter = catchClause.Filter is null;
-                if (TrailingName(type) == NewException)
+                if (exception == NewException)
                 {
                     continue;
                 }
@@ -897,10 +904,10 @@ internal sealed class NotificationClientMigration
                 // The orders this plan can see are not all the try reaches: a method in another file, or one
                 // reached through a lambda, may order through the other channel. So when the app orders through
                 // both, or the catch is for a channel the try does not visibly order, the developer checks it.
-                var catchChannel = TrailingName(type) == EmailException ? Channel.Email : Channel.Sms;
+                var catchChannel = exception == EmailException ? Channel.Email : Channel.Sms;
                 if (_appOrdersBothChannels || !channels.Contains(catchChannel))
                 {
-                    _channelCheckNotes.Add((catchClause, $"was catch ({TrailingName(type)})"));
+                    _channelChecks.Add((catchClause, exception));
                 }
 
                 var variable = catchClause.Declaration.Identifier.Text;
@@ -929,7 +936,7 @@ internal sealed class NotificationClientMigration
                             );
                 if (catchClause.Filter is not null || readsMessage)
                 {
-                    _messageCheckNotes.Add((catchClause, $"was catch ({TrailingName(type)})"));
+                    _messageChecks.Add((catchClause, exception));
                 }
             }
         }

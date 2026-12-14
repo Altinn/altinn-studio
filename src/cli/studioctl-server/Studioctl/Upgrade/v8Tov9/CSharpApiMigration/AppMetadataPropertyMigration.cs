@@ -32,16 +32,6 @@ internal sealed class AppMetadataPropertyMigration
         ["GetApplicationBPMNProcess"] = "ProcessDefinition",
     };
 
-    private const string RewriteSummary =
-        "Migrated IAppMetadata reads to the v9 properties, since the app files are in memory: GetApplicationMetadata() "
-        + "is ApplicationMetadata, GetApplicationXACMLPolicy() is XacmlPolicy and GetApplicationBPMNProcess() is "
-        + "ProcessDefinition. A method whose only await was one of these still compiles; remove its async keyword "
-        + "when you touch it next. Rewrites:";
-
-    private const string LeftoverSummary =
-        "These IAppMetadata calls are not awaited where they are made, so they were left alone. They still work "
-        + "in v9 as obsolete methods that return the property; read the property instead when you touch them next:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public AppMetadataPropertyMigration(CSharpSourceScanner scanner)
@@ -51,8 +41,8 @@ internal sealed class AppMetadataPropertyMigration
 
     public MigrationResult Migrate()
     {
-        var rewrites = new List<string>();
-        var leftovers = new List<string>();
+        var rewrites = new List<(CSharpLocation Location, string Symbol, string Message)>();
+        var leftovers = new List<(CSharpLocation Location, string Symbol, string Message)>();
 
         // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
         foreach (var file in _scanner.Files.ToArray())
@@ -70,20 +60,24 @@ internal sealed class AppMetadataPropertyMigration
             rewrites.AddRange(rewriter.Changes);
         }
 
-        var messages = new List<UpgradeMessage>();
-        if (rewrites.Count > 0)
-        {
-            messages.Warn(RewriteSummary);
-            messages.WarnRange(rewrites);
-        }
-
-        if (leftovers.Count > 0)
-        {
-            messages.Warn(LeftoverSummary);
-            messages.WarnRange(leftovers);
-        }
-
-        return new MigrationResult(messages);
+        var findings = new List<UpgradeFinding>();
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.readMetadataProperties",
+            "Migrated IAppMetadata reads to the v9 properties, since the app files are in memory: GetApplicationMetadata() "
+                + "is ApplicationMetadata, GetApplicationXACMLPolicy() is XacmlPolicy and GetApplicationBPMNProcess() is "
+                + "ProcessDefinition. A method whose only await was one of these still compiles; remove its async keyword "
+                + "when you touch it next. Rewrites:",
+            rewrites
+        );
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.reviewUnawaitedMetadata",
+            "These IAppMetadata calls are not awaited where they are made, so they were left alone. They still work "
+                + "in v9 as obsolete methods that return the property; read the property instead when you touch them next:",
+            leftovers
+        );
+        return new MigrationResult(findings: findings);
     }
 
     private sealed class Rewriter : CSharpSyntaxRewriter
@@ -97,9 +91,9 @@ internal sealed class AppMetadataPropertyMigration
             _receivers = receivers;
         }
 
-        public List<string> Changes { get; } = [];
+        public List<(CSharpLocation Location, string Symbol, string Message)> Changes { get; } = [];
 
-        public List<string> Leftovers { get; } = [];
+        public List<(CSharpLocation Location, string Symbol, string Message)> Leftovers { get; } = [];
 
         public override SyntaxNode? VisitAwaitExpression(AwaitExpressionSyntax node)
         {
@@ -129,7 +123,8 @@ internal sealed class AppMetadataPropertyMigration
             // return before visiting their children. Such a call is handed on as a task and still works.
             if (Call(node) is { } call && !IsInsideRewrittenShape(node))
             {
-                Leftovers.Add($"{_file.RelativePath}:{_file.GetLine(node)}: {call.Receiver}.{call.Method}()");
+                var site = _file.At(node);
+                Leftovers.Add((site, call.Method, $"{site.Format()}: {call.Receiver}.{call.Method}()"));
             }
 
             return base.VisitInvocationExpression(node);
@@ -137,9 +132,13 @@ internal sealed class AppMetadataPropertyMigration
 
         private SyntaxNode Property(AppMetadataCall call, SyntaxNode replaced)
         {
+            var site = _file.At(replaced);
             Changes.Add(
-                $"{_file.RelativePath}:{_file.GetLine(replaced)}: {call.Receiver}.{call.Method}() -> "
-                    + $"{call.Receiver}.{call.Property}"
+                (
+                    site,
+                    call.Method,
+                    $"{site.Format()}: {call.Receiver}.{call.Method}() -> {call.Receiver}.{call.Property}"
+                )
             );
 
             return SyntaxFactory

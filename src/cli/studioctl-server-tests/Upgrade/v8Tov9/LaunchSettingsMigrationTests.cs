@@ -1,17 +1,47 @@
 using System.Text.Json.Nodes;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
 public sealed class LaunchSettingsMigrationTests : IDisposable
 {
-    private const string LaunchSettingsPath = "Properties/launchSettings.json";
+    private const string LaunchSettingsPath = AppPaths.LaunchSettingsInProject;
 
     private readonly TempAppFolder _app = new();
 
     public void Dispose() => _app.Dispose();
 
-    private Task<bool> Migrate() => LaunchSettingsMigration.Migrate(Path.Combine(_app.Root, "App", "App.csproj"));
+    private async Task<MigrationResult> Plan() =>
+        await LaunchSettingsMigration.Plan(
+            _app.Root,
+            Path.Combine(_app.Root, AppPaths.Project),
+            TestContext.Current.CancellationToken
+        );
+
+    private async Task<bool> Migrate()
+    {
+        var plan = await Plan();
+        UpgradeWorkspace.ApplyDirect(plan.Edits);
+        return plan.Edits.Count > 0;
+    }
+
+    [Theory]
+    [InlineData("[", "Could not parse")]
+    [InlineData("[]", "does not contain a JSON object")]
+    public async Task Reports_why_invalid_settings_were_replaced_only_on_the_first_run(string input, string reason)
+    {
+        _app.Write(LaunchSettingsPath, input);
+        var first = await Plan();
+        Assert.Equal(input, _app.Read(LaunchSettingsPath));
+        UpgradeWorkspace.ApplyDirect(first.Edits);
+        var second = await Plan();
+
+        Assert.Contains(reason, Assert.Single(first.Warnings), StringComparison.Ordinal);
+        Assert.Equal("launch.current", Assert.Single(second.Findings).Code);
+        Assert.Empty(second.Edits);
+    }
 
     [Fact]
     public async Task Removes_the_application_url_from_the_app_profile()

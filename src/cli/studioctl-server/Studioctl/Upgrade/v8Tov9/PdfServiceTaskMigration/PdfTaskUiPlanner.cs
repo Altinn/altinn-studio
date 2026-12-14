@@ -1,7 +1,9 @@
-using System.Text;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 
@@ -20,12 +22,12 @@ internal abstract record PdfTaskUi
     /// has, as <paramref name="Blockers"/> lists. It renders the PDF as before the upgrade. Its settings list
     /// no pages, since v9 shows the pages in <c>pages.order</c> while the task runs.
     /// </summary>
-    public sealed record TaskFolderCopy(UiFolderFiles Files, IReadOnlyList<string> Blockers) : PdfTaskUi;
+    public sealed record TaskFolderCopy(UiFolderFiles Files, ValueList<string> Blockers) : PdfTaskUi;
 
     /// <summary>
-    /// The PDF layout or the task's settings cannot be read. <paramref name="Reason"/> says why and what to do.
+    /// The PDF layout or the task's settings cannot be read. <paramref name="Finding"/> records the cause.
     /// </summary>
-    public sealed record Unresolved(string Reason) : PdfTaskUi;
+    public sealed record Unresolved(UpgradeFinding Finding) : PdfTaskUi;
 }
 
 /// <summary>
@@ -49,6 +51,24 @@ internal static class PdfTaskUiPlanner
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    internal static bool RequiresManualLayoutReview(string taskId, SourceTaskPdfLayout.Custom source)
+    {
+        if (!UpgradeApp.IsPlainFolderName(source.PdfLayoutName))
+            return true;
+        var file = Path.Join(source.UiFolder, AppPaths.LayoutsFolderName, $"{source.PdfLayoutName}.json");
+        if (!File.Exists(file) || TextFile.TryRead(file) is not { } layoutText)
+            return true;
+        try
+        {
+            var page = JsonNode.Parse(layoutText.Text, documentOptions: _documentOptions);
+            return PdfLayoutRetargeting.Retarget(page, source.PdfLayoutName, taskId).Blockers.Count > 0;
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
+    }
+
     /// <param name="taskId">The data task whose PDF is migrated.</param>
     /// <param name="source">The task's custom PDF layout.</param>
     /// <param name="taskDataType">
@@ -62,44 +82,35 @@ internal static class PdfTaskUiPlanner
         Func<string, string> displayPath
     )
     {
-        var settingsFile = Path.Combine(source.UiFolder, "Settings.json");
-        var layoutFile = Path.Combine(source.UiFolder, "layouts", $"{source.PdfLayoutName}.json");
+        var settingsFile = Path.Combine(source.UiFolder, AppPaths.TaskSettingsFileName);
+        var layoutFile = Path.Combine(source.UiFolder, AppPaths.LayoutsFolderName, $"{source.PdfLayoutName}.json");
         if (source.PdfLayoutName.IndexOfAny(['/', '\\']) >= 0 || !File.Exists(layoutFile))
         {
+            var settingsPath = displayPath(settingsFile);
+            var layoutsFolder = displayPath(Path.GetDirectoryName(layoutFile) ?? source.UiFolder);
             return new PdfTaskUi.Unresolved(
-                $"pages.pdfLayoutName in {displayPath(settingsFile)} names the layout '{source.PdfLayoutName}', "
-                    + $"which {displayPath(Path.GetDirectoryName(layoutFile) ?? source.UiFolder)} does not have, so "
-                    + $"task '{taskId}' has no PDF layout to migrate. Skipped PDF service task insertion - set "
-                    + "pdfLayoutName to the name of the PDF layout (or remove it) and re-run the upgrade."
+                UpgradeFinding.Warning(
+                    "pdf.missingLayout",
+                    $"pages.pdfLayoutName in {settingsPath} names the layout '{source.PdfLayoutName}', "
+                        + $"which {layoutsFolder} does not have, so "
+                        + $"task '{taskId}' has no PDF layout to migrate. Skipped PDF service task insertion - set "
+                        + "pdfLayoutName to the name of the PDF layout (or remove it) and re-run the upgrade.",
+                    [new UpgradeEvidence(settingsPath, 0, "pages.pdfLayoutName")]
+                )
             );
         }
 
-        TextFile layoutText;
-        TextFile settingsText;
-        JsonNode? layout;
-        JsonNode? settings;
-        var reading = layoutFile;
-        try
-        {
-            layoutText = TextFile.Read(layoutFile);
-            layout = JsonNode.Parse(layoutText.Text, documentOptions: _documentOptions);
-            reading = settingsFile;
-            settingsText = TextFile.Read(settingsFile);
-            settings = JsonNode.Parse(settingsText.Text, documentOptions: _documentOptions);
-        }
-        catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
-        {
-            return new PdfTaskUi.Unresolved(
-                $"{displayPath(reading)} cannot be read ({ex.Message}), so the PDF layout of task '{taskId}' "
-                    + "cannot be migrated. Skipped PDF service task insertion - fix the file and re-run the upgrade."
-            );
-        }
+        if (!TryReadJson(layoutFile, out var layoutText, out var layout, out var layoutError))
+            return UnreadableLayout(displayPath(layoutFile), taskId, layoutError);
+
+        if (!TryReadJson(settingsFile, out var settingsText, out var settings, out var settingsError))
+            return UnreadableLayout(displayPath(settingsFile), taskId, settingsError);
 
         var retargeting = PdfLayoutRetargeting.Retarget(layout, source.PdfLayoutName, taskId);
-        var dataType = StringValue((settings as JsonObject)?["defaultDataType"]) ?? taskDataType;
-        List<string> blockers = [.. retargeting.Blockers];
+        var dataType = source.DefaultDataType ?? taskDataType;
+        var blockers = retargeting.Blockers;
         if (dataType is null)
-            blockers.Add("no data model is known for the task (its settings have no defaultDataType)");
+            blockers = [.. blockers, "no data model is known for the task (its settings have no defaultDataType)"];
         if (
             blockers.Count > 0
             || dataType is null
@@ -116,7 +127,7 @@ internal static class PdfTaskUiPlanner
         return new PdfTaskUi.OwnLayoutSet(
             new UiFolderFiles([
                 KeyValuePair.Create(
-                    "Settings.json",
+                    AppPaths.TaskSettingsFileName,
                     settingsText.Encode(
                         PdfTaskSettings(settingsRoot, source.PdfLayoutName, dataType).ToJsonString(_serializerOptions)
                     )
@@ -130,6 +141,87 @@ internal static class PdfTaskUiPlanner
             ]),
             retargeting
         );
+    }
+
+    /// <summary>
+    /// A migrated PDF can still render from a copy after its source task lost both enablePdfCreation
+    /// and pdfLayoutName. Require a shared page as evidence of a copy, then recheck the current PDF
+    /// itself. A standalone custom layout may legitimately use components we cannot retarget.
+    /// </summary>
+    public static (string Layout, ValueList<string> Blockers)? ReviewCopy(
+        string taskId,
+        string taskFolder,
+        string pdfFolder
+    )
+    {
+        var settingsFile = Path.Combine(pdfFolder, AppPaths.TaskSettingsFileName);
+        if (!File.Exists(settingsFile) || TextFile.TryRead(settingsFile) is not { } settingsTextFile)
+            return null;
+
+        var options = _documentOptions with { AllowDuplicateProperties = false };
+        JsonObject? settings;
+        try
+        {
+            settings = JsonNode.Parse(settingsTextFile.Text, documentOptions: options) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            // Unreadable files are not evidence of a previous copy.
+            return null;
+        }
+
+        if (
+            settings?["pages"] is not JsonObject pages
+            || pages["order"] is not JsonArray { Count: 0 }
+            || pages.ContainsKey("groups")
+            || StringValue(pages["pdfLayoutName"]) is not { } name
+            || !UpgradeApp.IsPlainFolderName(name)
+        )
+            return null;
+
+        var layouts = Path.Combine(pdfFolder, AppPaths.LayoutsFolderName);
+        var pdf = Path.Combine(layouts, $"{name}.json");
+        if (!File.Exists(pdf) || !HasCopiedPage(taskFolder, layouts, pdf) || TextFile.TryRead(pdf) is not { } pdfText)
+            return null;
+
+        JsonNode? layout;
+        try
+        {
+            // Fixing an unsupported component might make the layout convertible without actually
+            // pointing its summaries at the source task. Compare the proposal without writing it.
+            layout = JsonNode.Parse(pdfText.Text, documentOptions: options);
+        }
+        catch (JsonException)
+        {
+            // Unreadable files are not evidence of a previous copy.
+            return null;
+        }
+
+        var proposed = layout?.DeepClone();
+        var blockers = PdfLayoutRetargeting.Retarget(proposed, name, taskId).Blockers;
+        if (blockers.Count > 0)
+            return (name, blockers);
+        if (V9TaskSettingsDocument.Parse(settingsTextFile.Text) is not { } binding)
+            return (name, ["the PDF settings contain ambiguous declarations"]);
+        if (binding.DefaultDataType is null)
+            return (name, ["the PDF settings have no defaultDataType"]);
+        if (!JsonNode.DeepEquals(layout, proposed))
+            return (name, ["its summaries still need to be converted or pointed at the source task"]);
+        return null;
+    }
+
+    private static bool HasCopiedPage(string taskFolder, string layouts, string pdf)
+    {
+        foreach (var file in Directory.EnumerateFiles(layouts, "*.json"))
+        {
+            if (file == pdf)
+                continue;
+
+            var original = Path.Combine(taskFolder, AppPaths.LayoutsFolderName, Path.GetFileName(file));
+            if (File.Exists(original) && File.ReadAllBytes(file).AsSpan().SequenceEqual(File.ReadAllBytes(original)))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -165,12 +257,53 @@ internal static class PdfTaskUiPlanner
         pages.Remove("groups");
         pages["order"] = new JsonArray();
         return copy.With(
-            "Settings.json",
+            AppPaths.TaskSettingsFileName,
             settingsText.Encode(
                 LayoutJsonComments.Restore(settingsText.Text, copiedSettings.ToJsonString(_serializerOptions))
             )
         );
     }
+
+    private static bool TryReadJson(
+        string file,
+        [NotNullWhen(true)] out TextFile? text,
+        out JsonNode? node,
+        out string error
+    )
+    {
+        if (TextFile.TryRead(file) is not { } decoded)
+        {
+            text = null;
+            node = null;
+            error = "invalid UTF-8";
+            return false;
+        }
+
+        try
+        {
+            node = JsonNode.Parse(decoded.Text, documentOptions: _documentOptions);
+            text = decoded;
+            error = "";
+            return true;
+        }
+        catch (JsonException ex)
+        {
+            text = null;
+            node = null;
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    private static PdfTaskUi.Unresolved UnreadableLayout(string readingPath, string taskId, string reason) =>
+        new(
+            UpgradeFinding.Warning(
+                "pdf.unreadableLayout",
+                $"{readingPath} cannot be read ({reason}), so the PDF layout of task '{taskId}' "
+                    + "cannot be migrated. Skipped PDF service task insertion - fix the file and re-run the upgrade.",
+                [new UpgradeEvidence(readingPath)]
+            )
+        );
 
     private static string? StringValue(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
@@ -183,11 +316,10 @@ internal static class PdfTaskUiPlanner
     {
         private string LineEnding => Text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
 
-        public static TextFile Read(string path)
-        {
-            var (text, hadBom) = Utf8TextFile.Decode(File.ReadAllBytes(path));
-            return new TextFile(text, hadBom);
-        }
+        public static TextFile? TryRead(string path) =>
+            AppFile.TryDecodeUtf8(File.ReadAllBytes(path), out var decoded)
+                ? new TextFile(decoded.Text, decoded.HadBom)
+                : null;
 
         public byte[] Encode(string text)
         {
@@ -197,8 +329,7 @@ internal static class PdfTaskUiPlanner
             if (Text.EndsWith('\n'))
                 text += LineEnding;
 
-            var bytes = Encoding.UTF8.GetBytes(text);
-            return HadBom ? [0xEF, 0xBB, 0xBF, .. bytes] : bytes;
+            return AppFileText.Encode(text, HadBom);
         }
     }
 }

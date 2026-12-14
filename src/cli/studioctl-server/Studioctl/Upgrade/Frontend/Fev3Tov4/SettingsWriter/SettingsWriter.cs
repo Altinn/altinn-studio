@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.SettingsWriter;
 
@@ -29,13 +30,13 @@ internal sealed class SettingsCreator
         var layoutSets = Directory.GetDirectories(_uiFolder);
         foreach (var layoutSet in layoutSets)
         {
-            var settingsFileName = Path.Combine(layoutSet, "Settings.json");
+            var settingsFileName = Path.Combine(layoutSet, AppPaths.TaskSettingsFileName);
             if (File.Exists(settingsFileName))
             {
                 continue;
             }
 
-            var layoutsFolder = Path.Combine(layoutSet, "layouts");
+            var layoutsFolder = Path.Combine(layoutSet, AppPaths.LayoutsFolderName);
             if (!Directory.Exists(layoutsFolder))
             {
                 var compactFilePath = string.Join(

@@ -1,3 +1,5 @@
+using Altinn.Studio.Common.Domain.App;
+
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
@@ -16,6 +18,11 @@ internal sealed class AppFileNameCaseDetector
     private const string JsonExtension = ".json";
     private const string TextResourcePrefix = "resource.";
 
+    private const string FileNameSummary =
+        "These app files and folders differ only in case from the names v9 reads, and v9 matches names "
+        + "case-sensitively on every operating system, as the Linux container always did. Rename them, with git mv "
+        + "on a case-insensitive file system so that git records the change:";
+
     private static readonly string[] _modelSuffixes =
     [
         ".schema.json",
@@ -24,11 +31,6 @@ internal sealed class AppFileNameCaseDetector
         ".calculation.json",
         ".xsd",
     ];
-
-    private const string Summary =
-        "These app files and folders differ only in case from the names v9 reads, and v9 matches names "
-        + "case-sensitively on every operating system, as the Linux container always did. Rename them, with git mv "
-        + "on a case-insensitive file system so that git records the change:";
 
     private readonly string _appFolder;
 
@@ -40,105 +42,127 @@ internal sealed class AppFileNameCaseDetector
 
     public MigrationResult Detect()
     {
-        var findings = new List<string>();
+        var mismatches = new List<(UpgradeEvidence Site, string ExpectedName, bool IsFolder)>();
         if (!Directory.Exists(_appFolder))
         {
             return new MigrationResult();
         }
 
         var root = new Listing(_appFolder);
-        var config = ExpectDirectory(root, "config", findings);
+        var config = ExpectDirectory(root, Path.GetFileName(AppPaths.Config), mismatches);
         if (config is not null)
         {
-            ExpectFile(config, "applicationmetadata.json", findings);
-            ExpectFile(config, "assets.json", findings);
-            var authorization = ExpectDirectory(config, "authorization", findings);
+            ExpectFile(config, AppPaths.MetadataFileName, mismatches);
+            ExpectFile(config, Path.GetFileName(AppPaths.Assets), mismatches);
+            var authorization = ExpectDirectory(config, "authorization", mismatches);
             if (authorization is not null)
             {
-                ExpectFile(authorization, "policy.xml", findings);
+                ExpectFile(authorization, Path.GetFileName(AppPaths.Policy), mismatches);
             }
 
-            var process = ExpectDirectory(config, "process", findings);
+            var process = ExpectDirectory(config, "process", mismatches);
             if (process is not null)
             {
-                ExpectFile(process, "process.bpmn", findings);
+                ExpectFile(process, Path.GetFileName(AppPaths.Process), mismatches);
             }
 
-            var texts = ExpectDirectory(config, "texts", findings);
+            var texts = ExpectDirectory(config, Path.GetFileName(AppPaths.Texts), mismatches);
             if (texts is not null)
             {
                 foreach (var name in texts.Files)
                 {
-                    ExpectSpelling(texts, name, TextResourcePrefix, JsonExtension, findings);
+                    ExpectSpelling(texts, name, TextResourcePrefix, JsonExtension, mismatches);
                 }
             }
         }
 
-        var models = ExpectDirectory(root, "models", findings);
+        var models = ExpectDirectory(root, Path.GetFileName(AppPaths.Models), mismatches);
         if (models is not null)
         {
             foreach (var name in models.Files)
             {
                 foreach (var suffix in _modelSuffixes)
                 {
-                    ExpectSpelling(models, name, prefix: "", suffix, findings);
+                    ExpectSpelling(models, name, prefix: "", suffix, mismatches);
                 }
             }
         }
 
-        var options = ExpectDirectory(root, "options", findings);
+        var options = ExpectDirectory(root, Path.GetFileName(AppPaths.Options), mismatches);
         if (options is not null)
         {
             foreach (var name in options.Files)
             {
-                ExpectSpelling(options, name, prefix: "", JsonExtension, findings);
+                ExpectSpelling(options, name, prefix: "", JsonExtension, mismatches);
             }
         }
 
-        var ui = ExpectDirectory(root, "ui", findings);
+        var ui = ExpectDirectory(root, Path.GetFileName(AppPaths.Ui), mismatches);
         if (ui is not null)
         {
-            ExpectFile(ui, "Settings.json", findings);
-            ExpectFile(ui, "footer.json", findings);
+            ExpectFile(ui, AppPaths.TaskSettingsFileName, mismatches);
+            ExpectFile(ui, "footer.json", mismatches);
             foreach (var folderName in ui.Directories)
             {
                 var folder = ui.Directory(folderName);
-                ExpectFile(folder, "Settings.json", findings);
-                var layouts = ExpectDirectory(folder, "layouts", findings);
+                ExpectFile(folder, AppPaths.TaskSettingsFileName, mismatches);
+                var layouts = ExpectDirectory(folder, AppPaths.LayoutsFolderName, mismatches);
                 if (layouts is not null)
                 {
                     foreach (var name in layouts.Files)
                     {
-                        ExpectSpelling(layouts, name, prefix: "", JsonExtension, findings);
+                        ExpectSpelling(layouts, name, prefix: "", JsonExtension, mismatches);
                     }
                 }
             }
         }
 
-        var wwwroot = ExpectDirectory(root, "wwwroot", findings);
+        var wwwroot = ExpectDirectory(root, "wwwroot", mismatches);
         if (wwwroot is not null)
         {
-            ExpectDirectory(wwwroot, "custom-css", findings);
-            ExpectDirectory(wwwroot, "custom-js", findings);
+            ExpectDirectory(wwwroot, "custom-css", mismatches);
+            ExpectDirectory(wwwroot, "custom-js", mismatches);
         }
 
-        if (findings.Count == 0)
+        if (mismatches.Count == 0)
         {
             return new MigrationResult();
         }
 
-        findings.Sort(StringComparer.Ordinal);
-        var messages = new List<UpgradeMessage>();
-        messages.Todo(Summary);
-        messages.WarnRange(findings);
-        return new MigrationResult(messages);
+        mismatches.Sort((left, right) => StringComparer.Ordinal.Compare(left.Site.Path, right.Site.Path));
+        var findings = new List<UpgradeFinding>(mismatches.Count + 1)
+        {
+            UpgradeFinding.Manual("app.fileNameCase", FileNameSummary, [.. mismatches.Select(m => m.Site)]),
+        };
+        foreach (var (site, expectedName, isFolder) in mismatches)
+        {
+            var kind = isFolder ? "folder" : "file";
+            findings.Add(
+                UpgradeFinding.Warning(
+                    "app.fileNameCase",
+                    $"{AppPaths.ProjectRelative(site.Path)}: rename the {kind} to {expectedName}",
+                    [site]
+                )
+            );
+        }
+        return new MigrationResult(findings: findings);
     }
+
+    private static (UpgradeEvidence Site, string ExpectedName, bool IsFolder) Correction(
+        string path,
+        string expected,
+        bool folder
+    ) => (UpgradeEvidence.InApp(path, 0, ""), expected, folder);
 
     /// <summary>
     /// The folder with the exact name, or null. A folder that exists with another casing is reported, and not
     /// looked into, since v9 does not find it either.
     /// </summary>
-    private static Listing? ExpectDirectory(Listing parent, string name, List<string> findings)
+    private static Listing? ExpectDirectory(
+        Listing parent,
+        string name,
+        List<(UpgradeEvidence Site, string ExpectedName, bool IsFolder)> mismatches
+    )
     {
         if (parent.Directories.Contains(name))
         {
@@ -148,13 +172,17 @@ internal sealed class AppFileNameCaseDetector
         var other = parent.Directories.FirstOrDefault(d => string.Equals(d, name, StringComparison.OrdinalIgnoreCase));
         if (other is not null)
         {
-            findings.Add($"{parent.RelativePath(other)}: rename the folder to {name}");
+            mismatches.Add(Correction(parent.RelativePath(other), name, folder: true));
         }
 
         return null;
     }
 
-    private static void ExpectFile(Listing folder, string name, List<string> findings)
+    private static void ExpectFile(
+        Listing folder,
+        string name,
+        List<(UpgradeEvidence Site, string ExpectedName, bool IsFolder)> mismatches
+    )
     {
         if (folder.Files.Contains(name))
         {
@@ -164,7 +192,7 @@ internal sealed class AppFileNameCaseDetector
         var other = folder.Files.FirstOrDefault(f => string.Equals(f, name, StringComparison.OrdinalIgnoreCase));
         if (other is not null)
         {
-            findings.Add($"{folder.RelativePath(other)}: rename the file to {name}");
+            mismatches.Add(Correction(folder.RelativePath(other), name, folder: false));
         }
     }
 
@@ -172,7 +200,13 @@ internal sealed class AppFileNameCaseDetector
     /// A file that would be one of the app's files if its prefix and suffix were spelled in lower case, such as
     /// <c>Resource.nb.json</c> or <c>land.JSON</c>, is reported with the spelling v9 reads.
     /// </summary>
-    private static void ExpectSpelling(Listing folder, string name, string prefix, string suffix, List<string> findings)
+    private static void ExpectSpelling(
+        Listing folder,
+        string name,
+        string prefix,
+        string suffix,
+        List<(UpgradeEvidence Site, string ExpectedName, bool IsFolder)> mismatches
+    )
     {
         if (
             name.Length <= prefix.Length + suffix.Length
@@ -191,7 +225,7 @@ internal sealed class AppFileNameCaseDetector
         var expected = prefix + name[prefix.Length..^suffix.Length] + suffix;
         if (!folder.Files.Contains(expected))
         {
-            findings.Add($"{folder.RelativePath(name)}: rename the file to {expected}");
+            mismatches.Add(Correction(folder.RelativePath(name), expected, folder: false));
         }
     }
 

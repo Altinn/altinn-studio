@@ -12,7 +12,7 @@ internal sealed partial class PreviewPipelineMigration
     /// </summary>
     /// <param name="Parameters">How many parameters the function took, or <c>-1</c> for any.</param>
     private sealed record StepRole(
-        string Description,
+        PipelineStepKind Kind,
         string Result,
         IReadOnlyDictionary<string, string> Renames,
         bool UnwrapsConclude,
@@ -24,7 +24,7 @@ internal sealed partial class PreviewPipelineMigration
         /// A plain stage, whose <c>StageResult</c> ended nothing and carried on.
         /// </summary>
         public static readonly StepRole Stage = new(
-            "stage",
+            PipelineStepKind.Stage,
             $"Task<{PipelineApi.ServiceTaskResult}>",
             Map((PipelineApi.StageResult, PipelineApi.ServiceTaskResult)),
             false,
@@ -36,7 +36,7 @@ internal sealed partial class PreviewPipelineMigration
         /// <c>Finally</c>'s work, which already returned <c>ServiceTaskResult</c>.
         /// </summary>
         public static readonly StepRole Final = new(
-            "stage",
+            PipelineStepKind.Stage,
             $"Task<{PipelineApi.ServiceTaskResult}>",
             Map(),
             false,
@@ -45,7 +45,7 @@ internal sealed partial class PreviewPipelineMigration
         );
 
         public static readonly StepRole Send = new(
-            "send",
+            PipelineStepKind.Send,
             $"Task<{PipelineApi.ServiceTaskResult}>",
             Map((PreviewApi.ServiceTaskOpeningStageResult, PipelineApi.ServiceTaskResult)),
             true,
@@ -57,7 +57,7 @@ internal sealed partial class PreviewPipelineMigration
         /// <c>HandleReplies</c>' <c>onMessage</c>, which carried on with <c>StageResult.Completed()</c>.
         /// </summary>
         public static readonly StepRole CarryOnReply = new(
-            "reply handler",
+            PipelineStepKind.Reply,
             $"Task<{PipelineApi.ServiceTaskReplyResult}>",
             Map(
                 (PreviewApi.StageExchangeResult, PipelineApi.ServiceTaskReplyResult),
@@ -72,7 +72,7 @@ internal sealed partial class PreviewPipelineMigration
         /// <c>ConcludeOnReplies</c>' <c>onMessage</c>, which ended the task with a <c>ServiceTaskResult</c>.
         /// </summary>
         public static readonly StepRole ConcludingReply = new(
-            "reply handler",
+            PipelineStepKind.Reply,
             $"Task<{PipelineApi.ServiceTaskReplyResult}>",
             Map((PreviewApi.ServiceTaskExchangeResult, PipelineApi.ServiceTaskReplyResult)),
             false,
@@ -81,7 +81,7 @@ internal sealed partial class PreviewPipelineMigration
         );
 
         public static readonly StepRole CarryOnTimeout = new(
-            PipelineApi.OnTimeout,
+            PipelineStepKind.Timeout,
             $"Task<{PipelineApi.ServiceTaskResult}>",
             Map((PipelineApi.StageResult, PipelineApi.ServiceTaskResult)),
             false,
@@ -90,7 +90,7 @@ internal sealed partial class PreviewPipelineMigration
         );
 
         public static readonly StepRole ConcludingTimeout = new(
-            PipelineApi.OnTimeout,
+            PipelineStepKind.Timeout,
             $"Task<{PipelineApi.ServiceTaskResult}>",
             Map(),
             false,
@@ -108,9 +108,18 @@ internal sealed partial class PreviewPipelineMigration
         /// </summary>
         public StepRole Callee => this with { DropsReason = false, Parameters = -1 };
 
-        /// <summary>
-        /// What the function must become, for a to-do.
-        /// </summary>
+        public string Description =>
+            Kind switch
+            {
+                PipelineStepKind.Stage => "stage",
+                PipelineStepKind.Send => "send",
+                PipelineStepKind.Reply => "reply handler",
+                PipelineStepKind.Timeout => PipelineApi.OnTimeout,
+                _ => throw new InvalidOperationException($"Unknown step kind {Kind}."),
+            };
+
+        public string WithArticle => (Kind == PipelineStepKind.Timeout ? "an " : "a ") + Description;
+
         public string Shape => $"returns {Result}" + (DropsReason ? " and takes only the StageContext" : "");
 
         public bool RewritesLike(StepRole other) =>
@@ -185,7 +194,7 @@ internal sealed partial class PreviewPipelineMigration
         /// What makes a composition's steps impossible to rewrite in place: an <c>onClosed</c> lambda that uses its
         /// reason.
         /// </summary>
-        public static IEnumerable<string> Check(
+        public static IEnumerable<CompositionProblem> Check(
             PipelineMethod method,
             List<(ArgumentSyntax Argument, StepRole Role)> stepArguments
         )
@@ -198,8 +207,13 @@ internal sealed partial class PreviewPipelineMigration
                     && UsesReason(lambda)
                 )
                 {
-                    yield return $"an onClosed at line {Line(method.File, lambda)} that uses its "
-                        + "MailboxClosedReason, which onTimeout is not given";
+                    var site = method.File.At(lambda);
+                    yield return new CompositionProblem(
+                        site,
+                        "onClosed",
+                        shift =>
+                            $"an onClosed at line {shift(site).Line} that uses its MailboxClosedReason, which onTimeout is not given"
+                    );
                 }
             }
         }
@@ -302,7 +316,7 @@ internal sealed partial class PreviewPipelineMigration
         /// that running the upgrade again, when its composition is no longer the previews', reports nothing new.
         /// </remarks>
         public List<(ScannedCSharpFile File, SyntaxNode Node, SyntaxNode Rewritten)> Decide(
-            List<UpgradeMessage> messages
+            List<PlannedFinding> findings
         )
         {
             // Each function a step returns the result of becomes a step's too, under the role of the first site.
@@ -320,7 +334,7 @@ internal sealed partial class PreviewPipelineMigration
             }
 
             // A reported function's result is no longer a step's, which can leave a function it calls used elsewhere.
-            var blocked = new Dictionary<StepFunction, (string Reason, string Instead)>();
+            var blocked = new Dictionary<StepFunction, PlannedFinding>();
             List<Site> live;
             bool blockedMore;
             do
@@ -345,13 +359,9 @@ internal sealed partial class PreviewPipelineMigration
             {
                 var target = group.Key;
                 var role = group.First().Role;
-                var location = $"{Location(target.File, target.Declaration)}: {MemberName(target.Declaration)}";
                 if (blocked.TryGetValue(target, out var reason))
                 {
-                    messages.Todo(
-                        $"{location} {reason.Reason}, so its result type and parameters were not rewritten. "
-                            + $"{reason.Instead}."
-                    );
+                    findings.Add(reason);
                     continue;
                 }
 
@@ -370,35 +380,168 @@ internal sealed partial class PreviewPipelineMigration
                     members.Add((target.File, target.Declaration, rewriter.Rewrite(target.Declaration)));
                 }
 
-                messages.Ok($"{location} {role.Shape}, as {A(role.Description)} does now.");
+                var loc = target.File.At(target.Declaration);
+                var member = MemberName(target.Declaration);
+                findings.Add(shift =>
+                    UpgradeFinding.Changed(
+                        "csharp.rewrite.preview.step.update",
+                        $"{shift(loc).Format()}: {member} {role.Shape}, as {role.WithArticle} does now.",
+                        [loc.Evidence(member)]
+                    )
+                );
             }
 
             foreach (var (file, node, role) in _unfollowed)
             {
-                messages.Todo(
-                    $"{Location(file, node)}: the {role.Description} passed here is not a lambda or a method the "
-                        + $"upgrade can find in the app, so it was not changed. {Capitalized(A(role.Description))} {role.Shape}."
+                var loc = file.At(node);
+                var article = role.WithArticle;
+                findings.Add(shift =>
+                    UpgradeFinding.Manual(
+                        "csharp.rewrite.preview.step.unknown",
+                        $"{shift(loc).Format()}: the {role.Description} passed here is not a lambda or a method the upgrade can find in the app, so it was not changed. "
+                            + $"{char.ToUpperInvariant(article[0])}{article[1..]} {role.Shape}.",
+                        [loc.Evidence()]
+                    )
                 );
+            }
+
+            foreach (var handler in PendingTimeouts())
+            {
+                if (expanded.Add(handler))
+                {
+                    findings.Add(ReasonRequired(handler));
+                }
             }
 
             return members;
         }
 
         /// <summary>
+        /// The composition can already be on v9 while the timeout handler still needs its old reason. Resolve the
+        /// method group again for reporting only. Never offer a current composition to the preview rewriter.
+        /// </summary>
+        private IEnumerable<StepFunction> PendingTimeouts()
+        {
+            if (names.AppDeclares(PipelineApi.Builder) || names.AppDeclares(PreviewApi.MailboxClosedReason))
+            {
+                yield break;
+            }
+
+            foreach (var method in resolver.Methods)
+            {
+                foreach (var argument in TimeoutArguments(method))
+                {
+                    var handlers = resolver.ResolveFunction(
+                        Unwrap(argument.Expression),
+                        method.File,
+                        static parameters => parameters.Parameters.Count is 1 or 2
+                    );
+                    if (
+                        handlers is [var handler]
+                        && handler.Parameters.Parameters is [_, { Type: var reason }]
+                        && SimpleName(reason) == PreviewApi.MailboxClosedReason
+                        && UsesReason(handler.Declaration)
+                    )
+                    {
+                        yield return handler;
+                    }
+                }
+            }
+        }
+
+        private static IEnumerable<ArgumentSyntax> TimeoutArguments(StepFunction method)
+        {
+            foreach (var parameter in method.Parameters.Parameters)
+            {
+                if (
+                    parameter.Type is not QualifiedNameSyntax type
+                    || type.Right.Identifier.ValueText != PipelineApi.ServiceTaskVariant
+                    || !IsBuilder(type.Left)
+                )
+                {
+                    continue;
+                }
+
+                foreach (var call in method.Declaration.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                {
+                    if (
+                        call.Expression is MemberAccessExpressionSyntax access
+                        && access.Name.Identifier.ValueText == PipelineApi.ExternalStage
+                        && BuilderName(access.Expression) == parameter.Identifier.ValueText
+                        && Argument(call, PipelineApi.OnTimeout, 3) is { } argument
+                    )
+                    {
+                        yield return argument;
+                    }
+                }
+            }
+        }
+
+        private static string? BuilderName(ExpressionSyntax receiver) =>
+            Unwrap(receiver) switch
+            {
+                IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+                InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax chained }
+                    when chained.Name.Identifier.ValueText is PipelineApi.Stage or PipelineApi.ExternalStage =>
+                    BuilderName(chained.Expression),
+                _ => null,
+            };
+
+        private static string BlockedStep(CSharpLocation location, string member, string reason, string instead) =>
+            $"{location.Format()}: {member} {reason}, so its result type and parameters were not rewritten. {instead}.";
+
+        private static string SharedStep(CSharpLocation location, string member, string sharedMember, StepRole role) =>
+            BlockedStep(
+                location,
+                member,
+                $"shares its signature with {sharedMember}",
+                $"Make it, and each method that shares its signature, a method that {role.Shape}"
+            );
+
+        private static PlannedFinding ReasonRequired(StepFunction target)
+        {
+            var loc = target.File.At(target.Declaration);
+            var member = MemberName(target.Declaration);
+            return shift =>
+                UpgradeFinding.Manual(
+                    "csharp.rewrite.preview.step.usesReason",
+                    BlockedStep(
+                        shift(loc),
+                        member,
+                        "uses its MailboxClosedReason, which onTimeout is not given",
+                        $"Make it a method that {StepRole.ConcludingTimeout.Shape}: onTimeout runs when the timeout passes"
+                    ),
+                    [loc.Evidence(member)]
+                );
+        }
+
+        /// <summary>
         /// Why the function cannot be rewritten for its sites, or <c>null</c> when it can or need not be.
         /// </summary>
-        private (string Reason, string Instead)? Blocked(StepFunction target, List<Site> sites, List<Site> live)
+        private PlannedFinding? Blocked(StepFunction target, List<Site> sites, List<Site> live)
         {
             var first = sites[0].Role;
             if (sites.FirstOrDefault(site => !site.Role.RewritesLike(first)) is { } other)
             {
-                return sites.Any(site => Changes(target, site.Role))
-                    ? (
-                        $"is both {A(first.Description)} and {A(other.Role.Description)}, which return different results",
-                        $"Give each its own method: {A(first.Description)} {first.Shape}, and "
-                            + $"{A(other.Role.Description)} {other.Role.Shape}"
-                    )
-                    : null;
+                if (!sites.Any(site => Changes(target, site.Role)))
+                {
+                    return null;
+                }
+
+                var loc = target.File.At(target.Declaration);
+                var member = MemberName(target.Declaration);
+                var otherRole = other.Role;
+                return shift =>
+                    UpgradeFinding.Manual(
+                        "csharp.rewrite.preview.step.multipleRoles",
+                        BlockedStep(
+                            shift(loc),
+                            member,
+                            $"is both {first.WithArticle} and {otherRole.WithArticle}, which return different results",
+                            $"Give each its own method: {first.WithArticle} {first.Shape}, and {otherRole.WithArticle} {otherRole.Shape}"
+                        ),
+                        [loc.Evidence(member)]
+                    );
             }
 
             if (!Changes(target, first))
@@ -411,29 +554,28 @@ internal sealed partial class PreviewPipelineMigration
                 .ToHashSet();
             if (OtherReference(target, references) is { } elsewhere)
             {
-                return (
-                    $"is {A(first.Description)} and is also used at {elsewhere}, where the upgrade cannot follow it",
-                    $"Give the {first.Description} a method of its own that {first.Shape}"
-                );
+                var loc = target.File.At(target.Declaration);
+                var member = MemberName(target.Declaration);
+                var targetName = target.Name;
+                return shift =>
+                    UpgradeFinding.Manual(
+                        "csharp.rewrite.preview.step.otherUse",
+                        BlockedStep(
+                            shift(loc),
+                            member,
+                            $"is {first.WithArticle} and is also used at {shift(elsewhere).Format()}, where the upgrade cannot follow it",
+                            $"Give the {first.Description} a method of its own that {first.Shape}"
+                        ),
+                        [.. new[] { loc.Evidence(member), elsewhere.Evidence(targetName) }.Distinct()]
+                    );
             }
 
             if (first.DropsReason && UsesReason(target.Declaration))
             {
-                return (
-                    "uses its MailboxClosedReason, which onTimeout is not given",
-                    $"Make it a method that {first.Shape}: onTimeout runs when the timeout passes"
-                );
+                return ReasonRequired(target);
             }
 
-            if (SharedSignature(target) is { } shared)
-            {
-                return (
-                    $"shares its signature with {shared}",
-                    $"Make it, and each method that shares its signature, a method that {first.Shape}"
-                );
-            }
-
-            return null;
+            return SharedSignature(target, first);
         }
 
         /// <summary>
@@ -441,21 +583,33 @@ internal sealed partial class PreviewPipelineMigration
         /// overrides, the overrides of an abstract or virtual method, or an interface of the app's that its type
         /// implements with it. <c>null</c> when nothing does.
         /// </summary>
-        private string? SharedSignature(StepFunction target)
+        private PlannedFinding? SharedSignature(StepFunction target, StepRole role)
         {
             if (target.Declaration is not MethodDeclarationSyntax method)
             {
                 return null;
             }
 
+            var loc = target.File.At(target.Declaration);
+            var member = MemberName(target.Declaration);
             if (method.Modifiers.Any(SyntaxKind.OverrideKeyword))
             {
-                return "the method it overrides";
+                return shift =>
+                    UpgradeFinding.Manual(
+                        "csharp.rewrite.preview.step.override",
+                        SharedStep(shift(loc), member, "the method it overrides", role),
+                        [loc.Evidence(member)]
+                    );
             }
 
             if (method.Modifiers.Any(SyntaxKind.AbstractKeyword))
             {
-                return "its overrides";
+                return shift =>
+                    UpgradeFinding.Manual(
+                        "csharp.rewrite.preview.step.abstract",
+                        SharedStep(shift(loc), member, "its overrides", role),
+                        [loc.Evidence(member)]
+                    );
             }
 
             var sameName = files
@@ -472,16 +626,30 @@ internal sealed partial class PreviewPipelineMigration
                     )
                 )
                 {
-                    return $"its override at {file.RelativePath}:{Line(file, other)}";
+                    var overrideLoc = file.At(other);
+                    var overrideMember = MemberName(other);
+                    return shift =>
+                        UpgradeFinding.Manual(
+                            "csharp.rewrite.preview.step.overridden",
+                            SharedStep(shift(loc), member, $"its override at {shift(overrideLoc).Format()}", role),
+                            [.. new[] { loc.Evidence(member), overrideLoc.Evidence(overrideMember) }.Distinct()]
+                        );
                 }
             }
 
             var bases = ImplementedTypeNames(method.Parent as TypeDeclarationSyntax);
-            foreach (var (_, other) in sameName)
+            foreach (var (file, other) in sameName)
             {
                 if (other.Parent is InterfaceDeclarationSyntax owner && bases.Contains(owner.Identifier.ValueText))
                 {
-                    return $"{owner.Identifier.ValueText}, which its type implements";
+                    var interfaceLoc = file.At(other);
+                    var interfaceName = owner.Identifier.ValueText;
+                    return shift =>
+                        UpgradeFinding.Manual(
+                            "csharp.rewrite.preview.step.interface",
+                            SharedStep(shift(loc), member, $"{interfaceName}, which its type implements", role),
+                            [.. new[] { loc.Evidence(member), interfaceLoc.Evidence(interfaceName) }.Distinct()]
+                        );
                 }
             }
 
@@ -547,7 +715,7 @@ internal sealed partial class PreviewPipelineMigration
         /// Where else the app names the function, other than at its sites: a name that the upgrade cannot resolve to
         /// another function.
         /// </summary>
-        private string? OtherReference(StepFunction target, HashSet<SyntaxNode> references)
+        private CSharpLocation? OtherReference(StepFunction target, HashSet<SyntaxNode> references)
         {
             IEnumerable<(ScannedCSharpFile File, SyntaxNode Scope)> scopes = target.IsLocal
                 ? [(target.File, target.Declaration.Ancestors().OfType<MemberDeclarationSyntax>().First())]
@@ -563,7 +731,7 @@ internal sealed partial class PreviewPipelineMigration
                         && !ResolvesElsewhere(name, file, target)
                     )
                     {
-                        return $"{file.RelativePath}:{Line(file, name)}";
+                        return file.At(name);
                     }
                 }
             }

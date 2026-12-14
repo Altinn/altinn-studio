@@ -127,8 +127,8 @@ internal sealed class ProgramCsRewriter : CSharpSyntaxRewriter
 
     private bool IsGeneratedClass(TypeSyntax type) =>
         type.ToString() == _className
-        || type.ToString() == "Altinn.App.Logic.ConvertedLegacyRules." + _className
-        || type.ToString() == "global::Altinn.App.Logic.ConvertedLegacyRules." + _className;
+        || type.ToString() == $"{DataProcessorFile.GeneratedNamespace}.{_className}"
+        || type.ToString() == $"global::{DataProcessorFile.GeneratedNamespace}.{_className}";
 
     private static SeparatedSyntaxList<TypeSyntax>? RegistrationTypes(StatementSyntax statement)
     {

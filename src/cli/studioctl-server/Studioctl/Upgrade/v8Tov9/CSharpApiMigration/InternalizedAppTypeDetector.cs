@@ -29,11 +29,6 @@ internal sealed class InternalizedAppTypeDetector
         StringComparer.Ordinal
     );
 
-    private const string Summary =
-        "The FrontendFeatures and Altinn.App.Core.Internal.Language.ApplicationLanguage classes are internal in v9. "
-        + "Inject IFrontendFeatures or IApplicationLanguage instead; code that wrapped one of the classes to change "
-        + "its result can wrap the registered service through the container. Usages found:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public InternalizedAppTypeDetector(CSharpSourceScanner scanner)
@@ -49,7 +44,7 @@ internal sealed class InternalizedAppTypeDetector
                 : CSharpSyntaxQueries.TypeReferences(file, _distinctiveTypeNames)
         );
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(ApiAction.InjectAppInterfaces, matches);
     }
 
     private static IEnumerable<CSharpApiMatch> SemanticMatches(ScannedCSharpFile file, SemanticModel semanticModel)
@@ -77,7 +72,7 @@ internal sealed class InternalizedAppTypeDetector
                 continue;
             }
 
-            yield return new CSharpApiMatch(file.RelativePath, file.GetLine(name), name.Identifier.Text);
+            yield return new CSharpApiMatch(file, name, name.Identifier.Text);
         }
     }
 }

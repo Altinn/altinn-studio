@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -22,7 +23,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// built, and a local run does not need them, so listing them would be three rows of noise on every app to
 /// serve the rare case of an app minting an organization token against a real environment.</para>
 /// </summary>
-internal sealed class MaskinportenScopeInventory
+internal static class MaskinportenScopeInventory
 {
     /// <summary>
     /// The scope Fiks requires. It is fixed in practice: <c>KS.Fiks.IO.Send.Client</c> and the Fiks
@@ -36,6 +37,29 @@ internal sealed class MaskinportenScopeInventory
     /// contract also names <c>altinn:serviceowner</c>, which is deliberately not reported here.
     /// </summary>
     private const string CorrespondenceScope = "altinn:correspondence.write";
+
+    private const string ScopesSummary =
+        "Maskinporten scopes this app appears to need. The app has one Maskinporten identity and reads whatever "
+        + "the platform provisions for it, but Maskinporten grants scopes per client registration, and a local "
+        + "run cannot use the credentials Studio provisions - so these scopes have to be in place in two spots. "
+        + "For the deployed app, select them in Studio under App settings, \"Velg scopes fra Maskinporten\" - "
+        + "that needs an Ansattporten sign-in on behalf of the organization that owns the app, and takes effect "
+        + "the next time the app is built and deployed, so do it before you deploy. For local runs, the client "
+        + "you supply with studioctl app maskinporten set must already have them in Maskinporten. Scopes found:";
+
+    private const string UnreadableScopes =
+        "This app requests Maskinporten tokens, but none of the scopes it asks for are written as literals - "
+        + "they come from variables, constants or configuration - so the upgrade cannot list them. Work them "
+        + "out from the call sites yourself. They are still needed in both spots: select them in Studio under "
+        + "App settings, \"Velg scopes fra Maskinporten\", for the deployed app, and make sure the client you "
+        + "supply with studioctl app maskinporten set has them for local runs.";
+
+    private const string IncompleteScopes =
+        "This list covers the scopes named as literals in your code, configuration and process. A scope "
+        + "passed as a variable or read from configuration, or one requested through a direct "
+        + "IMaskinportenClient.GetAccessToken(..) call, is not listed - check those call sites yourself. The "
+        + "altinn:serviceowner scopes are not listed either: Studio adds them to the provisioned client "
+        + "automatically when a v9 app is built.";
 
     /// <summary>
     /// Registration and client names that say an app uses Fiks. Either the setup call or a
@@ -67,146 +91,133 @@ internal sealed class MaskinportenScopeInventory
         "MaskinportenTokenRequest",
     };
 
-    private static readonly XNamespace _bpmnNs = "http://www.omg.org/spec/BPMN/20100524/MODEL";
-    private static readonly XNamespace _altinnNs = "http://altinn.no/process";
+    private static readonly XNamespace _bpmnNs = FormsProcess.BpmnNamespace;
+    private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
-    private const string Summary =
-        "Maskinporten scopes this app appears to need. The app has one Maskinporten identity and reads whatever "
-        + "the platform provisions for it, but Maskinporten grants scopes per client registration, and a local "
-        + "run cannot use the credentials Studio provisions - so these scopes have to be in place in two spots. "
-        + "For the deployed app, select them in Studio under App settings, \"Velg scopes fra Maskinporten\" - "
-        + "that needs an Ansattporten sign-in on behalf of the organization that owns the app, and takes effect "
-        + "the next time the app is built and deployed, so do it before you deploy. For local runs, the client "
-        + "you supply with studioctl app maskinporten set must already have them in Maskinporten. Scopes found:";
-
-    private const string Unreadable =
-        "This app requests Maskinporten tokens, but none of the scopes it asks for are written as literals - "
-        + "they come from variables, constants or configuration - so the upgrade cannot list them. Work them "
-        + "out from the call sites yourself. They are still needed in both spots: select them in Studio under "
-        + "App settings, \"Velg scopes fra Maskinporten\", for the deployed app, and make sure the client you "
-        + "supply with studioctl app maskinporten set has them for local runs.";
-
-    private const string Incomplete =
-        "This list covers the scopes named as literals in your code, configuration and process. A scope "
-        + "passed as a variable or read from configuration, or one requested through a direct "
-        + "IMaskinportenClient.GetAccessToken(..) call, is not listed - check those call sites yourself. The "
-        + "altinn:serviceowner scopes are not listed either: Studio adds them to the provisioned client "
-        + "automatically when a v9 app is built.";
-
-    private readonly CSharpSourceScanner _scanner;
-    private readonly string _projectFolder;
-    private readonly IReadOnlyList<(string Scope, string Evidence)> _configuredScopes;
-
-    /// <param name="scanner">The app's scanned C# sources.</param>
-    /// <param name="projectFolder">The app repository root, for the process definition.</param>
-    /// <param name="configuredScopes">
-    /// Scopes found in the app's settings files, from
-    /// <see cref="MaskinportenSettingsSectionDetector.ConfiguredScopes"/> - the sections the upgrade is about
-    /// to tell the developer to delete, which is the one authoritative record of what the v8 client asked for.
-    /// </param>
-    public MaskinportenScopeInventory(
-        CSharpSourceScanner scanner,
-        string projectFolder,
-        IReadOnlyList<(string Scope, string Evidence)>? configuredScopes = null
-    )
+    public static MigrationResult Inspect(CSharpSourceScanner scanner, string projectFolder)
     {
-        _scanner = scanner;
-        _projectFolder = projectFolder;
-        _configuredScopes = configuredScopes ?? [];
+        var boundSections = new MaskinportenClientOverrideDetector(scanner).NamedSections();
+        var settings = new MaskinportenSettingsSectionDetector(projectFolder, boundSections).Detect();
+        var inventory = Collect(scanner, projectFolder, settings.Scopes);
+        return new MigrationResult(findings: [.. settings.Findings, .. inventory]);
     }
 
-    public MigrationResult Describe()
+    private static List<UpgradeFinding> Collect(
+        CSharpSourceScanner scanner,
+        string projectFolder,
+        IReadOnlyList<(string Name, string Path, string Key)> configured
+    )
     {
-        var found = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
-        var requestsTokens = false;
+        var found = new SortedDictionary<string, List<(string Source, UpgradeEvidence Evidence)>>(
+            StringComparer.Ordinal
+        );
 
-        void Add(string scope, string evidence)
+        void Add(string scope, string source, UpgradeEvidence evidence)
         {
             var trimmed = scope.Trim();
             if (trimmed.Length == 0 || IsServiceOwnerScope(trimmed))
-            {
                 return;
-            }
-
-            if (!found.TryGetValue(trimmed, out var evidences))
+            if (!found.TryGetValue(trimmed, out var origins))
             {
-                evidences = new SortedSet<string>(StringComparer.Ordinal);
-                found[trimmed] = evidences;
+                origins = [];
+                found[trimmed] = origins;
             }
-            evidences.Add(evidence);
+            origins.Add((source, evidence));
         }
 
-        foreach (var file in _scanner.Files)
+        foreach (var file in scanner.Files)
         {
-            // Tracked separately from the scopes harvested below: a call whose scopes are a variable or a
-            // configuration read contributes no rows, and silence there would read as "this app needs no
-            // scopes" when the truth is "this tool cannot see which".
-            requestsTokens =
-                requestsTokens
-                || CSharpSyntaxQueries.InvokedMethods(file, _scopeMethods).Any()
-                || CSharpSyntaxQueries.TypeReferences(file, _tokenRequestTypes).Any();
-
             foreach (var (match, value) in CSharpSyntaxQueries.StringArgumentsOf(file, _scopeMethods))
-            {
-                Add(value, $"{match.Symbol} at {match.Location}");
-            }
+                Add(value, CodeSource(match, ""), CodeEvidence(match));
 
             foreach (
                 var (match, value) in CSharpSyntaxQueries.InitializerStringValues(file, _tokenRequestTypes, "Scopes")
             )
-            {
-                Add(value, $"{match.Symbol} at {match.Location}");
-            }
+                Add(value, CodeSource(match, ""), CodeEvidence(match));
 
             foreach (var match in CSharpSyntaxQueries.InvokedMethods(file, _fiksMethods))
-            {
-                Add(FiksScope, $"Fiks: {match.Symbol} at {match.Location}");
-            }
+                Add(FiksScope, CodeSource(match, "Fiks: "), CodeEvidence(match));
 
             foreach (var match in CSharpSyntaxQueries.TypeReferences(file, _correspondenceTypes))
-            {
-                Add(CorrespondenceScope, $"correspondence: {match.Symbol} at {match.Location}");
-            }
+                Add(CorrespondenceScope, CodeSource(match, "correspondence: "), CodeEvidence(match));
         }
 
-        if (HasFiksServiceTask())
-        {
-            Add(FiksScope, "Fiks: a fiksArkiv service task in config/process/process.bpmn");
-        }
+        foreach (var taskId in FiksTasks(projectFolder))
+            Add(
+                FiksScope,
+                $"Fiks: a fiksArkiv service task in {AppPaths.ProjectRelative(AppPaths.Process)}",
+                UpgradeEvidence.File(AppPaths.Process, symbol: taskId ?? "fiksArkiv")
+            );
 
-        foreach (var (scope, evidence) in _configuredScopes)
-        {
-            Add(scope, evidence);
-        }
+        foreach (var scope in configured)
+            Add(
+                scope.Name,
+                $"configured in {MaskinportenSettingsSectionDetector.FormatSection(scope.Path, scope.Key)}",
+                UpgradeEvidence.File(scope.Path, symbol: "Scope")
+            );
 
         if (found.Count == 0)
-        {
-            // An app that asks for tokens but names no scope literal is the case this report must not stay
-            // quiet about: the scopes are needed in both spots and the upgrade cannot say which they are.
-            return requestsTokens
-                ? new MigrationResult([new UpgradeMessage(Unreadable, UpgradeMessageStatus.Todo)])
-                : new MigrationResult();
-        }
+            return UnresolvedRequests(scanner) is { } unresolved ? [unresolved] : [];
 
-        var messages = new List<UpgradeMessage>();
-        messages.Warn(Summary);
-        messages.WarnRange(found.Select(static entry => $"{entry.Key} - {string.Join("; ", entry.Value)}"));
-        messages.Warn(Incomplete);
-        return new MigrationResult(messages);
+        var findings = new List<UpgradeFinding>(found.Count + 2)
+        {
+            UpgradeFinding.Warning(
+                "maskinporten.reviewScopes",
+                ScopesSummary,
+                [.. found.Values.SelectMany(origins => origins).Select(origin => origin.Evidence).Distinct()]
+            ),
+        };
+        foreach (var (scopeName, origins) in found)
+        {
+            var sites = origins
+                .Select(origin => origin.Source)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal);
+            findings.Add(
+                UpgradeFinding.Warning(
+                    "maskinporten.reviewScopes",
+                    $"{scopeName} - {string.Join("; ", sites)}",
+                    [.. origins.Select(origin => origin.Evidence).Distinct()]
+                )
+            );
+        }
+        findings.Add(UpgradeFinding.Warning("maskinporten.reviewScopes", IncompleteScopes));
+        return findings;
     }
 
-    /// <summary>
-    /// Whether the app's process defines a <c>fiksArkiv</c> service task. An unreadable or absent process
-    /// is simply no evidence: the C# registration is the other way in, and a malformed-XML complaint from a
-    /// scope report would be a confusing way to learn the process file is broken.
-    /// </summary>
-    private bool HasFiksServiceTask()
+    private static string CodeSource(CSharpApiMatch match, string prefix)
     {
-        var processFile = AppFiles.Resolve(_projectFolder, "config/process/process.bpmn");
+        var location = match.Site.Line == 0 ? match.Site.RelativePath : $"{match.Site.RelativePath}:{match.Site.Line}";
+        return $"{prefix}{match.Symbol} at {location}";
+    }
+
+    private static UpgradeEvidence CodeEvidence(CSharpApiMatch match) =>
+        UpgradeEvidence.InApp(match.Site.RelativePath, match.Site.OriginalLine, match.Symbol);
+
+    // Silence would imply that no scopes are needed. Give the developer each call site to inspect,
+    // even when the scopes come exclusively from variables, constants or configuration.
+    private static UpgradeFinding? UnresolvedRequests(CSharpSourceScanner scanner)
+    {
+        var evidence = scanner
+            .Files.SelectMany(file =>
+                CSharpSyntaxQueries
+                    .InvokedMethods(file, _scopeMethods)
+                    .Concat(CSharpSyntaxQueries.TypeReferences(file, _tokenRequestTypes))
+            )
+            .Select(CodeEvidence)
+            .Distinct()
+            .ToArray();
+        return evidence.Length > 0
+            ? UpgradeFinding.Manual("maskinporten.identifyScopes", UnreadableScopes, evidence)
+            : null;
+    }
+
+    // An unreadable process is no evidence. A C# registration may still establish Fiks use.
+    private static IEnumerable<string?> FiksTasks(string projectFolder)
+    {
+        var processFile = UpgradeApp.Find(projectFolder, AppPaths.Process);
         if (processFile is null)
-        {
-            return false;
-        }
+            return [];
 
         XDocument document;
         try
@@ -216,15 +227,16 @@ internal sealed class MaskinportenScopeInventory
         catch (Exception exception)
             when (exception is System.Xml.XmlException or IOException or UnauthorizedAccessException)
         {
-            return false;
+            return [];
         }
 
         return document
             .Descendants(_bpmnNs + "serviceTask")
-            .Any(task =>
+            .Where(task =>
                 task.Descendants(_altinnNs + "taskType")
                     .Any(type => string.Equals(type.Value.Trim(), "fiksArkiv", StringComparison.Ordinal))
-            );
+            )
+            .Select(task => task.Attribute("id")?.Value);
     }
 
     /// <summary>

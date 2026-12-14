@@ -16,32 +16,6 @@ internal static class HeadingLayoutMigration
     private const string NewComponentType = "Heading";
     private const string SizeV8ShowedWithoutOne = "S";
 
-    public static async Task<int> Migrate(string projectFolder)
-    {
-        var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
-        if (workspace is null)
-        {
-            UpgradeConsole.Skip("No UI directory found, skipping Heading migration");
-            return 0;
-        }
-
-        var result = Apply(workspace);
-        await workspace.Save();
-
-        if (result.FilesChanged == 0)
-        {
-            UpgradeConsole.Skip("No Header layout contract tokens found to migrate");
-        }
-        else
-        {
-            UpgradeConsole.Ok(
-                $"Migrated {result.Changes} Header contract value(s) across {result.FilesChanged} layout file(s)"
-            );
-        }
-
-        return 0;
-    }
-
     internal static LayoutMutationResult Apply(LayoutMigrationWorkspace workspace) =>
         workspace.Apply(RenameLegacyContract);
 

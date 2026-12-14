@@ -25,13 +25,6 @@ internal sealed class RemovedFeatureManagementDetector
         "AddFeatureManagement",
     };
 
-    private const string Summary =
-        "The app libraries no longer reference Microsoft.FeatureManagement or register IFeatureManager in v9; the "
-        + "flags in the FeatureManagement section of appsettings.json are read by the libraries themselves. Where "
-        + "the app only checks a flag, inject IFrontendFeatures and call IsEnabled(name) - it is synchronous. Where "
-        + "the app needs the package itself, add Microsoft.FeatureManagement.AspNetCore to the project and call "
-        + "services.AddFeatureManagement() in Program.cs. Usages found:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public RemovedFeatureManagementDetector(CSharpSourceScanner scanner)
@@ -48,6 +41,6 @@ internal sealed class RemovedFeatureManagementDetector
                 .Concat(CSharpSyntaxQueries.InvokedMethods(file, _registrationMethodNames))
         );
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(ApiAction.UpdateFeatureManagement, matches);
     }
 }

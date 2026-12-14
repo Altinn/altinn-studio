@@ -34,14 +34,6 @@ internal sealed class CreateValidationIssueDescriptionMigration
     private const int TextKeyIndex = 1;
     private const int DescriptionIndex = 3;
 
-    private const string RemovedSummary =
-        "These CreateValidationIssue calls pass the same description as textKey. v9 only uses textKey for the "
-        + "message, and the framework sets the description from it, so the description argument was removed:";
-
-    private const string BothSetSummary =
-        "These CreateValidationIssue calls pass both textKey and description. v9 only uses textKey for the message, "
-        + "and the framework sets the description from it. Remove the description argument:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public CreateValidationIssueDescriptionMigration(CSharpSourceScanner scanner)
@@ -51,8 +43,9 @@ internal sealed class CreateValidationIssueDescriptionMigration
 
     public MigrationResult Migrate()
     {
-        var removed = new List<string>();
-        var bothSet = new List<string>();
+        const string unverified = " (unverified: the app could not be compiled)";
+        var removed = new List<(CSharpLocation Location, string Symbol, string Message)>();
+        var bothSet = new List<(CSharpLocation Location, string Symbol, string Message)>();
 
         // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
         foreach (var file in _scanner.Files.ToArray())
@@ -72,16 +65,16 @@ internal sealed class CreateValidationIssueDescriptionMigration
                     continue;
                 }
 
-                var unverified = model is null ? " (unverified: the app could not be compiled)" : "";
-                var location = $"{file.RelativePath}:{file.GetLine(description)}{unverified}";
+                var location = file.At(description);
+                var message = model is not null ? location.Format() : location.Format() + unverified;
                 if (SyntaxFactory.AreEquivalent(description.Expression, textKey.Expression))
                 {
                     removals.Add(invocation);
-                    removed.Add(location);
+                    removed.Add((location, MethodName, message));
                 }
                 else
                 {
-                    bothSet.Add(location);
+                    bothSet.Add((location, MethodName, message));
                 }
             }
 
@@ -94,20 +87,22 @@ internal sealed class CreateValidationIssueDescriptionMigration
             _scanner.Update(file, updated);
         }
 
-        var messages = new List<UpgradeMessage>();
-        if (removed.Count > 0)
-        {
-            messages.Warn(RemovedSummary);
-            messages.WarnRange(removed);
-        }
-
-        if (bothSet.Count > 0)
-        {
-            messages.Warn(BothSetSummary);
-            messages.WarnRange(bothSet);
-        }
-
-        return new MigrationResult(messages);
+        var findings = new List<UpgradeFinding>();
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.removeDescriptionArgument",
+            "These CreateValidationIssue calls pass the same description as textKey. v9 only uses textKey for the "
+                + "message, and the framework sets the description from it, so the description argument was removed:",
+            removed
+        );
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.reviewDescriptionArgument",
+            "These CreateValidationIssue calls pass both textKey and description. v9 only uses textKey for the message, "
+                + "and the framework sets the description from it. Remove the description argument:",
+            bothSet
+        );
+        return new MigrationResult(findings: findings);
     }
 
     private static string? MethodNameOf(InvocationExpressionSyntax invocation) =>

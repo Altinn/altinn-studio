@@ -13,8 +13,12 @@ public sealed class InvalidValidationMaskMigrationTests : IDisposable
 
     private async Task Migrate(string? folder = null)
     {
-        using var output = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        Assert.Equal(0, await InvalidValidationMaskMigration.Migrate(folder ?? _app.Root));
+        var result = await InvalidValidationMaskMigration.Plan(
+            folder ?? _app.Root,
+            TestContext.Current.CancellationToken
+        );
+        Assert.Equal(MigrationStatus.Completed, result.Status);
+        UpgradeWorkspace.ApplyDirect(result.Edits);
     }
 
     [Theory]
@@ -47,11 +51,11 @@ public sealed class InvalidValidationMaskMigrationTests : IDisposable
         Assert.Equal(migrated, _app.Read("ui/book/layouts/page.json"));
 
         _app.Write("ui/book/layouts/page.json", content);
-        var workspace = await LayoutMigrationWorkspace.Load(_app.Root);
+        var workspace = await LayoutMigrationWorkspace.Load(_app.Root, TestContext.Current.CancellationToken);
         Assert.NotNull(workspace);
         Assert.Equal(1, InvalidValidationMaskMigration.Apply(workspace).Changes);
         Assert.Equal(0, InvalidValidationMaskMigration.Apply(workspace).Changes);
-        await workspace.Save();
+        UpgradeWorkspace.ApplyDirect(workspace.PlanEdits(TestContext.Current.CancellationToken));
         Assert.True(
             JsonNode.DeepEquals(JsonNode.Parse(migrated), JsonNode.Parse(_app.Read("ui/book/layouts/page.json")))
         );
@@ -131,23 +135,9 @@ public sealed class InvalidValidationMaskMigrationTests : IDisposable
         _app.Write("ui/Task_1/layouts/page.json", """{"data":{"layout":[{"showValidations":["Schema"]}]}}""");
         var report = new UpgradeReport();
 
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: TextWriter.Null,
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(_app.Root, report);
 
-        Assert.Contains(report.Steps, step => step.Name == "Invalid input validation lists");
+        Assert.Contains(report.RenderedSteps, step => step.Name == "Invalid input validation lists");
         Assert.True(
             JsonNode.DeepEquals(
                 JsonNode.Parse("""{"data":{"layout":[{"showValidations":["Schema","Invalid"]}]}}"""),

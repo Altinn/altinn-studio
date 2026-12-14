@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -23,9 +24,9 @@ public sealed class CalculationSelectionTests
     public void FiniteCheckboxSum_ConvertsDirectAndStoredSelections(string body)
     {
         using var app = CreateApp(body);
-        var result = CalculationMigration.Migrate(app.Root);
+        var result = CalculationMigration.Plan(new LegacyRuleInputs(app.App));
         Assert.Contains("calculate", result.ConvertedRules["form"]);
-        Assert.Empty(result.FallbackReasons);
+        Assert.Empty(result.Fallbacks);
     }
 
     [Theory]
@@ -51,9 +52,9 @@ public sealed class CalculationSelectionTests
     public void UnsafeCallbackOrMissingNullGuard_StaysOnFallback(string body)
     {
         using var app = CreateApp(body);
-        var result = CalculationMigration.Migrate(app.Root);
+        var result = CalculationMigration.Plan(new LegacyRuleInputs(app.App));
         Assert.Empty(result.ConvertedRules);
-        Assert.Single(result.FallbackReasons);
+        Assert.Single(result.Fallbacks);
     }
 
     [Fact]
@@ -61,9 +62,13 @@ public sealed class CalculationSelectionTests
     {
         using var app = CreateApp("if (obj.checkbox == null) return 0; " + Sum);
         app.Write("options/choices.json", "[{\"value\":\"0\"},{\"value\":\"1\"},{\"value\":\"2\"}]");
-        var result = CalculationMigration.Migrate(app.Root);
+        var result = CalculationMigration.Plan(new LegacyRuleInputs(app.App));
         Assert.Empty(result.ConvertedRules);
-        Assert.Contains(result.FallbackReasons, reason => reason.Contains("val2", StringComparison.Ordinal));
+        var fallback = Assert.Single(result.Fallbacks);
+        Assert.Equal(
+            CalculationRejectedException.Describe(CalculationIssue.UnconfiguredInput, "val2"),
+            fallback.Message
+        );
     }
 
     [Theory]
@@ -125,11 +130,7 @@ public sealed class CalculationSelectionTests
             "ui/form/layouts/other.json",
             "{\"data\":{\"layout\":[{\"id\":\"same\",\"type\":\"Checkboxes\",\"dataModelBindings\":{\"simpleBinding\":{\"field\":\"selection\",\"dataType\":\"model\"}},\"options\":[{\"value\":\"1\"},{\"value\":\"0\"}]}]}}"
         );
-        Assert.Collection(
-            LoadOptions(app)["selection"],
-            value => Assert.Equal("0", value),
-            value => Assert.Equal("1", value)
-        );
+        Assert.Collection(LoadOptions(app), value => Assert.Equal("0", value), value => Assert.Equal("1", value));
     }
 
     [Fact]
@@ -158,8 +159,14 @@ public sealed class CalculationSelectionTests
         Assert.Empty(LoadOptions(app));
     }
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<string>> LoadOptions(TempAppFolder app) =>
-        CalculationInputOptions.Load(app.Root, Path.Combine(app.Root, "App/ui/form"), "model");
+    private static IReadOnlyList<string> LoadOptions(TempAppFolder app)
+    {
+        using var reader = RuleLayoutReader.ForCalculations(app.Root);
+        return CalculationInputOptions
+            .Load(reader, Path.Combine(app.Root, "App/ui/form"), "model")
+            .ForField("selection")
+            .Selections;
+    }
 
     private static TempAppFolder CreateApp(string body)
     {

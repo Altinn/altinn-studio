@@ -1,19 +1,20 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using Altinn.Studio.StudioctlServer.Platform;
 using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 internal static class V9SdkRequirement
 {
-    public static Task<string?> FindProblem(
+    internal const string MinimumVersion = "11.0.100";
+
+    public static Task<UpgradeFinding?> FindProblem(
         string projectFolder,
         string minimumVersion,
         CancellationToken cancellationToken
     ) => FindProblem(projectFolder, minimumVersion, RunDotnet, cancellationToken);
 
-    internal static async Task<string?> FindProblem(
+    internal static async Task<UpgradeFinding?> FindProblem(
         string projectFolder,
         string minimumVersion,
         Func<string, string, CancellationToken, Task<DotnetResult>> runDotnet,
@@ -21,6 +22,8 @@ internal static class V9SdkRequirement
     )
     {
         var minimum = NuGetVersion.Parse(minimumVersion);
+        var required = $"Upgrading to v9 requires .NET SDK {minimumVersion} or newer.";
+        var download = $"https://dotnet.microsoft.com/download/dotnet/{Version.Parse(minimumVersion).Major}.0";
 
         DotnetResult version;
         try
@@ -29,29 +32,34 @@ internal static class V9SdkRequirement
         }
         catch (Win32Exception exception)
         {
-            return $"dotnet could not be started for {projectFolder}: {exception.Message}. {Requirement(minimum)} SDK download: {DownloadUrl(minimum)}.";
+            return UpgradeFinding.Failed(
+                "sdk.start",
+                $"dotnet could not be started for {projectFolder}: {exception.Message}. {required} SDK download: {download}."
+            );
         }
 
         if (version.ExitCode != 0)
-        {
-            return WithDiagnostics(
-                $"dotnet --version failed for {projectFolder} (exit code {version.ExitCode}). {Requirement(minimum)}",
-                version
+            return UpgradeFinding.Failed(
+                "sdk.versionFailed",
+                WithOutput(
+                    $"dotnet --version failed for {projectFolder} (exit code {version.ExitCode}). {required}",
+                    version
+                )
             );
-        }
 
         if (!NuGetVersion.TryParse(version.StandardOutput.Trim(), out var selected))
-        {
-            return WithDiagnostics(
-                $"Could not read the .NET SDK version dotnet selects for {projectFolder}. {Requirement(minimum)}",
-                version
+            return UpgradeFinding.Failed(
+                "sdk.invalidVersion",
+                WithOutput(
+                    $"Could not read the .NET SDK version dotnet selects for {projectFolder}. {required}",
+                    version
+                )
             );
-        }
 
         if (selected >= minimum)
             return null;
 
-        var selectedFact = $".NET SDK {selected} is selected for {projectFolder}. {Requirement(minimum)}";
+        var selectedText = $".NET SDK {selected} is selected for {projectFolder}. {required}";
         DotnetResult available;
         try
         {
@@ -59,44 +67,38 @@ internal static class V9SdkRequirement
         }
         catch (Win32Exception exception)
         {
-            return $"{selectedFact} dotnet --list-sdks could not be started: {exception.Message}.";
-        }
-
-        if (available.ExitCode != 0)
-        {
-            return WithDiagnostics(
-                $"{selectedFact} dotnet --list-sdks failed (exit code {available.ExitCode}).",
-                available
+            return UpgradeFinding.Failed(
+                "sdk.listStart",
+                $"{selectedText} dotnet --list-sdks could not be started: {exception.Message}."
             );
         }
 
-        return $"{selectedFact} {SdkSelection(projectFolder, FindGlobalJson(projectFolder), ParseSdkList(available.StandardOutput), minimum)}";
-    }
+        if (available.ExitCode != 0)
+            return UpgradeFinding.Failed(
+                "sdk.listFailed",
+                WithOutput($"{selectedText} dotnet --list-sdks failed (exit code {available.ExitCode}).", available)
+            );
 
-    private static string SdkSelection(
-        string projectFolder,
-        string? globalJson,
-        IReadOnlyCollection<NuGetVersion> available,
-        NuGetVersion minimum
-    )
-    {
-        var eligible = available.Where(version => version >= minimum).Max();
+        var eligible = ParseSdkList(available.StandardOutput).Where(v => v >= minimum).Max();
+        var globalJson = FindGlobalJson(projectFolder);
         if (eligible is null)
         {
-            var fact =
-                $"No .NET SDK {minimum} or newer is available to dotnet in {projectFolder}. SDK download: {DownloadUrl(minimum)}.";
-            return globalJson is null ? fact : $"{fact} SDK selection is configured by {globalJson}.";
+            var suffix = globalJson is null ? "" : $" SDK selection is configured by {globalJson}.";
+            return UpgradeFinding.Failed(
+                "sdk.notInstalled",
+                $"{selectedText} No .NET SDK {minimumVersion} or newer is available to dotnet in {projectFolder}. SDK download: {download}.{suffix}"
+            );
         }
 
-        var availableFact = $".NET SDK {eligible} is available to dotnet in {projectFolder}.";
-        if (globalJson is null)
-            return $"{availableFact} dotnet does not select it.";
-
-        var allowPrerelease = eligible.IsPrerelease ? " and allowPrerelease to true" : "";
-        return $"{availableFact} Set sdk.version in {globalJson} to {eligible}{allowPrerelease}.";
+        var availableText = $".NET SDK {eligible} is available to dotnet in {projectFolder}.";
+        var prereleaseSuffix = eligible.IsPrerelease ? " and allowPrerelease to true." : ".";
+        var hint = globalJson is null
+            ? "dotnet does not select it."
+            : $"Set sdk.version in {globalJson} to {eligible}{prereleaseSuffix}";
+        return UpgradeFinding.Failed("sdk.notSelected", $"{selectedText} {availableText} {hint}");
     }
 
-    private static string WithDiagnostics(string message, DotnetResult result)
+    private static string WithOutput(string message, DotnetResult result)
     {
         var blocks = new List<string> { message };
         if (!string.IsNullOrWhiteSpace(result.StandardError))
@@ -106,8 +108,6 @@ internal static class V9SdkRequirement
         return string.Join(Environment.NewLine + Environment.NewLine, blocks);
     }
 
-    private static string Requirement(NuGetVersion minimum) => $"Upgrading to v9 requires .NET SDK {minimum} or newer.";
-
     private static IReadOnlyList<NuGetVersion> ParseSdkList(string output) =>
         output
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -115,9 +115,6 @@ internal static class V9SdkRequirement
             .Select(value => NuGetVersion.TryParse(value, out var version) ? version : null)
             .OfType<NuGetVersion>()
             .ToList();
-
-    private static string DownloadUrl(NuGetVersion minimum) =>
-        $"https://dotnet.microsoft.com/download/dotnet/{minimum.Major}.0";
 
     private static string? FindGlobalJson(string projectFolder)
     {
@@ -137,7 +134,7 @@ internal static class V9SdkRequirement
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var startInfo = ProcessUtil.CreateDotnetStartInfo(argument);
+        var startInfo = DotnetProcess.StartInfo(argument);
         startInfo.WorkingDirectory = projectFolder;
         startInfo.RedirectStandardOutput = true;
         startInfo.RedirectStandardError = true;
@@ -145,26 +142,7 @@ internal static class V9SdkRequirement
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start dotnet.");
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        try
-        {
-            await process.WaitForExitAsync(cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            // WaitForExitAsync only stops waiting; terminate dotnet too.
-            try
-            {
-                if (!process.HasExited)
-                    process.Kill(entireProcessTree: true);
-            }
-            catch (Exception exception)
-                when (exception is InvalidOperationException or Win32Exception or NotSupportedException)
-            {
-                // Best-effort: the process may have exited between the check and the kill.
-            }
-            throw;
-        }
-
+        await DotnetProcess.WaitForExitOrKillAsync(process, cancellationToken);
         return new DotnetResult(process.ExitCode, await stdoutTask, await stderrTask);
     }
 

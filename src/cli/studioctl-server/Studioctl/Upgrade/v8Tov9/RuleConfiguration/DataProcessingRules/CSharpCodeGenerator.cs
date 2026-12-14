@@ -1,31 +1,25 @@
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.Common.Domain;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 
-internal sealed class FailedRuleInfo
-{
-    public string RuleName { get; set; } = string.Empty;
-    public string Reason { get; set; } = string.Empty;
-    public string? JavaScriptSource { get; set; }
-}
+internal sealed record FailedRuleInfo(string RuleId, string? Function, ProcessorProblem Problem);
 
-internal sealed class DataProcessorGenerationResult
+internal sealed record DataProcessorGenerationResult(
+    string ClassName,
+    string GeneratedCode,
+    int TotalRules,
+    ValueList<FailedRuleInfo> FailedRules
+)
 {
-    public bool Success { get; set; }
-    public string? GeneratedCode { get; set; }
-    public string? ClassName { get; set; }
-    public int TotalRules { get; set; }
-    public int SuccessfulConversions { get; set; }
-    public int FailedConversions { get; set; }
-    public List<string> Errors { get; } = new();
-    public List<FailedRuleInfo> FailedRules { get; } = new();
+    internal int SuccessfulConversions => TotalRules - FailedRules.Count;
 }
 
 // Each rule becomes a method over the typed data model, translated independently, so an
 // unsupported function cannot affect the other rules.
 internal sealed class CSharpCodeGenerator(
     string layoutSetName,
-    DataModelInfo? dataModelInfo,
+    DataModelInfo dataModelInfo,
     Dictionary<string, DataProcessingRule> rules,
     RuleHandlerParser jsParser,
     DataModelTypeResolver? typeResolver = null
@@ -33,14 +27,8 @@ internal sealed class CSharpCodeGenerator(
 {
     public DataProcessorGenerationResult Generate()
     {
-        var result = new DataProcessorGenerationResult { TotalRules = rules.Count };
-        if (dataModelInfo == null)
-        {
-            result.Errors.Add("Data model information not available. Cannot determine data type for layout set.");
-            return result;
-        }
+        var failed = new List<FailedRuleInfo>();
         var className = ProcessorClassName(layoutSetName);
-        result.ClassName = className;
         var model = dataModelInfo.ClassName ?? dataModelInfo.FullClassRef;
         var names = new HashSet<string>(StringComparer.Ordinal) { "Calculate", "Run", "ToNumber" };
         var methods = new List<RuleMethod>();
@@ -49,19 +37,19 @@ internal sealed class CSharpCodeGenerator(
         {
             var function = jsParser.GetDataProcessingFunction(rule.SelectedFunction ?? "");
             ConvertedRule? converted = null;
-            string? reason = null;
+            ProcessorProblem? problem = null;
             try
             {
                 var inputs = (rule.InputParams ?? []).Where(pair => !string.IsNullOrEmpty(pair.Value)).ToArray();
                 if (inputs.Length == 0)
-                    throw new NotSupportedException("No mapped inputs; the legacy frontend did not execute this rule.");
+                    throw new ProcessorRejectedException(ProcessorIssue.NoInputs);
                 if (rule.OutParams?.GetValueOrDefault("outParam0") is not { Length: > 0 } outputPath)
-                    throw new NotSupportedException("Expected one mapped output.");
+                    throw new ProcessorRejectedException(ProcessorIssue.OutputCount);
                 var output = Member(outputPath);
                 if (output.Write is not { } write)
-                    throw new NotSupportedException($"Output '{outputPath}' is inside a repeating group.");
+                    throw new ProcessorRejectedException(ProcessorIssue.RepeatedOutput, outputPath);
                 if (function?.FunctionAst is not { } ast)
-                    throw new NotSupportedException("Handler function is missing or could not be parsed.");
+                    throw new ProcessorRejectedException(ProcessorIssue.MissingHandler);
                 var converter = new PrimitiveRuleConverter(
                     inputs.ToDictionary(pair => pair.Key, pair => Member(pair.Value), StringComparer.Ordinal),
                     output.Type
@@ -73,22 +61,15 @@ internal sealed class CSharpCodeGenerator(
                 var property =
                     properties.Length > 1 && properties[^1] is "value" or "Value" ? properties[^2] : properties[^1];
                 converted = new(MethodName(property, names), outputPath, write, output.Type, body);
-                result.SuccessfulConversions++;
             }
             catch (NotSupportedException error)
             {
-                reason = error.Message;
-                result.FailedConversions++;
-                result.FailedRules.Add(
-                    new()
-                    {
-                        RuleName = rule.SelectedFunction ?? id,
-                        Reason = reason,
-                        JavaScriptSource = function?.Implementation,
-                    }
-                );
+                problem = error is ProcessorRejectedException rejected
+                    ? rejected.Problem
+                    : new ProcessorProblem.ToolError(error.Message);
+                failed.Add(new FailedRuleInfo(id, rule.SelectedFunction, problem));
             }
-            methods.Add(new(id, rule, function?.Implementation, converted, reason));
+            methods.Add(new(id, rule, function?.Implementation, converted, problem));
         }
         var code = new IndentedStringBuilder();
         code.AppendLine("using System.Globalization;");
@@ -98,7 +79,7 @@ internal sealed class CSharpCodeGenerator(
         code.AppendLine("using Altinn.App.Core.Models;");
         code.AppendLine("using Microsoft.Extensions.Logging;");
         code.AppendLine("#nullable enable");
-        code.AppendLine("namespace Altinn.App.Logic.ConvertedLegacyRules;");
+        code.AppendLine($"namespace {DataProcessorFile.GeneratedNamespace};");
         // IDataProcessor runs before the app's own processors, which may use the calculated values.
         code.AppendLine($"public class {className}(ILogger<{className}> logger) : IDataProcessor, IDataWriteProcessor");
         code.OpenBrace();
@@ -125,9 +106,7 @@ internal sealed class CSharpCodeGenerator(
         code.CloseBrace();
         AppendRules(code, model, methods, usesToNumber);
         code.CloseBrace();
-        result.GeneratedCode = code.ToString();
-        result.Success = true;
-        return result;
+        return new DataProcessorGenerationResult(className, code.ToString(), rules.Count, [.. failed]);
     }
 
     // The rule methods, and Calculate, which runs them in the legacy order.
@@ -175,7 +154,8 @@ internal sealed class CSharpCodeGenerator(
                 Comment(code, method.Function);
             if (method.Converted is not { } rule)
             {
-                Comment(code, $"TODO: Manual conversion required: {method.Reason}");
+                var problem = method.Problem ?? throw new InvalidOperationException("Missing processor failure.");
+                Comment(code, $"TODO: Manual conversion required: {ProcessorComments.ManualConversion(problem)}");
                 continue;
             }
             code.AppendLine($"private static {rule.Type} {rule.Name}({model} model)");
@@ -195,9 +175,9 @@ internal sealed class CSharpCodeGenerator(
     private ModelMember Member(string path)
     {
         if (path.Contains('{'))
-            throw new NotSupportedException($"Model path '{path}' requires a repeating-row context.");
+            throw new ProcessorRejectedException(ProcessorIssue.RowContext, path);
         return typeResolver?.ResolveMember(path)
-            ?? throw new NotSupportedException($"Model path '{path}' could not be resolved.");
+            ?? throw new ProcessorRejectedException(ProcessorIssue.UnresolvedPath, path);
     }
 
     private static string MethodName(string property, HashSet<string> names)
@@ -228,7 +208,7 @@ internal sealed record RuleMethod(
     DataProcessingRule Rule,
     string? Function,
     ConvertedRule? Converted,
-    string? Reason
+    ProcessorProblem? Problem
 );
 
 internal sealed record ConvertedRule(string Name, string Field, string Write, string Type, string Body);

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -16,23 +17,20 @@ internal static class AppTargetFrameworkMigration
 
     internal sealed record Inspection(Plan? Plan, MigrationResult Result);
 
-    internal static Inspection Inspect(string projectFile, string targetFramework)
+    internal static Inspection Inspect(
+        string projectFile,
+        string targetFramework,
+        string projectPath = AppPaths.Project,
+        string? repositoryRoot = null
+    )
     {
         var project = XDocument.Load(projectFile);
         var frameworks = project.Descendants("TargetFramework").ToList();
-        if (
-            frameworks.Count != 1
-            || frameworks[0].Parent?.Name != "PropertyGroup"
-            || frameworks[0].Parent?.Parent != project.Root
-            || frameworks[0].AncestorsAndSelf().Any(element => element.Attribute("Condition") is not null)
-            || HasCustomFrameworkSetup(project)
-            || HasImportedFrameworkSetup(projectFile)
-        )
-        {
+        if (HasDeclarationIssue(projectFile, repositoryRoot, project, frameworks))
             return ManualAction(
+                "project.frameworkDeclaration",
                 $"The app's target framework is inherited, conditional, or uses a custom import. Set one explicit, unconditional TargetFramework to {targetFramework} in the project and resolve imported framework settings manually before updating its packages, Dockerfile, and dependent projects."
             );
-        }
 
         var current = frameworks[0].Value.Trim();
         var currentMatch = _frameworkPattern.Match(current);
@@ -40,6 +38,7 @@ internal static class AppTargetFrameworkMigration
         if (!currentMatch.Success || !targetMatch.Success)
         {
             return ManualAction(
+                "project.nonliteralFramework",
                 $"The app targets '{current}'. Set a single literal TargetFramework to {targetFramework} manually before updating its packages, Dockerfile, and dependent projects."
             );
         }
@@ -47,6 +46,7 @@ internal static class AppTargetFrameworkMigration
         if (Version.Parse(currentMatch.Groups["version"].Value) > Version.Parse(targetMatch.Groups["version"].Value))
         {
             return ManualAction(
+                "project.newerFramework",
                 $"Kept newer target framework {current}. Check its Altinn.App compatibility manually before updating its packages, Dockerfile, and dependent projects; this upgrade targets {targetFramework}."
             );
         }
@@ -55,10 +55,31 @@ internal static class AppTargetFrameworkMigration
             ? targetFramework
             : targetFramework + currentMatch.Groups["platform"].Value;
         return new Inspection(new Plan(current, desired), new MigrationResult());
+
+        Inspection ManualAction(string code, string message)
+        {
+            var site = UpgradeEvidence.File(projectPath, symbol: "TargetFramework");
+            var finding = UpgradeFinding.Manual(code, message, [site]);
+            return new Inspection(null, new MigrationResult(findings: [finding]));
+        }
     }
 
-    private static Inspection ManualAction(string message) =>
-        new(null, new MigrationResult([new UpgradeMessage(message, UpgradeMessageStatus.Todo)]));
+    private static bool HasDeclarationIssue(
+        string projectFile,
+        string? repositoryRoot,
+        XDocument project,
+        IReadOnlyList<XElement> frameworks
+    )
+    {
+        if (frameworks.Count != 1 || project.Descendants("TargetFrameworks").Any())
+            return true;
+        var framework = frameworks[0];
+        if (framework.Parent?.Name != "PropertyGroup" || framework.Parent.Parent != project.Root)
+            return true;
+        if (framework.AncestorsAndSelf().Any(element => element.Attribute("Condition") is not null))
+            return true;
+        return HasCustomFrameworkSetup(project) || HasImportedFrameworkSetup(projectFile, repositoryRoot);
+    }
 
     internal static string BaseFramework(string framework) =>
         "net" + _frameworkPattern.Match(framework).Groups["version"].Value;
@@ -76,11 +97,14 @@ internal static class AppTargetFrameworkMigration
                         or "ImportDirectoryBuildTargets"
             );
 
-    private static bool HasImportedFrameworkSetup(string projectFile)
+    private static bool HasImportedFrameworkSetup(string projectFile, string? repositoryRoot)
     {
-        // Only inspect the two standard directory imports. Custom imports require manual action;
-        // interpreting their paths and conditions would amount to evaluating MSBuild again.
-        foreach (var fileName in new[] { "Directory.Build.props", "Directory.Build.targets" })
+        // Only inspect the two standard directory imports up to the repository boundary.
+        // Walking above the workspace would inspect unrelated directories such as /tmp or /.
+        var stopAt = repositoryRoot is null
+            ? null
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryRoot));
+        foreach (var fileName in new[] { AppPaths.BuildPropsName, AppPaths.BuildTargetsName })
         {
             for (
                 var directory = Path.GetDirectoryName(Path.GetFullPath(projectFile));
@@ -89,12 +113,23 @@ internal static class AppTargetFrameworkMigration
             )
             {
                 var path = Path.Combine(directory, fileName);
-                if (!File.Exists(path))
-                    continue;
-                var document = XDocument.Load(path);
-                if (document.Descendants("TargetFramework").Any() || HasCustomFrameworkSetup(document))
-                    return true;
-                break;
+                if (File.Exists(path))
+                {
+                    var document = XDocument.Load(path);
+                    if (document.Descendants("TargetFramework").Any() || HasCustomFrameworkSetup(document))
+                        return true;
+                    break;
+                }
+
+                if (
+                    stopAt is not null
+                    && string.Equals(
+                        Path.TrimEndingDirectorySeparator(directory),
+                        stopAt,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
+                    break;
             }
         }
         return false;

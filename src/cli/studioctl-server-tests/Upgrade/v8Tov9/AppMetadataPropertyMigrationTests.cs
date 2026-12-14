@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
@@ -9,12 +10,10 @@ public sealed class AppMetadataPropertyMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private CSharpSourceScanner Scanner() => new(Path.Combine(_app.Root, "App"));
-
     private (string Source, MigrationResult Result) Migrate(string source)
     {
         _app.Write("logic/Handler.cs", source);
-        var result = new AppMetadataPropertyMigration(Scanner()).Migrate();
+        var result = _app.Scan().RunAndApply(scanner => new AppMetadataPropertyMigration(scanner).Migrate());
         return (_app.Read("logic/Handler.cs"), result);
     }
 
@@ -47,6 +46,20 @@ public sealed class AppMetadataPropertyMigrationTests : IDisposable
         Assert.Contains("var again = (_appMetadata.ApplicationMetadata).Id;", migrated);
         Assert.DoesNotContain("GetApplication", migrated);
         Assert.False(result.RequiresManualFollowUp);
+        Assert.Equal(5, result.Findings.Count);
+        Assert.All(result.Findings, f => Assert.Equal("csharp.rewrite.readMetadataProperties", f.Code));
+        var summary = result.Findings[0];
+        Assert.Equal(4, summary.Evidence.Count);
+        Assert.Equal(new UpgradeEvidence("App/logic/Handler.cs", 10, "GetApplicationXACMLPolicy"), summary.Evidence[1]);
+        Assert.Contains(
+            "Handler.cs:10: this._appMetadata.GetApplicationXACMLPolicy() -> this._appMetadata.XacmlPolicy",
+            result.Findings[2].Message,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(
+            new UpgradeEvidence("App/logic/Handler.cs", 10, "GetApplicationXACMLPolicy"),
+            Assert.Single(result.Findings[2].Evidence)
+        );
         Assert.Equal(4, result.Warnings.Count(w => w.Contains("Handler.cs:", StringComparison.Ordinal)));
     }
 

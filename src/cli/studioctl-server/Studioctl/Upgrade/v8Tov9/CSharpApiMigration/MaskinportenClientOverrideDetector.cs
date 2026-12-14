@@ -27,21 +27,6 @@ internal sealed class MaskinportenClientOverrideDetector
         "WithMaskinportenConfig",
     };
 
-    private const string Summary =
-        "This app configures the built-in Maskinporten client, which v9 does not allow: "
-        + "ConfigureMaskinportenClient and WithMaskinportenConfig are removed and these call sites will not "
-        + "compile. An app has one Maskinporten identity, the client Studio provisions for it, and its "
-        + "credentials are no longer read from the app's configuration at all. If this call was adding scopes, "
-        + "declare them on the provisioned client in Studio instead. If it configured a Maskinporten client for "
-        + "the app's own integration, give that integration its own client - the Altinn.ApiClients.Maskinporten "
-        + "package is the supported way to bring your own credentials - and leave the built-in client alone: it "
-        + "is what mints the service owner tokens this app's process transitions run on. Where a call names a "
-        + "configuration section, the Maskinporten settings step reports that section; if it holds the client "
-        + "you use for local runs, paste it into studioctl app maskinporten set before deleting it. A local "
-        + "run cannot use the credentials Studio provisions, and Maskinporten grants scopes per client "
-        + "registration, so that client needs the same scopes; the scope list in that step names them. Call "
-        + "sites found:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public MaskinportenClientOverrideDetector(CSharpSourceScanner scanner)
@@ -65,8 +50,8 @@ internal sealed class MaskinportenClientOverrideDetector
     {
         // The section name in the call is the value the studioctl command needs, so it is quoted in the report.
         var matches = _scanner.Files.SelectMany(file =>
-            CSharpSyntaxQueries.InvokedMethods(file, _removedMethods, describeFirstStringArgument: true)
+            CSharpSyntaxQueries.InvokedMethods(file, _removedMethods, captureConfigurationSection: true)
         );
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(ApiAction.RemoveClientOverride, matches);
     }
 }

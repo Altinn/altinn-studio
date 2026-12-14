@@ -1,48 +1,56 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 internal static class InvalidValidationMaskMigration
 {
-    public static Task<int> Migrate(string projectFolder) => Migrate(projectFolder, settingsOnly: false);
-
-    internal static Task<int> MigrateSettings(string projectFolder) => Migrate(projectFolder, settingsOnly: true);
-
-    private static async Task<int> Migrate(string projectFolder, bool settingsOnly)
+    // During upgrade the shared document pass already handled page layouts. The standalone migration
+    // also covers pages in a project that has no layout workspace.
+    internal static async Task<MigrationResult> Plan(
+        string projectFolder,
+        CancellationToken token,
+        bool settingsOnly = false
+    )
     {
-        var uiDirectory = Path.Combine(projectFolder, "App", "ui");
-        if (!Directory.Exists(uiDirectory))
-            uiDirectory = Path.Combine(projectFolder, "ui");
-        if (!Directory.Exists(uiDirectory))
-        {
-            UpgradeConsole.Skip("No UI directory found");
-            return 0;
-        }
+        var ui = UpgradeApp.UiDirectory(projectFolder);
+        if (!Directory.Exists(ui))
+            return new MigrationResult(findings: [UpgradeFinding.Skip("validation.noUi", "No UI directory found")]);
 
-        var changedFiles = 0;
-        foreach (var file in Directory.EnumerateFiles(uiDirectory, "*.json", SearchOption.AllDirectories))
+        var edits = new List<WorkspaceEdit>();
+        var findings = new List<UpgradeFinding>();
+        var pattern = settingsOnly ? AppPaths.TaskSettingsFileName : "*.json";
+        foreach (var file in Directory.EnumerateFiles(ui, pattern, SearchOption.AllDirectories))
         {
             if (
-                Path.GetFileName(file) != "Settings.json"
-                && (settingsOnly || Path.GetFileName(Path.GetDirectoryName(file)) != "layouts")
+                Path.GetFileName(file) != AppPaths.TaskSettingsFileName
+                && (settingsOnly || Path.GetFileName(Path.GetDirectoryName(file)) != AppPaths.LayoutsFolderName)
             )
                 continue;
 
-            var decoded = Utf8TextFile.Decode(await File.ReadAllBytesAsync(file));
+            var bytes = await File.ReadAllBytesAsync(file, token);
+            if (!AppFile.TryDecodeUtf8(bytes, out var decoded))
+                throw new InvalidDataException($"Save {file} as UTF-8 before upgrading.");
             var migrated = AddInvalidMask(decoded.Text);
             if (migrated == decoded.Text)
                 continue;
 
-            await Utf8TextFile.Write(file, migrated, decoded.HadBom);
-            changedFiles++;
-            UpgradeConsole.Ok($"Added Invalid to explicit Schema validation lists in {file}");
+            edits.Add(AppFile.ReplaceSource(file, bytes, migrated));
+            var site = UpgradeEvidence.File(UpgradeEvidence.Relative(projectFolder, file), symbol: "Invalid");
+            var displayFile = Path.Join(projectFolder, site.Path.Replace('/', Path.DirectorySeparatorChar));
+            findings.Add(
+                UpgradeFinding.Changed(
+                    "validation.addedInvalid",
+                    $"Added Invalid to explicit Schema validation lists in {displayFile}",
+                    [site]
+                )
+            );
         }
-
-        if (changedFiles == 0)
-            UpgradeConsole.Skip("No Schema validation lists require Invalid");
-        return 0;
+        if (findings.Count == 0)
+            findings.Add(UpgradeFinding.Skip("validation.masksCurrent", "No Schema validation lists require Invalid"));
+        return new MigrationResult(findings: findings, edits: edits);
     }
 
     internal static LayoutMutationResult Apply(LayoutMigrationWorkspace workspace) =>

@@ -44,26 +44,13 @@ public sealed class V8Tov9UpgradeServiceTaskElementWiringTests : IDisposable
         );
 
         var report = new UpgradeReport();
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: new StringWriter(),
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(_app.Root, report);
 
+        var rendered = report.RenderedSteps;
         string MessagesOf(string step) =>
             string.Join(
                 Environment.NewLine,
-                Assert.Single(report.Steps, s => s.Name == step).Messages.Select(message => message.Text)
+                Assert.Single(rendered, s => s.Name == step).Messages.Select(message => message.Text)
             );
 
         Assert.Contains("'Task_Arkiv' (fiksArkiv)", MessagesOf("Service task elements"), StringComparison.Ordinal);

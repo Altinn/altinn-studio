@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -12,10 +13,10 @@ public sealed class CodelistsPackageMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<IReadOnlyList<string>> Published(string packageId)
+    private Task<(IReadOnlyList<string> Versions, PackageTarget.SearchFailed? Error)> Published(string packageId)
     {
         _searched.Add(packageId);
-        return Task.FromResult<IReadOnlyList<string>>(_published);
+        return Task.FromResult<(IReadOnlyList<string>, PackageTarget.SearchFailed?)>((_published, null));
     }
 
     private string Project(string codelistsReference) =>
@@ -39,6 +40,20 @@ public sealed class CodelistsPackageMigrationTests : IDisposable
             .Attribute("Version")
             ?.Value;
 
+    private static Task<MigrationResult> Migrate(
+        string project,
+        int targetMajorVersion,
+        Func<string, Task<(IReadOnlyList<string> Versions, PackageTarget.SearchFailed? Error)>> publishedVersions
+    ) =>
+        TempAppFolder.ApplyAsync(
+            CodelistsPackageMigration.Migrate(
+                project,
+                targetMajorVersion,
+                publishedVersions,
+                TestContext.Current.CancellationToken
+            )
+        );
+
     [Theory]
     [InlineData("0.8.0")]
     [InlineData("[0.8.0]")]
@@ -48,11 +63,11 @@ public sealed class CodelistsPackageMigrationTests : IDisposable
     {
         var project = Project($"""<PackageReference Include="Altinn.Codelists" Version="{version}" />""");
 
-        var result = await CodelistsPackageMigration.Migrate(project, 9, Published);
+        var result = await Migrate(project, 9, Published);
 
         Assert.Equal("9.0.0-preview.2", CodelistsVersion(project));
         Assert.False(result.RequiresManualFollowUp);
-        Assert.Single(result.Messages, message => message.Text.Contains("to 9.0.0-preview.2"));
+        Assert.Single(result.Findings, finding => finding.Message.Contains("to 9.0.0-preview.2"));
     }
 
     [Fact]
@@ -60,10 +75,10 @@ public sealed class CodelistsPackageMigrationTests : IDisposable
     {
         var project = Project("""<PackageReference Include="Altinn.Codelists" Version="9.0.0-preview.1" />""");
 
-        var result = await CodelistsPackageMigration.Migrate(project, 9, Published);
+        var result = await Migrate(project, 9, Published);
 
         Assert.Equal("9.0.0-preview.1", CodelistsVersion(project));
-        Assert.Empty(result.Messages);
+        Assert.Empty(result.Findings);
         Assert.Empty(_searched);
     }
 
@@ -72,9 +87,9 @@ public sealed class CodelistsPackageMigrationTests : IDisposable
     {
         var project = Project("");
 
-        var result = await CodelistsPackageMigration.Migrate(project, 9, Published);
+        var result = await Migrate(project, 9, Published);
 
-        Assert.Empty(result.Messages);
+        Assert.Empty(result.Findings);
         Assert.Empty(_searched);
     }
 
@@ -83,10 +98,10 @@ public sealed class CodelistsPackageMigrationTests : IDisposable
     {
         var project = Project("""<PackageReference Include="Altinn.Codelists" Version="8.0.3" />""");
 
-        var result = await CodelistsPackageMigration.Migrate(
+        var result = await Migrate(
             project,
             9,
-            _ => Task.FromResult<IReadOnlyList<string>>(["8.0.2", "8.0.3"])
+            _ => Task.FromResult<(IReadOnlyList<string>, PackageTarget.SearchFailed?)>((["8.0.2", "8.0.3"], null))
         );
 
         Assert.Equal("8.0.3", CodelistsVersion(project));
@@ -98,7 +113,7 @@ public sealed class CodelistsPackageMigrationTests : IDisposable
     {
         var project = Project("""<PackageReference Include="Altinn.Codelists" Version="$(CodelistsVersion)" />""");
 
-        var result = await CodelistsPackageMigration.Migrate(project, 9, Published);
+        var result = await Migrate(project, 9, Published);
 
         Assert.Equal("$(CodelistsVersion)", CodelistsVersion(project));
         Assert.True(result.RequiresManualFollowUp);

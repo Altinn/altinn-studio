@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -13,6 +13,11 @@ internal sealed class AppSettingsRemovedKeysDetector
 {
     private const string SectionName = "AppSettings";
 
+    private const string ObsoletePathsSummary =
+        "These AppSettings keys are no longer read in v9 and can be deleted: the app files are read from the "
+        + "content root of the host in the folder layout Studio creates. A key with a value other than the default "
+        + "is marked, since the app's files may then be somewhere v9 does not look. Keys found:";
+
     private static readonly IReadOnlyDictionary<string, string> _defaults = new Dictionary<string, string>(
         StringComparer.OrdinalIgnoreCase
     )
@@ -25,122 +30,68 @@ internal sealed class AppSettingsRemovedKeysDetector
         ["TextFolder"] = "texts/",
         ["ProcessFolder"] = "process/",
         ["AuthorizationFolder"] = "authorization/",
-        ["FormLayoutSettingsFileName"] = "Settings.json",
+        ["FormLayoutSettingsFileName"] = AppPaths.TaskSettingsFileName,
         ["FooterFileName"] = "footer.json",
         ["JsonSchemaFileName"] = "schema.json",
         ["ValidationConfigurationFileName"] = "validation.json",
         ["CalculationConfigurationFileName"] = "calculation.json",
-        ["ApplicationMetadataFileName"] = "applicationmetadata.json",
+        ["ApplicationMetadataFileName"] = AppPaths.MetadataFileName,
         ["ApplicationXACMLPolicyFileName"] = "policy.xml",
         ["ProcessFileName"] = "process.bpmn",
     };
 
-    private const string Summary =
-        "These AppSettings keys are no longer read in v9 and can be deleted: the app files are read from the "
-        + "content root of the host in the folder layout Studio creates. A key with a value other than the default "
-        + "is marked, since the app's files may then be somewhere v9 does not look. Keys found:";
+    private readonly List<(string File, string Key, string Default, string? Override)> _settings = [];
 
-    private readonly string _appFolder;
-
-    /// <param name="appFolder">The folder with the app's project file and appsettings files</param>
-    public AppSettingsRemovedKeysDetector(string appFolder)
+    internal void Inspect(string file, AppSettingsDocument document)
     {
-        _appFolder = appFolder;
-    }
+        if (document.Section(SectionName) is not { } section)
+            return;
 
-    public MigrationResult Detect()
-    {
-        var found = new List<string>();
-        foreach (var file in EnumerateAppSettingsFiles())
+        foreach (var (key, property) in section)
         {
-            using var document = TryParse(file);
-            if (document is null || document.RootElement.ValueKind != JsonValueKind.Object)
-            {
+            if (!_defaults.TryGetValue(key, out var defaultValue))
                 continue;
-            }
 
-            if (
-                !TryGetProperty(document.RootElement, SectionName, out var section)
-                || section.ValueKind != JsonValueKind.Object
-            )
-            {
-                continue;
-            }
-
-            var relativeFile = Path.GetRelativePath(_appFolder, file);
-            foreach (var property in section.EnumerateObject())
-            {
-                if (!_defaults.TryGetValue(property.Name, out var defaultValue))
-                {
-                    continue;
-                }
-
-                var value = property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() : null;
-                var isDefault = string.Equals(
-                    (value ?? "").Trim('/', '\\'),
-                    defaultValue.Trim('/', '\\'),
-                    StringComparison.OrdinalIgnoreCase
-                );
-                found.Add(
-                    isDefault
-                        ? $"{relativeFile}: {SectionName}:{property.Name}"
-                        : $"{relativeFile}: {SectionName}:{property.Name} = {property.Value.GetRawText()} "
-                            + $"(not the default '{defaultValue}' - check where the app's files are)"
-                );
-            }
-        }
-
-        if (found.Count == 0)
-        {
-            return new MigrationResult();
-        }
-
-        var messages = new List<UpgradeMessage>();
-        messages.Warn(Summary);
-        messages.WarnRange(found);
-        return new MigrationResult(messages);
-    }
-
-    private IEnumerable<string> EnumerateAppSettingsFiles()
-    {
-        if (!Directory.Exists(_appFolder))
-        {
-            return [];
-        }
-
-        return Directory
-            .EnumerateFiles(_appFolder, "appsettings*.json", SearchOption.TopDirectoryOnly)
-            .Order(StringComparer.Ordinal);
-    }
-
-    private static JsonDocument? TryParse(string file)
-    {
-        try
-        {
-            return JsonDocument.Parse(
-                File.ReadAllBytes(file),
-                new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }
+            var value = property?.GetValueKind() == JsonValueKind.String ? property.GetValue<string>() : null;
+            var isDefault = string.Equals(
+                (value ?? "").Trim('/', '\\'),
+                defaultValue.Trim('/', '\\'),
+                StringComparison.OrdinalIgnoreCase
+            );
+            _settings.Add(
+                (file, $"{SectionName}:{key}", defaultValue, isDefault ? null : property?.ToJsonString() ?? "null")
             );
         }
-        catch (JsonException)
-        {
-            return null;
-        }
     }
 
-    /// <summary>Configuration keys are case-insensitive, so the section is looked up that way too.</summary>
-    private static bool TryGetProperty(JsonElement element, string name, out JsonElement value)
+    internal IReadOnlyList<UpgradeFinding> Report()
     {
-        foreach (var property in element.EnumerateObject())
+        var findings = new List<UpgradeFinding>();
+        if (_settings.Count > 0)
         {
-            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            findings.Add(
+                UpgradeFinding.Warning(
+                    "settings.obsoletePaths",
+                    ObsoletePathsSummary,
+                    [.. _settings.Select(entry => UpgradeEvidence.InApp(entry.File, 0, entry.Key))]
+                )
+            );
+            foreach (var setting in _settings)
             {
-                value = property.Value;
-                return true;
+                var isCustom = setting.Override is not null;
+                var message = isCustom
+                    ? $"{setting.File}: {setting.Key} = {setting.Override} "
+                        + $"(not the default '{setting.Default}' - check where the app's files are)"
+                    : $"{setting.File}: {setting.Key}";
+                findings.Add(
+                    UpgradeFinding.Warning(
+                        isCustom ? "settings.customPaths" : "settings.defaultPaths",
+                        message,
+                        [UpgradeEvidence.InApp(setting.File, 0, setting.Key)]
+                    )
+                );
             }
         }
-
-        value = default;
-        return false;
+        return findings;
     }
 }

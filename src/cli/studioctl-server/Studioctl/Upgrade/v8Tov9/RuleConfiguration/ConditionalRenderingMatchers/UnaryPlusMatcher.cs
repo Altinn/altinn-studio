@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>
 /// Matches unary operators like + (numeric coercion) and ! (logical negation)
 /// </summary>
-public class UnaryPlusMatcher : IExpressionMatcher
+internal class UnaryPlusMatcher : IExpressionMatcher
 {
     public bool CanMatch(Expression expression)
     {
@@ -25,7 +25,7 @@ public class UnaryPlusMatcher : IExpressionMatcher
         return false;
     }
 
-    public object? Match(Expression expression, ConversionContext context, List<string> debugInfo)
+    public object? Match(Expression expression, ConversionContext context)
     {
         if (expression is not UnaryExpression unaryExpr)
             return null;
@@ -35,19 +35,17 @@ public class UnaryPlusMatcher : IExpressionMatcher
         // Handle logical negation (!)
         if (op == "!" || op == "LogicalNot")
         {
-            var argument = context.ConvertBoolean(unaryExpr.Argument, debugInfo);
+            var argument = context.ConvertBoolean(unaryExpr.Argument);
             return argument == null ? null : new object[] { "not", argument };
         }
 
         // Handle unary minus for negative numbers
         if (op == "-" || op == "UnaryMinus" || op == "UnaryNegation")
         {
-            debugInfo.Add("Converting unary - (negative number)");
-
-            var argument = context.ConvertExpression(unaryExpr.Argument, debugInfo);
+            var argument = context.ConvertExpression(unaryExpr.Argument);
             if (argument == null)
             {
-                return context.Reject("❌ Failed to convert argument of unary - expression", debugInfo);
+                return context.Reject(ConditionalExpressionIssue.NegationArgument);
             }
 
             // If the argument is a number, negate it
@@ -63,19 +61,16 @@ public class UnaryPlusMatcher : IExpressionMatcher
             if (context.GetValueType(unaryExpr.Argument) == "number")
                 return new object[] { "minus", 0, argument };
 
-            return context.Reject("⚠️ Unary minus applied to non-numeric value", debugInfo);
+            return context.Reject(ConditionalExpressionIssue.NegationType);
         }
 
         // Numeric coercion must remain numeric. Returning the input unchanged loses
         // the distinction between +"01" and "01" during equality comparisons.
         if (context.GetValueType(unaryExpr.Argument) != "number")
         {
-            return context.Reject(
-                "Unary numeric coercion requires a present numeric input so undefined does not become zero",
-                debugInfo
-            );
+            return context.Reject(ConditionalExpressionIssue.NumericCoercion);
         }
-        var positiveArgument = context.ConvertExpression(unaryExpr.Argument, debugInfo);
+        var positiveArgument = context.ConvertExpression(unaryExpr.Argument);
         return positiveArgument == null ? null : new object[] { "plus", positiveArgument, 0 };
     }
 }

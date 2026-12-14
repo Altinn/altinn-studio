@@ -83,13 +83,13 @@ internal sealed class RemovedArgumentMigration
 
     public MigrationResult Migrate()
     {
-        var rewrites = new List<string>();
-        var rowsKept = new List<string>();
-        var unverified = new List<string>();
-        var languageRewrites = new List<string>();
-        var languageUnverified = new List<string>();
-        var implementations = new List<string>();
-        var remaining = new List<string>();
+        var rewrites = new List<(CSharpLocation Location, string Symbol, string Message)>();
+        var rowsKept = new List<UpgradeFinding>();
+        var unverified = new List<UpgradeFinding>();
+        var languageRewrites = new List<(CSharpLocation Location, string Symbol, string Message)>();
+        var languageUnverified = new List<UpgradeFinding>();
+        var implementations = new List<UpgradeFinding>();
+        var remaining = new List<UpgradeFinding>();
 
         // Snapshot: Update replaces list entries, which would invalidate a live enumerator.
         foreach (var file in _scanner.Files.ToArray())
@@ -105,20 +105,30 @@ internal sealed class RemovedArgumentMigration
                     continue;
                 }
 
-                var location = $"{file.RelativePath}:{file.GetLine(invocation)}";
+                var site = file.At(invocation);
                 if (_validationMethods.TryGetValue(name, out var v8Arity))
                 {
                     if (semanticModel is null)
                     {
                         if (invocation.ArgumentList.Arguments.Count == v8Arity)
                         {
-                            languageUnverified.Add($"{location}: {Describe(invocation)}");
+                            languageUnverified.Add(
+                                UpgradeFinding.Manual(
+                                    "csharp.rewrite.checkValidationLanguage",
+                                    $"{site.Format()}: {Describe(invocation)} - if this calls IValidationService, "
+                                        + "remove the language argument, which v9 removed. Validators run in the "
+                                        + "Language of the data accessor.",
+                                    [site.Evidence(name)]
+                                )
+                            );
                         }
                     }
                     else if (LanguageArgument(invocation, semanticModel) is { } languageArgument)
                     {
                         removed.Add(languageArgument);
-                        languageRewrites.Add($"{location}: removed {languageArgument.Expression} from {name}");
+                        languageRewrites.Add(
+                            (site, name, $"{site.Format()}: removed {languageArgument.Expression} from {name}")
+                        );
                     }
                     continue;
                 }
@@ -139,7 +149,7 @@ internal sealed class RemovedArgumentMigration
                 {
                     if (invocation.ArgumentList.Arguments.Any(LooksLikeRowRemovalOption))
                     {
-                        unverified.Add($"{location}: {Describe(invocation)}");
+                        unverified.Add(UnverifiedRowRemovalFinding(site, name, invocation));
                         reported.Add(Statement(invocation));
                     }
                     continue;
@@ -162,7 +172,7 @@ internal sealed class RemovedArgumentMigration
                 {
                     if (MayPassRowRemovalOption(invocation, candidates, semanticModel))
                     {
-                        unverified.Add($"{location}: {Describe(invocation)}");
+                        unverified.Add(UnverifiedRowRemovalFinding(site, name, invocation));
                         reported.Add(Statement(invocation));
                     }
                     continue;
@@ -174,7 +184,13 @@ internal sealed class RemovedArgumentMigration
                     && method.Parameters.Any(parameter => IsSdkRowRemovalOption(parameter.Type))
                 )
                 {
-                    rowsKept.Add($"{location}: {GetCleanAccessor}() kept hidden rows as null in v8");
+                    rowsKept.Add(
+                        UpgradeFinding.Manual(
+                            "csharp.rewrite.rowRemovalOptionRowsKept",
+                            $"{site.Format()}: {GetCleanAccessor}() kept hidden rows as null in v8 - {RowsKeptAdvice}",
+                            [site.Evidence(GetCleanAccessor)]
+                        )
+                    );
                     continue;
                 }
 
@@ -186,14 +202,20 @@ internal sealed class RemovedArgumentMigration
                     }
 
                     removed.Add(argument);
-                    var rewrite = $"{location}: removed {argument.Expression} from {name}";
+                    var rewrite = $"{site.Format()}: removed {argument.Expression} from {name}";
                     if (IsDeleteRow(argument, semanticModel))
                     {
-                        rewrites.Add(rewrite);
+                        rewrites.Add((site, name, rewrite));
                     }
                     else
                     {
-                        rowsKept.Add(rewrite);
+                        rowsKept.Add(
+                            UpgradeFinding.Manual(
+                                "csharp.rewrite.rowRemovalOptionRowsKept",
+                                $"{rewrite} - {RowsKeptAdvice}",
+                                [site.Evidence(name)]
+                            )
+                        );
                     }
                 }
             }
@@ -212,69 +234,53 @@ internal sealed class RemovedArgumentMigration
             {
                 if (!reported.Contains(reference))
                 {
-                    remaining.Add($"{current.RelativePath}:{current.GetLine(reference)}: {Describe(reference)}");
+                    var site = current.At(reference);
+                    remaining.Add(
+                        UpgradeFinding.Manual(
+                            "csharp.rewrite.removedRowRemovalOptionType",
+                            $"{site.Format()}: {Describe(reference)} - RowRemovalOption was removed in v9, which always "
+                                + "deletes hidden repeating group rows. Remove the use.",
+                            [site.Evidence(TypeName)]
+                        )
+                    );
                 }
             }
         }
 
-        var messages = new List<UpgradeMessage>();
-        if (rewrites.Count > 0)
-        {
-            messages.Warn(
-                "v9 always deletes hidden repeating group rows, as RowRemovalOption.DeleteRow did. Removed the argument:"
-            );
-            messages.WarnRange(rewrites);
-        }
+        var findings = new List<UpgradeFinding>();
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.removedRowRemovalOption",
+            "v9 always deletes hidden repeating group rows, as RowRemovalOption.DeleteRow did. Removed the argument:",
+            rewrites
+        );
+        findings.AddRange(rowsKept);
+        findings.AddRange(unverified);
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.removedValidationLanguage",
+            "v9 validates, and translates the issues, in the Language of the data accessor. Removed the language "
+                + "argument from IValidationService calls; check that the accessor has the language that was passed:",
+            languageRewrites
+        );
+        findings.AddRange(languageUnverified);
+        findings.AddRange(implementations);
+        findings.AddRange(remaining);
 
-        foreach (var location in rowsKept)
-        {
-            messages.Todo($"{location} - {RowsKeptAdvice}");
-        }
-
-        foreach (var location in unverified)
-        {
-            messages.Todo(
-                $"{location} - if this calls the SDK, remove the RowRemovalOption argument, which v9 removed. If it "
-                    + $"passed anything but RowRemovalOption.DeleteRow: {RowsKeptAdvice}"
-            );
-        }
-
-        if (languageRewrites.Count > 0)
-        {
-            messages.Warn(
-                "v9 validates, and translates the issues, in the Language of the data accessor. Removed the language "
-                    + "argument from IValidationService calls; check that the accessor has the language that was passed:"
-            );
-            messages.WarnRange(languageRewrites);
-        }
-
-        foreach (var location in languageUnverified)
-        {
-            messages.Todo(
-                $"{location} - if this calls IValidationService, remove the language argument, which v9 removed. "
-                    + "Validators run in the Language of the data accessor."
-            );
-        }
-
-        foreach (var implementation in implementations)
-        {
-            messages.Todo(
-                $"{implementation} - v9 removed the language parameter from IValidationService.ValidateInstanceAtTask "
-                    + "and ValidateIncrementalFormData. Remove it from the implementation; validation runs in the "
-                    + "Language of the data accessor."
-            );
-        }
-
-        foreach (var location in remaining)
-        {
-            messages.Todo(
-                $"{location} - RowRemovalOption was removed in v9, which always deletes hidden repeating group "
-                    + "rows. Remove the use."
-            );
-        }
-
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: findings);
     }
+
+    private static UpgradeFinding UnverifiedRowRemovalFinding(
+        CSharpLocation site,
+        string name,
+        InvocationExpressionSyntax invocation
+    ) =>
+        UpgradeFinding.Manual(
+            "csharp.rewrite.checkRowRemovalOption",
+            $"{site.Format()}: {Describe(invocation)} - if this calls the SDK, remove the RowRemovalOption argument, "
+                + $"which v9 removed. If it passed anything but RowRemovalOption.DeleteRow: {RowsKeptAdvice}",
+            [site.Evidence(name)]
+        );
 
     /// <summary>
     /// The argument a call to the SDK's validation service passes to the removed <c>language</c> parameter, by position
@@ -345,7 +351,7 @@ internal sealed class RemovedArgumentMigration
     /// The app types that implement the SDK's <c>IValidationService</c>, whose methods lost their <c>language</c>
     /// parameter. Without a semantic model, the types that list an interface of that name, which may be the app's own.
     /// </summary>
-    private static IEnumerable<string> ValidationServiceImplementations(
+    private static IEnumerable<UpgradeFinding> ValidationServiceImplementations(
         ScannedCSharpFile file,
         SemanticModel? semanticModel
     )
@@ -354,7 +360,16 @@ internal sealed class RemovedArgumentMigration
         {
             return CSharpSyntaxQueries
                 .TypesImplementing(file, _validationInterface)
-                .Select(match => $"{match.Location}: {match.Symbol}, if it is the SDK's IValidationService");
+                .Select(match =>
+                    UpgradeFinding.Manual(
+                        "csharp.rewrite.validationServiceImplementation",
+                        $"{match.Site.Format()}: {match.Symbol}, if it is the SDK's IValidationService - v9 removed the "
+                            + "language parameter from IValidationService.ValidateInstanceAtTask and "
+                            + "ValidateIncrementalFormData. Remove it from the implementation; validation runs in the "
+                            + "Language of the data accessor.",
+                        [match.Site.Evidence(ValidationInterface)]
+                    )
+                );
         }
 
         return file
@@ -366,7 +381,17 @@ internal sealed class RemovedArgumentMigration
                     && (IsSdkValidationService(named) || named.AllInterfaces.Any(IsSdkValidationService))
                 ) == true
             )
-            .Select(type => $"{file.RelativePath}:{file.GetLine(type)}: {type.Identifier.ValueText}");
+            .Select(type =>
+            {
+                var site = file.At(type);
+                return UpgradeFinding.Manual(
+                    "csharp.rewrite.validationServiceImplementation",
+                    $"{site.Format()}: {type.Identifier.ValueText} - v9 removed the language parameter from "
+                        + "IValidationService.ValidateInstanceAtTask and ValidateIncrementalFormData. Remove it from "
+                        + "the implementation; validation runs in the Language of the data accessor.",
+                    [site.Evidence(ValidationInterface)]
+                );
+            });
     }
 
     private static bool IsSdkValidationService(INamedTypeSymbol type) =>

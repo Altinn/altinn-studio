@@ -8,7 +8,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressi
 
 // Unlike conditional rendering, calculations need the value returned by the whole function,
 // including assignments and branch-local returns. Unsupported JS semantics stay in C#.
-internal sealed partial class CalculationExpressionConverter
+internal sealed partial class CalculationExpressionConverter(CalculationInputOptions inputOptions)
 {
     private const int ExecutionStepLimit = 4096;
     private const int ExpandedNodeLimit = 8000;
@@ -40,8 +40,6 @@ internal sealed partial class CalculationExpressionConverter
     private readonly HashSet<string> _constants = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IFunction> _helpers = new(StringComparer.Ordinal);
     private readonly HashSet<string> _activeHelpers = new(StringComparer.Ordinal);
-    private IReadOnlyDictionary<string, IReadOnlyList<string>> _selectionOptions =
-        new Dictionary<string, IReadOnlyList<string>>();
     private readonly Dictionary<string, Value> _selections = new(StringComparer.Ordinal);
     public bool MayReturnNull { get; private set; }
 
@@ -49,22 +47,19 @@ internal sealed partial class CalculationExpressionConverter
         JavaScriptFunction function,
         DataProcessingRule rule,
         DataModelTypeResolver types,
-        string model,
-        IReadOnlySet<string>? numericOptionInputs = null,
-        IReadOnlyDictionary<string, IReadOnlyList<string>>? selectionOptions = null
+        string model
     )
     {
         _parameter = function.ParameterName;
         _steps = 0;
         if (function.FunctionAst?.Body is not BlockStatement body)
-            throw new NotSupportedException("Only block-bodied calculations are supported.");
+            throw new CalculationRejectedException(CalculationIssue.FunctionBody);
         if (function.FunctionAst.Async || function.FunctionAst.Generator)
-            throw new NotSupportedException("Async and generator functions do not return calculation values directly.");
+            throw new CalculationRejectedException(CalculationIssue.AsyncFunction);
         _constants.Clear();
         _helpers.Clear();
         _activeHelpers.Clear();
         _selections.Clear();
-        _selectionOptions = selectionOptions ?? new Dictionary<string, IReadOnlyList<string>>();
         foreach (var statement in body.Body)
             ValidateDeclarations(statement, 0);
         var values = new Dictionary<string, Value>(StringComparer.Ordinal);
@@ -78,16 +73,15 @@ internal sealed partial class CalculationExpressionConverter
                 "int" or "long" or "decimal" or "double" or "float" => Kind.Number,
                 "string" => Kind.String,
                 "bool" => Kind.Boolean,
-                _ => throw new NotSupportedException($"Input '{path}' has an unsupported or unresolved model type."),
+                _ => throw new CalculationRejectedException(CalculationIssue.InputType, path),
             };
+            var options = kind == Kind.String ? inputOptions.ForField(path) : default;
             values["input:" + name] = new(
                 Call("dataModel", path, model),
                 kind,
                 MayBeMissing: true,
-                NumericString: kind == Kind.String
-                    && numericOptionInputs?.Contains(NumericOptionInputs.Normalize(path)) == true,
-                SelectionString: kind == Kind.String
-                    && _selectionOptions.ContainsKey(NumericOptionInputs.Normalize(path))
+                NumericString: options.Numeric,
+                SelectionString: options.Selections.Count > 0
             );
         }
         ReserveBuiltinBindings(body.Body.ToArray(), values);
@@ -103,7 +97,7 @@ internal sealed partial class CalculationExpressionConverter
             _ => false,
         };
         if (!compatible)
-            throw new NotSupportedException("Result requires conversion to a different model value type.");
+            throw new CalculationRejectedException(CalculationIssue.OutputConversion);
         // A bare null is an invalid calculation definition, even though a calculation may return null.
         return ExpressionSimplifier.Simplify(result.Expression) ?? Call("if", true, null, null);
     }
@@ -111,7 +105,7 @@ internal sealed partial class CalculationExpressionConverter
     private Value Execute(IReadOnlyList<Statement> statements, Dictionary<string, Value> values)
     {
         if (++_steps > ExecutionStepLimit)
-            throw new NotSupportedException("Calculation would produce an excessively large expression.");
+            throw new CalculationRejectedException(CalculationIssue.ExpressionComplexity);
         if (statements.Count == 0)
             return new(null, Kind.Undefined);
         var statement = statements[0];
@@ -141,11 +135,11 @@ internal sealed partial class CalculationExpressionConverter
                         || (values.TryGetValue(id.Name, out var existing) && existing.Kind != Kind.Uninitialized)
                         || _helpers.ContainsKey(id.Name)
                     )
-                        throw new NotSupportedException("Destructured, shadowed, or repeated local declaration.");
+                        throw new CalculationRejectedException(CalculationIssue.LocalDeclaration);
                     if (variable.Init is IFunction helper)
                     {
                         if (!_helpers.TryAdd(id.Name, helper))
-                            throw new NotSupportedException("Repeated helper declaration.");
+                            throw new CalculationRejectedException(CalculationIssue.DuplicateHelper);
                         values.Remove(id.Name);
                     }
                     else if (TrySelectionList(variable.Init, values, out var selection))
@@ -201,7 +195,7 @@ internal sealed partial class CalculationExpressionConverter
             case EmptyStatement:
                 break;
             default:
-                throw new NotSupportedException($"Statement '{statement.Type}' requires C# conversion.");
+                throw new CalculationRejectedException(CalculationIssue.Statement, statement.Type.ToString());
         }
         return Execute(remaining, values);
     }
@@ -209,7 +203,7 @@ internal sealed partial class CalculationExpressionConverter
     private Value Read(Expression? expression, Dictionary<string, Value> values)
     {
         if (++_steps > ExecutionStepLimit)
-            throw new NotSupportedException("Calculation would produce an excessively large expression.");
+            throw new CalculationRejectedException(CalculationIssue.ExpressionComplexity);
         switch (expression)
         {
             case null:
@@ -229,7 +223,7 @@ internal sealed partial class CalculationExpressionConverter
                     or double
                     or float
                         when !double.IsFinite(System.Convert.ToDouble(literal.Value, CultureInfo.InvariantCulture)) =>
-                        throw new NotSupportedException("Non-finite numeric literal."),
+                        throw new CalculationRejectedException(CalculationIssue.NonFiniteNumber),
                     int or long or double or float => new(
                         JsonValue.Create(
                             System.Convert.ToDouble(literal.Value, System.Globalization.CultureInfo.InvariantCulture)
@@ -240,7 +234,7 @@ internal sealed partial class CalculationExpressionConverter
                             System.Globalization.CultureInfo.InvariantCulture
                         ) != 0
                     ),
-                    _ => throw new NotSupportedException("Unsupported literal."),
+                    _ => throw new CalculationRejectedException(CalculationIssue.Literal),
                 };
             case Identifier identifier when identifier.Name == _parameter:
                 return new(JsonValue.Create(true), Kind.Object);
@@ -255,7 +249,7 @@ internal sealed partial class CalculationExpressionConverter
                 }
                 if (key?.StartsWith("input:", StringComparison.Ordinal) == true)
                     return new(null, Kind.Undefined);
-                throw new NotSupportedException("Unknown variable or member access.");
+                throw new CalculationRejectedException(CalculationIssue.UnknownVariable);
             case ConditionalExpression conditional:
                 if (TryNumericDefault(conditional, values, out var defaulted))
                     return defaulted;
@@ -281,7 +275,7 @@ internal sealed partial class CalculationExpressionConverter
                     return Select(Call("equals", left.Expression, null), fallback, left with { MayBeMissing = false });
                 }
                 if (op is not ("LogicalAnd" or "LogicalOr"))
-                    throw new NotSupportedException("Unsupported logical operator.");
+                    throw new CalculationRejectedException(CalculationIssue.LogicalOperator);
                 Refine(logical.Left, refined, op == "LogicalAnd");
                 var right = Read(logical.Right, refined);
                 if (
@@ -311,7 +305,7 @@ internal sealed partial class CalculationExpressionConverter
                         when argument.Expression is JsonValue scalar && scalar.TryGetValue<double>(out var number) =>
                         new(JsonValue.Create(-number), Kind.Number),
                     "UnaryNegation" => new(Call("multiply", Numeric(argument).Expression, -1), Kind.Number),
-                    _ => throw new NotSupportedException("Unsupported unary operator."),
+                    _ => throw new CalculationRejectedException(CalculationIssue.UnaryOperator),
                 };
             case BinaryExpression binary:
                 return Binary(binary, Read(binary.Left, values), Read(binary.Right, values));
@@ -322,18 +316,16 @@ internal sealed partial class CalculationExpressionConverter
             case ChainExpression chain:
                 return Read(chain.Expression, values);
             default:
-                throw new NotSupportedException($"Expression '{expression.Type}' requires C# conversion.");
+                throw new CalculationRejectedException(CalculationIssue.Expression, expression.Type.ToString());
         }
     }
 
     private static Value CheckedInput(Value value)
     {
         if (value.Kind == Kind.Uninitialized)
-            throw new NotSupportedException("Local binding is read before initialization.");
+            throw new CalculationRejectedException(CalculationIssue.UninitializedLocal);
         if (value.Kind == Kind.String && value.MayBeMissing && !value.NumericString && !value.SelectionString)
-            throw new NotSupportedException(
-                "String inputs require JS semantics for numeric coercion and reserved expression strings."
-            );
+            throw new CalculationRejectedException(CalculationIssue.StringCoercion);
         return value;
     }
 
@@ -346,7 +338,7 @@ internal sealed partial class CalculationExpressionConverter
             if (strict && (left.Kind is Kind.Null or Kind.Undefined || right.Kind is Kind.Null or Kind.Undefined))
             {
                 if (left.MayBeUndefined || right.MayBeUndefined)
-                    throw new NotSupportedException("Strict equality distinguishes a computed undefined from null.");
+                    throw new CalculationRejectedException(CalculationIssue.StrictUndefined);
                 JsonNode? strictEqual;
                 if (left.Kind is Kind.Null or Kind.Undefined && right.Kind is Kind.Null or Kind.Undefined)
                     strictEqual = JsonValue.Create(left.Kind == right.Kind);
@@ -355,9 +347,7 @@ internal sealed partial class CalculationExpressionConverter
                     var absent = left.Kind is Kind.Null or Kind.Undefined ? left : right;
                     var subject = left.Kind is Kind.Null or Kind.Undefined ? right : left;
                     if (subject.MayBeUndefined)
-                        throw new NotSupportedException(
-                            "Strict equality distinguishes a computed undefined from null."
-                        );
+                        throw new CalculationRejectedException(CalculationIssue.StrictUndefined);
                     // Configured inputs are always present and scalar or null after legacy binding.
                     strictEqual =
                         absent.Kind == Kind.Undefined || !subject.MayBeMissing
@@ -409,7 +399,7 @@ internal sealed partial class CalculationExpressionConverter
                 || left.MayBeMissing
                 || right.MayBeMissing
             )
-                throw new NotSupportedException("Equality requires JS coercion or distinguishes missing values.");
+                throw new CalculationRejectedException(CalculationIssue.EqualityCoercion);
             // Keep numeric equality numeric, including signed zero and decimal scale.
             var equal =
                 left.Kind == Kind.Number
@@ -433,16 +423,16 @@ internal sealed partial class CalculationExpressionConverter
                 && (leftText + rightText).ToLowerInvariant() is not ("null" or "true" or "false")
             )
                 return new(JsonValue.Create(leftText + rightText), Kind.String);
-            throw new NotSupportedException("Concatenation could produce a reserved expression string.");
+            throw new CalculationRejectedException(CalculationIssue.ReservedConcatenation);
         }
         if (op == "Addition" && (left.Kind == Kind.String || right.Kind == Kind.String))
-            throw new NotSupportedException("String addition concatenates values instead of adding numbers.");
+            throw new CalculationRejectedException(CalculationIssue.StringAddition);
         if (
             left.Kind == Kind.String
             && right.Kind == Kind.String
             && op is "GreaterThan" or "GreaterThanOrEqual" or "LessThan" or "LessThanOrEqual"
         )
-            throw new NotSupportedException("Comparing two strings requires lexicographic ordering.");
+            throw new CalculationRejectedException(CalculationIssue.StringOrdering);
         var a = Numeric(left);
         var b = Numeric(right);
         var function = op switch
@@ -455,10 +445,10 @@ internal sealed partial class CalculationExpressionConverter
             "GreaterThanOrEqual" => "greaterThanEq",
             "LessThan" => "lessThan",
             "LessThanOrEqual" => "lessThanEq",
-            _ => throw new NotSupportedException($"Operator '{op}' requires C# conversion."),
+            _ => throw new CalculationRejectedException(CalculationIssue.Operator, op),
         };
         if (op == "Division" && !b.NonZero)
-            throw new NotSupportedException("Division is not guarded against a zero denominator.");
+            throw new CalculationRejectedException(CalculationIssue.ZeroDenominator);
         if (op == "Division" && JsonNode.DeepEquals(a.Expression, b.Expression))
             return new(JsonValue.Create(1), Kind.Number, NonZero: true);
         // Expression arguments are eager. An unreachable branch must remain safe to evaluate.
@@ -544,7 +534,7 @@ internal sealed partial class CalculationExpressionConverter
                 Kind.Number
             );
         }
-        throw new NotSupportedException("Numeric coercion of strings or missing inputs requires C# conversion.");
+        throw new CalculationRejectedException(CalculationIssue.NumericCoercion);
     }
 
     private static JsonNode? Truthy(Value value) =>
@@ -559,7 +549,7 @@ internal sealed partial class CalculationExpressionConverter
                 Call("notEquals", value.Expression, "")
             ),
             Kind.Boolean => value.MayBeMissing ? Call("equals", value.Expression, true) : value.Expression,
-            _ => throw new NotSupportedException("Unsupported truthiness."),
+            _ => throw new CalculationRejectedException(CalculationIssue.Truthiness),
         };
 
     private void ValidateDeclarations(Statement statement, int depth)
@@ -572,9 +562,9 @@ internal sealed partial class CalculationExpressionConverter
                     && declaration.Kind.ToString() != "Var"
                     && !declaration.Declarations.All(variable => IsSelectionListInitializer(variable.Init))
                 )
-                    throw new NotSupportedException("Nested block-scoped declarations require C# conversion.");
+                    throw new CalculationRejectedException(CalculationIssue.BlockDeclaration);
                 if (depth > 0 && declaration.Declarations.Any(variable => variable.Init is IFunction))
-                    throw new NotSupportedException("Conditionally declared helpers require C# conversion.");
+                    throw new CalculationRejectedException(CalculationIssue.ConditionalHelper);
                 if (declaration.Kind.ToString() == "Const")
                     foreach (var variable in declaration.Declarations)
                         if (variable.Id is Identifier id)
@@ -590,9 +580,7 @@ internal sealed partial class CalculationExpressionConverter
                             && declaration.Declarations.Any(variable => IsSelectionListInitializer(variable.Init))
                         )
                 )
-                    throw new NotSupportedException(
-                        "Block-local selection lists with early returns require C# conversion."
-                    );
+                    throw new CalculationRejectedException(CalculationIssue.ConditionalSelection);
                 foreach (var child in block.Body)
                     ValidateDeclarations(child, depth + 1);
                 break;
@@ -690,7 +678,7 @@ internal sealed partial class CalculationExpressionConverter
             && yes.Kind is not (Kind.Null or Kind.Undefined)
             && no.Kind is not (Kind.Null or Kind.Undefined)
         )
-            throw new NotSupportedException("Branches return different JS value types.");
+            throw new CalculationRejectedException(CalculationIssue.BranchTypes);
         return new(
             Call("if", condition, yes.Expression, no.Expression),
             yes.Kind is Kind.Null or Kind.Undefined ? no.Kind : yes.Kind,
@@ -714,7 +702,7 @@ internal sealed partial class CalculationExpressionConverter
         while (pending.TryPop(out var current))
         {
             if (++count > ExpandedNodeLimit || current.Depth > ExpandedDepthLimit)
-                throw new NotSupportedException("Expanded calculation exceeds the size limit.");
+                throw new CalculationRejectedException(CalculationIssue.ExpansionLimit);
             if (current.Node is JsonArray array)
                 foreach (var child in array.OfType<JsonNode>())
                     pending.Push((child, current.Depth + 1));

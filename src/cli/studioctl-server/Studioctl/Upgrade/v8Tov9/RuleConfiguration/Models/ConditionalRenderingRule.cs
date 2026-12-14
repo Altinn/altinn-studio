@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
 /// <summary>
 /// Represents a conditional rendering rule from RuleConfiguration.json
 /// </summary>
-public class ConditionalRenderingRule
+internal class ConditionalRenderingRule
 {
     [JsonPropertyName("selectedFunction")]
     public string? SelectedFunction { get; set; }
@@ -20,6 +20,10 @@ public class ConditionalRenderingRule
     [JsonPropertyName("selectedFields")]
     public Dictionary<string, string>? SelectedFields { get; set; }
 
+    // A repeated group's field contains index placeholders. Its layout component does not.
+    internal IEnumerable<string> ComponentIds() =>
+        SelectedFields?.Values.Select(LegacyRulePath.WithoutPlaceholders) ?? [];
+
     [JsonPropertyName("repeatingGroup")]
     public RepeatingGroupConfig? RepeatingGroup { get; set; }
 }
@@ -27,7 +31,7 @@ public class ConditionalRenderingRule
 /// <summary>
 /// Configuration for repeating groups in conditional rendering
 /// </summary>
-public class RepeatingGroupConfig
+internal class RepeatingGroupConfig
 {
     [JsonPropertyName("groupId")]
     public string? GroupId { get; set; }

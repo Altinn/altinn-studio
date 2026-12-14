@@ -1,3 +1,5 @@
+using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -5,97 +7,64 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 
 /// <summary>
-/// Updates Program.cs to register IDataProcessor implementations
+/// One registration document for all layout sets in the calculation rule. Rewrites compose
+/// in discovery order. The caller receives at most one edit against the original bytes.
 /// </summary>
-internal sealed class ProgramCsUpdater
+internal sealed class ProgramCsUpdater(string root)
 {
-    private readonly string _appBasePath;
+    private readonly Lazy<Source?> _source = new(() => Read(root));
+    private readonly List<string> _registered = [];
+    private CompilationUnitSyntax? _updated;
 
-    public ProgramCsUpdater(string appBasePath)
+    internal bool TryRegister(string className)
     {
-        _appBasePath = appBasePath;
+        if (_source.Value is not { } source)
+            return false;
+        var rewriter = new ProgramCsRewriter(className);
+        if (rewriter.Visit(_updated ?? source.Root) is not CompilationUnitSyntax next || !rewriter.RegistrationAdded)
+            return false;
+        _registered.Add(className);
+        _updated = next;
+        return true;
     }
 
-    /// <summary>
-    /// Register a data processor in Program.cs using Roslyn
-    /// </summary>
-    /// <param name="className">The class name (e.g., "ChangenameDataProcessor")</param>
-    /// <returns>True if registration was added or already exists, false if Program.cs not found</returns>
-    public bool RegisterDataProcessor(string className)
+    internal (WorkspaceEdit.WriteFile Edit, CompilationUnitSyntax Root, ValueList<string> Classes)? PlanEdit()
     {
-        // Try with App folder first, then without
-        var programCsPath = Path.Combine(_appBasePath, "App", "Program.cs");
-        if (!File.Exists(programCsPath))
-        {
-            programCsPath = Path.Combine(_appBasePath, "Program.cs");
-        }
+        if (_updated is null || _source.Value is not { } source)
+            return null;
+        var updatedRoot = AddNamespace(_updated);
+        var updated = updatedRoot.ToFullString();
+        var edit = AppFile.RewriteCSharp(source.Path, source.Original, updated);
+        return source.Original.AsSpan().SequenceEqual(edit.Proposed) ? null : (edit, updatedRoot, [.. _registered]);
+    }
 
-        if (!File.Exists(programCsPath))
-        {
-            UpgradeConsole.WriteLine($"Warning: Program.cs not found at {programCsPath}");
-            return false;
-        }
+    private sealed record Source(string Path, byte[] Original, CompilationUnitSyntax Root);
 
-        var content = File.ReadAllText(programCsPath);
+    private static Source? Read(string root)
+    {
+        if (UpgradeApp.Find(root, AppPaths.Program) is not { } path)
+            return null;
+        var input = File.ReadAllBytes(path);
+        if (!AppFile.TryDecodeUtf8(input, out var decoded))
+            return null;
 
-        // Parse the file using Roslyn
-        var tree = CSharpSyntaxTree.ParseText(content);
-        var root = tree.GetRoot();
+        return new Source(path, input, CSharpSyntaxTree.ParseText(decoded.Text).GetCompilationUnitRoot());
+    }
 
-        // Use the rewriter to add the registration
-        var rewriter = new ProgramCsRewriter(className);
-        var newRoot = rewriter.Visit(root);
+    private static CompilationUnitSyntax AddNamespace(CompilationUnitSyntax root)
+    {
+        if (root.Usings.Any(directive => directive.Name?.ToString() == DataProcessorFile.GeneratedNamespace))
+            return root;
 
-        if (!rewriter.RegistrationAdded)
-        {
-            UpgradeConsole.WriteLine($"Warning: Could not find RegisterCustomAppServices method in {programCsPath}");
-            UpgradeConsole.WriteLine($"Please manually add: services.AddTransient<IDataProcessor, {className}>();");
-            UpgradeConsole.WriteLine(
-                $"Please manually add: services.AddTransient<IDataWriteProcessor, {className}>();"
-            );
-            return false;
-        }
+        var directive = SyntaxFactory
+            .UsingDirective(SyntaxFactory.ParseName(DataProcessorFile.GeneratedNamespace))
+            .WithUsingKeyword(SyntaxFactory.Token(SyntaxKind.UsingKeyword).WithTrailingTrivia(SyntaxFactory.Space));
+        if (root.Usings.Count == 0)
+            return root.AddUsings(directive.WithTrailingTrivia(SyntaxFactory.LineFeed));
 
-        // Check if the using statement needs to be added
-        var compilationUnit = newRoot as CompilationUnitSyntax;
-        if (compilationUnit != null)
-        {
-            var hasUsingStatement = compilationUnit.Usings.Any(u =>
-                u.Name?.ToString() == "Altinn.App.Logic.ConvertedLegacyRules"
-            );
-
-            if (!hasUsingStatement)
-            {
-                // Add the using statement - copy trivia from an existing using statement
-                var newUsing = SyntaxFactory
-                    .UsingDirective(SyntaxFactory.ParseName("Altinn.App.Logic.ConvertedLegacyRules"))
-                    .WithUsingKeyword(
-                        SyntaxFactory.Token(SyntaxKind.UsingKeyword).WithTrailingTrivia(SyntaxFactory.Space)
-                    );
-
-                // If there are existing usings, copy the trivia pattern from the last one
-                if (compilationUnit.Usings.Count > 0)
-                {
-                    var lastUsing = compilationUnit.Usings[^1];
-                    newUsing = newUsing
-                        .WithLeadingTrivia(lastUsing.GetLeadingTrivia())
-                        .WithTrailingTrivia(lastUsing.GetTrailingTrivia());
-                }
-                else
-                {
-                    newUsing = newUsing.WithTrailingTrivia(SyntaxFactory.LineFeed);
-                }
-
-                compilationUnit = compilationUnit.AddUsings(newUsing);
-                newRoot = compilationUnit;
-            }
-        }
-
-        // Write back the updated content
-        // Use ToFullString() to preserve original formatting as much as possible
-        File.WriteAllText(programCsPath, newRoot.ToFullString());
-        UpgradeConsole.WriteLine($"  Registered {className} in Program.cs");
-
-        return true;
+        var last = root.Usings[^1];
+        return root.AddUsings(
+            directive.WithLeadingTrivia(last.GetLeadingTrivia()).WithTrailingTrivia(last.GetTrailingTrivia())
+        );
     }
 }

@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
 /// <summary>
 /// Represents a data processing rule (ruleConnection) from RuleConfiguration.json
 /// </summary>
-public class DataProcessingRule
+internal class DataProcessingRule
 {
     [JsonPropertyName("selectedFunction")]
     public string? SelectedFunction { get; set; }

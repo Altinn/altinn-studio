@@ -96,8 +96,8 @@ internal sealed class MisspelledApiMigration
 
     public MigrationResult Migrate()
     {
-        var changes = new List<string>();
-        var unverified = new List<string>();
+        var changes = new List<(CSharpLocation Location, string Symbol, string Message)>();
+        var unverified = new List<(CSharpLocation Location, string Symbol, string Message)>();
 
         // Every file is rewritten against the same compilation before any is written back: an Update
         // re-roots the compilation, after which a reference in a later file to an app member this step
@@ -123,31 +123,25 @@ internal sealed class MisspelledApiMigration
             _scanner.Update(file, root);
         }
 
-        var messages = new List<UpgradeMessage>();
-        if (changes.Count > 0)
-        {
-            messages.Warn(
-                "Renamed misspelled SDK APIs to their v9 US English spellings. Only C# names changed - "
-                    + "routes and JSON keys are unaffected. Rewrites:"
-            );
-            messages.WarnRange(changes);
-        }
-
-        // Unverified names are warnings, not to-dos: most occurrences of an ambiguous name are the
-        // app's own symbols, and a genuine SDK reference that slips through fails the build, which
-        // is loud enough.
-        if (unverified.Count > 0)
-        {
-            messages.Warn(
-                "These occurrences of renamed SDK names could not be verified without a compilation - "
-                    + "if one refers to the SDK, apply the US English spelling by hand (for example "
-                    + "Organisation -> Organization, Analyse -> Analyze); if it is the app's own symbol, "
-                    + "leave it alone:"
-            );
-            messages.WarnRange(unverified);
-        }
-
-        return new MigrationResult(messages);
+        var findings = new List<UpgradeFinding>();
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.correctSpelling",
+            "Renamed misspelled SDK APIs to their v9 US English spellings. Only C# names changed - "
+                + "routes and JSON keys are unaffected. Rewrites:",
+            changes
+        );
+        // Ambiguous names are often the app's own. Unverified SDK names are advisory.
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.checkSpelling",
+            "These occurrences of renamed SDK names could not be verified without a compilation - "
+                + "if one refers to the SDK, apply the US English spelling by hand (for example "
+                + "Organisation -> Organization, Analyse -> Analyze); if it is the app's own symbol, "
+                + "leave it alone:",
+            unverified
+        );
+        return new MigrationResult(findings: findings);
     }
 
     private sealed class Rewriter : CSharpSyntaxRewriter
@@ -161,10 +155,10 @@ internal sealed class MisspelledApiMigration
             _semanticModel = file.SemanticModel;
         }
 
-        public List<string> Changes { get; } = [];
+        public List<(CSharpLocation Location, string Symbol, string Message)> Changes { get; } = [];
 
         /// <summary>Ambiguous-name occurrences that could not be classified for lack of a semantic model.</summary>
-        public List<string> Unverified { get; } = [];
+        public List<(CSharpLocation Location, string Symbol, string Message)> Unverified { get; } = [];
 
         public override SyntaxToken VisitToken(SyntaxToken token)
         {
@@ -197,7 +191,8 @@ internal sealed class MisspelledApiMigration
 
             if (_semanticModel is null)
             {
-                Unverified.Add($"{_file.RelativePath}:{_file.GetLine(parent)}: {token.ValueText}");
+                var site = _file.At(parent);
+                Unverified.Add((site, token.ValueText, $"{site.Format()}: {token.ValueText}"));
                 return token;
             }
 
@@ -208,7 +203,8 @@ internal sealed class MisspelledApiMigration
 
         private SyntaxToken Rename(SyntaxToken token, SyntaxNode parent, string replacement)
         {
-            Changes.Add($"{_file.RelativePath}:{_file.GetLine(parent)}: {token.ValueText} -> {replacement}");
+            var site = _file.At(parent);
+            Changes.Add((site, token.ValueText, $"{site.Format()}: {token.ValueText} -> {replacement}"));
             return SyntaxFactory.Identifier(replacement).WithTriviaFrom(token);
         }
     }

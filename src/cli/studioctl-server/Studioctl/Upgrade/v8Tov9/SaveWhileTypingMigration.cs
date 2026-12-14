@@ -11,41 +11,38 @@ internal static class SaveWhileTypingMigration
 {
     private const int DisabledSaveWhileTypingTimeout = 4000;
 
-    public static async Task<string?> Migrate(string projectFolder)
+    internal static UpgradeFinding? Apply(LayoutMigrationWorkspace workspace)
     {
-        var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
-        if (workspace is null)
+        var disabledComponents = new List<(string Path, string Type, string? Id)>();
+        workspace.ApplyDocuments(document => MigrateNode(document.Root, document.RelativePath, disabledComponents));
+        if (disabledComponents.Count == 0)
             return null;
 
-        var warning = Apply(workspace);
-        await workspace.Save();
-        return warning;
-    }
-
-    internal static string? Apply(LayoutMigrationWorkspace workspace)
-    {
-        var disabledComponents = new List<DisabledComponent>();
-        workspace.ApplyDocuments(document => MigrateNode(document.Root, document.FilePath, disabledComponents));
-        return disabledComponents.Count == 0 ? null : DisabledWarning(disabledComponents);
-    }
-
-    // File names only, since a later step moves layout-set folders to task folders.
-    private static string DisabledWarning(List<DisabledComponent> disabledComponents)
-    {
+        // Only the file name stays the same through the subsequent task-folder moves.
         var locations = disabledComponents
-            .GroupBy(component => component.FilePath, StringComparer.Ordinal)
+            .GroupBy(component => component.Path, StringComparer.Ordinal)
             .Select(file =>
-                $"{Path.GetFileName(file.Key)} ({string.Join(", ", file.Select(component => $"{component.Type} '{component.Id}'"))})"
+                $"{Path.GetFileName(file.Key)} ({string.Join(", ", file.Select(component => $"{component.Type} '{component.Id ?? "<unknown>"}'"))})"
             );
-        return $"`saveWhileTyping` was set to `false` on {disabledComponents.Count} component(s): "
+        var message =
+            $"`saveWhileTyping` was set to `false` on {disabledComponents.Count} component(s): "
             + $"{string.Join(", ", locations)}. Boolean values are no longer supported, so they were set to "
             + $"{DisabledSaveWhileTypingTimeout} milliseconds to wait considerably longer before saving while the "
             + "user types than the default of 400 milliseconds. To further reduce the number of automatic saves, "
             + "set `autoSaveBehavior` to `onChangePage`, either for all tasks in App/ui/Settings.json or for one "
             + "task under `pages` in App/ui/<task>/Settings.json.";
+        return UpgradeFinding.Warning(
+            "layouts.saveWhileTyping",
+            message,
+            [.. disabledComponents.Select(c => UpgradeEvidence.File(c.Path, symbol: "saveWhileTyping")).Distinct()]
+        );
     }
 
-    private static int MigrateNode(JsonNode node, string filePath, List<DisabledComponent> disabledComponents)
+    private static int MigrateNode(
+        JsonNode node,
+        string filePath,
+        List<(string Path, string Type, string? Id)> disabledComponents
+    )
     {
         var changes = 0;
         if (node is JsonObject obj)
@@ -74,7 +71,7 @@ internal static class SaveWhileTypingMigration
     private static bool MigrateComponent(
         JsonObject component,
         string filePath,
-        List<DisabledComponent> disabledComponents
+        List<(string Path, string Type, string? Id)> disabledComponents
     )
     {
         if (
@@ -94,15 +91,10 @@ internal static class SaveWhileTypingMigration
                 return true;
             case JsonValueKind.False:
                 component["saveWhileTyping"] = DisabledSaveWhileTypingTimeout;
-                disabledComponents.Add(new DisabledComponent(filePath, type, ComponentId(component)));
+                disabledComponents.Add((filePath, type, LayoutMigrationWorkspace.ComponentId(component)));
                 return true;
             default:
                 return false;
         }
     }
-
-    private static string ComponentId(JsonObject component) =>
-        component["id"] is JsonValue idValue && idValue.TryGetValue<string>(out var id) ? id : "<unknown>";
-
-    private sealed record DisabledComponent(string FilePath, string Type, string Id);
 }

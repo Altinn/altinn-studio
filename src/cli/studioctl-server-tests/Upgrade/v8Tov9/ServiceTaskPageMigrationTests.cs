@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
 
@@ -43,7 +44,22 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => ServiceTaskPageMigration.Migrate(_app.Root);
+    private Task<MigrationResult> Migrate() => TempAppFolder.ApplyAsync(ServiceTaskPageMigration.Plan(_app.App));
+
+    [Theory]
+    [InlineData("PDF")]
+    [InlineData(" pdf ")]
+    public async Task ATaskThatOnlyResemblesABuiltInServiceTaskKeepsItsPages(string type)
+    {
+        _app.Write(ProcessPath, Process(Task("Task_1", type)));
+        WriteTaskFolder("Task_1", Settings(), DesignerPage());
+
+        var result = await Migrate();
+
+        Assert.Empty(result.Messages);
+        Assert.Equal(Settings(), _app.Read("ui/Task_1/Settings.json"));
+        Assert.True(File.Exists(LayoutFile("Task_1", "ServiceTask")));
+    }
 
     [Fact]
     public async Task RemovesThePageAltinnStudioGenerated()
@@ -53,6 +69,13 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
 
         var result = await Migrate();
 
+        var decision = Assert.Single(result.Findings);
+        Assert.Equal("process.removedGeneratedPage", decision.Code);
+        Assert.Equal(UpgradeFindingKind.Warning, decision.Kind);
+        Assert.Equal(
+            UpgradeEvidence.File("App/ui/PdfTask/Settings.json", symbol: "pages.order"),
+            Assert.Single(decision.Evidence)
+        );
         Assert.False(result.RequiresManualFollowUp);
         Assert.Equal(Settings(order: ""), _app.Read("ui/PdfTask/Settings.json"));
         Assert.False(File.Exists(LayoutFile("PdfTask", "ServiceTask")));
@@ -246,6 +269,32 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
     }
 
     [Theory]
+    [InlineData("pdf", true)]
+    [InlineData("pdf", false)]
+    [InlineData("subformPdf", true)]
+    [InlineData("fiksArkiv", false)]
+    public async Task KeepsAPageUsedByBothTheOrderAndAGroup(string taskType, bool generated)
+    {
+        _app.Write(ProcessPath, Process(ServiceTask("Service", taskType)));
+        const string settings = """
+            { "pages": {
+              "pdfLayoutName": "PdfLayout",
+              "order": ["ServiceTask"],
+              "groups": [{ "order": ["ServiceTask"] }]
+            } }
+            """;
+        WriteTaskFolder("Service", settings, generated ? DesignerPage() : "");
+        var page = _app.ReadBytes("ui/Service/layouts/ServiceTask.json");
+
+        var result = await Migrate();
+
+        Assert.Equal(settings, _app.Read("ui/Service/Settings.json"));
+        Assert.Equal(page, _app.ReadBytes("ui/Service/layouts/ServiceTask.json"));
+        Assert.Contains("[ServiceTask]", Assert.Single(result.Todos), StringComparison.Ordinal);
+        Assert.Empty(result.Warnings);
+    }
+
+    [Theory]
     [InlineData("eFormidling")]
     [InlineData("fiksArkiv")]
     [InlineData("myCustomTask")]
@@ -334,6 +383,29 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task PlansTheFinalDeletionOnceWithoutReadingBackAnyWrites()
+    {
+        _app.Write(ProcessPath, Process(ServiceTask("Service", "subformPdf")));
+        var settings = _app.Write("ui/Service/Settings.json", """{ "pages": { "order": ["ServiceTask"] } }""");
+        var page = _app.Write("ui/Service/layouts/ServiceTask.json", """{ "data": { "layout": [] } }""");
+        var result = await ServiceTaskPageMigration.Plan(_app.App);
+
+        Assert.Collection(
+            result.Edits,
+            edit => Assert.Equal(settings, Assert.IsType<WorkspaceEdit.DeleteFile>(edit).Path),
+            edit => Assert.Equal(page, Assert.IsType<WorkspaceEdit.DeleteFile>(edit).Path),
+            edit =>
+            {
+                var cleanup = Assert.IsType<WorkspaceEdit.DeleteEmptyDirectory>(edit);
+                Assert.Equal(Path.GetDirectoryName(settings), cleanup.Path);
+                Assert.True(cleanup.Recursive);
+            }
+        );
+        Assert.True(File.Exists(page));
+        Assert.True(File.Exists(settings));
+    }
+
+    [Fact]
     public async Task RemovesAnEmptyPage()
     {
         _app.Write(ProcessPath, Process(ServiceTask("SubformPdf", "subformPdf")));
@@ -378,6 +450,24 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
 
         Assert.Empty(result.Messages);
         Assert.Equal(Settings(order: ""), _app.Read("ui/PdfTask/Settings.json"));
+    }
+
+    [Theory]
+    [InlineData("""{"sets":[{"id":"form","tasks":["PdfTask"]}]}""", true)]
+    [InlineData("""{"sets":[{"id":"form","tasks":["Other"]}]}""", false)]
+    [InlineData("""{"sets":[{"id":"PdfTask","tasks":["Other"]}]}""", true)]
+    [InlineData("{", true)]
+    public async Task ACustomPdfWithoutWaitingPagesOnlyWaitsForItsOwnMapping(string mapping, bool blocked)
+    {
+        _app.Write(ProcessPath, Process(PdfServiceTask("PdfTask")));
+        _app.Write("ui/layout-sets.json", mapping);
+        _app.Write("ui/PdfTask/Settings.json", Settings(order: ""));
+        _app.Write("ui/PdfTask/layouts/PdfLayout.json", "{}");
+
+        var result = await Migrate();
+
+        Assert.Equal(blocked, result.RequiresManualFollowUp);
+        Assert.Empty(result.Edits);
     }
 
     [Fact]

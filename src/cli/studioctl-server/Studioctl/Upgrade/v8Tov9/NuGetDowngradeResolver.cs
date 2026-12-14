@@ -1,120 +1,125 @@
-using System.Text.RegularExpressions;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
+using Altinn.Studio.Common.Domain.App;
+using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
-/// <summary>
-/// Auto-migration for the explicit package version floors a v9 app requires. Bumping Altinn.App.* to
-/// v9 raises the floors of some transitive dependencies (e.g. Azure.Identity, Azure.Extensions...
-/// Secrets); an app that pins those lower via an explicit <c>PackageReference</c> then fails to restore
-/// with NU1605 ("Detected package downgrade"). Rather than hard-code a list that will drift, this runs
-/// <c>dotnet restore</c>, parses the reported downgrades, and raises the offending explicit references
-/// to the required floor - repeating until restore is clean or no further progress is possible.
-/// </summary>
-internal sealed class NuGetDowngradeResolver
+/// <summary>Restore can succeed without resolving an API package, for example when an item was inactive.</summary>
+internal sealed record DependencyResolution(MigrationResult Result, RestoredApi? Api, bool Restored);
+
+/// <summary>Raises explicit package references to the floors reported by restore and verifies the result.</summary>
+internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
 {
-    // A restore normally reports every downgrade at once, but raising one floor can surface another,
-    // so we iterate a few times. Termination is also guaranteed by the "attempted" set below.
+    // Raising one floor can surface another. The final restore verifies the last allowed repair.
     private const int MaxIterations = 5;
 
-    private static readonly Regex _downgradePattern = new(
-        @"Detected package downgrade:\s+(?<id>\S+)\s+from\s+(?<from>\S+)\s+to\s+(?<to>\S+)",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant
-    );
-
-    /// <param name="projectFolder">Working directory for <c>dotnet restore</c>.</param>
-    /// <param name="projectFile">The app's project file to rewrite.</param>
-    public async Task<MigrationResult> ResolveAsync(
+    public async Task<DependencyResolution> Resolve(
         string projectFolder,
         string projectFile,
+        Action<IReadOnlyList<WorkspaceEdit>> flushEdits,
+        Action<string, byte[]?, byte[]> recordExternalWrite,
         CancellationToken cancellationToken
     )
     {
-        var messages = new List<UpgradeMessage>();
+        var builder = new MigrationResultBuilder();
+        var site = UpgradeEvidence.File(UpgradeEvidence.Relative(projectFolder, projectFile));
 
-        // Guards against re-processing the same "id@version" downgrade forever (e.g. a downgrade for a
-        // package with no explicit reference, which restore keeps reporting after we warn about it).
+        // A project can keep reporting the same downgrade when there is no direct reference to edit.
         var attempted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var restored = false;
 
-        for (var iteration = 0; iteration < MaxIterations; iteration++)
+        for (var iteration = 0; iteration <= MaxIterations; iteration++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            // NU1605 makes restore exit non-zero; we don't treat that as fatal - the downgrade text is what
-            // we're after, and it appears on stdout/stderr regardless of exit code.
-            var restoreOutput = await DotnetRestore.RunAsync(
+            var restore = await DotnetRestore.CheckDependencies(
                 projectFolder,
                 projectFile,
-                configuration: null,
+                recordExternalWrite,
                 cancellationToken
             );
-            var downgrades = ParseDowngrades(restoreOutput.Output);
-
-            var pending = downgrades.Where(d => attempted.Add($"{d.PackageId}@{d.RequiredVersion}")).ToList();
+            var pending = RequiredFloors(restore.Downgrades)
+                .Where(d => attempted.Add($"{d.PackageId}@{d.RequiredVersion}"))
+                .ToList();
             if (pending.Count == 0)
             {
-                // An SDK, network or project error is not a successful downgrade check. Report the
-                // failed restore too, so an upgrade cannot quietly claim the dependency graph is clean.
-                if (restoreOutput.ExitCode != 0)
-                {
-                    var error = DotnetRestore.FindError(restoreOutput.Output);
-                    messages.Todo(
-                        $"Could not complete dotnet restore (exit code {restoreOutput.ExitCode})"
-                            + (error is null ? "." : $": {error}")
+                // A failed restore cannot establish that the dependency graph is clean.
+                if (restore.Failure is { } failure)
+                    builder.Findings.Add(
+                        UpgradeFinding.Manual(
+                            "project.restoreFailed",
+                            $"Could not complete dotnet restore (exit code {failure.ExitCode})"
+                                + (failure.Diagnostic is null ? "." : $": {failure.Diagnostic}"),
+                            [site]
+                        )
                     );
-                }
+                else
+                    restored = true;
                 break;
             }
 
-            // Last-wins if a package appears twice; restore reports a single required floor per package.
-            var floors = pending
-                .GroupBy(d => d.PackageId, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.Last().RequiredVersion, StringComparer.OrdinalIgnoreCase);
+            // A dependency diagnostic cannot choose a different app major for this migration.
+            if (iteration == MaxIterations || restore.Downgrades.Any(ChangesTargetMajor))
+            {
+                builder.Findings.Add(
+                    UpgradeFinding.Manual(
+                        "project.remainingDowngrades",
+                        "Package downgrades remain after the last repair. Check the project's dependencies.",
+                        [site]
+                    )
+                );
+                break;
+            }
 
             var rewriter = new ProjectFileRewriter(projectFile);
-            var updated = await rewriter.SetPackageReferenceVersions(floors);
-
-            foreach (var (packageId, version) in floors)
+            foreach (var floor in pending)
             {
-                if (updated.Contains(packageId))
+                var finding = rewriter.RaisePackageVersion(floor.PackageId, floor.RequiredVersion) switch
                 {
-                    messages.Warn($"Raised {packageId} to {version} to satisfy the v9 dependency floor.");
-                }
-                else
-                {
-                    messages.Todo(
-                        $"{packageId} is resolved below the v9 floor {version} but has no explicit "
-                            + $"PackageReference to raise. Add <PackageReference Include=\"{packageId}\" "
-                            + $"Version=\"{version}\" /> manually."
-                    );
-                }
+                    ProjectFileRewriter.PackageRepair.Raised => UpgradeFinding.Warning(
+                        "project.packageRaised",
+                        $"Raised {floor.PackageId} to {floor.RequiredVersion} to satisfy the v9 dependency floor.",
+                        [site]
+                    ),
+                    ProjectFileRewriter.PackageRepair.MissingReference => UpgradeFinding.Manual(
+                        "project.addPackage",
+                        $"{floor.PackageId} is resolved below the v9 floor {floor.RequiredVersion} but has no explicit "
+                            + $"PackageReference to raise. Add <PackageReference Include=\"{floor.PackageId}\" "
+                            + $"Version=\"{floor.RequiredVersion}\" /> manually.",
+                        [site]
+                    ),
+                    _ => UpgradeFinding.Manual(
+                        "project.checkPackage",
+                        $"NuGet resolved {floor.PackageId} {floor.CurrentVersion}. Check which reference supplies the version and raise it to at least {floor.RequiredVersion}.",
+                        [site]
+                    ),
+                };
+                builder.Findings.Add(finding);
             }
+            // The next restore must see this iteration's package versions.
+            flushEdits(rewriter.PlanEdits(cancellationToken));
         }
 
-        return new MigrationResult(messages);
+        var result = builder.Build();
+        var api = result.Status == MigrationStatus.Completed ? RestoredApi.Read(projectFile, target) : null;
+        return new DependencyResolution(result, api, restored);
     }
 
-    /// <summary>Parses NU1605 "Detected package downgrade: X from A to B" lines from restore output.</summary>
-    internal static IReadOnlyList<PackageDowngrade> ParseDowngrades(string output)
-    {
-        var downgrades = new List<PackageDowngrade>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (Match match in _downgradePattern.Matches(output))
-        {
-            var id = match.Groups["id"].Value;
-            var required = match.Groups["from"].Value;
-            var current = match.Groups["to"].Value;
-            if (seen.Add($"{id}@{required}"))
-            {
-                downgrades.Add(new PackageDowngrade(id, required, current));
-            }
-        }
+    // Different dependency paths can report different floors. NuGet version order matters
+    // for both numeric components and prereleases. Preserve the first spelling of the ID.
+    internal static IEnumerable<PackageDowngrade> RequiredFloors(IEnumerable<PackageDowngrade> downgrades) =>
+        downgrades
+            .GroupBy(d => d.PackageId, StringComparer.OrdinalIgnoreCase)
+            .Select(group =>
+                group.OrderByDescending(d => NuGetVersion.Parse(d.RequiredVersion)).First() with
+                {
+                    PackageId = group.Key,
+                }
+            );
 
-        return downgrades;
-    }
-
-    /// <param name="PackageId">The package with a downgrade.</param>
-    /// <param name="RequiredVersion">The floor required by the dependency graph (the "from" version).</param>
-    /// <param name="CurrentVersion">The lower version the explicit reference currently resolves to.</param>
-    internal readonly record struct PackageDowngrade(string PackageId, string RequiredVersion, string CurrentVersion);
+    private bool ChangesTargetMajor(PackageDowngrade downgrade) =>
+        AltinnPackageReferences.PackageName(downgrade.PackageId) is { } name
+        && (
+            !FormsAppLibrary.TryParse(new PackageReference(name, downgrade.RequiredVersion), out var package)
+            || package.Major != target.Version.Major
+        );
 }

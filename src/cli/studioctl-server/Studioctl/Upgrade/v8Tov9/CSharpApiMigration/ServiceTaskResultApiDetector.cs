@@ -37,15 +37,6 @@ internal sealed class ServiceTaskResultApiDetector
 
     private const string ResultTypeName = "ServiceTaskResult";
 
-    private const string Summary =
-        "The ServiceTaskResult API changed in v9. The ServiceTaskErrorHandling record and "
-        + "ServiceTaskErrorStrategy enum are removed, along with the Failed(...)/FailedAbortProcessNext()/"
-        + "FailedContinueProcessNext(...) factories. Rebuild the result using "
-        + "ServiceTaskResult.FailedRetryable(message) (transient failure the engine should retry), "
-        + "FailedPermanent(message) (give up), or EndTask(action) (succeed and advance the process). "
-        + "For an external outcome that has not arrived yet, use a stage that returns Defer, or an ExternalStage. "
-        + "Call sites found:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public ServiceTaskResultApiDetector(CSharpSourceScanner scanner)
@@ -59,7 +50,7 @@ internal sealed class ServiceTaskResultApiDetector
             file.SemanticModel is { } semanticModel ? SemanticMatches(file, semanticModel) : SyntaxMatches(file)
         );
 
-        return WarnOnlyDetector.Report(Summary, matches);
+        return WarnOnlyDetector.Report(ApiAction.UpdateServiceTaskResults, matches);
     }
 
     /// <summary>

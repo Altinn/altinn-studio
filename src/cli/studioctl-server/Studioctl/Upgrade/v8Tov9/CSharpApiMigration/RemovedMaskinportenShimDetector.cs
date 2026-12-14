@@ -53,32 +53,6 @@ internal sealed class RemovedMaskinportenShimDetector
         "EformidlingStatusCheckEventHandler2",
     };
 
-    private const string MaskinportenSummary =
-        "The obsolete Maskinporten types in Altinn.App.Core (IMaskinportenTokenProvider, "
-        + "MaskinportenJwkTokenProvider, AddMaskinportenJwkTokenProvider, IX509CertificateProvider) are removed "
-        + "in v9, together with their namespace Altinn.App.Core.Internal.Maskinporten, so its using directives "
-        + "must go as well. Use the built-in IMaskinportenClient instead: inject it and call "
-        + "GetAccessToken(scopes)/GetAltinnExchangedToken(scopes), or attach authorization to an HttpClient "
-        + "registration with UseMaskinportenAuthorization(scopes)/UseMaskinportenAltinnAuthorization(scopes). "
-        + "It needs no configuration: an app has one Maskinporten identity, and Studio provisions its "
-        + "credentials automatically when the app is deployed. If this app needs scopes the provisioned "
-        + "client does not have, declare them on it in Studio. If it authenticates with a PKCS#12 certificate "
-        + "or a certificate-store thumbprint, that integration cannot move to the built-in client as it "
-        + "stands - either register a JWK in Maskinporten, or keep the integration on a client of its own "
-        + "with the Altinn.ApiClients.Maskinporten package. To exercise this integration from a local run, "
-        + "supply a test client with studioctl app maskinporten set: a local run cannot use the credentials "
-        + "Studio provisions, and Maskinporten grants scopes per client registration, so that client needs the "
-        + "same scopes. The Maskinporten settings step lists the ones this app appears to need. Usages found:";
-
-    private const string EformidlingSummary =
-        "The eFormidling status check handlers are removed in v9: naming either "
-        + "EformidlingStatusCheckEventHandler or EformidlingStatusCheckEventHandler2 fails to compile. Nothing "
-        + "needs to take their place - the v9 eFormidling service task waits for the delivery confirmation "
-        + "itself, polling the integration point and advancing the process only once delivery is confirmed, so "
-        + "there is no status check left to register. They are not replaced by the Maskinporten client either. "
-        + "Remove these references and any DI registration of the handlers; eFormidling itself is registered "
-        + "with services.AddEFormidling().WithMetadata<T>(). Usages found:";
-
     private readonly CSharpSourceScanner _scanner;
 
     public RemovedMaskinportenShimDetector(CSharpSourceScanner scanner)
@@ -103,8 +77,8 @@ internal sealed class RemovedMaskinportenShimDetector
         );
 
         return WarnOnlyDetector.Combine(
-            WarnOnlyDetector.Report(MaskinportenSummary, maskinportenMatches),
-            WarnOnlyDetector.Report(EformidlingSummary, eformidlingMatches)
+            WarnOnlyDetector.Report(ApiAction.ReplaceTokenProvider, maskinportenMatches),
+            WarnOnlyDetector.Report(ApiAction.RemoveStatusHandlers, eformidlingMatches)
         );
     }
 }

@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -11,8 +12,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressi
 
 internal sealed record CalculationMigrationResult(
     IReadOnlyDictionary<string, IReadOnlySet<string>> ConvertedRules,
-    IReadOnlyList<string> FallbackReasons,
-    IReadOnlyDictionary<string, IReadOnlySet<string>> ManualRules
+    IReadOnlyList<CalculationFallback> Fallbacks,
+    IReadOnlyDictionary<string, IReadOnlySet<string>> ManualRules,
+    IReadOnlyList<WorkspaceEdit> Edits
 );
 
 internal static partial class CalculationMigration
@@ -27,7 +29,8 @@ internal static partial class CalculationMigration
         public Candidate? RepeatingGroup { get; set; }
         public string? Target { get; set; }
         public JsonNode? Expression { get; set; }
-        public string? Reason { get; set; }
+        public string? Problem { get; set; }
+        public string? SchemaPath { get; set; }
         public bool Manual { get; set; }
         public bool NeedsNullableSchema { get; set; }
         public List<Candidate> Connected { get; } = [];
@@ -35,40 +38,23 @@ internal static partial class CalculationMigration
 
     // Plan all layout sets together: the calculation file belongs to the data model, and two
     // processors must not independently own the same field or a connected chain of fields.
-    public static CalculationMigrationResult Migrate(string projectFolder)
+    public static CalculationMigrationResult Plan(LegacyRuleInputs inputs, Action<UpgradeFinding>? warn = null)
     {
-        var uiPath = Path.Combine(projectFolder, "App", "ui");
-        if (!Directory.Exists(uiPath))
-            return new(
-                new Dictionary<string, IReadOnlySet<string>>(),
-                [],
-                new Dictionary<string, IReadOnlySet<string>>()
-            );
-        var modelResolver = new DataModelResolver(projectFolder);
-        modelResolver.LoadConfiguration();
+        var projectFolder = inputs.Root;
+        var edits = new List<WorkspaceEdit>();
         var candidates = new List<Candidate>();
-        foreach (var directory in Directory.GetDirectories(uiPath).Order(StringComparer.Ordinal))
+        using var reader = RuleLayoutReader.ForCalculations(projectFolder);
+        foreach (var set in inputs.Sets)
         {
-            var configPath = Path.Combine(directory, "RuleConfiguration.json");
-            if (!File.Exists(configPath))
+            if (set.Rules?.RuleConnection is not { Count: > 0 } rules)
                 continue;
-            var config = new RuleConfigurationParser(configPath);
-            config.Parse();
-            var rules = config.GetDataProcessingRules();
-            if (rules.Count == 0)
-                continue;
-            var layout = Path.GetFileName(directory);
-            var model = modelResolver.GetDataModelInfo(layout);
-            if (model == null)
-                continue; // Existing C# migration reports unresolved models and retains the legacy files.
-            var types = new DataModelTypeResolver(projectFolder);
-            var loaded = types.LoadDataModelType(model);
-            var numericOptionInputs = NumericOptionInputs.Load(projectFolder, directory, model.DataType);
-            var selectionOptions = CalculationInputOptions.Load(projectFolder, directory, model.DataType);
-            var handlerPath = Path.Combine(directory, "RuleHandler.js");
-            var handler = new RuleHandlerParser(handlerPath);
-            if (File.Exists(handlerPath))
-                handler.Parse();
+            var layout = set.Name;
+            var model = inputs.Model(layout);
+            if (model is null)
+                continue; // Processor generation reports unresolved models and retains the sources.
+            var types = inputs.Types(model, warn);
+            var inputOptions = CalculationInputOptions.Load(reader, set.Folder, model.DataType);
+            var handler = set.Handler(warn);
             foreach (var (id, rule) in rules)
             {
                 var candidate = new Candidate(layout, id, model.DataType, rule);
@@ -80,19 +66,19 @@ internal static partial class CalculationMigration
                         || model.DataType.Contains('/')
                         || model.DataType.Contains('\\')
                     )
-                        throw new NotSupportedException("Data type is not a model file name.");
+                        throw new CalculationRejectedException(CalculationIssue.InvalidModel);
                     if (
                         rule.OutParams?.Count != 1
                         || !rule.OutParams.TryGetValue("outParam0", out var target)
                         || string.IsNullOrWhiteSpace(target)
                     )
-                        throw new NotSupportedException("Expected one mapped output.");
+                        throw new CalculationRejectedException(CalculationIssue.OutputCount);
                     if (Placeholder().Matches(target).Any(match => match.Index + match.Length == target.Length))
-                        throw new NotSupportedException("Repeating scalar collection outputs require C# conversion.");
+                        throw new CalculationRejectedException(CalculationIssue.RepeatingScalar);
                     candidate.Target = NormalizePath(target);
-                    var outputType = types.ResolveType(candidate.Target);
-                    if (!loaded || outputType == null)
-                        throw new NotSupportedException("Output model type could not be resolved.");
+                    var outputType = types?.ResolveType(candidate.Target);
+                    if (types == null || outputType == null)
+                        throw new CalculationRejectedException(CalculationIssue.OutputType);
                     var normalized = new DataProcessingRule
                     {
                         SelectedFunction = rule.SelectedFunction,
@@ -104,29 +90,20 @@ internal static partial class CalculationMigration
                         if (string.IsNullOrEmpty(input))
                             continue;
                         if (!SameRowScope(input, target))
-                            throw new NotSupportedException(
-                                "Input and output use different repeating row placeholders."
-                            );
+                            throw new CalculationRejectedException(CalculationIssue.RowScope);
                         normalized.InputParams[name] = NormalizePath(input);
                     }
                     candidate.Paths = normalized;
                     if (normalized.InputParams.Count == 0)
-                        throw new NotSupportedException(
-                            "No mapped inputs; the legacy frontend did not execute this rule."
-                        );
+                        throw new CalculationRejectedException(CalculationIssue.NoInputs);
                     var function =
-                        rule.SelectedFunction == null ? null : handler.GetDataProcessingFunction(rule.SelectedFunction);
+                        rule.SelectedFunction == null
+                            ? null
+                            : handler?.GetDataProcessingFunction(rule.SelectedFunction);
                     if (function == null)
-                        throw new NotSupportedException("JavaScript calculation function could not be resolved.");
-                    var converter = new CalculationExpressionConverter();
-                    candidate.Expression = converter.Convert(
-                        function,
-                        normalized,
-                        types,
-                        model.DataType,
-                        numericOptionInputs,
-                        selectionOptions
-                    );
+                        throw new CalculationRejectedException(CalculationIssue.MissingFunction);
+                    var converter = new CalculationExpressionConverter(inputOptions);
+                    candidate.Expression = converter.Convert(function, normalized, types, model.DataType);
                     candidate.NeedsNullableSchema =
                         converter.MayReturnNull
                         && outputType is "int?" or "long?" or "decimal?" or "double?" or "float?" or "bool?";
@@ -134,15 +111,15 @@ internal static partial class CalculationMigration
                         (candidate.Expression?.ToJsonString(new JsonSerializerOptions { MaxDepth = 56 }).Length ?? 0)
                         > 65536
                     )
-                        throw new NotSupportedException("Calculation expression exceeds the size limit.");
+                        throw new CalculationRejectedException(CalculationIssue.ExpressionSize);
                 }
                 catch (NotSupportedException ex)
                 {
-                    candidate.Reason = ex.Message;
+                    candidate.Problem = ex.Message;
                 }
                 catch (JsonException)
                 {
-                    candidate.Reason = "Calculation expression exceeds the configuration depth limit.";
+                    candidate.Problem = CalculationRejectedException.Describe(CalculationIssue.DepthLimit);
                 }
             }
         }
@@ -154,8 +131,12 @@ internal static partial class CalculationMigration
             var schema = CalculationSchema.Load(projectFolder, group.Key);
             foreach (var rule in rules)
                 if (rule.NeedsNullableSchema && rule.Target is { } target && !schema.CanAllowNull(target))
-                    rule.Reason =
-                        $"Nullable calculation output could not be resolved in the model schema '{Path.GetRelativePath(projectFolder, schema.FilePath)}'.";
+                {
+                    var schemaPath = UpgradeEvidence.Relative(projectFolder, schema.FilePath);
+                    rule.SchemaPath = schemaPath;
+                    rule.Problem =
+                        $"Nullable calculation output could not be resolved in the model schema '{schemaPath.Replace('/', Path.DirectorySeparatorChar)}'.";
+                }
             for (var i = 0; i < rules.Length; i++)
             {
                 var current = rules[i];
@@ -168,7 +149,7 @@ internal static partial class CalculationMigration
                     continue;
                 }
                 if (Inputs(current.Paths).Any(input => Overlaps(input, output)))
-                    current.Reason = "Calculation reads its own output.";
+                    current.Problem = CalculationRejectedException.Describe(CalculationIssue.SelfReference);
                 for (var j = i + 1; j < rules.Length; j++)
                 {
                     var other = rules[j];
@@ -186,15 +167,29 @@ internal static partial class CalculationMigration
                     if (!duplicate && !dependency && !backwards)
                         continue;
                     Connect(current, other);
-                    if (duplicate || dependency || backwards || current.Layout != other.Layout)
-                        current.Reason = duplicate
-                            ? "Multiple calculations write overlapping outputs."
-                            : "Connected calculations require the legacy input snapshot before any rule writes.";
+                    current.Problem = CalculationRejectedException.Describe(
+                        duplicate ? CalculationIssue.OverlappingTargets : CalculationIssue.SharedSnapshot
+                    );
                 }
             }
 
-            var filePath = Path.Combine(projectFolder, "App", "models", group.Key + ".calculation.json");
-            var originalContent = File.Exists(filePath) ? File.ReadAllText(filePath) : null;
+            var filePath = Path.Combine(projectFolder, AppPaths.Models, group.Key + ".calculation.json");
+            var original = File.Exists(filePath) ? File.ReadAllBytes(filePath) : null;
+            string? sourceText = null;
+            if (original is not null)
+            {
+                if (!AppFile.TryDecodeUtf8(original, out var decoded))
+                {
+                    foreach (var rule in rules)
+                    {
+                        rule.Problem = CalculationRejectedException.Describe(CalculationIssue.ConfigurationUnreadable);
+                        rule.Manual = true;
+                    }
+                    continue;
+                }
+                sourceText = decoded.Text;
+            }
+            var originalContent = sourceText;
             JsonObject document;
             try
             {
@@ -227,7 +222,7 @@ internal static partial class CalculationMigration
             {
                 foreach (var rule in rules)
                 {
-                    rule.Reason = "Existing calculation configuration could not be read safely.";
+                    rule.Problem = CalculationRejectedException.Describe(CalculationIssue.ConfigurationUnreadable);
                     rule.Manual = true;
                 }
                 continue;
@@ -235,7 +230,7 @@ internal static partial class CalculationMigration
             var calculations = Property(document, "calculations") as JsonArray ?? throw new InvalidOperationException();
             var alreadyConverted = rules
                 .Where(rule =>
-                    rule.Reason == null
+                    rule.Problem == null
                     && rule.Target != null
                     && calculations.Count(item => Field(item) == rule.Target) == 1
                     && calculations.Any(item =>
@@ -250,20 +245,17 @@ internal static partial class CalculationMigration
             {
                 if (rule.Target == null)
                     continue;
-                var processorPath = Path.Combine(
+                var processorPath = DataProcessorFile.FilePath(
                     projectFolder,
-                    "App",
-                    "logic",
-                    "ConvertedLegacyRules",
-                    CSharpCodeGenerator.ProcessorClassName(rule.Layout) + ".cs"
+                    CSharpCodeGenerator.ProcessorClassName(rule.Layout)
                 );
                 if (File.Exists(processorPath))
                 {
                     if (!alreadyConverted.Contains(rule.Target))
-                        rule.Reason = "An existing generated C# processor already owns this layout set.";
+                        rule.Problem = CalculationRejectedException.Describe(CalculationIssue.ExistingProcessor);
                     else if (ProcessorMayWrite(processorPath, rule.Target))
                     {
-                        rule.Reason = "An existing C# processor also writes this expression calculation's output.";
+                        rule.Problem = CalculationRejectedException.Describe(CalculationIssue.ProcessorConflict);
                         rule.Manual = true;
                     }
                 }
@@ -278,17 +270,17 @@ internal static partial class CalculationMigration
                         || References(definition).Any(input => Overlaps(input, rule.Target))
                     )
                     {
-                        rule.Reason = "Calculation overlaps an existing expression calculation or its dependencies.";
+                        rule.Problem = CalculationRejectedException.Describe(CalculationIssue.ExpressionConflict);
                         rule.Manual = true;
                     }
                 }
             }
-            var rejected = new Queue<Candidate>(rules.Where(rule => rule.Reason != null));
+            var rejected = new Queue<Candidate>(rules.Where(rule => rule.Problem != null));
             while (rejected.TryDequeue(out var rule))
                 foreach (var connected in rule.Connected)
-                    if (connected.Reason == null)
+                    if (connected.Problem == null)
                     {
-                        connected.Reason = "A connected calculation requires C# fallback.";
+                        connected.Problem = CalculationRejectedException.Describe(CalculationIssue.ConnectedFallback);
                         connected.Manual = rule.Manual;
                         rejected.Enqueue(connected);
                     }
@@ -296,7 +288,7 @@ internal static partial class CalculationMigration
             // Do not give its output back to C# while the existing expression still owns it.
             foreach (var rule in rules)
             {
-                if (rule.Reason == null || rule.Target is not { } target)
+                if (rule.Problem == null || rule.Target is not { } target)
                     continue;
                 if (
                     calculations.Any(calculation =>
@@ -316,16 +308,16 @@ internal static partial class CalculationMigration
                         connected.Manual = true;
                         manual.Enqueue(connected);
                     }
-            var accepted = rules.Where(rule => rule.Reason == null).ToArray();
+            var accepted = rules.Where(rule => rule.Problem == null).ToArray();
             if (accepted.Length == 0)
                 continue;
-            var schemaContent = schema.AllowNull(
+            var schemaEdit = schema.PlanNullableFields(
                 accepted
                     .Where(rule => rule.NeedsNullableSchema)
                     .Select(rule => rule.Target ?? throw new InvalidOperationException())
             );
-            if (schemaContent != null)
-                WriteCalculationFile(schema.FilePath, schemaContent);
+            if (schemaEdit is not null)
+                edits.Add(schemaEdit);
             var targets = calculations.Select(Field).ToHashSet(StringComparer.Ordinal);
             var appended = new List<JsonObject>();
             foreach (var rule in accepted)
@@ -335,17 +327,16 @@ internal static partial class CalculationMigration
                     calculations.Add(definition);
                     appended.Add(definition);
                 }
-            Directory.CreateDirectory(Path.GetDirectoryName(filePath) ?? throw new InvalidOperationException());
             var content =
                 originalContent == null
                     ? document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n"
                     : AppendDefinitions(originalContent, appended);
             // Don't rewrite an existing file on resumed upgrades unless it actually gained entries.
             if (
-                !File.Exists(filePath)
+                sourceText is null
                 || !JsonNode.DeepEquals(
                     JsonNode.Parse(
-                        File.ReadAllText(filePath),
+                        sourceText,
                         documentOptions: new()
                         {
                             CommentHandling = JsonCommentHandling.Skip,
@@ -355,20 +346,36 @@ internal static partial class CalculationMigration
                     document
                 )
             )
-                WriteCalculationFile(filePath, content);
+            {
+                var encoded = Encoding.UTF8.GetBytes(content);
+                edits.Add(
+                    original is null
+                        ? WorkspaceEdit.Create(filePath, encoded)
+                        : WorkspaceEdit.Replace(filePath, original, encoded)
+                );
+            }
         }
         var converted = candidates
-            .Where(c => c.Reason == null)
+            .Where(c => c.Problem == null)
             .GroupBy(c => c.Layout, StringComparer.Ordinal)
             .ToDictionary(
                 g => g.Key,
                 g => (IReadOnlySet<string>)g.Select(c => c.Id).ToHashSet(StringComparer.Ordinal),
                 StringComparer.Ordinal
             );
-        var reasons = candidates
-            .Where(c => c.Reason != null)
-            .Select(c => $"Layout set '{c.Layout}', calculation '{c.Rule.SelectedFunction}' ({c.Id}): {c.Reason}")
-            .ToArray();
+        var fallbacks = new List<CalculationFallback>();
+        foreach (var candidate in candidates)
+            if (candidate.Problem is { } problem)
+                fallbacks.Add(
+                    new CalculationFallback(
+                        candidate.Layout,
+                        candidate.Id,
+                        candidate.Rule.SelectedFunction,
+                        problem,
+                        candidate.Manual,
+                        candidate.SchemaPath
+                    )
+                );
         var manualRules = candidates
             .Where(c => c.Manual)
             .GroupBy(c => c.Layout, StringComparer.Ordinal)
@@ -377,7 +384,7 @@ internal static partial class CalculationMigration
                 g => (IReadOnlySet<string>)g.Select(c => c.Id).ToHashSet(StringComparer.Ordinal),
                 StringComparer.Ordinal
             );
-        return new(converted, reasons, manualRules);
+        return new(converted, fallbacks, manualRules, edits);
     }
 
     // Older apps often copied the same calculation for each fixed table row. Emit one
@@ -386,7 +393,7 @@ internal static partial class CalculationMigration
     {
         var groups = candidates
             .Where(candidate =>
-                candidate.Reason == null && candidate.Target is { } target && FixedIndex().IsMatch(target)
+                candidate.Problem == null && candidate.Target is { } target && FixedIndex().IsMatch(target)
             )
             .GroupBy(candidate => (candidate.Layout, Target: FixedIndex().Replace(candidate.Target ?? "", "[]")));
         foreach (var group in groups)
@@ -472,21 +479,6 @@ internal static partial class CalculationMigration
                 path = path.Remove(match.Index, match.Length);
         }
         return path;
-    }
-
-    private static void WriteCalculationFile(string path, string content)
-    {
-        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temporary, content);
-            File.Move(temporary, path, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temporary))
-                File.Delete(temporary);
-        }
     }
 
     private static bool ProcessorMayWrite(string path, string target)
@@ -643,7 +635,7 @@ internal static partial class CalculationMigration
             || FixedIndex().Replace(result, "").Contains('[')
             || FixedIndex().Replace(result, "").Contains(']')
         )
-            throw new NotSupportedException("Unsupported repeating row placeholders.");
+            throw new CalculationRejectedException(CalculationIssue.RowPlaceholder);
         return result;
     }
 
