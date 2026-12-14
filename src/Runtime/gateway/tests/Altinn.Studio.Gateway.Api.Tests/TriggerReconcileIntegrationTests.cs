@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Gateway.Contracts.Deploy;
 using k8s;
+using k8s.Models;
 
 namespace Altinn.Studio.Gateway.Api.Tests;
 
@@ -82,6 +83,77 @@ public sealed class TriggerReconcileIntegrationTests : IAsyncLifetime
         await WaitForCustomObjectDeletedAsync(FluxApi.KustomizationGroup, FluxApi.KustomizationPlural, TestAppName, ct);
     }
 
+    // Suspends the syncroot's Kustomization, and waits out a reconciliation that started before the suspension, since
+    // that one still applies the app.
+    private async Task SuspendSyncrootAsync(CancellationToken ct)
+    {
+        await SetSyncrootSuspendedAsync(true, ct);
+
+        var deadline = TimeProvider.System.GetUtcNow() + ResourceStateTimeout;
+        var idlePolls = 0;
+        while (TimeProvider.System.GetUtcNow() < deadline)
+        {
+            var syncroot = await _k8sClient.CustomObjects.GetNamespacedCustomObjectAsync(
+                group: FluxApi.KustomizationGroup,
+                version: FluxApi.V1,
+                namespaceParameter: TestNamespace,
+                plural: FluxApi.KustomizationPlural,
+                name: SyncrootKustomizationName,
+                cancellationToken: ct
+            );
+            idlePolls = IsReconciling(syncroot) ? 0 : idlePolls + 1;
+            if (idlePolls == 3)
+            {
+                return;
+            }
+
+            await Task.Delay(ResourcePollInterval, ct);
+        }
+
+        throw new TimeoutException($"Timed out waiting for {SyncrootKustomizationName} to stop reconciling.");
+    }
+
+    private async Task SetSyncrootSuspendedAsync(bool suspended, CancellationToken ct) =>
+        await _k8sClient.CustomObjects.PatchNamespacedCustomObjectAsync(
+            new V1Patch(
+                suspended ? """{"spec":{"suspend":true}}""" : """{"spec":{"suspend":false}}""",
+                V1Patch.PatchType.MergePatch
+            ),
+            group: FluxApi.KustomizationGroup,
+            version: FluxApi.V1,
+            namespaceParameter: TestNamespace,
+            plural: FluxApi.KustomizationPlural,
+            name: SyncrootKustomizationName,
+            cancellationToken: ct
+        );
+
+    private static bool IsReconciling(object kustomization)
+    {
+        if (
+            kustomization is not JsonElement element
+            || !element.TryGetProperty("status", out var status)
+            || !status.TryGetProperty("conditions", out var conditions)
+        )
+        {
+            return false;
+        }
+
+        foreach (var condition in conditions.EnumerateArray())
+        {
+            if (
+                condition.TryGetProperty("type", out var type)
+                && type.GetString() == "Reconciling"
+                && condition.TryGetProperty("status", out var conditionStatus)
+                && conditionStatus.GetString() == "True"
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private async Task RestoreTestApp(CancellationToken ct = default)
     {
         await CreateOrWaitForCustomObjectActiveAsync(
@@ -151,6 +223,9 @@ public sealed class TriggerReconcileIntegrationTests : IAsyncLifetime
         {
             if (isNewApp)
             {
+                // The syncroot creates the app again when it reconciles, which the undeploy case asks it to do. It must
+                // not reconcile while the app is gone.
+                await SuspendSyncrootAsync(ct);
                 await DeleteTestApp(ct);
             }
 
@@ -185,6 +260,10 @@ public sealed class TriggerReconcileIntegrationTests : IAsyncLifetime
         }
         finally
         {
+            if (isNewApp)
+            {
+                await SetSyncrootSuspendedAsync(false, CancellationToken.None);
+            }
             await RestoreTestApp(ct);
         }
     }
