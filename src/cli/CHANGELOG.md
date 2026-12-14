@@ -30,6 +30,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- `studioctl app upgrade v9` gives a `Heading` without a `size` the size `S`, which was the default in v8. v9 requires `size`, and LocalTest, TT02 and Altinn Studio's preview show a configuration error in place of a heading without one. A heading an earlier upgrade left without a size gets it too.
 - `studioctl app upgrade v9` moves `Altinn.Codelists` to its newest version 9 release. An app that kept a version for v8 built, but stopped at startup with a `TypeLoadException` for `GetAppOptions`.
 - On affected Windows 11 installations, `studioctl app run` no longer times out with "no matching app metadata endpoint was discovered" when the app is already listening. ([#21931](https://github.com/Altinn/altinn-studio/pull/21931))
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
