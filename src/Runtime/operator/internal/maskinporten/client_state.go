@@ -89,6 +89,8 @@ type ClientState struct {
 	Crd    *resourcesv1alpha1.MaskinportenClient
 	Api    *ApiState
 	AppId  string
+	// DuplicateClientIds are the other clients with a name in clientNamesUsingOldest. Reconcile deletes them.
+	DuplicateClientIds []string
 }
 
 type ApiState struct {
@@ -377,6 +379,10 @@ func (s *ClientState) Reconcile(
 			commands = append(commands, NewUpdateSecretContentCommand(secretStateContent))
 		}
 	} else {
+		// First, so that a failed delete is retried: the next reconcile still finds the client by name.
+		for _, clientId := range s.DuplicateClientIds {
+			commands = append(commands, NewDeleteClientInApiCommand(clientId))
+		}
 		if s.Secret.Content == nil {
 			// In this case, there are two possible scenarios
 			// * The API client was created, but we failed to update the secret content
@@ -584,7 +590,8 @@ func getClientNameServiceOwnerPrefix(context *operatorcontext.Context) string {
 var ErrDuplicateClientName = errors.New("several Maskinporten clients have the app's client name")
 
 // clientNamesUsingOldest are client names that several clients in Maskinporten have, left by bugs that
-// are fixed. Only the operator can delete clients, so for these names it uses the oldest client instead.
+// are fixed. Only the operator can delete clients, so for these names it uses the oldest client and
+// deletes the others.
 var clientNamesUsingOldest = map[string]bool{
 	"altinnstudiooperator-lt-tt02-decision-appeals":      true,
 	"altinnstudiooperator-lt-tt02-revalidate-helicopter": true,

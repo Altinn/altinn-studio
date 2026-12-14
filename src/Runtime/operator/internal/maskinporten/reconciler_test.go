@@ -254,3 +254,33 @@ func TestReconcileWritesStatusForSettingsWithANullKey(t *testing.T) {
 	g.Expect(apimeta.IsStatusConditionFalse(w.crd.Status.Conditions, ConditionTypeReady)).To(BeTrue())
 	g.Expect(w.crd.Status.KeyIds).To(Equal([]string{keyId}))
 }
+
+func TestReconcileDeletesTheOtherClientsForANameUsingOldest(t *testing.T) {
+	g := NewWithT(t)
+	opCtx := operatorcontext.DiscoverOrDie(context.Background(), operatorcontext.EnvironmentLocal, nil)
+	w := newFuzzWorld(t, opCtx)
+	g.Expect(w.reconcile(opReconcile, 0)).To(Succeed())
+	clientId := w.crd.Status.ClientId
+	clientNamesUsingOldest[w.clientName()] = true
+	t.Cleanup(func() { delete(clientNamesUsingOldest, w.clientName()) })
+
+	// Another client gets the app's name, and the app comes back without its settings or status,
+	// as in a new cluster.
+	name := w.clientName()
+	w.addApiClient(&AddClientRequest{ClientName: &name}, &crypto.Jwks{Keys: []*crypto.Jwk{}})
+	DeleteSecretStateContent(w.secret)
+	w.crd.Status = resourcesv1alpha1.MaskinportenClientStatus{}
+
+	// The key upload after the delete fails: the deleted client was a duplicate, not the app's.
+	w.fault = fuzzFault{op: opReconcileFailing, kind: cmdUpdateClientInApi}
+	g.Expect(w.reconciler().Reconcile(w.context(), w.cfg, w.request())).To(MatchError(errFuzzInjected))
+	w.fault = fuzzFault{}
+	g.Expect(w.clientIdsByName()).To(Equal([]string{clientId}))
+	g.Expect(isClientRegistered(w.crd)).To(BeTrue())
+
+	g.Expect(w.reconciler().Reconcile(w.context(), w.cfg, w.request())).To(Succeed())
+	g.Expect(w.secretContent().ClientId).To(Equal(clientId))
+	g.Expect(w.crd.Status.ClientId).To(Equal(clientId))
+	g.Expect(isClientRegistered(w.crd)).To(BeTrue())
+	g.Expect(apimeta.IsStatusConditionTrue(w.crd.Status.Conditions, ConditionTypeReady)).To(BeTrue())
+}
