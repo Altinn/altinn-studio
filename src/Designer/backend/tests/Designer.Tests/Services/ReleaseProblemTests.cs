@@ -107,6 +107,7 @@ public class ReleaseProblemTests
         type == typeof(string) ? "value"
         : type == typeof(int) ? 1
         : type == typeof(ValueList<string>) ? (ValueList<string>)["value"]
+        : type == typeof(TextRange?) ? new TextRange(new TextPosition(1, 1), new TextPosition(1, 2))
         : throw new NotSupportedException($"The test makes no {type.Name} for a problem.");
 
     private static IEnumerable<string> Placeholders(string text) =>

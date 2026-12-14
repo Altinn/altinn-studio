@@ -17,16 +17,20 @@ export function ReleaseRefusal({ error }: ReleaseRefusalProps) {
       <StudioHeading data-size='xs'>{t(`api_errors.${errorCode}`)}</StudioHeading>
       <StudioList.Root data-size='sm'>
         <StudioList.Unordered>
-          {problems.map((problem, index) => (
-            <StudioList.Item key={`${index}-${problem.kind}`}>
-              {problem.path && (
-                <>
-                  <code>{problem.path}</code>:{' '}
-                </>
-              )}
-              {problemText(problem, t)}
-            </StudioList.Item>
-          ))}
+          {problems.map((problem, index) => {
+            const line =
+              problem.range &&
+              t('app_create_release.problem_line', { line: problem.range.start.line });
+            return (
+              <StudioList.Item key={`${index}-${problem.kind}`}>
+                {line}
+                {line && problem.path && ', '}
+                {problem.path && <code>{problem.path}</code>}
+                {(line || problem.path) && ': '}
+                {problemText(problem, t)}
+              </StudioList.Item>
+            );
+          })}
         </StudioList.Unordered>
       </StudioList.Root>
     </StudioAlert>

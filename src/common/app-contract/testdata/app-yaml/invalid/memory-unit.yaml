@@ -1,4 +1,4 @@
-# expect: /spec/scaling/vertical/fixed/requests/memory NotAMemoryQuantity value=512MB
+# expect: /spec/scaling/vertical/fixed/requests/memory 9:19-9:24 NotAMemoryQuantity value=512MB
 apiVersion: altinn.studio/v1
 kind: App
 spec:

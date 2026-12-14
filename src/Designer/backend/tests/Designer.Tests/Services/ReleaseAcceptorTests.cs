@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Filters.Deployments;
@@ -324,6 +325,7 @@ public class ReleaseAcceptorTests
         ReleaseProblem problem = Assert.Single(ex.Problems);
         Assert.Equal("UnknownField", problem.Kind);
         Assert.Equal("/spec/replicaCount", problem.Path);
+        Assert.Equal(new TextRange(new TextPosition(4, 3), new TextPosition(4, 15)), problem.Range);
         Assert.Equal("replicaCount", problem.Values["name"]);
     }
 
