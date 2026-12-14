@@ -1,10 +1,10 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features.Payment.Exceptions;
 using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Features.Payment.Processors;
-using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
@@ -12,7 +12,6 @@ using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -137,6 +136,7 @@ internal class PaymentService : IPaymentService
             PaymentInformation paymentInformation = new()
             {
                 TaskId = instance.Process.CurrentTask.ElementId,
+                TaskFlow = instance.Process.CurrentTask.Flow,
                 Status = startedPayment != null ? PaymentStatus.Created : PaymentStatus.Skipped,
                 OrderDetails = orderDetails,
                 PaymentDetails = startedPayment,
@@ -240,7 +240,11 @@ internal class PaymentService : IPaymentService
             return "The notification does not match the current payment.";
         }
 
-        if (payment.Status == PaymentStatus.Paid)
+        if (
+            payment.Status == PaymentStatus.Paid
+            && payment.TaskFlow is int flow
+            && flow == instance.Process.CurrentTask.Flow
+        )
         {
             // The previous delivery may have saved the payment but failed to confirm the task.
             await RunProcessNext(instance, data.StorageVersions, cancellationToken);
@@ -272,9 +276,10 @@ internal class PaymentService : IPaymentService
         }
 
         var previousStatus = payment.Status;
+        var previousDetails = payment.PaymentDetails;
         await RefreshStatus(data.Instance, payment, data.Language, cancellationToken);
-        // A poll for an open checkout must not invalidate the instance version a concurrent confirmation uses.
-        if (previousStatus != payment.Status)
+        // An unchanged poll must not invalidate the instance version a concurrent confirmation uses.
+        if (previousStatus != payment.Status || !SamePaymentDetails(previousDetails, payment.PaymentDetails))
         {
             PaymentProcessTask.StorePaymentInformation(data, configuration.PaymentDataType, element, payment);
             try
@@ -290,6 +295,24 @@ internal class PaymentService : IPaymentService
             }
         }
         return payment;
+    }
+
+    private static bool SamePaymentDetails(PaymentDetails? previous, PaymentDetails? current)
+    {
+        if (ReferenceEquals(previous, current))
+        {
+            return true;
+        }
+
+        // The checkout URL reflects the language of the current request.
+        static JsonNode? StoredFields(PaymentDetails? details)
+        {
+            var fields = JsonSerializer.SerializeToNode(details)?.AsObject();
+            fields?.Remove(nameof(PaymentDetails.RedirectUrl));
+            return fields;
+        }
+
+        return JsonNode.DeepEquals(StoredFields(previous), StoredFields(current));
     }
 
     private async Task RefreshStatus(
@@ -362,23 +385,6 @@ internal class PaymentService : IPaymentService
                 instance.Process.CurrentTask.ElementId
             );
             return;
-        }
-        if (response.StatusCode == HttpStatusCode.Conflict)
-        {
-            try
-            {
-                var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(cancellationToken);
-                _logger.LogWarning(
-                    "Payment confirmation conflicted for {InstanceId}. {Title} {Detail}",
-                    instance.Id,
-                    LogSanitizer.Sanitize(problem?.Title),
-                    LogSanitizer.Sanitize(problem?.Detail)
-                );
-            }
-            catch (JsonException)
-            {
-                // A non-JSON response must not mask the original confirmation failure.
-            }
         }
         if (!response.IsSuccessStatusCode)
         {

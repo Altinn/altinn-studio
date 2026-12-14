@@ -37,7 +37,12 @@ public class PaymentControllerTests
         InstanceOwner = new InstanceOwner() { PartyId = $"{PartyId}" },
         Process = new()
         {
-            CurrentTask = new() { ElementId = "currentTask", AltinnTaskType = AltinnTaskTypes.Payment },
+            CurrentTask = new()
+            {
+                ElementId = "currentTask",
+                Flow = 2,
+                AltinnTaskType = AltinnTaskTypes.Payment,
+            },
         },
     };
 
@@ -432,6 +437,7 @@ public class PaymentControllerTests
                 new PaymentInformation()
                 {
                     TaskId = "currentTask",
+                    TaskFlow = 2,
                     Status = PaymentStatus.Created,
                     OrderDetails = _orderDetails,
                     PaymentDetails = new PaymentDetails { PaymentId = "some-payment-id" },
@@ -600,10 +606,10 @@ public class PaymentControllerTests
         );
 
         var (_, data) = _services.Storage.GetInstanceAndData(PartyId, _instanceGuid);
-        Assert.Equal(
-            PaymentStatus.Created,
-            JsonSerializer.Deserialize<PaymentInformation>(Assert.Single(data).Value)!.Status
+        var stored = Assert.IsType<PaymentInformation>(
+            JsonSerializer.Deserialize<PaymentInformation>(Assert.Single(data).Value)
         );
+        Assert.Equal(PaymentStatus.Created, stored.Status);
         _services.VerifyMocks();
     }
 
