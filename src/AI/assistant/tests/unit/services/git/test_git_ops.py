@@ -107,6 +107,34 @@ class TestChangeSet:
         assert git_ops.change_set(str(repo), _start_commit(repo)) == []
 
 
+class TestSaveFile:
+    def test_commits_only_the_file(self, repo: Path):
+        (repo / "App/old.json").write_bytes(b'{"saved": true}')
+        (repo / "App/notes.txt").write_bytes(b"unsaved")
+
+        assert git_ops.save_file(str(repo), "App/old.json", "msg")
+
+        assert _git(repo, "show", "HEAD:App/old.json") == '{"saved": true}'
+        assert git_ops.uncommitted_files(str(repo)) == ["App/notes.txt"]
+
+    def test_commits_a_deleted_file(self, repo: Path):
+        (repo / "App/old.json").unlink()
+
+        assert git_ops.save_file(str(repo), "App/old.json", "msg")
+
+        assert git_ops.change_set(str(repo), _start_commit(repo)) == [
+            {"path": "App/old.json", "baseSha256": hashlib.sha256(b"{}").hexdigest(), "dataBase64": None}
+        ]
+
+    def test_a_file_that_the_last_save_has_commits_nothing(self, repo: Path):
+        head = _git(repo, "rev-parse", "HEAD")
+
+        assert not git_ops.save_file(str(repo), "App/old.json", "msg")
+        assert not git_ops.save_file(str(repo), "App/missing.json", "msg")
+
+        assert _git(repo, "rev-parse", "HEAD") == head
+
+
 def test_remove_deletes_a_working_copy_and_no_other_folder(repo: Path, tmp_path: Path):
     other = tmp_path.parent / f"{tmp_path.name}-other"
     other.mkdir()

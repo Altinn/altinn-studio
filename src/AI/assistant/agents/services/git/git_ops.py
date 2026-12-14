@@ -78,6 +78,26 @@ def save(repo_path: str, message: str) -> bool:
     return True
 
 
+def save_file(repo_path: str, path: str, message: str) -> bool:
+    """Commit only this file as it is on the disk, and return False when the last save has this version."""
+    if _git(repo_path, "--literal-pathspecs", "diff", "--quiet", "HEAD", "--", path, check=False).returncode == 0:
+        return False
+    _git(
+        repo_path,
+        "--literal-pathspecs",
+        *_IDENTITY,
+        "commit",
+        "--quiet",
+        "--no-verify",
+        "--only",
+        "-m",
+        message,
+        "--",
+        path,
+    )
+    return True
+
+
 class FileChange(TypedDict):
     """A file of the change set, with the keys that Designer reads."""
 

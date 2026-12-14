@@ -58,11 +58,18 @@ class DiscardFileChangesTool(WriteTool[DiscardFileChangesArgs]):
 
 
 def _discard(repo_path: str, start_commit: str, rel_path: str) -> bool:
-    """Reset the file to the start commit, and return True if this deleted the file."""
+    """Reset the file to the start commit and save it, and return True if this deleted the file."""
+    # Git does not find `App//a.json` at the start commit, and would delete the file.
+    path = posixpath.normpath(rel_path)
+    deleted = _restore(repo_path, start_commit, path)
+    git_ops.save_file(repo_path, path, f"Discard the changes to {path}")
+    return deleted
+
+
+def _restore(repo_path: str, start_commit: str, rel_path: str) -> bool:
     file = Path(repo_path) / rel_path
     # For a path that is not at the start commit and not on the disk, the model gets the error from git.
-    # Git does not find `App//a.json` at the start commit, and would delete the file.
-    if git_ops.exists_at(repo_path, start_commit, posixpath.normpath(rel_path)) or not file.is_file():
+    if git_ops.exists_at(repo_path, start_commit, rel_path) or not file.is_file():
         _git(repo_path, "checkout", start_commit, "--", rel_path)
         return False
     # A saved file is in the index. Without `--force`, git refuses a file

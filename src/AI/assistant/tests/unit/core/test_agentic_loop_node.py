@@ -768,7 +768,7 @@ class TestUnsavedFiles:
 
         assert node._unsaved_files(ctx) == unsaved
 
-    async def test_a_discard_after_a_save_restores_the_developers_version_and_needs_a_save(self, repo):
+    async def test_a_discard_after_a_save_saves_the_developers_version(self, repo):
         ctx = _ctx(repo)
         _edit(ctx, _A)
         await _save_as_the_model(ctx)
@@ -777,10 +777,7 @@ class TestUnsavedFiles:
         await discard.run(discard.input_schema.model_validate({"path": _A}), ctx)
 
         assert (repo / _A).read_text(encoding="utf-8") == _ORIGINAL
-        assert node._unsaved_files(ctx) == [_A]
-        assert (await _model_save(ctx)).is_error
-        assert not (await _verify_as_the_model(ctx)).is_error
-        await _save_as_the_model(ctx)
+        assert node._unsaved_files(ctx) == []
         assert node._change_set(ctx) == []
 
     def test_a_working_copy_that_git_cannot_read_gives_the_files_that_the_tools_edited(self, tmp_path):
