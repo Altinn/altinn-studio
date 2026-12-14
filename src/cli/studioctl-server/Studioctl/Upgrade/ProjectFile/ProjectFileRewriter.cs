@@ -155,14 +155,14 @@ internal sealed partial class ProjectFileRewriter
                 continue;
             }
 
-            if (
-                preserveNewerPackageVersions
-                && VersionOf(package) is { } value
-                && PinnedPackageVersion.Parse(value) is { } version
-                && version >= target
-            )
-                continue;
-            SetVersion(package, _targetVersion);
+            SetVersion(
+                package,
+                _targetVersion,
+                keep: value =>
+                    preserveNewerPackageVersions
+                    && PinnedPackageVersion.Parse(value) is { } version
+                    && version >= target
+            );
         }
 
         IgnoreWarnings("1591", "1998"); // Require xml doc and await in async methods
@@ -448,10 +448,12 @@ internal sealed partial class ProjectFileRewriter
     /// Sets the version everywhere the reference names it: the attribute and every element, including those under a
     /// condition of their own.
     /// </summary>
-    private static void SetVersion(XElement package, string version)
+    /// <param name="keep">A version to leave as it is, such as one newer than <paramref name="version"/>.</param>
+    private static void SetVersion(XElement package, string version, Func<string, bool>? keep = null)
     {
-        package.Attribute("Version")?.SetValue(version);
-        foreach (var element in package.Elements("Version"))
+        if (package.Attribute("Version") is { } attribute && keep?.Invoke(attribute.Value) != true)
+            attribute.SetValue(version);
+        foreach (var element in package.Elements("Version").Where(element => keep?.Invoke(element.Value) != true))
             element.SetValue(version);
     }
 
@@ -509,25 +511,46 @@ internal sealed partial class ProjectFileRewriter
             .ToList();
 
     [GeneratedRegex(
-        @"^'\$\((?<property>\w+)\)'\s*==\s*'(?<value>[^'$@%]*)'$",
+        @"^'\$\((?<property>\w+)\)'\s*(?<operator>==|!=)\s*'(?<value>[^'$@%]*)'$",
         RegexOptions.None,
         matchTimeoutMilliseconds: 1000
     )]
     private static partial Regex PropertyEquals();
 
     /// <summary>
-    /// Whether the two conditions cannot hold at once: each compares the same property to another literal value. A value
-    /// that names a property, item or metadata can expand to the other one, and MSBuild compares two numbers or versions
-    /// by value, so <c>1</c> and <c>01</c> are one value.
+    /// Whether the two conditions cannot hold at once: each compares the same property to a literal value, both with
+    /// <c>==</c> to two values, or one with <c>==</c> and the other with <c>!=</c> to the same value. A value that names a
+    /// property, item or metadata can expand to the other one, and MSBuild compares two numbers or versions by value, so
+    /// <c>1</c> and <c>01</c> are one value.
     /// </summary>
-    private static bool Exclusive(string? first, string? second) =>
-        first is not null
-        && second is not null
-        && PropertyEquals().Match(first) is { Success: true } a
-        && PropertyEquals().Match(second) is { Success: true } b
-        && string.Equals(a.Groups["property"].Value, b.Groups["property"].Value, StringComparison.OrdinalIgnoreCase)
-        && !string.Equals(a.Groups["value"].Value, b.Groups["value"].Value, StringComparison.OrdinalIgnoreCase)
-        && !(NumberOrVersion(a.Groups["value"].Value) && NumberOrVersion(b.Groups["value"].Value));
+    private static bool Exclusive(string? first, string? second)
+    {
+        if (
+            first is null
+            || second is null
+            || PropertyEquals().Match(first) is not { Success: true } a
+            || PropertyEquals().Match(second) is not { Success: true } b
+            || !string.Equals(
+                a.Groups["property"].Value,
+                b.Groups["property"].Value,
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
+            return false;
+
+        var sameValue = string.Equals(
+            a.Groups["value"].Value,
+            b.Groups["value"].Value,
+            StringComparison.OrdinalIgnoreCase
+        );
+        return (a.Groups["operator"].Value, b.Groups["operator"].Value) switch
+        {
+            ("==", "==") => !sameValue
+                && !(NumberOrVersion(a.Groups["value"].Value) && NumberOrVersion(b.Groups["value"].Value)),
+            ("==", "!=") or ("!=", "==") => sameValue,
+            _ => false,
+        };
+    }
 
     private static bool NumberOrVersion(string value) =>
         double.TryParse(value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out _)
