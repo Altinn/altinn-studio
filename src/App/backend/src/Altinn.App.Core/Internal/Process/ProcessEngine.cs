@@ -835,7 +835,8 @@ internal class ProcessEngine : IProcessEngine
                 cachedDataMutator,
                 currentTaskId,
                 signatureConfiguration,
-                request.Language
+                request.Language,
+                request.RequireInstanceVersion
             );
         }
 
@@ -872,12 +873,24 @@ internal class ProcessEngine : IProcessEngine
         }
 
         DataElementChanges changes = cachedDataMutator.GetDataElementChanges(initializeAltinnRowId: false);
-        await cachedDataMutator.SaveChanges(changes, requireInstanceVersion: actionHandler is PaymentUserAction);
+        await cachedDataMutator.SaveChanges(
+            changes,
+            requireInstanceVersion: request.RequireInstanceVersion || actionHandler is PaymentUserAction
+        );
         InstanceWithStorageMetadata refreshedInstance = await _instanceClient.GetInstanceWithStorageMetadata(
             cachedDataMutator.Instance,
             authenticationMethod: null,
             cancellationToken
         );
+
+        // Only the action's own save may advance a version supplied by the caller.
+        if (
+            request.RequireInstanceVersion
+            && refreshedInstance.Metadata.InstanceVersion != cachedDataMutator.StorageVersions.InstanceVersion
+        )
+        {
+            throw new InstanceDataStaleException();
+        }
 
         return (actionResult, refreshedInstance);
     }
@@ -892,7 +905,8 @@ internal class ProcessEngine : IProcessEngine
         InstanceDataUnitOfWork dataMutator,
         string taskId,
         AltinnSignatureConfiguration? signatureConfiguration,
-        string? language
+        string? language,
+        bool requireInstanceVersion
     )
     {
         HashSet<string> signedDataTypes =
@@ -910,7 +924,10 @@ internal class ProcessEngine : IProcessEngine
                 .Select(dataElement => (DataElementIdentifier)dataElement),
         ];
         await _taskFormDataCleaner.Clean(dataMutator, taskId, leaveUnchanged: notSigned, language);
-        await dataMutator.SaveChanges(dataMutator.GetDataElementChanges(initializeAltinnRowId: false));
+        await dataMutator.SaveChanges(
+            dataMutator.GetDataElementChanges(initializeAltinnRowId: false),
+            requireInstanceVersion
+        );
         return await _instanceDataUnitOfWorkInitializer.Init(
             dataMutator.Instance,
             dataMutator.StorageVersions,

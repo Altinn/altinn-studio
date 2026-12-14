@@ -1357,6 +1357,35 @@ public class ProcessControllerTests : ApiTestBase
         workflowEngineService.VerifyAll();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NextElement_RequiresTheInstanceVersionDuringTheActionOnlyWhenRequested(bool requireVersion)
+    {
+        var engine = new Mock<IProcessEngine>(MockBehavior.Strict);
+        engine
+            .Setup(e =>
+                e.Next(
+                    It.Is<ProcessNextRequest>(request => request.RequireInstanceVersion == requireVersion),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(new InstanceDataStaleException());
+        using HttpClient client = GetClientWithProcessEngine(engine);
+        if (requireVersion)
+        {
+            client.DefaultRequestHeaders.Add(StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName, "1");
+        }
+
+        using var response = await client.PutAsJsonAsync(
+            $"{Org}/{App}/instances/{_instanceId}/process/next",
+            new { action = "confirm" }
+        );
+
+        response.Should().HaveStatusCode(HttpStatusCode.Conflict);
+        engine.VerifyAll();
+    }
+
     [Fact]
     public async Task NextElement_WhenTheInstanceChanged_StopsBeforeTheActionRuns()
     {

@@ -122,8 +122,8 @@ public class ProcessController : ControllerBase
 
     /// <summary>
     /// Change the instance's process state to next process element in accordance with process definition.
-    /// Send <c>If-Instance-Version-Match</c> to require the observed instance version before executing the action.
-    /// A different version returns HTTP 412.
+    /// Send <c>If-Instance-Version-Match</c> to require the observed instance version through action execution and submission.
+    /// An initial mismatch returns HTTP 412. A concurrent change during the action returns HTTP 409.
     /// </summary>
     /// <returns>new process state, or the full enriched instance when <paramref name="returnInstance"/> is true</returns>
     /// <param name="org">unique identifier of the organization responsible for the app</param>
@@ -176,11 +176,12 @@ public class ProcessController : ControllerBase
             );
             Instance instance = fetchedInstance.Instance;
 
+            bool requireInstanceVersion = Request.Headers.TryGetValue(
+                StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName,
+                out var expected
+            );
             if (
-                Request.Headers.TryGetValue(
-                    StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName,
-                    out var expected
-                )
+                requireInstanceVersion
                 && expected != fetchedInstance.Metadata.InstanceVersion?.ToString(CultureInfo.InvariantCulture)
             )
             {
@@ -192,6 +193,7 @@ public class ProcessController : ControllerBase
                 User = User,
                 Instance = instance,
                 InstanceVersions = fetchedInstance.Metadata,
+                RequireInstanceVersion = requireInstanceVersion,
                 Action = processNext?.Action,
                 ActionOnBehalfOf = processNext?.ActionOnBehalfOf,
                 Language = language ?? GetLangQueryAlias(),
