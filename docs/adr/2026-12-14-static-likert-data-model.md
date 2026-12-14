@@ -8,10 +8,13 @@
 
 Not decided. The direction follows from the answer to the core question below:
 
-- If the data model describes the shape of the answers, choose A1, on two conditions. App-backend removes a hidden
-  table's answers before an app that hides tables uses the component. App-backend validates each question before the
-  component loses the "unstable" label.
+- If the data model describes the shape of the answers, choose A1.
 - If the data model describes the survey itself, choose A3.
+
+Whichever alternative is chosen, the table is delivered whole. The feature flag stays on until app-backend removes a
+hidden table's answers, and validates required questions and allowed answers, for that alternative. For A1 that
+means a component class and a validator in `Altinn.App.Core`. Altinn Studio writes them once for all apps, and an app
+gets them when it updates the package.
 
 ## Problem context
 
@@ -421,7 +424,7 @@ Submitted data:
 1. What should the data model describe: the shape of the answers (A1) or the survey itself (A3)? Are there receivers
    that read surveys from several apps in the same format, and who are they? Or can receivers handle work on a new
    table (A2) or a new question (A3)?
-2. Who builds the app-backend support for A1, and must it be done before the feature flag is removed?
+2. Who builds the app-backend support for A1?
 3. Should unanswered questions be in the data, so that the receiver sees what was asked?
 4. Should the table's heading and scale be stored with the answers?
 5. Should the language be stored per table or per question, and should texts be written again on a language switch?
