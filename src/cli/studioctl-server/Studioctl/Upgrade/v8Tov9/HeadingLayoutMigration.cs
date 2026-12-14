@@ -4,12 +4,15 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
 /// Rewrites layout component type <c>Header</c> to <c>Heading</c> (and matching summary
-/// <c>componentType</c> refs) under <c>App/ui/**/layouts</c>.
+/// <c>componentType</c> refs) under <c>App/ui/**/layouts</c>. A heading without a <c>size</c> gets
+/// <c>S</c>: v8 showed a Header without one at that size, and v9 requires the property and leaves out
+/// a Heading that lacks it. A Heading an earlier run of this migration left without a size gets it too.
 /// </summary>
 internal static class HeadingLayoutMigration
 {
     private const string OldComponentType = "Header";
     private const string NewComponentType = "Heading";
+    private const string SizeV8ShowedWithoutOne = "S";
 
     public static async Task<int> Migrate(string projectFolder)
     {
@@ -48,11 +51,20 @@ internal static class HeadingLayoutMigration
             if (
                 obj["type"] is JsonValue type
                 && type.TryGetValue<string>(out var componentType)
-                && componentType == OldComponentType
+                && componentType is OldComponentType or NewComponentType
             )
             {
-                obj["type"] = NewComponentType;
-                changes++;
+                if (componentType == OldComponentType)
+                {
+                    obj["type"] = NewComponentType;
+                    changes++;
+                }
+
+                if (obj["id"] is not null && obj["size"] is null)
+                {
+                    obj["size"] = SizeV8ShowedWithoutOne;
+                    changes++;
+                }
             }
 
             if (

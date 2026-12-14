@@ -54,6 +54,68 @@ public sealed class HeadingLayoutMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task GivesAHeadingWithoutASizeTheSizeV8ShowedItAt()
+    {
+        _app.Write(
+            "ui/Task_1/layouts/Side1.json",
+            """
+            {
+              "data": {
+                "layout": [
+                  { "id": "old", "type": "Header", "textResourceBindings": { "title": "a" } },
+                  { "id": "upgraded", "type": "Heading", "textResourceBindings": { "title": "b" } },
+                  { "id": "nulled", "type": "Header", "size": null },
+                  { "id": "sized", "type": "Header", "size": "L" }
+                ]
+              }
+            }
+            """
+        );
+
+        await Migrate();
+
+        using var document = JsonDocument.Parse(_app.Read("ui/Task_1/layouts/Side1.json"));
+        var sizes = document
+            .RootElement.GetProperty("data")
+            .GetProperty("layout")
+            .EnumerateArray()
+            .ToDictionary(c => c.GetProperty("id").GetString()!, c => c.GetProperty("size").GetString());
+        Assert.Equal(
+            new Dictionary<string, string?>
+            {
+                ["old"] = "S",
+                ["upgraded"] = "S",
+                ["nulled"] = "S",
+                ["sized"] = "L",
+            },
+            sizes
+        );
+    }
+
+    [Fact]
+    public async Task LeavesSummaryOverridesWithoutASize()
+    {
+        const string layout = """
+            {
+              "data": {
+                "layout": [
+                  {
+                    "id": "summary",
+                    "type": "Summary2",
+                    "overrides": [{ "componentType": "Heading", "hidden": true }]
+                  }
+                ]
+              }
+            }
+            """;
+        _app.Write("ui/Task_1/layouts/summary.json", layout);
+
+        await Migrate();
+
+        Assert.DoesNotContain("\"size\"", _app.Read("ui/Task_1/layouts/summary.json"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task RewritesSummaryComponentTypeRefs()
     {
         _app.Write(
