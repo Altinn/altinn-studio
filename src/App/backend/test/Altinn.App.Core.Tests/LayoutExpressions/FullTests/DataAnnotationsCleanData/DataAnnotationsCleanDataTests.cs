@@ -134,15 +134,13 @@ public class DataAnnotationsCleanDataTests(ITestOutputHelper outputHelper, DataA
             dataMutator,
             DataAccessorFixture.TaskId,
             changes,
-            [],
-            "nb"
+            []
         );
         var fullIssues = await validationService.ValidateInstanceAtTask(
             dataMutator,
             DataAccessorFixture.TaskId,
             [],
-            null,
-            "nb"
+            null
         );
 
         var incrementalFields = incrementalIssues

@@ -38,13 +38,13 @@ internal sealed class ValidationService : IValidationService
         IInstanceDataAccessor dataAccessor,
         string taskId,
         List<string>? ignoredValidators,
-        bool? onlyIncrementalValidators,
-        string? language
+        bool? onlyIncrementalValidators
     )
     {
         ArgumentNullException.ThrowIfNull(dataAccessor);
         ArgumentNullException.ThrowIfNull(dataAccessor.Instance);
         ArgumentNullException.ThrowIfNull(taskId);
+        var language = dataAccessor.Language;
 
         using var activity = _telemetry?.StartValidateInstanceAtTaskActivity(taskId);
 
@@ -120,13 +120,14 @@ internal sealed class ValidationService : IValidationService
         IInstanceDataAccessor dataAccessor,
         string taskId,
         DataElementChanges changes,
-        List<string>? ignoredValidators,
-        string? language
+        List<string>? ignoredValidators
     )
     {
+        ArgumentNullException.ThrowIfNull(dataAccessor);
         ArgumentNullException.ThrowIfNull(dataAccessor.Instance);
         ArgumentNullException.ThrowIfNull(taskId);
         ArgumentNullException.ThrowIfNull(changes);
+        var language = dataAccessor.Language;
 
         using var activity = _telemetry?.StartValidateIncrementalActivity(taskId, changes);
 
@@ -203,8 +204,10 @@ internal sealed class ValidationService : IValidationService
     }
 
     /// <summary>
-    /// Throws when an issue has a field without the data element the field is in, or a data element the instance does
-    /// not have. The frontend can only show an issue on its field when it knows the data element.
+    /// Throws when an issue has a field without the data element the field is in, row indexes without a component, or
+    /// a data element the instance does not have. The frontend can only show an issue on its field when it knows the
+    /// data element, and row indexes are the rows of the component. A component without a data element is in the
+    /// layout of the task.
     /// </summary>
     private static void EnsureIssuesReferenceDataElements(
         List<ValidationIssue> issues,
@@ -214,6 +217,15 @@ internal sealed class ValidationService : IValidationService
     {
         foreach (var issue in issues)
         {
+            if (issue is { RowIndexes: not null, ComponentId: null })
+            {
+                throw new InvalidOperationException(
+                    $"Validator {validator.ValidationSource} returned an issue with RowIndexes and code "
+                        + $"'{issue.Code}' but no ComponentId. RowIndexes are the rows of the component, so set "
+                        + "ComponentId, or remove RowIndexes."
+                );
+            }
+
             if (issue.DataElementId is null)
             {
                 if (issue.Field is not null)
