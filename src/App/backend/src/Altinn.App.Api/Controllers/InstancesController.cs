@@ -1185,7 +1185,7 @@ public class InstancesController : ControllerBase
         }
         catch (WorkflowExecutionFailedException exception)
         {
-            // Workflow was accepted but execution failed; the instance is intentionally retained for resume.
+            // The workflow was accepted but failed. The instance is deleted if the workflow had not created it.
             return await HandleInitialWorkflowExecutionFailure(
                 exception,
                 $"Initial process workflow execution failed for appId {org}/{app} for party {targetInstance.InstanceOwner?.PartyId}",
@@ -1838,10 +1838,7 @@ public class InstancesController : ControllerBase
         string app
     )
     {
-        if (
-            FailedBeforeTheInstanceWasCreated(exception.WorkflowFailure)
-            && await TryDeleteFailedCreation(org, app, exception.Instance)
-        )
+        if (FailedBeforeTheInstanceWasCreated(exception) && await TryDeleteFailedCreation(org, app, exception.Instance))
         {
             return WorkflowInitializationProblem.Create(
                 _logger,
@@ -1872,70 +1869,78 @@ public class InstancesController : ControllerBase
 
     /// <summary>
     /// Whether the workflow that creates the instance failed before the instance was created. A wait that ran out
-    /// leaves the workflow running, and a service task that is the first task runs once the instance is created.
+    /// leaves the workflow running. The instance counts as created once its first task is a service task that has
+    /// started, once a later workflow carries the process on, and once its events and notification may have gone out.
     /// </summary>
-    private static bool FailedBeforeTheInstanceWasCreated(WorkflowFailure failure) =>
-        failure.Kind is not WorkflowFailureKind.Timeout
-        && failure.StepOperationId is { } step
+    private static bool FailedBeforeTheInstanceWasCreated(WorkflowExecutionFailedException exception) =>
+        exception.WorkflowFailure
+            is { Kind: not WorkflowFailureKind.Timeout, StepOperationId: { } step, WorkflowId: { } failedWorkflowId }
+        && failedWorkflowId == exception.EnqueuedWorkflowId
+        && step != EnqueueAuxiliaryWorkflows.Key
+        && step != ReleaseProcessingStatus.Key
         && !step.StartsWith($"{ExecuteServiceTask.Key}:", StringComparison.Ordinal)
         && !step.StartsWith($"{MintMailbox.Key}:", StringComparison.Ordinal);
 
     /// <summary>
     /// Deletes an instance whose creation failed, as v8 did, so that the caller can create it again. Storage deletes
-    /// only an idle instance, so one that the failed workflow holds is first released, as the workflow's own release
-    /// step does. The instance is deleted as the caller, whose <c>delete</c> right is checked before the release.
+    /// only an idle instance, so the instance that the failed workflow holds is first released, as the workflow's own
+    /// release step does, at the versions read. An instance that is idle already has been released by someone else,
+    /// such as a resume, and is kept. The instance is deleted as the caller, whose <c>delete</c> right is checked
+    /// before the release.
     /// </summary>
     private async Task<bool> TryDeleteFailedCreation(string org, string app, Instance instance)
     {
         var instanceIdentifier = new InstanceIdentifier(instance);
-        if (
-            !await _authorizationService.AuthorizeAction(
-                new AppIdentifier(org, app),
-                instanceIdentifier,
-                User,
-                "delete",
-                instance.Process?.CurrentTask?.ElementId,
-                CancellationToken.None
-            )
-        )
-        {
-            return false;
-        }
-
         try
         {
+            if (
+                !await _authorizationService.AuthorizeAction(
+                    new AppIdentifier(org, app),
+                    instanceIdentifier,
+                    User,
+                    "delete",
+                    instance.Process?.CurrentTask?.ElementId,
+                    CancellationToken.None
+                )
+            )
+            {
+                return false;
+            }
+
             InstanceWithStorageMetadata held = await _instanceClientWithStorageMetadata.GetInstanceWithStorageMetadata(
                 instance,
                 cancellationToken: CancellationToken.None
             );
-            if (held.Instance.Process?.Status == ProcessStatus.Processing)
+            if (held.Instance.Process?.Status != ProcessStatus.Processing)
             {
-                ProcessState released = held.Instance.Process.Copy();
-                released.Status = ProcessStatus.Idle;
-                await _instanceMutationClient.CommitInstanceMutationWithStorageMetadata(
-                    instanceIdentifier.InstanceOwnerPartyId,
-                    instanceIdentifier.InstanceGuid,
-                    new StorageInstanceMutationRequest
-                    {
-                        ExpectedProcessStatus = ProcessStatus.Processing,
-                        ProcessState = new StorageInstanceMutationProcessStateUpdate { State = released, Events = [] },
-                    },
-                    new Dictionary<string, StorageInstanceMutationContent>(),
-                    StorageAuthenticationMethod.ServiceOwner(),
-                    new StorageWritePreconditions(
-                        ProcessStateVersion: held.Metadata.ProcessStateVersion,
-                        InstanceVersion: held.Metadata.InstanceVersion,
-                        IdempotencyKey: Guid.NewGuid().ToString()
-                    ),
-                    CancellationToken.None
-                );
+                return false;
             }
+
+            ProcessState released = held.Instance.Process.Copy();
+            released.Status = ProcessStatus.Idle;
+            await _instanceMutationClient.CommitInstanceMutationWithStorageMetadata(
+                instanceIdentifier.InstanceOwnerPartyId,
+                instanceIdentifier.InstanceGuid,
+                new StorageInstanceMutationRequest
+                {
+                    ExpectedProcessStatus = ProcessStatus.Processing,
+                    ProcessState = new StorageInstanceMutationProcessStateUpdate { State = released, Events = [] },
+                },
+                new Dictionary<string, StorageInstanceMutationContent>(),
+                StorageAuthenticationMethod.ServiceOwner(),
+                new StorageWritePreconditions(
+                    ProcessStateVersion: held.Metadata.ProcessStateVersion,
+                    InstanceVersion: held.Metadata.InstanceVersion,
+                    IdempotencyKey: Guid.NewGuid().ToString()
+                ),
+                CancellationToken.None
+            );
         }
         catch (Exception exception)
         {
             _logger.LogError(
                 exception is PlatformHttpException ? null : exception,
-                "Could not release instance {InstanceId} after its initial workflow failed. Storage answered {StatusCode}.",
+                "Could not delete instance {InstanceId} after its initial workflow failed. Storage answered {StatusCode}.",
                 instance.Id,
                 (exception as PlatformHttpException)?.StatusCode
             );

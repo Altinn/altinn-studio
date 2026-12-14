@@ -47,13 +47,15 @@ internal sealed class WorkflowExecutionFailedException : Exception
         Instance instance,
         WorkflowFailure workflowFailure,
         bool processStateChanged,
-        string message
+        string message,
+        Guid? enqueuedWorkflowId = null
     )
         : base(message)
     {
         Instance = instance;
         WorkflowFailure = workflowFailure;
         ProcessStateChanged = processStateChanged;
+        EnqueuedWorkflowId = enqueuedWorkflowId;
     }
 
     public Instance Instance { get; }
@@ -61,4 +63,10 @@ internal sealed class WorkflowExecutionFailedException : Exception
     public WorkflowFailure WorkflowFailure { get; }
 
     public bool ProcessStateChanged { get; }
+
+    /// <summary>
+    /// The workflow the request enqueued. A failure in a later workflow of its chain failed a transition that the
+    /// enqueued workflow started once it was done.
+    /// </summary>
+    public Guid? EnqueuedWorkflowId { get; }
 }

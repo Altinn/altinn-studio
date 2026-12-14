@@ -720,10 +720,6 @@ internal sealed class ProcessNextRequestFactory
         );
 
     /// <summary>
-    /// A step of the transition's own, which runs for no task and declares no options, so it gets the command's
-    /// default options and otherwise the engine's.
-    /// </summary>
-    /// <summary>
     /// Limits a step of the workflow that creates an instance to <see cref="InstantiationStepRetryDuration"/> of
     /// retries and <see cref="InstantiationStepMaxExecutionTime"/> an attempt, or less when the step asks for less.
     /// </summary>
@@ -752,6 +748,10 @@ internal sealed class ProcessNextRequestFactory
                 ),
         };
 
+    /// <summary>
+    /// A step of the transition's own, which runs for no task and declares no options, so it gets the command's
+    /// default options and otherwise the engine's.
+    /// </summary>
     private StepRequest CreateStep(Guid instanceGuid, string commandKey, CommandRequestPayload? payload = null) =>
         new PlannedStep
         {

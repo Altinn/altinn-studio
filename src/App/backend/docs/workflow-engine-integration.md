@@ -344,12 +344,14 @@ deletes the instance, so that the caller can create it again, as in v8.
   that asks for less keeps its own limits. A step that keeps failing or hangs therefore fails the workflow while the
   request waits, and the answer names the step and its last error. A service task that is the first task keeps its
   own retries, since it may take longer.
-- When the workflow failed before the instance was created, the request releases the instance as the service owner,
-  if the workflow holds it, and then deletes it as the caller. Storage deletes only an `idle` instance. The caller
-  needs the `delete` right, which the default policy gives end users but not the service owner. Without it, the
-  instance is kept for a resume.
-- A failed service task that is the first task, and a wait that runs out while the workflow is still running, keep
-  the instance, as for any other task.
+- When the workflow the request enqueued failed before the instance was created, the request releases the instance
+  as the service owner, at the versions it read, and then deletes it as the caller. Storage deletes only an `idle`
+  instance. The caller needs the `delete` right, which the default policy gives end users but not the service owner.
+- The instance counts as created, and is kept for a resume, once the failed step is the enqueue of the auxiliary
+  workflows or the release, since the events and the notification may have gone out. So it is when the first task is
+  a service task that has started, when a later workflow of the chain failed, when the instance is no longer held,
+  for example after a resume, and when the wait ran out while the workflow still runs. A caller without the `delete`
+  right, or a rights check that fails, keeps it too.
 
 ## Recovering from failures
 
