@@ -1,7 +1,5 @@
 import { useState, type ReactElement } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Assistant, type UserMessage } from '@designer/assistant';
-import { StudioButton } from '@designer/components';
 import {
   useAssistantDocsUrl,
   useAssistantTexts,
@@ -10,6 +8,7 @@ import {
 } from '../hooks';
 import { Preview } from './Preview';
 import { FileBrowser } from './FileBrowser';
+import { UnsharedChangesDialog } from './UnsharedChangesDialog';
 import { hasUncommittedChanges } from 'app-shared/components/GiteaHeader/VersionControlButtons/utils/repoStatus';
 import { ShareChangesDialog } from 'app-shared/components/GiteaHeader/VersionControlButtons/components/ShareChangesDialog';
 import { VersionControlButtonsContextProvider } from 'app-shared/components/GiteaHeader/VersionControlButtons/context';
@@ -22,20 +21,23 @@ import { useChatFeedbackMutation } from 'app-shared/hooks/mutations/useChatFeedb
 import { useClearChatFeedbackMutation } from 'app-shared/hooks/mutations/useClearChatFeedbackMutation';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 
+// A message waits while the user answers the question ('ask'), shares in the share dialog ('share') and Studio reads the
+// repo status after the share dialog closes ('check').
+type HeldMessage = { message: UserMessage; step: 'ask' | 'share' | 'check' };
+
 export function AssistantWorkspace(): ReactElement {
   const { org, app } = useStudioEnvironmentParams();
   const { data: currentUser } = useUserQuery();
   const { mutate: sendChatFeedback } = useChatFeedbackMutation(org, app);
   const { mutate: clearChatFeedback } = useClearChatFeedbackMutation(org, app);
-  const { data: repoStatus } = useRepoStatusQuery(org, app);
+  const { data: repoStatus, refetch: refetchRepoStatus } = useRepoStatusQuery(org, app);
   const { data: currentRepo } = useRepoMetadataQuery(org, app);
   const { doReloadPreview } = usePreviewContext();
   const generateDataModels = useGenerateDataModelsBeforeShare(org, app);
-  const { t } = useTranslation();
   const texts = useAssistantTexts();
   const assistantDocsUrl = useAssistantDocsUrl(org, app);
   const threads = useAssistantThreads();
-  const [heldMessage, setHeldMessage] = useState<UserMessage | null>(null);
+  const [heldMessage, setHeldMessage] = useState<HeldMessage | null>(null);
   const [heldMessageContent, setHeldMessageContent] = useState<string | null>(null);
 
   const {
@@ -54,7 +56,7 @@ export function AssistantWorkspace(): ReactElement {
     const canShare =
       currentRepo?.permissions?.push && repoStatus && hasUncommittedChanges(repoStatus);
     if (message.allowAppChanges && canShare) {
-      setHeldMessage(message);
+      setHeldMessage({ message, step: 'ask' });
       return;
     }
     await onSubmitMessage(message);
@@ -62,13 +64,23 @@ export function AssistantWorkspace(): ReactElement {
 
   const sendHeldMessage = () => {
     setHeldMessage(null);
-    void onSubmitMessage(heldMessage);
+    void onSubmitMessage(heldMessage.message);
   };
 
   // The composer cleared the text when the user sent it, so it gets the text back.
   const returnHeldMessage = () => {
     setHeldMessage(null);
-    setHeldMessageContent(heldMessage.content);
+    setHeldMessageContent(heldMessage.message.content);
+  };
+
+  // The share dialog closes after a share, a failed share and a cancel. The message goes only if the user's changes are
+  // now committed.
+  const finishSharing = async () => {
+    if (heldMessage?.step !== 'share') return;
+    setHeldMessage({ ...heldMessage, step: 'check' });
+    const { data } = await refetchRepoStatus();
+    if (data && !hasUncommittedChanges(data)) sendHeldMessage();
+    else returnHeldMessage();
   };
 
   const consumeReturnedContent = () => {
@@ -78,6 +90,12 @@ export function AssistantWorkspace(): ReactElement {
 
   return (
     <div className={classes.container}>
+      <UnsharedChangesDialog
+        open={heldMessage?.step === 'ask'}
+        onShareFirst={() => setHeldMessage({ ...heldMessage, step: 'share' })}
+        onContinue={sendHeldMessage}
+        onClose={returnHeldMessage}
+      />
       <GiteaHeaderContextProvider owner={org} repoName={app}>
         <VersionControlButtonsContextProvider
           currentRepo={currentRepo}
@@ -85,17 +103,7 @@ export function AssistantWorkspace(): ReactElement {
           onPullSuccess={doReloadPreview}
           onBeforeShare={generateDataModels}
         >
-          <ShareChangesDialog
-            open={!!heldMessage}
-            onClose={returnHeldMessage}
-            onShared={sendHeldMessage}
-            heading={t('ai_assistant.uncommitted_changes_heading')}
-            description={t('ai_assistant.uncommitted_changes_description')}
-          >
-            <StudioButton variant='secondary' onClick={sendHeldMessage}>
-              {t('ai_assistant.uncommitted_changes_continue')}
-            </StudioButton>
-          </ShareChangesDialog>
+          <ShareChangesDialog open={heldMessage?.step === 'share'} onClose={finishSharing} />
         </VersionControlButtonsContextProvider>
       </GiteaHeaderContextProvider>
       <Assistant

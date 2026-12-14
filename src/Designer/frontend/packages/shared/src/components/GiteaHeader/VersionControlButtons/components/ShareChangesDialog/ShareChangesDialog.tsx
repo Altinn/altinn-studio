@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   StudioButton,
@@ -20,21 +20,9 @@ import classes from './ShareChangesDialog.module.css';
 export type ShareChangesDialogProps = {
   open: boolean;
   onClose: () => void;
-  /** Runs instead of onClose when the changes are shared. */
-  onShared?: () => void;
-  /** Replace the heading and the description, as when the assistant asks the user to share first. */
-  heading?: string;
-  description?: string;
-  /** Buttons beside the share button. */
-  children?: ReactNode;
 };
 
-export function ShareChangesDialog({
-  open,
-  onClose,
-  heading,
-  ...formProps
-}: ShareChangesDialogProps): ReactElement {
+export function ShareChangesDialog({ open, onClose }: ShareChangesDialogProps): ReactElement {
   const { t } = useTranslation();
   const { hasMergeConflict } = useVersionControlButtonsContext();
   const headingId = useId();
@@ -53,24 +41,17 @@ export function ShareChangesDialog({
     >
       <StudioDialog.Block>
         <StudioHeading level={2} id={headingId}>
-          {heading ?? t('sync_header.changes_to_share')}
+          {t('sync_header.changes_to_share')}
         </StudioHeading>
       </StudioDialog.Block>
-      <StudioDialog.Block>
-        {open && <ShareChangesForm onClose={onClose} {...formProps} />}
-      </StudioDialog.Block>
+      <StudioDialog.Block>{open && <ShareChangesForm onClose={onClose} />}</StudioDialog.Block>
     </StudioDialog>
   );
 }
 
-type ShareChangesFormProps = Omit<ShareChangesDialogProps, 'open' | 'heading'>;
+type ShareChangesFormProps = Pick<ShareChangesDialogProps, 'onClose'>;
 
-function ShareChangesForm({
-  onClose,
-  onShared = onClose,
-  description,
-  children,
-}: ShareChangesFormProps): ReactElement {
+function ShareChangesForm({ onClose }: ShareChangesFormProps): ReactElement {
   const { t } = useTranslation();
   const { isLoading, setIsLoading, commitAndPushChanges, onBeforeShare } =
     useVersionControlButtonsContext();
@@ -99,9 +80,8 @@ function ShareChangesForm({
   }, []);
 
   const share = async () => {
-    const isShared = await commitAndPushChanges(commitMessage);
-    if (isShared) onShared();
-    else onClose();
+    await commitAndPushChanges(commitMessage);
+    onClose();
   };
 
   if (isLoading || !preparedStatus) {
@@ -114,9 +94,7 @@ function ShareChangesForm({
 
   return (
     <div className={classes.form}>
-      <StudioParagraph>
-        {description ?? t('sync_header.describe_and_validate_sub_message')}
-      </StudioParagraph>
+      <StudioParagraph>{t('sync_header.describe_and_validate_sub_message')}</StudioParagraph>
       <FileChangesInfoModal fileChanges={preparedStatus.contentStatus} />
       <StudioTextarea
         label={t('sync_header.describe_changes_made')}
@@ -124,12 +102,9 @@ function ShareChangesForm({
         onChange={(event) => setCommitMessage(event.target.value)}
         rows={4}
       />
-      <div className={classes.buttons}>
-        <StudioButton onClick={share}>
-          {t('sync_header.describe_and_validate_btnText')}
-        </StudioButton>
-        {children}
-      </div>
+      <StudioButton className={classes.shareButton} onClick={share}>
+        {t('sync_header.describe_and_validate_btnText')}
+      </StudioButton>
     </div>
   );
 }

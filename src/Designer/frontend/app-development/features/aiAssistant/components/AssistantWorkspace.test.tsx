@@ -7,6 +7,7 @@ import { textMock } from '@designer/testing/mocks/i18nMock';
 import { app, org } from '@designer/testing/testids';
 import { repository } from 'app-shared/mocks/mocks';
 import type { RepoStatus } from 'app-shared/types/RepoStatus';
+import type { CreateRepoCommitPayload } from 'app-shared/types/api/CreateRepoCommitPayload';
 import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
 import { QueryKey } from 'app-shared/types/QueryKey';
 import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
@@ -113,10 +114,18 @@ describe('AssistantWorkspace', () => {
   it("shares the user's changes and then sends the message", async () => {
     const user = userEvent.setup();
     sentMessage = message(true);
-    const commitAndPushChanges = vi.fn().mockResolvedValue(undefined);
-    renderAssistantWorkspace(statusWithChanges(true), { commitAndPushChanges });
+    let isShared = false;
+    const commitAndPushChanges = vi.fn(async (_org, _app, payload: CreateRepoCommitPayload) => {
+      isShared = true;
+      return payload;
+    });
+    const getRepoStatus = vi.fn(async () => statusWithChanges(!isShared));
+    renderAssistantWorkspace(statusWithChanges(true), { commitAndPushChanges, getRepoStatus });
 
     await user.click(screen.getByRole('button', { name: 'send' }));
+    await user.click(
+      screen.getByRole('button', { name: textMock('ai_assistant.uncommitted_changes_share') }),
+    );
     await user.type(
       await screen.findByLabelText(textMock('sync_header.describe_changes_made')),
       'Norske tekster',
@@ -142,10 +151,29 @@ describe('AssistantWorkspace', () => {
 
     await user.click(screen.getByRole('button', { name: 'send' }));
     await user.click(
+      screen.getByRole('button', { name: textMock('ai_assistant.uncommitted_changes_share') }),
+    );
+    await user.click(
       await screen.findByRole('button', {
         name: textMock('sync_header.describe_and_validate_btnText'),
       }),
     );
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(sentMessage.content));
+    expect(onSubmitMessage).not.toHaveBeenCalled();
+  });
+
+  it('puts the text back in the composer when the user closes the share dialog', async () => {
+    const user = userEvent.setup();
+    sentMessage = message(true);
+    renderAssistantWorkspace(statusWithChanges(true));
+
+    await user.click(screen.getByRole('button', { name: 'send' }));
+    await user.click(
+      screen.getByRole('button', { name: textMock('ai_assistant.uncommitted_changes_share') }),
+    );
+    await screen.findByLabelText(textMock('sync_header.describe_changes_made'));
+    await user.click(screen.getByRole('button', { name: textMock('general.close') }));
 
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(sentMessage.content));
     expect(onSubmitMessage).not.toHaveBeenCalled();
