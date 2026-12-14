@@ -475,6 +475,20 @@ internal class ProcessEngine : IProcessEngine
 
                 if (refreshedInstance is not null)
                 {
+                    if (HasAdvanced(instance.Process, refreshedInstance.Instance.Process))
+                    {
+                        var changed = new ProcessChangeResult
+                        {
+                            Success = false,
+                            ErrorType = ProcessErrorType.Conflict,
+                            ErrorTitle = "Instance changed",
+                            ErrorMessage = "The process advanced while the action was running.",
+                            ProcessNextState = ProcessNextState.InstanceChanged,
+                        };
+                        activity?.SetProcessChangeResult(changed);
+                        return changed;
+                    }
+
                     instance = refreshedInstance.Instance;
                     versions = refreshedInstance.Metadata;
                     if (

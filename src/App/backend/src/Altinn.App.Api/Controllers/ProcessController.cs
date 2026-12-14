@@ -9,6 +9,7 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Registers;
+using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Models.Process;
 using Altinn.Platform.Storage.Interface.Models;
@@ -167,6 +168,18 @@ public class ProcessController : ControllerBase
                 cancellationToken
             );
             Instance instance = fetchedInstance.Instance;
+
+            // A webhook can only confirm the instance version on which it verified payment.
+            if (
+                Request.Headers.TryGetValue(
+                    StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName,
+                    out var expected
+                )
+                && expected != fetchedInstance.Metadata.InstanceVersion?.ToString(CultureInfo.InvariantCulture)
+            )
+            {
+                return Problem(statusCode: StatusCodes.Status412PreconditionFailed, title: "Instance version changed.");
+            }
 
             var processNextRequest = new ProcessNextRequest
             {

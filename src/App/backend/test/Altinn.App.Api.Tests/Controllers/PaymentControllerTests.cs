@@ -1,4 +1,3 @@
-using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -10,8 +9,8 @@ using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Features.Payment.Processors;
 using Altinn.App.Core.Features.Payment.Processors.Nets;
 using Altinn.App.Core.Features.Payment.Services;
-using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Infrastructure.Clients.Secrets;
+using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
@@ -20,7 +19,6 @@ using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Xunit.Abstractions;
@@ -291,8 +289,7 @@ public class PaymentControllerTests
             previousDerived,
             CancellationToken.None
         );
-        // Reaching past the auth gate is sufficient — the not-a-payment-task path returns Ok.
-        Assert.IsType<OkObjectResult>(result);
+        Assert.IsType<OkResult>(result);
         _services.VerifyMocks();
     }
 
@@ -323,10 +320,16 @@ public class PaymentControllerTests
         _services.VerifyMocks();
     }
 
-    [Fact]
-    public async Task PaymentWebhookListener_NoCurrentTask_ReturnsBadRequest()
+    [Theory]
+    [InlineData(ProcessStatus.Idle)]
+    [InlineData(ProcessStatus.Processing)]
+    public async Task PaymentWebhookListener_AcknowledgesEndedOrProcessingInstance(ProcessStatus status)
     {
-        _instance.Process.CurrentTask = null;
+        _instance.Process.Status = status;
+        if (status == ProcessStatus.Idle)
+        {
+            _instance.Process.CurrentTask = null;
+        }
         var callbackKey = AddPaymentsCallbackCode("validkey");
 
         await using var sp = _services.BuildServiceProvider();
@@ -348,7 +351,7 @@ public class PaymentControllerTests
             callbackKey,
             CancellationToken.None
         );
-        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.IsType<OkResult>(result);
 
         _services.VerifyMocks();
     }
@@ -380,9 +383,7 @@ public class PaymentControllerTests
             callbackKey,
             CancellationToken.None
         );
-        var response = Assert.IsType<OkObjectResult>(result);
-        var responseString = JsonSerializer.Serialize(response.Value);
-        Assert.Contains("Payment configuration not found", responseString);
+        Assert.IsType<OkResult>(result);
         _services.VerifyMocks();
     }
 
@@ -438,8 +439,6 @@ public class PaymentControllerTests
             )
         );
 
-        // The callback currently triggers a process advance, so we need to mock that endpoint
-        // In the future we might want to call the process engine directly instead of via HTTP
         _services.FakeHttpMessageHandler.RegisterJsonEndpoint(
             HttpMethod.Put,
             $"/{_instance.AppId}/instances/{_instance.Id}/process/next",
@@ -456,7 +455,7 @@ public class PaymentControllerTests
             new()
             {
                 Id = Guid.NewGuid().ToString(),
-                Data = new() { PaymentId = Guid.NewGuid().ToString() },
+                Data = new() { PaymentId = "some-payment-id" },
                 EventName = "PaymentCreated",
                 Timestamp = DateTime.UtcNow,
                 MerchantId = 222,
@@ -503,13 +502,59 @@ public class PaymentControllerTests
             callbackKey,
             CancellationToken.None
         );
-        var response = Assert.IsType<OkObjectResult>(result);
-        Assert.Contains("No payment information stored yet for instance", response.Value?.ToString());
+        Assert.IsType<OkObjectResult>(result);
+        Assert.Empty(_services.FakeHttpMessageHandler.RequestResponses);
+        _services.VerifyMocks();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DuplicatePayments_ReturnConflictBeforeReadingEitherRecord(bool webhook)
+    {
+        string callbackKey = AddPaymentsCallbackCode("validkey");
+        SetupAltinnTaskExtensionMock(
+            "currentTask",
+            new AltinnTaskExtension
+            {
+                PaymentConfiguration = new()
+                {
+                    PaymentDataType = "paymentDataType",
+                    PaymentReceiptPdfDataType = "paymentPdfDataType",
+                },
+            },
+            Times.Once()
+        );
+        _services.Storage.AddData(_instance, "paymentDataType", "application/json", []);
+        _services.Storage.AddData(_instance, "paymentDataType", "application/json", []);
+        await using var sp = _services.BuildServiceProvider();
+        var controller = sp.GetRequiredService<PaymentController>();
+
+        var result = webhook
+            ? await controller.PaymentWebhookListener(
+                "org",
+                "app",
+                PartyId,
+                _instanceGuid,
+                new()
+                {
+                    Id = Guid.NewGuid().ToString(),
+                    Data = new() { PaymentId = "id" },
+                    EventName = "payment.charge.created.v2",
+                    Timestamp = DateTime.UtcNow,
+                    MerchantId = 222,
+                },
+                callbackKey,
+                CancellationToken.None
+            )
+            : await controller.GetPaymentInformation("org", "app", PartyId, _instanceGuid, CancellationToken.None);
+
+        Assert.IsType<ConflictObjectResult>(result);
         _services.VerifyMocks();
     }
 
     [Fact]
-    public async Task GetPaymentInformation_LegacyConflictAndTaskMoved_FallsBackToReadOnly()
+    public async Task GetPaymentInformation_ConcurrentMutationDoesNotOverwriteThePayment()
     {
         SetupAltinnTaskExtensionMock(
             "currentTask",
@@ -523,300 +568,42 @@ public class PaymentControllerTests
             },
             Times.Once()
         );
-
-        // Replace the real PaymentService with a mock that simulates the race: the persisting call throws,
-        // and at the same moment the underlying instance's process advances past the requested task.
-        _services.Services.RemoveAll<IPaymentService>();
-        var fallbackResult = new PaymentInformation
-        {
-            TaskId = "currentTask",
-            Status = PaymentStatus.Paid,
-            OrderDetails = _orderDetails,
-        };
-
-        _services
-            .Mock<IPaymentService>()
-            .Setup(s =>
-                s.CheckAndStorePaymentStatus(
-                    It.IsAny<Instance>(),
-                    It.IsAny<ValidAltinnPaymentConfiguration>(),
-                    It.IsAny<string?>()
-                )
+        _services.Storage.AddData(
+            _instance,
+            "paymentDataType",
+            "application/json",
+            JsonSerializer.SerializeToUtf8Bytes(
+                new PaymentInformation
+                {
+                    TaskId = "currentTask",
+                    Status = PaymentStatus.Created,
+                    OrderDetails = _orderDetails,
+                    PaymentDetails = new PaymentDetails { PaymentId = "id" },
+                }
             )
+        );
+        _services.Storage.SetStorageVersions(PartyId, _instanceGuid, instanceVersion: 1, processStateVersion: 1);
+        var processor = _services.Mock<IPaymentProcessor>();
+        processor.SetupGet(p => p.PaymentProcessorId).Returns(_orderDetails.PaymentProcessorId);
+        processor
+            .Setup(p => p.GetPaymentStatus(It.IsAny<Instance>(), "id", _orderDetails.TotalPriceIncVat, null))
             .Callback(() =>
-            {
-                // Simulate a webhook callback advancing the process during our request.
-                _instance.Process.CurrentTask.ElementId = "Task_next";
-            })
-            .ThrowsAsync(new PlatformHttpException(HttpStatusCode.Conflict, "409 - Conflict"));
-
-        _services
-            .Mock<IPaymentService>()
-            .Setup(s =>
-                s.CheckPaymentStatus(
-                    It.IsAny<Instance>(),
-                    It.IsAny<ValidAltinnPaymentConfiguration>(),
-                    "currentTask",
-                    It.IsAny<string?>()
-                )
+                _services.Storage.SetStorageVersions(PartyId, _instanceGuid, instanceVersion: 2, processStateVersion: 1)
             )
-            .ReturnsAsync(fallbackResult);
-
+            .ReturnsAsync((PaymentStatus.Paid, new PaymentDetails { PaymentId = "id" }))
+            .Verifiable(Times.Once());
         await using var sp = _services.BuildServiceProvider();
         var controller = sp.GetRequiredService<PaymentController>();
 
-        var result = await controller.GetPaymentInformation(
-            "org",
-            "app",
-            PartyId,
-            _instanceGuid,
-            CancellationToken.None
-        );
-
-        var ok = Assert.IsType<OkObjectResult>(result);
-        var info = Assert.IsType<PaymentInformation>(ok.Value);
-        Assert.Equal(PaymentStatus.Paid, info.Status);
-
-        Assert.Equal(2, InstanceGetRequestCount());
-        _services
-            .Mock<IPaymentService>()
-            .Verify(
-                service =>
-                    service.CheckAndStorePaymentStatus(
-                        It.IsAny<Instance>(),
-                        It.IsAny<ValidAltinnPaymentConfiguration>(),
-                        It.IsAny<string?>()
-                    ),
-                Times.Once
-            );
-        _services
-            .Mock<IPaymentService>()
-            .Verify(
-                service =>
-                    service.CheckPaymentStatus(
-                        It.IsAny<Instance>(),
-                        It.IsAny<ValidAltinnPaymentConfiguration>(),
-                        "currentTask",
-                        It.IsAny<string?>()
-                    ),
-                Times.Once
-            );
-        _services.VerifyMocks();
-    }
-
-    [Fact]
-    public async Task GetPaymentInformation_GenericFailureAndTaskMoved_PropagatesWithoutRefetchOrReadOnlyFallback()
-    {
-        SetupAltinnTaskExtensionMock(
-            "currentTask",
-            new AltinnTaskExtension
-            {
-                PaymentConfiguration = new()
-                {
-                    PaymentDataType = "paymentDataType",
-                    PaymentReceiptPdfDataType = "paymentPdfDataType",
-                },
-            },
-            Times.Once()
-        );
-
-        _services.Services.RemoveAll<IPaymentService>();
-        var processorException = new InvalidOperationException("unrelated processor failure");
-        _services
-            .Mock<IPaymentService>()
-            .Setup(s =>
-                s.CheckAndStorePaymentStatus(
-                    It.IsAny<Instance>(),
-                    It.IsAny<ValidAltinnPaymentConfiguration>(),
-                    It.IsAny<string?>()
-                )
-            )
-            .Callback(() => _instance.Process.CurrentTask.ElementId = "Task_next")
-            .ThrowsAsync(processorException);
-
-        await using var sp = _services.BuildServiceProvider();
-        var controller = sp.GetRequiredService<PaymentController>();
-
-        InvalidOperationException actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InstanceDataStaleException>(() =>
             controller.GetPaymentInformation("org", "app", PartyId, _instanceGuid, CancellationToken.None)
         );
 
-        Assert.Same(processorException, actual);
-        Assert.Equal(1, InstanceGetRequestCount());
-        Assert.All(_services.Storage.RequestsResponses, request => Assert.Equal(HttpMethod.Get, request.RequestMethod));
-        _services
-            .Mock<IPaymentService>()
-            .Verify(
-                service =>
-                    service.CheckAndStorePaymentStatus(
-                        It.IsAny<Instance>(),
-                        It.IsAny<ValidAltinnPaymentConfiguration>(),
-                        It.IsAny<string?>()
-                    ),
-                Times.Once
-            );
-        _services
-            .Mock<IPaymentService>()
-            .Verify(
-                service =>
-                    service.CheckPaymentStatus(
-                        It.IsAny<Instance>(),
-                        It.IsAny<ValidAltinnPaymentConfiguration>(),
-                        It.IsAny<string>(),
-                        It.IsAny<string?>()
-                    ),
-                Times.Never
-            );
-        _services.VerifyMocks();
-    }
-
-    [Fact]
-    public async Task GetPaymentInformation_LegacyConflictAndRefreshedProcessing_FallsBackToReadOnly()
-    {
-        SetupAltinnTaskExtensionMock(
-            "currentTask",
-            new AltinnTaskExtension
-            {
-                PaymentConfiguration = new()
-                {
-                    PaymentDataType = "paymentDataType",
-                    PaymentReceiptPdfDataType = "paymentPdfDataType",
-                },
-            },
-            Times.Once()
+        var (_, data) = _services.Storage.GetInstanceAndData(PartyId, _instanceGuid);
+        Assert.Equal(
+            PaymentStatus.Created,
+            JsonSerializer.Deserialize<PaymentInformation>(Assert.Single(data).Value)!.Status
         );
-
-        _services.Services.RemoveAll<IPaymentService>();
-        var fallbackResult = new PaymentInformation
-        {
-            TaskId = "currentTask",
-            Status = PaymentStatus.Paid,
-            OrderDetails = _orderDetails,
-        };
-        _services
-            .Mock<IPaymentService>()
-            .Setup(service =>
-                service.CheckAndStorePaymentStatus(
-                    It.IsAny<Instance>(),
-                    It.IsAny<ValidAltinnPaymentConfiguration>(),
-                    It.IsAny<string?>()
-                )
-            )
-            .Callback(() => _instance.Process.Status = ProcessStatus.Processing)
-            .ThrowsAsync(new PlatformHttpException(HttpStatusCode.Conflict, "409 - Conflict"));
-        _services
-            .Mock<IPaymentService>()
-            .Setup(service =>
-                service.CheckPaymentStatus(
-                    It.Is<Instance>(instance => instance.Process.Status == ProcessStatus.Processing),
-                    It.IsAny<ValidAltinnPaymentConfiguration>(),
-                    "currentTask",
-                    It.IsAny<string?>()
-                )
-            )
-            .ReturnsAsync(fallbackResult);
-
-        await using var sp = _services.BuildServiceProvider();
-        var controller = sp.GetRequiredService<PaymentController>();
-
-        IActionResult result = await controller.GetPaymentInformation(
-            "org",
-            "app",
-            PartyId,
-            _instanceGuid,
-            CancellationToken.None
-        );
-
-        var ok = Assert.IsType<OkObjectResult>(result);
-        Assert.Same(fallbackResult, ok.Value);
-        Assert.Equal(2, InstanceGetRequestCount());
-        _services
-            .Mock<IPaymentService>()
-            .Verify(
-                service =>
-                    service.CheckAndStorePaymentStatus(
-                        It.IsAny<Instance>(),
-                        It.IsAny<ValidAltinnPaymentConfiguration>(),
-                        It.IsAny<string?>()
-                    ),
-                Times.Once
-            );
-        _services
-            .Mock<IPaymentService>()
-            .Verify(
-                service =>
-                    service.CheckPaymentStatus(
-                        It.IsAny<Instance>(),
-                        It.IsAny<ValidAltinnPaymentConfiguration>(),
-                        "currentTask",
-                        It.IsAny<string?>()
-                    ),
-                Times.Once
-            );
-        _services.VerifyMocks();
-    }
-
-    [Fact]
-    public async Task GetPaymentInformation_LegacyConflictWithIdleCurrentTask_RethrowsConflict()
-    {
-        SetupAltinnTaskExtensionMock(
-            "currentTask",
-            new AltinnTaskExtension
-            {
-                PaymentConfiguration = new()
-                {
-                    PaymentDataType = "paymentDataType",
-                    PaymentReceiptPdfDataType = "paymentPdfDataType",
-                },
-            },
-            Times.Once()
-        );
-
-        _services.Services.RemoveAll<IPaymentService>();
-        var storageException = new PlatformHttpException(HttpStatusCode.Conflict, "409 - Conflict");
-        _services
-            .Mock<IPaymentService>()
-            .Setup(service =>
-                service.CheckAndStorePaymentStatus(
-                    It.IsAny<Instance>(),
-                    It.IsAny<ValidAltinnPaymentConfiguration>(),
-                    It.IsAny<string?>()
-                )
-            )
-            .ThrowsAsync(storageException);
-
-        await using var sp = _services.BuildServiceProvider();
-        var controller = sp.GetRequiredService<PaymentController>();
-
-        PlatformHttpException actual = await Assert.ThrowsAsync<PlatformHttpException>(() =>
-            controller.GetPaymentInformation("org", "app", PartyId, _instanceGuid, CancellationToken.None)
-        );
-
-        Assert.Same(storageException, actual);
-        Assert.Equal(2, InstanceGetRequestCount());
-        _services
-            .Mock<IPaymentService>()
-            .Verify(
-                service =>
-                    service.CheckAndStorePaymentStatus(
-                        It.IsAny<Instance>(),
-                        It.IsAny<ValidAltinnPaymentConfiguration>(),
-                        It.IsAny<string?>()
-                    ),
-                Times.Once
-            );
-        _services
-            .Mock<IPaymentService>()
-            .Verify(
-                service =>
-                    service.CheckPaymentStatus(
-                        It.IsAny<Instance>(),
-                        It.IsAny<ValidAltinnPaymentConfiguration>(),
-                        It.IsAny<string>(),
-                        It.IsAny<string?>()
-                    ),
-                Times.Never
-            );
         _services.VerifyMocks();
     }
 
@@ -899,14 +686,5 @@ public class PaymentControllerTests
             )
             .ReturnsAsync(orderDetails)
             .Verifiable(times);
-    }
-
-    private int InstanceGetRequestCount()
-    {
-        string instancePath = $"/instances/{PartyId}/{_instanceGuid}";
-        return _services.Storage.RequestsResponses.Count(request =>
-            request.RequestMethod == HttpMethod.Get
-            && request.RequestUrl?.AbsolutePath.EndsWith(instancePath, StringComparison.Ordinal) is true
-        );
     }
 }

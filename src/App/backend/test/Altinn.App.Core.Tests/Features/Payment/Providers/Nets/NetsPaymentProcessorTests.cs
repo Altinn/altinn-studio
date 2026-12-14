@@ -163,6 +163,10 @@ public class NetsPaymentProcessorTests
         );
         Assert.NotNull(capturedNetsCreatePayment);
         Assert.Equal(expectedSum, capturedNetsCreatePayment.Order.Amount);
+        Assert.Equal(
+            ["payment.checkout.completed", "payment.charge.created.v2"],
+            capturedNetsCreatePayment.Notifications!.WebHooks!.Select(hook => hook.EventName)
+        );
 
         _fixture.VerifyMocks();
     }

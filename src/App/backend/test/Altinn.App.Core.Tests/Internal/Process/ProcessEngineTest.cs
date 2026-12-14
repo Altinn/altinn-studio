@@ -481,6 +481,42 @@ public sealed partial class ProcessEngineTest
     }
 
     [Fact]
+    public async Task Next_DoesNotApplyAConfirmActionToANewVisitOfTheSameTask()
+    {
+        Mock<IUserAction> action = new(MockBehavior.Strict);
+        action.Setup(a => a.Id).Returns("confirm");
+        action.Setup(a => a.HandleAction(It.IsAny<UserActionContext>())).ReturnsAsync(UserActionResult.SuccessResult());
+        await using var fixture = Fixture.Create(userActions: [action.Object]);
+        var revisited = CreateTask2Instance();
+        revisited.Process.CurrentTask.Flow++;
+        fixture
+            .Mock<IInstanceClientWithStorageMetadata>()
+            .Setup(client =>
+                client.GetInstanceWithStorageMetadata(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new InstanceWithStorageMetadata(revisited, _storageVersions));
+
+        var result = await fixture.ProcessEngine.Next(
+            new ProcessNextRequest
+            {
+                Instance = CreateTask2Instance(),
+                InstanceVersions = _storageVersions,
+                User = CreateUserClaimsPrincipal(),
+                Action = "confirm",
+                Language = "nb",
+            }
+        );
+
+        Assert.Equal(ProcessNextState.InstanceChanged, result.ProcessNextState);
+        Assert.Equal(ProcessErrorType.Conflict, result.ErrorType);
+        fixture.Mock<IProcessNavigator>().VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task Next_WithDirectWritingSigningAction_ResyncsWholeAuthoritativeSnapshotBeforeValidationAndEnqueue()
     {
         // The handler deliberately stages nothing on the unit of work. This models SigningUserAction's

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -1354,6 +1355,22 @@ public class ProcessControllerTests : ApiTestBase
         document.RootElement.GetProperty("processNextState").GetString().Should().Be("instanceChanged");
         document.RootElement.TryGetProperty("workflowFailure", out _).Should().BeFalse();
         workflowEngineService.VerifyAll();
+    }
+
+    [Fact]
+    public async Task NextElement_WhenTheInstanceChanged_StopsBeforeTheActionRuns()
+    {
+        var engine = new Mock<IProcessEngine>(MockBehavior.Strict);
+        using HttpClient client = GetClientWithProcessEngine(engine);
+        client.DefaultRequestHeaders.Add(StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName, "99999");
+
+        using HttpResponseMessage response = await client.PutAsJsonAsync(
+            $"{Org}/{App}/instances/{_instanceId}/process/next",
+            new { action = "confirm" }
+        );
+
+        response.Should().HaveStatusCode(HttpStatusCode.PreconditionFailed);
+        engine.VerifyNoOtherCalls();
     }
 
     [Fact]

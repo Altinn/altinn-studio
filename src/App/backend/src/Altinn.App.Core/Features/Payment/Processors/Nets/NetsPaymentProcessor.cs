@@ -127,17 +127,17 @@ internal class NetsPaymentProcessor : IPaymentProcessor
         if (!_env.IsDevelopment())
         {
             string webhookSecret = _webhookSecretProvider.GetSigningSecret();
-            payment.Notifications = new NetsNotifications()
+            NetsWebHook Webhook(string eventName) =>
+                new()
+                {
+                    Authorization = webhookSecret,
+                    Url = $"{baseUrl}instances/{instance.Id}/payment/nets-webhook-listener",
+                    EventName = eventName,
+                };
+            // Checkout can finish before the charge. The payer may have closed the form by then.
+            payment.Notifications = new NetsNotifications
             {
-                WebHooks =
-                [
-                    new NetsWebHook()
-                    {
-                        Authorization = webhookSecret,
-                        Url = $"{baseUrl}instances/{instance.Id}/payment/nets-webhook-listener",
-                        EventName = "payment.checkout.completed",
-                    },
-                ],
+                WebHooks = [Webhook("payment.checkout.completed"), Webhook("payment.charge.created.v2")],
             };
         }
 
