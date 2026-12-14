@@ -9,6 +9,7 @@ using Altinn.App.Api.Tests.Data;
 using Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models;
 using Altinn.App.Api.Tests.Mocks;
 using Altinn.App.Core.Constants;
+using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.FileAnalysis;
@@ -19,6 +20,7 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.Profile;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
@@ -489,6 +491,56 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         // The task start runs in a workflow-engine callback, where the app acts for the user who instantiated.
         Assert.Equal(1337, taskStart.Profile?.UserId);
         TestData.DeleteInstanceAndData(org, app, instance.Id);
+    }
+
+    [Fact]
+    public async Task PostNewInstance_Simplified_DataCreationFindsTheUserInHttpContext()
+    {
+        string org = "tdd";
+        string app = "contributer-restriction";
+        int instanceOwnerPartyId = 501337;
+        var processor = new UserReadingInstantiationProcessor();
+        OverrideServicesForThisTest = services =>
+            services.AddSingleton<IInstantiationProcessor>(sp =>
+            {
+                processor.HttpContextAccessor = sp.GetRequiredService<IHttpContextAccessor>();
+                processor.ProfileClient = sp.GetRequiredService<IProfileClient>();
+                return processor;
+            });
+        using HttpClient client = GetRootedClient(org, app);
+        string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
+
+        var (instance, _) = await InstancesControllerFixture.CreateInstanceSimplified(
+            org,
+            app,
+            instanceOwnerPartyId,
+            client,
+            token
+        );
+
+        // DataCreation runs in a workflow-engine callback. App code that reads the user from HttpContext, as it did
+        // in the user's own request in v8, finds the user who instantiated and can look up their profile.
+        Assert.Equal(1337, processor.UserId);
+        Assert.Equal(1337, processor.Profile?.UserId);
+        TestData.DeleteInstanceAndData(org, app, instance.Id);
+    }
+
+    private sealed class UserReadingInstantiationProcessor : IInstantiationProcessor
+    {
+        public IHttpContextAccessor? HttpContextAccessor { get; set; }
+
+        public IProfileClient? ProfileClient { get; set; }
+
+        public int? UserId { get; private set; }
+
+        public UserProfile? Profile { get; private set; }
+
+        public async Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill)
+        {
+            UserId = HttpContextAccessor!.HttpContext?.User.GetUserIdAsInt();
+            if (UserId is { } userId)
+                Profile = await ProfileClient!.GetUserProfile(userId);
+        }
     }
 
     private sealed class ProfileCapturingTaskStartHandler : IOnTaskStartingHandler

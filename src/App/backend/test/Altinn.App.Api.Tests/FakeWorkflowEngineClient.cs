@@ -931,18 +931,7 @@ internal sealed class FakeWorkflowEngineClient : IWorkflowEngineClient
             .ValidateToken(context.CallbackToken, context.InstanceGuid, commandKey);
         if (validated is null)
             return null;
-        return new ClaimsPrincipal(
-            new ClaimsIdentity(
-                [
-                    new Claim(JwtClaimTypes.JwtId, context.InstanceGuid.ToString()),
-                    new Claim(
-                        JwtClaimTypes.WorkflowCallback.Actor,
-                        WorkflowCallbackActorClaim.Serialize(validated.Actor)
-                    ),
-                ],
-                WorkflowEngineCallbackDefaults.AuthenticationScheme
-            )
-        );
+        return WorkflowEngineCallbackAuthenticationHandler.CreatePrincipal(context.InstanceGuid, validated.Actor);
     }
 
     /// <summary>

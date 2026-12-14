@@ -1,8 +1,11 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
+using AltinnCore.Authentication.Constants;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Options;
@@ -86,16 +89,43 @@ internal sealed class WorkflowEngineCallbackAuthenticationHandler : Authenticati
             return AuthenticateResult.Fail("Invalid workflow engine callback token.");
         }
 
-        var claims = new[]
-        {
-            new Claim(JwtClaimTypes.JwtId, instanceGuid.ToString()),
-            new Claim(JwtClaimTypes.WorkflowCallback.Actor, WorkflowCallbackActorClaim.Serialize(validated.Actor)),
-        };
-        var identity = new ClaimsIdentity(claims, WorkflowEngineCallbackDefaults.AuthenticationScheme);
         var ticket = new AuthenticationTicket(
-            new ClaimsPrincipal(identity),
+            CreatePrincipal(instanceGuid, validated.Actor),
             WorkflowEngineCallbackDefaults.AuthenticationScheme
         );
         return AuthenticateResult.Success(ticket);
+    }
+
+    /// <summary>The principal of a callback bound to <paramref name="instanceGuid"/> that acts for <paramref name="actor"/>.</summary>
+    internal static ClaimsPrincipal CreatePrincipal(Guid instanceGuid, Actor actor)
+    {
+        var claims = new List<Claim>
+        {
+            new(JwtClaimTypes.JwtId, instanceGuid.ToString()),
+            new(JwtClaimTypes.WorkflowCallback.Actor, WorkflowCallbackActorClaim.Serialize(actor)),
+        };
+        claims.AddRange(UserClaims(actor));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, WorkflowEngineCallbackDefaults.AuthenticationScheme));
+    }
+
+    /// <summary>
+    /// The Altinn claims of the user a callback acts for, so that app code that reads the user from
+    /// <see cref="HttpContext.User"/>, such as with <c>GetUserIdAsInt()</c>, finds them during the callback as it did in
+    /// the user's own request in v8. The identity keeps the callback scheme as its authentication type, so
+    /// <c>IAuthenticationContext</c> still sees the callback and acts as the app on the user's behalf.
+    /// </summary>
+    private static IEnumerable<Claim> UserClaims(Actor actor)
+    {
+        if (actor.UserId is not { } userId)
+            yield break;
+
+        yield return new Claim(AltinnCoreClaimTypes.UserId, userId.ToString(CultureInfo.InvariantCulture));
+        if (actor.AuthenticationLevel is { } authenticationLevel)
+        {
+            yield return new Claim(
+                AltinnCoreClaimTypes.AuthenticationLevel,
+                authenticationLevel.ToString(CultureInfo.InvariantCulture)
+            );
+        }
     }
 }

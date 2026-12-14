@@ -1,8 +1,12 @@
+using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Altinn.App.Api.Infrastructure.Authentication;
 using Altinn.App.Api.Tests.Controllers;
 using Altinn.App.Core.Constants;
+using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
+using AltinnCore.Authentication.Constants;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -142,6 +146,43 @@ public class WorkflowEngineCallbackAuthenticationHandlerTests
                 result.Principal.FindFirst(JwtClaimTypes.WorkflowCallback.Actor)!.Value
             )
         );
+    }
+
+    [Fact]
+    public async Task ValidToken_ForAUser_CarriesTheUsersAltinnClaims()
+    {
+        var instanceGuid = Guid.NewGuid();
+        _validatorMock
+            .Setup(x => x.ValidateToken("good-token", instanceGuid, CommandKey))
+            .ReturnsAsync(new ValidatedWorkflowCallbackToken(WorkflowEngineCallbackTokens.DefaultActor));
+
+        var (result, _) = await Authenticate("good-token", instanceGuid);
+
+        ClaimsPrincipal principal = Assert.IsType<ClaimsPrincipal>(result.Principal);
+        Assert.Equal(1337, principal.GetUserIdAsInt());
+        Assert.Equal(2, principal.GetAuthenticationLevel());
+        Assert.Equal(WorkflowEngineCallbackDefaults.AuthenticationScheme, principal.Identity?.AuthenticationType);
+    }
+
+    [Fact]
+    public async Task ValidToken_ForASystemUser_CarriesNoUserClaims()
+    {
+        var instanceGuid = Guid.NewGuid();
+        var actor = new Actor
+        {
+            SystemUserId = Guid.NewGuid(),
+            SystemUserOwnerOrgNo = "991825827",
+            Language = "nb",
+        };
+        _validatorMock
+            .Setup(x => x.ValidateToken("good-token", instanceGuid, CommandKey))
+            .ReturnsAsync(new ValidatedWorkflowCallbackToken(actor));
+
+        var (result, _) = await Authenticate("good-token", instanceGuid);
+
+        ClaimsPrincipal principal = Assert.IsType<ClaimsPrincipal>(result.Principal);
+        Assert.Null(principal.GetUserIdAsInt());
+        Assert.Null(principal.FindFirst(AltinnCoreClaimTypes.AuthenticationLevel));
     }
 
     [Fact]
