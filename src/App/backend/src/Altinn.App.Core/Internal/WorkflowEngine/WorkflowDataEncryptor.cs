@@ -36,9 +36,10 @@ internal enum WorkflowDataKind
 /// comes with an equal plaintext, so reusing it reveals no more than that two values are the same.
 /// </para>
 /// <para>
-/// Encryption uses the signing code, which all pods switch to at the same moment, so a retry encrypts under the same
-/// code unless it crosses that switch. Such a retry, or one across a deploy that changes the setting, is refused as a
-/// conflict, as a different transition at the same instance version is.
+/// Encryption uses the signing code, which all pods switch to within the clock skew between them (see
+/// <see cref="AppCodeRotation"/>), so a retry encrypts under the same code unless it falls within that skew of the
+/// switch or crosses it. Such a retry, or one across a deploy that changes the setting, is refused as a conflict, as a
+/// different transition at the same instance version is.
 /// </para>
 /// </remarks>
 internal sealed class WorkflowDataEncryptor

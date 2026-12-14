@@ -51,6 +51,19 @@ http {
     default                     "";
   }
 
+  # The cipher suite under its IANA name, as the semantic conventions' tls.cipher gives it, for the
+  # TLS servers' spans (k8s/ssl/ssl.conf). OpenSSL names TLS 1.2's suites its own way; TLS 1.3's
+  # already have their IANA names. The TLS 1.2 suites are those ssl_ciphers allows.
+  map $ssl_cipher $tls_cipher {
+    ECDHE-ECDSA-AES128-GCM-SHA256 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256;
+    ECDHE-ECDSA-AES256-GCM-SHA384 TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384;
+    ECDHE-ECDSA-CHACHA20-POLY1305 TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256;
+    ECDHE-RSA-AES128-GCM-SHA256   TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256;
+    ECDHE-RSA-AES256-GCM-SHA384   TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384;
+    ECDHE-RSA-CHACHA20-POLY1305   TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256;
+    default                       $ssl_cipher;
+  }
+
   # Designer names its responses' routes in X-Altinn-Route, the route template of the endpoint
   # that handled the request, such as /designer/api/{org}/{app}/validation. Spans for locations
   # proxied to Designer are named after it, as Designer's own span is. Where it's missing, such

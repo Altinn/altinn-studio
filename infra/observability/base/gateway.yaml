@@ -162,6 +162,13 @@ spec:
               # The filter processor names them with a dot, as in
               # otelcol_processor_filter_spans.filtered, which Prometheus shows as an underscore.
               - '^otelcol_processor_filter_(spans|datapoints|logs)\.filtered$'
+              # Certificate expiry: the Studio router's tls_check, and Traefik's own gauge. One series
+              # per certificate.
+              - '^tlscheck\.time_left$'
+              - '^traefik_tls_certs_not_after$'
+              # Traefik's requests by TLS version and cipher suite, which no span or standard metric
+              # of Traefik's has. A few dozen series per runtime cluster.
+              - '^traefik_entrypoint_requests_tls_total$'
       tail_sampling:
         decision_wait: 40s
         num_traces: 50000

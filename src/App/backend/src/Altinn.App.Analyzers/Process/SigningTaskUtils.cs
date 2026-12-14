@@ -31,6 +31,10 @@ namespace Altinn.App.Analyzers.Process;
 /// configuration: the sign action stores a signature there whatever the task's type and the actions it lists
 /// (SigningUserAction). Only a signing task stores signee states.
 /// </para>
+/// <para>
+/// And the data a task signs must stay as it was signed, so the task's own form data that it signs must not have
+/// shadow fields, which are for data to remove when the task ends (CommonTaskFinalization).
+/// </para>
 /// </summary>
 internal static class SigningTaskUtils
 {
@@ -41,8 +45,9 @@ internal static class SigningTaskUtils
 
     /// <summary>
     /// Appends a diagnostic for every signing task an instance can reach in which neither validator requires a
-    /// signature of the task's own, and for each data type a task an instance can reach keeps signatures or signee
-    /// states in that does not require an action to read and to write.
+    /// signature of the task's own, for each data type a task an instance can reach keeps signatures or signee
+    /// states in that does not require an action to read and to write, and for each data type of such a task's own
+    /// form data that the task signs and that has shadow fields.
     /// </summary>
     internal static void CollectDiagnostics(
         ImmutableArray<AdditionalText> additionalFiles,
@@ -120,6 +125,49 @@ internal static class SigningTaskUtils
                         lacks
                     )
                 );
+            }
+
+            foreach (var (entry, dataType) in FindSignedShadowFields(config, taskId, metadata.DataTypes))
+            {
+                diagnostics.Add(
+                    Diagnostic.Create(
+                        Diagnostics.Process.SignedFormDataHasShadowFields,
+                        FileLocationHelper.GetXmlElementLocation(processFile, parsed.Content, entry),
+                        taskId,
+                        dataType.Id
+                    )
+                );
+            }
+        }
+    }
+
+    /// <summary>
+    /// The data types of the task's own form data that it signs and that have shadow fields, each with the first
+    /// <c>dataTypesToSign</c> entry that names it. The sign action signs every data type an entry names, ignoring case
+    /// (SigningUserAction). The task's own form data is every data type with a classRef that is bound to the task,
+    /// which the task end cleans (CommonTaskFinalization).
+    /// </summary>
+    private static IEnumerable<(XElement Entry, MetadataDataType DataType)> FindSignedShadowFields(
+        XElement config,
+        string taskId,
+        MetadataDataTypes dataTypes
+    )
+    {
+        var entries = config
+            .Elements(ProcessFile.Altinn + "dataTypesToSign")
+            .Elements(ProcessFile.Altinn + "dataType")
+            .ToList();
+        foreach (var dataType in dataTypes.All)
+        {
+            if (
+                dataType.HasClassRef
+                && dataType.HasShadowFields
+                && dataType.TaskIds?.Exists(t => t.Value == taskId) is true
+                && entries.Find(e => string.Equals(e.Value, dataType.Id, StringComparison.OrdinalIgnoreCase))
+                    is { } entry
+            )
+            {
+                yield return (entry, dataType);
             }
         }
     }

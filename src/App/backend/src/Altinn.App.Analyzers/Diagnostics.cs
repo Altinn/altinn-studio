@@ -118,6 +118,19 @@ public static class Diagnostics
         );
     }
 
+    public static class Validation
+    {
+        // '{0}' is the property the initializer sets, '{1}' the property that locates it and is missing, and '{2}' why
+        // it is needed. Close to the runtime check in ValidationService.EnsureIssuesReferenceDataElements. A warning,
+        // since the missing property can be set in ways the analyzer does not follow.
+        public static readonly DiagnosticDescriptor IncompleteIssueLocation = Warning(
+            "ALTINNAPP1100",
+            Category.Validation,
+            "ValidationIssue sets Field without DataElementId or RowIndexes without ComponentId",
+            "This ValidationIssue sets {0} but not {1}. Validation fails at runtime without it, since {2}. Set {1}."
+        );
+    }
+
     internal static class Metadata
     {
         // Close to the runtime backstop in DataHelper.GetDataFieldValues, so an author who meets one of
@@ -505,6 +518,18 @@ public static class Diagnostics
                 + "the data as the service owner. The data holds national identity numbers. If users are to read "
                 + "it, set actionRequiredToRead to another action and grant that one to them and the service owner."
         );
+
+        // Shadow fields are data to remove when the task ends (CommonTaskFinalization), and data the task has signed
+        // must stay as it was signed.
+        public static readonly DiagnosticDescriptor SignedFormDataHasShadowFields = Error(
+            "ALTINNAPP1033",
+            Category.Process,
+            "Task signs its own form data, which has shadow fields",
+            "Task '{0}' signs the data type '{1}', which is a data model bound to the task and has "
+                + "appLogic.shadowFields. The task cannot remove shadow fields from data it has signed without "
+                + "breaking the signature. Remove the shadow fields and appLogic.shadowFields from the data type, and "
+                + "keep throwaway data in a separate data model that the task does not sign."
+        );
     }
 
     internal static class Deprecations
@@ -596,5 +621,6 @@ public static class Diagnostics
         public const string Contracts = nameof(Contracts);
         public const string Authorization = nameof(Authorization);
         public const string Process = nameof(Process);
+        public const string Validation = nameof(Validation);
     }
 }
