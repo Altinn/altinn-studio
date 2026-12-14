@@ -22,8 +22,8 @@ export SANDBOX_IMAGE
 docker build -t "${OPERATOR_RUNNER_IMAGE}" -f src/core/operator-runner/Dockerfile .
 
 # Export, build and import the prepared guest image, as the deploy and the init container do. The import runs as the pod
-# does on a sandbox node: root owns the hostPath folders, and root has no capabilities. The Microsandbox configuration of
-# the export allows plain HTTP to the local registry.
+# does on a sandbox node: root owns the hostPath folders, root has no capabilities, and /tmp is 0777 like the pod's
+# emptyDir. The Microsandbox configuration of the export allows plain HTTP to the local registry.
 mkdir -p "${work}"/{prepared/prepared-image,export-cache,export-home/runtime,cache,home}
 sudo chown 0:0 "${work}"/{cache,home}
 echo "{\"registries\":{\"hosts\":{\"${REGISTRY}\":{\"insecure\":true}}}}" > "${work}/export-home/runtime/config.json"
@@ -35,11 +35,12 @@ docker run --rm --network host --entrypoint /usr/local/bin/sandbox-image \
   "${OPERATOR_RUNNER_IMAGE}" export
 docker build -t operator-runner-prepared:ci --build-arg "OPERATOR_RUNNER_IMAGE=${OPERATOR_RUNNER_IMAGE}" \
   -f src/core/operator-runner/Dockerfile.prepared-image "${work}/prepared"
-docker run --rm \
+docker run --rm --entrypoint /bin/sh \
   --env SANDBOX_PROVIDER_HOME=/tmp/sandbox-provider --env SANDBOX_CACHE_HOME=/cache \
   --env PREPARED_IMAGE_DIRECTORY=/opt/altinn/prepared-image --env SANDBOX_IMAGE \
-  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-  --volume "${work}/cache:/cache" operator-runner-prepared:ci
+  --read-only --tmpfs /tmp:mode=0777 --cap-drop ALL --security-opt no-new-privileges \
+  --volume "${work}/cache:/cache" operator-runner-prepared:ci \
+  -c "chmod 1777 /tmp && exec /usr/local/bin/sandbox-image import"
 
 # Starts the operator runner with the restrictions of the pod: root without capabilities, a read-only root file system
 # and /dev/kvm.
