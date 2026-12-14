@@ -20,7 +20,6 @@ internal sealed class AssistantWorkingCopy(
     ILockService lockService
 ) : IAssistantWorkingCopy
 {
-    // The start request carries the files as base64 in JSON, which makes them a third larger.
     internal const long MaxFilesBytes = 20 * 1024 * 1024;
 
     private static readonly TimeSpan s_lockTimeout = TimeSpan.FromSeconds(30);
