@@ -56,7 +56,7 @@ public class ConfirmCompleteOnProcessEndTests
         );
     }
 
-    private static WorkflowEngineCommandContext CreateContext(IInstanceDataMutator mutator) =>
+    private static UnitOfWorkCommandContext CreateContext(IInstanceDataMutator mutator) =>
         new()
         {
             StateCarry = new(),
