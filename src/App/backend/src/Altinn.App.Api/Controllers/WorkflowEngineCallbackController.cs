@@ -174,7 +174,7 @@ public class WorkflowEngineCallbackController : ControllerBase
             }
             catch (WorkflowCallbackStateException e)
             {
-                return InvalidState(e, commandKey, instanceId, activity);
+                return InvalidState(e, command.GetKey(), instanceId, activity);
             }
 
             var context = new SnapshotCommandContext
@@ -206,7 +206,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
         catch (WorkflowCallbackStateException e)
         {
-            return InvalidState(e, commandKey, instanceId, activity);
+            return InvalidState(e, command.GetKey(), instanceId, activity);
         }
 
         var run = new StepRun(
