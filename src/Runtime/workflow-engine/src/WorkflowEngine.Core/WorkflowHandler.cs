@@ -432,6 +432,13 @@ internal sealed class WorkflowHandler(
         // In front: a callback's error ends with its problem details, which the app reads from the first '{' to the end.
         if (retryMissesDeadline)
         {
+            // An attempt that got no answer, such as one that ran out of time, tells the caller little; the step's
+            // last error tells it more. An answer can carry its own problem details, which must stay last.
+            if (result.HttpStatusCode is null)
+            {
+                message = WithLastAttemptError(message, currentStep);
+            }
+
             message = deadlinePassed
                 ? $"The workflow's deadline {workflow.Deadline:O} passed during the attempt. {message}"
                 : $"The workflow's deadline {workflow.Deadline:O} comes before the next attempt. {message}";
@@ -593,10 +600,8 @@ internal sealed class WorkflowHandler(
     /// The message with the step's last recorded error after it, so that a failure at the deadline still names what
     /// went wrong before.
     /// </summary>
-    internal static string WithLastAttemptError(string message, Step step) =>
-        step.ErrorHistory.Count > 0
-            ? $"{message} The step's last attempt failed: {step.ErrorHistory[^1].Message}"
-            : message;
+    private static string WithLastAttemptError(string message, Step step) =>
+        step.ErrorHistory.Count > 0 ? $"{message} An earlier attempt failed: {step.ErrorHistory[^1].Message}" : message;
 
     private static bool IsAtOrPastDeadline(Workflow workflow, DateTimeOffset instant) =>
         workflow.Deadline is { } deadline && instant >= deadline;

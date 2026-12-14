@@ -1131,6 +1131,69 @@ public class WorkflowHandlerTests
     }
 
     [Fact]
+    public async Task Handle_AttemptCutOffByTheDeadline_KeepsAnEarlierAttemptsProblemDetailsLast()
+    {
+        const string earlierError =
+            "AppCommand execution failed with status code InternalServerError: "
+            + "{\"title\":\"Internal Server Error\",\"status\":500,\"detail\":\"Scenario task start keeps failing.\"}";
+        var time = new FakeTimeProvider(_t0);
+        var executor = new Mock<IWorkflowExecutor>();
+        executor
+            .Setup(e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                time.Advance(TimeSpan.FromSeconds(10));
+                return ExecutionResult.RetryableError("The attempt ran out of time.");
+            });
+        var handler = CreateHandler(executor.Object, timeProvider: time);
+        var step = CreateStep();
+        step.ErrorHistory.Add(new ErrorEntry(_t0.AddSeconds(-10), earlierError, 500, WasRetryable: true));
+        var workflow = CreateWorkflowWithDeadline(_t0.AddSeconds(5), step);
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        var message = step.ErrorHistory[^1].Message;
+        Assert.StartsWith(
+            $"The workflow's deadline {workflow.Deadline:O} passed during the attempt. The attempt ran out of time.",
+            message,
+            StringComparison.Ordinal
+        );
+        using var problem = JsonDocument.Parse(message[message.IndexOf('{', StringComparison.Ordinal)..]);
+        Assert.Equal("Scenario task start keeps failing.", problem.RootElement.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task Handle_AnswerAfterTheDeadline_KeepsItsOwnProblemDetailsLast()
+    {
+        const string earlierError =
+            "AppCommand execution failed with status code InternalServerError: "
+            + "{\"title\":\"Internal Server Error\",\"status\":500,\"detail\":\"The earlier attempt's reason.\"}";
+        const string answer =
+            "AppCommand execution failed with status code ServiceUnavailable: "
+            + "{\"title\":\"Service Unavailable\",\"status\":503,\"detail\":\"This attempt's reason.\"}";
+        var time = new FakeTimeProvider(_t0);
+        var executor = new Mock<IWorkflowExecutor>();
+        executor
+            .Setup(e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                time.Advance(TimeSpan.FromSeconds(10));
+                return ExecutionResult.RetryableError(answer, httpStatusCode: 503);
+            });
+        var handler = CreateHandler(executor.Object, timeProvider: time);
+        var step = CreateStep();
+        step.ErrorHistory.Add(new ErrorEntry(_t0.AddSeconds(-10), earlierError, 500, WasRetryable: true));
+        var workflow = CreateWorkflowWithDeadline(_t0.AddSeconds(5), step);
+
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            $"The workflow's deadline {workflow.Deadline:O} passed during the attempt. {answer}",
+            step.ErrorHistory[^1].Message
+        );
+    }
+
+    [Fact]
     public async Task Handle_RetriesUsedUpBeforeTheDeadline_FailsAsExhaustedRetries()
     {
         var executor = MockExecutor(ExecutionResult.RetryableError("transient"));
