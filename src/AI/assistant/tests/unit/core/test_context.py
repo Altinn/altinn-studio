@@ -180,11 +180,10 @@ class TestAppVersion:
 
 
 class TestFinalAnswerContract:
-    def test_says_the_changes_are_not_committed(self):
-        """The user commits through Studio, so the final message must not say that the change is committed."""
+    def test_leaves_whether_the_app_has_the_changes_to_the_sentence_that_studio_adds(self):
+        """Designer gets the changes after the final message, so the model cannot know whether the app has them."""
         prompt = build_system_prompt(_base_ctx())
-        assert "not committed" in prompt
-        assert "Del endringer" in prompt
+        assert "Don't write whether the changes are in the user's app" in prompt
         assert "commit hash" not in prompt
         # And cites format guidance for Q&A mode too.
         assert "SOURCES" in prompt

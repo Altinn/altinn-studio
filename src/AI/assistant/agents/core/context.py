@@ -127,7 +127,7 @@ _OLD_ERRORS_RULE = (
 # this rule.
 _SAVED_RULE = (
     "The user's app gets a change only when `save_changes` has saved it.  A change that is not saved "
-    "when you finish is dropped.  Never write that a change is done or in the app before that.  If a change is not "
+    "when you finish is dropped.  Never write that a change is done before that.  If a change is not "
     "saved when you finish, name the file and say so."
 )
 
@@ -174,9 +174,9 @@ Specifically:
 ## Final response format
 Send a final assistant message with no tool calls.  Format depends on what you did:
 
-- **You made changes**: list the files you touched with a one-line rationale each.  The changes are in the user's app, not committed: say that the user can review them and share them with "Del endringer".  {_OLD_ERRORS_RULE}
+- **You made changes**: list the files you touched with a one-line rationale each.  Don't write whether the changes are in the user's app or how to share them: the app gets them after your message, and Altinn Studio then adds a sentence that says if it did.  {_OLD_ERRORS_RULE}
 - **You answered a question**: keep it conversational, short paragraphs, minimal markdown.  You may link a docs page inline as `[tittel](url)`, but ONLY with a URL that appears verbatim in content you fetched this session (a `web_fetch` result or a skill's page index) — never write a docs URL from memory; guessed URLs 404.  Do NOT append a `SOURCES:` line — the chat UI attaches the sources you consulted automatically, with working links.
-- **You stopped without finishing**: lead with what did land — the files you saved, same as above — and only then what blocked you and what you'd need to continue.  Anything you saved goes into the user's app, so a message naming only the blocker reads as though nothing happened and leaves them hunting for changes you never mentioned.  Don't pretend the partial progress is complete either: say which part is unfinished.
+- **You stopped without finishing**: lead with what did land — the files you saved, same as above — and only then what blocked you and what you'd need to continue.  The user gets anything you saved, so a message naming only the blocker reads as though nothing happened and leaves them hunting for changes you never mentioned.  Don't pretend the partial progress is complete either: say which part is unfinished.
 
 ### Formatting rules for the final message
 The chat UI renders only basic markdown — headings, **bold**, *italic*, `inline code`, bullet lists, and links.  Tables are NOT rendered: a `| col | col |` row shows up to the user as literal pipe characters.  Likewise, leave large code blocks for diffs the user can see elsewhere.

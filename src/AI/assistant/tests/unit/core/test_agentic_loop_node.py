@@ -179,6 +179,7 @@ class TestEventBridge:
 
 
 _SAVED = "Endringene jeg rakk å gjøre, er lagt inn i appen. Du kan se over dem og dele dem når du vil."
+_WRITTEN = "Endringene er lagt inn i appen. Du kan se over dem og dele dem når du vil."
 
 
 class TestFinalSummaryText:
@@ -269,7 +270,7 @@ class TestStoppedRunSummary:
 
 
 def test_the_changes_sentence_names_every_changed_file_in_a_norwegian_list():
-    sentence = _changes_sentence(["a.json", "b.json", "c.json"], files_changed=[], not_written=None)
+    sentence = _changes_sentence(["a.json", "b.json", "c.json"], ChangeDelivery(files_changed=[]), finished=True)
 
     assert sentence == "Endringene i `a.json`, `b.json` og `c.json` er ikke lagret."
 
@@ -551,11 +552,11 @@ class TestHandle:
         monkeypatch.setattr("agents.graph.nodes.agentic_loop_node.deliver_changes", _Designer())
 
         await handle(
-            _state(repo_path=str(repo), start_commit=_baseline(repo), designer_api_key="run-key", branch="master")
+            _state(repo_path=str(repo), start_commit=_start_commit(repo), designer_api_key="run-key", branch="master")
         )
 
         assert seen[-2].type == "assistant_message"
-        assert seen[-2].data["content"] == "Added email field."
+        assert seen[-2].data["content"] == f"Added email field.\n\n{_WRITTEN}"
         assert _saved_paths(seen[-2].data) == ["Side1/layout.json", "model.schema.json"]
         assert seen[-1].type == "done"
         assert seen[-1].data["success"] is True
@@ -635,12 +636,14 @@ def _saved_paths(message: dict) -> list[str]:
     return message["filesChanged"]
 
 
-def _baseline(repo: Path) -> str:
+def _start_commit(repo: Path) -> str:
     return git(repo, "rev-list", "--max-parents=0", "HEAD")
 
 
 def _ctx(repo: Path) -> LoopContext:
-    return LoopContext(session_id="sess-1", repo_path=str(repo), allow_app_changes=True, start_commit=_baseline(repo))
+    return LoopContext(
+        session_id="sess-1", repo_path=str(repo), allow_app_changes=True, start_commit=_start_commit(repo)
+    )
 
 
 def _edit(ctx: LoopContext, path: str, content: str = _EDITED) -> None:
@@ -716,7 +719,7 @@ async def _handle_events(
     state = _state(
         allow_app_changes=allow_app_changes,
         repo_path=str(repo),
-        start_commit=_baseline(repo),
+        start_commit=_start_commit(repo),
         **{"designer_api_key": "run-key", "branch": "master", **state_overrides},
     )
     state = await handle(state)
@@ -867,19 +870,20 @@ class TestSuccessRequiresSavedChanges:
 
 class TestCompletedAnswerReportsUnsavedChanges:
     """The model can say that a change is done when the app does not have it.
-    Thus the answer ends with the data from git."""
+    Thus the answer ends with the data from git and Designer."""
 
     async def test_the_answer_ends_with_the_files_that_are_not_saved(self, monkeypatch, repo):
         _, content, _ = await _finish(monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED, edits=(_A,)))
 
         assert content == "Ferdig.\n\nEndringene i `App/ui/a.json` er ikke lagret."
 
-    async def test_an_answer_with_saved_changes_is_the_text_of_the_model(self, monkeypatch, repo):
+    async def test_an_answer_with_saved_changes_ends_with_the_sentence_that_the_app_has_them(self, monkeypatch, repo):
+        """Designer gets the changes after the model wrote its text, so only the code can say that the app has them."""
         _, message, _ = await _handle_events(
             monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED, edits=(_A,), model_saves=True)
         )
 
-        assert message["content"] == "Ferdig."
+        assert message["content"] == f"Ferdig.\n\n{_WRITTEN}"
         assert _saved_paths(message) == [_A]
 
     async def test_the_changed_files_leave_out_the_files_that_are_not_saved(self, monkeypatch, repo):
@@ -888,6 +892,7 @@ class TestCompletedAnswerReportsUnsavedChanges:
         _, message, _ = await _handle_events(monkeypatch, repo, _loop_ending(TerminationReason.COMPLETED, **steps))
 
         assert _saved_paths(message) == [_A]
+        assert message["content"] == f"Ferdig.\n\nEndringene i `{_B}` er ikke lagret. {_SAVED}"
 
     async def test_the_changed_files_leave_out_an_unsaved_file_that_the_model_named_another_way(
         self, monkeypatch, repo
