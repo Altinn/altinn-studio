@@ -20,8 +20,10 @@ releases.
 - The charts are in the platform team's packages in
   [dis-way/gitops-manifests](https://github.com/dis-way/gitops-manifests), where `oci/releaseconfig.json` has each
   package's version per ring.
-- Kubernetes and Flux have no such source. Read them from the clusters with [health](../../tools/health/README.md),
-  such as `exec at22 kubectl version` and `exec at22 flux version`.
+- Kubernetes' minor version is `kubernetesversion` in the platform team's
+  [Terraform modules](https://dev.azure.com/brreg/altinn-apps-ops/_git/terraform-modules) for the runtime clusters.
+  Flux has no such source: it is the AKS extension there, which Azure upgrades. Read both from the clusters with
+  [health](../../tools/health/README.md), such as `exec at22 kubectl version` and `exec at22 flux version`.
 
 ## Monitoring
 

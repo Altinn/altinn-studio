@@ -21,9 +21,9 @@ var (
 )
 
 func TestDecodeRejectsAnUnknownField(t *testing.T) {
-	_, err := decode([]byte(`{"kubernetes": {"version": "1.35", "image": "kindest/node"}}`))
-	if err == nil {
-		t.Fatal("decode() error = nil, want an error for the field image")
+	data := strings.Replace(string(file), `"kubernetes": {`, `"kubernetes": {"image": "kindest/node",`, 1)
+	if _, err := decode([]byte(data)); err == nil || !strings.Contains(err.Error(), `unknown field "image"`) {
+		t.Fatalf("decode() error = %v, want an error for the unknown field image", err)
 	}
 }
 
