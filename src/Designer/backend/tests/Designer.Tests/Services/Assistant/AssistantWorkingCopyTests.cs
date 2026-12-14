@@ -232,6 +232,12 @@ public class AssistantWorkingCopyTests : IDisposable
     {
         if (Directory.Exists(_repoDir))
         {
+            // Git writes objects read-only, which Windows doesn't delete.
+            foreach (string path in Directory.EnumerateFiles(_repoDir, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(path, FileAttributes.Normal);
+            }
+
             Directory.Delete(_repoDir, recursive: true);
         }
 
