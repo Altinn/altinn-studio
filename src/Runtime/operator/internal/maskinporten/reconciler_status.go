@@ -110,8 +110,7 @@ func applyCommandResults(instance *resourcesv1alpha1.MaskinportenClient, results
 				})
 			}
 		case *DeleteClientInApiCommandResult:
-			// Outside deletion, the deleted clients are duplicates, not the app's.
-			if result.Err == nil && !instance.DeletionTimestamp.IsZero() {
+			if result.Err == nil {
 				// Keep ClientId during deletion retries so we can continue proving API absence
 				// if RemoveFinalizer fails after client deletion.
 				apimeta.SetStatusCondition(&instance.Status.Conditions, metav1.Condition{

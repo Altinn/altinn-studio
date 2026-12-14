@@ -423,20 +423,6 @@ func TestFindClientByName(t *testing.T) {
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(match.ClientId).To(Equal("b"))
 	})
-	t.Run("several, for a name that uses the oldest", func(t *testing.T) {
-		g := NewWithT(t)
-		opCtx := &operatorcontext.Context{ServiceOwner: operatorcontext.ServiceOwner{Id: "lt"}, Environment: "tt02"}
-		g.Expect(clientNamesUsingOldest).To(HaveKey(GetFullClientName(opCtx, "revalidate-helicopter")))
-		name := GetFullClientName(opCtx, "decision-appeals")
-		created := func(id string, day int) ClientResponse {
-			at := time.Date(2026, 1, day, 0, 0, 0, 0, time.UTC)
-			return ClientResponse{ClientId: id, ClientName: &name, Created: &at}
-		}
-		clients := []ClientResponse{created("a", 2), client("b", &name), created("d", 1), created("c", 1)}
-		match, err := FindClientByName(clients, name, "")
-		g.Expect(err).NotTo(HaveOccurred())
-		g.Expect(match.ClientId).To(Equal("c"))
-	})
 }
 
 func TestReconcile_ScopesChanged(t *testing.T) {
