@@ -1,5 +1,4 @@
 using Altinn.App.Core.Extensions;
-using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Models;
@@ -51,10 +50,13 @@ public interface IInstanceDataAccessor
     Task<IFormDataWrapper> GetFormDataWrapper(DataElementIdentifier dataElementIdentifier);
 
     /// <summary>
-    /// Get a <see cref="IInstanceDataAccessor"/> that provides access to the cleaned data (where all fields marked as "hidden" are removed).
+    /// Get a <see cref="ICleanInstanceDataAccessor"/> that provides access to the cleaned data (where all fields marked as "hidden" are removed).
     /// </summary>
-    /// <param name="rowRemovalOption">The strategy for "hiddenRow" on group components</param>
-    IInstanceDataAccessor GetCleanAccessor(RowRemovalOption rowRemovalOption = RowRemovalOption.SetToNull);
+    /// <remarks>
+    /// Rows hidden with "hiddenRow" on group components are deleted, so the rows after them get a lower index.
+    /// <see cref="CleanInstanceDataAccessorExtensions.ToOriginalField"/> finds the same field in the original data.
+    /// </remarks>
+    ICleanInstanceDataAccessor GetCleanAccessor();
 
     /// <summary>
     /// Get a <see cref="IInstanceDataAccessor"/> that provides access to the

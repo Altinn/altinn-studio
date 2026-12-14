@@ -1,6 +1,8 @@
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
@@ -65,14 +67,12 @@ internal sealed class ValidationService : IValidationService
                 !ignoredValidators.Contains(v.ValidationSource, StringComparer.OrdinalIgnoreCase)
             );
 
-        var cleanAccessor = dataAccessor;
         validators = validators.ToArray();
         // Initialize the clean accessor if any validator requires it
         // or skip initialization if all validators can run with the complete data
-        if (validators.Any(c => c.ShouldRunAfterRemovingHiddenData))
-        {
-            cleanAccessor = dataAccessor.GetCleanAccessor();
-        }
+        ICleanInstanceDataAccessor? cleanAccessor = validators.Any(c => c.ShouldRunAfterRemovingHiddenData)
+            ? dataAccessor.GetCleanAccessor()
+            : null;
 
         // Start the validation tasks (but don't await yet, so that they can run in parallel)
         var validationTasks = validators.Select(async v =>
@@ -80,17 +80,20 @@ internal sealed class ValidationService : IValidationService
             using var validatorActivity = _telemetry?.StartRunValidatorActivity(v);
             try
             {
-                var accessor = v.ShouldRunAfterRemovingHiddenData ? cleanAccessor : dataAccessor;
+                IInstanceDataAccessor accessor =
+                    v.ShouldRunAfterRemovingHiddenData && cleanAccessor is not null ? cleanAccessor : dataAccessor;
                 var issues = await v.Validate(accessor, taskId, language);
                 EnsureIssuesReferenceDataElements(issues, accessor.Instance, v);
                 validatorActivity?.SetTag(Telemetry.InternalLabels.ValidatorIssueCount, issues.Count);
-                await _translationService.TranslateValidationIssues(issues, language);
-                return KeyValuePair.Create(
-                    v.ValidationSource,
-                    issues.Select(issue =>
+                // Change copies of the issues, so that the issues the validator returned stay as it made them
+                var issuesWithSource = issues
+                    .Select(issue =>
                         ValidationIssueWithSource.FromIssue(issue, v.ValidationSource, v.NoIncrementalValidation)
                     )
-                );
+                    .ToList();
+                await MapIssuesToOriginalRows(issuesWithSource, accessor);
+                await _translationService.TranslateValidationIssues(issuesWithSource, language);
+                return KeyValuePair.Create(v.ValidationSource, issuesWithSource);
             }
             catch (Exception e)
             {
@@ -140,7 +143,8 @@ internal sealed class ValidationService : IValidationService
             .ToArray();
 
         DataElementChanges cleanChanges = changes;
-        IInstanceDataAccessor cleanAccessor = dataAccessor;
+        ICleanInstanceDataAccessor? cleanAccessor = null;
+        var rowMappingChanged = false;
         if (validators.Any(p => p.ShouldRunAfterRemovingHiddenData))
         {
             // Run validations on clean
@@ -148,6 +152,11 @@ internal sealed class ValidationService : IValidationService
             var previousCleanAccessor = dataAccessor.GetPreviousDataAccessor().GetCleanAccessor();
 
             cleanChanges = await CleanFormDataChanges(changes, previousCleanAccessor, cleanAccessor);
+            // Issues from clean validators were mapped to the original rows past the rows deleted before this change.
+            // When other rows move now, the mapping differs, so every clean validator must run again. An
+            // expression in one data element can hide rows in another, so compare the rows of the whole task.
+            var movingRows = await GetRowsBeforeKeptRows(cleanAccessor);
+            rowMappingChanged = !movingRows.SetEquals(await GetRowsBeforeKeptRows(previousCleanAccessor));
         }
 
         // Start the validation tasks (but don't await yet, so that they can run in parallel)
@@ -156,16 +165,21 @@ internal sealed class ValidationService : IValidationService
             using var validatorActivity = _telemetry?.StartRunValidatorActivity(validator);
             try
             {
-                var localAccessor = validator.ShouldRunAfterRemovingHiddenData ? cleanAccessor : dataAccessor;
-                var localChanges = validator.ShouldRunAfterRemovingHiddenData ? cleanChanges : changes;
-                var hasRelevantChanges = await validator.HasRelevantChanges(localAccessor, taskId, localChanges);
+                var runsOnCleanData = validator.ShouldRunAfterRemovingHiddenData;
+                IInstanceDataAccessor localAccessor =
+                    runsOnCleanData && cleanAccessor is not null ? cleanAccessor : dataAccessor;
+                var localChanges = runsOnCleanData ? cleanChanges : changes;
+                // A clean validator's earlier issues are on other rows when the row mapping changed
+                var hasRelevantChanges =
+                    (runsOnCleanData && rowMappingChanged)
+                    || await validator.HasRelevantChanges(localAccessor, taskId, localChanges);
                 validatorActivity?.SetTag(Telemetry.InternalLabels.ValidatorHasRelevantChanges, hasRelevantChanges);
                 if (hasRelevantChanges)
                 {
                     var issues = await validator.Validate(localAccessor, taskId, language);
                     EnsureIssuesReferenceDataElements(issues, localAccessor.Instance, validator);
                     validatorActivity?.SetTag(Telemetry.InternalLabels.ValidatorIssueCount, issues.Count);
-                    await _translationService.TranslateValidationIssues(issues, language);
+                    // Change copies of the issues, so that the issues the validator returned stay as it made them
                     var issuesWithSource = issues
                         .Select(i =>
                             ValidationIssueWithSource.FromIssue(
@@ -175,6 +189,8 @@ internal sealed class ValidationService : IValidationService
                             )
                         )
                         .ToList();
+                    await MapIssuesToOriginalRows(issuesWithSource, localAccessor);
+                    await _translationService.TranslateValidationIssues(issuesWithSource, language);
                     return new ValidationSourcePair(validator.ValidationSource, issuesWithSource);
                 }
 
@@ -202,6 +218,68 @@ internal sealed class ValidationService : IValidationService
         activity?.SetTag(Telemetry.InternalLabels.ValidationTotalIssueCount, errorCount);
         return lists.OfType<ValidationSourcePair>().ToList();
     }
+
+    /// <summary>
+    /// The cleaned data has no rows for hidden repeating group rows, so an index in the field of an issue found in the
+    /// cleaned data can point to another row in the data the user sees. Map it back to the same row.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="ValidationIssueWithSource.RowIndexes"/> count the rows of the repeating groups the component is in,
+    /// which can be in any data element of the task, and can't be mapped here. They are removed when any row was
+    /// deleted, and an issue with a field then loses its component too, so that it is shown by its field.
+    /// </remarks>
+    private static async Task MapIssuesToOriginalRows(
+        List<ValidationIssueWithSource> issues,
+        IInstanceDataAccessor accessor
+    )
+    {
+        if (accessor is not ICleanInstanceDataAccessor cleanAccessor)
+        {
+            return;
+        }
+
+        if (!issues.Exists(i => i.Field is not null || i.RowIndexes is not null))
+        {
+            return;
+        }
+
+        // Rows deleted at the end of a list, such as every row of a hidden group, move no other row
+        if ((await GetRowsBeforeKeptRows(cleanAccessor)).Count == 0)
+        {
+            return;
+        }
+
+        foreach (var issue in issues)
+        {
+            // EnsureIssuesReferenceDataElements makes sure an issue with a field has a data element
+            if (issue is { Field: not null, DataElementId: not null })
+            {
+                issue.Field = await cleanAccessor.ToOriginalField(
+                    new DataElementIdentifier(issue.DataElementId),
+                    issue.Field
+                );
+            }
+
+            if (issue.RowIndexes is { Count: > 0 })
+            {
+                // Rows may have moved, so the indexes can be wrong. Without them, the frontend shows an issue with a
+                // component on no row, so let it show the issue by its field instead.
+                issue.RowIndexes = null;
+                if (issue.Field is not null)
+                {
+                    issue.ComponentId = null;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The deleted rows that move a kept row after them, and so change where issues found in the cleaned data are
+    /// </summary>
+    private static Task<IReadOnlySet<DataReference>> GetRowsBeforeKeptRows(ICleanInstanceDataAccessor cleanAccessor) =>
+        cleanAccessor is CleanInstanceDataAccessor clean
+            ? clean.GetRowsBeforeKeptRows()
+            : cleanAccessor.GetDeletedRows();
 
     /// <summary>
     /// Throws when an issue has a field without the data element the field is in, row indexes without a component, or
