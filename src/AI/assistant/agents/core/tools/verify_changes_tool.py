@@ -1,4 +1,4 @@
-"""`verify_changes` — validate the files that the turn changed."""
+"""`verify_changes`: validate the files that the turn changed."""
 
 from __future__ import annotations
 
@@ -134,7 +134,7 @@ def _verify_files(ctx: LoopContext, changed: list[str]) -> list[_Result]:
 def _compare_with_start(
     ctx: LoopContext, check: Callable[[AppFiles], list[Finding]], file_path: str | None = None
 ) -> _Result:
-    """Do the check on disk and at the baseline, and fail only for findings that the baseline does not have."""
+    """Do the check on disk and at the start commit, and fail only for findings that the start commit does not have."""
     repo = Path(ctx.repo_path)
     findings = check(WorkingTreeFiles(repo))
     at_start = check(CommitFiles(repo, ctx.start_commit)) if findings and ctx.start_commit else []
@@ -365,7 +365,7 @@ def _check_forbidden_new_files(ctx: LoopContext, changed: list[str]) -> _Result:
         f"{file_path}: {replacement}"
         for file_path in changed
         if (replacement := ctx.app_version_profile.forbidden_file(file_path))
-        and not git_ops.exists_at(ctx.repo_path, ctx.baseline, file_path)
+        and not git_ops.exists_at(ctx.repo_path, ctx.start_commit_or_head, file_path)
     ]
     return _Result(not notes, notes)
 

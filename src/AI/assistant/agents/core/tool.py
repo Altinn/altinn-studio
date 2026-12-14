@@ -16,23 +16,14 @@ from .compaction import DEFAULT_MAX_RESULT_CHARS
 
 @dataclass
 class LoopContext:
-    """Runtime context passed to every tool invocation.
-
-    Carries session-scoped state and service handles tools may need.
-
-    `designer_api_key` is Optional so the loop can run in pure unit
-    tests without Designer credentials.  Real tools fail fast (with a
-    clean error) if they require a service that's `None` at call time.
-
-    `extras` is an escape hatch for ad-hoc test fixtures and incremental
-    additions — prefer typed fields once a value is load-bearing.
-    """
+    """The state of the session and the services that each tool call gets."""
 
     session_id: str
     repo_path: str
     allow_app_changes: bool
     developer: str = ""
     repo_owner: str = ""
+    # None in unit tests. A tool that needs the key fails with a clear error.
     designer_api_key: str | None = None
     # When set, an escalatable permission denial asks the USER for
     # permission instead of flatly denying: the callable receives a
@@ -41,17 +32,18 @@ class LoopContext:
     # in read-only sessions; None means denials are final.
     permission_requester: Callable[[str], Awaitable[bool]] | None = None
     app_version_profile: AppVersionProfile = V8_PROFILE
-    # The baseline commit of the working copy, or None if it is unknown.
+    # The commit with the files that Designer sent, or None if it is unknown.
     # `verify_changes` compares the app with this commit.
     start_commit: str | None = None
     # The loop cuts every tool result at this many characters.  `run_loop`
     # sets it from its CompactionConfig, so a tool that returns long text
     # in parts can size each part to fit.
     max_result_chars: int = DEFAULT_MAX_RESULT_CHARS
+    # For test fixtures and new values. A value that the code depends on gets a typed field.
     extras: dict[str, Any] = field(default_factory=dict)
 
     @property
-    def baseline(self) -> str:
+    def start_commit_or_head(self) -> str:
         """The commit with the files that Designer sent, or HEAD if it is unknown."""
         return self.start_commit or "HEAD"
 

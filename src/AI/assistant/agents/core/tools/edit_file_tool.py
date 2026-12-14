@@ -1,4 +1,4 @@
-"""`edit_file` — replace a literal string in one file."""
+"""`edit_file`: replace a literal string in one file."""
 
 from __future__ import annotations
 

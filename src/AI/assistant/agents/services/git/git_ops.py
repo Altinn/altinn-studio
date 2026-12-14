@@ -28,7 +28,7 @@ _IDENTITY = [
 
 
 def unpack(files: Iterable[tuple[str, bytes]], session_id: str) -> tuple[Path, str]:
-    """Write the files into a new repository, commit them, and return the folder and the baseline commit."""
+    """Write the files into a new repository, commit them, and return the folder and the start commit."""
     WORKING_COPIES.mkdir(exist_ok=True)
     repo = Path(tempfile.mkdtemp(prefix=f"{session_id}_", dir=WORKING_COPIES))
     try:
@@ -82,21 +82,21 @@ class FileChange(TypedDict):
     """A file of the change set, with the keys that Designer reads."""
 
     path: str
-    # The SHA-256 of the baseline version, or None for a new file.
+    # The SHA-256 of the version at the start commit, or None for a new file.
     baseSha256: str | None
     # The saved content as base64, or None for a deleted file.
     dataBase64: str | None
 
 
-def change_set(repo_path: str, baseline: str) -> list[FileChange]:
+def change_set(repo_path: str, start_commit: str) -> list[FileChange]:
     """Return the files that the saves changed, or raise `subprocess.CalledProcessError`."""
     return [
         FileChange(
             path=path,
-            baseSha256=_sha256(_blob(repo_path, baseline, path)),
+            baseSha256=_sha256(_blob(repo_path, start_commit, path)),
             dataBase64=_base64(_blob(repo_path, "HEAD", path)),
         )
-        for path in sorted(_paths(repo_path, "diff", "--name-only", "--no-renames", "-z", baseline, "HEAD"))
+        for path in sorted(_paths(repo_path, "diff", "--name-only", "--no-renames", "-z", start_commit, "HEAD"))
     ]
 
 

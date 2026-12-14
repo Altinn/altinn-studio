@@ -1,4 +1,4 @@
-"""`discard_file_changes` — reset one file to the user's version, or delete a file that the turn made."""
+"""`discard_file_changes`: reset one file to the user's version, or delete a file that the turn made."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ class DiscardFileChangesTool(WriteTool[DiscardFileChangesArgs]):
         except PathError as exc:
             return ToolResult(content=str(exc), is_error=True)
         try:
-            deleted = await asyncio.to_thread(_discard, ctx.repo_path, ctx.baseline, args.path)
+            deleted = await asyncio.to_thread(_discard, ctx.repo_path, ctx.start_commit_or_head, args.path)
         except subprocess.CalledProcessError as exc:
             return ToolResult(
                 content=f"Discard failed: {exc.stderr.strip() or exc}",
@@ -57,13 +57,13 @@ class DiscardFileChangesTool(WriteTool[DiscardFileChangesArgs]):
         return ToolResult(content=f"Reset {args.path} to the user's version.")
 
 
-def _discard(repo_path: str, baseline: str, rel_path: str) -> bool:
-    """Reset the file to the baseline, and return True if this deleted the file."""
+def _discard(repo_path: str, start_commit: str, rel_path: str) -> bool:
+    """Reset the file to the start commit, and return True if this deleted the file."""
     file = Path(repo_path) / rel_path
-    # For a path that is not in the baseline and not on the disk, the model gets the error from git.
-    # Git does not find `App//a.json` in the baseline, and would delete the file.
-    if git_ops.exists_at(repo_path, baseline, posixpath.normpath(rel_path)) or not file.is_file():
-        _git(repo_path, "checkout", baseline, "--", rel_path)
+    # For a path that is not at the start commit and not on the disk, the model gets the error from git.
+    # Git does not find `App//a.json` at the start commit, and would delete the file.
+    if git_ops.exists_at(repo_path, start_commit, posixpath.normpath(rel_path)) or not file.is_file():
+        _git(repo_path, "checkout", start_commit, "--", rel_path)
         return False
     # A saved file is in the index. Without `--force`, git refuses a file
     # that changed again after the save.

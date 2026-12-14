@@ -37,7 +37,7 @@ def _git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
 
 
-def _baseline(repo: Path) -> str:
+def _start_commit(repo: Path) -> str:
     return _git(repo, "rev-list", "--max-parents=0", "HEAD")
 
 
@@ -71,7 +71,7 @@ class TestChangeSet:
         (repo / "App/old.json").unlink()
         assert git_ops.save(str(repo), "Change the layout")
 
-        changes = git_ops.change_set(str(repo), _baseline(repo))
+        changes = git_ops.change_set(str(repo), _start_commit(repo))
 
         assert changes == [
             {"path": "App/new.json", "baseSha256": None, "dataBase64": base64.b64encode(b"[]").decode()},
@@ -88,7 +88,7 @@ class TestChangeSet:
         assert git_ops.save(str(repo), "Change old.json")
         (repo / "App/notes.txt").write_bytes(b"not saved")
 
-        changes = git_ops.change_set(str(repo), _baseline(repo))
+        changes = git_ops.change_set(str(repo), _start_commit(repo))
 
         assert [change["path"] for change in changes] == ["App/old.json"]
         assert git_ops.uncommitted_files(str(repo)) == ["App/notes.txt"]
@@ -99,12 +99,12 @@ class TestChangeSet:
 
         assert git_ops.save(str(repo), "Build output")
 
-        assert [change["path"] for change in git_ops.change_set(str(repo), _baseline(repo))] == ["bin/tracked.dll"]
+        assert [change["path"] for change in git_ops.change_set(str(repo), _start_commit(repo))] == ["bin/tracked.dll"]
         assert git_ops.uncommitted_files(str(repo)) == ["bin/new.dll"]
 
     def test_a_save_without_changes_saves_nothing(self, repo: Path):
         assert not git_ops.save(str(repo), "Nothing")
-        assert git_ops.change_set(str(repo), _baseline(repo)) == []
+        assert git_ops.change_set(str(repo), _start_commit(repo)) == []
 
 
 def test_remove_deletes_a_working_copy_and_no_other_folder(repo: Path, tmp_path: Path):

@@ -104,7 +104,7 @@ async def start_agent(
                 raise HTTPException(status_code=400, detail=f"Invalid attachment payload: {e}") from e
 
         files = [(file.path, file.data) for file in req.files]
-        repo_path, baseline = await asyncio.to_thread(git_ops.unpack, files, session_id)
+        repo_path, start_commit = await asyncio.to_thread(git_ops.unpack, files, session_id)
         log.info(f"Unpacked {len(files)} files of {req.org}/{req.app} for session {session_id}")
 
         # Unified path: chat vs workflow is a permission on the same agentic
@@ -124,7 +124,7 @@ async def start_agent(
             session_id=req.session_id,
             user_goal=req.goal,
             repo_path=str(repo_path),
-            start_commit=baseline,
+            start_commit=start_commit,
             app_name=req.app,
             developer=developer,
             repo_owner=req.org,
