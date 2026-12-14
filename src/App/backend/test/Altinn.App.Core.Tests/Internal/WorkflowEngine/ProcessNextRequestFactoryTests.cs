@@ -1150,6 +1150,77 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Fact]
+    public async Task Create_Instantiation_LimitsTheRetriesAndAttemptsOfEveryStep()
+    {
+        var factory = CreateFactory(configureServices: AddEveryHookHandler);
+
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            CreateInitialTaskStart(),
+            "test-process-next-idempotency-key",
+            SignedTestState,
+            isInstantiation: true
+        );
+
+        Assert.All(
+            Assert.Single(bundle.Request.Workflows).Steps,
+            step =>
+            {
+                Assert.Equal(ProcessNextRequestFactory.InstantiationStepRetryDuration, step.RetryStrategy?.MaxDuration);
+                Assert.Equal(
+                    ProcessNextRequestFactory.InstantiationStepMaxExecutionTime,
+                    step.Command.MaxExecutionTime
+                );
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Create_InstantiationIntoAServiceTask_LeavesTheServiceTaskItsOwnRetries()
+    {
+        var factory = CreateFactory(serviceTasks: new FakeServiceTask("signing"));
+
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            CreateInitialTaskStart(altinnTaskType: "signing"),
+            "test-process-next-idempotency-key",
+            SignedTestState,
+            isInstantiation: true
+        );
+
+        IEnumerable<StepRequest> steps = Assert.Single(bundle.Request.Workflows).Steps;
+        StepRequest serviceTask = Assert.Single(ExtractExecuteServiceTaskSteps(bundle));
+        Assert.NotEqual(
+            ProcessNextRequestFactory.InstantiationStepRetryDuration,
+            serviceTask.RetryStrategy?.MaxDuration
+        );
+        Assert.NotEqual(
+            ProcessNextRequestFactory.InstantiationStepMaxExecutionTime,
+            serviceTask.Command.MaxExecutionTime
+        );
+        Assert.All(
+            steps.Where(step => step != serviceTask),
+            step =>
+                Assert.Equal(ProcessNextRequestFactory.InstantiationStepRetryDuration, step.RetryStrategy?.MaxDuration)
+        );
+    }
+
+    [Fact]
+    public async Task Create_NotInstantiation_LeavesTheStepsTheirOwnRetries()
+    {
+        var factory = CreateFactory();
+
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            CreateInitialTaskStart(),
+            "test-process-next-idempotency-key",
+            SignedTestState
+        );
+
+        Assert.All(Assert.Single(bundle.Request.Workflows).Steps, step => Assert.Null(step.RetryStrategy));
+    }
+
+    [Fact]
     public async Task Create_InitialTaskStart_NotInstantiation_DoesNotIncludeInstanceCreatedEvent()
     {
         // Arrange

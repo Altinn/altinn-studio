@@ -46,6 +46,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- Creating an instance answers within about a minute when a step of its workflow keeps failing or hangs, instead of retrying it for a day. The instance is then deleted, as in v8, and the answer has `recommendedAction: retryInstanceCreation`. The caller needs the `delete` right. A first task that is a service task keeps its own retries.
 - Removing hidden data at the end of a task no longer deletes the wrong repeating group rows when a group has more than 10 rows and the app runs without ICU, such as on Alpine without `icu-libs`. ([#22505](https://github.com/Altinn/altinn-studio/pull/22505))
 - Deleting a data model, also through `DELETE .../data/{id}`, leaves the data values and presentation texts it feeds, as in v8. Earlier v9 previews cleared them. ([#22189](https://github.com/Altinn/altinn-studio/pull/22189))
 - With `RemoveHiddenData`, XSD validation no longer reports errors in data from hidden components, which the app removes when the task ends. It can report new errors instead, such as a missing element the XSD requires, or `0` in a hidden number field. ([Altinn/app-lib-dotnet#1913](https://github.com/Altinn/app-lib-dotnet/issues/1913))

@@ -335,9 +335,26 @@ Reads report the current task's transition: idle, processing or failed, the targ
 and the workflow ID as a support reference. A deferred step also reports the task's reason for waiting. A read fails
 with a 500 when the engine does not answer within a few seconds, since an app cannot work without it.
 
+## Creating an instance
+
+The request that creates an instance answers within about a minute when the workflow that creates it fails, and
+deletes the instance, so that the caller can create it again, as in v8.
+
+- Each step of that workflow is retried for at most 30 seconds, and an attempt is cut off after 20 seconds. A step
+  that asks for less keeps its own limits. A step that keeps failing or hangs therefore fails the workflow while the
+  request waits, and the answer names the step and its last error. A service task that is the first task keeps its
+  own retries, since it may take longer.
+- When the workflow failed before the instance was created, the request releases the instance as the service owner,
+  if the workflow holds it, and then deletes it as the caller. Storage deletes only an `idle` instance. The caller
+  needs the `delete` right, which the default policy gives end users but not the service owner. Without it, the
+  instance is kept for a resume.
+- A failed service task that is the first task, and a wait that runs out while the workflow is still running, keep
+  the instance, as for any other task.
+
 ## Recovering from failures
 
-Every failure after the acquire step stays resumable, and the app never abandons a workflow. If an operator abandoned
+Every failure after the acquire step stays resumable, except the creation of an instance that the request deleted,
+and the app never abandons a workflow. If an operator abandoned
 the newest one, the request reports that the action never ran. The engine deletes terminal workflows after its
 retention period, which bounds how long a resume is possible.
 
@@ -424,6 +441,8 @@ app does not guard against it. Names would not help either, since a redeploy can
 
 ## Known gaps
 
+- The workflow of an instance that was deleted because its creation failed stays as a failed workflow. When the
+  delete fails after the release, the instance is left `idle` and half-created, and its workflow cannot be resumed.
 - After the save's idempotency record expires, a step that reads a replaced element can no longer recover the
   committed save and fails with a 422. A deleted element leads to retries until the engine gives up.
 - An ended process reports `idle` without asking the engine, and `process/resume` refuses it with a 409. A failure

@@ -637,51 +637,31 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
     }
 
     [Fact]
-    public async Task PostNewInstance_Simplified_KeepsCreatedInstanceWhenAcceptedWorkflowFails()
+    public async Task PostNewInstance_Simplified_DeletesTheInstanceWhenItsWorkflowFailsBeforeCreatingIt()
     {
         string org = "tdd";
         string app = "permissive-app";
         int instanceOwnerPartyId = 501337;
-        using HttpClient client = GetRootedClient(
+        using HttpClient client = CreateClientWithFailingWorkflow(
             org,
             app,
-            configureServices: services =>
-            {
-                services.RemoveAll<IWorkflowEngineClient>();
-                services.AddSingleton<IWorkflowEngineClient>(new AcceptedFailingWorkflowEngineClient());
-            }
+            instanceOwnerPartyId,
+            failedStep: "StartTask"
         );
-        string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
 
-        var body = $$"""
-                {
-                    "instanceOwner": {
-                        "partyId": "{{instanceOwnerPartyId}}"
-                    }
-                }
-            """;
-        using var content = new StringContent(body, Encoding.UTF8, "application/json");
-
-        using HttpResponseMessage createResponse = await client.PostAsync($"{org}/{app}/instances/create", content);
+        using HttpResponseMessage createResponse = await PostSimplified(client, org, app, instanceOwnerPartyId);
         string createResponseContent = await createResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(createResponseContent);
 
         createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
         using JsonDocument document = JsonDocument.Parse(createResponseContent);
         JsonElement root = document.RootElement;
-        root.GetProperty("status").GetInt32().Should().Be(StatusCodes.Status500InternalServerError);
         root.GetProperty("title").GetString().Should().Be("Instance initialization failed.");
-        root.GetProperty("detail")
-            .GetString()
-            .Should()
-            .Contain("Do not create a duplicate instance; resolve the workflow failure and call the resume endpoint.");
-        root.TryGetProperty("technicalDetail", out _).Should().BeFalse();
+        root.GetProperty("detail").GetString().Should().Contain("Runtime deleted the instance");
         root.GetProperty("initializationState").GetString().Should().Be("workflowFailed");
-        root.GetProperty("workflowAccepted").GetBoolean().Should().BeTrue();
-        root.GetProperty("recommendedAction").GetString().Should().Be("resumeCurrentTask");
-        JsonElement resumeEndpoint = root.GetProperty("resumeEndpoint");
-        resumeEndpoint.GetProperty("method").GetString().Should().Be("POST");
+        root.GetProperty("instanceDeleted").GetBoolean().Should().BeTrue();
+        root.GetProperty("recommendedAction").GetString().Should().Be("retryInstanceCreation");
+        root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
         JsonElement workflowFailure = root.GetProperty("workflowFailure");
         workflowFailure.GetProperty("kind").GetString().Should().Be("stepFailed");
         workflowFailure.GetProperty("stepOperationId").GetString().Should().Be("StartTask");
@@ -693,9 +673,43 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             .Be("Simulated workflow callback failure.");
 
         string instanceId = root.GetProperty("instanceId").GetString()!;
-        string[] instanceIdParts = instanceId.Split('/');
-        Guid instanceGuid = Guid.Parse(instanceIdParts[1]);
-        resumeEndpoint
+        Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
+        Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
+        storedInstance.Status?.IsHardDeleted.Should().BeTrue();
+
+        TestData.DeleteInstanceAndData(org, app, instanceId);
+    }
+
+    [Fact]
+    public async Task PostNewInstance_Simplified_KeepsTheInstanceWhenAFirstServiceTaskFails()
+    {
+        string org = "tdd";
+        string app = "permissive-app";
+        int instanceOwnerPartyId = 501337;
+        using HttpClient client = CreateClientWithFailingWorkflow(
+            org,
+            app,
+            instanceOwnerPartyId,
+            failedStep: "ExecuteServiceTask: 0"
+        );
+
+        using HttpResponseMessage createResponse = await PostSimplified(client, org, app, instanceOwnerPartyId);
+        string createResponseContent = await createResponse.Content.ReadAsStringAsync();
+        OutputHelper.WriteLine(createResponseContent);
+
+        createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        using JsonDocument document = JsonDocument.Parse(createResponseContent);
+        JsonElement root = document.RootElement;
+        root.GetProperty("detail")
+            .GetString()
+            .Should()
+            .Contain("Do not create a duplicate instance; resolve the workflow failure and call the resume endpoint.");
+        root.GetProperty("recommendedAction").GetString().Should().Be("resumeCurrentTask");
+        root.TryGetProperty("instanceDeleted", out _).Should().BeFalse();
+
+        string instanceId = root.GetProperty("instanceId").GetString()!;
+        Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
+        root.GetProperty("resumeEndpoint")
             .GetProperty("path")
             .GetString()
             .Should()
@@ -704,6 +718,42 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
 
         TestData.DeleteInstanceAndData(org, app, instanceId);
+    }
+
+    private HttpClient CreateClientWithFailingWorkflow(
+        string org,
+        string app,
+        int instanceOwnerPartyId,
+        string failedStep
+    )
+    {
+        HttpClient client = GetRootedClient(
+            org,
+            app,
+            configureServices: services =>
+            {
+                services.RemoveAll<IWorkflowEngineClient>();
+                services.AddSingleton<IWorkflowEngineClient>(new AcceptedFailingWorkflowEngineClient(failedStep));
+            }
+        );
+        string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
+        return client;
+    }
+
+    private static async Task<HttpResponseMessage> PostSimplified(
+        HttpClient client,
+        string org,
+        string app,
+        int instanceOwnerPartyId
+    )
+    {
+        using var content = new StringContent(
+            $$"""{ "instanceOwner": { "partyId": "{{instanceOwnerPartyId}}" } }""",
+            Encoding.UTF8,
+            "application/json"
+        );
+        return await client.PostAsync($"{org}/{app}/instances/create", content);
     }
 
     [Theory]
@@ -2072,7 +2122,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         ) => throw new NotSupportedException();
     }
 
-    private sealed class AcceptedFailingWorkflowEngineClient : IWorkflowEngineClient
+    private sealed class AcceptedFailingWorkflowEngineClient(string failedStep = "StartTask") : IWorkflowEngineClient
     {
         private readonly Guid _workflowId = Guid.NewGuid();
         private string? _collectionKey;
@@ -2158,7 +2208,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
                         new StepStatusResponse
                         {
                             DatabaseId = Guid.NewGuid(),
-                            OperationId = "StartTask",
+                            OperationId = failedStep,
                             ProcessingOrder = 0,
                             Command = new StepStatusResponse.CommandDetails { Type = "app" },
                             Status = PersistentItemStatus.Failed,
