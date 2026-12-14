@@ -63,15 +63,9 @@ class DiscardFileChangesTool(WriteTool[DiscardFileChangesArgs]):
 
 
 def _discard(repo_path: str, baseline: str, rel_path: str) -> bool:
-    """Reset the file to the baseline.  Return True if this deleted the file.
-
-    `git checkout <baseline> -- <path>` gives an error for a path that the
-    baseline does not have.  Thus the function removes a file that the
-    session made from the index and from the disk.  For a path that is not
-    in the baseline and not on the disk, `git checkout` gives the error
-    message for the model.
-    """
+    """Reset the file to the baseline, and return True if this deleted the file."""
     file = Path(repo_path) / rel_path
+    # For a path that is not in the baseline and not on the disk, the model gets the error from git.
     # Git does not find `App//a.json` in the baseline, and would delete the file.
     if git_ops.exists_at(repo_path, baseline, posixpath.normpath(rel_path)) or not file.is_file():
         _git(repo_path, "checkout", baseline, "--", rel_path)

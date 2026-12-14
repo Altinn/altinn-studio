@@ -375,7 +375,7 @@ class TestEmitWorkflowCompletion:
         return next(e for e in stub.events if e.type == "assistant_message")
 
     async def test_the_chat_lists_no_skill_as_a_source(self, monkeypatch):
-        """A skill is the assistant's own text. A source in the chat must be one that the user can open."""
+        """A skill is the assistant's own text, not a source that the user can open."""
         page = {"title": "Datamodeller", "url": "https://docs.altinn.studio/nb/altinn-studio/v8/", "kind": "docs"}
         skill = {"title": "studio-data-model", "kind": "skill"}
 
@@ -677,11 +677,7 @@ async def _run_steps(
     edits_after_save: tuple[str, ...] = (),
     undone: tuple[str, ...] = (),
 ) -> None:
-    """Do the steps of the model in one loop run.
-
-    The model writes each file in `invalid_edits` with content that
-    `verify_changes` refuses, and then calls `verify_changes`.
-    """
+    """Do the model's steps in one run, and give the files in `invalid_edits` content that `verify_changes` refuses."""
     for path in edits:
         _edit(ctx, path)
     for path in invalid_edits:
@@ -811,7 +807,7 @@ class TestUnsavedFiles:
         assert node._unsaved_files(ctx) == ["bin/notes.txt"]
 
     async def test_the_model_saves_a_file_with_a_carriage_return_in_its_name(self, repo):
-        """In text mode, the carriage return becomes a line feed. That path does not exist, thus verification fails."""
+        """In text mode, the carriage return becomes a line feed, so verification fails for a path that is not there."""
         ctx = _ctx(repo)
         _edit(ctx, "App/ui/a\rb.json")
 

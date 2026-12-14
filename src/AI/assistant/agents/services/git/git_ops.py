@@ -26,11 +26,7 @@ _IDENTITY = ["-c", "user.name=Altinity Agent", "-c", "user.email=agent@altinn.st
 
 
 def unpack(files: Iterable[tuple[str, bytes]], session_id: str) -> tuple[Path, str]:
-    """Write the files into a new repository, and commit them as the baseline.
-
-    Return the folder and the baseline commit. Raise `ValueError` for an
-    invalid path, see `path_parts`.
-    """
+    """Write the files into a new repository, commit them, and return the folder and the baseline commit."""
     WORKING_COPIES.mkdir(exist_ok=True)
     repo = Path(tempfile.mkdtemp(prefix=f"{session_id}_", dir=WORKING_COPIES))
     try:
@@ -58,7 +54,7 @@ def remove(repo: str | Path) -> None:
 
 
 def path_parts(path: str) -> tuple[str, ...]:
-    """The parts of an app file path. Raise `ValueError` for a path that is absolute, goes up, or is in `.git`."""
+    """Return the parts of an app file path, or raise `ValueError` for an absolute path, `..` or `.git`."""
     parts = PurePosixPath(path).parts
     if not parts or parts[0] == "/" or ".." in parts or ".git" in parts or "\\" in path:
         raise ValueError(f"Invalid app file path: {path!r}")
@@ -72,7 +68,7 @@ def exists_at(repo_path: str, commit: str, file_path: str) -> bool:
 
 
 def save(repo_path: str, message: str) -> bool:
-    """Commit all changes that .gitignore does not match. Return False when nothing changed."""
+    """Commit all changes that .gitignore does not match, and return False when nothing changed."""
     _git(repo_path, "add", "--all")
     if _git(repo_path, "diff", "--cached", "--quiet", check=False).returncode == 0:
         return False
@@ -91,10 +87,7 @@ class FileChange(TypedDict):
 
 
 def change_set(repo_path: str, baseline: str) -> list[FileChange]:
-    """The files that the saves changed, for Designer.
-
-    Raise `subprocess.CalledProcessError` if git cannot read the repository.
-    """
+    """Return the files that the saves changed, or raise `subprocess.CalledProcessError`."""
     return [
         FileChange(
             path=path,
@@ -119,13 +112,9 @@ def _base64(data: bytes | None) -> str | None:
 
 
 def uncommitted_files(repo_path: str) -> list[str]:
-    """Return the paths that are different from the last save, and the untracked paths.
-
-    The untracked paths include the files that git ignores. A save leaves out
-    such a file, so it never reaches the app. Raise
-    `subprocess.CalledProcessError` if `repo_path` is not a git repository.
-    """
+    """Return the paths that are different from the last save, and the untracked paths."""
     tracked = _paths(repo_path, "diff", "--name-only", "-z", "HEAD")
+    # Also the files that git ignores. A save leaves them out, so they never reach the app.
     untracked = _paths(repo_path, "ls-files", "--others", "-z")
     return sorted(tracked | untracked)
 

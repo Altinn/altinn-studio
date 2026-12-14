@@ -58,10 +58,7 @@ async def deliver_changes(
     sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> ChangeDelivery:
-    """Send the change set until Designer answers, or until the retry window ends.
-
-    Raise `ChangeDeliveryError` if Designer refuses the change set, or does not take it in the retry window.
-    """
+    """Send the change set until Designer takes it, or raise `ChangeDeliveryError` if it refuses or the window ends."""
     url = _changes_url(org, app, thread_id)
     body = {"branch": branch, "changes": changes}
     deadline = clock() + RETRY_WINDOW_SECONDS

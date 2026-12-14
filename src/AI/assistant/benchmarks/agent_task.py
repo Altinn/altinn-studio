@@ -243,7 +243,7 @@ class AgentTask:
 
 
 def _built_score(built: bool, status: dict) -> Score:
-    """1 when the build saved changes. A build that stops to ask fails this score and gets no others."""
+    """Give 1 when the build saved changes."""
     said = ((status.get("last_message") or {}).get("content") or "").strip().replace("\n", " ")
     return Score(
         name=BUILT_SCORE_NAME,

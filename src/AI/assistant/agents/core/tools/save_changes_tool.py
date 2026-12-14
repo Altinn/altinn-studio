@@ -20,25 +20,14 @@ from .utils.repo_files import mark_changed
 
 
 def _unverified_changed_files(ctx: LoopContext) -> set[str]:
-    """Return changed files that haven't been verified since their last edit.
-
-    `verify_changes` populates `ctx.extras["verified_files"]` on success;
-    `mark_changed` removes a file from that set on every write so a
-    re-edit invalidates its prior badge.  The gate is simply
-    `changed_files - verified_files`.
-    """
+    """Return the changed files that `verify_changes` did not verify after their last edit."""
     changed: set[str] = ctx.extras.get("changed_files") or set()
     verified: set[str] = ctx.extras.get("verified_files") or set()
     return changed - verified
 
 
 def _track_uncommitted_files(ctx: LoopContext) -> None:
-    """Add each file that git shows as not saved to the changed files.
-
-    A save takes all files in the working tree, and each must pass
-    `verify_changes`. A write that fails part of the way can change a file
-    that the tools did not record.
-    """
+    """Add each file that git shows as not saved to the changed files."""
     recorded = {posixpath.normpath(path) for path in ctx.extras.get("changed_files") or set()}
     for path in git_ops.uncommitted_files(ctx.repo_path):
         if path not in recorded:

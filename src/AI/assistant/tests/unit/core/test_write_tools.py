@@ -585,7 +585,7 @@ class TestSaveChanges:
         assert git(repo, "log", "-1", "--format=%s") == "initial"
 
     async def test_refuses_a_change_that_the_tools_did_not_record(self, repo: Path):
-        """A write that failed part of the way can change a file. The save takes every file, so each must pass."""
+        """The save takes every file, so a file that a failed write changed must also pass."""
         write_files(repo, {"App/stray.json": "{"})
 
         result = await self._save(repo, changed=set(), verified=set())

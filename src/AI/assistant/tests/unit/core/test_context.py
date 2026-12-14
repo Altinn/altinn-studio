@@ -62,8 +62,7 @@ class TestMode:
 
 class TestOptionalSections:
     def test_app_named_when_known(self):
-        """Without the name, the model that could not find a page asked the user to
-        check that the right app was open, and to send its name."""
+        """Without the name, a model that could not find a page asked the user for the name of the app."""
         prompt = build_system_prompt(_base_ctx(org="ttd", app="my-app"))
         assert "- App: ttd/my-app" in prompt
 

@@ -158,14 +158,7 @@ def _verify_files(ctx: LoopContext, changed: list[str]) -> list[_Result]:
 def _compare_with_start(
     ctx: LoopContext, check: Callable[[AppFiles], list[Finding]], file_path: str | None = None
 ) -> _Result:
-    """Do the check on the app on disk, and on the app at the baseline commit of the turn.
-
-    A finding that the baseline also has is old.  All other findings are
-    new, and only new findings make the check fail.  If the baseline is
-    unknown, each finding is new.  The check must read the app only through
-    its `AppFiles`.  `file_path` goes before each finding, for a check whose
-    locations are in that file.
-    """
+    """Do the check on disk and at the baseline, and fail only for findings that the baseline does not have."""
     repo = Path(ctx.repo_path)
     findings = check(WorkingTreeFiles(repo))
     at_start = check(CommitFiles(repo, ctx.start_commit)) if findings and ctx.start_commit else []
