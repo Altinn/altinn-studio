@@ -342,7 +342,10 @@ internal class WorkflowExecutor : IWorkflowExecutor
     )
     {
         var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(timeout);
+        // The timer must not cut the attempt off before its deadline, since the handler judges the workflow's deadline
+        // by the clock. CancelAfter drops the delay's part below a millisecond, and counts on a tick that drops it too,
+        // so each can fire up to a millisecond early: round up, and add one.
+        cts.CancelAfter(TimeSpan.FromMilliseconds(Math.Ceiling(timeout.TotalMilliseconds) + 1));
 
         return cts;
     }

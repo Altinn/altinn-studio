@@ -2,13 +2,16 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using WorkflowEngine.Core.Tests.Fixtures;
 using WorkflowEngine.Data.Services;
 using WorkflowEngine.Models;
+using WorkflowEngine.Models.Abstractions;
 using WorkflowEngine.Models.Exceptions;
 using WorkflowEngine.Models.Extensions;
 using WorkflowEngine.Telemetry;
@@ -1190,6 +1193,38 @@ public class WorkflowHandlerTests
         Assert.Equal(
             $"The workflow's deadline {workflow.Deadline:O} passed during the attempt. {answer}",
             step.ErrorHistory[^1].Message
+        );
+    }
+
+    [Fact]
+    public async Task Handle_RealAttemptCutOffByTheDeadlineOnItsLastRetry_FailsAtTheDeadline()
+    {
+        // A real timer cuts the attempt off, while the handler judges the deadline by the clock. On the last retry,
+        // only "the deadline passed" names the deadline. A deadline is any instant, so its sub-millisecond part is too.
+        var command = new TestDelegateCommand();
+        command.SetAction((_, _, ct) => Task.Delay(Timeout.InfiniteTimeSpan, ct));
+        using var fixture = WorkflowEngineTestFixture.Create(services => services.AddSingleton<ICommand>(command));
+        var handler = CreateHandler(
+            fixture.ServiceProvider.GetRequiredService<IWorkflowExecutor>(),
+            timeProvider: TimeProvider.System
+        );
+
+        var misread = new List<string>();
+        for (int i = 0; i < 20; i++)
+        {
+            var step = WorkflowEngineTestFixture.CreateStep(new CommandDefinition { Type = "test-delegate" });
+            var deadline = TimeProvider.System.GetUtcNow().AddMilliseconds(20.9);
+            var workflow = CreateWorkflowWithDeadline(deadline, step);
+
+            await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+            if (workflow.FailureReason != "deadline")
+                misread.Add($"{workflow.FailureReason ?? "execution"}: {step.ErrorHistory[^1].Message}");
+        }
+
+        Assert.True(
+            misread.Count == 0,
+            $"{misread.Count} of 20 attempts failed as {string.Join(" | ", misread.Distinct())}"
         );
     }
 

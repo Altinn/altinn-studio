@@ -324,6 +324,29 @@ public class WorkflowExecutorTests
     }
 
     [Fact]
+    public async Task Execute_TheLargestSupportedTimeout_RunsTheCommand()
+    {
+        // The timer's delay is rounded up with a millisecond added, which must stay within what CancelAfter accepts.
+        var capture = new StateCapturingCommand();
+        using var fixture = WorkflowEngineTestFixture.Create(services =>
+        {
+            services.AddSingleton<ICommand>(capture);
+        });
+        var executor = fixture.ServiceProvider.GetRequiredService<IWorkflowExecutor>();
+        var step = WorkflowEngineTestFixture.CreateStep(
+            new CommandDefinition
+            {
+                Type = "test-capture",
+                MaxExecutionTime = TimeSpan.FromMilliseconds(uint.MaxValue - 2),
+            }
+        );
+
+        var result = await executor.Execute(WorkflowWith(step), step, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExecutionStatus.Success, result.Status);
+    }
+
+    [Fact]
     public async Task Execute_ReportsExecutionDeadlineMatchingTheStepTimeout()
     {
         // The deadline a command paces itself against must agree with the clock that will actually cut
