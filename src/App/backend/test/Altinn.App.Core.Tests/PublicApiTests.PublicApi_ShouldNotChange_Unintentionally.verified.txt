@@ -25,6 +25,7 @@ namespace Altinn.App.Core.Configuration
         public string ServiceStylesConfigFileName { get; set; }
         public bool UseOpenTelemetry { get; set; }
         public bool UseOpenTelemetryCollector { get; set; }
+        public bool ValidateWithoutHiddenData { get; set; }
         public bool XsdValidation { get; set; }
     }
     public class CacheSettings
