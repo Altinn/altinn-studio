@@ -172,18 +172,13 @@ internal sealed class AssistantWorkflowService(
             return new AssistantChangesResult(AssistantWorkflowStatus.InvalidChanges, null);
         }
 
-        logger.LogInformation(
-            "Changes of session {SessionId} for {Developer}: {Outcome}",
-            threadId,
-            editingContext.Developer,
-            outcome.GetType().Name
-        );
+        logger.LogInformation("Changes of session {SessionId}: {Outcome}", threadId, outcome.GetType().Name);
         if (outcome is not AssistantChangeSetOutcome.Applied)
         {
             return new AssistantChangesResult(AssistantWorkflowStatus.Success, new([], Notice(outcome)));
         }
 
-        await NotifyAppTabs(editingContext);
+        await NotifyAppTabs(editingContext, threadId);
         return new AssistantChangesResult(
             AssistantWorkflowStatus.Success,
             new([.. request.Changes.Select(change => change.Path)], null)
@@ -256,7 +251,7 @@ internal sealed class AssistantWorkflowService(
     /// Tells each tab of the developer to read the app again, so the editors and the count of changes to share show
     /// the assistant's changes.
     /// </summary>
-    private async Task NotifyAppTabs(AltinnRepoEditingContext editingContext)
+    private async Task NotifyAppTabs(AltinnRepoEditingContext editingContext, Guid threadId)
     {
         try
         {
@@ -267,11 +262,7 @@ internal sealed class AssistantWorkflowService(
         catch (Exception ex)
         {
             // The changes are in the working copy, so the answer must not say otherwise.
-            logger.LogError(
-                ex,
-                "Failed to tell the tabs of {Developer} that the app changed",
-                editingContext.Developer
-            );
+            logger.LogError(ex, "Failed to tell the tabs that session {SessionId} changed the app", threadId);
         }
     }
 
