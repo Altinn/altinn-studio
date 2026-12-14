@@ -72,6 +72,7 @@ const GROUPS = [
     roots: [
       'src/cli',
       'src/App/base-images',
+      'src/core/operator-runner',
       'src/gitea',
       'src/ci',
       'src/gitea-proxy',
