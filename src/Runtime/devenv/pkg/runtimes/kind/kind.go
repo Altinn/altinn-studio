@@ -259,25 +259,20 @@ func baseInfrastructureObjectSet(
 }
 
 func baseInfrastructureReadiness(options KindContainerRuntimeOptions) []resource.KubernetesReadinessCheck {
-	checks := make([]resource.KubernetesReadinessCheck, 0, 5)
+	checks := make([]resource.KubernetesReadinessCheck, 0, 4)
 	if options.IncludeLinkerd {
-		checks = append(checks, resource.KubernetesReadinessCheck{
-			Kind:      resource.KubernetesReadinessFluxHelmRelease,
-			Namespace: "linkerd",
-			Name:      "linkerd-crds",
-		})
-	}
-	checks = append(checks, resource.KubernetesReadinessCheck{
-		Kind:      resource.KubernetesReadinessFluxHelmRelease,
-		Namespace: "traefik",
-		Name:      "traefik-crds",
-	})
-	if options.IncludeLinkerd {
-		checks = append(checks, resource.KubernetesReadinessCheck{
-			Kind:      resource.KubernetesReadinessFluxHelmRelease,
-			Namespace: "linkerd",
-			Name:      "linkerd-control-plane",
-		})
+		checks = append(checks,
+			resource.KubernetesReadinessCheck{
+				Kind:      resource.KubernetesReadinessFluxHelmRelease,
+				Namespace: "linkerd",
+				Name:      "linkerd-crds",
+			},
+			resource.KubernetesReadinessCheck{
+				Kind:      resource.KubernetesReadinessFluxHelmRelease,
+				Namespace: "linkerd",
+				Name:      "linkerd-control-plane",
+			},
+		)
 	}
 	checks = append(checks,
 		resource.KubernetesReadinessCheck{
