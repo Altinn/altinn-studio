@@ -48,6 +48,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- Confirming a payment too early no longer leaves the form stuck. The app returns HTTP 409 with `PaymentNotCompleted`, so you can pay and confirm again. ([#22563](https://github.com/Altinn/altinn-studio/pull/22563))
+
 - The steps that create an instance are retried for at most 30 seconds, instead of a day, except a first service task. If the workflow fails before the instance is ready for use, the app tries to delete the instance, as in v8, when the caller has the `delete` right. `recommendedAction: retryInstanceCreation` confirms that it is deleted. ([#22561](https://github.com/Altinn/altinn-studio/pull/22561))
 - Removing hidden data at the end of a task no longer deletes the wrong repeating group rows when a group has more than 10 rows and the app runs without ICU, such as on Alpine without `icu-libs`. ([#22505](https://github.com/Altinn/altinn-studio/pull/22505))
 - Deleting a data model, also through `DELETE .../data/{id}`, leaves the data values and presentation texts it feeds, as in v8. Earlier v9 previews cleared them. ([#22189](https://github.com/Altinn/altinn-studio/pull/22189))
