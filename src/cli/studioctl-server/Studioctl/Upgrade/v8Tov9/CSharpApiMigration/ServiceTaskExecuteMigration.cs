@@ -516,14 +516,14 @@ internal sealed class ServiceTaskExecuteMigration
     private static string? SimpleName(TypeSyntax? type) =>
         RightmostName(type) is SimpleNameSyntax simple ? simple.Identifier.ValueText : null;
 
-    /// <summary>
-    /// The type's name with its namespace, containing types and number of type parameters, which every part of a
-    /// partial type shares.
-    /// </summary>
     /// <summary>Whether text the parser could not read, such as code under #if, names a v8 service task API.</summary>
     private static bool NamesV8Api(string text, params string[] more) =>
         more.Append(ContextName).Append(AbortFactory).Any(name => text.Contains(name, StringComparison.Ordinal));
 
+    /// <summary>
+    /// The type's name with its namespace, containing types and number of type parameters, which every part of a
+    /// partial type shares.
+    /// </summary>
     private static string TypeKey(TypeDeclarationSyntax type) =>
         string.Join(
             ".",
@@ -942,11 +942,16 @@ internal sealed class ServiceTaskExecuteMigration
         }
 
         /// <summary>
-        /// The short name of the type a receiver is, where the source says: a type name, or a parameter, local, field
-        /// or property declared with a type.
+        /// The short name of the type a receiver is, where the source says: a type name, an object it creates, or a
+        /// parameter, primary constructor parameter, local, field or property declared with a type.
         /// </summary>
         private static string? ReceiverType(ExpressionSyntax receiver, MemberDeclarationSyntax member)
         {
+            if (receiver is ObjectCreationExpressionSyntax creation)
+            {
+                return SimpleName(creation.Type);
+            }
+
             if (receiver is not IdentifierNameSyntax { Identifier.ValueText: var name })
             {
                 return null;
@@ -955,6 +960,7 @@ internal sealed class ServiceTaskExecuteMigration
             var declared = member
                 .DescendantNodes()
                 .Concat(member.Parent?.ChildNodes() ?? [])
+                .Concat((member.Parent as TypeDeclarationSyntax)?.ParameterList?.Parameters ?? [])
                 .Select(node =>
                     node switch
                     {

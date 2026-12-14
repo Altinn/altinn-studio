@@ -862,4 +862,86 @@ public sealed class ProjectFileRewriterTests : IDisposable
         var reference = Assert.Single(XDocument.Load(path).Descendants("PackageReference"));
         Assert.Equal("global,Preview", reference.Attribute("Aliases")?.Value);
     }
+
+    [Fact]
+    public async Task Upgrade_KeepsANewerVersionUnderAConditionOfItsOwn()
+    {
+        var path = _app.Write(
+            "App.csproj",
+            """
+            <Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api">
+                  <Version>9.0.0-preview.10</Version>
+                  <Version Condition="'$(Configuration)' == 'Release'">9.1.0</Version>
+                </PackageReference>
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        await new ProjectFileRewriter(path, targetVersion: "9.0.0-preview.16", targetFramework: "net11.0").Upgrade(
+            preserveNewerPackageVersions: true,
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(
+            ["9.0.0-preview.16", "9.1.0"],
+            XDocument.Load(path).Descendants("Version").Select(version => version.Value)
+        );
+    }
+
+    [Theory]
+    [InlineData("!=", "==")]
+    [InlineData("==", "!=")]
+    public void PullRequestBuildsOverlappingReleasedReferences_LeavesOutOneUnderTheOppositeComparison(
+        string released,
+        string pullRequest
+    )
+    {
+        var path = _app.Write(
+            "App.csproj",
+            $$"""
+            <Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup Condition="'$(UseExperimentalPackageId)' {{released}} 'true'">
+                <PackageReference Include="Altinn.App.Api" Version="8.12.18" />
+              </ItemGroup>
+              <ItemGroup Condition="'$(UseExperimentalPackageId)' {{pullRequest}} 'true'">
+                <PackageReference Include="Altinn.App.Api.Experimental" Version="8.12.15-pr.1" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        Assert.Empty(new ProjectFileRewriter(path).PullRequestBuildsOverlappingReleasedReferences());
+    }
+
+    [Theory]
+    [InlineData("!=", "!= 'false'")]
+    [InlineData("!=", "== 'false'")]
+    public void PullRequestBuildsOverlappingReleasedReferences_FindsOneUnderAComparisonThatCanHoldWithTheReleasedOnes(
+        string released,
+        string pullRequest
+    )
+    {
+        var pullRequestCondition = pullRequest.Contains('\'') ? pullRequest : $"{pullRequest} 'true'";
+        var path = _app.Write(
+            "App.csproj",
+            $$"""
+            <Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup Condition="'$(UseExperimentalPackageId)' {{released}} 'true'">
+                <PackageReference Include="Altinn.App.Api" Version="8.12.18" />
+              </ItemGroup>
+              <ItemGroup Condition="'$(UseExperimentalPackageId)' {{pullRequestCondition}}">
+                <PackageReference Include="Altinn.App.Api.Experimental" Version="8.12.15-pr.1" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        Assert.Equal(
+            ["Altinn.App.Api.Experimental"],
+            new ProjectFileRewriter(path).PullRequestBuildsOverlappingReleasedReferences()
+        );
+    }
 }

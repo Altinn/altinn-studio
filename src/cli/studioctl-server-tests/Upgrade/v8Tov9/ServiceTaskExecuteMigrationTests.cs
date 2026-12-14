@@ -1592,4 +1592,40 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
                 && text.Contains("ServiceTaskFailedResult", StringComparison.Ordinal)
         );
     }
+
+    [Theory]
+    [InlineData("worker.Execute(context)")]
+    [InlineData("new Worker().Execute(context)")]
+    public void LeavesAnExecuteCallOnTheAppsOwnTypeInAPrimaryConstructorOrNewWithoutACompilation(string call)
+    {
+        Write(
+            "App/Code/WorkerTask.cs",
+            $$"""
+            using System.Threading.Tasks;
+            using {{V8Namespace}};
+
+            namespace Altinn.App.Code;
+
+            public class Worker
+            {
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) =>
+                    Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+            }
+
+            public class WorkerTask(Worker worker) : IServiceTask
+            {
+                public string Type => "worker";
+
+                public Task<ServiceTaskResult> Execute(ServiceTaskContext context) => {{call}};
+            }
+            """
+        );
+
+        var scanner = Scanner(semantic: false);
+        var result = Migrate(scanner);
+        RunFollowingSteps(scanner);
+
+        Assert.Empty(Texts(result, UpgradeMessageStatus.Todo));
+        AssertCompilesAgainstV9();
+    }
 }
