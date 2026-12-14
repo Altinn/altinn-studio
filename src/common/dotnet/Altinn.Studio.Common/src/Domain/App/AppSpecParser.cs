@@ -203,18 +203,18 @@ internal sealed class AppSpecParser
             }
 
             string environmentPath = $"{path}/{Escape(name)}";
-            if (!names.Add(name))
-            {
-                valid = false;
-                Add(environmentPath, entry.Key, (p, r) => new AppSpecProblem.DuplicateField(p, r, name));
-                continue;
-            }
-
             // The runtime calls production prod, but the file uses the name that Designer and the values files use.
             if (name == "prod" || !RuntimeEnvironment.TryParse(name, out RuntimeEnvironment environment))
             {
                 valid = false;
                 Add(environmentPath, entry.Key, (p, r) => new AppSpecProblem.UnknownEnvironment(p, r, name));
+                continue;
+            }
+
+            if (!names.Add(name))
+            {
+                valid = false;
+                Add(environmentPath, entry.Key, (p, r) => new AppSpecProblem.DuplicateField(p, r, name));
                 continue;
             }
 
