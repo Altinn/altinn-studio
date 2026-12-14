@@ -182,25 +182,25 @@ public class SourceControlServiceTest : IDisposable
     }
 
     [Fact]
-    public void Commit_AfterAssistantChanges_NamesTheAssistantAsCoAuthor()
+    public void Commit_AfterAssistantChanges_NamesTheAssistantAsCoAuthorOnce()
     {
         string repoName = TestDataHelper.GenerateTestRepoName();
         CreateTrackedRepositoryForPull(repoName, out string localRepoPath, out _);
+        AltinnRepoEditingContext context = AltinnRepoEditingContext.FromOrgRepoDeveloper(_org, repoName, _developer);
         WriteFile(localRepoPath, "App/config/texts/resource.en.json", "{}");
         AssistantAttribution.Mark(Path.Join(localRepoPath, ".git"));
 
-        _sourceControlService.Commit(
-            new CommitInfo { Message = "Tekster" },
-            AltinnRepoEditingContext.FromOrgRepoDeveloper(_org, repoName, _developer)
-        );
+        _sourceControlService.Commit(new CommitInfo { Message = "Tekster" }, context);
+        WriteFile(localRepoPath, "App/config/texts/resource.nn.json", "{}");
+        _sourceControlService.Commit(new CommitInfo { Message = "Neste endring" }, context);
 
         using Repository repo = new(localRepoPath);
-        Assert.Equal($"Tekster\n\n{AssistantAttribution.Trailer}", repo.Head.Tip.Message.TrimEnd());
-        Assert.False(AssistantAttribution.IsMarked(Path.Join(localRepoPath, ".git")));
+        Assert.Equal("Neste endring", repo.Head.Tip.Message.TrimEnd());
+        Assert.Equal($"Tekster\n\n{AssistantAttribution.Trailer}", repo.Head.Tip.Parents.Single().Message.TrimEnd());
     }
 
     [Fact]
-    public void PushChangesForRepository_AfterAssistantChanges_NamesTheAssistantAsCoAuthor()
+    public void PushChangesForRepository_AfterAssistantChanges_NamesTheAssistantAsCoAuthorOnce()
     {
         AltinnAuthenticatedRepoEditingContext authenticatedContext = CreateTrackedRepositoryForPull(
             TestDataHelper.GenerateTestRepoName(),
@@ -211,10 +211,12 @@ public class SourceControlServiceTest : IDisposable
         AssistantAttribution.Mark(Path.Join(localRepoPath, ".git"));
 
         _sourceControlService.PushChangesForRepository(authenticatedContext, new CommitInfo { Message = "Del" });
+        WriteFile(localRepoPath, "App/config/texts/resource.nn.json", "{}");
+        _sourceControlService.PushChangesForRepository(authenticatedContext, new CommitInfo { Message = "Del igjen" });
 
         using Repository repo = new(localRepoPath);
-        Assert.Equal($"Del\n\n{AssistantAttribution.Trailer}", repo.Head.Tip.Message.TrimEnd());
-        Assert.False(AssistantAttribution.IsMarked(Path.Join(localRepoPath, ".git")));
+        Assert.Equal("Del igjen", repo.Head.Tip.Message.TrimEnd());
+        Assert.Equal($"Del\n\n{AssistantAttribution.Trailer}", repo.Head.Tip.Parents.Single().Message.TrimEnd());
     }
 
     [Fact]

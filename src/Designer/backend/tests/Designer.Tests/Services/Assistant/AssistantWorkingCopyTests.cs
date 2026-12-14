@@ -178,6 +178,29 @@ public class AssistantWorkingCopyTests : IDisposable
         Assert.Equal("{}", Read("App/a.json"));
     }
 
+    [Theory]
+    [InlineData("App/linked.json", false)]
+    [InlineData("App/linked/target.json", true)]
+    public async Task Apply_RefusesAPathThroughALink(string path, bool linkTheDirectory)
+    {
+        using var target = new LinkTargetDirectory("target.json", "outside");
+        if (linkTheDirectory)
+        {
+            target.LinkDirectoryFrom(Path.Join(_repoDir, "App", "linked"));
+        }
+        else
+        {
+            target.LinkFileFrom(Path.Join(_repoDir, "App", "linked.json"));
+        }
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            Apply(Change("App/a.json", "{}", "{\"a\": 1}"), Change(path, "outside", "x"))
+        );
+
+        Assert.Equal("{}", Read("App/a.json"));
+        Assert.Equal("outside", File.ReadAllText(target.FilePath));
+    }
+
     private Task<AssistantChangeSetOutcome> Apply(params AssistantFileChange[] changes) =>
         _workingCopy.Apply(_editingContext, CurrentBranch(), changes);
 
