@@ -298,7 +298,7 @@ def _change_set(ctx: LoopContext) -> list[git_ops.FileChange]:
         return []
 
 
-_DELIVERY_FAILED = "Jeg fikk ikke lagt inn endringene i appen. Be meg om dem igjen om litt."
+_DELIVERY_FAILED = "Noe gikk galt, og endringene ble ikke lagt inn i appen. Spør meg igjen, så gjør jeg dem på nytt."
 
 
 async def _deliver_change_set(state: AgentState, change_set: list[git_ops.FileChange]) -> ChangeDelivery:
