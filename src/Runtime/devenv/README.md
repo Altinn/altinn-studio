@@ -25,7 +25,8 @@ releases.
 - Kubernetes' minor version is `kubernetesversion` in the platform team's
   [Terraform modules](https://dev.azure.com/brreg/altinn-apps-ops/_git/terraform-modules) for the runtime clusters.
   Flux has no such source: it is the AKS extension there, which Azure upgrades. Read both from the clusters with
-  [health](../../tools/health/README.md), such as `exec at22 kubectl version` and `exec at22 flux version`.
+  [health](../../tools/health/README.md), and set `verified` to the day you did. For Flux, read the images of the
+  deployments in `flux-system` and match the controllers' versions to a Flux release.
 
 ## Monitoring
 

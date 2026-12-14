@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 )
 
 // File is the path of runtime-cluster.json from the root of the repository.
@@ -16,7 +17,10 @@ const File = "src/Runtime/devenv/pkg/runtimecluster/runtime-cluster.json"
 //go:embed runtime-cluster.json
 var file []byte
 
-var errIncomplete = errors.New("runtime-cluster.json leaves a version empty")
+var (
+	errIncomplete = errors.New("runtime-cluster.json leaves a version empty")
+	errNotADay    = errors.New("runtime-cluster.json has a verified that is not a day, as 2006-01-02")
+)
 
 // A broken file fails every user of the package when it starts, as the file is part of the build.
 var current = mustDecode(file)
@@ -37,11 +41,17 @@ type Kubernetes struct {
 	Version string `json:"version"`
 	// NodeImage is the kind node image of that minor version.
 	NodeImage string `json:"nodeImage"`
+	// Verified is the day someone read Version from the runtime clusters of Ring.
+	Verified string `json:"verified"`
 }
 
 // Flux is the Flux distribution the cluster runs.
 type Flux struct {
+	// Version is the release whose controllers the runtime clusters run. Azure updates them, as the AKS Flux
+	// extension, without a release of its own to follow.
 	Version string `json:"version"`
+	// Verified is the day someone read the controllers' versions from the runtime clusters of Ring.
+	Verified string `json:"verified"`
 }
 
 // Packages are the platform team's packages (dis-way/gitops-manifests) that the fixture emulates.
@@ -106,6 +116,11 @@ func decode(data []byte) (Cluster, error) {
 	}
 	if slices.Contains(versions, "") {
 		return Cluster{}, errIncomplete
+	}
+	for _, verified := range []string{cluster.Kubernetes.Verified, cluster.Flux.Verified} {
+		if _, err := time.Parse(time.DateOnly, verified); err != nil {
+			return Cluster{}, fmt.Errorf("%w: %q", errNotADay, verified)
+		}
 	}
 	return cluster, nil
 }
