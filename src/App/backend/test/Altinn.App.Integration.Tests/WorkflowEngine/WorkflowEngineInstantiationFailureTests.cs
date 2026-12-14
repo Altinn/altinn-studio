@@ -102,7 +102,7 @@ public class WorkflowEngineInstantiationFailureTests(ITestOutputHelper output, A
         JsonElement root = document.RootElement;
 
         Assert.Equal("workflowFailed", root.GetProperty("initializationState").GetString());
-        Assert.False(root.GetProperty("instanceDeleted").GetBoolean());
+        Assert.False(root.TryGetProperty("instanceDeleted", out _));
         Assert.Equal("resumeCurrentTask", root.GetProperty("recommendedAction").GetString());
         Assert.True(root.TryGetProperty("resumeEndpoint", out _));
 
