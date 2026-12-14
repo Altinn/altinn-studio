@@ -53,10 +53,7 @@ export const WebSocketSyncWrapper = ({
     webSocketConnector: WSConnector,
     onWSMessageReceived: (message: SyncError | SyncSuccess | EntityUpdated): void => {
       if ('resourceName' in message) {
-        // The developer's tabs of every app get the update.
-        const isForAnotherApp = message.app && (message.org !== org || message.app !== app);
-        if (!isForAnotherApp)
-          entityUpdateInvalidator.invalidateQueriesByResourceName(message.resourceName);
+        entityUpdateInvalidator.invalidateQueriesByResourceName(message.resourceName as string);
         return;
       }
 

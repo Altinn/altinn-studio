@@ -257,7 +257,7 @@ internal sealed class AssistantWorkflowService(
         {
             await entityUpdatedHubContext
                 .Clients.Group(editingContext.Developer)
-                .EntityUpdated(new EntityUpdated(EntityConstants.AppFiles, editingContext.Org, editingContext.Repo));
+                .EntityUpdated(new EntityUpdated(EntityConstants.AppFiles));
         }
         catch (Exception ex)
         {
