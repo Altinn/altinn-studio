@@ -107,7 +107,8 @@ retries:
   instead of waiting for a run it may not have.
 - No step starts at or after the deadline, also when the workflow is picked up late.
 
-The step's error names the deadline and keeps the step's last error, so a caller can still tell what went wrong.
+The step's error names the deadline and keeps the step's latest error that came with an answer, so a caller can still
+tell what went wrong.
 
 A [deferral](#deferral-durable-yield) ends the deadline: the workflow parks as usual, and the step waits as long as its
 wait budget allows. The workflow is then `Waiting`, which a wait for a settled workflow does not count as settled. A
