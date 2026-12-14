@@ -183,8 +183,7 @@ internal class InternalPatchService
             dataAccessor,
             instance.Process.CurrentTask.ElementId,
             changes,
-            ignoredValidators,
-            language
+            ignoredValidators
         );
 
         if (_hostingEnvironment.IsDevelopment())
@@ -238,17 +237,10 @@ internal class InternalPatchService
         IInstanceDataAccessor dataAccessor,
         string taskId,
         DataElementChanges changes,
-        List<string>? ignoredValidators,
-        string? language
+        List<string>? ignoredValidators
     )
     {
-        return await _validationService.ValidateIncrementalFormData(
-            dataAccessor,
-            taskId,
-            changes,
-            ignoredValidators,
-            language
-        );
+        return await _validationService.ValidateIncrementalFormData(dataAccessor, taskId, changes, ignoredValidators);
     }
 
     /// <summary>

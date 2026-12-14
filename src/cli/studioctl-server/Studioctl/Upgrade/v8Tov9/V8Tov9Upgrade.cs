@@ -215,6 +215,11 @@ internal static class V8Tov9Upgrade
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateAsyncSuffixApis(scanner));
 
+        // After the Async suffix step, which completes the two-argument RemoveHiddenDataAsync calls while the
+        // option is still there to count.
+        options.CancellationToken.ThrowIfCancellationRequested();
+        returnCode = CombineExitCodes(returnCode, await MigrateRemovedArguments(scanner));
+
         options.CancellationToken.ThrowIfCancellationRequested();
         returnCode = CombineExitCodes(returnCode, await MigrateMisspelledApis(scanner));
 
@@ -1136,6 +1141,28 @@ internal static class V8Tov9Upgrade
     }
 
     /// <summary>
+    /// Removes the arguments v9 dropped: RowRemovalOption from RemoveHiddenData, GetCleanAccessor, RemoveDataField
+    /// and RemoveField, reporting other uses of the removed type, and language from IValidationService.
+    /// </summary>
+    static async Task<int> MigrateRemovedArguments(CSharpSourceScanner scanner)
+    {
+        UpgradeConsole.BeginStep("Removed arguments");
+        try
+        {
+            var result = new RemovedArgumentMigration(scanner).Migrate();
+            return ReportMigrationResult(
+                result,
+                cleanText: "No removed arguments in use",
+                cleanStatus: UpgradeMessageStatus.Skip
+            );
+        }
+        catch (Exception ex)
+        {
+            return Fail("Error removing the arguments v9 dropped", ex);
+        }
+    }
+
+    /// <summary>
     /// Renames the misspelled public C# API names that v9 corrected to US English (the
     /// OrganisationNumber and IFileAnalyser families, InstansiationInstance, and friends). Compile-time
     /// names only; the wire spellings are pinned in the SDK and no string literal is touched.
@@ -1326,6 +1353,7 @@ internal static class V8Tov9Upgrade
             var result = WarnOnlyDetector.Combine(
                 new RemovedTaskEventInterfaceDetector(scanner).Detect(),
                 new RemovedProcessEndInterfaceDetector(scanner).Detect(),
+                new RemovedAppEventsInterfaceDetector(pristineView).Detect(),
                 new RemovedPdfFormatterDetector(scanner).Detect(),
                 new RemovedEventsReceiveStackDetector(scanner).Detect(),
                 new ServiceTaskResultApiDetector(pristineView).Detect(),

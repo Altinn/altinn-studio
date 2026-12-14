@@ -25,7 +25,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// <p><c>LayoutEvaluator</c> also lost its obsolete two-parameter overloads, one of which was a blocking
 /// synchronous <c>RemoveHiddenData</c> that would otherwise collide with the renamed method. A renamed
 /// two-argument <c>RemoveHiddenDataAsync</c> call gets the <c>evaluateRemoveWhenHidden: false</c> argument
-/// the obsolete overload passed; a synchronous call cannot be awaited mechanically and is reported.</p>
+/// the obsolete overload passed. A synchronous call that is a statement in an async method or lambda is awaited and
+/// gets the same argument; any other synchronous call is reported.</p>
 /// </remarks>
 internal sealed class AsyncSuffixApiMigration
 {
@@ -127,13 +128,71 @@ internal sealed class AsyncSuffixApiMigration
         {
             messages.Todo(
                 $"{location}: the synchronous LayoutEvaluator.RemoveHiddenData(state, rowRemovalOption) was "
-                    + "removed - await LayoutEvaluator.RemoveHiddenData(state, rowRemovalOption, "
-                    + "evaluateRemoveWhenHidden: false) instead"
+                    + "removed - await LayoutEvaluator.RemoveHiddenData(state, evaluateRemoveWhenHidden: false) "
+                    + "instead. It deletes hidden repeating group rows, as RowRemovalOption.DeleteRow did; if the call "
+                    + "passed another option, the rows after a hidden row get a lower index, so check code that uses "
+                    + "row indexes from this data"
             );
         }
 
         return new MigrationResult(messages);
     }
+
+    /// <summary>
+    /// Whether <paramref name="node"/> calls the synchronous two-parameter <c>LayoutEvaluator.RemoveHiddenData</c>
+    /// v9 removed. This step awaits such a call where it can and reports the others, so
+    /// <see cref="RemovedArgumentMigration"/> leaves them alone.
+    /// </summary>
+    internal static bool IsSyncRemoveHiddenDataCall(InvocationExpressionSyntax node, SemanticModel? semanticModel)
+    {
+        if (
+            node.ArgumentList.Arguments.Count != 2
+            || CSharpSemanticQueries.InvokedName(node)?.Identifier.ValueText != RemoveHiddenData
+        )
+        {
+            return false;
+        }
+
+        if (semanticModel is not null)
+        {
+            var symbol = semanticModel.GetSymbolInfo(node).Symbol;
+            return CSharpSemanticQueries.IsAltinnAppSymbol(symbol) && symbol?.ContainingType.Name == LayoutEvaluator;
+        }
+
+        return node.Expression switch
+        {
+            MemberAccessExpressionSyntax { Expression: var receiver } => receiver.ToString().Split('.')[^1]
+                == LayoutEvaluator,
+            // `using static ...LayoutEvaluator;` makes an unqualified call the SDK's unless the app
+            // declares a method of the same name, which then takes precedence.
+            IdentifierNameSyntax => ImportsLayoutEvaluatorStatically(node) && !DeclaresMethod(node, RemoveHiddenData),
+            _ => false,
+        };
+    }
+
+    private static bool ImportsLayoutEvaluatorStatically(SyntaxNode node) =>
+        node
+            .SyntaxTree.GetRoot()
+            .DescendantNodes()
+            .OfType<UsingDirectiveSyntax>()
+            .Any(directive =>
+                directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword)
+                && directive.Name is { } name
+                && TrailingName(name) == LayoutEvaluator
+            );
+
+    private static bool DeclaresMethod(SyntaxNode node, string name) =>
+        node.FirstAncestorOrSelf<TypeDeclarationSyntax>() is { } type
+        && type.Members.OfType<MethodDeclarationSyntax>().Any(method => method.Identifier.ValueText == name);
+
+    private static string TrailingName(TypeSyntax type) =>
+        type switch
+        {
+            QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+            AliasQualifiedNameSyntax aliased => aliased.Name.Identifier.ValueText,
+            SimpleNameSyntax simple => simple.Identifier.ValueText,
+            _ => type.ToString(),
+        };
 
     /// <summary>
     /// A renamed SDK method. <paramref name="Interfaces"/> are the SDK interfaces declaring it, whose app
@@ -150,21 +209,12 @@ internal sealed class AsyncSuffixApiMigration
         private readonly ScannedCSharpFile _file;
         private readonly SemanticModel? _semanticModel;
         private readonly HashSet<string> _referencedNames;
-        private readonly bool _importsLayoutEvaluatorStatically;
 
         public Rewriter(ScannedCSharpFile file)
         {
             _file = file;
             _semanticModel = file.SemanticModel;
             _referencedNames = ReferencedNames(file.Root);
-            _importsLayoutEvaluatorStatically = file
-                .Root.DescendantNodes()
-                .OfType<UsingDirectiveSyntax>()
-                .Any(directive =>
-                    directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword)
-                    && directive.Name is { } name
-                    && TrailingName(name) == LayoutEvaluator
-                );
         }
 
         public List<string> Changes { get; } = [];
@@ -178,7 +228,8 @@ internal sealed class AsyncSuffixApiMigration
         public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
         {
             var invokedName = CSharpSemanticQueries.InvokedName(node)?.Identifier.ValueText;
-            if (invokedName == RemoveHiddenData && IsTwoArgumentLayoutEvaluatorCall(node))
+            var syncCall = IsSyncRemoveHiddenDataCall(node, _semanticModel);
+            if (syncCall && !CanAwait(node))
             {
                 SyncRemoveHiddenData.Add($"{_file.RelativePath}:{_file.GetLine(node)}");
             }
@@ -186,6 +237,28 @@ internal sealed class AsyncSuffixApiMigration
             if (base.VisitInvocationExpression(node) is not InvocationExpressionSyntax visited)
             {
                 return node;
+            }
+
+            if (syncCall && CanAwait(node))
+            {
+                // The removed overload passed evaluateRemoveWhenHidden: false, and v9 only has the async method
+                Changes.Add(
+                    $"{_file.RelativePath}:{_file.GetLine(node)}: awaited the synchronous {RemoveHiddenData} and "
+                        + "added evaluateRemoveWhenHidden: false"
+                );
+                var call = visited
+                    .WithArgumentList(
+                        visited.ArgumentList.WithArguments(
+                            AppendLikeLast(visited.ArgumentList.Arguments, _evaluateRemoveWhenHidden)
+                        )
+                    )
+                    .WithoutLeadingTrivia();
+                return SyntaxFactory
+                    .AwaitExpression(
+                        SyntaxFactory.Token(SyntaxKind.AwaitKeyword).WithTrailingTrivia(SyntaxFactory.Space),
+                        call
+                    )
+                    .WithLeadingTrivia(visited.GetLeadingTrivia());
             }
 
             var renamed =
@@ -246,30 +319,54 @@ internal sealed class AsyncSuffixApiMigration
             return SyntaxFactory.Identifier(replacement).WithTriviaFrom(token);
         }
 
-        private bool IsTwoArgumentLayoutEvaluatorCall(InvocationExpressionSyntax node)
+        /// <summary>
+        /// Whether the call is a statement of its own in an async method, local function or lambda, so that awaiting
+        /// it keeps the order the code runs in.
+        /// </summary>
+        /// <remarks>
+        /// <c>await</c> does not compile inside a <c>lock</c> statement or in an unsafe context, so a call there is
+        /// reported instead.
+        /// </remarks>
+        private static bool CanAwait(InvocationExpressionSyntax node)
         {
-            if (node.ArgumentList.Arguments.Count != 2)
+            if (node.Parent is not ExpressionStatementSyntax)
             {
                 return false;
             }
 
-            if (_semanticModel is not null)
+            if (node.Ancestors().Any(IsUnsafe))
             {
-                var symbol = _semanticModel.GetSymbolInfo(node).Symbol;
-                return CSharpSemanticQueries.IsAltinnAppSymbol(symbol)
-                    && symbol?.ContainingType.Name == LayoutEvaluator;
+                return false;
             }
 
-            return node.Expression switch
+            foreach (var ancestor in node.Ancestors())
             {
-                MemberAccessExpressionSyntax { Expression: var receiver } => receiver.ToString().Split('.')[^1]
-                    == LayoutEvaluator,
-                // `using static ...LayoutEvaluator;` makes an unqualified call the SDK's unless the app
-                // declares a method of the same name, which then takes precedence.
-                IdentifierNameSyntax => _importsLayoutEvaluatorStatically && !DeclaresMethod(node, RemoveHiddenData),
+                switch (ancestor)
+                {
+                    case LockStatementSyntax:
+                        return false;
+                    case MethodDeclarationSyntax method:
+                        return method.Modifiers.Any(SyntaxKind.AsyncKeyword);
+                    case LocalFunctionStatementSyntax function:
+                        return function.Modifiers.Any(SyntaxKind.AsyncKeyword);
+                    case AnonymousFunctionExpressionSyntax function:
+                        return function.Modifiers.Any(SyntaxKind.AsyncKeyword);
+                    case AccessorDeclarationSyntax accessor:
+                        return accessor.Modifiers.Any(SyntaxKind.AsyncKeyword);
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsUnsafe(SyntaxNode node) =>
+            node switch
+            {
+                UnsafeStatementSyntax => true,
+                MemberDeclarationSyntax member => member.Modifiers.Any(SyntaxKind.UnsafeKeyword),
+                LocalFunctionStatementSyntax function => function.Modifiers.Any(SyntaxKind.UnsafeKeyword),
                 _ => false,
             };
-        }
 
         /// <summary>
         /// Appends <paramref name="argument"/> laid out like the existing last one: same separator, and the
@@ -309,10 +406,6 @@ internal sealed class AsyncSuffixApiMigration
                 ? " (also pass evaluateRemoveWhenHidden: false)"
                 : "";
 
-        private static bool DeclaresMethod(SyntaxNode node, string name) =>
-            node.FirstAncestorOrSelf<TypeDeclarationSyntax>() is { } type
-            && type.Members.OfType<MethodDeclarationSyntax>().Any(method => method.Identifier.ValueText == name);
-
         private static bool ImplementsSdkInterface(MethodDeclarationSyntax method, SdkRename rename) =>
             method.Parent is TypeDeclarationSyntax { BaseList: { } baseList }
             && baseList.Types.Any(baseType => (rename.Interfaces ?? []).Contains(TrailingName(baseType.Type)));
@@ -333,14 +426,5 @@ internal sealed class AsyncSuffixApiMigration
 
             return names;
         }
-
-        private static string TrailingName(TypeSyntax type) =>
-            type switch
-            {
-                QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
-                AliasQualifiedNameSyntax aliased => aliased.Name.Identifier.ValueText,
-                SimpleNameSyntax simple => simple.Identifier.ValueText,
-                _ => type.ToString(),
-            };
     }
 }

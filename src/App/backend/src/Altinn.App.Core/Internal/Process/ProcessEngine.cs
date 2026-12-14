@@ -723,8 +723,7 @@ internal class ProcessEngine : IProcessEngine
             dataAccessor,
             currentTaskId,
             ignoredValidators: null,
-            onlyIncrementalValidators: null,
-            language: language
+            onlyIncrementalValidators: null
         );
 
         int errorCount = validationIssues.Count(v => v.Severity == ValidationIssueSeverity.Error);
@@ -1155,8 +1154,8 @@ internal class ProcessEngine : IProcessEngine
         string collectionKey,
         string state,
         DateTimeOffset executionReferenceTime,
-        string? action = null,
-        string? idempotencyKey = null,
+        string? action,
+        string idempotencyKey,
         CancellationToken cancellationToken = default
     )
     {
