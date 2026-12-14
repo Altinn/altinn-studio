@@ -89,6 +89,8 @@ type ClientState struct {
 	Crd    *resourcesv1alpha1.MaskinportenClient
 	Api    *ApiState
 	AppId  string
+	// DuplicateClientIds are the other clients with a name in clientNamesUsingOldest. Reconcile deletes them.
+	DuplicateClientIds []string
 }
 
 type ApiState struct {
@@ -377,6 +379,10 @@ func (s *ClientState) Reconcile(
 			commands = append(commands, NewUpdateSecretContentCommand(secretStateContent))
 		}
 	} else {
+		// First, so that a failed delete is retried: the next reconcile still finds the client by name.
+		for _, clientId := range s.DuplicateClientIds {
+			commands = append(commands, NewDeleteClientInApiCommand(clientId))
+		}
 		if s.Secret.Content == nil {
 			// In this case, there are two possible scenarios
 			// * The API client was created, but we failed to update the secret content
@@ -583,10 +589,19 @@ func getClientNameServiceOwnerPrefix(context *operatorcontext.Context) string {
 // ErrDuplicateClientName means several Maskinporten clients have the app's client name.
 var ErrDuplicateClientName = errors.New("several Maskinporten clients have the app's client name")
 
+// clientNamesUsingOldest are client names that several clients in Maskinporten have, left by bugs that
+// are fixed. Only the operator can delete clients, so for these names it uses the oldest client and
+// deletes the others.
+var clientNamesUsingOldest = map[string]bool{
+	"altinnstudiooperator-lt-tt02-decision-appeals":      true,
+	"altinnstudiooperator-lt-tt02-revalidate-helicopter": true,
+}
+
 // FindClientByName returns the client with the given name, or nil if there is none. If several clients
 // have the name, it returns the one with knownClientId, the client the app is known to use, such as
-// the one in status. Otherwise it returns the first of them with ErrDuplicateClientName: the operator
-// can't tell which one the app should use, so outside deletion a person must remove the extra ones.
+// the one in status, or the oldest for a name in clientNamesUsingOldest. Otherwise it returns the first
+// of them with ErrDuplicateClientName: the operator can't tell which one the app should use, so outside
+// deletion a person must remove the extra ones.
 func FindClientByName(clients []ClientResponse, name string, knownClientId string) (*ClientResponse, error) {
 	var matches []*ClientResponse
 	for i := range clients {
@@ -607,7 +622,25 @@ func FindClientByName(clients []ClientResponse, name string, knownClientId strin
 		}
 		ids[i] = match.ClientId
 	}
+	if clientNamesUsingOldest[name] {
+		return slices.MinFunc(matches, compareCreated), nil
+	}
 	return matches[0], fmt.Errorf("%w: %s: %v", ErrDuplicateClientName, name, ids)
+}
+
+// compareCreated orders clients by when they were created, those without a creation time last, and
+// then by client ID.
+func compareCreated(a, b *ClientResponse) int {
+	switch {
+	case a.Created == nil && b.Created != nil:
+		return 1
+	case a.Created != nil && b.Created == nil:
+		return -1
+	case a.Created != nil && !a.Created.Equal(*b.Created):
+		return a.Created.Compare(*b.Created)
+	default:
+		return strings.Compare(a.ClientId, b.ClientId)
+	}
 }
 
 // ClientDescription is the description of the app's client in Maskinporten's self-service UI.
