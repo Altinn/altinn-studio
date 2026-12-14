@@ -1762,6 +1762,7 @@ internal static class V8Tov9Upgrade
             HeadingLayoutMigration.Apply(workspace);
             FileUploadWithTagLayoutMigration.Apply(workspace);
             var formPropertiesResult = ComponentFormPropertiesMigration.Apply(workspace);
+            var optionSourceResult = OptionSourceMigration.Apply(workspace);
             DatepickerFormatMigration.Apply(workspace);
             GridXlMigration.Apply(workspace);
             var saveWhileTypingWarning = SaveWhileTypingMigration.Apply(workspace);
@@ -1770,6 +1771,7 @@ internal static class V8Tov9Upgrade
 
             var messages = new List<UpgradeMessage>();
             messages.AddRange(formPropertiesResult.Messages.Messages);
+            messages.AddRange(optionSourceResult.Messages.Messages);
             if (saveWhileTypingWarning is not null)
                 messages.Warn(saveWhileTypingWarning);
             foreach (var issue in workspace.Conflicts)
