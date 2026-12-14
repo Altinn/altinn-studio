@@ -91,7 +91,34 @@ internal sealed class AssetsConfigGenerator
             url = url.Replace("@ViewBag.App", _app, StringComparison.Ordinal);
         }
 
-        return url;
+        return ResolveAgainstAppRoot(url);
+    }
+
+    /// <summary>
+    /// Makes a relative URL, such as <c>custom.css</c>, absolute from the app's root. In v8 every page was the app's
+    /// root, so the browser resolved it to the app's own file. In v9 pages have paths of their own, such as
+    /// <c>/org/app/instance/1/guid/Task_1/page</c>, and the same URL would point inside them. A URL with Razor left in
+    /// it, or one starting with <c>~</c>, is kept as it is, because only Razor knew what it resolved to.
+    /// </summary>
+    private string ResolveAgainstAppRoot(string url)
+    {
+        if (
+            _org is null
+            || _app is null
+            || url.Length == 0
+            || url.StartsWith('/')
+            || url.StartsWith('#')
+            || url.StartsWith('~')
+            || url.Contains('@', StringComparison.Ordinal)
+            || Uri.TryCreate(url, UriKind.Absolute, out _)
+        )
+        {
+            return url;
+        }
+
+        var root = new Uri($"http://app/{_org}/{_app}/");
+        var resolved = new Uri(root, url);
+        return resolved.PathAndQuery + resolved.Fragment;
     }
 
     public static byte[] Serialize(BrowserAssetsConfiguration config) =>
