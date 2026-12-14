@@ -194,11 +194,11 @@ describe('useAssistantWorkflow', () => {
     const renderWithRepoStatus = (
       threads: AssistantThreadState,
       queries: Partial<ServicesContextProps>,
-      hasChangesToShare: boolean,
+      hasUncommittedChanges: boolean,
     ) => {
       const status = {
         ...repoStatus,
-        contentStatus: hasChangesToShare
+        contentStatus: hasUncommittedChanges
           ? [{ filePath: 'App/config/texts/resource.nb.json', fileStatus: 'ModifiedInWorkdir' }]
           : [],
       };
@@ -231,7 +231,7 @@ describe('useAssistantWorkflow', () => {
 
     const renderWithPermissionRequest = async (
       respondToPermission: ServicesContextProps['respondToAssistantPermission'],
-      hasChangesToShare = true,
+      hasUncommittedChanges = true,
     ) => {
       let sendEvent: (event: WorkflowEvent) => void = () => {};
       mockUseAssistantWebSocket.mockReturnValue({
@@ -246,7 +246,7 @@ describe('useAssistantWorkflow', () => {
           startAssistantWorkflow: vi.fn().mockResolvedValue(undefined),
           respondToAssistantPermission: respondToPermission,
         },
-        hasChangesToShare,
+        hasUncommittedChanges,
       );
       await act(() => result.current.onSubmitMessage(appChangeMessage(false)));
       await act(async () => {

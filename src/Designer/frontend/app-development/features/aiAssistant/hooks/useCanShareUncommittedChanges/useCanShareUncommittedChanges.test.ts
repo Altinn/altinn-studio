@@ -4,9 +4,9 @@ import { repoStatus, repository } from 'app-shared/mocks/mocks';
 import { QueryKey } from 'app-shared/types/QueryKey';
 import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
 import { renderHookWithProviders } from '../../../../test/mocks';
-import { useHasChangesToShare } from './useHasChangesToShare';
+import { useCanShareUncommittedChanges } from './useCanShareUncommittedChanges';
 
-describe('useHasChangesToShare', () => {
+describe('useCanShareUncommittedChanges', () => {
   it.each([
     { changed: true, canPush: true, expected: true },
     { changed: true, canPush: false, expected: false },
@@ -29,7 +29,7 @@ describe('useHasChangesToShare', () => {
       const { result } = renderHookWithProviders(
         {},
         queryClient,
-      )(() => useHasChangesToShare()).renderHookResult;
+      )(() => useCanShareUncommittedChanges()).renderHookResult;
 
       expect(result.current).toBe(expected);
     },

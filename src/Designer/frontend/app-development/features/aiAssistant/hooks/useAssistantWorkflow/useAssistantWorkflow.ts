@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import type { ConnectionStatus, UserMessage, WorkflowStatus } from '@designer/assistant';
 import { useRespondToAssistantPermissionMutation } from 'app-shared/hooks/mutations/useRespondToAssistantPermissionMutation';
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
-import { useHasChangesToShare } from '../useHasChangesToShare/useHasChangesToShare';
+import { useCanShareUncommittedChanges } from '../useCanShareUncommittedChanges/useCanShareUncommittedChanges';
 import {
   findThreadIdByPermissionRequestId,
   updateThreadStatus,
@@ -37,7 +37,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
   const { mutateAsync: sendPermissionResponse } = useRespondToAssistantPermissionMutation();
   const [runTracker] = useState(() => new RunTracker());
   const [heldAction, setHeldAction] = useState<HeldAction | null>(null);
-  const hasChangesToShare = useHasChangesToShare();
+  const canShareUncommittedChanges = useCanShareUncommittedChanges();
 
   const setWorkflowStatus = useCallback<SetWorkflowStatus>((threadId, status) => {
     setWorkflowStatusByThread((prev) => updateThreadStatus(prev, threadId, status));
@@ -72,24 +72,24 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
 
   const respondToPermission = useCallback(
     async (requestId: string, granted: boolean): Promise<void> => {
-      if (granted && hasChangesToShare) {
+      if (granted && canShareUncommittedChanges) {
         setHeldAction({ kind: 'permissionGrant', requestId });
         return;
       }
       await sendPermissionResponseForRequest(requestId, granted);
     },
-    [hasChangesToShare, sendPermissionResponseForRequest],
+    [canShareUncommittedChanges, sendPermissionResponseForRequest],
   );
 
   const onSubmitMessage = useCallback(
     async (message: UserMessage): Promise<void> => {
-      if (message.allowAppChanges && hasChangesToShare) {
+      if (message.allowAppChanges && canShareUncommittedChanges) {
         setHeldAction({ kind: 'message', message });
         return;
       }
       await sendMessage(message);
     },
-    [hasChangesToShare, sendMessage],
+    [canShareUncommittedChanges, sendMessage],
   );
 
   const sendHeldAction = useCallback(() => {

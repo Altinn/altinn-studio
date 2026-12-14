@@ -2,7 +2,7 @@ import { useRepoMetadataQuery, useRepoStatusQuery } from 'app-shared/hooks/queri
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 import { hasUncommittedChanges } from 'app-shared/components/GiteaHeader/VersionControlButtons/utils/repoStatus';
 
-export const useHasChangesToShare = (): boolean => {
+export const useCanShareUncommittedChanges = (): boolean => {
   const { org, app } = useStudioEnvironmentParams();
   const { data: repoStatus } = useRepoStatusQuery(org, app);
   const { data: currentRepo } = useRepoMetadataQuery(org, app);
