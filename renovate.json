@@ -64,6 +64,15 @@
     },
     {
       "customType": "regex",
+      "description": "The Kubernetes node image of the kind fixture, which follows the runtime clusters",
+      "managerFilePatterns": ["/^src/Runtime/devenv/pkg/runtimecluster/runtime-cluster\\.json$/"],
+      "matchStrings": [
+        "\"nodeImage\": \"(?<depName>kindest/node):(?<currentValue>v[\\d.]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "description": "Container images that Storage's tests start through Testcontainers",
       "managerFilePatterns": ["/^src/platform/storage/test/UnitTest/Fixture/TestContainers\\.cs$/"],
       "matchStrings": [
@@ -122,6 +131,17 @@
       ],
       "matchUpdateTypes": ["minor", "major"],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The kind fixture takes patches of its Kubernetes minor version, as the runtime clusters do",
+      "matchFileNames": ["src/Runtime/devenv/pkg/runtimecluster/runtime-cluster.json"],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "The kind fixture's Kubernetes minor version changes when the runtime clusters' does, by hand",
+      "matchFileNames": ["src/Runtime/devenv/pkg/runtimecluster/runtime-cluster.json"],
+      "matchUpdateTypes": ["minor", "major"],
+      "enabled": false
     },
     {
       "groupName": "LibGit2Sharp dependency",

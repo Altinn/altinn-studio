@@ -5,6 +5,8 @@ on:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
     paths:
       - 'src/Runtime/devenv/**'
+      # devenv's tests compare the Kubernetes clients of the repository's Go modules with the fixture's version.
+      - '**/go.mod'
       # The manifests the fixture deploys with monitoring, which its tests render.
       - 'infra/observability/**'
       - 'infra/runtime/syncroot/base/observability.yaml'
