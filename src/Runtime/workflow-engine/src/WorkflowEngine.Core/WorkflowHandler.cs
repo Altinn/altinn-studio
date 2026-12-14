@@ -536,6 +536,32 @@ internal sealed class WorkflowHandler(
         var requestedDelay = delay > _settings.MinStepDeferDelay ? delay : _settings.MinStepDeferDelay;
         var scheduledDelay = requestedDelay < remainingBudget ? requestedDelay : remainingBudget;
 
+        // A deferral does not stop the workflow's clock: a step waiting on another system has not finished.
+        if (IsAtOrPastDeadline(workflow, now.Add(scheduledDelay)))
+        {
+            currentStep.Status = PersistentItemStatus.Failed;
+            currentStep.ErrorHistory.Add(
+                new ErrorEntry(
+                    now,
+                    $"The workflow's deadline {workflow.Deadline:O} comes before the step's next check: "
+                        + (result.Message ?? "the awaited outcome is not available yet"),
+                    result.HttpStatusCode,
+                    WasRetryable: false
+                )
+            );
+            workflow.BackoffUntil = null;
+            workflow.FailureReason = "deadline";
+
+            Metrics.StepsFailed.Add(
+                1,
+                (TelemetryAttributes.Reason, "deadline"),
+                (TelemetryAttributes.Namespace, workflow.Namespace)
+            );
+            logger.FailingStepDeadline(currentStep, workflow.Deadline);
+
+            return;
+        }
+
         currentStep.DeferCount++;
         currentStep.FirstDeferredAt ??= now;
         currentStep.LastDeferredAt = now;
@@ -543,10 +569,6 @@ internal sealed class WorkflowHandler(
         currentStep.FirstFailedAt = null;
         currentStep.Status = PersistentItemStatus.Waiting;
         workflow.BackoffUntil = now.Add(scheduledDelay);
-
-        // A caller that waits for the workflow has its answer once the workflow parks, and the step may wait as long
-        // as its wait budget allows.
-        workflow.Deadline = null;
 
         Metrics.StepsDeferred.Add(1);
         logger.DeferringStep(currentStep, currentStep.DeferCount, scheduledDelay);

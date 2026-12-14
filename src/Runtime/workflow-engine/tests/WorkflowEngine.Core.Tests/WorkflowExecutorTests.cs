@@ -412,8 +412,7 @@ public class WorkflowExecutorTests
         });
         var executor = fixture.ServiceProvider.GetRequiredService<IWorkflowExecutor>();
         var step = CaptureStep(0);
-        var workflow = WorkflowWith(step);
-        workflow.Deadline = start.AddSeconds(-1);
+        var workflow = WorkflowWith(step) with { Deadline = start.AddSeconds(-1) };
 
         var result = await executor.Execute(workflow, step, TestContext.Current.CancellationToken);
 

@@ -98,25 +98,22 @@ workflow `Failed`, and marks the workflows that depend on it `DependencyFailed`.
 
 ### Workflow deadline
 
-A workflow may have a `deadline`, a time by which it must be done or parked. It bounds the whole workflow, where
-`MaxDuration` bounds one step. At the deadline the engine fails the step the workflow is on, just as for exhausted
-retries:
+A workflow may have a `deadline`, a time by which it must be done. It bounds the whole workflow, where `MaxDuration`
+bounds one step. At the deadline the engine fails the step the workflow is on, just as for exhausted retries:
 
 - An attempt's timeout ends at the deadline at the latest, and a command is not called at or after it.
-- A failed attempt is not retried when the next attempt would start at or after the deadline. The step fails at once
-  instead of waiting for a run it may not have.
+- A failed attempt is not retried, and a deferral does not wait, when the next attempt or check would start at or after
+  the deadline. The step fails at once instead of waiting for a run it may not have.
 - No step starts at or after the deadline, also when the workflow is picked up late.
 
 The step's error names the deadline and keeps the step's latest error that came with an answer, so a caller can still
 tell what went wrong.
 
-A [deferral](#deferral-durable-yield) ends the deadline: the workflow parks as usual, and the step waits as long as its
-wait budget allows. The workflow is then `Waiting`, which a wait for a settled workflow does not count as settled. A
-caller that should have its answer once the workflow parks, as instance creation does, watches for `Waiting` and ends
-its own wait there.
+A [deferral](#deferral-durable-yield) does not stop the clock: a step that waits on another system has not finished, so
+a parked workflow keeps its deadline.
 
-A caller sets the deadline inside its own wait, so a workflow the engine can run has failed, completed or parked by the
-time the caller gives up. A workflow that waits for a dependency, a later `startAt` or a mailbox message does not run
+A caller sets the deadline inside its own wait, so a workflow the engine can run has failed or completed by the time
+the caller gives up. A workflow that waits for a dependency, a later `startAt` or a mailbox message does not run
 until then, so the deadline fails it only when the engine picks it up after that. The deadline is left out of the
 idempotency fingerprint, so a replay that computed it again still gets the original workflows.
 
