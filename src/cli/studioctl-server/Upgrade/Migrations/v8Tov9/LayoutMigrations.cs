@@ -93,6 +93,8 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
                 []
             );
 
+        // First, so that every other step reads a property set to null as left out, as v8 did.
+        NullLayoutPropertyMigration.Apply(workspace);
         OrganizationLookupLayoutMigration.Apply(workspace);
         CamelCaseLayoutPropertyMigration.Apply(workspace);
         DatepickerTimeStampMigrator.Apply(workspace);
