@@ -11,6 +11,7 @@ using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Models;
 using Altinn.App.Tests.Common.Auth;
+using Altinn.App.Tests.Common.Utils;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using KS.Fiks.Arkiv.Models.V1.Arkivering.Arkivmeldingkvittering;
@@ -28,6 +29,24 @@ public class FiksArkivServiceTaskTest
     private static readonly Guid _workflowStepId = Guid.Parse("9ec7e888-8f05-423c-a54c-572f36b121ef");
     private static readonly Guid _replyAddressId = Guid.Parse("c0ffee11-1111-4a1a-9c3d-4d5e6f708192");
     private static readonly DateTimeOffset _executionReferenceTime = DateTimeOffset.Parse("2026-05-17T10:15:30+02:00");
+
+    /// <summary>
+    /// Frozen like the stages of the service tasks built into the library, as <c>BuiltInServiceTaskStagesTests</c> in the
+    /// Core tests describes: a step names its stage by position, and the number of stages decides what follows a step
+    /// that runs again on another version. Add new behavior as a new command or service task, and leave this
+    /// expectation as it is.
+    /// </summary>
+    [Fact]
+    public void Pipeline_KeepsItsStages()
+    {
+        Assert.Equal(
+            """
+            [{"kind":"externalStage","sends":"Send to archive","handlesReplies":"Handle archive reply / Handle archive timeout","hasTimeoutHandler":true}]
+            """,
+            ServiceTaskPipelineShape.Describe(typeof(FiksArkivServiceTask)).ToJsonString(),
+            ignoreLineEndingDifferences: true
+        );
+    }
 
     [Fact]
     public async Task Define_ComposesOneExternalStageWithTheArchiveTimeoutAndTimeoutHandler()

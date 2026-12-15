@@ -69,6 +69,8 @@ public sealed class SemanticDetectionTests : IDisposable
 
             namespace Altinn.App.Core.Internal.App
             {
+                public interface IAppEvents { }
+
                 public interface IAppResources
                 {
                     object GetApplication();
@@ -100,6 +102,11 @@ public sealed class SemanticDetectionTests : IDisposable
                     System.Threading.Tasks.Task<string> GetApplicationXACMLPolicy();
                     System.Threading.Tasks.Task<string> GetApplicationBPMNProcess();
                 }
+            }
+
+            namespace Altinn.App.Core.Implementation
+            {
+                public class DefaultAppEvents : Altinn.App.Core.Internal.App.IAppEvents { }
             }
 
             namespace Altinn.App.Core.Internal.Data
@@ -273,12 +280,12 @@ public sealed class SemanticDetectionTests : IDisposable
 
         // Syntax cannot type `holder.Payload` (its declaration lives in the SDK, not the app) and
         // reports it for the developer to finish.
-        var syntax = new CorrespondenceApiMigration(SyntaxScanner()).Migrate(TestContext.Current.CancellationToken);
+        var syntax = SyntaxScanner().ApplyCorrespondence();
         Assert.NotEmpty(syntax.Todos);
         Assert.DoesNotContain("MemoryStream", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
 
         // Overload resolution proves it a byte array, so the rewrite completes.
-        var semantic = new CorrespondenceApiMigration(SemanticScanner()).Migrate(TestContext.Current.CancellationToken);
+        var semantic = SemanticScanner().ApplyCorrespondence();
         Assert.Empty(semantic.Todos);
         Assert.Contains(
             "WithData(new MemoryStream(holder.Payload))",
@@ -305,7 +312,7 @@ public sealed class SemanticDetectionTests : IDisposable
             """
         );
 
-        var semantic = new CorrespondenceApiMigration(SemanticScanner()).Migrate(TestContext.Current.CancellationToken);
+        var semantic = SemanticScanner().ApplyCorrespondence();
 
         // `new MemoryStream(readOnlyMemory)` would not compile, so this must stay a report - and the
         // report must say the type IS known and give advice that compiles.
@@ -334,7 +341,7 @@ public sealed class SemanticDetectionTests : IDisposable
             """
         );
 
-        var semantic = new CorrespondenceApiMigration(SemanticScanner()).Migrate(TestContext.Current.CancellationToken);
+        var semantic = SemanticScanner().ApplyCorrespondence();
 
         Assert.Empty(semantic.Todos);
         Assert.DoesNotContain("MemoryStream", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
@@ -361,10 +368,9 @@ public sealed class SemanticDetectionTests : IDisposable
             """
         );
 
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
         var scanner = SemanticScanner();
 
-        new UsingNamespaceMigration(scanner).Migrate(
+        new UsingNamespaceMigration(scanner, new MigrationResultBuilder()).Migrate(
             "Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks",
             "Altinn.App.Core.Features.Process",
             new System.Text.RegularExpressions.Regex(@"\.cs$")
@@ -386,9 +392,9 @@ public sealed class SemanticDetectionTests : IDisposable
     }
 
     [Fact]
-    public async Task CheckRemovedCSharpApis_SplitsTheViews_SemanticPristine_SyntaxLive()
+    public void RemovedApis_SplitsTheViews_SemanticPristine_SyntaxLive()
     {
-        // The wiring inside CheckRemovedCSharpApis carries two invariants at once: the semantic-aware
+        // The wiring inside RemovedApis carries two invariants at once: the semantic-aware
         // detectors must see the pristine view (or they go blind after the namespace rewrite - the
         // critical bug), and the syntax-only detectors must see the live view (or they re-report what
         // a rewriter just fixed - "a usage is either fixed here or warned about there, never both").
@@ -417,26 +423,24 @@ public sealed class SemanticDetectionTests : IDisposable
         );
         WriteProjectWithoutExternalPackage();
 
-        var output = new StringWriter();
-        using var outputScope = UpgradeConsole.Use(output, output);
         var scanner = SemanticScanner();
 
-        new UsingNamespaceMigration(scanner).Migrate(
+        new UsingNamespaceMigration(scanner, new MigrationResultBuilder()).Migrate(
             "Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks",
             "Altinn.App.Core.Features.Process",
             new System.Text.RegularExpressions.Regex(@"\.cs$")
         );
-        var correspondence = new CorrespondenceApiMigration(scanner).Migrate(TestContext.Current.CancellationToken);
+        UpgradeWorkspace.ApplyDirect(scanner.Complete().Edits);
+        var correspondence = scanner.ApplyCorrespondence();
         Assert.Contains(correspondence.Warnings, static w => w.Contains("WithSender"));
 
-        var exitCode = await V8Tov9Upgrade.CheckRemovedCSharpApis(scanner, ProjectFile());
+        var result = CSharpMigrations.RemovedApis(scanner, ProjectFile());
 
-        var text = output.ToString();
         // Semantic detector on the pristine view: still reports the removed factory.
-        Assert.Contains("MyTask.cs:5: FailedAbortProcessNext", text);
+        Assert.Contains(result.Warnings, warning => warning.Contains("MyTask.cs:5: FailedAbortProcessNext"));
         // Syntax detector on the live view: does not re-report the no-op call the rewriter removed.
-        Assert.DoesNotContain(": WithSender", text);
-        Assert.Equal(3, exitCode);
+        Assert.DoesNotContain(result.Warnings, warning => warning.Contains(": WithSender"));
+        Assert.True(result.RequiresManualFollowUp);
     }
 
     // --- RemovedAppResourcesApiDetector -----------------------------------------------------------
@@ -566,6 +570,64 @@ public sealed class SemanticDetectionTests : IDisposable
         );
     }
 
+    // --- RemovedAppEventsInterfaceDetector ---------------------------------------------------------
+
+    [Fact]
+    public void AppEvents_AppsOwnTypesOfTheSameNames_OnlySyntaxFlagsThem()
+    {
+        _app.Write(
+            "logic/Events.cs",
+            """
+            namespace MyApp.Events
+            {
+                public interface IAppEvents { }
+                public class DefaultAppEvents : IAppEvents { }
+                public class Own : DefaultAppEvents { }
+            }
+
+            public class Altinns : Altinn.App.Core.Implementation.DefaultAppEvents { }
+
+            public class Registered
+            {
+                public Registered(Altinn.App.Core.Internal.App.IAppEvents events) { }
+            }
+            """
+        );
+
+        var syntax = new RemovedAppEventsInterfaceDetector(SyntaxScanner()).Detect();
+        var semantic = new RemovedAppEventsInterfaceDetector(SemanticScanner()).Detect();
+
+        Assert.Contains(syntax.Warnings, static w => w.Contains("Events.cs:4: DefaultAppEvents : IAppEvents"));
+        Assert.Contains(syntax.Warnings, static w => w.Contains("Events.cs:5: Own : DefaultAppEvents"));
+        Assert.Equal(
+            ["logic/Events.cs:8: DefaultAppEvents", "logic/Events.cs:12: IAppEvents"],
+            semantic.Warnings.Where(static w => w.Contains("Events.cs:")).Select(static w => w.Replace('\\', '/'))
+        );
+        Assert.NotEmpty(semantic.Todos);
+    }
+
+    [Fact]
+    public void RemovedApis_ReportsDefaultAppEventsOnce_WithTheAppEventsAdvice()
+    {
+        // InternalizedServiceTypeDetector would otherwise tell the app to inject the removed interface.
+        _app.Write(
+            "logic/Events.cs",
+            """
+            using Altinn.App.Core.Implementation;
+
+            public class MyAppEvents : DefaultAppEvents { }
+            """
+        );
+        WriteProjectWithoutExternalPackage();
+
+        var result = CSharpMigrations.RemovedApis(SemanticScanner(), ProjectFile());
+
+        var lines = result.Warnings.Select(warning => warning.Replace('\\', '/'));
+        Assert.Single(lines, static line => line.Contains("logic/Events.cs:3: DefaultAppEvents"));
+        Assert.Contains(result.Todos, static advice => advice.Contains("Move what OnEndAppEvent does"));
+        Assert.True(result.RequiresManualFollowUp);
+    }
+
     // --- Scanner.Update keeps semantic models current --------------------------------------------
 
     [Fact]
@@ -591,7 +653,6 @@ public sealed class SemanticDetectionTests : IDisposable
         var updated = scanner.Update(file, file.Root.WithLeadingTrivia(file.Root.GetLeadingTrivia()));
         Assert.NotNull(updated.SemanticModel);
 
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
         var result = new ServiceTaskResultApiDetector(scanner).Detect();
         Assert.Contains(result.Warnings, static w => w.Contains("FailedAbortProcessNext"));
     }

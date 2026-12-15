@@ -36,41 +36,10 @@ sealed record AppFilePath
     /// <summary>The segments before the last, such as <c>App</c>, or empty for a file at the root.</summary>
     public string Directory { get; }
 
-    // A relative path whose segments are not empty, . or .., without \ or NUL. It has no : either, which on Windows
-    // names a drive, as in C:/x, or a stream of a file.
     internal static bool TryCreate(string? value, [NotNullWhen(true)] out AppFilePath? path)
     {
-        path = null;
-        if (value is null || value.Length == 0)
-        {
-            return false;
-        }
-
-        int start = 0;
-        for (int i = 0; i <= value.Length; i++)
-        {
-            if (i < value.Length && value[i] is '\\' or '\0' or ':')
-            {
-                return false;
-            }
-
-            if (i == value.Length || value[i] == '/')
-            {
-                int length = i - start;
-                bool dots =
-                    (length == 1 && value[start] == '.')
-                    || (length == 2 && value[start] == '.' && value[start + 1] == '.');
-                if (length == 0 || dots)
-                {
-                    return false;
-                }
-
-                start = i + 1;
-            }
-        }
-
-        path = new AppFilePath(value);
-        return true;
+        path = value is not null && AppPaths.IsRelative(value) ? new AppFilePath(value) : null;
+        return path is not null;
     }
 
     /// <summary>Whether the path is another, ignoring case, as apps written on Windows may differ in case.</summary>

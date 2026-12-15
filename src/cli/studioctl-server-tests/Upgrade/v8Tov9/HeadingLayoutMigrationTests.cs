@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -13,9 +12,7 @@ public sealed class HeadingLayoutMigrationTests : IDisposable
 
     private async Task Migrate()
     {
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        var exitCode = await HeadingLayoutMigration.Migrate(_app.Root);
-        Assert.Equal(0, exitCode);
+        await _app.ApplyLayouts(HeadingLayoutMigration.Apply);
     }
 
     [Fact]
@@ -51,6 +48,68 @@ public sealed class HeadingLayoutMigrationTests : IDisposable
         Assert.DoesNotContain("\"type\": \"Header\"", after, StringComparison.Ordinal);
         Assert.Contains("\"type\": \"Paragraph\"", after, StringComparison.Ordinal);
         using var _ = JsonDocument.Parse(after);
+    }
+
+    [Fact]
+    public async Task GivesAHeadingWithoutASizeTheSizeV8ShowedItAt()
+    {
+        _app.Write(
+            "ui/Task_1/layouts/Side1.json",
+            """
+            {
+              "data": {
+                "layout": [
+                  { "id": "old", "type": "Header", "textResourceBindings": { "title": "a" } },
+                  { "id": "upgraded", "type": "Heading", "textResourceBindings": { "title": "b" } },
+                  { "id": "nulled", "type": "Header", "size": null },
+                  { "id": "sized", "type": "Header", "size": "L" }
+                ]
+              }
+            }
+            """
+        );
+
+        await Migrate();
+
+        using var document = JsonDocument.Parse(_app.Read("ui/Task_1/layouts/Side1.json"));
+        var sizes = document
+            .RootElement.GetProperty("data")
+            .GetProperty("layout")
+            .EnumerateArray()
+            .ToDictionary(c => c.GetProperty("id").ToString(), c => c.GetProperty("size").GetString());
+        Assert.Equal(
+            new Dictionary<string, string?>
+            {
+                ["old"] = "S",
+                ["upgraded"] = "S",
+                ["nulled"] = "S",
+                ["sized"] = "L",
+            },
+            sizes
+        );
+    }
+
+    [Fact]
+    public async Task LeavesSummaryOverridesWithoutASize()
+    {
+        const string layout = """
+            {
+              "data": {
+                "layout": [
+                  {
+                    "id": "summary",
+                    "type": "Summary2",
+                    "overrides": [{ "componentType": "Heading", "hidden": true }]
+                  }
+                ]
+              }
+            }
+            """;
+        _app.Write("ui/Task_1/layouts/summary.json", layout);
+
+        await Migrate();
+
+        Assert.DoesNotContain("\"size\"", _app.Read("ui/Task_1/layouts/summary.json"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -147,13 +206,5 @@ public sealed class HeadingLayoutMigrationTests : IDisposable
         Assert.True(bytes.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
         var after = Encoding.UTF8.GetString(bytes.AsSpan(Encoding.UTF8.GetPreamble().Length));
         Assert.Contains("\"type\": \"Heading\"", after, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task ReturnsSuccessWhenNoUiDirectoryExists()
-    {
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        var exitCode = await HeadingLayoutMigration.Migrate(Path.Combine(_app.Root, "missing"));
-        Assert.Equal(0, exitCode);
     }
 }

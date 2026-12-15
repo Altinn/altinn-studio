@@ -1,0 +1,25 @@
+{
+  "kubernetes": {
+    "version": "1.36",
+    "nodeImage": "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+    "verified": "2026-12-11"
+  },
+  "flux": {
+    "version": "v2.9.6",
+    "verified": "2026-12-11"
+  },
+  "ring": "at_ring1",
+  "packages": {
+    "linkerd": {
+      "version": "2.16.0",
+      "chart": "2026.8.4"
+    },
+    "traefik": {
+      "version": "3.20.0",
+      "chart": "42.4.3"
+    },
+    "container-runtime-aks-config": {
+      "version": "0.7.1"
+    }
+  }
+}

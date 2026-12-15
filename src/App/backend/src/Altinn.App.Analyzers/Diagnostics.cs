@@ -116,6 +116,52 @@ public static class Diagnostics
                 + "fails if this code runs then. Check the caller first, for example with "
                 + "'authenticationContext.Current is Authenticated.User user'."
         );
+
+        // '{0}' is the member that reads, as Type.Member; '{1}' what it does, such as "reads HttpContext.User";
+        // '{2}' the entry point it runs for, as Interface.Member, or "a process stage".
+        public static readonly DiagnosticDescriptor CallbackReadsHttpContextUser = Error(
+            "ALTINNAPP0805",
+            Category.Authorization,
+            "Code that runs in a workflow callback reads the user from the HTTP context",
+            "'{0}' {1}, and v9 runs it in a workflow-engine callback for {2}. That HTTP context is the workflow "
+                + "engine's request, with no user and no user token, so the read finds none or fails. Inject "
+                + "IAuthenticationContext and read Current instead: in a callback it is Authenticated.App, whose "
+                + "OnBehalfOf says who started the work."
+        );
+
+        // '{0}' is the member, as Type.Member; '{1}' what it does, such as "tests whether the caller is
+        // Authenticated.User" or "casts the caller to Authenticated.SystemUser"; '{2}' the entry point it runs for, as
+        // Interface.Member, or "a process stage".
+        public static readonly DiagnosticDescriptor CallbackExpectsOtherCaller = Error(
+            "ALTINNAPP0806",
+            Category.Authorization,
+            "Code that runs in a workflow callback expects a caller other than the app",
+            "'{0}' {1}, and v9 runs it in a workflow-engine callback for {2}, where IAuthenticationContext.Current is "
+                + "always Authenticated.App. Handle Authenticated.App, whose OnBehalfOf says who started the work, such "
+                + "as InitiatingClient.User or InitiatingClient.SystemUser."
+        );
+
+        // '{0}' is the member that reads, as Type.Member; '{1}' what it does, such as "reads HttpContext.User".
+        public static readonly DiagnosticDescriptor ReadsHttpContextUser = Warning(
+            "ALTINNAPP0807",
+            Category.Authorization,
+            "Code reads the user from the HTTP context",
+            "'{0}' {1}. Inject IAuthenticationContext and read Current instead: v9 runs some app code in a "
+                + "workflow-engine callback, where the HTTP context holds no user."
+        );
+    }
+
+    public static class Validation
+    {
+        // '{0}' is the property the initializer sets, '{1}' the property that locates it and is missing, and '{2}' why
+        // it is needed. Close to the runtime check in ValidationService.EnsureIssuesReferenceDataElements. A warning,
+        // since the missing property can be set in ways the analyzer does not follow.
+        public static readonly DiagnosticDescriptor IncompleteIssueLocation = Warning(
+            "ALTINNAPP1100",
+            Category.Validation,
+            "ValidationIssue sets Field without DataElementId or RowIndexes without ComponentId",
+            "This ValidationIssue sets {0} but not {1}. Validation fails at runtime without it, since {2}. Set {1}."
+        );
     }
 
     internal static class Metadata
@@ -571,5 +617,6 @@ public static class Diagnostics
         public const string Contracts = nameof(Contracts);
         public const string Authorization = nameof(Authorization);
         public const string Process = nameof(Process);
+        public const string Validation = nameof(Validation);
     }
 }

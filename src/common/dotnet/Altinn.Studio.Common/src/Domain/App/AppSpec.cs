@@ -21,7 +21,7 @@ internal
 sealed record AppSpec
 {
     /// <summary>Where the file is in the app's repository.</summary>
-    public const string FilePath = "deployment/app.yaml";
+    public const string FilePath = AppPaths.Spec;
 
     /// <summary>The only <c>apiVersion</c> the file has.</summary>
     public const string ApiVersion = "altinn.studio/v1";

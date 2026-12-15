@@ -510,6 +510,27 @@ public sealed class NanoYamlReaderTests
         Assert.Null(plain.Anchor);
     }
 
+    [Fact]
+    public void AnchorStartAndTagStart_AreWhereTheDocumentWritesThem()
+    {
+        const string yaml = "a: &one !!str x\nb: !t &two\n  - y\nc: z\n";
+
+        using var reader = new NanoYamlReader();
+        NanoYamlValue root = Read(reader, yaml);
+
+        NanoYamlValue a = root.GetProperty("a");
+        Assert.Equal(yaml.IndexOf("&one", StringComparison.Ordinal), a.AnchorStart);
+        Assert.Equal(yaml.IndexOf("!!str", StringComparison.Ordinal), a.TagStart);
+        NanoYamlValue b = root.GetProperty("b");
+        Assert.Equal(yaml.IndexOf("&two", StringComparison.Ordinal), b.AnchorStart);
+        Assert.Equal(yaml.IndexOf("!t", StringComparison.Ordinal), b.TagStart);
+        NanoYamlValue c = root.GetProperty("c");
+        Assert.Equal(-1, c.AnchorStart);
+        Assert.Equal(-1, c.TagStart);
+        Assert.Equal(-1, default(NanoYamlValue).AnchorStart);
+        Assert.Equal(-1, default(NanoYamlValue).TagStart);
+    }
+
     // On the line of a mapping's first key they are the key's, and on a line of their own the mapping's.
     [Theory]
     [InlineData("&a key: v\n", """{&a "key": "v"}""")]
@@ -605,47 +626,107 @@ public sealed class NanoYamlReaderTests
     }
 
     [Theory]
-    [InlineData("a:\n\tb: 1\n", 2, 1, "Tabs cannot be used for indentation.")]
-    [InlineData("a: [1, 2\n", 1, 4, "Unterminated flow sequence.")]
-    [InlineData("a: { b: 1\n", 1, 4, "Unterminated flow mapping.")]
-    [InlineData("a: \"unterminated\n", 1, 4, "Unterminated double-quoted scalar.")]
-    [InlineData("a: 'unterminated\n", 1, 4, "Unterminated single-quoted scalar.")]
-    [InlineData("a: \"\\q\"\n", 1, 6, "Unknown escape sequence '\\q'.")]
-    [InlineData("a: \"\\x4\"\n", 1, 8, "Invalid hex digit in escape sequence.")]
+    [InlineData("a:\n\tb: 1\n", 2, 1, "Tabs cannot be used for indentation.", NanoReadErrorKind.TabIndentation)]
+    [InlineData("a: [1, 2\n", 1, 4, "Unterminated flow sequence.", NanoReadErrorKind.UnterminatedCollection)]
+    [InlineData("a: { b: 1\n", 1, 4, "Unterminated flow mapping.", NanoReadErrorKind.UnterminatedCollection)]
+    [InlineData(
+        "a: \"unterminated\n",
+        1,
+        4,
+        "Unterminated double-quoted scalar.",
+        NanoReadErrorKind.UnterminatedString
+    )]
+    [InlineData("a: 'unterminated\n", 1, 4, "Unterminated single-quoted scalar.", NanoReadErrorKind.UnterminatedString)]
+    [InlineData("a: \"\\q\"\n", 1, 6, "Unknown escape sequence '\\q'.", NanoReadErrorKind.InvalidEscape)]
+    [InlineData("a: \"\\x4\"\n", 1, 8, "Invalid hex digit in escape sequence.", NanoReadErrorKind.InvalidEscape)]
     [InlineData("a: {} extra\n", 1, 7, "Unexpected trailing content 'e'.")]
     [InlineData("a: \"ok\" extra\n", 1, 9, "Unexpected trailing content 'e'.")]
-    [InlineData("%YAML 1.2\n---\na: 1\n", 1, 1, "YAML directives are not supported.")]
-    [InlineData("? complex\n: key\n", 1, 1, "Explicit mapping keys are not supported.")]
+    [InlineData("%YAML 1.2\n---\na: 1\n", 1, 1, "YAML directives are not supported.", NanoReadErrorKind.Unsupported)]
+    [InlineData("? complex\n: key\n", 1, 1, "Explicit mapping keys are not supported.", NanoReadErrorKind.Unsupported)]
     [InlineData("a: &\n", 1, 4, "Anchor name cannot be empty.")]
     [InlineData("a: *\n", 1, 4, "Alias name cannot be empty.")]
     [InlineData("a: &x &y 1\n", 1, 7, "A node cannot have more than one anchor.")]
     [InlineData("a: &x *y\n", 1, 7, "Aliases cannot have anchors or tags.")]
-    [InlineData("a: b: c\n", 1, 4, "A mapping cannot start on the same line as its key.")]
-    [InlineData("a: \"b\": c\n", 1, 4, "A mapping cannot start on the same line as its key.")]
-    [InlineData("a: - b\n", 1, 4, "A block sequence cannot start on the same line as its key.")]
-    [InlineData("a:\n  b: - c\n", 2, 6, "A block sequence cannot start on the same line as its key.")]
-    [InlineData("a: @b\n", 1, 4, "'@' is reserved and cannot start a plain scalar.")]
-    [InlineData("@a: b\n", 1, 1, "'@' is reserved and cannot start a plain scalar.")]
-    [InlineData("a: [`b]\n", 1, 5, "'`' is reserved and cannot start a plain scalar.")]
-    [InlineData("a: 1\n  b: 2\n", 2, 3, "Unexpected indentation in mapping.")]
-    [InlineData("a:\n  b: 1\n    c: 2\n", 3, 5, "Unexpected indentation in mapping.")]
-    [InlineData("a: one\n  two: 3\n", 2, 3, "Unexpected indentation in mapping.")]
-    [InlineData("- a\n  b: c\n", 2, 3, "Unexpected indentation in sequence.")]
-    [InlineData("a:\n  - 1\n   - 2\n", 3, 4, "Unexpected indentation in sequence.")]
-    [InlineData("a: 1\nb\n", 2, 2, "Expected ':' after mapping key.")]
+    [InlineData(
+        "a: b: c\n",
+        1,
+        4,
+        "A mapping cannot start on the same line as its key.",
+        NanoReadErrorKind.NeedsQuotes
+    )]
+    [InlineData(
+        "a: \"b\": c\n",
+        1,
+        4,
+        "A mapping cannot start on the same line as its key.",
+        NanoReadErrorKind.NeedsQuotes
+    )]
+    [InlineData(
+        "a: - b\n",
+        1,
+        4,
+        "A block sequence cannot start on the same line as its key.",
+        NanoReadErrorKind.NeedsQuotes
+    )]
+    [InlineData(
+        "a:\n  b: - c\n",
+        2,
+        6,
+        "A block sequence cannot start on the same line as its key.",
+        NanoReadErrorKind.NeedsQuotes
+    )]
+    [InlineData("a: @b\n", 1, 4, "'@' is reserved and cannot start a plain scalar.", NanoReadErrorKind.NeedsQuotes)]
+    [InlineData("@a: b\n", 1, 1, "'@' is reserved and cannot start a plain scalar.", NanoReadErrorKind.NeedsQuotes)]
+    [InlineData("a: [`b]\n", 1, 5, "'`' is reserved and cannot start a plain scalar.", NanoReadErrorKind.NeedsQuotes)]
+    [InlineData("a: 1\n  b: 2\n", 2, 3, "Unexpected indentation in mapping.", NanoReadErrorKind.Indentation)]
+    [InlineData("a:\n  b: 1\n    c: 2\n", 3, 5, "Unexpected indentation in mapping.", NanoReadErrorKind.Indentation)]
+    [InlineData("a: one\n  two: 3\n", 2, 3, "Unexpected indentation in mapping.", NanoReadErrorKind.Indentation)]
+    [InlineData("- a\n  b: c\n", 2, 3, "Unexpected indentation in sequence.", NanoReadErrorKind.Indentation)]
+    [InlineData("a:\n  - 1\n   - 2\n", 3, 4, "Unexpected indentation in sequence.", NanoReadErrorKind.Indentation)]
+    [InlineData("a: 1\nb\n", 2, 2, "Expected ':' after mapping key.", NanoReadErrorKind.MissingColon)]
     [InlineData("a: |x\n  t\n", 1, 5, "Unexpected character 'x' in block scalar header.")]
-    [InlineData("a: 1\n...\nb\n---\n...\nc: [\n", 6, 4, "Unterminated flow sequence.")]
+    [InlineData(
+        "a: 1\n...\nb\n---\n...\nc: [\n",
+        6,
+        4,
+        "Unterminated flow sequence.",
+        NanoReadErrorKind.UnterminatedCollection
+    )]
     [InlineData("- a\nb: 1\n", 2, 1, "Unexpected content after document.")]
-    [InlineData("a: b # comment\n  c\n", 2, 3, "Unexpected indentation in mapping.")]
-    [InlineData("a: 1\n[x]: 2\n", 2, 1, "A mapping or sequence as a mapping key is not supported.")]
-    [InlineData("a: 1\n{x: y}: 2\n", 2, 1, "A mapping or sequence as a mapping key is not supported.")]
-    [InlineData("- ? a\n", 1, 3, "Explicit mapping keys are not supported.")]
-    [InlineData("{? a: b}", 1, 2, "Explicit mapping keys are not supported.")]
-    [InlineData("[? a, b]", 1, 2, "Explicit mapping keys are not supported.")]
-    [InlineData("a: ]\n", 1, 4, "']' cannot start a plain scalar.")]
-    [InlineData("a: 1\n%b: 2\n", 2, 1, "'%' cannot start a plain scalar.")]
-    [InlineData("a: \"\\U00110000\"\n", 1, 6, "Invalid Unicode code point in escape sequence.")]
-    [InlineData("a: \"b\\", 1, 7, "Unterminated escape sequence in double-quoted scalar.")]
+    [InlineData("a: b # comment\n  c\n", 2, 3, "Unexpected indentation in mapping.", NanoReadErrorKind.Indentation)]
+    [InlineData(
+        "a: 1\n[x]: 2\n",
+        2,
+        1,
+        "A mapping or sequence as a mapping key is not supported.",
+        NanoReadErrorKind.Unsupported
+    )]
+    [InlineData(
+        "a: 1\n{x: y}: 2\n",
+        2,
+        1,
+        "A mapping or sequence as a mapping key is not supported.",
+        NanoReadErrorKind.Unsupported
+    )]
+    [InlineData("- ? a\n", 1, 3, "Explicit mapping keys are not supported.", NanoReadErrorKind.Unsupported)]
+    [InlineData("{? a: b}", 1, 2, "Explicit mapping keys are not supported.", NanoReadErrorKind.Unsupported)]
+    [InlineData("[? a, b]", 1, 2, "Explicit mapping keys are not supported.", NanoReadErrorKind.Unsupported)]
+    [InlineData("a: ]\n", 1, 4, "']' cannot start a plain scalar.", NanoReadErrorKind.NeedsQuotes)]
+    [InlineData("a: 1\n%b: 2\n", 2, 1, "'%' cannot start a plain scalar.", NanoReadErrorKind.NeedsQuotes)]
+    [InlineData(
+        "a: \"\\U00110000\"\n",
+        1,
+        6,
+        "Invalid Unicode code point in escape sequence.",
+        NanoReadErrorKind.InvalidEscape
+    )]
+    [InlineData(
+        "a: \"b\\",
+        1,
+        7,
+        "Unterminated escape sequence in double-quoted scalar.",
+        NanoReadErrorKind.UnterminatedString
+    )]
     [InlineData("a: !<x v\n", 1, 9, "Unterminated verbatim tag.")]
     [InlineData("a: !x !y 1\n", 1, 7, "A node cannot have more than one tag.")]
     [InlineData("a: |12\n  t\n", 1, 6, "Duplicate indentation indicator in block scalar header.")]
@@ -657,22 +738,44 @@ public sealed class NanoYamlReaderTests
     [InlineData("--- \"a\": b\n", 1, 5, "A mapping cannot start on the line of the document marker.")]
     [InlineData("--- &x a: b\n", 1, 8, "A mapping cannot start on the line of the document marker.")]
     [InlineData("--- - a\n", 1, 5, "A block sequence cannot start on the line of the document marker.")]
-    [InlineData("a: &x b: c\n", 1, 4, "A mapping cannot start on the same line as its key.")]
-    [InlineData("- &a b: 1\n   c: 2\n", 2, 4, "Unexpected indentation in mapping.")]
+    [InlineData(
+        "a: &x b: c\n",
+        1,
+        4,
+        "A mapping cannot start on the same line as its key.",
+        NanoReadErrorKind.NeedsQuotes
+    )]
+    [InlineData("- &a b: 1\n   c: 2\n", 2, 4, "Unexpected indentation in mapping.", NanoReadErrorKind.Indentation)]
     [InlineData(
         "k: >\n \n   \n text\n",
         4,
         1,
         "An empty line before a block scalar's text is indented more than the text."
     )]
-    public void InvalidYaml_GivesTheFirstProblem(string yaml, int line, int column, string message)
+    [InlineData("a: {x: 1 y: 2}\n", 1, 11, "Expected ',' or '}' in flow mapping.", NanoReadErrorKind.MissingSeparator)]
+    [InlineData("a: [1, 2\nb: 1\n", 2, 2, "Expected ',' or ']' in flow sequence.", NanoReadErrorKind.MissingSeparator)]
+    [InlineData("a: {\"x\" 1}\n", 1, 9, "Expected ':' in flow mapping.", NanoReadErrorKind.MissingColon)]
+    [InlineData(
+        "a: [&x",
+        1,
+        5,
+        "Unexpected end of input in flow collection.",
+        NanoReadErrorKind.UnterminatedCollection
+    )]
+    [InlineData("a: \"\\x4", 1, 6, "Incomplete hex escape sequence.", NanoReadErrorKind.InvalidEscape)]
+    [InlineData("a: text\n\tmore\n", 2, 1, "Tabs cannot be used for indentation.", NanoReadErrorKind.TabIndentation)]
+    [InlineData("a: 1\n? b\n", 2, 1, "Explicit mapping keys are not supported.", NanoReadErrorKind.Unsupported)]
+    [InlineData("a: {", 1, 4, "Unterminated flow mapping.", NanoReadErrorKind.UnterminatedCollection)]
+    [InlineData("a: 'x", 1, 4, "Unterminated single-quoted scalar.", NanoReadErrorKind.UnterminatedString)]
+    [InlineData("a: \"x", 1, 4, "Unterminated double-quoted scalar.", NanoReadErrorKind.UnterminatedString)]
+    public void InvalidYaml_GivesTheFirstProblem(string yaml, int line, int column, string message, object? kind = null)
     {
         using var reader = new NanoYamlReader();
         Assert.False(reader.TryRead(yaml, out NanoYamlValue root, out NanoReadError error));
 
         Assert.Equal(NanoYamlType.Undefined, root.Type);
         Assert.Equal(0, reader.DocumentCount);
-        Assert.Equal(NanoReadErrorKind.Syntax, error.Kind);
+        Assert.Equal(kind ?? NanoReadErrorKind.Syntax, error.Kind);
         Assert.Equal(message, error.Message);
         Assert.Equal(line, error.Line);
         Assert.Equal(column, error.Column);

@@ -22,6 +22,9 @@ ALTINNAPP0801 | Authorization | Warning | Service owner authorization could not 
 ALTINNAPP0802 | Authorization | Warning | PDF shows data that needs an action to read
 ALTINNAPP0803 | Authorization | Warning | PDF uses authContext
 ALTINNAPP0804 | Authorization | Warning | Code that runs for every reader requires a user
+ALTINNAPP0805 | Authorization | Error | Code that runs in a workflow callback reads the user from the HTTP context
+ALTINNAPP0806 | Authorization | Error | Code that runs in a workflow callback expects a caller other than the app
+ALTINNAPP0807 | Authorization | Warning | Code reads the user from the HTTP context
 ALTINNAPP0900 | Metadata | Error | Duplicate presentationFields/dataFields id
 ALTINNAPP0901 | Metadata | Error | presentationFields/dataFields entry references an unknown data type
 ALTINNAPP0902 | Metadata | Error | autoDeleteOnProcessEnd combined with preventInstanceDeletionForDays
@@ -54,3 +57,4 @@ ALTINNAPP1030 | Process | Error | Exclusive gateway routes on gatewayAction righ
 ALTINNAPP1031 | Process | Error | Signing task can be completed without a signature
 ALTINNAPP1032 | Process | Error | Signing data type must require an action to read and write
 ALTINNAPP1033 | Process | Error | Task signs its own form data, which has shadow fields
+ALTINNAPP1100 | Validation | Warning | ValidationIssue sets Field without DataElementId or RowIndexes without ComponentId

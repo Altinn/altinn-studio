@@ -23,7 +23,7 @@ public class AppRepositorySearchService(IGiteaClient giteaClient) : IAppReposito
     public async Task<SearchResults?> SearchApps(SearchOptions searchOptions)
     {
         Task<SearchResults> pageSearch = giteaClient.SearchRepo(searchOptions);
-        Task<int?> sharedRepositoryCount = CountSharedRepositories(searchOptions.UId);
+        Task<int?> sharedRepositoryCount = CountSharedRepositories(searchOptions.UId, searchOptions.IncludeArchived);
 
         SearchResults page = await pageSearch;
         int? sharedRepositories = await sharedRepositoryCount;
@@ -37,10 +37,10 @@ public class AppRepositorySearchService(IGiteaClient giteaClient) : IAppReposito
         return page;
     }
 
-    private async Task<int?> CountSharedRepositories(int ownerId)
+    private async Task<int?> CountSharedRepositories(int ownerId, bool includeArchived)
     {
         // Gitea matches each comma-separated term anywhere in a name or topic, so only full names count.
-        SearchResults firstPage = await giteaClient.SearchRepo(SharedRepositorySearch(ownerId, 1));
+        SearchResults firstPage = await giteaClient.SearchRepo(SharedRepositorySearch(ownerId, 1, includeArchived));
         if (firstPage is null)
         {
             return null;
@@ -53,7 +53,7 @@ public class AppRepositorySearchService(IGiteaClient giteaClient) : IAppReposito
                 await Task.WhenAll(
                     Enumerable
                         .Range(2, firstPage.TotalPages - 1)
-                        .Select(page => giteaClient.SearchRepo(SharedRepositorySearch(ownerId, page)))
+                        .Select(page => giteaClient.SearchRepo(SharedRepositorySearch(ownerId, page, includeArchived)))
                 )
             );
         }
@@ -66,13 +66,14 @@ public class AppRepositorySearchService(IGiteaClient giteaClient) : IAppReposito
         return pages.Sum(page => page.Data.Count(repository => !IsApp(repository)));
     }
 
-    private static SearchOptions SharedRepositorySearch(int ownerId, int page) =>
+    private static SearchOptions SharedRepositorySearch(int ownerId, int page, bool includeArchived) =>
         new()
         {
             Keyword = string.Join(',', RepositoryNames.SharedRepositorySuffixes),
             UId = ownerId,
             Page = page,
             Limit = SharedRepositorySearchPageSize,
+            IncludeArchived = includeArchived,
         };
 
     private static bool IsApp(RepositoryModel repository) =>

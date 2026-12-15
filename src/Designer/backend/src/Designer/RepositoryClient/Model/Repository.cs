@@ -138,6 +138,12 @@ public partial class Repository : IEquatable<Repository>, IValidatableObject
     public bool? Empty { get; set; }
 
     /// <summary>
+    /// Whether the repository is archived, which makes it read-only.
+    /// </summary>
+    [JsonProperty("archived")]
+    public bool? IsArchived { get; set; }
+
+    /// <summary>
     /// Gets or Sets Fork
     /// </summary>
     [JsonProperty("fork")]
@@ -270,6 +276,7 @@ public partial class Repository : IEquatable<Repository>, IValidatableObject
         sb.Append("  DefaultBranch: ").Append(DefaultBranch).Append("\n");
         sb.Append("  Description: ").Append(Description).Append("\n");
         sb.Append("  Empty: ").Append(Empty).Append("\n");
+        sb.Append("  IsArchived: ").Append(IsArchived).Append("\n");
         sb.Append("  Fork: ").Append(Fork).Append("\n");
         sb.Append("  ForksCount: ").Append(ForksCount).Append("\n");
         sb.Append("  FullName: ").Append(FullName).Append("\n");
@@ -325,6 +332,10 @@ public partial class Repository : IEquatable<Repository>, IValidatableObject
                 || (this.Description != null && this.Description.Equals(input.Description))
             )
             && (this.Empty == input.Empty || (this.Empty != null && this.Empty.Equals(input.Empty)))
+            && (
+                this.IsArchived == input.IsArchived
+                || (this.IsArchived != null && this.IsArchived.Equals(input.IsArchived))
+            )
             && (this.Fork == input.Fork || (this.Fork != null && this.Fork.Equals(input.Fork)))
             && (
                 this.ForksCount == input.ForksCount
@@ -393,6 +404,11 @@ public partial class Repository : IEquatable<Repository>, IValidatableObject
             if (this.Empty != null)
             {
                 hashCode = (hashCode * 59) + this.Empty.GetHashCode();
+            }
+
+            if (this.IsArchived != null)
+            {
+                hashCode = (hashCode * 59) + this.IsArchived.GetHashCode();
             }
 
             if (this.Fork != null)

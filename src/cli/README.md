@@ -63,3 +63,7 @@ on the host.
 `studioctl run --dev-frontend` points the app at the App frontend's `yarn start` dev server on port 8080. Run
 `studioctl env hosts add` first, since the app loads the frontend from `app-frontend.local.altinn.cloud`.
 `app env --dev-frontend` prints the same environment for an IDE.
+
+## App upgrades
+
+See [How studioctl upgrades an app](UPGRADES.md) for the design and test strategy.

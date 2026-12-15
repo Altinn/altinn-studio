@@ -4,6 +4,12 @@ metadata:
   name: otel-router
 spec:
   config:
+    receivers:
+      # How long until the certificates the load balancer serves expire, as tlscheck.time_left.
+      # Each environment's kustomization lists its hosts as targets: Studio's and preview's,
+      # which have certificates of their own. The receiver connects to a host by its name, so
+      # it sends it as SNI and gets the certificate a client gets.
+      tls_check: {}
     exporters:
       load_balancing/traces:
         routing_key: traceID
@@ -102,6 +108,11 @@ spec:
         metrics:
           receivers: [otlp]
           processors: [memory_limiter, filter/exporter_calls, resource_detection/aks, k8s_attributes, resource/environment, transform/drop, batch/metrics]
+          exporters: [load_balancing/metrics]
+        # No pod sent these, so k8s_attributes has nothing to find.
+        metrics/tls_check:
+          receivers: [tls_check]
+          processors: [memory_limiter, resource_detection/aks, resource/environment, batch/metrics]
           exporters: [load_balancing/metrics]
         logs:
           receivers: [otlp]

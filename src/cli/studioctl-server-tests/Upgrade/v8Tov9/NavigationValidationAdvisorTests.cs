@@ -67,7 +67,7 @@ public sealed class NavigationValidationAdvisorTests : IDisposable
         var todo = Assert.Single(result.Todos);
         Assert.True(result.RequiresManualFollowUp);
         Assert.Empty(result.Warnings);
-        Assert.All(result.Messages, message => Assert.Equal(UpgradeMessageStatus.Todo, message.Status));
+        Assert.All(result.Messages, message => Assert.Equal("TODO", message.Status));
         Assert.Contains("App/ui/Task_1/layouts/B.json", todo, StringComparison.Ordinal);
         Assert.Contains("component 'navigation'", todo, StringComparison.Ordinal);
         Assert.Contains("validateOnNext", todo, StringComparison.Ordinal);
@@ -84,6 +84,18 @@ public sealed class NavigationValidationAdvisorTests : IDisposable
             _ => "App/ui/layout-sets.json",
         };
         Assert.Contains($"validation in {inheritedFile} in v9", todo, StringComparison.Ordinal);
+        Assert.Contains("Forward navigation will", todo, StringComparison.Ordinal);
+        Assert.DoesNotContain("instead of", todo, StringComparison.Ordinal);
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("layouts.navigationOverride", finding.Code);
+        Assert.Equal(UpgradeFindingKind.Manual, finding.Kind);
+        Assert.Equal(
+            [
+                UpgradeEvidence.File("App/ui/Task_1/layouts/B.json", symbol: "validateOnNext"),
+                UpgradeEvidence.File(inheritedFile, symbol: "validationOnNavigation"),
+            ],
+            finding.Evidence
+        );
         Assert.EndsWith("Settings unchanged.", todo, StringComparison.Ordinal);
         foreach (var (path, contents) in before)
             Assert.Equal(contents, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
@@ -397,6 +409,9 @@ public sealed class NavigationValidationAdvisorTests : IDisposable
             Assert.Empty(result.Messages);
         else
         {
+            var finding = Assert.Single(result.Findings);
+            Assert.Equal("layouts.navigationOverride", finding.Code);
+            Assert.Equal("validation", finding.Evidence[0].Symbol);
             var todo = Assert.Single(result.Todos);
             Assert.Contains(
                 "component 'custom', actions[1].validation (action '" + id + "')",

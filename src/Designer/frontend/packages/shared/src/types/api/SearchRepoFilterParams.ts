@@ -6,4 +6,5 @@ export interface SearchRepoFilterParams {
   page?: number;
   limit?: number;
   excludeNonAppRepos?: boolean;
+  includeArchived?: boolean;
 }

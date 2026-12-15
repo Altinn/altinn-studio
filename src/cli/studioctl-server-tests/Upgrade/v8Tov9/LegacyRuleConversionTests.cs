@@ -118,7 +118,16 @@ public sealed class LegacyRuleConversionTests
     {
         var generated = Generate("return obj.a;", "decimal?", input, output);
         Assert.Equal(0, generated.SuccessfulConversions);
-        Assert.Contains("missing", Assert.Single(generated.FailedRules).Reason);
+        var failure = Assert.Single(generated.FailedRules);
+        Assert.Equal("first", failure.RuleId);
+        var problem = Assert.IsType<ProcessorProblem.Unsupported>(failure.Problem);
+        Assert.Equal(ProcessorIssue.UnresolvedPath, problem.Issue);
+        Assert.Equal("missing", problem.Symbol);
+        Assert.Contains(
+            "// TODO: Manual conversion required: Model path 'missing' could not be resolved.",
+            generated.GeneratedCode,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -225,10 +234,8 @@ public sealed class LegacyRuleConversionTests
             },
             "totals.result"
         );
-        Assert.True(
-            generated.SuccessfulConversions == 1,
-            string.Join("\n", generated.FailedRules.Select(rule => rule.Reason))
-        );
+        Assert.Empty(generated.FailedRules);
+        Assert.Equal(1, generated.SuccessfulConversions);
         var source = Assert.IsType<string>(generated.GeneratedCode);
         var references = (
             (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? throw new InvalidOperationException()

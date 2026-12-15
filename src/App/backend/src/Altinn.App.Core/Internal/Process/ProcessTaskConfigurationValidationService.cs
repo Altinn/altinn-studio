@@ -18,10 +18,7 @@ namespace Altinn.App.Core.Internal.Process;
 /// </summary>
 /// <remarks>
 /// Creates a dependency injection scope so task and gateway implementations can use scoped services.
-/// Stops startup if configuration cannot be read. Each task hook registration is created on its own: one that
-/// cannot be created at startup, for example because it needs request state, is skipped with a warning while the
-/// others are still checked, and the hook step checks for duplicates when it runs. Process-ended hooks are counted
-/// by registration, without creating them.
+/// Stops startup if configuration cannot be read.
 /// </remarks>
 internal sealed class ProcessTaskConfigurationValidationService(
     IServiceScopeFactory scopeFactory,
@@ -168,34 +165,7 @@ internal sealed class ProcessTaskConfigurationValidationService(
             );
         }
         findings.AddRange(ValidateExclusiveGateways(processReader, gatewaysWithCode));
-
-        await AddMultipleTaskHooksFindings<IOnTaskStartingHandler>(
-            services,
-            bpmnTasks,
-            findings,
-            (hook, taskId) => hook.ShouldRunForTask(taskId)
-        );
-        await AddMultipleTaskHooksFindings<IOnTaskEndingHandler>(
-            services,
-            bpmnTasks,
-            findings,
-            (hook, taskId) => hook.ShouldRunForTask(taskId)
-        );
-        await AddMultipleTaskHooksFindings<IOnTaskAbandoningHandler>(
-            services,
-            bpmnTasks,
-            findings,
-            (hook, taskId) => hook.ShouldRunForTask(taskId)
-        );
-
-        List<ServiceDescriptor> processEndedHooks = HookRegistrations<IOnProcessEndedHandler>();
-        if (processEndedHooks.Count > 1)
-        {
-            findings.Add(
-                $"{processEndedHooks.Count} {nameof(IOnProcessEndedHandler)} implementations are registered "
-                    + $"({string.Join(", ", processEndedHooks.Select(RegistrationName))}). Register only one."
-            );
-        }
+        findings.AddRange(ValidateProcessHookRegistrations());
 
         WarnAboutUnreferencedServiceTasks(bpmnTasks, serviceTasks);
 
@@ -225,6 +195,33 @@ internal sealed class ProcessTaskConfigurationValidationService(
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>
+    /// Reports a handler class registered more than once by type for one hook, which the step would run once for each
+    /// registration. Instance and factory registrations are not counted: they can configure one class differently.
+    /// </summary>
+    private IEnumerable<string> ValidateProcessHookRegistrations()
+    {
+        Type[] hookTypes =
+        [
+            typeof(IOnTaskStartingHandler),
+            typeof(IOnTaskEndingHandler),
+            typeof(IOnTaskAbandoningHandler),
+            typeof(IOnProcessEndedHandler),
+        ];
+        var counts = registrations
+            .Where(r => !r.IsKeyedService && hookTypes.Contains(r.ServiceType))
+            .CountBy(r => (r.ServiceType, r.ImplementationType));
+
+        foreach (var ((hook, implementation), count) in counts)
+        {
+            if (implementation is not null && count > 1)
+            {
+                yield return $"{implementation.FullName} is registered {count} times for {hook.Name}, so it would "
+                    + $"run {count} times in one step. Register it once.";
+            }
+        }
+    }
 
     /// <summary>
     /// Reports a condition on an exclusive gateway's default flow, and outgoing flows that have no condition and are
@@ -290,119 +287,6 @@ internal sealed class ProcessTaskConfigurationValidationService(
                 );
         }
     }
-
-    /// <summary>
-    /// Returns the registrations the service provider returns for <typeparamref name="THook"/>, in registration
-    /// order.
-    /// </summary>
-    private List<ServiceDescriptor> HookRegistrations<THook>()
-        where THook : class =>
-        registrations
-            .Where(registration => registration.ServiceType == typeof(THook) && !registration.IsKeyedService)
-            .ToList();
-
-    /// <summary>
-    /// Creates each registered <typeparamref name="THook"/> on its own, so one that cannot be created at startup, for
-    /// example because it needs request state, is skipped with a warning without hiding the others.
-    /// </summary>
-    /// <remarks>
-    /// Hooks created from an implementation type are added to <paramref name="createdHooks"/> for the caller to
-    /// dispose. A factory may return an instance the service provider owns, so its result is never disposed here.
-    /// </remarks>
-    private List<THook> CreateHooks<THook>(IServiceProvider services, List<object> createdHooks)
-        where THook : class
-    {
-        var hooks = new List<THook>();
-        foreach (ServiceDescriptor registration in HookRegistrations<THook>())
-        {
-            try
-            {
-                switch (registration)
-                {
-                    case { ImplementationInstance: THook instance }:
-                        hooks.Add(instance);
-                        break;
-                    case { ImplementationFactory: { } createHook }:
-                        hooks.Add(
-                            (THook)(
-                                createHook(services)
-                                ?? throw new InvalidOperationException("The factory returned null.")
-                            )
-                        );
-                        break;
-                    case { ImplementationType: { } type }:
-                        var hook = (THook)ActivatorUtilities.CreateInstance(services, type);
-                        createdHooks.Add(hook);
-                        hooks.Add(hook);
-                        break;
-                }
-            }
-            catch (Exception e)
-            {
-                logger.LogWarning(
-                    e,
-                    "Could not create {HookImplementation} at startup to check that at most one {HookType} runs for "
-                        + "each task. The hook step checks this when it runs.",
-                    RegistrationName(registration),
-                    typeof(THook).Name
-                );
-            }
-        }
-        return hooks;
-    }
-
-    private static string RegistrationName(ServiceDescriptor registration) =>
-        (registration.ImplementationType ?? registration.ImplementationInstance?.GetType())?.FullName
-        ?? $"a factory registration of {registration.ServiceType.Name}";
-
-    private static async Task DisposeAll(List<object> createdHooks)
-    {
-        foreach (object hook in createdHooks)
-        {
-            if (hook is IAsyncDisposable asyncDisposable)
-                await asyncDisposable.DisposeAsync();
-            else if (hook is IDisposable disposable)
-                disposable.Dispose();
-        }
-    }
-
-    /// <summary>
-    /// Reports each task that more than one <typeparamref name="THook"/> runs for.
-    /// </summary>
-    private async Task AddMultipleTaskHooksFindings<THook>(
-        IServiceProvider services,
-        List<ProcessTask> bpmnTasks,
-        List<string> findings,
-        Func<THook, string, bool> runsForTask
-    )
-        where THook : class
-    {
-        var createdHooks = new List<object>();
-        try
-        {
-            List<THook> hooks = CreateHooks<THook>(services, createdHooks);
-            foreach (ProcessTask bpmnTask in bpmnTasks)
-            {
-                List<THook> running = hooks.Where(hook => runsForTask(hook, bpmnTask.Id)).ToList();
-                if (running.Count > 1)
-                {
-                    findings.Add(
-                        $"Task '{bpmnTask.Id}' has {running.Count} {typeof(THook).Name} implementations that run for "
-                            + $"it ({ImplementationNames(running)}). Only one may run for a task: combine them, or "
-                            + "change ShouldRunForTask so that only one returns true."
-                    );
-                }
-            }
-        }
-        finally
-        {
-            await DisposeAll(createdHooks);
-        }
-    }
-
-    private static string ImplementationNames<T>(IEnumerable<T> implementations)
-        where T : class =>
-        string.Join(", ", implementations.Select(implementation => implementation.GetType().FullName));
 
     /// <summary>
     /// Reports each app task that has the type of a built-in task, and returns the reported service tasks.
