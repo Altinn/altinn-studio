@@ -189,7 +189,7 @@ public sealed class TextContentTests
             [0xEF, 0xBB, 0xBF],
             [0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF, (byte)'a'],
             Encoding.UTF8.GetBytes("nul\0byte"),
-            Encoding.UTF8.GetBytes("caf\u00E9 vs cafe\u0301"),
+            Encoding.UTF8.GetBytes("\u00E9 vs e\u0301"),
             Encoding.UTF8.GetBytes("emoji \U0001F600 and \U0001D11E"),
             Encoding.UTF8.GetBytes("separators \u2028 \u2029 \u0085"),
             Encoding.UTF8.GetBytes("bare\rcr\r\ncrlf\nlf"),
