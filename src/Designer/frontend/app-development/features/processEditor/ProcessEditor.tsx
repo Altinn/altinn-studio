@@ -18,5 +18,5 @@ export default function ProcessEditor(): React.ReactElement {
 
   // Select the editor by app backend version. If the version is unknown, use the v8 editor, which also
   // provides the viewer for older apps.
-  return isAtLeastV9(version) ? <ProcessEditorLatest /> : <ProcessEditorV8 />;
+  return !!version && isAtLeastV9(version) ? <ProcessEditorLatest /> : <ProcessEditorV8 />;
 }

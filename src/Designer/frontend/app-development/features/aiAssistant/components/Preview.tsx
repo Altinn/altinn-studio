@@ -20,7 +20,7 @@ export const Preview = (): ReactElement => {
   if (versionPending) return <PreviewSpinner />;
 
   // The preview service shows v8 and v9 apps. Older apps keep the notice that preview is turned off.
-  const isV9 = isAtLeastV9(version);
+  const isV9 = !!version && isAtLeastV9(version);
   const isV8 =
     !!version &&
     !isV9 &&

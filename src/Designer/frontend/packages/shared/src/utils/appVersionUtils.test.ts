@@ -14,8 +14,4 @@ describe('isAtLeastV9', () => {
   it.each(['7.0.0', '8.9.0'])('returns false for backend version %s', (backendVersion) => {
     expect(isAtLeastV9({ backendVersion, frontendVersion: '4.0.0' })).toBe(false);
   });
-
-  it('returns false when the version is unknown', () => {
-    expect(isAtLeastV9(undefined)).toBe(false);
-  });
 });

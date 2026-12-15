@@ -49,7 +49,7 @@ export const LandingPage = () => {
   const currentLayoutSet = layoutSets?.find((set) => set.id === layoutSet);
   const isSubform = currentLayoutSet?.type === 'subform';
   // The preview service shows v8 and v9 apps. Older apps keep the notice that preview is turned off.
-  const isV9 = isAtLeastV9(version);
+  const isV9 = !!version && isAtLeastV9(version);
   const isV8 =
     !!version &&
     !isV9 &&

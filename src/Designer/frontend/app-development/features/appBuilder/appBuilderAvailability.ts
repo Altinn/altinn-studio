@@ -13,7 +13,7 @@ export function isAppBuilderSupported(
   version: AppVersion | undefined,
   metadata: ApplicationMetadata | undefined,
 ): boolean {
-  return isAtLeastV9(version) && isCreatedRecently(metadata?.created);
+  return !!version && isAtLeastV9(version) && isCreatedRecently(metadata?.created);
 }
 
 function isCreatedRecently(created: string | undefined): boolean {
