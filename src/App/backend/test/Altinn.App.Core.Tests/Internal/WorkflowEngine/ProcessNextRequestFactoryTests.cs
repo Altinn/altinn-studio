@@ -1176,6 +1176,39 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Fact]
+    public async Task Create_Instantiation_KeepsAStepsOwnShorterLimits()
+    {
+        TimeSpan attempt = TimeSpan.FromSeconds(5);
+        TimeSpan retries = TimeSpan.FromSeconds(10);
+        var factory = CreateFactory(configureServices: services =>
+            AddHookHandler(
+                services,
+                typeof(IOnTaskStartingHandler),
+                stepOptions: new ProcessStepOptions
+                {
+                    MaxExecutionTime = attempt,
+                    RetryStrategy = ProcessStepRetryStrategy.Constant(TimeSpan.FromSeconds(1), maxDuration: retries),
+                }
+            )
+        );
+
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            CreateInitialTaskStart(),
+            "test-process-next-idempotency-key",
+            SignedTestState,
+            isInstantiation: true
+        );
+
+        StepRequest hook = Assert.Single(
+            Assert.Single(bundle.Request.Workflows).Steps,
+            step => step.OperationId == OnTaskStartingHook.Key
+        );
+        Assert.Equal(attempt, hook.Command.MaxExecutionTime);
+        Assert.Equal(retries, hook.RetryStrategy?.MaxDuration);
+    }
+
+    [Fact]
     public async Task Create_InstantiationStraightToTheEnd_LimitsTheProcessEndSteps()
     {
         var factory = CreateFactory(

@@ -686,6 +686,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
     }
 
     [Theory]
+    [InlineData("MintMailbox: 0")]
     [InlineData("ExecuteServiceTask: 0")]
     [InlineData("EnqueueAuxiliaryWorkflows")]
     [InlineData("ReleaseProcessingStatus")]
@@ -804,6 +805,10 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             .Should()
             .Be($"/{org}/{app}/instances/{instanceOwnerPartyId}/{instanceGuid}/process/resume");
         storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
+        if (workflow.ClaimsTheInstance)
+        {
+            storedInstance.Process.Status.Should().Be(ProcessStatus.Processing);
+        }
     }
 
     /// <summary>

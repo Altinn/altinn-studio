@@ -717,14 +717,14 @@ internal sealed class ProcessNextRequestFactory
             new EnqueueAuxiliaryWorkflowsPayload(auxiliaryEnqueueRequest)
         );
 
-    /// <summary>
-    /// Limits a step of the workflow that creates an instance to <see cref="InstantiationStepRetryDuration"/> of
-    /// retries and <see cref="InstantiationStepMaxExecutionTime"/> an attempt, or less when the step asks for less.
-    /// </summary>
     private static bool IsServiceTaskStep(StepRequest step) =>
         step.OperationId.StartsWith($"{ExecuteServiceTask.Key}:", StringComparison.Ordinal)
         || step.OperationId.StartsWith($"{MintMailbox.Key}:", StringComparison.Ordinal);
 
+    /// <summary>
+    /// Limits a step of the workflow that creates an instance to <see cref="InstantiationStepRetryDuration"/> of
+    /// retries and <see cref="InstantiationStepMaxExecutionTime"/> an attempt, or less when the step asks for less.
+    /// </summary>
     private static StepRequest WithInstantiationLimits(StepRequest step) =>
         step with
         {
