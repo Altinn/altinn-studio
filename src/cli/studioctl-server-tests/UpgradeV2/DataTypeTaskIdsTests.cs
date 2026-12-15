@@ -92,7 +92,7 @@ public sealed class DataTypeTaskIdsTests
     }
 
     [Fact]
-    public async Task ADataTypeThatDoesNotParseIsReportedAndDoesNotKeepTheOthersBack()
+    public async Task ADataTypeThatDoesNotParseIsLeftAsItIsAndDoesNotKeepTheOthersBack()
     {
         var run = await Run(
             """{"dataTypes":[{"id":"a","taskId":7},{"id":"b","taskId":"Task_1"},{"taskId":"Task_2"}]}"""
@@ -102,12 +102,8 @@ public sealed class DataTypeTaskIdsTests
             """{"dataTypes":[{"id":"a","taskId":7},{"id":"b","taskIds":["Task_1"]},{"taskId":"Task_2"}]}""",
             run.Text(AppPaths.Metadata)
         );
-        Assert.Equal(StepStatus.Manual, run.Step(Id).Status);
-        Assert.Equal(
-            ["file.unreadablePart", "metadata.convertTaskId", "file.unreadablePart"],
-            run.Findings.Select(finding => finding.Code)
-        );
-        Assert.Contains("/dataTypes/0/taskId", run.Findings.First().Message, StringComparison.Ordinal);
+        Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
+        Assert.Equal("metadata.convertTaskId", Assert.Single(run.Findings).Code);
     }
 
     [Theory]

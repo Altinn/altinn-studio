@@ -4,7 +4,8 @@ namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 
 /// <summary>
 /// Carries the task of each data type from the <c>taskId</c> a v8 app reads to the <c>taskIds</c> a v9 app reads. A
-/// data type whose list leaves out its v8 task is left to a person.
+/// data type whose list leaves out its v8 task is left to a person. One that cannot be parsed is left as it is, and
+/// <see cref="DataTypes"/> reports it.
 /// </summary>
 internal sealed class DataTypeTaskIds : IMigration
 {
@@ -26,14 +27,8 @@ internal sealed class DataTypeTaskIds : IMigration
             var writeV9 = new V9ApplicationMetadataWriter(file.Edit);
             foreach (var dataType in file.Document.DataTypes)
             {
-                if (
-                    !v8.TryParse(dataType, out var before, out var problem)
-                    || !v9.TryParse(dataType, out var after, out problem)
-                )
-                {
-                    run.Report(Finding.Unreadable(file.Path, problem));
+                if (!v8.TryParse(dataType, out var before, out _) || !v9.TryParse(dataType, out var after, out _))
                     continue;
-                }
 
                 var where = new Evidence(file.Path, dataType.Range.Start.Line, before.Id);
                 if (!TaskBinding.TryCarry(before, after, out var tasks))
