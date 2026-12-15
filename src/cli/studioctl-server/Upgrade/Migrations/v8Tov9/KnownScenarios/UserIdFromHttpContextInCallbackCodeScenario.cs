@@ -29,21 +29,22 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
 /// <para>
 /// The switch uses the class's own <c>IAuthenticationContext</c> field, property or primary constructor parameter, as
 /// an app on 8.6 or later may have. Otherwise it adds one next to the accessor: a parameter after it in the primary
-/// constructor, or in the one constructor that assigns it, with a <c>private readonly</c> field and its assignment.
-/// When nothing else uses the accessor afterwards, it is removed, or replaced where the new one is added. The
-/// constructor changes only when the app neither constructs the class, with <c>new</c> or through
-/// <c>ActivatorUtilities</c>, nor derives from it.
+/// constructor, or in the one constructor that assigns it, as <c>_accessor = accessor</c> or
+/// <c>this._accessor = accessor</c>, with a <c>private readonly</c> field and its assignment. When nothing else uses
+/// the accessor afterwards, it is removed, or replaced where the new one is added. The constructor changes only when
+/// the app neither constructs the class, with <c>new</c> or through <c>ActivatorUtilities</c>, nor derives from it.
 /// </para>
 /// <para>
 /// Left alone, without a message: a class that implements none of these, such as a gateway or a payment processor,
 /// whose code v9 also runs in a user's request, where the switch could only lose an enterprise user's id; a class with
 /// more than one constructor or part, a constructor with an optional parameter, code excluded by a preprocessor
-/// condition, reads through more than one accessor, an accessor field declared together with another, or no place for
-/// the new parameter; reads in a constructor, an initializer, a static member, an expression tree or a query
-/// expression's clauses, through an accessor that is not a member of the class, or whose value is discarded; and every
-/// other read of the user, such as <c>UserHelper.GetUserContext</c>, <c>GetPartyIdAsInt</c>, another claim, the user
-/// id claim itself or its value without <c>?.</c>, <c>Claims</c>, the Authorization header or an
-/// <c>is Authenticated.User</c> test. The v9 build reports them.
+/// condition, reads through more than one accessor, an accessor field declared together with another or assigned
+/// through an expression other than <c>this</c>, or no place for the new parameter; reads in a constructor, an
+/// initializer, a static member, an expression tree or a query expression's clauses, through an accessor that is not a
+/// member of the class, or whose value is discarded; and every other read of the user, such as
+/// <c>UserHelper.GetUserContext</c>, <c>GetPartyIdAsInt</c>, another claim, the user id claim itself or its value
+/// without <c>?.</c>, <c>Claims</c>, the Authorization header or an <c>is Authenticated.User</c> test. The v9 build
+/// reports them.
 /// </para>
 /// <para>
 /// The switch works anywhere in the class: in a user's request it gives the id the v8 read gave, except for an
@@ -718,6 +719,7 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
                 if (
                     statement.Expression is AssignmentExpressionSyntax assignment
                     && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
+                    && IsOwnMember(assignment.Left)
                     && Equal(model.GetSymbolInfo(assignment.Left).Symbol, accessor)
                     && ParameterOf(model, assignment.Right, constructor.ParameterList) is { } assigned
                 )
@@ -751,6 +753,13 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
                     .Concat(References(model, declaration, parameter))
                     .All(name => rewritten.Any(node => node.Span.Contains(name.Span)));
         }
+
+        /// <summary>
+        /// Whether <paramref name="member"/> is written as a member of the instance itself, <c>_member</c> or
+        /// <c>this._member</c>, rather than of what an expression gives, such as a call, which must still run.
+        /// </summary>
+        private static bool IsOwnMember(ExpressionSyntax member) =>
+            member is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax };
 
         /// <summary>
         /// The parameter of <paramref name="parameters"/> the value is, possibly guarded with <c>?? throw</c>.

@@ -647,6 +647,18 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
     }
 
     [Fact]
+    public void AnAssignmentThroughThis_IsReplaced()
+    {
+        var source = Replace(
+            Prefill,
+            "_httpContextAccessor = httpContextAccessor;",
+            "this._httpContextAccessor = httpContextAccessor;"
+        );
+
+        AssertRewritten(Sdk.V8, source, Prefilled, Warning(source, Read, Replaced));
+    }
+
+    [Fact]
     public void AGuardedAssignment_IsReplacedWhenTheAccessorIsNotUsedElsewhere()
     {
         var source = Replace(
@@ -1711,6 +1723,26 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
         );
 
         AssertLeftAlone(Sdk.V8, Prefill);
+    }
+
+    [Fact]
+    public void AnAccessorAssignedThroughAnExpressionOtherThanThis_IsLeftAlone()
+    {
+        var source = Replace(
+            Replace(
+                Replace(
+                    Prefill,
+                    "private readonly IHttpContextAccessor _httpContextAccessor;",
+                    "private IHttpContextAccessor _httpContextAccessor;"
+                ),
+                "_httpContextAccessor = httpContextAccessor;",
+                "Registered()._httpContextAccessor = httpContextAccessor;"
+            ),
+            Constructor,
+            Constructor + "\n\n        private InstantiationProcessor Registered() => this;"
+        );
+
+        AssertLeftAlone(Sdk.V8, source);
     }
 
     [Fact]
