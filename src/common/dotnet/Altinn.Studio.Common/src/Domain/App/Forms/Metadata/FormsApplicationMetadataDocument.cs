@@ -15,7 +15,7 @@ public
 #else
 internal
 #endif
-sealed class FormsApplicationMetadataDocument
+sealed class FormsApplicationMetadataDocument : IAppDocument
 {
     internal const string DataTypesName = "dataTypes";
 
