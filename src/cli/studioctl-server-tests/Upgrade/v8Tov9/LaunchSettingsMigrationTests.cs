@@ -128,6 +128,34 @@ public sealed class LaunchSettingsMigrationTests : IDisposable
         );
     }
 
+    [Fact]
+    public async Task Preserves_bom_and_crlf_and_emits_lf_when_creating_new_settings()
+    {
+        var crlfWithBom = TextContent
+            .From(
+                "{\r\n  \"profiles\": {\r\n    \"App\": {\r\n      \"commandName\": \"Project\",\r\n      \"applicationUrl\": \"http://localhost:5005\",\r\n      \"dotnetRunMessages\": true\r\n    }\r\n  }\r\n}\r\n",
+                hasBom: true
+            )
+            .Encode();
+        _app.WriteBytes(LaunchSettingsPath, crlfWithBom);
+
+        Assert.True(await Migrate());
+        var updated = _app.ReadBytes(LaunchSettingsPath);
+        Assert.True(updated.AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble));
+        Assert.True(TextContent.TryDecode(updated, out var text));
+        Assert.Equal(ObservedLineEnding.CrLf, text.LineEndings);
+        Assert.False(await Migrate());
+
+        using var fresh = new TempAppFolder();
+        var created = await LaunchSettingsMigration.Plan(fresh.App, TestContext.Current.CancellationToken);
+        fresh.Apply(created);
+        var freshBytes = fresh.ReadBytes(LaunchSettingsPath);
+        Assert.False(freshBytes.AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble));
+        Assert.True(TextContent.TryDecode(freshBytes, out var freshText));
+        Assert.Equal(ObservedLineEnding.Lf, freshText.LineEndings);
+        Assert.True(freshText.HasTrailingNewline);
+    }
+
     private void AssertLaunchSettings(string expected)
     {
         var actual = JsonNode.Parse(_app.Read(LaunchSettingsPath));

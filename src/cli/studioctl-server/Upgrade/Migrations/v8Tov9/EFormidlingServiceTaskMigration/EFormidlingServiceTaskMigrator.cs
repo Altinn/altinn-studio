@@ -106,10 +106,13 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
             return new MigrationResult(findings: findings);
         }
 
+        if (!processFile.TryAsText(out var processDoc))
+            throw new InvalidDataException($"Save {processFile.RelativePath} as UTF-8 before upgrading.");
+
         var settingsRewriter = await AppSettingsEFormidlingRewriter.Read(files, token: token);
         var gate = settingsRewriter.ReadGate();
 
-        var processRewriter = new EFormidlingProcessRewriter(processFile, findings);
+        var processRewriter = new EFormidlingProcessRewriter(processDoc, findings);
         var result = processRewriter.InsertEFormidlingServiceTask(
             config.SendAfterTaskId,
             new TaskUiSettings(files).FindDataTypeForTask(config.SendAfterTaskId, findings),
@@ -135,7 +138,8 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
 
         if (result is EFormidlingInsertResult.Installed { Created: true } installed)
         {
-            edits.Add(await processRewriter.PlanEdit());
+            if (processRewriter.PlanEdit() is { } processEdit)
+                edits.Add(processEdit);
             if (!gate.EnabledEverywhere)
             {
                 var (code, message) = gate.EnabledAnywhere
@@ -241,8 +245,7 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
 
                 // Deliberately the shared prefix of the v8 and v9 method names, so this reads the same
                 // whether or not the registration rewrite has already run over the file.
-                using var reader = new StreamReader(new MemoryStream(file.Bytes.ToArray(), writable: false));
-                if (reader.ReadToEnd().Contains("AddEFormidling", StringComparison.Ordinal))
+                if (RawTextBytes.DecodeLossyUtf8(file.Bytes.Span).Contains("AddEFormidling", StringComparison.Ordinal))
                     return true;
             }
         }

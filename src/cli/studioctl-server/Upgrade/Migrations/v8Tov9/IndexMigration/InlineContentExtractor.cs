@@ -1,4 +1,3 @@
-using System.Text;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
@@ -19,23 +18,28 @@ internal sealed class InlineContentExtractor(UpgradeApp app, CategorizationResul
         for (var i = 0; i < blocks.Count; i++)
         {
             var stem = blocks.Count == 1 ? name : $"{name}-{i}";
-            var bytes = Encoding.UTF8.GetBytes(blocks[i].Content);
-            if (Destination(directory, stem, extension, bytes) is { } path)
+            var content = blocks[i].Content;
+            if (Destination(directory, stem, extension, content) is { } path)
             {
-                edits.Add(new InlineExtraction(app.Create(path, bytes), app.EvidencePath(path)));
+                edits.Add(
+                    new InlineExtraction(
+                        app.CreateText(path, TextContent.From(content).WithLineEnding(LineEnding.Lf)),
+                        app.EvidencePath(path)
+                    )
+                );
             }
         }
         return edits;
     }
 
-    private AppPath? Destination(AppPath directory, string stem, string extension, byte[] bytes)
+    private AppPath? Destination(AppPath directory, string stem, string extension, string content)
     {
         var path = directory.Combine(stem + extension);
         var suffix = 1;
         while (app.Exists(path) || app.DirectoryExists(path))
         {
             // An interrupted application may have installed this asset before retiring the index.
-            if (app.Read(path) is { } existing && existing.Bytes.Span.SequenceEqual(bytes))
+            if (app.HasEquivalentText(path, content))
                 return null;
             path = directory.Combine($"{stem}-{suffix}{extension}");
             suffix++;

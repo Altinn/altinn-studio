@@ -237,7 +237,7 @@ internal sealed class NavigationValidationAdvisor(UpgradeApp app)
         {
             if (app.Read(file) is not { } read)
                 result = (file, null, null);
-            else if (!read.TryDecodeUtf8(out var decoded))
+            else if (!read.TryAsText(out var doc))
                 result = (
                     read.Path,
                     null,
@@ -245,7 +245,7 @@ internal sealed class NavigationValidationAdvisor(UpgradeApp app)
                 );
             else
             {
-                var root = JsonNode.Parse(decoded.Text, documentOptions: AppJsonOptions.Document) as JsonObject;
+                var root = JsonNode.Parse(doc.Text, documentOptions: AppJsonOptions.Document) as JsonObject;
                 result = root is not null
                     ? (read.Path, root, null)
                     : (read.Path, null, $"{app.EvidencePath(read.Path).Value} must contain a JSON object.");

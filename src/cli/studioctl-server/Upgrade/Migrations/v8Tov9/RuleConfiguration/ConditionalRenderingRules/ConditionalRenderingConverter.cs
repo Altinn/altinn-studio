@@ -7,8 +7,6 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// <summary>Converts legacy rules to hidden expressions on the shared layout documents.</summary>
 internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace workspace)
 {
-    private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
-
     internal (
         IReadOnlyList<(AppPath File, int Total, int Converted)> Counts,
         IReadOnlyList<UpgradeFinding> Findings,
@@ -105,7 +103,7 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
             inputs,
             set.Name,
             reader,
-            workspace.DocumentsIn(layouts).Select(page => page.OriginalText),
+            workspace.DocumentsIn(layouts).Select(page => page.Document.Text),
             findings.Add
         );
         var converter = new ExpressionConverter(handler.GetGlobalConstants(), handler.GetAllConditionalFunctions());
@@ -141,7 +139,7 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
             }
 
             // Only a failed conversion embeds the source rule in the generated layout.
-            var original = result.Failure is null ? null : JsonSerializer.Serialize(rule, _jsonOptions);
+            var original = result.Failure is null ? null : JsonSerializer.Serialize(rule, UpgradeJson.Indented);
             var unresolved = new List<InjectionResult>();
             foreach (var componentId in rule.ComponentIds())
             {

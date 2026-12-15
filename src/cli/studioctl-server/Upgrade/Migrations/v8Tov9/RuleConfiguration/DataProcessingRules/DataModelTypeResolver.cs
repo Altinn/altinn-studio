@@ -458,8 +458,9 @@ internal sealed class DataModelTypeResolver
     {
         if (_app.Read(path) is not { } file)
             return null;
-        using var reader = new StreamReader(new MemoryStream(file.Bytes.ToArray(), writable: false));
-        return reader.ReadToEnd();
+        return file.TryAsText(out var doc)
+            ? doc.Text
+            : RawTextBytes.DecodeLossyUtf8(RawTextBytes.StripBom(file.Bytes.Span));
     }
 }
 

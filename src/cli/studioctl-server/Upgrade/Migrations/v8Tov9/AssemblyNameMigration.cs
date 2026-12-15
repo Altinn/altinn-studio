@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.RegularExpressions;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Altinn.Studio.Common.Domain.App;
@@ -78,9 +77,9 @@ internal static partial class AssemblyNameMigration
         {
             if (await app.Read(path, cancellationToken) is not { } file)
                 continue;
-            if (!file.TryDecodeUtf8(out var decoded))
+            if (!file.TryAsText(out var doc))
             {
-                if (OldFile().IsMatch(Encoding.Latin1.GetString(file.Bytes.Span)))
+                if (OldFile().IsMatch(RawTextBytes.DecodeLatin1(file.Bytes.Span)))
                 {
                     var site = UpgradeEvidence.File(app.EvidencePath(file.Path), symbol: OldName + ".dll");
                     builder.Findings.Add(
@@ -93,10 +92,10 @@ internal static partial class AssemblyNameMigration
                 }
                 continue;
             }
-            var renamed = OldFile().Replace(decoded.Text, NewName + ".dll");
-            if (renamed == decoded.Text)
+            var renamed = OldFile().Replace(doc.Text, NewName + ".dll");
+            if (doc.ReplaceVerbatim(renamed) is not { } edit)
                 continue;
-            builder.Edits.Add(file.ReplaceUtf8(renamed));
+            builder.Edits.Add(edit);
             var launch = UpgradeEvidence.File(app.EvidencePath(file.Path), symbol: OldName + ".dll");
             builder.Findings.Add(
                 UpgradeFinding.Changed(
@@ -119,9 +118,9 @@ internal static partial class AssemblyNameMigration
         {
             if (await app.Read(path, cancellationToken) is not { } file)
                 continue;
-            if (!file.TryDecodeUtf8(out var decoded))
+            if (!file.TryAsText(out var doc))
             {
-                if (OldAssemblyInCode().IsMatch(Encoding.Latin1.GetString(file.Bytes.Span)))
+                if (OldAssemblyInCode().IsMatch(RawTextBytes.DecodeLatin1(file.Bytes.Span)))
                 {
                     var site = UpgradeEvidence.File(app.EvidencePath(file.Path), symbol: OldName);
                     builder.Findings.Add(
@@ -134,11 +133,13 @@ internal static partial class AssemblyNameMigration
                 }
                 continue;
             }
-            var text = decoded.Text;
+            var text = doc.Text;
             var matches = OldAssemblyInCode().Matches(text);
             if (matches.Count == 0)
                 continue;
-            builder.Edits.Add(file.ReplaceUtf8(OldAssemblyInCode().Replace(text, NewName)));
+            if (doc.ReplaceVerbatim(OldAssemblyInCode().Replace(text, NewName)) is not { } edit)
+                continue;
+            builder.Edits.Add(edit);
             var line = 1;
             var offset = 0;
             foreach (Match match in matches)

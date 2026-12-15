@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using Altinn.Studio.Common.Domain.App;
 
@@ -106,7 +105,7 @@ internal static class CalculationListMigration
     /// </summary>
     internal static Conversion Convert(byte[] json)
     {
-        var bomLength = json.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? Encoding.UTF8.Preamble.Length : 0;
+        var bomLength = RawTextBytes.BomLength(json);
         var reader = new Utf8JsonReader(json.AsSpan(bomLength), _readerOptions);
         var problems = new List<string>();
         if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)

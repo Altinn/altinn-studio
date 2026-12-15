@@ -1,5 +1,3 @@
-using System.Text;
-using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
@@ -48,6 +46,7 @@ internal sealed class ProjectFileRewriter
     private readonly AppPath _projectPath;
     private readonly string? _projectFilePath;
     private readonly byte[] _originalBytes;
+    private readonly TextFormat _format;
 
     /// <summary>Capture the project once so the proposal describes the exact bytes that were read.</summary>
     public ProjectFileRewriter(AppFile projectFile, string? destinationProjectPath = null)
@@ -55,6 +54,9 @@ internal sealed class ProjectFileRewriter
         _projectPath = projectFile.Path;
         _projectFilePath = destinationProjectPath;
         _originalBytes = projectFile.Bytes.ToArray();
+        _format = projectFile.TryAsText(out var doc)
+            ? doc.Format
+            : new TextFormat(HasBom: false, LineEnding.Lf, HasTrailingNewline: false);
         using var stream = new MemoryStream(_originalBytes, writable: false);
         _originalDoc = XDocument.Load(stream);
         _doc = new XDocument(_originalDoc);
@@ -423,17 +425,10 @@ internal sealed class ProjectFileRewriter
         if (XNode.DeepEquals(_doc, _originalDoc))
             return [];
 
-        var settings = new XmlWriterSettings
-        {
-            OmitXmlDeclaration = true,
-            Indent = true,
-            Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-        };
-        using var buffer = new MemoryStream();
-        using (var writer = XmlWriter.Create(buffer, settings))
-            _doc.WriteTo(writer);
+        var serialized = XmlText.Serialize(_doc, omitXmlDeclaration: true, indent: true);
+        var proposed = TextContent.Create(serialized, _format).Encode();
         cancellationToken.ThrowIfCancellationRequested();
-        return [WorkspaceEdit.Replace(_projectPath, _originalBytes, buffer.ToArray())];
+        return [WorkspaceEdit.Replace(_projectPath, _originalBytes, proposed)];
     }
 }
 

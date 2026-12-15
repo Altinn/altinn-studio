@@ -347,7 +347,7 @@ internal static class MetadataEditor
     }
 
     internal static FormsApplicationMetadata? ParseMetadata(ReadOnlySpan<byte> bytes) =>
-        AppFileText.TryDecode(bytes, out var text, out _) ? FormsApplicationMetadata.Parse(text) : null;
+        TextContent.TryDecode(bytes, out var text) ? FormsApplicationMetadata.Parse(text.Value) : null;
 
     /// <summary>
     /// Compares task declarations across every unchanged data type in a single parse of both documents.
@@ -443,7 +443,7 @@ internal static class MetadataEditor
     ) =>
         original
             .AsSpan(left.Start, left.End - left.Start)
-            .SequenceEqual(revised.AsSpan(right.Start, right.End - right.Start));
+            .Equals(revised.AsSpan(right.Start, right.End - right.Start), StringComparison.Ordinal);
 
     private readonly record struct PropertySpan(int PreviousEnd, int Start, int NameEnd, int ValueStart, int End)
     {

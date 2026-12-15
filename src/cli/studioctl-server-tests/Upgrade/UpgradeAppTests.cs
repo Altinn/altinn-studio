@@ -87,12 +87,16 @@ public sealed class UpgradeAppTests
         app.Write("../Dockerfile", "FROM mcr.microsoft.com/dotnet/sdk:8.0\n");
         var file = Assert.IsType<AppFile>(await app.App.Read(AppPaths.Dockerfile, token));
         Assert.Equal(AppPaths.Dockerfile, file.RelativePath);
-        Assert.True(file.TryDecodeUtf8(out var decoded));
-        Assert.Equal("FROM mcr.microsoft.com/dotnet/sdk:8.0\n", decoded.Text);
+        Assert.True(file.TryAsText(out var doc));
+        Assert.Equal("FROM mcr.microsoft.com/dotnet/sdk:8.0\n", doc.Text);
         Assert.Equal(UpgradeEvidence.File(AppPaths.Dockerfile, 1, "FROM"), file.Evidence(1, "FROM"));
 
-        var replace = file.ReplaceUtf8("FROM mcr.microsoft.com/dotnet/sdk:11.0\n");
-        var stale = file.ReplaceUtf8("FROM mcr.microsoft.com/dotnet/sdk:9.0\n");
+        var replace = Assert.IsType<WorkspaceEdit.WriteFile>(
+            doc.ReplaceVerbatim("FROM mcr.microsoft.com/dotnet/sdk:11.0\n")
+        );
+        var stale = Assert.IsType<WorkspaceEdit.WriteFile>(
+            doc.ReplaceVerbatim("FROM mcr.microsoft.com/dotnet/sdk:9.0\n")
+        );
         UpgradeWorkspace.ApplyDirect(app.Root, [replace]);
         Assert.Equal("FROM mcr.microsoft.com/dotnet/sdk:11.0\n", app.Read("../Dockerfile"));
         Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(app.Root, [stale]));
@@ -101,10 +105,13 @@ public sealed class UpgradeAppTests
         UpgradeWorkspace.ApplyDirect(app.Root, [updated.Delete()]);
         Assert.Null(await app.App.Read(AppPaths.Dockerfile, token));
 
-        UpgradeWorkspace.ApplyDirect(app.Root, [app.App.Create(AppPaths.Dockerfile, "FROM scratch\n")]);
+        UpgradeWorkspace.ApplyDirect(
+            app.Root,
+            [app.App.CreateText(AppPath.Parse(AppPaths.Dockerfile), "FROM scratch\n")]
+        );
         var recreated = Assert.IsType<AppFile>(await app.App.Read(AppPaths.Dockerfile, token));
-        Assert.True(recreated.TryDecodeUtf8(out var recreatedText));
-        Assert.Equal("FROM scratch\n", recreatedText.Text);
+        Assert.True(recreated.TryAsText(out var recreatedDoc));
+        Assert.Equal("FROM scratch\n", recreatedDoc.Text);
     }
 
     [Fact]
@@ -186,5 +193,27 @@ public sealed class UpgradeAppTests
                 return c;
             return char.IsUpper(c) ? char.ToLowerInvariant(c) : char.ToUpperInvariant(c);
         }
+    }
+
+    [Fact]
+    public void HasEquivalentTextAndContentIgnoreBomAndCrLfWhilePreservingBinaryEquality()
+    {
+        using var folder = new TempAppFolder();
+        var textPath = AppPath.Parse("App/wwwroot/custom-css/styles.css");
+        folder.WriteBytes(
+            "wwwroot/custom-css/styles.css",
+            TextContent.From("body {\r\n  color: red;\r\n}\r\n", hasBom: true).Encode()
+        );
+
+        Assert.True(folder.App.HasEquivalentText(textPath, "body {\n  color: red;\n}\n"));
+        Assert.True(folder.App.HasEquivalentContent(textPath, TextContent.From("body {\n  color: red;\n}\n").Encode()));
+        Assert.False(folder.App.HasEquivalentText(textPath, "body {\n  color: blue;\n}\n"));
+
+        var binaryPath = AppPath.Parse("App/wwwroot/logo.bin");
+        byte[] binary = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0xFF];
+        folder.WriteBytes("wwwroot/logo.bin", binary);
+
+        Assert.True(folder.App.HasEquivalentContent(binaryPath, binary));
+        Assert.False(folder.App.HasEquivalentContent(binaryPath, [0x89, 0x50, 0x4E, 0x47, 0x0A, 0xFF]));
     }
 }

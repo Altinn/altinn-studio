@@ -1,8 +1,6 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Altinn.Studio.Common.Domain.App;
@@ -32,7 +30,7 @@ internal sealed class PdfProcessRewriter
     private static readonly AppPath _processPath = AppPath.Parse(AppPaths.Process);
 
     private readonly XDocument _doc;
-    private readonly AppFile _processFile;
+    private readonly TextFile _processDoc;
     private readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
     private readonly XNamespace _bpmndiNs = FormsProcess.BpmnDiagramNamespace;
     private readonly XNamespace _dcNs = FormsProcess.DiagramCoordinatesNamespace;
@@ -40,9 +38,6 @@ internal sealed class PdfProcessRewriter
     private readonly List<UpgradeFinding> _findings = [];
     private readonly List<string> _skippedTasks = new();
     private readonly List<string> _insertedTasks = new();
-    private readonly bool _sourceHadBom;
-    private readonly string _newline;
-    private readonly bool _hadTrailingNewline;
     private bool _addedShapes;
 
     // Standard bpmn.io task shape size and the vertical gap below the source task.
@@ -50,13 +45,10 @@ internal sealed class PdfProcessRewriter
     private const int PdfShapeHeight = 80;
     private const int PdfShapeVerticalGap = 60;
 
-    public PdfProcessRewriter(AppFile processFile, Utf8Text decoded)
+    public PdfProcessRewriter(TextFile processDoc)
     {
-        _processFile = processFile;
-        _sourceHadBom = decoded.HadBom;
-        _newline = decoded.Text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        _hadTrailingNewline = decoded.Text.EndsWith('\n');
-        _doc = XDocument.Parse(decoded.Text);
+        _processDoc = processDoc;
+        _doc = XDocument.Parse(processDoc.Text);
     }
 
     // The CLI has always shown the successful sign-branch insertions before the warnings.
@@ -787,30 +779,5 @@ internal sealed class PdfProcessRewriter
     /// Proposes the process replacement, preserving the source file's encoding
     /// (UTF-8, BOM iff the source had one), newline style and trailing-newline presence.
     /// </summary>
-    public async Task<WorkspaceEdit> PlanEdit()
-    {
-        var settings = new XmlWriterSettings
-        {
-            Async = true,
-            OmitXmlDeclaration = false,
-            Indent = true,
-            // Keep the source newline style rather than the platform default, so the rewrite does
-            // not churn every line ending of the file.
-            NewLineChars = _newline,
-            // Only emit a UTF-8 BOM if the source file had one, so the rewrite does not change encoding.
-            Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: _sourceHadBom),
-        };
-
-        using var buffer = new MemoryStream();
-        await using (var writer = XmlWriter.Create(buffer, settings))
-        {
-            await _doc.WriteToAsync(writer, CancellationToken.None);
-        }
-
-        // XmlWriter does not end the document with a newline; restore it if the source had one.
-        if (_hadTrailingNewline)
-            await buffer.WriteAsync(Encoding.UTF8.GetBytes(_newline));
-
-        return _processFile.Replace(buffer.ToArray());
-    }
+    public WorkspaceEdit? PlanEdit() => _processDoc.ReplacePreservingFormat(XmlText.Serialize(_doc));
 }

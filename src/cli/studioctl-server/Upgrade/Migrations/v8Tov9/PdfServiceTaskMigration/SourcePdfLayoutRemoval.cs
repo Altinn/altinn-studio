@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain.App;
@@ -43,11 +42,10 @@ internal static class SourcePdfLayoutRemoval
         var settingsPath = source.UiFolder.Combine(AppPaths.TaskSettingsFileName);
         if (
             await app.Read(settingsPath, CancellationToken.None) is not { } settingsFile
-            || !settingsFile.TryDecodeUtf8(out var decoded)
+            || !settingsFile.TryAsText(out var settingsDoc)
         )
             return (new(PdfSourceDisposition.InvalidSettings), []);
-        var (text, hadBom) = decoded;
-        if (JsonNode.Parse(text, documentOptions: _lenientOptions) is not JsonObject settings)
+        if (JsonNode.Parse(settingsDoc.Text, documentOptions: _lenientOptions) is not JsonObject settings)
             return (new(PdfSourceDisposition.InvalidSettings), []);
 
         if (IsInPageOrder(settings, name))
@@ -56,12 +54,15 @@ internal static class SourcePdfLayoutRemoval
         if (FindReference(app, source) is { } referrer)
             return (new(PdfSourceDisposition.Referenced, app.EvidencePath(referrer).Value), []);
 
-        if (WithoutPdfLayoutName(text, settings) is not { } updated)
+        if (
+            WithoutPdfLayoutName(settingsDoc.Text, settings) is not { } updated
+            || settingsDoc.ReplaceVerbatim(updated) is not { } settingsEdit
+        )
             return (new(PdfSourceDisposition.UnsafeEdit), []);
 
         // Settings first: should the run stop in between, a layout file nothing names is harmless, while a
         // pdfLayoutName naming a missing layout is not.
-        var edits = new List<WorkspaceEdit> { AppFile.ReplaceText(settingsFile.Path, text, updated, hadBom) };
+        var edits = new List<WorkspaceEdit> { settingsEdit };
         if (
             source.UiFolder.Combine(AppPaths.LayoutsFolderName).TryCombineSegment($"{name}.json", out var layoutPath)
             && await app.Read(layoutPath, CancellationToken.None) is { } layoutFile
@@ -110,7 +111,7 @@ internal static class SourcePdfLayoutRemoval
             .Concat(CodeFiles(app, appFolder))
             .FirstOrDefault(file =>
                 app.Read(file) is { } content
-                && Encoding.UTF8.GetString(content.Bytes.Span).Contains(literal, StringComparison.Ordinal)
+                && RawTextBytes.DecodeLossyUtf8(content.Bytes.Span).Contains(literal, StringComparison.Ordinal)
             );
     }
 

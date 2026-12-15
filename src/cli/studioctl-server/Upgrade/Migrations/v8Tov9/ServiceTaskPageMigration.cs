@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml;
@@ -54,11 +52,6 @@ internal static class ServiceTaskPageMigration
         AllowTrailingCommas = true,
     };
 
-    private static readonly JsonSerializerOptions _serializerOptions = new()
-    {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     /// <summary>
     /// The page Altinn Studio Designer generates for a v8 PDF task. It wrote a <c>Header</c> until August 2026,
     /// which the layout migrations, run before this step, rename to <c>Heading</c>.
@@ -91,7 +84,7 @@ internal static class ServiceTaskPageMigration
         if (processFile is null)
             return builder.Build();
 
-        if (!processFile.TryDecodeUtf8(out var processText))
+        if (!processFile.TryAsText(out var processDoc))
         {
             builder.Findings.Add(UnreadableProcess("invalid UTF-8"));
             return builder.Build();
@@ -100,7 +93,7 @@ internal static class ServiceTaskPageMigration
         List<(string TaskId, string? TaskType)> tasks;
         try
         {
-            tasks = ServiceTasks(XDocument.Parse(processText.Text)).ToList();
+            tasks = ServiceTasks(XDocument.Parse(processDoc.Text)).ToList();
         }
         catch (XmlException ex)
         {
@@ -118,8 +111,8 @@ internal static class ServiceTaskPageMigration
         var hasLayoutSets = layoutSetsFile is not null;
         if (layoutSetsFile is not null)
         {
-            var document = layoutSetsFile.TryDecodeUtf8(out var layoutText)
-                ? V8LayoutSets.Parse(layoutText.Text, out _)
+            var document = layoutSetsFile.TryAsText(out var layoutDoc)
+                ? V8LayoutSets.Parse(layoutDoc.Text, out _)
                 : null;
             if (
                 document is null
@@ -207,13 +200,13 @@ internal static class ServiceTaskPageMigration
 
         var site = UpgradeEvidence.File(files.EvidencePath(settingsFile.Path), symbol: "pages.order");
         var displaySettings = $"{AppPaths.ProjectRelative(AppPaths.Ui)}/{taskId}/{AppPaths.TaskSettingsFileName}";
-        if (!settingsFile.TryDecodeUtf8(out var decoded))
+        if (!settingsFile.TryAsText(out var settingsDoc))
         {
             Unreadable("invalid UTF-8");
             return;
         }
 
-        var text = decoded.Text;
+        var text = settingsDoc.Text;
         JsonObject settings;
         try
         {
@@ -282,9 +275,9 @@ internal static class ServiceTaskPageMigration
             && pdfLayoutName is null
             && HoldsOnlySettings(files, folder, settingsFile.Path, removable);
         if (retire)
-            builder.Edits.Add(settingsFile.Delete());
-        else if (updated is not null)
-            builder.Edits.Add(settingsFile.ReplaceUtf8(updated));
+            builder.Edits.Add(settingsDoc.Delete());
+        else if (updated is not null && settingsDoc.ReplaceVerbatim(updated) is { } settingsEdit)
+            builder.Edits.Add(settingsEdit);
 
         if (updated is not null)
         {
@@ -380,19 +373,19 @@ internal static class ServiceTaskPageMigration
     {
         if (!folder.Combine(AppPaths.LayoutsFolderName).TryCombineSegment($"{name}.json", out var layoutPath))
             return null;
-        if (files.Read(layoutPath) is not { } layoutFile || !layoutFile.TryDecodeUtf8(out var decoded))
+        if (files.Read(layoutPath) is not { } layoutFile || !layoutFile.TryAsText(out var layoutDoc))
             return null;
 
         try
         {
             if (
-                JsonNode.Parse(decoded.Text, documentOptions: _documentOptions) is JsonObject root
+                JsonNode.Parse(layoutDoc.Text, documentOptions: _documentOptions) is JsonObject root
                 && root.All(property => property.Key is "$schema" or "data")
                 && root["data"] is JsonObject { Count: 1 } data
                 && data["layout"] is JsonArray layout
                 && (layout.Count == 0 || JsonNode.DeepEquals(layout, _generatedPage))
             )
-                return new(name, layout.Count == 0, layoutFile.Delete());
+                return new(name, layout.Count == 0, layoutDoc.Delete());
             return null;
         }
         catch (JsonException)
@@ -414,14 +407,14 @@ internal static class ServiceTaskPageMigration
         foreach (var entry in order.Where(entry => StringValue(entry) is { } page && removed.Contains(page)).ToList())
             order.Remove(entry);
 
-        var bytes = Encoding.UTF8.GetBytes(text);
+        var bytes = RawTextBytes.Utf8Bytes(text);
         if (OrderSpan(bytes) is not var (start, end))
             return null;
 
         var result =
-            Encoding.UTF8.GetString(bytes.AsSpan(0, start))
-            + $"[{string.Join(", ", order.Select(entry => entry?.ToJsonString(_serializerOptions) ?? "null"))}]"
-            + Encoding.UTF8.GetString(bytes.AsSpan(end));
+            RawTextBytes.Utf8String(bytes.AsSpan(0, start))
+            + $"[{string.Join(", ", order.Select(entry => entry?.ToJsonString(UpgradeJson.CompactRelaxed) ?? "null"))}]"
+            + RawTextBytes.Utf8String(bytes.AsSpan(end));
         try
         {
             return JsonNode.DeepEquals(JsonNode.Parse(result, documentOptions: _documentOptions), expected)

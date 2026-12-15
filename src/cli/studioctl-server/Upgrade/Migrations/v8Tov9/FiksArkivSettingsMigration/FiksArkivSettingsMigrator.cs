@@ -68,9 +68,9 @@ internal sealed class FiksArkivSettingsMigrator
     /// </summary>
     private static void StripRemovedSettings(AppFile file, List<UpgradeFinding> findings, List<WorkspaceEdit> edits)
     {
-        if (!file.TryDecodeUtf8(out var decoded))
+        if (!file.TryAsText(out var doc))
             throw new InvalidDataException($"Save {file.RelativePath} as UTF-8 before upgrading.");
-        var (original, hadBom) = decoded;
+        var original = doc.Text;
         if (!_settingNames.Any(name => original.Contains(name, StringComparison.OrdinalIgnoreCase)))
             return;
 
@@ -158,7 +158,8 @@ internal sealed class FiksArkivSettingsMigrator
             return;
         }
 
-        edits.Add(AppFile.ReplaceText(file.Path, original, result, hadBom));
+        if (doc.ReplaceVerbatim(result) is { } edit)
+            edits.Add(edit);
         foreach (var flag in removed)
             findings.Add(ReviewRemoval(fileName, flag.Handler, flag.Setting, flag.Enabled, flag.Line));
     }
@@ -224,13 +225,12 @@ internal sealed class FiksArkivSettingsMigrator
 
         // Strict decode, same as the process rewriters: refuse non-UTF-8 rather than misread it, and strip
         // the BOM XDocument.Parse rejects.
-        if (!processFile.TryDecodeUtf8(out var decoded))
+        if (!processFile.TryAsText(out var processDoc))
             throw new InvalidDataException($"Save {processFile.RelativePath} as UTF-8 before upgrading.");
-        var text = decoded.Text;
         XDocument doc;
         try
         {
-            doc = XDocument.Parse(text, LoadOptions.SetLineInfo);
+            doc = XDocument.Parse(processDoc.Text, LoadOptions.SetLineInfo);
         }
         catch (XmlException ex)
         {

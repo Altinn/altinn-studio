@@ -35,13 +35,13 @@ internal static class GeneratedFileContentTypesMigration
                 ]
             );
 
-        if (!processFile.TryDecodeUtf8(out var decoded))
+        if (!processFile.TryAsText(out var processDoc))
             return UnreadableProcess("invalid UTF-8");
 
         FormsProcess process;
         try
         {
-            process = FormsProcess.Parse(decoded.Text);
+            process = FormsProcess.Parse(processDoc.Text);
         }
         catch (XmlException error)
         {
@@ -57,15 +57,14 @@ internal static class GeneratedFileContentTypesMigration
             return new MigrationResult();
 
         var file = AppPaths.ProjectRelative(AppPaths.Metadata);
-        var validUtf8 = source.TryDecodeUtf8(out var decoded);
-        var parsed = validUtf8 ? FormsApplicationMetadata.Parse(decoded.Text) : null;
-        if (parsed is not { HasInvalidDataTypes: false, HasDuplicateDataTypes: false } document)
+        var parsed = source.TryAsText(out var doc) ? FormsApplicationMetadata.Parse(doc.Text) : null;
+        if (doc is null || parsed is not { HasInvalidDataTypes: false, HasDuplicateDataTypes: false } document)
         {
             var reason = parsed switch
             {
                 { HasDuplicateDataTypes: true } => "repeated dataTypes properties",
                 { HasInvalidDataTypes: true } => "expected a dataTypes array",
-                _ when !validUtf8 => "invalid UTF-8",
+                _ when doc is null => "invalid UTF-8",
                 _ => "expected a JSON object",
             };
             return new MigrationResult(
@@ -155,11 +154,8 @@ internal static class GeneratedFileContentTypesMigration
             );
         }
 
-        var edit = source.ReplaceUtf8(text) with
-        {
-            AcceptsLaterRevision = bytes => Valid(MetadataEditor.ParseMetadata(bytes)),
-        };
-        return new MigrationResult(findings: findings, edits: [edit]);
+        var edit = doc.ReplaceVerbatim(text, bytes => Valid(MetadataEditor.ParseMetadata(bytes)));
+        return new MigrationResult(findings: findings, edits: edit is null ? [] : [edit]);
     }
 
     private static string FileProducers(IReadOnlyList<V9GeneratedFile> producers)

@@ -19,7 +19,7 @@ internal static class LayoutJsonComments
         if (!source.Any(token => token.Comment is not null))
             return updated;
 
-        var bytes = Encoding.UTF8.GetBytes(updated);
+        var bytes = RawTextBytes.Utf8Bytes(updated);
         var targets = ReadTokens(updated).ToDictionary(token => token.Anchor, token => token.Offset);
         var insertions = new SortedDictionary<int, List<string>>();
         for (var index = 0; index < source.Count; index++)
@@ -54,14 +54,14 @@ internal static class LayoutJsonComments
         var previous = 0;
         foreach (var (offset, comments) in insertions)
         {
-            output.Append(Encoding.UTF8.GetString(bytes.AsSpan(previous, offset - previous)));
+            output.Append(RawTextBytes.Utf8String(bytes.AsSpan(previous, offset - previous)));
             var lineStart = offset;
             while (lineStart > 0 && bytes[lineStart - 1] != '\n')
                 lineStart--;
             var indentEnd = lineStart;
             while (indentEnd < offset && bytes[indentEnd] is (byte)' ' or (byte)'\t')
                 indentEnd++;
-            var indent = Encoding.UTF8.GetString(bytes.AsSpan(lineStart, indentEnd - lineStart));
+            var indent = RawTextBytes.Utf8String(bytes.AsSpan(lineStart, indentEnd - lineStart));
             if (offset == bytes.Length)
                 output.Append('\n');
             // Terminate line comments before the following JSON token and retain its indentation.
@@ -69,13 +69,13 @@ internal static class LayoutJsonComments
                 output.Append(comment).Append('\n').Append(indent);
             previous = offset;
         }
-        output.Append(Encoding.UTF8.GetString(bytes.AsSpan(previous)));
+        output.Append(RawTextBytes.Utf8String(bytes.AsSpan(previous)));
         return output.ToString();
     }
 
     private static List<Token> ReadTokens(string text)
     {
-        var bytes = Encoding.UTF8.GetBytes(text);
+        var bytes = RawTextBytes.Utf8Bytes(text);
         var reader = new Utf8JsonReader(
             bytes,
             new JsonReaderOptions { CommentHandling = JsonCommentHandling.Allow, AllowTrailingCommas = true }
@@ -91,7 +91,7 @@ internal static class LayoutJsonComments
                     new Token(
                         default,
                         offset,
-                        Encoding.UTF8.GetString(bytes.AsSpan(offset, checked((int)reader.BytesConsumed) - offset))
+                        RawTextBytes.Utf8String(bytes.AsSpan(offset, checked((int)reader.BytesConsumed) - offset))
                     )
                 );
                 continue;

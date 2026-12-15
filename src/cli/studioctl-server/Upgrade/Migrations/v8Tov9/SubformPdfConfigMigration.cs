@@ -56,13 +56,13 @@ internal static class SubformPdfConfigMigration
             return builder.Build();
 
         var process = AppPaths.ProjectRelative(AppPaths.Process);
-        if (!processFile.TryDecodeUtf8(out var decoded))
+        if (!processFile.TryAsText(out var processDoc))
         {
             builder.Findings.Add(UnreadableProcess(process, "invalid UTF-8"));
             return builder.Build();
         }
 
-        var (text, hadBom) = decoded;
+        var text = processDoc.Text;
         XDocument doc;
         try
         {
@@ -140,7 +140,8 @@ internal static class SubformPdfConfigMigration
         }
 
         // The process is written before any copy is removed, so a failure leaves the v8 setup working.
-        builder.Edits.Add(AppFile.ReplaceText(processFile.Path, text, rewritten, hadBom));
+        if (processDoc.ReplaceVerbatim(rewritten) is { } processEdit)
+            builder.Edits.Add(processEdit);
 
         foreach (var plan in applied)
         {

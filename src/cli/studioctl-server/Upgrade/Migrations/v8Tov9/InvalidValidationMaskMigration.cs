@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain.App;
@@ -29,13 +28,13 @@ internal static class InvalidValidationMaskMigration
             var file = await app.Read(path, token);
             if (file is null)
                 continue;
-            if (!file.TryDecodeUtf8(out var decoded))
+            if (!file.TryAsText(out var doc))
                 throw new InvalidDataException($"Save {app.DisplayPath(file.Path)} as UTF-8 before upgrading.");
-            var migrated = AddInvalidMask(decoded.Text);
-            if (migrated == decoded.Text)
+            var migrated = AddInvalidMask(doc.Text);
+            if (doc.ReplaceVerbatim(migrated) is not { } edit)
                 continue;
 
-            edits.Add(file.ReplaceUtf8(migrated));
+            edits.Add(edit);
             var site = UpgradeEvidence.File(app.EvidencePath(file.Path), symbol: "Invalid");
             var displayFile = app.DisplayPath(file.Path);
             findings.Add(
@@ -107,7 +106,7 @@ internal static class InvalidValidationMaskMigration
 
     private static string AddInvalidMask(string content)
     {
-        var utf8 = Encoding.UTF8.GetBytes(content);
+        var utf8 = RawTextBytes.Utf8Bytes(content);
         var reader = new Utf8JsonReader(
             utf8,
             new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }
@@ -132,7 +131,7 @@ internal static class InvalidValidationMaskMigration
             offset = insertion;
         }
         output.Write(utf8, offset, utf8.Length - offset);
-        return Encoding.UTF8.GetString(output.ToArray());
+        return RawTextBytes.Utf8String(output.ToArray());
     }
 
     private static void FindInsertions(

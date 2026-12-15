@@ -1,4 +1,5 @@
 using System.Text;
+using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -256,8 +257,7 @@ internal sealed class NotificationClientMigration
             _file = file;
             _clientMembers = clientMembers;
             _appOrdersBothChannels = appOrdersBothChannels;
-            var text = file.Root.ToFullString();
-            _newLine = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+            _newLine = (file.Document?.Format ?? TextContent.From(file.Root.ToFullString()).Format).NewLine;
             _systemInScope =
                 file.Root.Usings.Any(static u => u.Alias is null && u.Name?.ToString() == "System")
                 || file.Root.DescendantNodes()

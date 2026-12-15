@@ -28,7 +28,7 @@ internal static class DockerfileMigration
         if (await context.App.Read(AppPaths.Dockerfile, context.CancellationToken) is not { } file)
             return new MigrationResult(findings: [UpgradeFinding.Skip("project.noDockerfile", "No Dockerfile found")]);
 
-        if (!file.TryDecodeUtf8(out var decoded))
+        if (!file.TryAsText(out var doc))
             return new MigrationResult(
                 findings:
                 [
@@ -41,23 +41,32 @@ internal static class DockerfileMigration
             );
 
         var imageTag = GetImageTag(targetFramework);
-        using var reader = new StringReader(decoded.Text);
-        var proposed = new StringBuilder();
+        var text = doc.Text;
+        var proposed = new StringBuilder(text.Length);
         var changed = new List<UpgradeEvidence>();
         var current = new List<UpgradeEvidence>();
         var line = 0;
-        while (await reader.ReadLineAsync(context.CancellationToken) is { } original)
+        var pos = 0;
+        while (pos < text.Length)
         {
             line++;
+            var nextLf = text.IndexOf('\n', pos);
+            var contentEnd = nextLf < 0 ? text.Length : nextLf;
+            var hasCr = contentEnd > pos && text[contentEnd - 1] == '\r';
+            var original = text[pos..(hasCr ? contentEnd - 1 : contentEnd)];
+            var lineEnding = string.Empty;
+            if (nextLf >= 0)
+                lineEnding = hasCr ? "\r\n" : "\n";
             var updated = ReplaceImageTag(original, imageTag);
-            proposed.AppendLine(updated);
+            proposed.Append(updated).Append(lineEnding);
             if (updated != original)
                 changed.Add(file.Evidence(line, "FROM"));
             else if (IsDotnetBaseImage(original))
                 current.Add(file.Evidence(line, "FROM"));
+            pos = nextLf < 0 ? text.Length : nextLf + 1;
         }
 
-        if (changed.Count > 0)
+        if (changed.Count > 0 && doc.ReplaceVerbatim(proposed.ToString()) is { } edit)
         {
             return new MigrationResult(
                 findings:
@@ -68,7 +77,7 @@ internal static class DockerfileMigration
                         [.. changed]
                     ),
                 ],
-                edits: [file.Replace(AppFileText.Encode(proposed.ToString()))]
+                edits: [edit]
             );
         }
 

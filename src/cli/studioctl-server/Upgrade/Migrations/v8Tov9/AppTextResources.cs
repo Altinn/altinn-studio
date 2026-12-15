@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 internal abstract record TextResourceFile
 {
-    internal sealed record Readable(AppPath Path, byte[] Source, FormsTextResources Document) : TextResourceFile;
+    internal sealed record Readable(TextFile Source, FormsTextResources Document) : TextResourceFile;
 
     internal sealed record Unreadable(UpgradeFinding Problem) : TextResourceFile;
 }
@@ -34,11 +34,10 @@ internal static class AppTextResources
                     $"Could not read {displayFile}. Check the file and rerun the upgrade."
                 );
 
-            var source = file.Bytes.ToArray();
-            if (!file.TryDecodeUtf8(out var decoded))
+            if (!file.TryAsText(out var source))
                 return Problem("texts.invalidEncoding", $"Save {displayFile} as UTF-8 and rerun the upgrade.");
 
-            var document = FormsTextResources.Parse(decoded.Text, out var error);
+            var document = FormsTextResources.Parse(source.Text, out var error);
             if (document is null)
             {
                 var detail = error.Kind switch
@@ -56,7 +55,7 @@ internal static class AppTextResources
                     error.Line
                 );
             }
-            return new TextResourceFile.Readable(file.Path, source, document);
+            return new TextResourceFile.Readable(source, document);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

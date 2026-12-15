@@ -21,6 +21,7 @@ internal sealed class ScannedCSharpFile
         AppPath evidencePath,
         CompilationUnitSyntax root,
         byte[] content,
+        TextFile? document = null,
         SyntaxTree? original = null
     )
     {
@@ -30,6 +31,7 @@ internal sealed class ScannedCSharpFile
         EvidencePath = evidencePath;
         Root = root;
         Content = content;
+        Document = document;
         Original = original ?? root.SyntaxTree;
     }
 
@@ -55,7 +57,8 @@ internal sealed class ScannedCSharpFile
     // Bind the edit to the bytes that were parsed. A later read could accidentally claim
     // a concurrent change as the input to a rewrite of an older syntax tree.
     internal byte[] Content { get; }
-    internal bool IsUtf8 { get; init; } = true;
+    internal TextFile? Document { get; }
+    internal bool IsUtf8 => Document is not null;
     internal SyntaxTree Original { get; }
     private IList<TextChange>? _changes;
 
@@ -231,11 +234,9 @@ internal sealed class CSharpSourceScanner
                 file.RelativePath,
                 file.EvidencePath,
                 file.Root,
-                file.Content
-            )
-            {
-                IsUtf8 = file.IsUtf8,
-            };
+                file.Content,
+                file.Document
+            );
             files.Add(copy);
             if (_trees.TryGetValue(file, out var tree))
             {
@@ -274,12 +275,14 @@ internal sealed class CSharpSourceScanner
             throw new ArgumentException($"File is not part of this scanner: {file.Path.Value}", nameof(file));
         }
 
-        WorkspaceEdit.WriteFile edit;
-        if (file.IsUtf8)
+        WorkspaceEdit.WriteFile? edit;
+        if (file.Document is { } document)
         {
-            edit = AppFile.RewriteCSharp(file.Path, file.Content, newRoot.ToFullString());
+            edit = document.ReplaceVerbatim(newRoot.ToFullString());
         }
-        else if (!AsciiSourceEdits.TryRewrite(file, newRoot, out var asciiEdit))
+        else if (
+            !AsciiSourceEdits.TryRewrite(file.Path, file.Content, file.Root.SyntaxTree, newRoot, out var asciiEdit)
+        )
         {
             if (_nonAsciiRewriteBlocked.Add(file.RelativePath))
             {
@@ -306,8 +309,9 @@ internal sealed class CSharpSourceScanner
             _pristine ??= Snapshot();
         }
 
-        var content = edit.Proposed;
-        Propose(edit);
+        var content = edit?.Proposed ?? file.Content;
+        if (edit is not null)
+            Propose(edit);
 
         return ReplaceEntry(files, index, file, newRoot, content);
     }
@@ -337,6 +341,7 @@ internal sealed class CSharpSourceScanner
         byte[] content
     )
     {
+        var document = new AppFile(file.Path, content).TryAsText(out var nextDoc) ? nextDoc : null;
         if (_compilation is not null && _trees.Remove(file, out var oldTree))
         {
             // Re-rooting the existing tree keeps the compilation's reference graph intact while the
@@ -353,11 +358,9 @@ internal sealed class CSharpSourceScanner
                 file.EvidencePath,
                 canonicalRoot,
                 content,
+                document,
                 file.Original
-            )
-            {
-                IsUtf8 = file.IsUtf8,
-            };
+            );
             _trees[updatedFile] = newTree;
             files[index] = updatedFile;
             return updatedFile;
@@ -370,11 +373,9 @@ internal sealed class CSharpSourceScanner
             file.EvidencePath,
             newRoot,
             content,
+            document,
             file.Original
-        )
-        {
-            IsUtf8 = file.IsUtf8,
-        };
+        );
         files[index] = updated;
         return updated;
     }
@@ -385,14 +386,14 @@ internal sealed class CSharpSourceScanner
     /// </summary>
     public void Remove(ScannedCSharpFile file)
     {
-        if (!file.IsUtf8)
+        if (file.Document is null)
             throw new InvalidDataException($"Save {file.RelativePath} as UTF-8 before deleting it.");
         if (_edits is null || !_files.Value.Remove(file))
         {
             throw new ArgumentException($"File is not part of this scanner: {file.Path.Value}", nameof(file));
         }
 
-        Propose(WorkspaceEdit.Delete(file.Path, file.Content));
+        Propose(file.Document.Delete());
         if (_compilation is not null && _trees.Remove(file, out var tree))
         {
             ChangeCompilation(_compilation.RemoveSyntaxTrees(tree));
@@ -450,10 +451,9 @@ internal sealed class CSharpSourceScanner
             var bytes = appFile.Bytes.ToArray();
             treesByPath.TryGetValue(path, out var tree);
             var root = tree?.GetCompilationUnitRoot();
-            var isUtf8 = appFile.TryDecodeUtf8(out var decoded);
-            if (isUtf8)
+            if (appFile.TryAsText(out var document))
             {
-                root ??= CSharpSyntaxTree.ParseText(decoded.Text).GetCompilationUnitRoot();
+                root ??= CSharpSyntaxTree.ParseText(document.Text).GetCompilationUnitRoot();
             }
             else
             {
@@ -464,10 +464,15 @@ internal sealed class CSharpSourceScanner
                     continue;
                 }
             }
-            var file = new ScannedCSharpFile(this, actualPath, relativePath, _app.EvidencePath(actualPath), root, bytes)
-            {
-                IsUtf8 = isUtf8,
-            };
+            var file = new ScannedCSharpFile(
+                this,
+                actualPath,
+                relativePath,
+                _app.EvidencePath(actualPath),
+                root,
+                bytes,
+                document
+            );
             files.Add(file);
             if (tree is not null)
                 _trees[file] = tree;

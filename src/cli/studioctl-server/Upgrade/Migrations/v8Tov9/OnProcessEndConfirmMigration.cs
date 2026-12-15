@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
@@ -59,15 +58,14 @@ internal static class OnProcessEndConfirmMigration
             return builder.Build();
         }
 
-        if (!metadataFile.TryDecodeUtf8(out var decoded))
+        if (!metadataFile.TryAsText(out var doc))
             return Unreadable("invalid UTF-8");
-        var (text, hadBom) = decoded;
 
         byte[] json;
         MetadataObject? root;
         try
         {
-            json = Encoding.UTF8.GetBytes(text);
+            json = RawTextBytes.Utf8Bytes(doc.Text);
             root = ReadRoot(json, out var error);
             if (root is null)
                 return Unreadable(error);
@@ -81,7 +79,7 @@ internal static class OnProcessEndConfirmMigration
         var onProcessEnd = root.Find(PropertyName);
         if (onProcessEnd is null)
         {
-            edited = AddProperty(json, root, $"\"{PropertyName}\": {{ \"{ConfirmName}\": true }}");
+            edited = AddProperty(json, root, $"\"{PropertyName}\": {{ \"{ConfirmName}\": true }}", doc.Format.NewLine);
         }
         else if (onProcessEnd.Object is not { } settings)
         {
@@ -117,10 +115,11 @@ internal static class OnProcessEndConfirmMigration
         }
         else
         {
-            edited = AddProperty(json, settings, $"\"{ConfirmName}\": true");
+            edited = AddProperty(json, settings, $"\"{ConfirmName}\": true", doc.Format.NewLine);
         }
 
-        builder.Edits.Add(AppFile.ReplaceText(metadataFile.Path, text, Encoding.UTF8.GetString(edited), hadBom));
+        if (doc.ReplaceVerbatim(RawTextBytes.Utf8String(edited)) is { } edit)
+            builder.Edits.Add(edit);
         builder.Findings.Add(
             UpgradeFinding.Changed(
                 "process.enabledConfirmation",
@@ -148,11 +147,11 @@ internal static class OnProcessEndConfirmMigration
     private static async Task<bool> AlreadyConfirms(UpgradeApp app, CancellationToken token)
     {
         var metadataFile = await app.Read(app.InApp(AppPaths.ProjectRelative(AppPaths.Metadata)), token);
-        if (metadataFile is null || !metadataFile.TryDecodeUtf8(out var decoded))
+        if (metadataFile is null || !metadataFile.TryAsText(out var doc))
             return false;
         try
         {
-            var root = ReadRoot(Encoding.UTF8.GetBytes(decoded.Text), out _);
+            var root = ReadRoot(RawTextBytes.Utf8Bytes(doc.Text), out _);
             return root?.Find(PropertyName)?.Object?.Find(ConfirmName)?.Kind == JsonTokenType.True;
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
@@ -181,17 +180,16 @@ internal static class OnProcessEndConfirmMigration
                 )
             );
 
-        if (!processFile.TryDecodeUtf8(out var decoded))
+        if (!processFile.TryAsText(out var processDoc))
         {
             ReportUnreadableProcess(builder, "invalid UTF-8");
             return null;
         }
-        var processText = decoded.Text;
 
         XDocument doc;
         try
         {
-            doc = XDocument.Parse(processText);
+            doc = XDocument.Parse(processDoc.Text);
         }
         catch (XmlException ex)
         {
@@ -322,13 +320,13 @@ internal static class OnProcessEndConfirmMigration
             var path in app.EnumerateFiles(app.ProjectDirectory, AppPaths.AppSettingsFilePattern, recursive: false)
         )
         {
-            if (app.Read(path) is not { } file || !file.TryDecodeUtf8(out var decoded))
+            if (app.Read(path) is not { } file || !file.TryAsText(out var textDoc))
                 continue;
 
             JsonDocument doc;
             try
             {
-                doc = JsonDocument.Parse(decoded.Text, _settingsOptions);
+                doc = JsonDocument.Parse(textDoc.Text, _settingsOptions);
             }
             catch (JsonException)
             {
@@ -395,12 +393,11 @@ internal static class OnProcessEndConfirmMigration
     /// Adds <paramref name="property"/> after the object's last property, on a line of its own indented like the first
     /// property when that one starts its line, otherwise on the same line. An empty object gets it inline.
     /// </summary>
-    private static byte[] AddProperty(byte[] json, MetadataObject target, string property)
+    private static byte[] AddProperty(byte[] json, MetadataObject target, string property, string newline)
     {
         if (target.FirstPropertyStart is not { } first || target.LastValueEnd is not { } last)
             return Splice(json, target.Start, target.End + 1, $"{{ {property} }}");
 
-        var newline = json.AsSpan().IndexOf("\r\n"u8) >= 0 ? "\r\n" : "\n";
         var insertion = LineIndent(json, first) is { } indent ? $",{newline}{indent}{property}" : $", {property}";
         return Splice(json, last, last, insertion);
     }
@@ -412,15 +409,15 @@ internal static class OnProcessEndConfirmMigration
         while (start > 0 && json[start - 1] is (byte)' ' or (byte)'\t')
             start--;
         return start == 0 || json[start - 1] == (byte)'\n'
-            ? Encoding.UTF8.GetString(json, start, position - start)
+            ? RawTextBytes.Utf8String(json.AsSpan(start, position - start))
             : null;
     }
 
     private static byte[] Splice(byte[] json, int start, int end, string replacement) =>
-        [.. json.AsSpan(0, start), .. Encoding.UTF8.GetBytes(replacement), .. json.AsSpan(end)];
+        [.. json.AsSpan(0, start), .. RawTextBytes.Utf8Bytes(replacement), .. json.AsSpan(end)];
 
     private static string Raw(byte[] json, MetadataProperty property) =>
-        Encoding.UTF8.GetString(json, property.ValueStart, property.ValueEnd - property.ValueStart);
+        RawTextBytes.Utf8String(json.AsSpan(property.ValueStart, property.ValueEnd - property.ValueStart));
 
     /// <summary>Reads the root object, and the <c>onProcessEnd</c> object in it.</summary>
     private static MetadataObject? ReadRoot(byte[] json, out string error)

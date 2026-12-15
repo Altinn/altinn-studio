@@ -40,8 +40,11 @@ internal sealed class RuleHandlerParser
             Parse(null);
             return;
         }
-        using var reader = new StreamReader(new MemoryStream(file.Bytes.ToArray(), writable: false));
-        Parse(reader.ReadToEnd());
+        Parse(
+            file.TryAsText(out var doc)
+                ? doc.Text
+                : RawTextBytes.DecodeLossyUtf8(RawTextBytes.StripBom(file.Bytes.Span))
+        );
     }
 
     public void Parse(string? jsContent)

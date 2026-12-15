@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Text;
-using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Common.Domain.App;
 
@@ -35,32 +33,24 @@ internal abstract record EFormidlingInsertResult
 internal sealed class EFormidlingProcessRewriter
 {
     private readonly XDocument _doc;
-    private readonly AppPath _processFile;
-    private readonly byte[] _source;
+    private readonly TextFile _processDoc;
     private readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
     private readonly XNamespace _bpmnNs = FormsProcess.BpmnNamespace;
     private readonly XNamespace _bpmndiNs = FormsProcess.BpmnDiagramNamespace;
     private readonly XNamespace _dcNs = FormsProcess.DiagramCoordinatesNamespace;
     private readonly XNamespace _diNs = FormsProcess.DiagramNamespace;
     private readonly List<UpgradeFinding> _findings;
-    private readonly bool _sourceHadBom;
 
     // Standard bpmn.io task shape size and the vertical gap below the anchor task.
     private const int ShapeWidth = 100;
     private const int ShapeHeight = 80;
     private const int ShapeVerticalGap = 60;
 
-    public EFormidlingProcessRewriter(AppFile processFile, List<UpgradeFinding> findings)
+    public EFormidlingProcessRewriter(TextFile processDoc, List<UpgradeFinding> findings)
     {
         _findings = findings;
-        _processFile = processFile.Path;
-        _source = processFile.Bytes.ToArray();
-        var bytes = _source;
-        _sourceHadBom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
-        // XDocument.Parse rejects a leading BOM character, so decode past it.
-        _doc = XDocument.Parse(
-            _sourceHadBom ? Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3) : Encoding.UTF8.GetString(bytes)
-        );
+        _processDoc = processDoc;
+        _doc = XDocument.Parse(processDoc.Text);
     }
 
     /// <summary>
@@ -604,19 +594,5 @@ internal sealed class EFormidlingProcessRewriter
             new XAttribute("y", y.ToString(CultureInfo.InvariantCulture))
         );
 
-    public async Task<WorkspaceEdit> PlanEdit()
-    {
-        var settings = new XmlWriterSettings
-        {
-            Async = true,
-            OmitXmlDeclaration = false,
-            Indent = true,
-            // Only emit a UTF-8 BOM if the source file had one, so the rewrite does not change encoding.
-            Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: _sourceHadBom),
-        };
-        using var buffer = new MemoryStream();
-        await using (var writer = XmlWriter.Create(buffer, settings))
-            await _doc.WriteToAsync(writer, CancellationToken.None);
-        return WorkspaceEdit.Replace(_processFile, _source, buffer.ToArray());
-    }
+    public WorkspaceEdit? PlanEdit() => _processDoc.ReplacePreservingFormat(XmlText.Serialize(_doc));
 }

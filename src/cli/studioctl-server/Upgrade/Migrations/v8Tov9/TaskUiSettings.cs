@@ -38,10 +38,10 @@ internal sealed class TaskUiSettings
         if (files.Read(files.UiPath.Combine(AppPaths.LayoutSetsFileName)) is not { } file)
             return null;
 
-        if (!file.TryDecodeUtf8(out var decoded))
+        if (!file.TryAsText(out var doc))
             return (null, "invalid UTF-8 encoding");
 
-        var document = V8LayoutSets.Parse(decoded.Text, out var error);
+        var document = V8LayoutSets.Parse(doc.Text, out var error);
         return (document, document is null && error != default ? error.ToString() : null);
     }
 

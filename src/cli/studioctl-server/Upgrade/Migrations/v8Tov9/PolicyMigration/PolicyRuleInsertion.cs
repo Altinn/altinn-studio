@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PolicyMigration;
 
@@ -27,25 +28,47 @@ internal abstract record PolicyEdit
 /// </summary>
 internal static partial class PolicyRuleInsertion
 {
-    internal static PolicyEdit Propose(string source, XElement root, int count, Func<PolicyRuleLayout, string> rulesXml)
+    internal static PolicyEdit Propose(
+        TextFile document,
+        XElement root,
+        int count,
+        Func<PolicyRuleLayout, string> rulesXml
+    )
     {
         var prefix = root.GetPrefixOfNamespace(root.Name.Namespace);
         var p = string.IsNullOrEmpty(prefix) ? "" : prefix + ":";
-        var newline = source.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var lines = source.Split('\n').Select(line => line.TrimEnd('\r')).ToList();
-        var index = lines.FindIndex(line =>
+        var newline = document.Format.NewLine;
+        var text = document.Text;
+        var insertionOffset = -1;
+        var index = 0;
+        var pos = 0;
+        while (pos <= text.Length)
         {
-            var text = line.TrimStart();
-            return text.StartsWith($"<{p}ObligationExpressions", StringComparison.Ordinal)
-                || text.StartsWith($"</{p}Policy", StringComparison.Ordinal);
-        });
-        if (index < 0)
+            var nextLf = text.IndexOf('\n', pos);
+            var lineEnd = nextLf < 0 ? text.Length : nextLf;
+            var lineSpan = text.AsSpan(pos, lineEnd - pos);
+            if (lineSpan.Length > 0 && lineSpan[^1] == '\r')
+                lineSpan = lineSpan[..^1];
+            var trimmed = lineSpan.TrimStart();
+            if (
+                trimmed.StartsWith($"<{p}ObligationExpressions", StringComparison.Ordinal)
+                || trimmed.StartsWith($"</{p}Policy", StringComparison.Ordinal)
+            )
+            {
+                insertionOffset = pos;
+                break;
+            }
+            if (nextLf < 0)
+                break;
+            pos = nextLf + 1;
+            index++;
+        }
+        if (insertionOffset < 0)
             return new PolicyEdit.Refused(PolicyEditFailure.NoInsertionPoint);
 
         var (idPrefix, first) = NextRuleId(root);
         ValueList<string> ids = [.. Enumerable.Range(0, count).Select(offset => $"{idPrefix}:{first + offset}")];
-        lines.Insert(index, rulesXml(new PolicyRuleLayout(p, newline, ids)));
-        var result = string.Join(newline, lines);
+        var result = text.Insert(insertionOffset, rulesXml(new PolicyRuleLayout(p, newline, ids)) + newline);
 
         XElement? updatedRoot;
         try

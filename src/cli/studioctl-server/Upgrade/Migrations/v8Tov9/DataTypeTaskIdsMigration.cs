@@ -14,8 +14,8 @@ internal static class DataTypeTaskIdsMigration
             return new MigrationResult();
 
         var file = AppPaths.ProjectRelative(AppPaths.Metadata);
-        var document = source.TryDecodeUtf8(out var decoded) ? FormsApplicationMetadata.Parse(decoded.Text) : null;
-        if (document is null || document.HasInvalidDataTypes)
+        var document = source.TryAsText(out var doc) ? FormsApplicationMetadata.Parse(doc.Text) : null;
+        if (doc is null || document is null || document.HasInvalidDataTypes)
         {
             return new MigrationResult(
                 findings:
@@ -71,12 +71,11 @@ internal static class DataTypeTaskIdsMigration
             );
         }
 
-        var updated = source.ReplaceUtf8(text) with
-        {
-            AcceptsLaterRevision = candidate =>
-                TaskBindingPolicy.Preserves(document, MetadataEditor.ParseMetadata(candidate), edits),
-        };
-        return new MigrationResult(findings: findings, edits: [updated]);
+        var updated = doc.ReplaceVerbatim(
+            text,
+            candidate => TaskBindingPolicy.Preserves(document, MetadataEditor.ParseMetadata(candidate), edits)
+        );
+        return new MigrationResult(findings: findings, edits: updated is null ? [] : [updated]);
     }
 
     private static (TaskIdEdit[] Edits, List<UpgradeFinding> Findings) InspectBindings(

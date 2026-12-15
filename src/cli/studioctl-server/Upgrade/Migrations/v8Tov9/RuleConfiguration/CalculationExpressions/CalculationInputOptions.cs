@@ -28,8 +28,7 @@ internal sealed partial class CalculationInputOptions
         {
             if (reader.App.Read(path) is not { } file)
                 continue;
-            using var stream = new StreamReader(new MemoryStream(file.Bytes.ToArray(), writable: false));
-            if (reader.ReadPage(stream.ReadToEnd()) is not { } bindings)
+            if (!file.TryAsText(out var doc) || reader.ReadPage(doc.Text) is not { } bindings)
                 return new CalculationInputOptions();
 
             foreach (var binding in bindings)

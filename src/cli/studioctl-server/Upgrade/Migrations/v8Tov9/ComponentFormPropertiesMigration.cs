@@ -224,10 +224,10 @@ internal static class ComponentFormPropertiesMigration
     {
         try
         {
-            if (app.Read(path) is not { } file || !file.TryDecodeUtf8(out var decoded))
+            if (app.Read(path) is not { } file || !file.TryAsText(out var doc))
                 return null;
             return JsonNode.Parse(
-                    decoded.Text,
+                    doc.Text,
                     new JsonNodeOptions { PropertyNameCaseInsensitive = true },
                     new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }
                 ) as JsonObject;

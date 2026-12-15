@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain;
@@ -45,12 +44,6 @@ internal static class PdfTaskUiPlanner
         AllowTrailingCommas = true,
     };
 
-    private static readonly JsonSerializerOptions _serializerOptions = new()
-    {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     internal static bool RequiresManualLayoutReview(UpgradeApp app, string taskId, SourceTaskPdfLayout.Custom source)
     {
         if (
@@ -58,12 +51,13 @@ internal static class PdfTaskUiPlanner
             || !source
                 .UiFolder.Combine(AppPaths.LayoutsFolderName)
                 .TryCombineSegment($"{source.PdfLayoutName}.json", out var layoutPath)
-            || TextFile.TryRead(app, layoutPath) is not { } layoutText
+            || app.Read(layoutPath) is not { } layoutFile
+            || !layoutFile.TryAsText(out var layoutDoc)
         )
             return true;
         try
         {
-            var page = JsonNode.Parse(layoutText.Text, documentOptions: _documentOptions);
+            var page = JsonNode.Parse(layoutDoc.Text, documentOptions: _documentOptions);
             return PdfLayoutRetargeting.Retarget(page, source.PdfLayoutName, taskId).Blockers.Count > 0;
         }
         catch (JsonException)
@@ -102,10 +96,10 @@ internal static class PdfTaskUiPlanner
             );
         }
 
-        if (!TryReadJson(app, layoutPath, out var layoutText, out var layout, out var layoutError))
+        if (!TryReadJson(app, layoutPath, out var layoutDoc, out var layout, out var layoutError))
             return UnreadableLayout(app.EvidencePath(layoutPath), taskId, layoutError);
 
-        if (!TryReadJson(app, settingsPath, out var settingsText, out var settings, out var settingsError))
+        if (!TryReadJson(app, settingsPath, out var settingsDoc, out var settings, out var settingsError))
             return UnreadableLayout(app.EvidencePath(settingsPath), taskId, settingsError);
 
         var retargeting = PdfLayoutRetargeting.Retarget(layout, source.PdfLayoutName, taskId);
@@ -121,7 +115,7 @@ internal static class PdfTaskUiPlanner
         )
         {
             return new PdfTaskUi.TaskFolderCopy(
-                CopyWithoutPages(app, source.UiFolder, settings as JsonObject, settingsText),
+                CopyWithoutPages(app, source.UiFolder, settings as JsonObject, settingsDoc),
                 blockers
             );
         }
@@ -130,15 +124,25 @@ internal static class PdfTaskUiPlanner
             new UiFolderFiles([
                 KeyValuePair.Create(
                     AppPaths.TaskSettingsFileName,
-                    settingsText.Encode(
-                        PdfTaskSettings(settingsRoot, source.PdfLayoutName, dataType).ToJsonString(_serializerOptions)
-                    )
+                    TextContent
+                        .Create(
+                            PdfTaskSettings(settingsRoot, source.PdfLayoutName, dataType)
+                                .ToJsonString(UpgradeJson.IndentedRelaxed),
+                            settingsDoc.Format
+                        )
+                        .Encode()
                 ),
                 KeyValuePair.Create(
                     $"layouts/{source.PdfLayoutName}.json",
-                    layoutText.Encode(
-                        LayoutJsonComments.Restore(layoutText.Text, layoutRoot.ToJsonString(_serializerOptions))
-                    )
+                    TextContent
+                        .Create(
+                            LayoutJsonComments.Restore(
+                                layoutDoc.Text,
+                                layoutRoot.ToJsonString(UpgradeJson.IndentedRelaxed)
+                            ),
+                            layoutDoc.Format
+                        )
+                        .Encode()
                 ),
             ]),
             retargeting
@@ -158,14 +162,14 @@ internal static class PdfTaskUiPlanner
     )
     {
         var settingsPath = pdfFolder.Combine(AppPaths.TaskSettingsFileName);
-        if (TextFile.TryRead(app, settingsPath) is not { } settingsTextFile)
+        if (app.Read(settingsPath) is not { } settingsFile || !settingsFile.TryAsText(out var settingsDoc))
             return null;
 
         var options = _documentOptions with { AllowDuplicateProperties = false };
         JsonObject? settings;
         try
         {
-            settings = JsonNode.Parse(settingsTextFile.Text, documentOptions: options) as JsonObject;
+            settings = JsonNode.Parse(settingsDoc.Text, documentOptions: options) as JsonObject;
         }
         catch (JsonException)
         {
@@ -187,7 +191,8 @@ internal static class PdfTaskUiPlanner
             !layouts.TryCombineSegment($"{name}.json", out var pdf)
             || !app.Exists(pdf)
             || !HasCopiedPage(app, taskFolder, layouts, pdf)
-            || TextFile.TryRead(app, pdf) is not { } pdfText
+            || app.Read(pdf) is not { } pdfFile
+            || !pdfFile.TryAsText(out var pdfDoc)
         )
             return null;
 
@@ -196,7 +201,7 @@ internal static class PdfTaskUiPlanner
         {
             // Fixing an unsupported component might make the layout convertible without actually
             // pointing its summaries at the source task. Compare the proposal without writing it.
-            layout = JsonNode.Parse(pdfText.Text, documentOptions: options);
+            layout = JsonNode.Parse(pdfDoc.Text, documentOptions: options);
         }
         catch (JsonException)
         {
@@ -208,7 +213,7 @@ internal static class PdfTaskUiPlanner
         var blockers = PdfLayoutRetargeting.Retarget(proposed, name, taskId).Blockers;
         if (blockers.Count > 0)
             return (name, blockers);
-        if (V9TaskSettingsDocument.Parse(settingsTextFile.Text) is not { } binding)
+        if (V9TaskSettingsDocument.Parse(settingsDoc.Text) is not { } binding)
             return (name, ["the PDF settings contain ambiguous declarations"]);
         if (binding.DefaultDataType is null)
             return (name, ["the PDF settings have no defaultDataType"]);
@@ -229,7 +234,7 @@ internal static class PdfTaskUiPlanner
                 taskLayouts.TryCombineSegment(file.FileName, out var originalPath)
                 && app.Read(originalPath) is { } original
                 && app.Read(file) is { } current
-                && current.Bytes.Span.SequenceEqual(original.Bytes.Span)
+                && TextFile.IsEquivalentContent(current.Bytes.Span, original.Bytes.Span)
             )
                 return true;
         }
@@ -264,7 +269,7 @@ internal static class PdfTaskUiPlanner
         UpgradeApp app,
         AppPath folder,
         JsonObject? settings,
-        TextFile settingsText
+        TextFile settingsDoc
     )
     {
         var copy = UiFolderFiles.CopyOf(app, folder);
@@ -275,23 +280,29 @@ internal static class PdfTaskUiPlanner
         pages["order"] = new JsonArray();
         return copy.With(
             AppPaths.TaskSettingsFileName,
-            settingsText.Encode(
-                LayoutJsonComments.Restore(settingsText.Text, copiedSettings.ToJsonString(_serializerOptions))
-            )
+            TextContent
+                .Create(
+                    LayoutJsonComments.Restore(
+                        settingsDoc.Text,
+                        copiedSettings.ToJsonString(UpgradeJson.IndentedRelaxed)
+                    ),
+                    settingsDoc.Format
+                )
+                .Encode()
         );
     }
 
     private static bool TryReadJson(
         UpgradeApp app,
         AppPath file,
-        [NotNullWhen(true)] out TextFile? text,
+        [NotNullWhen(true)] out TextFile? doc,
         out JsonNode? node,
         out string error
     )
     {
-        if (TextFile.TryRead(app, file) is not { } decoded)
+        if (app.Read(file) is not { } appFile || !appFile.TryAsText(out var decoded))
         {
-            text = null;
+            doc = null;
             node = null;
             error = "invalid UTF-8";
             return false;
@@ -300,13 +311,13 @@ internal static class PdfTaskUiPlanner
         try
         {
             node = JsonNode.Parse(decoded.Text, documentOptions: _documentOptions);
-            text = decoded;
+            doc = decoded;
             error = "";
             return true;
         }
         catch (JsonException ex)
         {
-            text = null;
+            doc = null;
             node = null;
             error = ex.Message;
             return false;
@@ -325,29 +336,4 @@ internal static class PdfTaskUiPlanner
 
     private static string? StringValue(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
-
-    /// <summary>
-    /// A UTF-8 file's text, and the traits a file written in its style keeps: byte order mark, line endings
-    /// and trailing newline.
-    /// </summary>
-    private sealed record TextFile(string Text, bool HadBom)
-    {
-        private string LineEnding => Text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-
-        public static TextFile? TryRead(UpgradeApp app, AppPath path) =>
-            app.Read(path) is { } file && file.TryDecodeUtf8(out var decoded)
-                ? new TextFile(decoded.Text, decoded.HadBom)
-                : null;
-
-        public byte[] Encode(string text)
-        {
-            text = text.Replace("\r\n", "\n", StringComparison.Ordinal);
-            if (LineEnding == "\r\n")
-                text = text.Replace("\n", "\r\n", StringComparison.Ordinal);
-            if (Text.EndsWith('\n'))
-                text += LineEnding;
-
-            return AppFileText.Encode(text, HadBom);
-        }
-    }
 }

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 
@@ -8,12 +9,6 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
 /// </summary>
 internal sealed class AssetsConfigGenerator
 {
-    private static readonly JsonSerializerOptions _jsonOptions = new()
-    {
-        WriteIndented = true,
-        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-    };
-
     private readonly CategorizationResult _categorizationResult;
     private readonly string? _org;
     private readonly string? _app;
@@ -95,12 +90,12 @@ internal sealed class AssetsConfigGenerator
     }
 
     public static byte[] Serialize(BrowserAssetsConfiguration config) =>
-        JsonSerializer.SerializeToUtf8Bytes(config, _jsonOptions);
+        JsonSerializer.SerializeToUtf8Bytes(config, UpgradeJson.IndentedIgnoreNull);
 
     /// <summary>Compare the whole object. Deserializing to the generated type would drop unknown properties.</summary>
     public static AssetsConflict? CheckExisting(byte[] existing, BrowserAssetsConfiguration generated)
     {
-        if (!AppFile.TryDecodeUtf8(existing, out var decoded))
+        if (!TextContent.TryDecode(existing, out var text))
         {
             return new AssetsConflict(AssetsConflictKind.InvalidEncoding);
         }
@@ -113,8 +108,11 @@ internal sealed class AssetsConfigGenerator
                 AllowTrailingCommas = true,
                 CommentHandling = JsonCommentHandling.Skip,
             };
-            var document = JsonNode.Parse(decoded.Text, documentOptions: options);
-            return JsonNode.DeepEquals(document, JsonSerializer.SerializeToNode(generated, _jsonOptions))
+            var document = JsonNode.Parse(text.Value, documentOptions: options);
+            return JsonNode.DeepEquals(
+                document,
+                JsonSerializer.SerializeToNode(generated, UpgradeJson.IndentedIgnoreNull)
+            )
                 ? null
                 : new AssetsConflict(AssetsConflictKind.DifferentContent);
         }

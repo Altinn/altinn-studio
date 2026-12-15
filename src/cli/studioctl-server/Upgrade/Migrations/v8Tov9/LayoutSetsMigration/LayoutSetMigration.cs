@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain;
@@ -14,7 +13,6 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 internal sealed class LayoutSetMigration
 {
     private const string Settings = AppPaths.TaskSettingsFileName;
-    private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
 
     private readonly AppPath? _uiPath;
     private readonly V9UiBindings _bindings;
@@ -52,8 +50,8 @@ internal sealed class LayoutSetMigration
         if (layoutSets is null)
             return new LayoutSetPlan();
         if (
-            !AppFileText.TryDecode(layoutSets, out var text, out _)
-            || V8LayoutSets.Parse(text, out _) is not { } document
+            !TextContent.TryDecode(layoutSets, out var text)
+            || V8LayoutSets.Parse(text.Value, out _) is not { } document
         )
             return LayoutSetPlan.Blocked([LayoutFindings.InvalidMapping()]);
 
@@ -239,7 +237,7 @@ internal sealed class LayoutSetMigration
     private static bool CanResumeCopy(UiFiles source, UiFiles target) =>
         target.All(file =>
             file.Key == Settings
-            || source.TryGetValue(file.Key, out var original) && original.AsSpan().SequenceEqual(file.Value)
+            || source.TryGetValue(file.Key, out var original) && TextFile.IsEquivalentContent(file.Value, original)
         );
 
     private enum Binding
@@ -281,7 +279,7 @@ internal sealed class LayoutSetMigration
             _pendingBindings.Add(LayoutFindings.Binding(_bindings, id, set, missing.Issue, dataType));
             if (source is not null && target is null)
                 _edits.Add(WorkspaceEdit.Create(UiPath($"{id}/{Settings}"), source));
-            else if (source is not null && !source.AsSpan().SequenceEqual(target))
+            else if (source is not null && target is not null && !TextFile.IsEquivalentContent(target, source))
                 _issues.Add(LayoutFindings.SettingsConflict(id, set, id));
             return Binding.Missing;
         }
@@ -318,7 +316,7 @@ internal sealed class LayoutSetMigration
                 return Binding.Blocked;
             }
         }
-        if (proposed is not null && (target is null || !target.AsSpan().SequenceEqual(proposed)))
+        if (proposed is not null && (target is null || !TextFile.IsEquivalentContent(target, proposed)))
             _edits.Add(
                 target is null
                     ? WorkspaceEdit.Create(UiPath($"{id}/{Settings}"), proposed)
@@ -329,7 +327,7 @@ internal sealed class LayoutSetMigration
 
     private static bool SettingsMatch(byte[] expected, byte[] proposed)
     {
-        if (expected.AsSpan().SequenceEqual(proposed))
+        if (TextFile.IsEquivalentContent(proposed, expected))
             return true;
         try
         {
@@ -372,11 +370,9 @@ internal sealed class LayoutSetMigration
     {
         try
         {
-            var content = replacement.Content;
-            if (content.Span.StartsWith(Encoding.UTF8.Preamble))
-                content = content[Encoding.UTF8.Preamble.Length..];
+            var content = RawTextBytes.StripBom(replacement.Content);
             using var settings = JsonDocument.Parse(content);
-            return JsonSerializer.SerializeToUtf8Bytes(settings.RootElement, _jsonOptions);
+            return JsonSerializer.SerializeToUtf8Bytes(settings.RootElement, UpgradeJson.Indented);
         }
         catch (JsonException)
         {
@@ -388,7 +384,7 @@ internal sealed class LayoutSetMigration
     {
         if (existing is null)
         {
-            var proposed = JsonSerializer.SerializeToUtf8Bytes(global, _jsonOptions);
+            var proposed = JsonSerializer.SerializeToUtf8Bytes(global, UpgradeJson.Indented);
             _edits.Add(WorkspaceEdit.Create(UiPath(Settings), proposed));
             return;
         }

@@ -122,7 +122,7 @@ internal sealed class SourceTaskPdfLayoutResolver(TaskUiSettings taskUiSettings)
 
         var evidencePath = EvidencePath(settingsFile.Path);
         var displaySettings = evidencePath.Value;
-        if (!settingsFile.TryDecodeUtf8(out var decoded))
+        if (!settingsFile.TryAsText(out var settingsDoc))
         {
             return new SourceTaskPdfLayout.Unresolved(
                 UpgradeFinding.Warning(
@@ -136,7 +136,7 @@ internal sealed class SourceTaskPdfLayoutResolver(TaskUiSettings taskUiSettings)
 
         try
         {
-            var text = decoded.Text;
+            var text = settingsDoc.Text;
             using var settings = JsonDocument.Parse(text, AppJsonOptions.Document);
             if (V9TaskSettingsDocument.Parse(text) is not { } binding)
             {

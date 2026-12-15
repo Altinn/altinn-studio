@@ -60,11 +60,11 @@ internal sealed class IndentedStringBuilder
             {
                 AppendIndent();
             }
-            _builder.AppendLine(text);
+            _builder.Append(text).Append('\n');
         }
         else
         {
-            _builder.AppendLine();
+            _builder.Append('\n');
         }
         _needsIndent = true;
     }

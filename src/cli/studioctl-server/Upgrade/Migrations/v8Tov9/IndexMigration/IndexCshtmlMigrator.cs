@@ -63,13 +63,13 @@ internal sealed class IndexCshtmlMigrator
                 findings: [UpgradeFinding.Skip("assets.noIndex", "No Index.cshtml found", [IndexFile])]
             );
 
-        if (!indexFile.TryDecodeUtf8(out var decoded))
+        if (!indexFile.TryAsText(out var indexDoc))
         {
             return Review(
                 "Kept Index.cshtml because it could not be read as UTF-8. Check its encoding and rerun the upgrade."
             );
         }
-        var text = decoded.Text;
+        var text = indexDoc.Text;
 
         var directives = IndexFileParser.Directives(text).ToList();
         if (directives.Count > 0)
@@ -202,14 +202,12 @@ internal sealed class IndexCshtmlMigrator
     private async Task<(string Org, string App)?> ReadOrgAndAppFromMetadata(CancellationToken cancellationToken)
     {
         var metadataFile = await _app.Read(_app.InApp(AppPaths.ProjectRelative(AppPaths.Metadata)), cancellationToken);
-        if (metadataFile is null)
+        if (metadataFile is null || !metadataFile.TryAsText(out var metadataDoc))
         {
             return null;
         }
 
-        using var reader = new StreamReader(new MemoryStream(metadataFile.Bytes.ToArray(), writable: false));
-        var json = await reader.ReadToEndAsync(cancellationToken);
-        using var doc = JsonDocument.Parse(json, AppJsonOptions.Document);
+        using var doc = JsonDocument.Parse(metadataDoc.Text, AppJsonOptions.Document);
 
         if (doc.RootElement.TryGetProperty("id", out var idElement))
         {

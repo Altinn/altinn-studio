@@ -61,7 +61,16 @@ internal sealed class UnusedPdfFormatterMigration
                 .ToList();
 
             var blocked = planned
-                .Where(edit => !edit.File.IsUtf8 && !AsciiSourceEdits.TryRewrite(edit.File, edit.Root, out _))
+                .Where(edit =>
+                    !edit.File.IsUtf8
+                    && !AsciiSourceEdits.TryRewrite(
+                        edit.File.Path,
+                        edit.File.Content,
+                        edit.File.Root.SyntaxTree,
+                        edit.Root,
+                        out _
+                    )
+                )
                 .ToList();
             if (blocked.Count > 0)
             {

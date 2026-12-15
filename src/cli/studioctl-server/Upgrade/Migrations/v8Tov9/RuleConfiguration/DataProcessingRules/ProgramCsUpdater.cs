@@ -34,24 +34,19 @@ internal sealed class ProgramCsUpdater(UpgradeApp app)
             return null;
         var updatedRoot = AddNamespace(_updated);
         var updated = updatedRoot.ToFullString();
-        var edit = AppFile.RewriteCSharp(source.File.Path, source.Original, updated);
-        return source.Original.AsSpan().SequenceEqual(edit.Proposed) ? null : (edit, updatedRoot, [.. _registered]);
+        return source.Document.ReplaceVerbatim(updated) is { } edit ? (edit, updatedRoot, [.. _registered]) : null;
     }
 
-    private sealed record Source(AppFile File, byte[] Original, CompilationUnitSyntax Root);
+    private sealed record Source(TextFile Document, CompilationUnitSyntax Root);
 
     private static Source? Read(UpgradeApp app)
     {
         if (app.Read(app.InApp("Program.cs")) is not { } file)
             return null;
-        if (!file.TryDecodeUtf8(out var decoded))
+        if (!file.TryAsText(out var doc))
             return null;
 
-        return new Source(
-            file,
-            file.Bytes.ToArray(),
-            CSharpSyntaxTree.ParseText(decoded.Text).GetCompilationUnitRoot()
-        );
+        return new Source(doc, CSharpSyntaxTree.ParseText(doc.Text).GetCompilationUnitRoot());
     }
 
     private static CompilationUnitSyntax AddNamespace(CompilationUnitSyntax root)

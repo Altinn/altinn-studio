@@ -1,4 +1,3 @@
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
@@ -14,12 +13,6 @@ internal sealed record LayoutMutationResult(int FilesChanged, int Changes);
 /// </summary>
 internal sealed class LayoutMigrationWorkspace
 {
-    private static readonly JsonSerializerOptions _jsonOptions = new()
-    {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     private readonly List<LayoutDocument> _documents;
     private readonly List<LayoutReadFailure> _unreadableFiles;
 
@@ -91,18 +84,17 @@ internal sealed class LayoutMigrationWorkspace
             var observedPath = file.Path;
             var evidencePath = app.EvidencePath(observedPath);
             var displayPath = app.DisplayPath(observedPath);
-            if (!file.TryDecodeUtf8(out var decoded))
+            if (!file.TryAsText(out var doc))
                 throw new InvalidDataException($"Save {displayPath} as UTF-8 before upgrading.");
-            var (text, hadBom) = decoded;
             JsonNode? root;
             try
             {
-                root = ParsePage(text);
+                root = ParsePage(doc.Text);
             }
             catch (JsonException exception)
             {
-                if (ManualRuleMarker.IsPresent(text))
-                    manualLayouts.Add(new ManualLayout(observedPath, evidencePath, text));
+                if (ManualRuleMarker.IsPresent(doc.Text))
+                    manualLayouts.Add(new ManualLayout(observedPath, evidencePath, doc.Text));
                 else
                     unreadableFiles.Add(
                         new LayoutReadFailure(
@@ -129,7 +121,7 @@ internal sealed class LayoutMigrationWorkspace
                 continue;
             }
 
-            documents.Add(new LayoutDocument(observedPath, evidencePath, displayPath, text, hadBom, root));
+            documents.Add(new LayoutDocument(doc, evidencePath, displayPath, root));
         }
 
         return new LayoutMigrationWorkspace(app, uiPath, documents, manualLayouts, unreadableFiles);
@@ -190,10 +182,11 @@ internal sealed class LayoutMigrationWorkspace
         foreach (var document in _documents.Where(static document => document.IsModified))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var text = document.Root.ToJsonString(_jsonOptions);
-            text = LayoutJsonComments.Restore(document.OriginalText, text);
+            var text = document.Root.ToJsonString(UpgradeJson.IndentedRelaxed);
+            text = LayoutJsonComments.Restore(document.Document.Text, text);
             text = ManualRuleMarker.Render(text);
-            edits.Add(AppFile.ReplaceJson(document.Path, text, document.OriginalText, document.HadBom));
+            if (document.Document.ReplaceJson(text) is { } edit)
+                edits.Add(edit);
         }
         return edits;
     }
@@ -212,29 +205,20 @@ internal sealed class LayoutMigrationWorkspace
 
     internal sealed class LayoutDocument
     {
-        public LayoutDocument(
-            AppPath path,
-            AppPath evidencePath,
-            string displayPath,
-            string originalText,
-            bool hadBom,
-            JsonNode root
-        )
+        public LayoutDocument(TextFile document, AppPath evidencePath, string displayPath, JsonNode root)
         {
-            Path = path;
+            Document = document;
             EvidencePath = evidencePath;
             DisplayPath = displayPath;
-            OriginalText = originalText;
-            HadBom = hadBom;
             Root = root;
         }
 
-        public AppPath Path { get; }
+        public TextFile Document { get; }
+        public AppPath Path => Document.Path;
         public AppPath EvidencePath { get; }
         public string RelativePath => EvidencePath.Value;
         public string DisplayPath { get; }
-        public string OriginalText { get; }
-        public bool HadBom { get; }
+        public string OriginalText => Document.Text;
         public JsonNode Root { get; private set; }
         public bool IsModified { get; private set; }
 

@@ -62,8 +62,9 @@ internal sealed class RuleLayoutReader : IDisposable
             if (_app.Read(path) is not { } file)
                 return default;
             path = file.Path;
-            using var reader = new StreamReader(new MemoryStream(file.Bytes.ToArray(), writable: false));
-            if (_json.TryRead(reader.ReadToEnd(), out var options, out var error))
+            if (!file.TryAsText(out var doc))
+                return Failure("The file is not valid UTF-8.", 0);
+            if (_json.TryRead(doc.Text, out var options, out var error))
                 return new OptionFile(LayoutOptionValues.Read(options), null);
             return Failure(error.ToString(), error.Line);
         }

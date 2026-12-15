@@ -55,7 +55,7 @@ public sealed class MigrationPipelineTests
             "Restore",
             async context =>
             {
-                context.Flush([WorkspaceEdit.CreateText(path, "first")]);
+                context.Flush([WorkspaceEdit.Create(path, "first"u8.ToArray())]);
                 var input = await File.ReadAllTextAsync(file, context.CancellationToken);
                 context.Flush([
                     WorkspaceEdit.Replace(path, "first"u8.ToArray(), Encoding.UTF8.GetBytes(input + " second")),

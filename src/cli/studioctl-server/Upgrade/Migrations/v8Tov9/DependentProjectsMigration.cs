@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using System.Text;
 using System.Text.RegularExpressions;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Platform;
@@ -43,12 +42,6 @@ internal static class DependentProjectsMigration
         TimeSpan.FromSeconds(1)
     );
 
-    private static readonly Regex _xmlEncodingPattern = new(
-        @"^\s*<\?xml[^>]*\bencoding\s*=\s*[""']([^""']+)[""']",
-        RegexOptions.CultureInvariant,
-        TimeSpan.FromSeconds(1)
-    );
-
     /// <summary>The element holding a literal framework value, located the way MSBuild reports it.</summary>
     private sealed record Definition(AppPath File, int Line, int Column, string Name, string Value);
 
@@ -59,8 +52,6 @@ internal static class DependentProjectsMigration
         Definition Definition,
         (AppPath Path, IReadOnlyList<AppPath> OtherProjects)? Shared
     );
-
-    private readonly record struct DecodedProject(string Content, Func<string, byte[]> Encode);
 
     internal static Task<MigrationResult> Migrate(UpgradeApp app, Action<IReadOnlyList<WorkspaceEdit>> flushEdits)
     {
@@ -489,8 +480,7 @@ internal static class DependentProjectsMigration
         var file = await upgradeApp.Read(definition.File, CancellationToken.None);
         if (file is null)
             return false;
-        var bytes = file.Bytes.ToArray();
-        if (TryDecode(bytes) is not { } decoded)
+        if (XmlText.TryDecodeProjectXml(file.Bytes.Span) is not { } decoded)
             return false;
         var content = decoded.Content;
         var lineStart = 0;
@@ -521,54 +511,5 @@ internal static class DependentProjectsMigration
 
         flushEdits([file.Replace(decoded.Encode(updated))]);
         return true;
-    }
-
-    /// <summary>
-    /// Decodes a project file in its own encoding: its byte order mark, else its XML declaration, else
-    /// strict UTF-8. Null for invalid UTF-8 or a declared encoding this runtime cannot write, so the file
-    /// is left alone.
-    /// </summary>
-    private static DecodedProject? TryDecode(byte[] bytes)
-    {
-        if (bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble))
-        {
-            return AppFileText.TryDecode(bytes, out var text, out _)
-                ? new DecodedProject(text, static updated => AppFileText.Encode(updated, withBom: true))
-                : null;
-        }
-
-        foreach (
-            var unicode in new Encoding[]
-            {
-                new UnicodeEncoding(bigEndian: false, byteOrderMark: true),
-                new UnicodeEncoding(bigEndian: true, byteOrderMark: true),
-            }
-        )
-        {
-            var preamble = unicode.GetPreamble();
-            if (bytes.AsSpan().StartsWith(preamble))
-            {
-                var text = unicode.GetString(bytes, preamble.Length, bytes.Length - preamble.Length);
-                return new DecodedProject(text, updated => [.. preamble, .. unicode.GetBytes(updated)]);
-            }
-        }
-
-        var declaration = _xmlEncodingPattern.Match(Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, 200)));
-        if (!declaration.Success)
-        {
-            return AppFileText.TryDecode(bytes, out var text, out _)
-                ? new DecodedProject(text, static updated => AppFileText.Encode(updated, withBom: false))
-                : null;
-        }
-
-        try
-        {
-            var declared = Encoding.GetEncoding(declaration.Groups[1].Value);
-            return new DecodedProject(declared.GetString(bytes), declared.GetBytes);
-        }
-        catch (ArgumentException)
-        {
-            return null;
-        }
     }
 }

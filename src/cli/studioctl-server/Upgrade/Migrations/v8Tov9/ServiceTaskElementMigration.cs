@@ -27,10 +27,10 @@ internal static class ServiceTaskElementMigration
             return new MigrationResult();
 
         var process = AppPaths.ProjectRelative(AppPaths.Process);
-        if (!processFile.TryDecodeUtf8(out var decoded))
+        if (!processFile.TryAsText(out var doc))
             return UnreadableProcess(process, "invalid UTF-8");
 
-        var (text, hadBom) = decoded;
+        var text = doc.Text;
         XDocument document;
         try
         {
@@ -83,6 +83,7 @@ internal static class ServiceTaskElementMigration
             );
         }
 
+        var edit = doc.ReplaceVerbatim(updated);
         return new MigrationResult(
             findings:
             [
@@ -93,7 +94,7 @@ internal static class ServiceTaskElementMigration
                     sites
                 ),
             ],
-            edits: [AppFile.ReplaceText(processFile.Path, text, updated, hadBom)]
+            edits: edit is null ? [] : [edit]
         );
     }
 

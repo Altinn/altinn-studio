@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain.App;
@@ -15,13 +13,6 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 internal static class RequiredIndicatorTextMigration
 {
     private const string RequiredLabelKey = "form_filler.required_label";
-
-    private static readonly JsonSerializerOptions _jsonOptions = new()
-    {
-        WriteIndented = true,
-        // Keep "æøå" as they are instead of escaping every non-ASCII character in the file.
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
 
     public static async Task<MigrationResult> Plan(UpgradeApp app, CancellationToken token = default)
     {
@@ -41,13 +32,13 @@ internal static class RequiredIndicatorTextMigration
             var path = app.EvidencePath(resourceFile.Path);
             var fileName = resourceFile.Path.FileName;
             var site = UpgradeEvidence.File(path, symbol: RequiredLabelKey);
-            if (!resourceFile.TryDecodeUtf8(out var decoded))
+            if (!resourceFile.TryAsText(out var doc))
                 throw new InvalidDataException($"Save {path.Value} as UTF-8 before upgrading.");
             JsonNode? root;
             try
             {
                 root = JsonNode.Parse(
-                    decoded.Text,
+                    doc.Text,
                     new JsonNodeOptions { PropertyNameCaseInsensitive = false },
                     new JsonDocumentOptions
                     {
@@ -123,7 +114,7 @@ internal static class RequiredIndicatorTextMigration
                 continue;
 
             // Comments never make it into the node tree, so rewriting the file from it would delete them.
-            if (ContainsComments(decoded.Text))
+            if (ContainsComments(doc.Text))
             {
                 findings.Add(
                     UpgradeFinding.Warning(
@@ -149,9 +140,8 @@ internal static class RequiredIndicatorTextMigration
                 );
             }
 
-            edits.Add(
-                AppFile.ReplaceJson(resourceFile.Path, root.ToJsonString(_jsonOptions), decoded.Text, decoded.HadBom)
-            );
+            if (doc.ReplaceJson(root.ToJsonString(UpgradeJson.IndentedRelaxed)) is { } edit)
+                edits.Add(edit);
         }
 
         return findings.Count == 0 ? NoOverrides() : new MigrationResult(findings, edits);
@@ -188,7 +178,7 @@ internal static class RequiredIndicatorTextMigration
     private static bool ContainsComments(string text)
     {
         var reader = new Utf8JsonReader(
-            Encoding.UTF8.GetBytes(text),
+            RawTextBytes.Utf8Bytes(text),
             new JsonReaderOptions { CommentHandling = JsonCommentHandling.Allow, AllowTrailingCommas = true }
         );
 

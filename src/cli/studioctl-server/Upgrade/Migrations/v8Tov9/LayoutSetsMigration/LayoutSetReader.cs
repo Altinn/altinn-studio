@@ -21,8 +21,8 @@ internal static class LayoutSetReader
     };
 
     internal static JsonObject? ReadObject(byte[] file) =>
-        AppFile.TryDecodeUtf8(file, out var decoded)
-            ? JsonNode.Parse(decoded.Text, documentOptions: _options) as JsonObject
+        TextContent.TryDecode(file, out var text)
+            ? JsonNode.Parse(text.Value, documentOptions: _options) as JsonObject
             : null;
 
     internal static LayoutSet? PlanSet(V8LayoutSet source, IReadOnlySet<string> subforms)

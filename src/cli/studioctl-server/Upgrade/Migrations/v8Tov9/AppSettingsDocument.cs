@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Unicode;
@@ -47,7 +46,7 @@ internal sealed class AppSettingsDocument
         try
         {
             return Utf8.IsValid(bytes)
-                ? JsonNode.Parse(WithoutBom(bytes), documentOptions: _options) as JsonObject
+                ? JsonNode.Parse(RawTextBytes.StripBom(bytes), documentOptions: _options) as JsonObject
                 : null;
         }
         catch (JsonException)
@@ -56,12 +55,9 @@ internal sealed class AppSettingsDocument
         }
     }
 
-    private static ReadOnlySpan<byte> WithoutBom(ReadOnlySpan<byte> bytes) =>
-        bytes.StartsWith(Encoding.UTF8.Preamble) ? bytes[Encoding.UTF8.Preamble.Length..] : bytes;
-
     internal SettingsEdit Remove(IReadOnlySet<string> keys, bool allowTrailingComment = true)
     {
-        var json = WithoutBom(_source);
+        var json = RawTextBytes.StripBom(_source.AsSpan());
         var matches = Locate(json, keys);
         if (matches.Count == 0)
             return new(null, []);

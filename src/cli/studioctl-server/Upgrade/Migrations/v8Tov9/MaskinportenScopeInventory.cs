@@ -216,13 +216,13 @@ internal static class MaskinportenScopeInventory
     private static IEnumerable<string?> FiksTasks(UpgradeApp app)
     {
         var processFile = app.Read(app.InApp(AppPaths.ProjectRelative(AppPaths.Process)));
-        if (processFile is null || !processFile.TryDecodeUtf8(out var decoded))
+        if (processFile is null || !processFile.TryAsText(out var doc))
             return [];
 
         XDocument document;
         try
         {
-            document = XDocument.Parse(decoded.Text);
+            document = XDocument.Parse(doc.Text);
         }
         catch (System.Xml.XmlException)
         {

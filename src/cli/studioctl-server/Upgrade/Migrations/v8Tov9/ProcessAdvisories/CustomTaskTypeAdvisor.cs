@@ -35,13 +35,13 @@ internal static class CustomTaskTypeAdvisor
                 ]
             );
 
-        if (!processFile.TryDecodeUtf8(out var decoded))
+        if (!processFile.TryAsText(out var processDoc))
             return UnreadableProcess("invalid UTF-8");
 
         XDocument doc;
         try
         {
-            doc = XDocument.Parse(decoded.Text);
+            doc = XDocument.Parse(processDoc.Text);
         }
         catch (XmlException ex)
         {

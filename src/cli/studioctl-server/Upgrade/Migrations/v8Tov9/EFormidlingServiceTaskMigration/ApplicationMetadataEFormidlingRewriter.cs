@@ -49,7 +49,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
     /// </summary>
     public LegacyEFormidlingConfiguration? ReadLegacyConfiguration()
     {
-        using var doc = JsonDocument.Parse(StripUtf8Bom(_source), AppJsonOptions.Document);
+        using var doc = JsonDocument.Parse(RawTextBytes.StripBom(_source.AsMemory()), AppJsonOptions.Document);
         if (
             doc.RootElement.ValueKind != JsonValueKind.Object
             || !doc.RootElement.TryGetProperty("eFormidling", out var block)
@@ -170,7 +170,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
         var resultBytes = RemoveSpan(bytes, lineStart, removeEnd, comma);
         try
         {
-            using var _ = JsonDocument.Parse(StripUtf8Bom(resultBytes), AppJsonOptions.Document);
+            using var _ = JsonDocument.Parse(RawTextBytes.StripBom(resultBytes.AsMemory()), AppJsonOptions.Document);
         }
         catch (JsonException ex)
         {
@@ -200,9 +200,8 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
         propertyStart = 0;
         valueEnd = 0;
 
-        var memory = StripUtf8Bom(bytes);
-        var bomLength = bytes.Length - memory.Length;
-        var reader = new Utf8JsonReader(memory.Span, AppJsonOptions.Reader);
+        var bomLength = RawTextBytes.BomLength(bytes);
+        var reader = new Utf8JsonReader(bytes.AsSpan(bomLength), AppJsonOptions.Reader);
         previousEnd = bomLength;
         while (reader.Read())
         {
@@ -247,11 +246,6 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
         Array.Copy(bytes, removeEnd, result, position, bytes.Length - removeEnd);
         return result;
     }
-
-    private static ReadOnlyMemory<byte> StripUtf8Bom(byte[] bytes) =>
-        bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF
-            ? bytes.AsMemory(3)
-            : bytes.AsMemory();
 
     private void ReportRetainedBlock(int propertyStart)
     {

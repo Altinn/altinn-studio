@@ -1,4 +1,3 @@
-using System.Text;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
@@ -25,18 +24,13 @@ internal sealed class DataProcessorFile(UpgradeApp app)
     public (ProcessorWrite Outcome, AppPath RelativePath, WorkspaceEdit? Creation) Plan(string className, string code)
     {
         var path = FilePath(app, className);
-        var content = Encoding.UTF8.GetBytes(code);
-        if (app.Read(path) is { } existing)
+        var generated = TextContent.Create(code, TextFormat.Default);
+        if (app.Exists(path))
         {
-            var same =
-                existing.Bytes.Span.SequenceEqual(content)
-                || (
-                    existing.TryDecodeUtf8(out var existingText)
-                    && existingText.Text.ReplaceLineEndings("\n") == code.ReplaceLineEndings("\n")
-                );
-            return (same ? ProcessorWrite.Unchanged : ProcessorWrite.Conflict, app.EvidencePath(existing.Path), null);
+            var same = app.HasEquivalentText(path, generated);
+            return (same ? ProcessorWrite.Unchanged : ProcessorWrite.Conflict, app.EvidencePath(path), null);
         }
 
-        return (ProcessorWrite.Created, app.EvidencePath(path), app.Create(path, content));
+        return (ProcessorWrite.Created, app.EvidencePath(path), app.CreateText(path, generated));
     }
 }

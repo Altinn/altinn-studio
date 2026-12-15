@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -103,10 +102,9 @@ internal static partial class CalculationMigration
                     candidate.NeedsNullableSchema =
                         converter.MayReturnNull
                         && outputType is "int?" or "long?" or "decimal?" or "double?" or "float?" or "bool?";
-                    if (
-                        (candidate.Expression?.ToJsonString(new JsonSerializerOptions { MaxDepth = 56 }).Length ?? 0)
-                        > 65536
-                    )
+                    if (ExceedsDepth(candidate.Expression, 56))
+                        throw new CalculationRejectedException(CalculationIssue.DepthLimit);
+                    if ((candidate.Expression?.ToJsonString().Length ?? 0) > 65536)
                         throw new CalculationRejectedException(CalculationIssue.ExpressionSize);
                 }
                 catch (NotSupportedException ex)
@@ -175,11 +173,10 @@ internal static partial class CalculationMigration
             var existingFile = app.Read(filePath);
             if (existingFile is not null)
                 filePath = existingFile.Path;
-            var original = existingFile?.Bytes.ToArray();
-            string? sourceText = null;
+            TextFile? existingDocument = null;
             if (existingFile is not null)
             {
-                if (!existingFile.TryDecodeUtf8(out var decoded))
+                if (!existingFile.TryAsText(out var decoded))
                 {
                     foreach (var rule in rules)
                     {
@@ -188,8 +185,9 @@ internal static partial class CalculationMigration
                     }
                     continue;
                 }
-                sourceText = decoded.Text;
+                existingDocument = decoded;
             }
+            var sourceText = existingDocument?.Text;
             var originalContent = sourceText;
             JsonObject document;
             try
@@ -333,7 +331,7 @@ internal static partial class CalculationMigration
                 }
             var content =
                 originalContent == null
-                    ? document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n"
+                    ? document.ToJsonString(UpgradeJson.Indented) + "\n"
                     : AppendDefinitions(originalContent, appended);
             // Don't rewrite an existing file on resumed upgrades unless it actually gained entries.
             if (
@@ -351,12 +349,10 @@ internal static partial class CalculationMigration
                 )
             )
             {
-                var encoded = Encoding.UTF8.GetBytes(content);
-                edits.Add(
-                    original is null
-                        ? WorkspaceEdit.Create(filePath, encoded)
-                        : WorkspaceEdit.Replace(filePath, original, encoded)
-                );
+                if (existingDocument is not { } existingDoc)
+                    edits.Add(app.CreateText(filePath, content));
+                else if (existingDoc.ReplacePreservingFormat(content) is { } edit)
+                    edits.Add(edit);
             }
         }
         var converted = candidates
@@ -487,8 +483,9 @@ internal static partial class CalculationMigration
 
     private static bool ProcessorMayWrite(AppFile file, string target)
     {
-        using var stream = new StreamReader(new MemoryStream(file.Bytes.ToArray(), writable: false));
-        var syntax = CSharpSyntaxTree.ParseText(stream.ReadToEnd()).GetRoot();
+        if (!file.TryAsText(out var doc))
+            return true;
+        var syntax = CSharpSyntaxTree.ParseText(doc.Text).GetRoot();
         if (syntax.ContainsDiagnostics)
             return true;
         foreach (var invocation in syntax.DescendantNodes().OfType<InvocationExpressionSyntax>())
@@ -528,7 +525,7 @@ internal static partial class CalculationMigration
 
     private static string CanonicalizeKeys(string source)
     {
-        var bytes = Encoding.UTF8.GetBytes(source);
+        var bytes = RawTextBytes.Utf8Bytes(source);
         var reader = new Utf8JsonReader(
             bytes,
             new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }
@@ -561,8 +558,8 @@ internal static partial class CalculationMigration
         // Replace only key tokens; comments, Unicode text and expression literals stay intact.
         foreach (var (start, length, name) in replacements.AsEnumerable().Reverse())
         {
-            var offset = Encoding.UTF8.GetCharCount(bytes.AsSpan(0, start));
-            var count = Encoding.UTF8.GetCharCount(bytes.AsSpan(start, length));
+            var offset = RawTextBytes.Utf8CharCount(bytes.AsSpan(0, start));
+            var count = RawTextBytes.Utf8CharCount(bytes.AsSpan(start, length));
             source = source.Remove(offset, count).Insert(offset, JsonSerializer.Serialize(name));
         }
         return source;
@@ -572,7 +569,7 @@ internal static partial class CalculationMigration
     {
         if (definitions.Count == 0)
             return source;
-        var bytes = Encoding.UTF8.GetBytes(source);
+        var bytes = RawTextBytes.Utf8Bytes(source);
         var reader = new Utf8JsonReader(
             bytes,
             new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }
@@ -595,8 +592,8 @@ internal static partial class CalculationMigration
                 lastValueEnd = reader.BytesConsumed;
                 hasItems = true;
             }
-            var close = Encoding.UTF8.GetCharCount(bytes.AsSpan(0, checked((int)reader.TokenStartIndex)));
-            var last = Encoding.UTF8.GetCharCount(bytes.AsSpan(0, checked((int)lastValueEnd)));
+            var close = RawTextBytes.Utf8CharCount(bytes.AsSpan(0, checked((int)reader.TokenStartIndex)));
+            var last = RawTextBytes.Utf8CharCount(bytes.AsSpan(0, checked((int)lastValueEnd)));
             // The tail contains only whitespace, comments and an optional trailing comma.
             var tail = Regex.Replace(source[last..close], @"//[^\r\n]*|/\*.*?\*/", "", RegexOptions.Singleline);
             if (hasItems && !tail.Contains(','))
@@ -605,13 +602,41 @@ internal static partial class CalculationMigration
                 close++;
             }
             var entries = definitions.Select(definition =>
-                definition
-                    .ToJsonString(new JsonSerializerOptions { WriteIndented = true })
-                    .Replace("\n", "\n    ", StringComparison.Ordinal)
+                definition.ToJsonString(UpgradeJson.Indented).Replace("\n", "\n    ", StringComparison.Ordinal)
             );
             return source.Insert(close, "\n    " + string.Join(",\n    ", entries) + "\n  ");
         }
         throw new JsonException("Could not locate the calculation list.");
+    }
+
+    private static bool ExceedsDepth(JsonNode? node, int maxDepth)
+    {
+        if (node is null)
+            return false;
+        var stack = new Stack<(JsonNode Node, int Depth)>();
+        stack.Push((node, 0));
+        while (stack.TryPop(out var current))
+        {
+            if (current.Node is JsonArray array)
+            {
+                var next = current.Depth + 1;
+                if (next > maxDepth)
+                    return true;
+                foreach (var child in array)
+                    if (child is not null)
+                        stack.Push((child, next));
+            }
+            else if (current.Node is JsonObject obj)
+            {
+                var next = current.Depth + 1;
+                if (next > maxDepth)
+                    return true;
+                foreach (var (_, child) in obj)
+                    if (child is not null)
+                        stack.Push((child, next));
+            }
+        }
+        return false;
     }
 
     private static JsonObject Definition(string field, JsonNode? expression) =>

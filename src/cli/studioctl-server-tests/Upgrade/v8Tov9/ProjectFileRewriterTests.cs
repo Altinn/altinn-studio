@@ -255,7 +255,7 @@ public sealed class ProjectFileRewriterTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void SetTargetFramework_WritesUtf8WithoutByteOrderMark(bool hadBom)
+    public void SetTargetFramework_PreservesByteOrderMark(bool hadBom)
     {
         var content = Encoding.UTF8.GetBytes(
             "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"
@@ -267,7 +267,7 @@ public sealed class ProjectFileRewriterTests : IDisposable
         UpgradeWorkspace.ApplyDirect(_app.Root, rewriter.PlanEdits(TestContext.Current.CancellationToken));
 
         var rewritten = _app.ReadBytes("App.csproj");
-        Assert.False(rewritten.AsSpan().StartsWith(Encoding.UTF8.Preamble));
+        Assert.Equal(hadBom, rewritten.AsSpan().StartsWith(Encoding.UTF8.Preamble));
         Assert.Equal("net11.0", XDocument.Load(path).Descendants("TargetFramework").Single().Value);
     }
 

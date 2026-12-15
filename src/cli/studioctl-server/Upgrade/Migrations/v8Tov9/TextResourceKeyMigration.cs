@@ -75,7 +75,8 @@ internal static class TextResourceKeyMigration
     // Conflicts are scoped to one language. Other keys in the same file can still be changed.
     private static MigrationResult PlanFile(UpgradeApp app, TextResourceFile.Readable input)
     {
-        var (path, source, document) = input;
+        var (source, document) = input;
+        var path = source.Path;
         var matches = BuiltInIds(document);
         if (!KeyRenames.Any(rename => matches.Contains(rename.Old)))
             return new MigrationResult();
@@ -115,10 +116,7 @@ internal static class TextResourceKeyMigration
         if (changes.Count == 0)
             return new MigrationResult(findings: findings);
 
-        if (!AppFile.TryDecodeUtf8(source, out var decoded))
-            return new MigrationResult();
-
-        var text = RenameIds(decoded.Text, replacements);
+        var text = RenameIds(source.Text, replacements);
         if (text is null)
             return new MigrationResult(
                 findings:
@@ -132,10 +130,9 @@ internal static class TextResourceKeyMigration
             );
 
         var renamed = changes.ToArray();
-        var edit = AppFile.ReplaceSource(path, source, text) with
-        {
-            AcceptsLaterRevision = bytes => PreservesRenames(bytes, renamed),
-        };
+        var edit = source.ReplaceVerbatim(text, bytes => PreservesRenames(bytes, renamed));
+        if (edit is null)
+            return new MigrationResult(findings: findings);
         findings.Add(
             UpgradeFinding.Changed("texts.renamed", $"Renamed {evidence.Count} text key(s) in {displayFile}", evidence)
         );
@@ -230,9 +227,9 @@ internal static class TextResourceKeyMigration
         IReadOnlyList<(string Old, string New, int Count)> renamed
     )
     {
-        if (!AppFile.TryDecodeUtf8(source, out var decoded))
+        if (!TextContent.TryDecode(source, out var text))
             return false;
-        var document = FormsTextResources.Parse(decoded.Text, out _);
+        var document = FormsTextResources.Parse(text.Value, out _);
         if (document is null)
             return false;
         var matches = BuiltInIds(document);

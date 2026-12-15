@@ -28,10 +28,33 @@ public sealed class DockerfileMigrationTests
         Assert.Equal(input.ReadBytes(AppPaths.Dockerfile), edit.Expected);
         Assert.Equal(edit.Expected, await File.ReadAllBytesAsync(app.App.ResolveOsPath(edit.Path), token));
         var expected =
-            "FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine AS build\n\nFROM mcr.microsoft.com/dotnet/aspnet:11.0-alpine\n";
-        Assert.Equal(expected.ReplaceLineEndings(), Encoding.UTF8.GetString(edit.Proposed));
+            "\uFEFFFROM mcr.microsoft.com/dotnet/sdk:11.0-alpine AS build\r\n\r\nFROM mcr.microsoft.com/dotnet/aspnet:11.0-alpine";
+        Assert.Equal(Encoding.UTF8.GetBytes(expected), edit.Proposed);
 
         app.Apply(result);
         Assert.Empty((await DockerfileMigration.Plan(app.Context, "net11.0")).Edits);
+    }
+
+    [Fact]
+    public async Task MixedLineEndingsArePreservedVerbatim()
+    {
+        using var app = new TempAppFolder();
+        var input = TestApp
+            .Empty()
+            .WithFile(
+                AppPaths.Dockerfile,
+                "FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build\nWORKDIR /src\r\nFROM mcr.microsoft.com/dotnet/aspnet:8.0\n"
+            );
+        app.WriteRepository(input);
+
+        var result = await DockerfileMigration.Plan(app.Context, "net11.0");
+
+        var edit = Assert.IsType<WorkspaceEdit.WriteFile>(Assert.Single(result.Edits));
+        Assert.Equal(
+            Encoding.UTF8.GetBytes(
+                "FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine AS build\nWORKDIR /src\r\nFROM mcr.microsoft.com/dotnet/aspnet:11.0-alpine\n"
+            ),
+            edit.Proposed
+        );
     }
 }

@@ -59,8 +59,10 @@ internal abstract record WorkspaceEdit
 
     internal static WriteFile Create(AppPath path, byte[] content) => new(path, null, content);
 
-    internal static WriteFile CreateText(AppPath path, string text, bool withBom = false) =>
-        new(path, null, AppFileText.Encode(text, withBom));
+    internal static WriteFile CreateText(AppPath path, TextContent content) => new(path, null, content.Encode());
+
+    internal static WriteFile CreateText(AppPath path, string text, TextFormat? format = null) =>
+        CreateText(path, TextContent.Create(text, format ?? TextFormat.Default));
 
     internal static WriteFile Replace(
         AppPath path,

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO.Enumeration;
-using System.Text;
 using System.Text.Json;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Platform;
@@ -247,13 +246,22 @@ internal sealed class UpgradeApp
 
     internal WorkspaceEdit.WriteFile Create(AppPath path, byte[] content) => WorkspaceEdit.Create(path, content);
 
-    internal WorkspaceEdit.WriteFile Create(string relativePath, byte[] content) =>
-        Create(AppPath.Parse(relativePath), content);
+    internal WorkspaceEdit.WriteFile CreateText(AppPath path, TextContent content) =>
+        WorkspaceEdit.CreateText(path, content);
 
-    internal WorkspaceEdit.WriteFile Create(AppPath path, string content) => Create(path, AppFileText.Encode(content));
+    internal WorkspaceEdit.WriteFile CreateText(AppPath path, string content, TextFormat? format = null) =>
+        WorkspaceEdit.CreateText(path, content, format);
 
-    internal WorkspaceEdit.WriteFile Create(string relativePath, string content) =>
-        Create(AppPath.Parse(relativePath), content);
+    internal bool HasEquivalentText(AppPath path, TextContent expected) =>
+        Read(path) is { } file
+        && TextContent.TryDecode(file.Bytes.Span, out var existing)
+        && existing.Equals(expected, TextComparisonOptions.Content);
+
+    internal bool HasEquivalentText(AppPath path, string expectedText) =>
+        HasEquivalentText(path, TextContent.From(expectedText));
+
+    internal bool HasEquivalentContent(AppPath path, ReadOnlySpan<byte> expectedBytes) =>
+        Read(path) is { } file && TextFile.IsEquivalentContent(file.Bytes.Span, expectedBytes);
 
     internal WorkspaceEdit.DeleteEmptyDirectory DeleteDirectory(AppPath directory, bool recursive = false) =>
         WorkspaceEdit.DeleteDirectory(directory, recursive);
@@ -445,8 +453,8 @@ internal sealed class UpgradeApp
         if (Read(AppPaths.Metadata) is { } metadataFile)
         {
             metadataPath = metadataFile.Path;
-            if (metadataFile.TryDecodeUtf8(out var text))
-                metadata = FormsApplicationMetadata.Parse(text.Text);
+            if (metadataFile.TryAsText(out var doc))
+                metadata = FormsApplicationMetadata.Parse(doc.Text);
         }
 
         AppPath? processPath = null;
@@ -454,8 +462,8 @@ internal sealed class UpgradeApp
         if (Read(AppPaths.Process) is { } processFile)
         {
             processPath = processFile.Path;
-            if (processFile.TryDecodeUtf8(out var text))
-                process = FormsProcess.TryParse(text.Text);
+            if (processFile.TryAsText(out var doc))
+                process = FormsProcess.TryParse(doc.Text);
         }
 
         return V9UiBindings.From(metadataPath, metadata, processPath, process);
@@ -750,9 +758,6 @@ internal sealed record AppTarget(IReadOnlyList<Project> Projects, string? Proble
     }
 }
 
-/// <summary>Strict UTF-8 decoded text along with whether the source carried a UTF-8 BOM.</summary>
-internal readonly record struct Utf8Text(string Text, bool HadBom);
-
 /// <summary>A file read from the upgrade workspace, carrying its canonical <see cref="AppPath"/> and exact bytes.</summary>
 internal sealed class AppFile(AppPath path, byte[] bytes)
 {
@@ -760,59 +765,24 @@ internal sealed class AppFile(AppPath path, byte[] bytes)
     internal string RelativePath => path.Value;
     internal ReadOnlyMemory<byte> Bytes => bytes;
 
-    internal bool TryDecodeUtf8(out Utf8Text decoded) => TryDecodeUtf8(bytes, out decoded);
-
-    internal UpgradeEvidence Evidence(int line = 0, string symbol = "") => UpgradeEvidence.File(path, line, symbol);
-
-    internal WorkspaceEdit.WriteFile Replace(byte[] proposed) => WorkspaceEdit.Replace(path, bytes, proposed);
-
-    internal WorkspaceEdit.WriteFile ReplaceUtf8(string proposedText) => ReplaceSource(path, bytes, proposedText);
-
-    internal WorkspaceEdit.DeleteFile Delete() => WorkspaceEdit.Delete(path, bytes);
-
-    internal static bool TryDecodeUtf8(ReadOnlySpan<byte> content, out Utf8Text decoded)
+    internal bool TryAsText([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out TextFile? file)
     {
-        if (AppFileText.TryDecode(content, out var text, out var hadBom))
+        if (TextContent.TryDecode(bytes, out var content))
         {
-            decoded = new Utf8Text(text, hadBom);
+            file = new TextFile(this, content);
             return true;
         }
-        decoded = default;
+
+        file = null;
         return false;
     }
 
-    /// <summary>Uses the actual input as the JSON formatting baseline, preserving BOM and newlines.</summary>
-    internal static WorkspaceEdit.WriteFile ReplaceJson(AppPath path, string updated, string original, bool hadBom)
-    {
-        // Only normalize CRLF and LF. Unicode line separators may be part of JSON string values.
-        var newline = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var text = updated.TrimEnd('\r', '\n').Replace("\r\n", "\n", StringComparison.Ordinal);
-        text = JsonFormatting.Preserve(
-            original.TrimEnd('\r', '\n').Replace("\r\n", "\n", StringComparison.Ordinal),
-            text
-        );
-        if (newline == "\r\n")
-            text = text.Replace("\n", newline, StringComparison.Ordinal);
-        if (original.EndsWith('\n'))
-            text += newline;
-        return WorkspaceEdit.Replace(path, AppFileText.Encode(original, hadBom), AppFileText.Encode(text, hadBom));
-    }
+    internal UpgradeEvidence Evidence(int line = 0, string symbol = "") => UpgradeEvidence.File(path, line, symbol);
 
-    internal static WorkspaceEdit.WriteFile ReplaceText(AppPath path, string original, string updated, bool hadBom) =>
-        WorkspaceEdit.Replace(path, AppFileText.Encode(original, hadBom), AppFileText.Encode(updated, hadBom));
+    internal WorkspaceEdit.WriteFile Replace(
+        byte[] proposed,
+        Func<ReadOnlySpan<byte>, bool>? acceptsLaterRevision = null
+    ) => WorkspaceEdit.Replace(path, bytes, proposed, acceptsLaterRevision);
 
-    internal static WorkspaceEdit.WriteFile ReplaceSource(AppPath path, byte[] original, string updated) =>
-        ReplaceEncoded(path, original, updated, original.AsSpan().StartsWith(Encoding.UTF8.Preamble));
-
-    // The v9 C# rewriters have always emitted UTF-8 without a preamble. Only rewritten files
-    // use this policy. Other document types keep their original encoding.
-    internal static WorkspaceEdit.WriteFile RewriteCSharp(AppPath path, byte[] original, string updated) =>
-        ReplaceEncoded(path, original, updated, withBom: false);
-
-    private static WorkspaceEdit.WriteFile ReplaceEncoded(AppPath path, byte[] original, string updated, bool withBom)
-    {
-        if (!AppFileText.IsValidUtf8(original))
-            throw new InvalidDataException($"Save {path.Value} as UTF-8 before upgrading.");
-        return WorkspaceEdit.Replace(path, original, AppFileText.Encode(updated, withBom));
-    }
+    internal WorkspaceEdit.DeleteFile Delete() => WorkspaceEdit.Delete(path, bytes);
 }

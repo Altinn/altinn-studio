@@ -204,8 +204,7 @@ internal static class GeneratedTypeReferenceFinalizer
             var originalText = file.Root.ToFullString();
             if (await scanner.App.Read(file.Path, cancellationToken) is not { } current)
                 continue;
-            var inputBytes = current.Bytes.ToArray();
-            if (!current.TryDecodeUtf8(out var decoded) || decoded.Text != originalText)
+            if (!current.TryAsText(out var currentDoc) || currentDoc.Text != originalText)
             {
                 continue;
             }
@@ -233,12 +232,16 @@ internal static class GeneratedTypeReferenceFinalizer
                 proposals.Add(proposal);
             }
 
-            if (proposals.Count != projects.Length || proposedText is null || proposedText == originalText)
+            if (
+                proposals.Count != projects.Length
+                || proposedText is null
+                || currentDoc.ReplaceVerbatim(proposedText) is not { } edit
+            )
             {
                 continue;
             }
 
-            edits.Add(AppFile.RewriteCSharp(file.Path, inputBytes, proposedText));
+            edits.Add(edit);
             for (var i = 0; i < projects.Length; i++)
             {
                 projects[i] = proposals[i].Project;

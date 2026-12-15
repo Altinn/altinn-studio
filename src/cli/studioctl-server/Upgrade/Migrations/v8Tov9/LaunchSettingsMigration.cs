@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain.App;
@@ -9,7 +8,6 @@ internal static class LaunchSettingsMigration
 {
     private const string AspNetCoreEnvironment = "ASPNETCORE_ENVIRONMENT";
     private const string DevelopmentEnvironment = "Development";
-    private static readonly JsonSerializerOptions _jsonSerializerOptions = new() { WriteIndented = true };
 
     /// <summary>Brings <c>Properties/launchSettings.json</c> in line with what a v9 app needs.</summary>
     internal static async Task<MigrationResult> Plan(UpgradeApp app, CancellationToken token)
@@ -19,32 +17,58 @@ internal static class LaunchSettingsMigration
         var actualPath = file?.Path ?? path;
         var site = UpgradeEvidence.File(app.EvidencePath(actualPath));
         var displayFile = app.DisplayPath(actualPath);
-        byte[]? bytes = file?.Bytes.ToArray();
         var findings = new List<UpgradeFinding>();
-        string? original = null;
-        if (bytes is not null)
+
+        TextFile? doc = null;
+        JsonObject profiles;
+        if (file is null)
         {
-            // Match the SDK's BOM detection, while retaining the original bytes to guard the replacement.
-            using var reader = new StreamReader(new MemoryStream(bytes));
-            original = await reader.ReadToEndAsync(token);
+            profiles = new JsonObject();
         }
-        var profiles = ReadProfiles(original, findings, site, displayFile);
-        Migrate(profiles);
-        var migrated = profiles.ToJsonString(_jsonSerializerOptions) + Environment.NewLine;
-        if (string.Equals(original, migrated, StringComparison.Ordinal))
-            return new MigrationResult(
-                findings: [UpgradeFinding.Skip("launch.current", "Launch settings already up to date", [site])]
+        else if (file.TryAsText(out var decoded))
+        {
+            doc = decoded;
+            profiles = ReadProfiles(decoded.Text, findings, site, displayFile);
+        }
+        else
+        {
+            findings.Add(
+                UpgradeFinding.Warning(
+                    "launch.invalidJson",
+                    $"Could not parse {displayFile}. Writing standard launch settings.",
+                    [site]
+                )
             );
+            profiles = new JsonObject();
+        }
+
+        Migrate(profiles);
+        var migrated = profiles.ToJsonString(UpgradeJson.Indented);
+
+        WorkspaceEdit.WriteFile edit;
+        if (doc is { } textDoc)
+        {
+            if (textDoc.ReplacePreservingFormat(migrated) is not { } replacement)
+                return new MigrationResult(
+                    findings: [UpgradeFinding.Skip("launch.current", "Launch settings already up to date", [site])]
+                );
+            edit = replacement;
+        }
+        else if (file is not null)
+        {
+            edit = file.Replace(TextContent.Create(migrated, TextFormat.Default).Encode());
+        }
+        else
+        {
+            edit = app.CreateText(path, migrated);
+        }
 
         findings.Add(UpgradeFinding.Changed("launch.updated", "Launch settings migrated", [site]));
-        return new MigrationResult(
-            findings: findings,
-            edits: [new WorkspaceEdit.WriteFile(actualPath, bytes, Encoding.UTF8.GetBytes(migrated))]
-        );
+        return new MigrationResult(findings: findings, edits: [edit]);
     }
 
     private static JsonObject ReadProfiles(
-        string? text,
+        string text,
         List<UpgradeFinding> findings,
         UpgradeEvidence site,
         string displayFile

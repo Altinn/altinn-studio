@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Altinn.Studio.AppDist;
@@ -134,7 +133,7 @@ internal static partial class SchemaRefMigration
     /// </summary>
     private static SchemaValue? FindSchema(byte[] json)
     {
-        var bomLength = json.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? Encoding.UTF8.Preamble.Length : 0;
+        var bomLength = RawTextBytes.BomLength(json);
         var reader = new Utf8JsonReader(json.AsSpan(bomLength), _readerOptions);
         while (reader.Read())
         {

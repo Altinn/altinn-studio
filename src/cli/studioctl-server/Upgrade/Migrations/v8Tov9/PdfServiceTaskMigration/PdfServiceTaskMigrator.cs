@@ -58,8 +58,8 @@ internal sealed class PdfServiceTaskMigrator
         var metadataFile = await files.Read(AppPaths.Metadata, token);
         if (
             metadataFile is null
-            || !metadataFile.TryDecodeUtf8(out var decoded)
-            || FormsApplicationMetadata.Parse(decoded.Text) is not { } metadata
+            || !metadataFile.TryAsText(out var metadataDoc)
+            || FormsApplicationMetadata.Parse(metadataDoc.Text) is not { } metadata
             || PdfMetadataPlan.Create(metadata) is not { } plan
         )
             return [];
@@ -114,7 +114,7 @@ internal sealed class PdfServiceTaskMigrator
             return builder.Build();
         }
 
-        if (!metadataFile.TryDecodeUtf8(out var decoded))
+        if (!metadataFile.TryAsText(out var metadataDoc))
         {
             builder.Findings.Add(
                 UpgradeFinding.Manual(
@@ -127,7 +127,7 @@ internal sealed class PdfServiceTaskMigrator
             );
             return builder.Build();
         }
-        var metadata = FormsApplicationMetadata.Parse(decoded.Text);
+        var metadata = FormsApplicationMetadata.Parse(metadataDoc.Text);
         if (metadata is null)
         {
             builder.Findings.Add(
@@ -263,8 +263,8 @@ internal sealed class PdfServiceTaskMigrator
 
             // Only write when something changed; a run where every insertion was skipped or already
             // satisfied must not reformat the file for nothing.
-            if (processRewriter.HasChanges)
-                builder.Edits.Add(await processRewriter.PlanEdit());
+            if (processRewriter.HasChanges && processRewriter.PlanEdit() is { } processEdit)
+                builder.Edits.Add(processEdit);
             builder.Findings.AddRange(processRewriter.Findings);
             foreach (var taskId in processRewriter.GetInsertedTasks())
             {
@@ -365,13 +365,15 @@ internal sealed class PdfServiceTaskMigrator
         }
 
         // Strip the flag last, so a failure inserting service tasks above leaves metadata untouched.
-        if (plan.Updated != metadata.Source)
+        if (
+            plan.Updated != metadata.Source
+            && metadataDoc.ReplaceVerbatim(
+                plan.Updated,
+                candidate => PdfMetadataPlan.AcceptsRevision(metadata, MetadataEditor.ParseMetadata(candidate))
+            )
+                is { } updated
+        )
         {
-            var updated = metadataFile.ReplaceUtf8(plan.Updated) with
-            {
-                AcceptsLaterRevision = candidate =>
-                    PdfMetadataPlan.AcceptsRevision(metadata, MetadataEditor.ParseMetadata(candidate)),
-            };
             builder.Edits.Add(updated);
         }
 
@@ -395,7 +397,7 @@ internal sealed class PdfServiceTaskMigrator
             return null;
         }
 
-        if (!processFile.TryDecodeUtf8(out var decoded))
+        if (!processFile.TryAsText(out var processDoc))
         {
             builder?.Findings.Add(
                 UpgradeFinding.Manual(
@@ -411,7 +413,7 @@ internal sealed class PdfServiceTaskMigrator
 
         try
         {
-            return new PdfProcessRewriter(processFile, decoded);
+            return new PdfProcessRewriter(processDoc);
         }
         catch (XmlException ex)
         {

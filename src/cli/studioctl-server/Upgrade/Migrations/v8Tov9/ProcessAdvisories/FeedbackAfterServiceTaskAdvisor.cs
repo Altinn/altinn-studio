@@ -46,9 +46,9 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
 
         // Strict decode, same as the process rewriters: refuse non-UTF-8 rather than misread it,
         // and strip the BOM XDocument.Parse rejects.
-        if (!processFile.TryDecodeUtf8(out var decoded))
+        if (!processFile.TryAsText(out var processDoc))
             throw new InvalidDataException($"Save {processFile.RelativePath} as UTF-8 before upgrading.");
-        var doc = XDocument.Parse(decoded.Text);
+        var doc = XDocument.Parse(processDoc.Text);
 
         foreach (var process in doc.Root?.Elements().Where(e => e.Name.LocalName == "process") ?? [])
         {

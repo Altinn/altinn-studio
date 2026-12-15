@@ -74,7 +74,7 @@ internal sealed class ServiceOwnerPolicyMigrator
             );
         }
 
-        if (!policyFile.TryDecodeUtf8(out var decoded))
+        if (!policyFile.TryAsText(out var policyDoc))
         {
             return new MigrationResult(
                 findings:
@@ -89,12 +89,11 @@ internal sealed class ServiceOwnerPolicyMigrator
                 ]
             );
         }
-        var (text, hadBom) = decoded;
 
         XElement root;
         try
         {
-            var doc = XDocument.Parse(text, LoadOptions.SetLineInfo);
+            var doc = XDocument.Parse(policyDoc.Text, LoadOptions.SetLineInfo);
             if (doc.Root is null || doc.Root.Name.LocalName != "Policy")
             {
                 return new MigrationResult(
@@ -189,7 +188,7 @@ internal sealed class ServiceOwnerPolicyMigrator
         if (missing.Count > 0)
         {
             var edit = PolicyRuleInsertion.Propose(
-                text,
+                policyDoc,
                 root,
                 1,
                 layout =>
@@ -197,7 +196,7 @@ internal sealed class ServiceOwnerPolicyMigrator
             );
             if (edit is PolicyEdit.Proposed proposed)
             {
-                replacement = AppFile.ReplaceText(policyFile.Path, text, proposed.Text, hadBom);
+                replacement = policyDoc.ReplaceVerbatim(proposed.Text);
                 findings.Add(
                     UpgradeFinding.Warning(
                         "policy.addedOwnerGrant",
@@ -281,13 +280,12 @@ internal sealed class ServiceOwnerPolicyMigrator
     )
     {
         var metadataFile = await _app.Read(_app.InApp(AppPaths.ProjectRelative(AppPaths.Metadata)), token);
-        if (metadataFile is null)
+        if (metadataFile is null || !metadataFile.TryAsText(out var metadataDoc))
             return (null, null, false);
 
         try
         {
-            using var reader = new StreamReader(new MemoryStream(metadataFile.Bytes.ToArray(), writable: false));
-            using var doc = JsonDocument.Parse(await reader.ReadToEndAsync(token), AppJsonOptions.Document);
+            using var doc = JsonDocument.Parse(metadataDoc.Text, AppJsonOptions.Document);
             var org = doc.RootElement.TryGetProperty("org", out var orgProp) ? orgProp.GetString() : null;
 
             // An app that deletes its own instances at process end does so as the service owner, so
@@ -524,13 +522,13 @@ internal sealed class ServiceOwnerPolicyMigrator
     private IReadOnlySet<string>? EndEventIds()
     {
         var processFile = _app.Read(_app.InApp(AppPaths.ProjectRelative(AppPaths.Process)));
-        if (processFile is null || !processFile.TryDecodeUtf8(out var decoded))
+        if (processFile is null || !processFile.TryAsText(out var processText))
             return null;
 
         XDocument processDoc;
         try
         {
-            processDoc = XDocument.Parse(decoded.Text);
+            processDoc = XDocument.Parse(processText.Text);
         }
         catch (XmlException)
         {

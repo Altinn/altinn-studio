@@ -163,13 +163,13 @@ internal static partial class RemoveHiddenDataSettingMigration
             if (string.Equals(file.Path.Value, baseFile.Value, app.PathComparison))
                 original = file;
 
-            if (!file.TryDecodeUtf8(out var decoded))
+            if (!file.TryAsText(out var doc))
                 continue;
 
             JsonNode? root;
             try
             {
-                root = JsonNode.Parse(decoded.Text, documentOptions: _options);
+                root = JsonNode.Parse(doc.Text, documentOptions: _options);
             }
             catch (JsonException)
             {
@@ -199,11 +199,13 @@ internal static partial class RemoveHiddenDataSettingMigration
     /// </summary>
     private static WorkspaceEdit? TryAddSetting(AppFile file)
     {
-        if (!file.TryDecodeUtf8(out var decoded))
+        if (!file.TryAsText(out var doc))
             return null;
-        var text = decoded.Text;
 
-        if (WithSetting(text) is not { } setting || InsertLines(text, setting.HasSection) is not { } candidate)
+        if (
+            WithSetting(doc.Text) is not { } setting
+            || InsertLines(doc.Text, doc.Format.NewLine, setting.HasSection) is not { } candidate
+        )
             return null;
 
         try
@@ -216,7 +218,7 @@ internal static partial class RemoveHiddenDataSettingMigration
             return null;
         }
 
-        return file.ReplaceUtf8(candidate);
+        return doc.ReplaceVerbatim(candidate);
     }
 
     /// <summary>The file's configuration with the setting added, and whether it had an AppSettings section.</summary>
@@ -255,43 +257,51 @@ internal static partial class RemoveHiddenDataSettingMigration
     /// The text with the setting's line inserted, indented like its neighbors, or null when the opening line of the
     /// section (or of the file) is not on a line of its own.
     /// </summary>
-    private static string? InsertLines(string text, bool hasSection)
+    private static string? InsertLines(string text, string newline, bool hasSection)
     {
-        var lineEnd = text.Contains("\r\n", StringComparison.Ordinal) ? "\r" : "";
-        var lines = text.Split('\n').ToList();
+        var lines = new List<(string Text, int Start)>();
+        var pos = 0;
+        while (pos <= text.Length)
+        {
+            var nextLf = text.IndexOf('\n', pos);
+            var end = nextLf < 0 ? text.Length : nextLf;
+            var contentEnd = end > pos && text[end - 1] == '\r' ? end - 1 : end;
+            lines.Add((text[pos..contentEnd], pos));
+            if (nextLf < 0)
+                break;
+            pos = nextLf + 1;
+        }
+
         var start = hasSection
-            ? lines.FindIndex(line => SectionStartLine().IsMatch(line.TrimEnd('\r')))
-            : lines.FindIndex(line => !IsBlankOrComment(line));
-        if (start < 0 || (!hasSection && lines[start].Trim() != "{"))
+            ? lines.FindIndex(line => SectionStartLine().IsMatch(line.Text))
+            : lines.FindIndex(line => !IsBlankOrComment(line.Text));
+        if (start < 0 || (!hasSection && lines[start].Text.Trim() != "{"))
             return null;
 
-        var next = lines.FindIndex(start + 1, line => !IsBlankOrComment(line));
+        var next = lines.FindIndex(start + 1, line => !IsBlankOrComment(line.Text));
         if (next < 0)
             return null;
 
-        var closesObject = lines[next].TrimStart().StartsWith('}');
+        var closesObject = lines[next].Text.TrimStart().StartsWith('}');
         var comma = closesObject ? "" : ",";
-        var openingIndent = Indent(lines[start]);
+        var openingIndent = Indent(lines[start].Text);
+        string inserted;
         if (hasSection)
         {
             var unit = openingIndent.Length > 0 ? openingIndent : "  ";
-            var indent = closesObject ? openingIndent + unit : Indent(lines[next]);
-            lines.Insert(start + 1, $"{indent}\"{SettingName}\": false{comma}{lineEnd}");
+            var indent = closesObject ? openingIndent + unit : Indent(lines[next].Text);
+            inserted = $"{indent}\"{SettingName}\": false{comma}{newline}";
         }
         else
         {
-            var indent = closesObject || Indent(lines[next]).Length == 0 ? "  " : Indent(lines[next]);
-            lines.InsertRange(
-                start + 1,
-                [
-                    $"{indent}\"{SectionName}\": {{{lineEnd}",
-                    $"{indent}{indent}\"{SettingName}\": false{lineEnd}",
-                    $"{indent}}}{comma}{lineEnd}",
-                ]
-            );
+            var indent = closesObject || Indent(lines[next].Text).Length == 0 ? "  " : Indent(lines[next].Text);
+            inserted =
+                $"{indent}\"{SectionName}\": {{{newline}"
+                + $"{indent}{indent}\"{SettingName}\": false{newline}"
+                + $"{indent}}}{comma}{newline}";
         }
 
-        return string.Join('\n', lines);
+        return text.Insert(lines[start + 1].Start, inserted);
     }
 
     private static bool IsBlankOrComment(string line) =>

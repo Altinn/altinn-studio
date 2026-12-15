@@ -49,7 +49,7 @@ internal sealed class UiFolderFiles
                     file.RelativeTo(folder) is { } relative
                     && _files.TryGetValue(relative.Value, out var content)
                     && app.Read(file) is { } existing
-                    && existing.Bytes.Span.SequenceEqual(content)
+                    && TextFile.IsEquivalentContent(existing.Bytes.Span, content)
                 )
         );
 
@@ -66,7 +66,7 @@ internal sealed class UiFolderFiles
 
             if (app.Read(path) is { } existing)
             {
-                if (!existing.Bytes.Span.SequenceEqual(content))
+                if (!TextFile.IsEquivalentContent(existing.Bytes.Span, content))
                     throw new InvalidOperationException(
                         $"Cannot write {path.Value}, because it exists with other content."
                     );

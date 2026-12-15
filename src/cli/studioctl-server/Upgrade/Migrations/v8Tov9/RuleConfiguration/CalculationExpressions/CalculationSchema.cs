@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -12,7 +11,7 @@ internal sealed partial class CalculationSchema(
     AppPath filePath,
     JsonObject? document,
     bool missing,
-    byte[]? source = null
+    TextFile? source = null
 )
 {
     public AppPath FilePath { get; } = filePath;
@@ -24,13 +23,13 @@ internal sealed partial class CalculationSchema(
         {
             if (app.Read(path) is not { } file)
                 return new(path, null, true);
-            if (!file.TryDecodeUtf8(out var decoded))
+            if (!file.TryAsText(out var doc))
                 return new(file.Path, null, false);
             return new(
                 file.Path,
-                JsonNode.Parse(decoded.Text, documentOptions: new() { AllowDuplicateProperties = false }) as JsonObject,
+                JsonNode.Parse(doc.Text, documentOptions: new() { AllowDuplicateProperties = false }) as JsonObject,
                 false,
-                file.Bytes.ToArray()
+                doc
             );
         }
         catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
@@ -125,12 +124,10 @@ internal sealed partial class CalculationSchema(
         }
         if (!changed || document is null)
             return null;
-        var updated = Encoding.UTF8.GetBytes(
-            document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n"
-        );
-        return source is null
-            ? WorkspaceEdit.Create(FilePath, updated)
-            : WorkspaceEdit.Replace(FilePath, source, updated);
+        var updated = document.ToJsonString(UpgradeJson.Indented) + "\n";
+        return source is { } existing
+            ? existing.ReplacePreservingFormat(updated)
+            : WorkspaceEdit.CreateText(FilePath, updated);
     }
 
     private (JsonObject Properties, string Name, JsonObject Schema)? FindProperty(

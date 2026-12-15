@@ -1,4 +1,3 @@
-using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Common.Domain.App;
@@ -100,14 +99,13 @@ internal sealed class InsertedServiceTaskPolicyMigrator
                 ]
             );
 
-        if (!policyFile.TryDecodeUtf8(out var decoded))
+        if (!policyFile.TryAsText(out var policyDoc))
             return UnreadablePolicy();
-        var (text, hadBom) = decoded;
 
         XElement? root;
         try
         {
-            root = XDocument.Parse(text, LoadOptions.SetLineInfo).Root;
+            root = XDocument.Parse(policyDoc.Text, LoadOptions.SetLineInfo).Root;
         }
         catch (XmlException ex)
         {
@@ -133,7 +131,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
             return new MigrationResult();
 
         var edit = PolicyRuleInsertion.Propose(
-            text,
+            policyDoc,
             root,
             extensions.Count,
             layout => BuildRulesXml(root, extensions, layout)
@@ -172,6 +170,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
                     .Prepend(UpgradeEvidence.File(AppPaths.Policy, e.Rule.SourceLine, "Rule"))
             )
             .Distinct();
+        var replacement = policyDoc.ReplaceVerbatim(proposed.Text);
         return new MigrationResult(
             findings:
             [
@@ -182,7 +181,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
                     [.. evidence]
                 ),
             ],
-            edits: [AppFile.ReplaceText(policyFile.Path, text, proposed.Text, hadBom)]
+            edits: replacement is null ? [] : [replacement]
         );
     }
 
@@ -216,13 +215,13 @@ internal sealed class InsertedServiceTaskPolicyMigrator
     {
         var result = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         var processFile = _app.Read(_app.InApp(AppPaths.ProjectRelative(AppPaths.Process)));
-        if (processFile is null || !processFile.TryDecodeUtf8(out var decoded))
+        if (processFile is null || !processFile.TryAsText(out var processText))
             return result;
 
         XDocument processDoc;
         try
         {
-            processDoc = XDocument.Parse(decoded.Text);
+            processDoc = XDocument.Parse(processText.Text);
         }
         catch (XmlException)
         {
@@ -417,20 +416,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
             )
         );
 
-        var sb = new StringBuilder();
-        var settings = new XmlWriterSettings
-        {
-            OmitXmlDeclaration = true,
-            Indent = true,
-            IndentChars = "  ",
-            NewLineChars = newline,
-        };
-        using (var writer = XmlWriter.Create(sb, settings))
-        {
-            policy.WriteTo(writer);
-        }
-
-        var lines = sb.ToString().Split(newline);
+        var lines = XmlText.Serialize(new XDocument(policy), omitXmlDeclaration: true, indent: true).Split('\n');
         return string.Join(newline, lines[1..^1]);
     }
 

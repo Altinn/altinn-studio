@@ -20,14 +20,13 @@ internal sealed class LegacyRuleInputs(UpgradeApp files)
     );
 
     private static V8LayoutSets? ReadLayoutSets(UpgradeApp app) =>
-        app.Read(app.UiPath.Combine(AppPaths.LayoutSetsFileName)) is { } file && file.TryDecodeUtf8(out var decoded)
-            ? V8LayoutSets.Parse(decoded.Text, out _)
+        app.Read(app.UiPath.Combine(AppPaths.LayoutSetsFileName)) is { } file && file.TryAsText(out var doc)
+            ? V8LayoutSets.Parse(doc.Text, out _)
             : null;
 
     private static FormsApplicationMetadata? ReadMetadata(UpgradeApp app) =>
-        app.Read(app.InApp(AppPaths.ProjectRelative(AppPaths.Metadata))) is { } file
-        && file.TryDecodeUtf8(out var decoded)
-            ? FormsApplicationMetadata.Parse(decoded.Text)
+        app.Read(app.InApp(AppPaths.ProjectRelative(AppPaths.Metadata))) is { } file && file.TryAsText(out var doc)
+            ? FormsApplicationMetadata.Parse(doc.Text)
             : null;
 
     private readonly Dictionary<string, DataModelTypeResolver?> _types = new(StringComparer.Ordinal);
@@ -61,10 +60,9 @@ internal sealed class LegacyRuleSet
     internal const string ConfigurationName = "RuleConfiguration.json";
     internal const string HandlerName = "RuleHandler.js";
 
-    private static readonly JsonSerializerOptions _json = new()
+    private static readonly JsonDocumentOptions _documentOptions = new()
     {
-        PropertyNameCaseInsensitive = true,
-        ReadCommentHandling = JsonCommentHandling.Skip,
+        CommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
         AllowDuplicateProperties = false,
     };
@@ -134,15 +132,69 @@ internal sealed class LegacyRuleSet
 
     private RuleConfigurationData ParseConfiguration()
     {
-        var text = _configuration is null ? null : ReadText(_configuration);
-        if (string.IsNullOrWhiteSpace(text))
+        if (_configuration is null)
             return new();
-        return JsonSerializer.Deserialize<RuleConfigurationModel>(text, _json)?.Data ?? new();
+        if (!_configuration.TryAsText(out var doc))
+            throw new JsonException("RuleConfiguration.json is not valid UTF-8.");
+        if (string.IsNullOrWhiteSpace(doc.Text))
+            return new();
+        using var parsed = JsonDocument.Parse(doc.Text, _documentOptions);
+        EnsureUniqueKnownProperties(parsed.RootElement);
+        return parsed.Deserialize<RuleConfigurationModel>(UpgradeJson.CaseInsensitiveRead)?.Data ?? new();
     }
 
-    private static string ReadText(AppFile file)
+    private static void EnsureUniqueKnownProperties(JsonElement root)
     {
-        using var reader = new StreamReader(new MemoryStream(file.Bytes.ToArray(), writable: false));
-        return reader.ReadToEnd();
+        if (root.ValueKind != JsonValueKind.Object)
+            return;
+        var data = UniqueProperty(root, "data");
+        if (data is not { ValueKind: JsonValueKind.Object })
+            return;
+        if (UniqueProperty(data.Value, "ruleConnection") is { ValueKind: JsonValueKind.Object } connections)
+        {
+            foreach (var rule in connections.EnumerateObject())
+                EnsureUniqueObjectProperties(rule.Value, "selectedFunction", "inputParams", "outParams");
+        }
+        if (UniqueProperty(data.Value, "conditionalRendering") is { ValueKind: JsonValueKind.Object } conditionals)
+        {
+            foreach (var rule in conditionals.EnumerateObject())
+            {
+                EnsureUniqueObjectProperties(
+                    rule.Value,
+                    "selectedFunction",
+                    "inputParams",
+                    "selectedAction",
+                    "selectedFields",
+                    "repeatingGroup"
+                );
+                if (UniqueProperty(rule.Value, "repeatingGroup") is { ValueKind: JsonValueKind.Object } group)
+                    EnsureUniqueObjectProperties(group, "groupId", "childGroupId");
+            }
+        }
     }
+
+    private static JsonElement? UniqueProperty(JsonElement obj, string name)
+    {
+        JsonElement? found = null;
+        foreach (var property in obj.EnumerateObject())
+        {
+            if (!property.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (found is not null)
+                throw new JsonException($"Duplicate property '{name}'.");
+            found = property.Value;
+        }
+        return found;
+    }
+
+    private static void EnsureUniqueObjectProperties(JsonElement obj, params ReadOnlySpan<string> names)
+    {
+        if (obj.ValueKind != JsonValueKind.Object)
+            return;
+        foreach (var name in names)
+            _ = UniqueProperty(obj, name);
+    }
+
+    private static string ReadText(AppFile file) =>
+        file.TryAsText(out var doc) ? doc.Text : RawTextBytes.DecodeLossyUtf8(RawTextBytes.StripBom(file.Bytes.Span));
 }

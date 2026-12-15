@@ -1,5 +1,6 @@
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
 using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 
@@ -167,7 +168,12 @@ internal sealed class CSharpCodeGenerator(
         if (usesToNumber)
         {
             code.AppendLine();
-            foreach (var line in PrimitiveRuleConverter.ToNumberHelper.Split('\n'))
+            foreach (
+                var line in TextContent
+                    .From(PrimitiveRuleConverter.ToNumberHelper)
+                    .WithLineEnding(LineEnding.Lf)
+                    .Value.Split('\n')
+            )
                 code.AppendLine(line);
         }
     }
@@ -188,7 +194,7 @@ internal sealed class CSharpCodeGenerator(
 
     private static void Comment(IndentedStringBuilder code, string value)
     {
-        foreach (var line in value.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+        foreach (var line in TextContent.From(value).WithLineEnding(LineEnding.Lf).Value.Split('\n'))
             code.AppendLine("// " + line);
     }
 

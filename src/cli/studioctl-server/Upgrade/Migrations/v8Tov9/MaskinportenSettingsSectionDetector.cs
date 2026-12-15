@@ -416,7 +416,7 @@ internal sealed class MaskinportenSettingsSectionDetector
     {
         try
         {
-            if (_app.Read(path) is not { } file || !file.TryDecodeUtf8(out var decoded))
+            if (_app.Read(path) is not { } file || !file.TryAsText(out var doc))
             {
                 return null;
             }
@@ -426,7 +426,7 @@ internal sealed class MaskinportenSettingsSectionDetector
                 CommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true,
             };
-            return JsonDocument.Parse(decoded.Text, options);
+            return JsonDocument.Parse(doc.Text, options);
         }
         catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
         {

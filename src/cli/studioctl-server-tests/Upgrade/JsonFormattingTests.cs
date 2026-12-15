@@ -21,7 +21,9 @@ public sealed class JsonFormattingTests
     {
         var input = "{\r\n\"local\": [1, 2],\r\n" + Shared.ReplaceLineEndings("\r\n") + "\r\n\"old\": true\r\n}\r\n";
         var expanded = "{\n\"local\": [\n  1,\n  2\n],\n" + Shared + "\n\"new\": true\n}";
-        var edit = AppFile.ReplaceJson(AppPath.Parse("page.json"), expanded, input, hadBom: true);
+        var file = new AppFile(AppPath.Parse("page.json"), TextContent.From(input, hasBom: true).Encode());
+        Assert.True(file.TryAsText(out var document));
+        var edit = Assert.IsType<WorkspaceEdit.WriteFile>(document.ReplaceJson(expanded));
         Assert.NotNull(edit.Expected);
         Assert.Equal([.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(input)], edit.Expected);
         var expected = input.Replace("\"old\"", "\"new\"", StringComparison.Ordinal);

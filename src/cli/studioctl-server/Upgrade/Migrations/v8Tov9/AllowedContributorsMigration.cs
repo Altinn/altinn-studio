@@ -14,15 +14,14 @@ internal static class AllowedContributorsMigration
             return new MigrationResult();
 
         var file = AppPaths.ProjectRelative(AppPaths.Metadata);
-        var validUtf8 = source.TryDecodeUtf8(out var decoded);
-        var parsed = validUtf8 ? FormsApplicationMetadata.Parse(decoded.Text) : null;
-        if (parsed is not { HasInvalidDataTypes: false, HasDuplicateDataTypes: false } document)
+        var parsed = source.TryAsText(out var doc) ? FormsApplicationMetadata.Parse(doc.Text) : null;
+        if (doc is null || parsed is not { HasInvalidDataTypes: false, HasDuplicateDataTypes: false } document)
         {
             var reason = parsed switch
             {
                 { HasDuplicateDataTypes: true } => "repeated dataTypes properties",
                 { HasInvalidDataTypes: true } => "expected a dataTypes array",
-                _ when !validUtf8 => "invalid UTF-8",
+                _ when doc is null => "invalid UTF-8",
                 _ => "expected a JSON object",
             };
             return new MigrationResult(
@@ -101,10 +100,7 @@ internal static class AllowedContributorsMigration
                 + "application metadata schema accepts.",
             [.. lists.Select(At)]
         );
-        var edit = source.ReplaceUtf8(text) with
-        {
-            AcceptsLaterRevision = bytes => Valid(MetadataEditor.ParseMetadata(bytes)),
-        };
-        return new MigrationResult(findings: [changed], edits: [edit]);
+        var edit = doc.ReplaceVerbatim(text, bytes => Valid(MetadataEditor.ParseMetadata(bytes)));
+        return new MigrationResult(findings: [changed], edits: edit is null ? [] : [edit]);
     }
 }
