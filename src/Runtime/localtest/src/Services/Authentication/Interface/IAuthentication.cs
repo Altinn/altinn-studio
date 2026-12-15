@@ -30,12 +30,14 @@ namespace LocalTest.Services.Authentication.Interface
         /// <param name="orgNumber">Optional Organization number for the application owner. Will be fetched if not provided</param>
         /// <param name="scopes">Space separated scopes for the token. If null default to "altinn:serviceowner/instances.read"</param>
         /// <param name="authenticationLevel">The authentication level of the generated token</param>
+        /// <param name="testDataApp">The app whose test data the requests made with the token see, as for a user who logs in to it</param>
         /// <returns>JWT token</returns>
         public Task<string> GenerateTokenForOrg(
             string org,
             string? orgNumber = null,
             string? scopes = null,
-            int? authenticationLevel = null
+            int? authenticationLevel = null,
+            string? testDataApp = null
         );
 
         /// <summary>

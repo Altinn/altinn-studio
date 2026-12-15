@@ -10,6 +10,7 @@ using LocalTest.Clients.CdnAltinnOrgs;
 using LocalTest.Configuration;
 using LocalTest.Services.Authentication.Interface;
 using LocalTest.Services.Register.Interface;
+using LocalTest.Services.TestData;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using AuthSettings = Altinn.Platform.Authentication.Configuration.GeneralSettings;
@@ -100,7 +101,8 @@ public class AuthenticationService : IAuthentication
         string org,
         string? orgNumber = null,
         string? scopes = null,
-        int? authenticationLevel = null
+        int? authenticationLevel = null,
+        string? testDataApp = null
     )
     {
         if (orgNumber is null)
@@ -131,6 +133,13 @@ public class AuthenticationService : IAuthentication
             claims.Add(
                 new Claim(AltinnCoreClaimTypes.OrgNumber, orgNumber, ClaimValueTypes.String, issuer)
             );
+        }
+
+        // Like a user's login to an app, so that the app's calls with the token see that app's test data, and not the
+        // test data of every running app merged, which conflicts when apps give the same party different data.
+        if (!string.IsNullOrEmpty(testDataApp))
+        {
+            claims.Add(new Claim(TestDataApp.ClaimType, testDataApp, ClaimValueTypes.String, issuer));
         }
 
         ClaimsIdentity identity = new ClaimsIdentity(_generalSettings.GetClaimsIdentity);

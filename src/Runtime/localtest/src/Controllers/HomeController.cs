@@ -306,13 +306,15 @@ namespace LocalTest.Controllers
         /// <param name="org">The short code used to identify the service owner org</param>
         /// <param name="orgNumber">Organization number to be included in token (if not an official service owner)</param>
         /// <param name="authenticationLevel">Authentication level of the token</param>
+        /// <param name="app">The app, as org/app, whose test data the requests made with the token see</param>
         /// <returns></returns>
         [HttpGet("/Home/GetTestOrgToken/{org?}")]
         public async Task<ActionResult> GetTestOrgToken(
             string org,
             [FromQuery] string orgNumber = null,
             [FromQuery] string scopes = null,
-            [FromQuery] int? authenticationLevel = 3
+            [FromQuery] int? authenticationLevel = 3,
+            [FromQuery] string app = null
         )
         {
             // Create a test token with long duration
@@ -320,7 +322,8 @@ namespace LocalTest.Controllers
                 org,
                 orgNumber,
                 scopes,
-                authenticationLevel
+                authenticationLevel,
+                app
             );
 
             return Ok(token);
