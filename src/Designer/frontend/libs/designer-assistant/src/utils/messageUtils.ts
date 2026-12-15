@@ -1,6 +1,6 @@
 import DOMPurify from 'dompurify';
 import { Marked } from 'marked';
-import type { AssistantMessage, Source, UserAttachment, UserMessage } from '../types/ChatThread';
+import type { AssistantMessage, UserAttachment, UserMessage } from '../types/ChatThread';
 import { MessageAuthor } from '../types/MessageAuthor';
 
 export function createAssistantMessage(content: string): AssistantMessage {
@@ -46,10 +46,6 @@ export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-export function filterSourcesWithSafeUrl(sources: Source[]): Source[] {
-  return sources.filter((source) => source.url && isUrlSafe(source.url));
 }
 
 export function isUrlSafe(url: string): boolean {

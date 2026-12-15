@@ -29,25 +29,17 @@ describe('AssistantMessage', () => {
     expect(screen.getByText(assistantMessageContent)).toBeInTheDocument();
   });
 
-  it('renders the source list when the message has sources with a link', () => {
+  it('renders the source list when the message has sources', () => {
     const sourceTitle = 'Some source';
     renderAssistantMessage({
       message: createAssistantMessage({
-        sources: [{ title: sourceTitle, url: 'https://docs.altinn.studio/', kind: 'docs' }],
+        sources: [{ tool: 'search', title: sourceTitle, cited: true }],
       }),
     });
 
-    expect(screen.getByRole('link', { name: sourceTitle })).toBeInTheDocument();
-  });
-
-  it('does not render the source list when no source has a link', () => {
-    renderAssistantMessage({
-      message: createAssistantMessage({
-        sources: [{ tool: 'search', title: 'Some source', cited: true }],
-      }),
-    });
-
-    expect(screen.queryByRole('list', { name: mockTexts.sourcesLabel })).not.toBeInTheDocument();
+    expect(screen.getByRole('list', { name: mockTexts.sourcesLabel })).toHaveTextContent(
+      sourceTitle,
+    );
   });
 
   it('renders the files changed list when the message has changed files', () => {

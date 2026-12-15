@@ -5,7 +5,6 @@ import type { UserFeedback } from '../../../../types/UserFeedback';
 import {
   formatAssistantMessageContent,
   filterCriticalFileNames,
-  filterSourcesWithSafeUrl,
 } from '../../../../utils/messageUtils';
 import { MessageFeedback } from './MessageFeedback';
 import { MessageRow } from '../MessageRow';
@@ -29,7 +28,7 @@ export function AssistantMessage({
   onClearMessageFeedback,
 }: AssistantMessageProps): ReactElement {
   const { traceId } = message;
-  const sources = filterSourcesWithSafeUrl(message.sources ?? []);
+  const sources = message.sources ?? [];
   const filesChanged = message.filesChanged ?? [];
   const criticalFiles = filterCriticalFileNames(filesChanged);
   const showFeedback = traceId && onMessageFeedback;

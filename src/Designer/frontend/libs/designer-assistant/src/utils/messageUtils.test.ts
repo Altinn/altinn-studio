@@ -5,7 +5,6 @@ import {
   formatAssistantMessageContent,
   formatFileSize,
   filterCriticalFileNames,
-  filterSourcesWithSafeUrl,
   isUrlSafe,
 } from './messageUtils';
 import { MessageAuthor } from '../types/MessageAuthor';
@@ -96,19 +95,6 @@ describe('messageUtils', () => {
       { bytes: 5 * 1024 * 1024, expected: '5.0 MB' },
     ])('formats $bytes bytes as "$expected"', ({ bytes, expected }) => {
       expect(formatFileSize(bytes)).toBe(expected);
-    });
-  });
-
-  describe('filterSourcesWithSafeUrl', () => {
-    it('keeps only the sources with a safe URL', () => {
-      const linked = { title: 'Tekstressurser', url: 'https://docs.altinn.studio/', kind: 'docs' };
-      const sources = [
-        linked,
-        { title: 'altinn-prefill', kind: 'skill' },
-        { title: 'Script', url: 'javascript:alert(1)' },
-      ];
-
-      expect(filterSourcesWithSafeUrl(sources)).toEqual([linked]);
     });
   });
 

@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { StudioLink } from '@designer/components';
 import { ExternalLinkIcon } from '@designer/icons';
 import type { Source } from '../../../../../types/ChatThread';
+import { isUrlSafe } from '../../../../../utils/messageUtils';
 import { ReferenceList } from '../ReferenceList';
 
 export type SourceListProps = {
@@ -14,17 +15,25 @@ export function SourceList({ sources, label }: SourceListProps): ReactElement {
     <ReferenceList label={label}>
       {sources.map((source, index) => (
         <li key={`${source.title}-${index}`}>
-          <StudioLink
-            href={source.url}
-            target='_blank'
-            rel='noopener noreferrer'
-            icon={<ExternalLinkIcon />}
-            iconPlacement='right'
-          >
-            {source.title}
-          </StudioLink>
+          <SourceItem source={source} />
         </li>
       ))}
     </ReferenceList>
+  );
+}
+
+function SourceItem({ source }: { source: Source }): ReactElement {
+  if (!source.url || !isUrlSafe(source.url)) return <>{source.title}</>;
+
+  return (
+    <StudioLink
+      href={source.url}
+      target='_blank'
+      rel='noopener noreferrer'
+      icon={<ExternalLinkIcon />}
+      iconPlacement='right'
+    >
+      {source.title}
+    </StudioLink>
   );
 }

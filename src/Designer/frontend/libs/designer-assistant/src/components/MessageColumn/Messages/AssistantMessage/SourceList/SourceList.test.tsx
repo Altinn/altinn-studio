@@ -23,15 +23,32 @@ describe('SourceList', () => {
     expect(link).toHaveAttribute('target', '_blank');
   });
 
+  it('renders a source without a URL as plain text', () => {
+    renderSourceList({ sources: [createSource({ kind: 'skill', title: 'altinn-prefill' })] });
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('altinn-prefill');
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('renders a source with an unsafe URL as plain text', () => {
+    renderSourceList({ sources: [createSource({ url: 'javascript:alert(1)' })] });
+
+    expect(screen.getByRole('listitem')).toHaveTextContent(sourceTitle);
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('renders every source in the list', () => {
     renderSourceList({
       sources: [
         createSource({ title: 'Layout-skjema (Input)', url: safeUrl, kind: 'schema' }),
-        createSource({ title: 'Dynamikk', url: safeUrl, kind: 'docs' }),
+        createSource({ title: 'altinn-datamodels', kind: 'skill' }),
       ],
     });
 
-    expect(screen.getAllByRole('link')).toHaveLength(2);
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('Layout-skjema (Input)');
+    expect(items[1]).toHaveTextContent('altinn-datamodels');
   });
 });
 
