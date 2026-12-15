@@ -54,7 +54,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
 /// the user's profile in <c>DataCreation</c>.
 /// </para>
 /// </remarks>
-internal sealed class UserIdFromHttpContextInInstantiationProcessorScenario : IKnownScenario
+internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenario
 {
     private const string InstantiationProcessorName = "Altinn.App.Core.Features.IInstantiationProcessor";
     private const string ClaimsPrincipalExtensionsName = "Altinn.App.Core.Extensions.ClaimsPrincipalExtensions";

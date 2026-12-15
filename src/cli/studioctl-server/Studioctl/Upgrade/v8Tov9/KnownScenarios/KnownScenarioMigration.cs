@@ -9,7 +9,7 @@ internal sealed class KnownScenarioMigration(CSharpSourceScanner scanner)
     public static readonly IReadOnlyList<IKnownScenario> All =
     [
         new UnlockWriteRelockInProcessDataReadScenario(),
-        new UserIdFromHttpContextInInstantiationProcessorScenario(),
+        new UserIdFromHttpContextInCallbackCodeScenario(),
     ];
 
     /// <summary>

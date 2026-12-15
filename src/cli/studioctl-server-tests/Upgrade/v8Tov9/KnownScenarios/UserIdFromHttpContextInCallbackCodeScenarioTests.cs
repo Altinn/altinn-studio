@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9.KnownScenarios;
 
-public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests : IDisposable
+public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposable
 {
     /// <summary>
     /// The library an app compiles against.
@@ -336,7 +336,7 @@ public sealed class UserIdFromHttpContextInInstantiationProcessorScenarioTests :
     }
 
     private static MigrationResult Apply(CSharpSourceScanner scanner) =>
-        new UserIdFromHttpContextInInstantiationProcessorScenario().Apply(scanner);
+        new UserIdFromHttpContextInCallbackCodeScenario().Apply(scanner);
 
     /// <summary>
     /// Asserts that the scenario turns <paramref name="source"/> into <paramref name="expected"/>, with
