@@ -14,9 +14,14 @@ public sealed class UpgradeEngineTests
             TestContext.Current.CancellationToken
         );
 
-    // A v8 project the upgrade has nothing to change in, so that a test sees only the changes it is about.
+    // Launch settings and a v8 project the upgrade has nothing to change in, so that a test sees only the changes it
+    // is about.
     private static TestApp Settled(TestApp app) =>
         app.WithFile(
+                AppPaths.App + "/" + AppPaths.LaunchSettingsInProject,
+                """{"profiles":{"App":{"commandName":"Project","dotnetRunMessages":true}}}"""
+            )
+            .WithFile(
             AppPaths.Project,
             """
             <Project Sdk="Microsoft.NET.Sdk.Web">

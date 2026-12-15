@@ -39,4 +39,10 @@ internal static class FormsAppFiles
 
     /// <summary>The file the app starts in, and registers its services in.</summary>
     public static readonly CSharpFiles Program = Code.Only(AppPaths.Program);
+
+    /// <summary>The launch profiles that <c>dotnet run</c> and the IDEs start the app with on a developer's machine.</summary>
+    public static readonly AppFile<LaunchSettingsDocument> LaunchSettings = new(
+        AppPaths.App + "/" + AppPaths.LaunchSettingsInProject,
+        LaunchSettingsDocument.TryParse
+    );
 }

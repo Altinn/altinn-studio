@@ -62,6 +62,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new LegacyTaskTypes(),
             new ServiceTaskElements(),
             new ObsoleteSettings(),
+            new LaunchSettings(),
             new TextResourceKeys(),
             new RequiredIndicatorTexts(),
             new Headings(),
