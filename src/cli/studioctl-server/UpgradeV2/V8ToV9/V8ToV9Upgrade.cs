@@ -58,6 +58,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
                 ("Altinn.App.Core.Features.FileAnalyzis", "Altinn.App.Core.Features.FileAnalysis")
             ),
             new RemovedTextService(),
+            new AppMetadataProperties(),
             new AppResourcesParameterNames(),
             new DataTypes(),
             new TextResources(),
