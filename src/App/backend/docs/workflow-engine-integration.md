@@ -30,9 +30,10 @@ these rules:
 - `CleanupGeneratedFromTask` runs before the task-start hooks, so they never see data that an earlier visit to the
   task generated.
 - A process hook gets a step only when one of the app's handlers runs for the task, or for the process end, so a
-  transition carries no steps that have nothing to run. When more than one runs for it, the step fails permanently.
-  Startup validation catches that first for every handler it can create, and a planner that refused the transition
-  would fail a callback that the engine retries.
+  transition carries no steps that have nothing to run. When more than one runs for it, the one step runs them in
+  registration order under its step ID and saves once, after the last. A failure stops the step before the handlers
+  after it, and a retry runs all of them again. The `StepOptions` of the first handler that declares any apply to
+  the step, so to all of them together, and what the others declare is ignored.
 - `StartTask`, `EndTask` and `AbandonTask` each run one stage of the task type's lifecycle pipeline
   (`IProcessTask.DefineStart`, `DefineEnd` and `DefineAbandon`), as `StartTask: 0`, `StartTask: 1`, …, so a failed
   stage retries without the ones before it. The default composes no stages, so a task type with nothing to do at a
@@ -480,8 +481,8 @@ stage does.
   runs under the step's id and each later stage under an id derived from it and the stage's position, the same on
   every attempt, so calls keyed on the step id stay apart. Only the first stage can defer, since the step cannot save
   between stages; a later stage that defers fails the step permanently with `ProcessTaskStageDeferredAfterOthers`.
-- A hook step runs the handler that matches when it runs, and does nothing if a redeploy removed it. A handler that a
-  redeploy adds runs only where the transition already has a step for its hook. A workflow from a version that
+- A hook step runs the handlers that match when it runs, and does nothing if a redeploy removed them. A handler that
+  a redeploy adds runs only where the transition already has a step for its hook. A workflow from a version that
   planned every hook step has one, but a transition planned without a handler does not.
 - To recover, resume the workflow on the code that enqueued it, or abandon it. An open mailbox stays open until its
   deadline or until someone closes it.

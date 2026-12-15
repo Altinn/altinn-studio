@@ -14,7 +14,9 @@ public interface IProcessStepConfigurable
 {
     /// <summary>
     /// Optional per-implementation step options. <c>null</c> (the default) means "no override" — the
-    /// engine falls back to the command's default and then its own global default.
+    /// engine falls back to the command's default and then its own global default. When several implementations
+    /// run in one step, the options of the first, in registration order, that declares any apply to all of them
+    /// together, and what the others declare is ignored.
     /// </summary>
     ProcessStepOptions? StepOptions => null;
 }

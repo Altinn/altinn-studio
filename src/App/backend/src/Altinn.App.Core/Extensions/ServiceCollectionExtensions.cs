@@ -368,13 +368,7 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IServiceTask, EFormidlingServiceTask>();
         services.AddTransient<IServiceTask, SubformPdfServiceTask>();
 
-        // The validation reads the hook registrations themselves, which the service provider does not expose.
-        services.AddHostedService(provider =>
-            ActivatorUtilities.CreateInstance<Internal.Process.ProcessTaskConfigurationValidationService>(
-                provider,
-                services
-            )
-        );
+        services.AddHostedService<Internal.Process.ProcessTaskConfigurationValidationService>();
     }
 
     private static void AddActionServices(IServiceCollection services)

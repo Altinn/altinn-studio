@@ -764,7 +764,6 @@ public class SubformPdfServiceTaskTests
         );
         var validationService = new ProcessTaskConfigurationValidationService(
             provider.GetRequiredService<IServiceScopeFactory>(),
-            services,
             NullLogger<ProcessTaskConfigurationValidationService>.Instance
         );
 

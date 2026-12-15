@@ -23,20 +23,6 @@ internal sealed class OnProcessEndedHook : IUnitOfWorkCommand
             .GetAll<IOnProcessEndedHandler>()
             .ToList();
 
-        if (onProcessEndedHandlers.Count > 1)
-        {
-            return FailedWorkflowEngineCommandResult.Permanent(
-                $"Multiple {nameof(IOnProcessEndedHandler)} hooks are registered. Only one is allowed.",
-                nameof(InvalidOperationException)
-            );
-        }
-
-        IOnProcessEndedHandler? hook = onProcessEndedHandlers.FirstOrDefault();
-        if (hook == null)
-        {
-            return new SuccessfulWorkflowEngineCommandResult();
-        }
-
         var hookParameters = new OnProcessEndedContext
         {
             InstanceDataMutator = parameters.InstanceDataMutator,
@@ -47,18 +33,25 @@ internal sealed class OnProcessEndedHook : IUnitOfWorkCommand
 
         try
         {
-            HandlerResult result = await hook.Execute(hookParameters);
-
-            return result switch
+            foreach (IOnProcessEndedHandler hook in onProcessEndedHandlers)
             {
-                SuccessfulHandlerResult => new SuccessfulWorkflowEngineCommandResult(),
-                FailedHandlerResult failed => failed.Kind == FailureKind.Permanent
-                    ? FailedWorkflowEngineCommandResult.Permanent(failed.ErrorMessage)
-                    : FailedWorkflowEngineCommandResult.Retryable(failed.ErrorMessage),
-                _ => throw new InvalidOperationException(
-                    $"Unexpected {nameof(HandlerResult)} type: {result.GetType().Name}"
-                ),
-            };
+                HandlerResult result = await hook.Execute(hookParameters);
+                switch (result)
+                {
+                    case SuccessfulHandlerResult:
+                        continue;
+                    case FailedHandlerResult failed:
+                        return failed.Kind == FailureKind.Permanent
+                            ? FailedWorkflowEngineCommandResult.Permanent(failed.ErrorMessage)
+                            : FailedWorkflowEngineCommandResult.Retryable(failed.ErrorMessage);
+                    default:
+                        throw new InvalidOperationException(
+                            $"Unexpected {nameof(HandlerResult)} type: {result.GetType().Name}"
+                        );
+                }
+            }
+
+            return new SuccessfulWorkflowEngineCommandResult();
         }
         catch (Exception ex)
         {

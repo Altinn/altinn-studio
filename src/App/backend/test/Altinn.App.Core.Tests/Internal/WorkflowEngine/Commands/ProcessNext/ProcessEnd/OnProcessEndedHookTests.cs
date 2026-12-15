@@ -103,12 +103,47 @@ public class OnProcessEndedHookTests
     }
 
     [Fact]
-    public async Task Execute_WithMultipleHandlers_ReturnsNonRetryableFailedResult()
+    public async Task Execute_WithMultipleHandlers_RunsThemInRegistrationOrder()
     {
         // Arrange
-        var handler1 = new Mock<IOnProcessEndedHandler>();
-        var handler2 = new Mock<IOnProcessEndedHandler>();
-        var command = CreateCommand(handler1.Object, handler2.Object);
+        var executed = new List<(Mock<IOnProcessEndedHandler> Handler, OnProcessEndedContext Context)>();
+        Mock<IOnProcessEndedHandler>[] handlers = [new(), new()];
+        foreach (var handler in handlers)
+        {
+            handler
+                .Setup(x => x.Execute(It.IsAny<OnProcessEndedContext>()))
+                .Callback((OnProcessEndedContext c) => executed.Add((handler, c)))
+                .ReturnsAsync(HandlerResult.Success());
+        }
+        var command = CreateCommand(handlers[0].Object, handlers[1].Object);
+        var context = CreateContext(CreateInstance());
+
+        // Act
+        var result = await command.Execute(context);
+
+        // Assert
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        Assert.Equal(handlers, executed.Select(e => e.Handler));
+        Assert.All(
+            executed,
+            e =>
+            {
+                Assert.Same(context.InstanceDataMutator, e.Context.InstanceDataMutator);
+                Assert.Equal(context.Payload.StepId, e.Context.StepId);
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Execute_WhenAHandlerFails_ReturnsItsFailureWithoutRunningTheHandlersAfterIt()
+    {
+        // Arrange
+        var failing = new Mock<IOnProcessEndedHandler>();
+        failing
+            .Setup(x => x.Execute(It.IsAny<OnProcessEndedContext>()))
+            .ReturnsAsync(HandlerResult.FailedPermanent("First failed"));
+        var next = new Mock<IOnProcessEndedHandler>();
+        var command = CreateCommand(failing.Object, next.Object);
         var context = CreateContext(CreateInstance());
 
         // Act
@@ -116,9 +151,8 @@ public class OnProcessEndedHookTests
 
         // Assert
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.True(failed.NonRetryable);
-        Assert.Equal("InvalidOperationException", failed.ExceptionType);
-        Assert.Contains("Multiple", failed.ErrorMessage);
+        Assert.Equal("First failed", failed.ErrorMessage);
+        next.Verify(x => x.Execute(It.IsAny<OnProcessEndedContext>()), Times.Never);
     }
 
     [Fact]

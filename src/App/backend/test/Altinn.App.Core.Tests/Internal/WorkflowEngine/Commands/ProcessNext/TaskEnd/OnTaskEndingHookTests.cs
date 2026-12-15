@@ -104,14 +104,51 @@ public class OnTaskEndingHookTests
     }
 
     [Fact]
-    public async Task Execute_WithMultipleMatchingHandlers_ReturnsNonRetryableFailedResult()
+    public async Task Execute_WithMultipleMatchingHandlers_RunsThemInRegistrationOrder()
     {
         // Arrange
-        var handler1 = new Mock<IOnTaskEndingHandler>();
-        handler1.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
-        var handler2 = new Mock<IOnTaskEndingHandler>();
-        handler2.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
-        var command = CreateCommand(handler1.Object, handler2.Object);
+        var executed = new List<(Mock<IOnTaskEndingHandler> Handler, OnTaskEndingContext Context)>();
+        Mock<IOnTaskEndingHandler>[] handlers = [new(), new(), new()];
+        foreach (var handler in handlers)
+        {
+            handler
+                .Setup(x => x.Execute(It.IsAny<OnTaskEndingContext>()))
+                .Callback((OnTaskEndingContext c) => executed.Add((handler, c)))
+                .ReturnsAsync(HandlerResult.Success());
+        }
+        handlers[0].Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
+        handlers[2].Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
+        var command = CreateCommand(handlers[0].Object, handlers[1].Object, handlers[2].Object);
+        var context = CreateContext(CreateInstance());
+
+        // Act
+        var result = await command.Execute(context);
+
+        // Assert
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        Assert.Equal([handlers[0], handlers[2]], executed.Select(e => e.Handler));
+        Assert.All(
+            executed,
+            e =>
+            {
+                Assert.Same(context.InstanceDataMutator, e.Context.InstanceDataMutator);
+                Assert.Equal(context.Payload.StepId, e.Context.StepId);
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Execute_WhenAHandlerFails_ReturnsItsFailureWithoutRunningTheHandlersAfterIt()
+    {
+        // Arrange
+        var failing = new Mock<IOnTaskEndingHandler>();
+        failing.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
+        failing
+            .Setup(x => x.Execute(It.IsAny<OnTaskEndingContext>()))
+            .ReturnsAsync(HandlerResult.FailedPermanent("First failed"));
+        var next = new Mock<IOnTaskEndingHandler>();
+        next.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
+        var command = CreateCommand(failing.Object, next.Object);
         var context = CreateContext(CreateInstance());
 
         // Act
@@ -119,11 +156,8 @@ public class OnTaskEndingHookTests
 
         // Assert
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.True(failed.NonRetryable);
-        Assert.Equal("InvalidOperationException", failed.ExceptionType);
-        Assert.Contains("Multiple", failed.ErrorMessage);
-        Assert.Contains("IOnTaskEndingHandler", failed.ErrorMessage);
-        Assert.Contains("Task_1", failed.ErrorMessage);
+        Assert.Equal("First failed", failed.ErrorMessage);
+        next.Verify(x => x.Execute(It.IsAny<OnTaskEndingContext>()), Times.Never);
     }
 
     [Fact]
